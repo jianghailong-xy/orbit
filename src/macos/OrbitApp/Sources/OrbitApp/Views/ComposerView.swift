@@ -1115,6 +1115,46 @@ struct ComposerView: View {
     /// what truncates — never the mode, which says how much the agent may do on its own.
     private var modeMenu: some View {
         let display = console.modeDisplay
+        #if os(macOS)
+        return OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 320, wrapLabels: true) {
+            OrbitMenuSection(display.reason) {
+                for mode in permissionModeMenuItems {
+                    let title = AgentDefaults.label(mode)
+                    let selected = mode == console.permissionMode
+                    let note: String? = if mode == .auto && (console.isDraft || console.sessionStatus == .pending) {
+                        console.autoStartHint
+                    } else if console.engine == CursorRuntime.engine {
+                        CursorRuntime.modeNote(mode)
+                    } else if !modeSupported(mode) {
+                        "Unavailable on DeepSeek Harness"
+                    } else {
+                        nil
+                    }
+                    OrbitMenuAction(
+                        title,
+                        subtitle: note,
+                        disabled: !modeRunnable(mode) || console.permissionModeUpdating,
+                        selected: selected
+                    ) {
+                        Task { await console.selectPermissionMode(mode) }
+                    }
+                }
+            }
+        } label: { isOpen in
+            HStack(spacing: 4) {
+                if display.isCorrecting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
+                menuLabel(display.label, highlighted: display.reason != nil || isOpen)
+            }
+        }
+        .accessibilityLabel("Mode: \(display.label)")
+        .accessibilityHint(display.reason ?? "")
+        .help(display.reason ?? "Permission mode")
+        .layoutPriority(2)
+        #else
         return Menu {
             if let reason = display.reason {
                 Section(reason) {
@@ -1138,6 +1178,7 @@ struct ComposerView: View {
         .help(display.reason ?? "Permission mode")
         .footerMenuChrome()
         .layoutPriority(2)
+        #endif
     }
 
     private var permissionModeItems: some View {
@@ -1252,29 +1293,130 @@ struct ComposerView: View {
     /// echo a redundant PATCH. `.menuOrder(.fixed)` keeps it reading top to bottom the way the web
     /// menu does, whichever way the system opens it.
     private var modelMenu: some View {
+        #if os(macOS)
+        OrbitMenu(side: .top, align: .trailing, minWidth: 230, maxWidth: 340) {
+            OrbitMenuSection(
+                engineTitleLabel,
+                headerImage: ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
+            ) {
+                if let route = smartRoute {
+                    let noteText = [route.reasons.first, TaskDetailCopy.modelChangeAppliesToThisRun]
+                        .compactMap { $0 }
+                        .joined(separator: " ")
+                    OrbitMenuAction(
+                        "✦ " + TaskDetailCopy.pickedBySmartSelection(tier: route.level ?? ""),
+                        subtitle: noteText,
+                        disabled: true
+                    ) {}
+                }
+            }
+            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
+                OrbitMenuSection {
+                    OrbitMenuSubmenu(
+                        "Provider",
+                        trailing: .text(providerValue, tone: console.keyGone != nil ? .warning : .quiet),
+                        maxWidth: 340,
+                        wrapLabels: true
+                    ) {
+                        macProviderSubmenuNodes()
+                    }
+                }
+            }
+            OrbitMenuSection {
+                for m in modelMenuItems {
+                    OrbitMenuAction(
+                        m.name,
+                        disabled: !console.providerCapabilitiesResolved,
+                        selected: m.id == menuModelID
+                    ) {
+                        let nextEffort = AgentDefaults.normalizedEffort(
+                            console.effort, for: console.engine, provider: console.provider, model: m.id,
+                            catalog: console.modelCatalog, configured: console.configuredProviders)
+                        let resetEffort = nextEffort != console.effort
+                        console.selectModel(m.id)
+                        if resetEffort { console.effort = nextEffort }
+                        Task {
+                            await console.applyConfig(
+                                model: m.id,
+                                effort: resetEffort ? nextEffort.rawValue : nil)
+                        }
+                    }
+                }
+            }
+            OrbitMenuSection {
+                if cursorAuto {
+                    OrbitMenuAction(CursorRuntime.autoNote, disabled: true) {}
+                } else {
+                    OrbitMenuSubmenu("Effort", trailing: .text(console.effort.label)) {
+                        for e in effortMenuItems {
+                            OrbitMenuAction(e.label, selected: e == console.effort) {
+                                console.selectEffort(e)
+                                Task { await console.applyConfig(effort: e.rawValue) }
+                                app.rememberDefaultEffort(e.rawValue)
+                            }
+                        }
+                    }
+                    if let pick = cursorPick {
+                        for row in CursorRuntime.settingRows(pick) {
+                            OrbitMenuSubmenu(row.title, trailing: .text(row.label)) {
+                                for option in row.values {
+                                    OrbitMenuAction(option.label ?? option.value, selected: option.value == row.value) {
+                                        pickCursorSetting(row.id, option.value, pick: pick)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if fastModeUsable {
+                    OrbitMenuSubmenu("Speed", trailing: .text(console.fastMode ? "Fast" : "Standard")) {
+                        for on in [false, true] {
+                            OrbitMenuAction(on ? "Fast" : "Standard", selected: on == console.fastMode) {
+                                console.fastMode = on
+                                Task { await console.applyConfig(fastMode: on) }
+                            }
+                        }
+                    }
+                }
+            }
+            if smartRoute != nil, let taskID = console.taskID {
+                OrbitMenuSection {
+                    OrbitMenuAction(TaskDetailCopy.openTask, systemImage: "arrow.up.right") {
+                        app.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
+                                                 overPage: opensTasksOverPage)
+                    }
+                }
+            }
+        } label: { _ in
+            modelChipLabel
+        }
+        .padding(.horizontal, smartRoute != nil ? 6 : 0)
+        .padding(.vertical, smartRoute != nil ? 2 : 0)
+        .background(smartRoute != nil ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
+        .accessibilityLabel(chipAccessibilityLabel)
+        #else
         Menu {
             // The menu's own title: the engine this session runs on (web parity:
             // `.composer-engine-title`). A bare `Text` picks nothing, and the Section's own rule is
             // what the web draws as the title's border — `→ Codex` appears only while a held pick
             // will carry the next turn to another engine.
             Section {
+                #if os(macOS)
+                Label {
+                    Text(engineTitleLabel).lineLimit(1)
+                } icon: {
+                    ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
+                }
+                #else
                 Text(engineTitleLabel)
                     .lineLimit(1)
+                #endif
             }
             // A task run on smart selection's pick opens on why it is this model, and on where to fix
             // the model for every run (model routing §9; web parity: the `smart-route` group).
             if let route = smartRoute {
                 Section {
                     Text("✦ " + TaskDetailCopy.pickedBySmartSelection(tier: route.level ?? ""))
-                    #if os(macOS)
-                    // A Mac menu draws each item on one line however long: the sentences come as the
-                    // lines of a paragraph instead.
-                    let lines = (route.reasons.first.map { ComposerLogic.menuLines($0) } ?? [])
-                        + ComposerLogic.menuLines(TaskDetailCopy.modelChangeAppliesToThisRun)
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                    }
-                    #else
                     if let reason = route.reasons.first {
                         Text(reason)
                     }
@@ -1282,7 +1424,6 @@ struct ComposerView: View {
                     ForEach(ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun), id: \.self) {
                         Text($0)
                     }
-                    #endif
                 }
                 Divider()
             }
@@ -1308,12 +1449,7 @@ struct ComposerView: View {
                             // pools (web parity).
                             if group.id == "pools" {
                                 ForEach(SessionProviderChoices.notices(group.choices), id: \.self) { notice in
-                                    #if os(macOS)
-                                    ForEach(Array(ComposerLogic.menuLines(notice).enumerated()),
-                                            id: \.offset) { _, line in Text(line) }
-                                    #else
                                     ForEach(ComposerLogic.sentences(notice), id: \.self) { Text($0) }
-                                    #endif
                                 }
                             }
                         }
@@ -1331,12 +1467,7 @@ struct ComposerView: View {
                     // but greyed (board iOS 6 ⑤, D5).
                     if console.cursorMoveBlocked {
                         Section {
-                            #if os(macOS)
-                            ForEach(Array(ComposerLogic.menuLines(CursorRuntime.moveBlockedNote).enumerated()),
-                                    id: \.offset) { _, line in Text(line) }
-                            #else
                             ForEach(ComposerLogic.sentences(CursorRuntime.moveBlockedNote), id: \.self) { Text($0) }
-                            #endif
                         }
                     }
                 } label: {
@@ -1372,14 +1503,8 @@ struct ComposerView: View {
             // Cursor CLI's Auto takes no parameters: a line on what it does instead of an Effort row.
             if cursorAuto {
                 Section {
-                    #if os(macOS)
-                    ForEach(Array(ComposerLogic.menuLines(CursorRuntime.autoNote).enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                    }
-                    #else
                     // An iOS menu item ends at its third line: the note's two sentences are two items.
                     ForEach(ComposerLogic.clauses(CursorRuntime.autoNote), id: \.self) { Text($0) }
-                    #endif
                 }
             } else {
                 Menu {
@@ -1435,15 +1560,146 @@ struct ComposerView: View {
         }
         .menuOrder(.fixed)
         .footerMenuChrome()
-        #if os(macOS)
-        // A borderless menu draws its label as a title and drops a ground under it: on the Mac the
-        // light blue of a routed model goes on the control itself.
-        .padding(.horizontal, smartRoute != nil ? 6 : 0)
-        .padding(.vertical, smartRoute != nil ? 2 : 0)
-        .background(smartRoute != nil ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
-        #endif
         .accessibilityLabel(chipAccessibilityLabel)
+        #endif
     }
+
+    #if os(macOS)
+    @OrbitMenuBuilder
+    private func macProviderSubmenuNodes() -> [OrbitMenuNode] {
+        let choices = console.providerSwitchChoices
+        for group in SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
+                                                       runnerName: console.runnerName) {
+            OrbitMenuSection(group.title) {
+                for choice in group.choices {
+                    if group.id == "session" {
+                        macSessionKeyNode(choice)
+                    } else {
+                        macProviderChoiceNodes(choice)
+                    }
+                }
+                if group.id == "pools" {
+                    for notice in SessionProviderChoices.notices(group.choices) {
+                        OrbitMenuAction(notice, disabled: true) {}
+                    }
+                }
+            }
+        }
+        if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
+                                                                   configured: console.configuredProviders) {
+            OrbitMenuSection {
+                OrbitMenuAction(note, disabled: true) {}
+            }
+        }
+        if console.cursorMoveBlocked {
+            OrbitMenuSection {
+                OrbitMenuAction(CursorRuntime.moveBlockedNote, disabled: true) {}
+            }
+        }
+    }
+
+    private func macSessionKeyNode(_ choice: ProviderChoice) -> OrbitMenuNode {
+        let gone = console.keyGone
+        let trailing: OrbitMenuTrailing? = (gone?.rowStatus ?? choice.labelDetail).map {
+            .text($0, tone: gone != nil ? .warning : .quiet)
+        }
+        return .action(OrbitMenuAction(
+            choice.label,
+            icon: .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)),
+            disabled: gone == .deleted,
+            selected: gone == nil,
+            trailing: trailing
+        ) {
+            if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
+        })
+    }
+
+    @OrbitMenuBuilder
+    private func macProviderChoiceNodes(_ choice: ProviderChoice) -> [OrbitMenuNode] {
+        let blocked = choice.unavailable != nil && choice.slug != console.provider
+        let here = choice.slug == console.accountEngine
+        let elsewhere = here || blocked ? [] : console.accountChoices(for: choice.slug)
+        let listsAccounts = (here && console.accountRowsOffered) || !elsewhere.isEmpty
+        let fixable = blocked && choice.fixEngine != nil
+
+        if listsAccounts {
+            if here && console.accountRowsOffered {
+                if console.automaticOffered(choice.slug) {
+                    OrbitMenuAction(
+                        "Automatic",
+                        subtitle: console.sessionAutomatic ? nil : "Switches to soonest reset",
+                        disabled: console.cursorMoveBlocked,
+                        selected: console.sessionAutomatic
+                    ) {
+                        Task { await console.switchAccount(CodexAccounts.automaticID) }
+                    }
+                }
+                for account in console.accountChoices {
+                    let isSelected = !console.sessionAutomatic && account.id == console.account(for: choice.slug)
+                    OrbitMenuAction(
+                        account.label,
+                        subtitle: account.unavailable.map { "\($0), sign in →" },
+                        disabled: console.cursorMoveBlocked,
+                        selected: isSelected,
+                        trailing: account.unavailable == nil ? account.quota.map { .text($0) } : nil
+                    ) {
+                        if account.unavailable != nil {
+                            if let rid = console.runnerID { app.route(to: .runner(rid)) }
+                        } else {
+                            Task { await console.switchAccount(account.id) }
+                        }
+                    }
+                }
+            } else if !elsewhere.isEmpty {
+                if console.automaticOffered(choice.slug) {
+                    OrbitMenuAction(
+                        "Automatic",
+                        subtitle: "Switches to soonest reset",
+                        disabled: console.cursorMoveBlocked
+                    ) {
+                        Task { await console.selectProvider(choice.slug, account: CodexAccounts.automaticID) }
+                    }
+                }
+                for account in elsewhere {
+                    OrbitMenuAction(
+                        account.label,
+                        subtitle: account.unavailable.map { "\($0), sign in →" },
+                        disabled: console.cursorMoveBlocked,
+                        trailing: account.unavailable == nil ? account.quota.map { .text($0) } : nil
+                    ) {
+                        if account.unavailable != nil {
+                            if let rid = console.runnerID { app.route(to: .runner(rid)) }
+                        } else {
+                            Task { await console.selectProvider(choice.slug, account: account.id) }
+                        }
+                    }
+                }
+            }
+        } else {
+            let selected = choice.slug == console.provider
+            let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
+            let icon: OrbitMenuIcon? = (choice.kind == .pool || choice.kind == .key)
+                ? .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label))
+                : nil
+            OrbitMenuAction(
+                blocked ? SessionProviderChoices.providerName(on: console.engine, choice) : choice.label,
+                subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : nil,
+                icon: icon,
+                disabled: (blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider),
+                selected: !blocked && selected,
+                trailing: !blocked ? choice.labelDetail.map { .text($0) } : nil
+            ) {
+                if fixable {
+                    let engine = choice.fixEngine ?? ""
+                    if let url = console.webFixURL(engine: engine) { openURL(url) }
+                    else if let rid = console.runnerID { app.openRunnerEngine(rid, engine: engine) }
+                } else if !blocked {
+                    Task { await console.selectProvider(choice.slug) }
+                }
+            }
+        }
+    }
+    #endif
 
     /// What the chip is called aloud — web parity, the chip's `aria-label`.
     private var chipAccessibilityLabel: String {
@@ -1550,6 +1806,34 @@ struct ComposerView: View {
     // MARK: + menu (mirrors the web composer's `+` dropdown)
 
     private var addMenu: some View {
+        #if os(macOS)
+        OrbitMenu(side: .top, align: .leading, minWidth: 180) {
+            OrbitMenuSection {
+                OrbitMenuAction("Command", systemImage: "chevron.left.forwardslash.chevron.right",
+                                disabled: !console.hasCommands) {
+                    console.openSlash(scope: "command")
+                }
+                OrbitMenuAction("Skill", systemImage: "bolt", disabled: !console.hasSkills) {
+                    console.openSlash(scope: "skill")
+                }
+                OrbitMenuAction("Shell", systemImage: "terminal") {
+                    console.insertShell()
+                }
+            }
+            OrbitMenuSection {
+                OrbitMenuAction("Image", systemImage: "photo") {
+                    pickFiles(images: true)
+                }
+                OrbitMenuAction("File", systemImage: "paperclip") {
+                    pickFiles(images: false)
+                }
+            }
+        } label: { isOpen in
+            MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 10,
+                               font: addGlyphFont, foreground: OrbitTokens.Palette.text1)
+        }
+        .help("Add a command, skill, shell command, or attachment")
+        #else
         Menu {
             Button { console.openSlash(scope: "command") } label: {
                 Label("Command", systemImage: "chevron.left.forwardslash.chevron.right")
@@ -1564,20 +1848,11 @@ struct ComposerView: View {
             }
             Divider()
             Button {
-                #if os(iOS)
                 showPhotoPicker = true
-                #else
-                pickFiles(images: true)
-                #endif
             } label: { Label("Image", systemImage: "photo") }
             Button {
-                #if os(iOS)
                 showFileImporter = true
-                #else
-                pickFiles(images: false)
-                #endif
             } label: { Label("File", systemImage: "paperclip") }
-            #if os(iOS)
             // A drive file by its path (D21): offered while the server has Drive on, as the web's `drive` item.
             if app.drive?.shown == true {
                 Button { showDrivePicker = true } label: {
@@ -1595,15 +1870,10 @@ struct ComposerView: View {
                     }
                 } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
             }
-            #endif
         } label: {
             Image(systemName: "plus")
                 .font(addGlyphFont)
-                #if os(macOS)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-                #else
                 .foregroundStyle(.secondary)
-                #endif
                 // The toolbar's left end: a 32pt square, the same frame Send has on the right, so
                 // the glyph's centre sits on the card's corner centre (8pt of toolbar padding + 16).
                 // The whole square is tappable, and its explicit size is also what keeps this Menu
@@ -1611,18 +1881,13 @@ struct ComposerView: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
-        #if os(macOS)
-        .macPlainMenu()
-        #else
         .borderlessMenuStyle()
         .menuIndicator(.hidden)
         .fixedSize()
-        #endif
         // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
         // pickers); keep it neutral so the send button stays the composer box's only accent.
         .neutralMenuTint(.secondary)
         .help("Add a command, skill, shell command, or attachment")
-        #if os(iOS)
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                       maxSelectionCount: 5, matching: .images)
         .onChange(of: pickedPhotos) { _, items in
@@ -1688,6 +1953,33 @@ struct ComposerView: View {
         if listsAccounts {
             engineAccountItems(choice.slug, here: here, elsewhere: elsewhere)
         } else {
+            #if os(macOS)
+            if blocked {
+                let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
+                let title = "\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)"
+                Button {
+                    // Picking a blocked row isn't a switch — it's a request for the sign-in (or install)
+                    // that would make it one, so go to that engine's page on the runner rather than doing
+                    // nothing.
+                    if fixable {
+                        let engine = choice.fixEngine ?? ""
+                        if let url = console.webFixURL(engine: engine) { openURL(url) }
+                        else if let rid = console.runnerID { app.openRunnerEngine(rid, engine: engine) }
+                    }
+                } label: {
+                    macProviderRowLabel(choice, title: title)
+                }
+                .disabled(!fixable || (console.cursorMoveBlocked && choice.slug != console.provider))
+            } else {
+                // Native Toggle so NSMenuItem keeps both its checkmark state and its brand icon image.
+                let title = [choice.label, choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+                Toggle(isOn: Binding(get: { choice.slug == console.provider },
+                                     set: { if $0 { Task { await console.selectProvider(choice.slug) } } })) {
+                    macProviderRowLabel(choice, title: title)
+                }
+                .disabled(console.cursorMoveBlocked && choice.slug != console.provider)
+            }
+            #else
             Button {
                 // Picking a blocked row isn't a switch — it's a request for the sign-in (or install)
                 // that would make it one, so go to that engine's page on the runner rather than doing
@@ -1703,11 +1995,30 @@ struct ComposerView: View {
                 providerRowLabel(choice, blocked: blocked, fixable: fixable)
             }
             .disabled((blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider))
+            #endif
         }
     }
 
-    /// A credential's row: its own name — an engine's sign-in by the engine where it says why it can't
-    /// run — and, under it on iOS, how it signs in (`labelDetail`) and "Current" on the one in use.
+    #if os(macOS)
+    /// A Provider submenu row on macOS: pools and keys carry their 16pt vendor tile (web parity with
+    /// `BrandMark`), while an engine's own sign-in carries text alone.
+    @ViewBuilder
+    private func macProviderRowLabel(_ choice: ProviderChoice, title: String, forceMark: Bool = false) -> some View {
+        if forceMark || choice.kind == .pool || choice.kind == .key {
+            Label {
+                Text(title).lineLimit(1)
+            } icon: {
+                ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)
+            }
+        } else {
+            Text(title).lineLimit(1)
+        }
+    }
+    #endif
+
+    #if os(iOS)
+    /// A credential's row on iOS: its own name — an engine's sign-in by the engine where it says why it
+    /// can't run — and underneath, how it signs in (`labelDetail`) and "Current" on the one in use.
     @ViewBuilder
     private func providerRowLabel(_ choice: ProviderChoice, blocked: Bool, fixable: Bool) -> some View {
         let selected = choice.slug == console.provider
@@ -1718,14 +2029,10 @@ struct ComposerView: View {
             menuItemLabel("\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)",
                           selected: false)
         } else {
-            #if os(iOS)
             accountRowLabel(choice.label, detail: choice.labelDetail, selected: selected)
-            #else
-            menuItemLabel([choice.label, choice.labelDetail].compactMap { $0 }.joined(separator: " · "),
-                          selected: selected)
-            #endif
         }
     }
+    #endif
 
     /// The session's own provider when its engine's menu no longer lists it — a key turned off or
     /// deleted, the legacy built-in `dsh` — under its own heading, saying what became of it: a
@@ -1734,17 +2041,28 @@ struct ComposerView: View {
     @ViewBuilder
     private func sessionKeyItem(_ choice: ProviderChoice) -> some View {
         let gone = console.keyGone
+        #if os(macOS)
+        let title = [choice.label, gone?.rowStatus ?? choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+        if gone == nil {
+            Toggle(isOn: .constant(true)) {
+                macProviderRowLabel(choice, title: title, forceMark: true)
+            }
+        } else {
+            Button {
+                if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
+            } label: {
+                macProviderRowLabel(choice, title: title, forceMark: true)
+            }
+            .disabled(gone == .deleted)
+        }
+        #else
         Button {
             if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
         } label: {
-            #if os(iOS)
             accountRowLabel(choice.label, detail: gone?.rowStatus ?? choice.labelDetail, selected: gone == nil)
-            #else
-            menuItemLabel([choice.label, gone?.rowStatus ?? choice.labelDetail].compactMap { $0 }.joined(separator: " · "),
-                          selected: gone == nil)
-            #endif
         }
         .disabled(gone == .deleted)
+        #endif
     }
 
     /// An engine's accounts in the Provider submenu: on the engine the session is on, the ones it moves

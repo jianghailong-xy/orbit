@@ -232,8 +232,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
             XCTUnwrap(menu.range(of: "folderActions")?.lowerBound),
         ]
         XCTAssertEqual(order, order.sorted(), "view, then tags, then Rename… / Delete Folder…")
-        XCTAssertTrue(menu.contains("Picker(\"View\", selection: Binding(get: { view }, set: { pick($0) }))"),
-                      "the Mac: an inline picker, as its list head's view menu")
+        XCTAssertTrue(menu.contains("for option in SessionView.pickerCases") && menu.contains("pick(option)"),
+                      "the Mac: an inline view picker in OrbitMenu, as its list head's view menu")
         XCTAssertTrue(menu.contains("\"line.3.horizontal.decrease.circle.fill\" : \"line.3.horizontal.decrease\""),
                       "the list's ≡ glyph, not ⋯")
         XCTAssertFalse(menu.contains("ellipsis.circle"))
@@ -464,9 +464,9 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
         XCTAssertTrue(macMenu.contains("if folder == nil {"),
                       "workspace-level menu items stay at the workspace root")
-        XCTAssertTrue(macMenu.contains("if view != .trash {\n                    Button { namingFolder = true } label: {"),
+        XCTAssertTrue(macMenu.contains("if view != .trash {\n                        OrbitMenuAction(SessionFolderCopy.newFolder, systemImage: \"folder.badge.plus\") {\n                            namingFolder = true"),
                       "no folder row is drawn in Trash, so no New Folder… there")
-        XCTAssertTrue(macMenu.contains("Button { showSettings = true }"))
+        XCTAssertTrue(macMenu.contains("OrbitMenuAction(\"Workspace Settings…\", systemImage: \"gearshape\") {\n                        showSettings = true"))
         XCTAssertFalse(agents.contains("ForEach(agents.agentSessions) { s in"),
                        "the Mac's flat list is gone: it draws the folder rows and sections")
 

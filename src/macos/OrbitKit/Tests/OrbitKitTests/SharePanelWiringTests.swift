@@ -205,10 +205,10 @@ final class SharePanelWiringTests: XCTestCase {
 
     func testTheProjectMenuOffersCopyLinkShareAndCopyAsMarkdown() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
-        let menu = try slice(view, from: "private func menu(", to: "Image(systemName: \"ellipsis.circle\")")
-        let order = try positions(["Label(\"Record as done\"", "Label(SharePanelCopy.copyLink,",
-                                   "Label(SharePanelCopy.share,", "Label(SharePanelCopy.copyAsMarkdown,",
-                                   "Label(\"Delete project\""], in: menu)
+        let menu = try slice(view, from: "private func menu(", to: "} label: {")
+        let order = try positions(["OrbitMenuAction(\"Record as done\"", "OrbitMenuAction(SharePanelCopy.copyLink,",
+                                   "OrbitMenuAction(SharePanelCopy.share,", "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,",
+                                   "OrbitMenuAction(\"Delete project\""], in: menu)
         XCTAssertEqual(order, order.sorted(), "Record… / Copy Link / Share… / Copy as Markdown / Delete")
         try assertShareAndMarkdown(in: menu, markdown: "ShareMarkdown.project(document, link: url.absoluteString,",
                                    file: "Views/ProjectsView.swift")
@@ -220,12 +220,13 @@ final class SharePanelWiringTests: XCTestCase {
     func testTheTaskMenuOffersCopyLinkShareCopyAsMarkdownAndDelete() throws {
         let view = code(try appSource("Views/TasksView.swift"))
         let menu = try slice(view, from: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {",
-                             to: ".accessibilityLabel(\"Task actions\")")
-        let order = try positions(["Label(SharePanelCopy.copyLink,", "Label(SharePanelCopy.share,",
-                                   "Label(SharePanelCopy.copyAsMarkdown,", "Label(\"Delete task\""], in: menu)
+                             to: "} label: {")
+        let order = try positions(["OrbitMenuAction(SharePanelCopy.copyLink,", "OrbitMenuAction(SharePanelCopy.share,",
+                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,", "OrbitMenuAction(\"Delete task\""], in: menu)
         XCTAssertEqual(order, order.sorted(), "Copy Link / Share… / Copy as Markdown / Delete task")
         let copyLink = try slice(menu, from: "if let url = model.taskWebURL(taskID) {",
-                                 to: "Label(SharePanelCopy.copyLink,")
+                                 to: "model.showToast(SharePanelCopy.linkCopied)")
+        XCTAssertTrue(copyLink.contains("OrbitMenuAction(SharePanelCopy.copyLink,"))
         XCTAssertTrue(copyLink.contains("PlatformPasteboard.copyString(url.absoluteString)"),
                       "Copy Link puts the task's signed-in address on the pasteboard")
         try assertShareAndMarkdown(in: menu, markdown: "ShareMarkdown.task(task, link: url.absoluteString)",
@@ -241,9 +242,11 @@ final class SharePanelWiringTests: XCTestCase {
     /// share sheet from here: that is the panel's Share Link….
     private func assertShareAndMarkdown(in menu: String, markdown: String, file: String,
                                         line: UInt = #line) throws {
-        let share = try slice(menu, from: "Button { sharing = true } label: {", to: "Label(SharePanelCopy.copyAsMarkdown,")
-        XCTAssertTrue(share.contains("if let status = SharePanel.menuStatus(shareRead) { Text(status) }"),
+        XCTAssertTrue(menu.contains("let shareStatus = SharePanel.menuStatus(shareRead)"),
                       "\(file): Share… says whether a public link is open", line: line)
+        let share = try slice(menu, from: "OrbitMenuAction(SharePanelCopy.share,", to: "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,")
+        XCTAssertTrue(share.contains("sharing = true"), "\(file): Share… opens the share panel", line: line)
+        XCTAssertTrue(share.contains("shareStatus"), "\(file): Share… carries the open-link status", line: line)
         XCTAssertTrue(menu.contains("PlatformPasteboard.copyString(\(markdown)"), "\(file): Copy as Markdown", line: line)
         XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.linkCopied)"), file, line: line)
         XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.markdownCopied)"), file, line: line)

@@ -42,6 +42,7 @@ struct DriveDetailColumn: View {
 
 private struct DriveListColumn: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @Bindable var model: DriveModel
     /// The details overlaid on the list were closed (✕ or Esc) for this selection; the selection stays.
     @State private var overlayClosedFor: Set<String>?
@@ -435,7 +436,7 @@ private struct DriveListColumn: View {
             }
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 16)
+        .padding(.top, macSidebarCollapsed ? 44 : 16)
         .padding(.bottom, 8)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
@@ -1638,13 +1639,13 @@ struct DriveTrashPane: View {
                     }
                 }
                 .controlSize(.small)
-                Menu {
-                    Button("Delete Immediately…", role: .destructive) { deleting = group }
-                } label: {
-                    Image(systemName: "ellipsis")
+                OrbitMenu(align: .trailing, minWidth: 200) {
+                    OrbitMenuAction("Delete Immediately…", systemImage: "trash", role: .destructive) {
+                        deleting = group
+                    }
+                } label: { isOpen in
+                    MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 26, cornerRadius: 8)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("More for the group from \(DriveLogic.groupTitle(group))")
             }

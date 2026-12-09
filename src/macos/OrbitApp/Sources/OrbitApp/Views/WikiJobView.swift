@@ -171,8 +171,16 @@ struct WikiJobPage: View {
     var now: Date = Date()
 
     var body: some View {
+        #if os(macOS)
+        MacWikiJobPage(job: job, now: now)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         let row = WikiRunsLogic.row(job, now: now)
-        List {
+        return List {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(wikiRunStateLine(row, font: .orbitProse))

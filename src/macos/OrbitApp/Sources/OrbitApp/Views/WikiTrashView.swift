@@ -26,6 +26,14 @@ struct WikiTrashPage: View {
     @State private var purging: WikiTrashRow?
 
     var body: some View {
+        #if os(macOS)
+        MacWikiTrashPage(rows: rows, busy: busy, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section {
                 if rows.isEmpty {

@@ -382,6 +382,8 @@ struct AgentPanes: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #else
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     #endif
     let agents: AgentsModel
     let agent: Agent
@@ -1020,7 +1022,7 @@ struct AgentPanes: View {
             trashLine
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 20)
+        .padding(.top, macSidebarCollapsed ? 44 : 20)
         .padding(.bottom, 8)
         .background(OrbitTokens.Palette.bgBase)
     }
@@ -1061,27 +1063,17 @@ struct AgentPanes: View {
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             scopeMenu
-            Menu {
-                Button {
+            OrbitMenu(align: .trailing, minWidth: 180) {
+                OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", disabled: currentFolder == nil) {
                     renamingFolder = currentFolder
-                } label: {
-                    Label(SessionFolderCopy.rename, systemImage: "pencil")
                 }
-                .disabled(currentFolder == nil)
-                Button(role: .destructive) {
+                OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, disabled: currentFolder == nil) {
                     deletingFolder = currentFolder.map { SessionFolderDeletion(folder: $0) }
-                } label: {
-                    Label(SessionFolderCopy.delete, systemImage: "trash")
                 }
-                .disabled(currentFolder == nil)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+            } label: { isOpen in
+                MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 24, cornerRadius: 6,
+                                   font: .orbitListSubtitle, foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
             }
-            .macPlainMenu()
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
@@ -1092,27 +1084,29 @@ struct AgentPanes: View {
     /// The web's view menu at the head's right edge: Open, Completed or Trash, then (at the workspace root) New
     /// Folder… where folders show and the workspace's settings.
     private var scopeMenu: some View {
-        Menu {
-            Picker("View", selection: viewSelection) {
-                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            if folder == nil {
-                Divider()
-                if view != .trash {
-                    Button { namingFolder = true } label: {
-                        Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
+        OrbitMenu(align: .trailing, minWidth: 200) {
+            OrbitMenuSection {
+                for option in SessionView.pickerCases {
+                    OrbitMenuAction(option.title, selected: view == option) {
+                        viewSelection.wrappedValue = option
                     }
                 }
-                Button { showSettings = true } label: {
-                    Label("Workspace Settings…", systemImage: "gearshape")
+            }
+            if folder == nil {
+                OrbitMenuSection {
+                    if view != .trash {
+                        OrbitMenuAction(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus") {
+                            namingFolder = true
+                        }
+                    }
+                    OrbitMenuAction("Workspace Settings…", systemImage: "gearshape") {
+                        showSettings = true
+                    }
                 }
             }
         } label: {
             MacScopeMenuLabel(title: view.title)
         }
-        .macPlainMenu()
         .accessibilityLabel("Session view, \(view.title)")
         .help(folder == nil ? "Switch view, make a folder, or edit this workspace" : "Switch session view")
     }
@@ -2639,7 +2633,8 @@ struct AgentSessionRow: View {
                         Text(line.text).font(.orbitListSubtitle)
                             .foregroundStyle(lineColor(line.tone)).lineLimit(1)
                             // A full runner, run or batch: which one, and how its slots are taken.
-                            .help(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "")
+                            .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
+                                          delay: OrbitTooltipDefaults.textDelay)
                         if !rowMarks.isEmpty {
                             Spacer(minLength: 4)
                             SessionMarkPills(marks: rowMarks)
@@ -2808,7 +2803,11 @@ struct StatusGlyphView: View {
         Group {
             switch glyph.shape {
             case .spinner:
+                #if os(macOS)
+                SpinnerGlyph(color: color, size: box)
+                #else
                 SpinnerGlyph(color: color)
+                #endif
             case .symbol(let name) where glyph.pulse:
                 // The one state that moves without spinning: a background job in flight. Same
                 // symbol, same neutral tone as the still case — only the claim changes.
@@ -2818,7 +2817,7 @@ struct StatusGlyphView: View {
             }
         }
         .frame(width: box, height: box)
-        .help(glyph.label)
+        .orbitTooltip(glyph.label, delay: OrbitTooltipDefaults.textDelay)
         .accessibilityLabel(glyph.label)
     }
     private var color: Color {
@@ -2973,7 +2972,8 @@ struct BreathingGlyph: View {
     }
 }
 
-/// A self-drawn indeterminate spinner (a rotating ¾ arc) for the "working" glyph. SwiftUI's
+/// A self-drawn indeterminate spinner (a rotating ¼ arc matching web's Ant Design `LoadingOutlined`:
+/// 90° sweep, `72/1024` stroke width, 1s linear rotation) for the "working" glyph. SwiftUI's
 /// `ProgressView` bridges to a UIKit activity indicator that renders *blank* after a `List` row is
 /// detached and reattached — open a session and navigate back and the spinner vanishes (while the
 /// static SF Symbols survive). The angle is derived from `TimelineView(.animation)` rather than a
@@ -2984,12 +2984,21 @@ struct BreathingGlyph: View {
 /// wall-clock time, so no amount of re-rendering can change how fast it spins.
 struct SpinnerGlyph: View {
     let color: Color
-    private let period: Double = 0.85   // seconds per rotation; the steady "normal" cadence
+    var size: CGFloat = 13
+    /// Quarter-circle sweep and stroke ratio from `@ant-design/icons-svg`'s `LoadingOutlined`
+    /// (`viewBox="0 0 1024 1024"`, arc from 12 to 3 o'clock, outer radius 512, inner radius 440).
+    static let arcFraction: CGFloat = 0.25
+    static let strokeRatio: CGFloat = 72.0 / 1024.0
+    static func strokeWidth(for size: CGFloat) -> CGFloat {
+        max(1.0, size * strokeRatio)
+    }
+
+    private let period: Double = 1.0    // seconds per rotation; matches web's `loadingCircle 1s linear`
     /// One of these exists per *running* session row — and a session list, plus the drawer's Recents
     /// behind it, can show many at once. A bare `TimelineView(.animation)` redraws every one of them
     /// at the display's full rate (120Hz on ProMotion), so the cost of the list scaled with how many
     /// sessions were running, and it landed on the main thread exactly while scrolling. At 30Hz the
-    /// arc still turns ~12° per frame — indistinguishable from smooth for a 0.85s rotation — for a
+    /// arc still turns ~12° per frame — indistinguishable from smooth for a 1s rotation — for a
     /// quarter of the redraws. The angle stays a pure function of wall-clock time, so the rate has no
     /// effect on how fast it appears to spin.
     #if !os(macOS)
@@ -2999,8 +3008,8 @@ struct SpinnerGlyph: View {
     var body: some View {
         if liveRowCues {
             #if os(macOS)
-            MacSpinnerLayerView(color: color, period: period)
-                .frame(width: 13, height: 13)
+            MacSpinnerLayerView(color: color, period: period, size: size)
+                .frame(width: size, height: size)
             #else
             TimelineView(.animation(minimumInterval: frameInterval)) { context in
                 arc(angle: context.date.timeIntervalSinceReferenceDate
@@ -3015,11 +3024,13 @@ struct SpinnerGlyph: View {
         }
     }
     private func arc(angle: Double) -> some View {
-        Circle()
-            .trim(from: 0, to: 0.7)
-            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .frame(width: 13, height: 13)
-            .rotationEffect(.degrees(angle))
+        let lineWidth = Self.strokeWidth(for: size)
+        return Circle()
+            .inset(by: lineWidth / 2)
+            .trim(from: 0, to: Self.arcFraction)
+            .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(angle - 90))
     }
 }
 
@@ -3030,13 +3041,14 @@ struct SpinnerGlyph: View {
 private struct MacSpinnerLayerView: NSViewRepresentable {
     let color: Color
     let period: Double
+    let size: CGFloat
 
     func makeNSView(context: Context) -> SpinnerNSView {
-        SpinnerNSView(color: color, period: period)
+        SpinnerNSView(color: color, period: period, size: size)
     }
 
     func updateNSView(_ view: SpinnerNSView, context: Context) {
-        view.update(color: color, period: period)
+        view.update(color: color, period: period, size: size)
     }
 
     final class SpinnerNSView: NSView {
@@ -3044,28 +3056,24 @@ private struct MacSpinnerLayerView: NSViewRepresentable {
         private var currentColor: Color
         private var currentNSColor: NSColor
         private var period: Double
+        private var size: CGFloat
 
-        override var intrinsicContentSize: NSSize { NSSize(width: 13, height: 13) }
+        override var intrinsicContentSize: NSSize { NSSize(width: size, height: size) }
 
-        init(color: Color, period: Double) {
+        init(color: Color, period: Double, size: CGFloat) {
             self.currentColor = color
             self.currentNSColor = NSColor(color)
             self.period = period
-            super.init(frame: CGRect(x: 0, y: 0, width: 13, height: 13))
+            self.size = size
+            super.init(frame: CGRect(x: 0, y: 0, width: size, height: size))
             wantsLayer = true
             layer?.masksToBounds = false
 
-            let path = CGMutablePath()
-            path.addArc(center: CGPoint(x: 6.5, y: 6.5), radius: 5.5,
-                        startAngle: 0, endAngle: -0.7 * 2 * .pi, clockwise: true)
-            arcLayer.path = path
             arcLayer.fillColor = nil
-            arcLayer.lineWidth = 2
             arcLayer.lineCap = .round
-            arcLayer.bounds = CGRect(x: 0, y: 0, width: 13, height: 13)
-            arcLayer.position = CGPoint(x: 6.5, y: 6.5)
-            arcLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
             layer?.addSublayer(arcLayer)
+            rebuildGeometry()
+            applyBackingScale()
             applyStrokeColor()
             ensureSpinAnimation()
         }
@@ -3078,25 +3086,66 @@ private struct MacSpinnerLayerView: NSViewRepresentable {
             applyStrokeColor()
         }
 
+        override func viewDidChangeBackingProperties() {
+            super.viewDidChangeBackingProperties()
+            applyBackingScale()
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
+                applyBackingScale()
                 applyStrokeColor()
                 ensureSpinAnimation()
             }
         }
 
-        func update(color: Color, period: Double) {
+        func update(color: Color, period: Double, size: CGFloat) {
             if color != currentColor {
                 currentColor = color
                 currentNSColor = NSColor(color)
                 applyStrokeColor()
+            }
+            if size != self.size {
+                self.size = size
+                invalidateIntrinsicContentSize()
+                rebuildGeometry()
             }
             if period != self.period {
                 self.period = period
                 arcLayer.removeAnimation(forKey: "spin")
             }
             ensureSpinAnimation()
+        }
+
+        private func rebuildGeometry() {
+            let lineWidth = SpinnerGlyph.strokeWidth(for: size)
+            let center = size / 2
+            let radius = (size - lineWidth) / 2
+            let top = CGFloat.pi / 2
+            let path = CGMutablePath()
+            path.addArc(center: CGPoint(x: center, y: center), radius: radius,
+                        startAngle: top,
+                        endAngle: top - SpinnerGlyph.arcFraction * 2 * .pi,
+                        clockwise: true)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            arcLayer.path = path
+            arcLayer.lineWidth = lineWidth
+            arcLayer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+            arcLayer.position = CGPoint(x: center, y: center)
+            arcLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            CATransaction.commit()
+        }
+
+        private func applyBackingScale() {
+            let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+            if arcLayer.contentsScale != scale {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                arcLayer.contentsScale = scale
+                CATransaction.commit()
+            }
         }
 
         private func applyStrokeColor() {

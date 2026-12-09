@@ -44,6 +44,14 @@ struct MainView: View {
     @State private var macSidebarWidth: CGFloat = OrbitTokens.Sidebar.width
     /// Whether the main window is currently in native macOS fullscreen (traffic lights hidden).
     @State private var macWindowFullScreen = false
+    /// True during a sidebar collapse/expand animation so `MacPagePanel` defers intermediate
+    /// geometry threshold updates until the width glide settles.
+    @State private var macSidebarAnimating = false
+    /// Whether the pointer is peeking the collapsed sidebar from the window's leading edge.
+    @State private var macSidebarPeek = false
+    /// Pending hover open/close task for the edge-peek drawer so brisk cursor passes don't flicker.
+    @State private var macSidebarPeekTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var inSettings: Bool { model.selectedSection == .settings || model.selectedSection == .runners }
     #endif
 
@@ -88,52 +96,92 @@ struct MainView: View {
             // directly on the grey canvas (not `NavigationSplitView`, which macOS 26 wraps in a floating Liquid Glass
             // card), beside one white rounded panel holding the section's list and detail (`MacPagePanel`, which keeps
             // the page mounted under a task opened over it).
+            //
+            // When collapsed, the left drawer glides all the way to 0pt and `MacPagePanel` expands full-bleed
+            // (0pt top/side margins) so there is zero dead space above the right window; hovering the leading edge
+            // peeks the full drawer as an elevated overlay without shifting the workspace.
+            let sidebarOpen = columnVisibility == .all
+            let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
-                    if columnVisibility == .all {
-                        Group {
-                            if inSettings {
-                                SettingsMacSidebar(nav: settingsNav)
-                            } else {
-                                sidebar
-                            }
+                    ZStack(alignment: .topLeading) {
+                        if sidebarOpen {
+                            macSidebarContent
+                                .frame(width: macSidebarWidth)
+                                .overlay(alignment: .trailing) {
+                                    SidebarResizeHandle(width: $macSidebarWidth,
+                                                        range: OrbitTokens.Sidebar.minWidth...OrbitTokens.Sidebar.maxWidth)
+                                }
+                                .transition(.opacity)
                         }
-                        .frame(width: macSidebarWidth)
-                        .ignoresSafeArea(.container, edges: .top)
-                        .overlay(alignment: .trailing) {
-                            SidebarResizeHandle(width: $macSidebarWidth,
-                                                range: OrbitTokens.Sidebar.minWidth...OrbitTokens.Sidebar.maxWidth)
-                        }
-                    } else if !inSettings {
-                        CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
-                            .frame(width: OrbitTokens.Sidebar.collapsedWidth)
                     }
+                    .frame(width: sidebarContainerWidth, alignment: .leading)
+                    .clipped()
+
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
                                  taskSidebarRoomy: $macTaskSidebarRoomy,
-                                 sidebarVisible: columnVisibility == .all,
-                                 showsCollapsedRail: columnVisibility != .all && !inSettings)
+                                 sidebarVisible: sidebarOpen,
+                                 sidebarAnimating: macSidebarAnimating)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                if columnVisibility != .all {
-                    // When the rail is folded, keep the reopen button beside the traffic lights above the panel
-                    // in windowed mode, and shift it onto the leading edge in fullscreen once traffic lights hide.
-                    let reopenLeading: CGFloat = macWindowFullScreen
-                        ? (inSettings ? 16 : (OrbitTokens.Sidebar.collapsedWidth - 28) / 2)
-                        : SidebarBrandRow.trafficLightsWidth
-                    SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
-                        .padding(.leading, reopenLeading)
-                        .frame(height: OrbitTokens.Sidebar.brandHeight)
+                .ignoresSafeArea(.container, edges: .top)
+
+                if !sidebarOpen {
+                    // Hovering the leading edge below the traffic-light band peeks the collapsed drawer
+                    // as a floating overlay without pushing the workspace.
+                    Color.clear
+                        .frame(width: 8)
+                        .frame(maxHeight: .infinity)
+                        .padding(.top, SidebarBrandRow.windowedChromeBandHeight)
+                        .contentShape(Rectangle())
+                        .onHover { inside in
+                            if inside { scheduleMacSidebarPeek(open: true) }
+                        }
+                        .accessibilityHidden(true)
+
+                    if macSidebarPeek {
+                        macSidebarContent
+                            .frame(width: macSidebarWidth)
+                            .frame(maxHeight: .infinity)
+                            .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+                            .overlay(alignment: .trailing) {
+                                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                            }
+                            .shadow(color: .black.opacity(0.14), radius: 18, x: 6, y: 0)
+                            .ignoresSafeArea(.container, edges: .top)
+                            .onHover { inside in
+                                scheduleMacSidebarPeek(open: inside)
+                            }
+                            .onExitCommand { setMacSidebarPeek(false) }
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    } else {
+                        // Top-left collapsed chrome: sits directly beside the traffic lights (or at the leading
+                        // edge in fullscreen) inside the leftmost column's 38pt chrome band.
+                        let chromeLeading: CGFloat = macWindowFullScreen ? 14 : SidebarBrandRow.trafficLightsWidth
+                        HStack(spacing: 4) {
+                            SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
+                            SidebarSearchButton { model.searchOpen = true }
+                        }
+                        .padding(.leading, chromeLeading)
+                        .frame(height: SidebarBrandRow.windowedChromeBandHeight)
                         .ignoresSafeArea(.container, edges: .top)
+                        .transition(.opacity)
+                    }
                 }
             }
-            .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+            .background((sidebarOpen ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())
             .environment(\.toggleMacSidebar, toggleMacSidebar)
             .environment(\.macWindowFullScreen, macWindowFullScreen)
+            .environment(\.macSidebarCollapsed, !sidebarOpen)
             .onChange(of: model.selectedSection) { old, now in
                 // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
                 let was = old == .settings || old == .runners
                 if (now == .settings || now == .runners) && !was { settingsNav.back = old }
+                if macSidebarPeek { setMacSidebarPeek(false) }
+            }
+            .onChange(of: model.selectedAgentID) { _, _ in
+                if macSidebarPeek { setMacSidebarPeek(false) }
             }
             .onChange(of: model.settingsPageAsked) { _, page in
                 guard let page else { return }
@@ -144,6 +192,14 @@ struct MainView: View {
             .onReceive(NotificationCenter.default.publisher(for: .orbitToggleMacSidebar)) { _ in
                 toggleMacSidebar()
             }
+            // If the app launches with the sidebar collapsed, `SectionSidebar` is not mounted until opened —
+            // kick off the same guarded startup loads here so sections and shortcuts populate immediately.
+            .task { if model.agents?.items.isEmpty ?? true { await model.loadAgentsThenLand() } }
+            .task { if model.wiki?.spaces.isEmpty ?? true { await model.wiki?.loadSpaces() } }
+            .task { if model.projects?.projects.isEmpty ?? true { await model.projects?.load() } }
+            .task { if model.drive?.shown != true { await model.drive?.loadCapabilities() } }
+            .task { await model.scheduled?.load() }
+            .task { await model.followSharedWithMe() }
             .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 })
             // ⌘↑ / ⌘↓: step to the workspace above or below the open one in sidebar order, matching
             // web's TasksSidePanel (stays active even when the sidebar rail is collapsed).
@@ -177,7 +233,7 @@ struct MainView: View {
         #endif
         .onAppear {
             columnVisibility = sidebarVisible ? .all : .doubleColumn
-            refold()
+            refold(animated: false)
         }
         .onChange(of: columnVisibility) { _, now in
             #if os(iOS)
@@ -207,17 +263,90 @@ struct MainView: View {
     }
 
     #if os(macOS)
+    @ViewBuilder
+    private var macSidebarContent: some View {
+        if inSettings {
+            SettingsMacSidebar(nav: settingsNav)
+        } else {
+            sidebar
+        }
+    }
+
+    private var macSidebarToggleAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.12) : .snappy(duration: 0.24, extraBounce: 0)
+    }
+
+    /// Animate the flat Mac sidebar width between expanded (`macSidebarWidth`) and full-collapse (`0pt`),
+    /// deferring `MacPagePanel`'s docked-column threshold recalculations until the glide finishes.
+    private func setMacColumnVisibility(_ next: NavigationSplitViewVisibility, animated: Bool = true) {
+        guard columnVisibility != next else { return }
+        macSidebarPeekTask?.cancel()
+        macSidebarPeekTask = nil
+        if animated {
+            macSidebarAnimating = true
+            withAnimation(macSidebarToggleAnimation) {
+                if next == .all { macSidebarPeek = false }
+                columnVisibility = next
+            } completion: {
+                macSidebarAnimating = false
+            }
+        } else {
+            if next == .all { macSidebarPeek = false }
+            columnVisibility = next
+        }
+    }
+
     /// Fold or show the flat Mac sidebar, keeping `columnVisibility` / `sidebarVisible` in sync.
     private func toggleMacSidebar() {
-        columnVisibility = columnVisibility == .all ? .doubleColumn : .all
+        setMacColumnVisibility(columnVisibility == .all ? .doubleColumn : .all, animated: true)
+    }
+
+    private func scheduleMacSidebarPeek(open: Bool) {
+        macSidebarPeekTask?.cancel()
+        guard open != macSidebarPeek else { return }
+        let delayMs = open ? 120 : 180
+        macSidebarPeekTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(delayMs))
+            guard !Task.isCancelled else { return }
+            setMacSidebarPeek(open)
+        }
+    }
+
+    private func setMacSidebarPeek(_ open: Bool) {
+        macSidebarPeekTask?.cancel()
+        macSidebarPeekTask = nil
+        guard macSidebarPeek != open else { return }
+        withAnimation(macSidebarToggleAnimation) {
+            macSidebarPeek = open
+        }
     }
     #endif
 
     /// Folds an open first column while the chat column, task right sidebar, or a portrait window
     /// wants the width, and brings it back once none does — only if the shell folded it; one hidden
     /// by hand stays hidden.
-    private func refold() {
+    private func refold(animated: Bool = true) {
         let wantsFold = wikiChatColumn || portrait || taskSidebarColumn
+        #if os(macOS)
+        let willChange = (wantsFold && columnVisibility == .all) || (!wantsFold && folded && columnVisibility != .all)
+        if animated && willChange {
+            macSidebarPeekTask?.cancel()
+            macSidebarPeekTask = nil
+            macSidebarAnimating = true
+            withAnimation(macSidebarToggleAnimation) {
+                if !wantsFold, folded { macSidebarPeek = false }
+                applyRefold(wantsFold: wantsFold)
+            } completion: {
+                macSidebarAnimating = false
+            }
+            return
+        }
+        if !wantsFold, folded { macSidebarPeek = false }
+        #endif
+        applyRefold(wantsFold: wantsFold)
+    }
+
+    private func applyRefold(wantsFold: Bool) {
         if wantsFold, columnVisibility == .all {
             folded = true
             columnVisibility = .doubleColumn
@@ -777,11 +906,12 @@ private struct SidebarBrandRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.toggleMacSidebar) private var toggleSidebar
     @Environment(\.macWindowFullScreen) private var isFullScreen
+    @Environment(\.macSidebarCollapsed) private var isCollapsed
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
             SidebarSearchButton { model.searchOpen = true }
-            SidebarToggleButton(collapsed: false) { toggleSidebar?() }
+            SidebarToggleButton(collapsed: isCollapsed) { toggleSidebar?() }
         }
     }
 
@@ -904,10 +1034,22 @@ private struct ToggleMacSidebarKey: EnvironmentKey {
     static let defaultValue: (() -> Void)? = nil
 }
 
-private extension EnvironmentValues {
-    var toggleMacSidebar: (() -> Void)? {
+private struct MacSidebarCollapsedKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+extension EnvironmentValues {
+    fileprivate var toggleMacSidebar: (() -> Void)? {
         get { self[ToggleMacSidebarKey.self] }
         set { self[ToggleMacSidebarKey.self] = newValue }
+    }
+
+    /// True while the macOS left sidebar is collapsed to 0pt and `MacPagePanel` fills the window full-bleed.
+    /// The leftmost column's top header uses this to clear the 38pt traffic-lights + toggle chrome band while
+    /// keeping the right-hand conversation pane flush at the top of the window.
+    var macSidebarCollapsed: Bool {
+        get { self[MacSidebarCollapsedKey.self] }
+        set { self[MacSidebarCollapsedKey.self] = newValue }
     }
 }
 
@@ -1231,15 +1373,26 @@ struct AccountFooter: View {
     var body: some View {
         let display = model.user?.name ?? model.user?.email
         HStack(spacing: 0) {
-            Menu {
-                // Menu items must be real controls — a bare `Text` gets dropped by AppKit, so the email
-                // rides along as a Section header above the actions.
-                if let email = model.user?.email {
-                    Section(email) { accountActions }
-                } else {
-                    accountActions
+            OrbitMenu(side: .top, align: .leading, minWidth: 240) {
+                OrbitMenuSection(model.user?.email) {
+                    OrbitMenuAction(AppSection.settings.title, systemImage: "gearshape") {
+                        model.selectedSection = .settings
+                    }
+                    if isAdmin {
+                        OrbitMenuAction(AppSection.admin.title, systemImage: "shield") {
+                            model.selectedSection = .admin
+                        }
+                    }
+                    OrbitMenuAction(AppSection.following.title, systemImage: "eye") {
+                        model.selectedSection = .following
+                    }
                 }
-            } label: {
+                OrbitMenuSection {
+                    OrbitMenuAction("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                        model.logout()
+                    }
+                }
+            } label: { isOpen in
                 // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
                 HStack(spacing: collapsed ? 0 : 10) {
                     AccountAvatar(name: display)
@@ -1256,30 +1409,14 @@ struct AccountFooter: View {
                        alignment: collapsed ? .center : .leading)
                 .background(
                     RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                        .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+                        .fill(isOpen ? OrbitTokens.Palette.fillMuted : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
                 )
                 .contentShape(Rectangle())
             }
-            // `.button` style + plain button + hidden indicator renders the custom label as-is (no
-            // chevron, no swallowed label) — unlike `.borderlessButton`, which dropped the whole row.
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
             .onHover { hovering = $0 }
-            .help(collapsed ? (display ?? "Account") : "")
+            .orbitTooltip(collapsed ? (display ?? "Account") : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
-    }
-
-    @ViewBuilder
-    private var accountActions: some View {
-        Button(AppSection.settings.title) { model.selectedSection = .settings }
-        if isAdmin {
-            Button(AppSection.admin.title) { model.selectedSection = .admin }
-        }
-        Button(AppSection.following.title) { model.selectedSection = .following }
-        Divider()
-        Button("Sign out", role: .destructive) { model.logout() }
     }
 }
 
@@ -1294,10 +1431,12 @@ struct MacPagePanel: View {
     var settingsNav: SettingsMacNav? = nil
     /// Reports whether this panel currently has room to dock a task right sidebar beside the conversation.
     @Binding var taskSidebarRoomy: Bool
-    /// Whether the left sidebar is open; when collapsed, the panel drops below the window's traffic lights and toggle.
+    /// Whether the left sidebar is open; when collapsed, the panel expands full-bleed (0pt inset) so
+    /// there is zero empty space above the right window.
     var sidebarVisible: Bool = true
-    /// Whether the collapsed icon rail sits to the left of this panel (when true, no extra leading gap is needed).
-    var showsCollapsedRail: Bool = false
+    /// True while a sidebar collapse/expand animation is in flight so docked-column geometry thresholds
+    /// settle once on completion instead of re-evaluating on every interpolated frame.
+    var sidebarAnimating: Bool = false
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
     /// Width of the right-hand Project Sessions panel, persisted across launches (web `orbit.projectColWidth`).
@@ -1308,6 +1447,9 @@ struct MacPagePanel: View {
     /// Docked task-sidebar width derived from panel geometry (clamped or `nil`), so resizing across
     /// narrow or wide windows does not re-evaluate `MacPagePanel.body` on every pixel.
     @State private var dockedSidebarWidth: Double? = nil
+    /// Latest measured widths saved while `sidebarAnimating` is true and applied once the glide finishes.
+    @State private var pendingDetailWidth: CGFloat?
+    @State private var pendingDockedSidebarWidth: Double??
 
     private var projectColWidthBinding: Binding<CGFloat> {
         Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
@@ -1321,9 +1463,11 @@ struct MacPagePanel: View {
 
     var body: some View {
         let detail = showsDetail
-        // The web's project page is the whole panel, its list hidden; `← Back` returns to it.
-        let pageOnly = detail && section == .projects
-            && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil)
+        // The web's project page, Wiki Settings, Trash and Review are full-panel pages with no directory column.
+        let pageOnly = detail && (
+            (section == .projects && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil))
+            || (section == .wiki && (model.nav.wikiSettingsOnTop || model.nav.wikiTrashOnTop || model.nav.wikiReviewOnTop))
+        )
         let range = Self.listWidth(section)
         let width = listWidths[section] ?? range.ideal
         let showsProjectColumnHost = section == .agents
@@ -1336,6 +1480,8 @@ struct MacPagePanel: View {
             ? model.macProjectColumnAddress : nil
         let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
+        let panelInset: CGFloat = sidebarVisible ? OrbitTokens.Space.panelGap : 0
+        let panelRadius: CGFloat = sidebarVisible ? OrbitTokens.Radius.panel : 0
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 if !pageOnly {
@@ -1378,28 +1524,36 @@ struct MacPagePanel: View {
             // Clamp the panel's minimum width to 0 before clipping/measuring so wide children (or a docked
             // right column while shrinking from fullscreen) never push the outer HStack past the window edge.
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            // Content and column dividers clip cleanly inside all four corners of the panel, including the top corners
-            // now that the whole panel extends into the top titlebar band to 8pt below the window's top.
-            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-            .background { panelSurface }
+            // Content and column dividers clip cleanly inside all four corners of the panel when framed
+            // beside the open sidebar, and sit flush edge-to-edge when the sidebar collapses to 0pt.
+            .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+            .background { panelSurface(radius: panelRadius) }
 
             if dockedTask, let dockedSidebarWidth {
-                Spacer().frame(width: OrbitTokens.Space.panelGap)
+                if sidebarVisible {
+                    Spacer().frame(width: OrbitTokens.Space.panelGap)
+                } else {
+                    Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                }
                 TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
                     .frame(width: CGFloat(dockedSidebarWidth))
                     .frame(maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-                    .background { panelSurface }
+                    .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+                    .background { panelSurface(radius: panelRadius) }
             } else if let address = dockedProjectAddress {
                 // Web `.app-shell .session-project-column`: a second white rounded panel separated by
-                // the 8pt canvas gap (which doubles as a drag resize handle), never glued inside panel 1.
-                PanelGapDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                // the 8pt canvas gap while framed, or a 1pt draggable hairline while full-bleed.
+                if sidebarVisible {
+                    PanelGapDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                } else {
+                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                }
                 SessionProjectPage(address: address, rowNavigation: .selection,
                                    onClose: { model.setMacProjectColumnFolded(true) })
                     .frame(width: projectColWidthBinding.wrappedValue)
                     .frame(maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-                    .background { panelSurface }
+                    .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+                    .background { panelSurface(radius: panelRadius) }
             }
         }
         // Keep the panel container bound to the window's proposed width so `onGeometryChange` always
@@ -1421,41 +1575,68 @@ struct MacPagePanel: View {
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             section == .agents
-                ? max(0, proxy.size.width - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+                ? max(0, proxy.size.width - (pageOnly ? 0 : width) - panelInset)
                 : -1
         } action: { detailWidth in
             guard section == .agents, detailWidth >= 0 else { return }
-            model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
-                                               columnWidth: Double(projectColWidthBinding.wrappedValue))
-            if model.macProjectColumnOverlay {
-                if overlayDetailWidth != detailWidth { overlayDetailWidth = detailWidth }
-            } else if overlayDetailWidth != nil {
-                overlayDetailWidth = nil
+            if sidebarAnimating {
+                pendingDetailWidth = detailWidth
+                return
             }
+            applyDetailWidth(detailWidth)
         }
         .onExitCommand {
             if showsProjectColumnHost, !dockedTask, model.macProjectColumnAddress != nil {
                 model.setMacProjectColumnFolded(true)
             }
         }
-        .padding(.top, sidebarVisible ? OrbitTokens.Space.panelGap : OrbitTokens.Sidebar.brandHeight)
-        .padding(.leading, (sidebarVisible || showsCollapsedRail) ? 0 : OrbitTokens.Space.panelGap)
-        .padding(.trailing, OrbitTokens.Space.panelGap)
-        .padding(.bottom, OrbitTokens.Space.panelGap)
+        .padding(.top, panelInset)
+        .padding(.leading, 0)
+        .padding(.trailing, panelInset)
+        .padding(.bottom, panelInset)
         .ignoresSafeArea(.container, edges: .top)
-        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+        .background((sidebarVisible ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())
         .orbitDetailTopChrome()
         .onGeometryChange(for: Double?.self) { proxy in
-            let available = Double(proxy.size.width - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+            let available = Double(proxy.size.width - (pageOnly ? 0 : width) - panelInset)
             return TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: available)?.rounded()
         } action: { nextWidth in
-            if dockedSidebarWidth != nextWidth {
-                dockedSidebarWidth = nextWidth
+            if sidebarAnimating {
+                pendingDockedSidebarWidth = nextWidth
+                return
             }
-            let roomy = nextWidth != nil
-            if taskSidebarRoomy != roomy {
-                taskSidebarRoomy = roomy
+            applyDockedSidebarWidth(nextWidth)
+        }
+        .onChange(of: sidebarAnimating) { _, animating in
+            guard !animating else { return }
+            if let detailWidth = pendingDetailWidth {
+                pendingDetailWidth = nil
+                if section == .agents { applyDetailWidth(detailWidth) }
             }
+            if let nextWidth = pendingDockedSidebarWidth {
+                pendingDockedSidebarWidth = nil
+                applyDockedSidebarWidth(nextWidth)
+            }
+        }
+    }
+
+    private func applyDetailWidth(_ detailWidth: CGFloat) {
+        model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
+                                           columnWidth: Double(projectColWidthBinding.wrappedValue))
+        if model.macProjectColumnOverlay {
+            if overlayDetailWidth != detailWidth { overlayDetailWidth = detailWidth }
+        } else if overlayDetailWidth != nil {
+            overlayDetailWidth = nil
+        }
+    }
+
+    private func applyDockedSidebarWidth(_ nextWidth: Double?) {
+        if dockedSidebarWidth != nextWidth {
+            dockedSidebarWidth = nextWidth
+        }
+        let roomy = nextWidth != nil
+        if taskSidebarRoomy != roomy {
+            taskSidebarRoomy = roomy
         }
     }
 
@@ -1470,16 +1651,15 @@ struct MacPagePanel: View {
     }
 
     /// `.app-shell .app-main > .app-view` (and its docked right sidebar sibling): white, a 1pt `--border-subtle` edge,
-    /// 12pt corners, a faint shadow. Drawn behind each clipped panel so the shadow hugs the card without re-rasterizing
-    /// scrolling content.
-    private var panelSurface: some View {
-        RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
+    /// 12pt corners, a faint shadow when framed beside the open sidebar; seamless flat surface when full-bleed.
+    private func panelSurface(radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(OrbitTokens.Palette.bgBase)
             .overlay(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
-                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: sidebarVisible ? 1 : 0)
             )
-            .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
+            .shadow(color: .black.opacity(sidebarVisible ? 0.04 : 0), radius: 1, y: 1)
     }
 
     /// `.app-shell .session-project-column-over`: the same rounded panel floating one level up over
@@ -1535,6 +1715,8 @@ struct MacPagePanel: View {
         case .scheduled: return (400, 520, 760)
         // 600 at 1100 leaves the chat column the width it had beside the old 320 sidebar without squeezing the 280 one.
         case .drive: return (480, 600, 1000)
+        // Matches web `WIKI_DIRECTORY_WIDTH` ({ initial: 248, min: 200, max: 480 }).
+        case .wiki: return (200, 248, 480)
         default: return (240, 320, 480)
         }
     }
@@ -1546,6 +1728,7 @@ struct MacPagePanel: View {
 /// the Wiki, a machine's page) get none.
 private struct MacPageHeader: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     let section: AppSection
 
     var body: some View {
@@ -1563,7 +1746,7 @@ private struct MacPageHeader: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
-            .padding(.top, 20)
+            .padding(.top, macSidebarCollapsed ? 44 : 20)
             .padding(.bottom, 8)
             .accessibilityAddTraits(.isHeader)
         }

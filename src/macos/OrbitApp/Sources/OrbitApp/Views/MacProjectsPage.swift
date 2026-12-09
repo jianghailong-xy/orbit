@@ -7,6 +7,7 @@ import OrbitKit
 /// and the order inside it are OrbitKit's (`ProjectAttention`), as on the phone.
 struct MacProjectsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
@@ -27,7 +28,8 @@ struct MacProjectsPage: View {
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
-                .padding(.vertical, 24)
+                .padding(.top, macSidebarCollapsed ? 44 : 24)
+                .padding(.bottom, 24)
             }
         }
         .task { await store.load() }

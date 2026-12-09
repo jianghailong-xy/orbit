@@ -228,7 +228,7 @@ final class MacPlaceMenuController {
     static let submenuWidth: CGFloat = 250
     static let menuMaxHeight: CGFloat = 440
     static let submenuMaxHeight: CGFloat = 400
-    static let shadowInset: CGFloat = 20
+    static let shadowInset: CGFloat = OrbitTokens.Menu.shadowInset
 
     private weak var parentWindow: NSWindow?
     private weak var anchorView: NSView?
@@ -597,15 +597,16 @@ struct MacPlaceMenuCard: View {
         }
         .frame(width: MacPlaceMenuController.menuWidth)
         .frame(maxHeight: MacPlaceMenuController.menuMaxHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Menu.cornerRadius, style: .continuous))
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(OrbitTokens.Palette.bgBase)
-                .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+            RoundedRectangle(cornerRadius: OrbitTokens.Menu.cornerRadius, style: .continuous)
+                .fill(OrbitTokens.Menu.background)
+                .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
+                .shadow(color: .black.opacity(0.04), radius: 3, y: 2)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+            RoundedRectangle(cornerRadius: OrbitTokens.Menu.cornerRadius, style: .continuous)
+                .strokeBorder(OrbitTokens.Menu.border, lineWidth: 1)
         )
         .coordinateSpace(name: "placeMenu")
         .onPreferenceChange(RowFramesPreferenceKey.self) { frames in
@@ -699,8 +700,8 @@ struct MacPlaceMenuCard: View {
                     }
                 }
             }
-            .padding(.horizontal, 6)
-            .padding(.bottom, 6)
+            .padding(.horizontal, OrbitTokens.Menu.cardPadding)
+            .padding(.bottom, OrbitTokens.Menu.cardPadding)
         }
     }
 
@@ -743,8 +744,8 @@ struct MacPlaceMenuCard: View {
                     }
                 }
             }
-            .padding(.horizontal, 6)
-            .padding(.bottom, 6)
+            .padding(.horizontal, OrbitTokens.Menu.cardPadding)
+            .padding(.bottom, OrbitTokens.Menu.cardPadding)
         }
     }
 
@@ -788,19 +789,20 @@ struct MacPlaceSubmenuCard: View {
                     }
                 }
             }
-            .padding(6)
+            .padding(OrbitTokens.Menu.cardPadding)
         }
         .frame(width: MacPlaceMenuController.submenuWidth)
         .frame(maxHeight: MacPlaceMenuController.submenuMaxHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Menu.cornerRadius, style: .continuous))
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(OrbitTokens.Palette.bgBase)
-                .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+            RoundedRectangle(cornerRadius: OrbitTokens.Menu.cornerRadius, style: .continuous)
+                .fill(OrbitTokens.Menu.background)
+                .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
+                .shadow(color: .black.opacity(0.04), radius: 3, y: 2)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+            RoundedRectangle(cornerRadius: OrbitTokens.Menu.cornerRadius, style: .continuous)
+                .strokeBorder(OrbitTokens.Menu.border, lineWidth: 1)
         )
         .onHover { onHoverChange($0) }
     }
@@ -814,8 +816,8 @@ private struct MacPlaceWorkspaceRow: View {
     let action: () -> Void
 
     private var backgroundFill: Color {
-        if workspace.isCurrent { return OrbitTokens.Palette.brandTint }
-        if isHovered || isSubmenuOpen { return OrbitTokens.Palette.bgHover }
+        if workspace.isCurrent { return OrbitTokens.Menu.itemSelectedBg }
+        if isHovered || isSubmenuOpen { return OrbitTokens.Menu.itemHoverBg }
         return .clear
     }
 
@@ -863,7 +865,7 @@ private struct MacPlaceWorkspaceRow: View {
             .padding(.vertical, workspace.showMachineName ? 5 : 7)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                RoundedRectangle(cornerRadius: OrbitTokens.Menu.itemCornerRadius, style: .continuous)
                     .fill(backgroundFill)
             )
             .contentShape(Rectangle())
@@ -912,8 +914,8 @@ private struct MacPlaceFolderRow: View {
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
-                    .fill(isSelected ? OrbitTokens.Palette.brandTint : hovering ? OrbitTokens.Palette.bgHover : .clear)
+                RoundedRectangle(cornerRadius: OrbitTokens.Menu.itemCornerRadius, style: .continuous)
+                    .fill(isSelected ? OrbitTokens.Menu.itemSelectedBg : hovering ? OrbitTokens.Menu.itemHoverBg : .clear)
             )
             .contentShape(Rectangle())
         }
@@ -957,8 +959,8 @@ private struct MacPlaceSearchFolderRow: View {
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
-                    .fill(hit.isCurrent ? OrbitTokens.Palette.brandTint : hovering ? OrbitTokens.Palette.bgHover : .clear)
+                RoundedRectangle(cornerRadius: OrbitTokens.Menu.itemCornerRadius, style: .continuous)
+                    .fill(hit.isCurrent ? OrbitTokens.Menu.itemSelectedBg : hovering ? OrbitTokens.Menu.itemHoverBg : .clear)
             )
             .contentShape(Rectangle())
         }

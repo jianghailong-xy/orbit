@@ -59,6 +59,7 @@ struct SessionSearchView: View {
 
     @State private var query = ""
     @State private var hits: [SessionSearchHit] = []
+    @State private var wikiHits: [WikiGlobalSearchHit] = []
     @State private var contentSearched = true
     @State private var loading = false
     /// Matches the server found, which is more than `hits` whenever the page was capped — the
@@ -74,6 +75,8 @@ struct SessionSearchView: View {
     @State private var hoveredID: String?
     @State private var hoveringClose = false
     #endif
+
+    private var wikiOn: Bool { model.wiki?.shown == true }
 
     var body: some View {
         #if os(macOS)
@@ -105,18 +108,63 @@ struct SessionSearchView: View {
             macSectionHeader
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        if !shownQuery.isEmpty && !wikiHits.isEmpty {
+                            HStack(spacing: 6) {
+                                Text(WikiCopy.title)
+                                Text("\(wikiHits.count)").foregroundStyle(.tertiary)
+                            }
+                            .font(.orbitLabel.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 2)
+                            .padding(.bottom, 4)
+
+                            ForEach(Array(wikiHits.enumerated()), id: \.element.id) { index, hit in
+                                let rowKey = "wiki:\(hit.id)"
+                                let highlighted = highlightedIndex == index || hoveredID == rowKey
+                                Button { openWiki(hit) } label: {
+                                    WikiPaletteSearchRow(hit: hit)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                                                .fill(highlighted ? Color.primary.opacity(0.07) : Color.clear)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .id(rowKey)
+                                .onHover { inside in
+                                    if inside { hoveredID = rowKey } else if hoveredID == rowKey { hoveredID = nil }
+                                }
+                            }
+
+                            if !hits.isEmpty {
+                                HStack(spacing: 6) {
+                                    Text("Sessions")
+                                    Text("\(hits.count)").foregroundStyle(.tertiary)
+                                }
+                                .font(.orbitLabel.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 10)
+                                .padding(.bottom, 4)
+                            }
+                        }
+
                         ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
-                            let highlighted = highlightedIndex == index || hoveredID == hit.id
+                            let globalIndex = (shownQuery.isEmpty ? 0 : wikiHits.count) + index
+                            let rowKey = "session:\(hit.id)"
+                            let highlighted = highlightedIndex == globalIndex || hoveredID == rowKey
                             Button { open(hit) } label: {
                                 MacSessionSearchRow(hit: hit, query: shownQuery, highlighted: highlighted)
                             }
                             .buttonStyle(.plain)
-                            .id(hit.id)
+                            .id(rowKey)
                             .onHover { inside in
                                 if inside {
-                                    hoveredID = hit.id
-                                } else if hoveredID == hit.id {
+                                    hoveredID = rowKey
+                                } else if hoveredID == rowKey {
                                     hoveredID = nil
                                 }
                             }
@@ -126,8 +174,14 @@ struct SessionSearchView: View {
                     .padding(.bottom, 12)
                 }
                 .onChange(of: highlightedIndex) { _, idx in
-                    guard let idx, hits.indices.contains(idx) else { return }
-                    proxy.scrollTo(hits[idx].id)
+                    guard let idx else { return }
+                    let wikiCount = shownQuery.isEmpty ? 0 : wikiHits.count
+                    if idx < wikiCount {
+                        proxy.scrollTo("wiki:\(wikiHits[idx].id)")
+                    } else {
+                        let sIdx = idx - wikiCount
+                        if hits.indices.contains(sIdx) { proxy.scrollTo("session:\(hits[sIdx].id)") }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,7 +195,7 @@ struct SessionSearchView: View {
                 .font(.orbitSidebarIcon)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("Search sessions", text: $query)
+            TextField(wikiOn ? "Search sessions and the wiki…" : "Search sessions", text: $query)
                 .textFieldStyle(.plain)
                 .font(.orbitComposer)
                 .foregroundStyle(.primary)
@@ -211,8 +265,12 @@ struct SessionSearchView: View {
         return hits.count == 1 ? "1 result" : "\(hits.count) results"
     }
 
+    private var macTotalRows: Int {
+        (shownQuery.isEmpty ? 0 : wikiHits.count) + hits.count
+    }
+
     private func stepSelection(_ delta: Int) -> KeyPress.Result {
-        guard let next = SessionSearchSelection.step(current: highlightedIndex, delta: delta, count: hits.count) else {
+        guard let next = SessionSearchSelection.step(current: highlightedIndex, delta: delta, count: macTotalRows) else {
             return .ignored
         }
         hoveredID = nil
@@ -221,8 +279,13 @@ struct SessionSearchView: View {
     }
 
     private func openHighlighted() {
-        guard let idx = SessionSearchSelection.openIndex(current: highlightedIndex, count: hits.count) else { return }
-        open(hits[idx])
+        guard let idx = SessionSearchSelection.openIndex(current: highlightedIndex, count: macTotalRows) else { return }
+        let wikiCount = shownQuery.isEmpty ? 0 : wikiHits.count
+        if idx < wikiCount {
+            openWiki(wikiHits[idx])
+        } else {
+            open(hits[idx - wikiCount])
+        }
     }
     #else
     private var iosBody: some View {
@@ -231,16 +294,40 @@ struct SessionSearchView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 List {
-                    ForEach(hits) { hit in
-                        Button { open(hit) } label: { SessionSearchRow(hit: hit, query: shownQuery) }
-                            .buttonStyle(.plain)
+                    if !shownQuery.isEmpty && !wikiHits.isEmpty {
+                        Section {
+                            ForEach(wikiHits) { hit in
+                                Button { openWiki(hit) } label: { WikiPaletteSearchRow(hit: hit) }
+                                    .buttonStyle(.plain)
+                            }
+                        } header: {
+                            HStack(spacing: 6) {
+                                Text(WikiCopy.title)
+                                Text("\(wikiHits.count)").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if !hits.isEmpty {
+                        Section {
+                            ForEach(hits) { hit in
+                                Button { open(hit) } label: { SessionSearchRow(hit: hit, query: shownQuery) }
+                                    .buttonStyle(.plain)
+                            }
+                        } header: {
+                            if !shownQuery.isEmpty && !wikiHits.isEmpty {
+                                HStack(spacing: 6) {
+                                    Text("Sessions")
+                                    Text("\(hits.count)").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                 }
                 .overlay { emptyState }
                 footer
             }
-            .searchable(text: $query, prompt: "Search sessions")
-            .navigationTitle("Search Sessions")
+            .searchable(text: $query, prompt: wikiOn ? "Search sessions and the wiki…" : "Search sessions")
+            .navigationTitle(wikiOn ? "Search" : "Search Sessions")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     // `.cancelAction` is what binds Esc — the placement above only decides where the
@@ -264,7 +351,8 @@ struct SessionSearchView: View {
                     .foregroundStyle(.secondary)
             } else {
                 Text(shownQuery.isEmpty ? "Recent sessions"
-                                        : "IDs, titles, messages, agents and tasks")
+                                        : wikiOn ? "Wiki entries, session titles, messages, workspaces and tasks"
+                                                 : "IDs, titles, messages, agents and tasks")
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -278,7 +366,7 @@ struct SessionSearchView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if hits.isEmpty && !loading {
+        if hits.isEmpty && wikiHits.isEmpty && !loading {
             ContentUnavailableView(
                 shownQuery.isEmpty ? "No sessions yet" : "No matches",
                 systemImage: "magnifyingglass",
@@ -298,16 +386,29 @@ struct SessionSearchView: View {
         }
         loading = true
         defer { loading = false }
-        guard let res = await model.searchSessions(q) else { return }
+        let wikiTask: Task<[WikiGlobalSearchHit], Never>? = (!q.isEmpty && wikiOn)
+            ? Task { await model.wiki?.searchAllSpaces(q) ?? [] }
+            : nil
+        defer { wikiTask?.cancel() }
+        let res = await model.searchSessions(q)
+        let foundWiki = await wikiTask?.value ?? []
         if Task.isCancelled { return }
-        hits = res.hits
-        contentSearched = res.contentSearched
-        total = res.effectiveTotal
-        shownQuery = res.q
+        wikiHits = foundWiki
+        if let res {
+            hits = res.hits
+            contentSearched = res.contentSearched
+            total = res.effectiveTotal
+            shownQuery = res.q
+        } else {
+            hits = []
+            shownQuery = q
+        }
         #if os(macOS)
         highlightedIndex = nil
-        if let hovered = hoveredID, !hits.contains(where: { $0.id == hovered }) {
-            hoveredID = nil
+        if let hovered = hoveredID {
+            let valid = hits.contains { "session:\($0.id)" == hovered }
+                || (!shownQuery.isEmpty && wikiHits.contains { "wiki:\($0.id)" == hovered })
+            if !valid { hoveredID = nil }
         }
         #endif
     }
@@ -315,6 +416,57 @@ struct SessionSearchView: View {
     private func open(_ hit: SessionSearchHit) {
         model.route(to: .session(hit.id))
         dismiss()
+    }
+
+    private func openWiki(_ hit: WikiGlobalSearchHit) {
+        if let slug = hit.spaceSlug, !slug.isEmpty {
+            model.wiki?.selectedSlug = slug
+        }
+        model.openWikiEntry(hit.id)
+        dismiss()
+    }
+}
+
+/// One wiki entry hit inside the ⌘K search palette, mirroring `WikiRow` in `SessionSearch.tsx`.
+private struct WikiPaletteSearchRow: View {
+    let hit: WikiGlobalSearchHit
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: WikiGlyph.kind(hit.kind))
+                .font(.orbitSubtext)
+                .foregroundStyle(WikiGlyph.kindTone(hit.kind))
+                .frame(width: 18)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(hit.title ?? hit.id).lineLimit(1)
+                    Spacer(minLength: 6)
+                    if let trust = hit.trust, trust != .unknown {
+                        WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                    }
+                }
+                let meta = [
+                    hit.kind.map(WikiCopy.kindLabel),
+                    hit.topics?.first,
+                    hit.spaceSlug,
+                ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if let summary = hit.summary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
     }
 }
 

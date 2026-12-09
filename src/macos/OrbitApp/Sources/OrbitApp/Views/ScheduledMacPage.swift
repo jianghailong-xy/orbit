@@ -14,6 +14,7 @@ private typealias SC = ScheduleCopy
 /// The timeline column (web board 01 ① ② ③ ⑤).
 struct ScheduledMacPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @State private var typed = ""
     @State private var asking = false
     @AppStorage("scheduled.quickAddWorkspace") private var chosenWorkspace = ""
@@ -86,7 +87,7 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            .padding(.top, 24)
+            .padding(.top, macSidebarCollapsed ? 44 : 24)
             .padding(.bottom, 28)
         }
         .task {
@@ -140,19 +141,24 @@ struct ScheduledMacPage: View {
         let label = scheduled.workspaceFilter.flatMap { id in scheduled.workspaces.first { $0.id == id }?.name }
             ?? SC.Page.allWorkspaces
         return HStack {
-            Menu {
-                Button(SC.Page.allWorkspaces) { scheduled.workspaceFilter = nil }
-                ForEach(scheduled.workspaces, id: \.id) { w in
-                    Button(w.name) { scheduled.workspaceFilter = w.id }
+            OrbitMenu(align: .leading, minWidth: 200) {
+                OrbitMenuAction(SC.Page.allWorkspaces, selected: scheduled.workspaceFilter == nil) {
+                    scheduled.workspaceFilter = nil
                 }
-            } label: {
-                Text("\(label) ▾").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text1)
+                for w in scheduled.workspaces {
+                    OrbitMenuAction(w.name, selected: scheduled.workspaceFilter == w.id) {
+                        scheduled.workspaceFilter = w.id
+                    }
+                }
+            } label: { isOpen in
+                Text("\(label) ▾")
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(isOpen ? OrbitTokens.Palette.bgHover : Color.clear))
+                    .overlay(Capsule().strokeBorder(OrbitTokens.Palette.border))
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
             .fixedSize()
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(OrbitTokens.Palette.border))
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
         }
@@ -276,18 +282,21 @@ struct ScheduledMacPage: View {
                 }
                 .accessibilityIdentifier("schedule-quick-add")
             if let workspace {
-                Menu {
-                    ForEach(agents) { agent in
-                        Button(agent.name) { chosenWorkspace = agent.id }
+                OrbitMenu(side: .top, align: .trailing, minWidth: 180) {
+                    for agent in agents {
+                        OrbitMenuAction(agent.name, selected: agent.id == workspace.id) {
+                            chosenWorkspace = agent.id
+                        }
                     }
-                } label: {
-                    Text("\(workspace.name) ▾").font(.orbitLabel)
+                } label: { isOpen in
+                    Text("\(workspace.name) ▾")
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(isOpen ? OrbitTokens.Palette.bgHover : Color.clear))
+                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
                 .accessibilityIdentifier("schedule-quick-add-workspace")
             }
             if !typed.isEmpty {

@@ -438,28 +438,24 @@ struct ProjectLandingsWindowView: View {
     }
 
     private var windowMenu: some View {
-        Menu {
+        OrbitMenu(align: .trailing, minWidth: 200) {
             if let coordinator = model?.coordinatorID {
-                Button(LandingPageCopy.openCoordinator) { open("orbit-session", coordinator) }
+                OrbitMenuAction(LandingPageCopy.openCoordinator, systemImage: "bubble.left") {
+                    open("orbit-session", coordinator)
+                }
             }
             if let projectID = model?.projectID ?? projectID {
-                Button(SessionProjectCopy.openProject) { open("orbit-project", projectID) }
+                OrbitMenuAction(SessionProjectCopy.openProject, systemImage: "square.grid.2x2") {
+                    open("orbit-project", projectID)
+                }
             }
-        } label: {
+        } label: { isOpen in
             #if os(iOS)
             Image(systemName: "ellipsis")
             #else
-            Image(systemName: "ellipsis.circle")
-                .font(.orbitGlyph)
+            MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 28, cornerRadius: 8)
             #endif
         }
-        // The board's plain ⋯ rather than macOS's pull-down bezel (iOS's Menu already draws one).
-        #if os(macOS)
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .frame(width: 28)
-        #endif
         .accessibilityIdentifier("landings-more")
         .accessibilityLabel("More actions")
     }

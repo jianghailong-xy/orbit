@@ -76,7 +76,7 @@ struct SessionProjectRowView: View {
     private var projectGlyph: some View {
         Group {
             if row.indicator == .running {
-                SpinnerGlyph(color: .secondary)
+                SpinnerGlyph(color: .secondary, size: glyphBox)
             } else {
                 Image(systemName: AppSection.projects.systemImage)
                     .font(.orbitGlyph)
@@ -349,6 +349,13 @@ struct SessionProjectListRow: View {
                 draggable: navigation == .selection && SessionFolderDrag.draggable(
                     projectCoordinator: coordinator, view: view, dropTargets: dropTargets),
                 drag: drag, dragTitle: row.title,
+                hoverMenuItems: { _ in
+                    #if os(macOS)
+                    SessionProjectListRow.menuNodes(row: row, view: view, agentID: agentID, app: app, onMove: onMove)
+                    #else
+                    []
+                    #endif
+                },
                 content: { SessionProjectRowView(row: row).equatable() },
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
         } else {
@@ -466,6 +473,68 @@ struct SessionProjectListRow: View {
         }
     }
 }
+
+#if os(macOS)
+extension SessionProjectListRow {
+    @MainActor
+    static func menuNodes(
+        row: SessionProjectRow,
+        view: SessionView,
+        agentID: String,
+        app: AppModel,
+        onMove: @escaping (Session) -> Void
+    ) -> [OrbitMenuNode] {
+        let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
+        let held = app.sessions + (app.agents?.allSessions ?? [])
+        let canOpenSession: Bool
+        if case .session = row.target { canOpenSession = true } else { canOpenSession = false }
+
+        var nodes: [OrbitMenuNode] = []
+        if row.offersComplete(in: view) {
+            nodes.append(.section(header: nil, items: [
+                .action(OrbitMenuAction(SessionProjectCopy.complete, systemImage: "checkmark") {
+                    app.completeProjectSessions(row)
+                })
+            ]))
+        }
+        nodes.append(.section(header: nil, items: [
+            .action(OrbitMenuAction(SessionProjectCopy.openSession, systemImage: "bubble.left", disabled: !canOpenSession) {
+                if case .session(let id) = row.target, let session = held.first(where: { $0.id == id }) {
+                    app.openMacProjectSessions(address, opening: session)
+                }
+            }),
+            .action(OrbitMenuAction(SessionProjectCopy.sessions, systemImage: "list.bullet") {
+                app.openMacProjectSessions(address)
+            }),
+            .action(OrbitMenuAction(SessionProjectCopy.openProject, systemImage: "square.grid.2x2") {
+                app.openProject(row.projectId)
+            }),
+        ]))
+        if let coordinator = row.coordinator {
+            let pin = SessionRowAction.pin(coordinator, in: app)
+            var tail: [OrbitMenuNode] = []
+            for action in row.menuGroup(in: view) {
+                switch action {
+                case .pin:
+                    tail.append(.action(OrbitMenuAction(pin.title, systemImage: pin.systemImage, disabled: !pin.isEnabled, action: pin.perform)))
+                case .move:
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.move, systemImage: "folder") { onMove(coordinator) }))
+                case .pause:
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.pause, systemImage: "pause") { app.pauseProject(row) }))
+                case .resume:
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.resume, systemImage: "play") { app.resumeProject(row) }))
+                case .complete:
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.complete, systemImage: "checkmark") { app.completeProjectSessions(row) }))
+                }
+            }
+            if !tail.isEmpty {
+                nodes.append(.section(header: nil, items: tail))
+            }
+        }
+        return nodes
+    }
+}
+#endif
 
 /// The same page is pushed on iPhone and replaces the session column on iPad; on iPhone it is also
 /// the sheet a conversation's project sessions button puts up (board 5).

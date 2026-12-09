@@ -75,8 +75,10 @@ final class LandingViewsWiringTests: XCTestCase {
                      // session first, then the coordinator.
                      "LandingFixCopy.decisionsTheTasksSessionFirst",
                      "dayChip(SessionLandingsCopy.now, now: true)",
-                     "Button(LandingPageCopy.openCoordinator) { open(\"orbit-session\", coordinator) }",
-                     "Button(SessionProjectCopy.openProject) { open(\"orbit-project\", projectID) }"] {
+                     "OrbitMenuAction(LandingPageCopy.openCoordinator",
+                     "open(\"orbit-session\", coordinator)",
+                     "OrbitMenuAction(SessionProjectCopy.openProject",
+                     "open(\"orbit-project\", projectID)"] {
             XCTAssertTrue(window.contains(part), "the Landings window keeps `\(part)`")
         }
         XCTAssertFalse(window.contains("ComposerView("), "the window has no composer (LS6)")

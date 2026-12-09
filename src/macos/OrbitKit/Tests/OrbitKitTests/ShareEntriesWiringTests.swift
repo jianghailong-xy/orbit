@@ -69,10 +69,10 @@ final class ShareEntriesWiringTests: XCTestCase {
 
     func testTheProjectMenuCopiesTheSignedInAddressInsteadOfSharingIt() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
-        let menu = try slice(view, from: "private func menu(", to: "Image(systemName: \"ellipsis.circle\")")
+        let menu = try slice(view, from: "private func menu(", to: "} label: {")
         let item = try slice(menu, from: "if let url = model.projectWebURL(document.id) {",
-                             to: "Label(SharePanelCopy.copyLink, systemImage: \"link\")")
-        XCTAssertTrue(item.contains("Button {"), "Copy Link is a plain menu button")
+                             to: "model.showToast(SharePanelCopy.linkCopied)")
+        XCTAssertTrue(item.contains("OrbitMenuAction(SharePanelCopy.copyLink, systemImage: \"link\")"), "Copy Link is a plain menu action")
         XCTAssertTrue(item.contains("PlatformPasteboard.copyString(url.absoluteString)"),
                       "Copy Link puts the project's app address on the pasteboard")
         XCTAssertFalse(menu.contains("ShareLink("),
@@ -139,9 +139,9 @@ final class ShareEntriesWiringTests: XCTestCase {
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
         XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [],
                        "the phone's nav bar and the Mac's header open the one menu")
-        XCTAssertTrue(menu.contains("Menu {"))
-        XCTAssertTrue(menu.contains("Button { showShare = true }"))
-        XCTAssertEqual(try branches(of: "Button { showShare = true } label: {\n                        Label(SharePanelCopy.share",
+        XCTAssertTrue(menu.contains("OrbitMenu("))
+        XCTAssertTrue(menu.contains("showShare = true"))
+        XCTAssertEqual(try branches(of: "OrbitMenuAction(SharePanelCopy.share",
                                     in: console), ["os(iOS)"],
                        "the phone's menu holds Share…; on the Mac it is the button beside the menu")
         XCTAssertTrue(menu.contains(".accessibilityLabel(\"Session actions\")"))
@@ -199,8 +199,8 @@ final class ShareEntriesWiringTests: XCTestCase {
     func testTheIOSSessionMenuUsesSessionCapabilitiesAndPreservesConversationNavigation() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
-        let complete = try slice(menu, from: "appModel.completeSession(session.id)", to: "canComplete")
-        XCTAssertTrue(complete.contains(".disabled("), "Complete follows the server's capability")
+        let complete = try slice(menu, from: "OrbitMenuAction(\"Complete Session\"", to: "appModel.completeSession(session.id)")
+        XCTAssertTrue(complete.contains("disabled: session.capabilities?.canComplete == false"), "Complete follows the server's capability")
         XCTAssertTrue(menu.contains("appModel.deleteSession(session.id)"), "Delete remains a soft delete")
         // A wide shell opens that task over the conversation instead of switching sections
         // (owner decision 2026-11-12); the phone's push is unchanged.
@@ -215,7 +215,8 @@ final class ShareEntriesWiringTests: XCTestCase {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
         let copy = try slice(menu, from: "if let url = appModel.sessionWebURL(session.id) {",
-                             to: "Label(SharePanelCopy.copyLink,")
+                             to: "appModel.showToast(SharePanelCopy.linkCopied)")
+        XCTAssertTrue(copy.contains("OrbitMenuAction(SharePanelCopy.copyLink,"))
         XCTAssertTrue(copy.contains("PlatformPasteboard.copyString(url.absoluteString)"))
         XCTAssertFalse(copy.contains("showShare = true"))
         XCTAssertFalse(menu.contains("ShareLink("))

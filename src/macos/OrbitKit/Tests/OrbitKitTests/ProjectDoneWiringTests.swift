@@ -249,7 +249,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "store.declineDone(itemID: row.itemId, note: note, sendAsWritten: sendAsWritten)", "store.setStatus(.open)"] {
             XCTAssertTrue(sheet.contains(call), "the card over the page no longer \(call)")
         }
-        let menu = code(try section(page, from: "private func menu(", to: "Label(\"Record as cancelled\""))
+        let menu = code(try section(page, from: "private func menu(", to: "OrbitMenuAction(\"Record as cancelled\""))
         XCTAssertTrue(menu.contains("if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }"),
                       "Record as done opens the owner's door on a current server and keeps the old one on an older")
         let header = code(try section(page, from: "private func header(", to: "// MARK: open items"))

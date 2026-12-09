@@ -36,24 +36,29 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
 
         XCTAssertTrue(
-            panelBody.contains(".clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))"),
-            "MacPagePanel must clip all four corners so top content and ListColumnDivider stay inside the rounded panel"
+            panelBody.contains(".clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))"),
+            "MacPagePanel must clip all four corners using panelRadius (12pt when framed, 0pt when full-bleed)"
+        )
+        XCTAssertTrue(
+            panelBody.contains("let panelInset: CGFloat = sidebarVisible ? OrbitTokens.Space.panelGap : 0")
+                && panelBody.contains("let panelRadius: CGFloat = sidebarVisible ? OrbitTokens.Radius.panel : 0"),
+            "MacPagePanel sits 8pt below the window top with 12pt corners when expanded, and expands full-bleed (0pt) when collapsed"
         )
         XCTAssertTrue(
             panelBody.contains(".ignoresSafeArea(.container, edges: .top)"),
             "MacPagePanel must ignore the container top safe area on its root so the right half reaches the top"
         )
         XCTAssertTrue(
-            panelBody.contains(".background(OrbitTokens.Palette.canvas.ignoresSafeArea())"),
-            "MacPagePanel must paint the canvas behind the full-height panel including the top safe area"
+            panelBody.contains(".background((sidebarVisible ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())"),
+            "MacPagePanel must paint canvas when framed and bgBase when full-bleed across the top safe area"
         )
         XCTAssertTrue(
             panelBody.contains(".orbitDetailTopChrome()"),
             "MacPagePanel must clear toolbar backdrop and top scroll-edge pockets on the detail column"
         )
         XCTAssertTrue(
-            panelBody.contains(".padding(.top, sidebarVisible ? OrbitTokens.Space.panelGap : OrbitTokens.Sidebar.brandHeight)"),
-            "MacPagePanel sits 8pt below the window top when the sidebar is open and clears traffic lights when collapsed"
+            panelBody.contains(".padding(.top, panelInset)"),
+            "MacPagePanel uses panelInset (8pt expanded, 0pt collapsed) so there is zero empty space above the right window when collapsed"
         )
     }
 
@@ -70,8 +75,25 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "flat macOS sidebar keeps drag-to-resize on its trailing seam"
         )
         XCTAssertTrue(
-            macShell.contains(".background(OrbitTokens.Palette.canvas.ignoresSafeArea())"),
-            "macOS shell paints the flat canvas behind the sidebar and panel"
+            macShell.contains(".background((sidebarOpen ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())"),
+            "macOS shell paints canvas while sidebar is open and bgBase when collapsed full-bleed"
+        )
+        XCTAssertTrue(
+            macShell.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0")
+                && macShell.contains(".frame(width: sidebarContainerWidth, alignment: .leading)")
+                && macShell.contains(".clipped()")
+                && macShell.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)\n                .ignoresSafeArea(.container, edges: .top)"),
+            "macOS shell HStack ignores top safe area so the clipped sidebar container starts at y=0 and never clips Row 1 controls"
+        )
+        XCTAssertTrue(
+            main.contains("withAnimation(macSidebarToggleAnimation)")
+                && main.contains(".snappy(duration: 0.24, extraBounce: 0)")
+                && main.contains("@Environment(\\.accessibilityReduceMotion)"),
+            "macOS sidebar collapse/expand animates smoothly with Reduce Motion fallback"
+        )
+        XCTAssertTrue(
+            macShell.contains("scheduleMacSidebarPeek(") && macShell.contains("if macSidebarPeek {"),
+            "macOS collapsed shell supports hover-to-peek floating drawer from the leading edge"
         )
     }
 
@@ -87,17 +109,20 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
     func testMacPagesSupplyExplicitTopPaddingInsteadOfRelyingOnToolbarBand() throws {
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
         let macListHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macListHeader.contains(".padding(.top, 20)"), "macListHeader should inset 20pt from the top of the panel")
+        XCTAssertTrue(macListHeader.contains(".padding(.top, macSidebarCollapsed ? 44 : 20)"),
+                      "macListHeader should inset 20pt when open and 44pt when collapsed full-bleed to clear top-left chrome")
 
         let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let macHeader = try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
-        XCTAssertTrue(macHeader.contains(".padding(.top, 20)"), "ConsoleView.macHeader should align level with macListHeader")
+        XCTAssertTrue(macHeader.contains(".padding(.top, 20)"), "ConsoleView.macHeader stays flush at 20pt from the top of the panel")
 
         let tasks = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacTasksTable.swift")
-        XCTAssertTrue(tasks.contains(".padding(.top, 24)"), "MacTasksTable should carry the web's 24pt top inset")
+        XCTAssertTrue(tasks.contains(".padding(.top, macSidebarCollapsed ? 44 : 24)"),
+                      "MacTasksTable should carry the web's 24pt top inset and clear top-left chrome when collapsed")
 
         let projects = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacProjectsPage.swift")
-        XCTAssertTrue(projects.contains(".padding(.vertical, 24)"), "MacProjectsPage should carry the web's 24pt vertical inset")
+        XCTAssertTrue(projects.contains(".padding(.top, macSidebarCollapsed ? 44 : 24)"),
+                      "MacProjectsPage should carry the web's 24pt top inset and clear top-left chrome when collapsed")
 
         let projectDetail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
         XCTAssertFalse(

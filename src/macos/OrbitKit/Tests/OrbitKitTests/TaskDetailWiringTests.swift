@@ -123,10 +123,10 @@ final class TaskDetailWiringTests: XCTestCase {
 
         let menu = try section(view, from: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {",
                                to: ".accessibilityLabel(\"Task actions\")")
-        let order = try positions(["Label(TaskReopenCopy.actionLabel,", "Label(TaskDetailCopy.runAgain,",
-                                   "Label(TaskDetailCopy.followTask,", "Label(TaskDetailCopy.addPrerequisite,",
-                                   "Label(SharePanelCopy.copyAsMarkdown,", "Label(\"Mark done\"",
-                                   "Label(\"Delete task\""], in: menu)
+        let order = try positions(["OrbitMenuAction(TaskReopenCopy.actionLabel,", "OrbitMenuAction(TaskDetailCopy.runAgain,",
+                                   "OrbitMenuAction(TaskDetailCopy.followTask,", "OrbitMenuAction(TaskDetailCopy.addPrerequisite,",
+                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,", "OrbitMenuAction(\"Mark done\"",
+                                   "OrbitMenuAction(\"Delete task\""], in: menu)
         XCTAssertEqual(order, order.sorted(),
                        "Reopen / Run again / Follow / Add prerequisite … Copy as Markdown / Mark done / Delete task")
         XCTAssertTrue(view.contains(".orbitConfirmation(TaskReopenCopy.modalTitle, isPresented: $confirmingReopen) {"),
@@ -201,12 +201,12 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(picker.contains("LabeledContent(TaskDetailCopy.suggestedLabel)"))
         XCTAssertTrue(picker.contains("TaskDetailLogic.modelHintPicks(task.modelHintOptions)"),
                       "each tier as the server resolved it — no tier table on this side")
-        // A Toggle per tier: the only menu item shape whose second Text is drawn as its subtitle.
-        XCTAssertTrue(picker.contains("Toggle(isOn: Binding("))
-        XCTAssertTrue(picker.contains("Text(TaskDetailLogic.menuTitle(pick.label))"))
-        XCTAssertTrue(picker.contains("Text(pick.detail)"))
+        // One OrbitMenuAction per tier with subtitle detail and selected checkmark.
+        XCTAssertTrue(picker.contains("OrbitMenu("))
+        XCTAssertTrue(picker.contains("TaskDetailLogic.menuTitle(pick.label)"))
+        XCTAssertTrue(picker.contains("subtitle: pick.detail"))
         XCTAssertTrue(picker.contains("await tasks.setModelHint(task.id, pick.value)"))
-        XCTAssertTrue(picker.contains("guard on, pick.value != task.modelHint else { return }"),
+        XCTAssertTrue(picker.contains("guard pick.value != task.modelHint else { return }"),
                       "re-picking the tier writes nothing")
         let details = try section(view, from: "private var envelopeSheet: some View {",
                                   to: "private func detailRow(")
@@ -252,13 +252,19 @@ final class TaskDetailWiringTests: XCTestCase {
         let composer = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
         let menu = try section(composer, from: "private var modelMenu: some View {", to: "private var modelDisplayName")
         XCTAssertTrue(menu.contains("ComposerLogic.smartRoute(taskID: console.taskID, route: console.worktree.detail?.route,"))
+        let macMenu = try section(menu, from: "#if os(macOS)", to: "#else")
+        let macOrder = try positions(["if let route = smartRoute {", "route.reasons.first",
+                                      "TaskDetailCopy.modelChangeAppliesToThisRun", "TaskDetailCopy.pickedBySmartSelection(tier:",
+                                      "for m in modelMenuItems", "OrbitMenuAction(TaskDetailCopy.openTask"],
+                                     in: macMenu)
+        XCTAssertEqual(macOrder, macOrder.sorted(), "macOS: why first, the models, then Open task last")
+        let iosMenu = try section(menu, from: "#else", to: "#endif")
         let order = try positions(["if let route = smartRoute {", "TaskDetailCopy.pickedBySmartSelection(tier:",
                                    "route.reasons.first", "TaskDetailCopy.modelChangeAppliesToThisRun",
                                    "ForEach(modelMenuItems)", "Button(TaskDetailCopy.openTask) {"],
-                                  in: menu)
+                                  in: iosMenu)
         XCTAssertEqual(order, order.sorted(), "why first, the models, then Open task last — the web menu's order")
-        XCTAssertTrue(menu.contains("ComposerLogic.menuLines("), "a Mac menu item does not wrap")
-        XCTAssertTrue(menu.contains("ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun)"),
+        XCTAssertTrue(iosMenu.contains("ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun)"),
                       "an iOS menu item stops at three lines")
         // On the phone the task opens over the conversation, so back returns to the run; on a
         // wide shell it opens over the conversation as a sheet (owner decision 2026-11-12).
@@ -273,9 +279,8 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("Text(\"✦\")"))
         XCTAssertTrue(phone.contains("Color.accentColor.opacity(0.12)"), "the light blue ground, on the label")
         XCTAssertTrue(chip.contains("Text(smart ? \"✦ \" : \"\")"), "the Mac's title carries the ✦")
-        // A Mac borderless menu drops its label's ground: there it is painted on the control.
-        let mac = try section(menu, from: ".footerMenuChrome()\n        #if os(macOS)", to: "#endif")
-        XCTAssertTrue(mac.contains("Color.accentColor.opacity(0.12)"))
+        // On the Mac the light blue ground of a routed model is painted on the control.
+        XCTAssertTrue(macMenu.contains("Color.accentColor.opacity(0.12)"))
     }
 
     /// The account's switch (preferences.modelRouting, on by default) hides all of it while off — web

@@ -95,6 +95,15 @@ struct WikiDocPage: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiDocPage(doc: doc, github: github, written: written, summaries: summaries, section: section,
+                       actions: actions, seen: seen, added: added, quoted: quoted, would: would)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         ScrollViewReader { proxy in
             List {
                 ForEach(WikiDocLogic.Section.allCases, id: \.self) { section in
@@ -950,9 +959,23 @@ struct WikiDocFootnoteSheet: View {
 struct WikiDocContentsRows: View {
     let groups: [WikiDocLogic.DirectoryGroup]
     let open: String?
+    var macColumn = false
+    var activeSection: (slug: String, key: String)? = nil
     let pick: (WikiContentsPick) -> Void
 
     var body: some View {
+        #if os(macOS)
+        if macColumn {
+            macBody
+        } else {
+            phoneBody
+        }
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         ForEach(groups) { group in
             Section {
                 Text(group.title)
@@ -1004,6 +1027,70 @@ struct WikiDocContentsRows: View {
             }
         }
     }
+
+    #if os(macOS)
+    /// The web desktop directory rows (`.wk-toc-group`, `.wk-toc-item.doc`, `.wk-toc-item.sec`): no row
+    /// separators, no trailing chevrons, hover and active highlights matching `WikiDirectory.tsx`.
+    private var macBody: some View {
+        ForEach(groups) { group in
+            VStack(alignment: .leading, spacing: 1) {
+                Text(group.title)
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 14)
+                    .padding(.bottom, 3)
+                ForEach(group.docs) { doc in
+                    let isOpen = doc.slug == open
+                    MacWikiTocButton(active: isOpen) {
+                        pick(.doc(slug: doc.slug, section: nil))
+                    } label: {
+                        HStack(spacing: 9) {
+                            Text(doc.number)
+                                .font(.orbitWikiTocNum)
+                                .foregroundStyle(isOpen ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                                .frame(minWidth: 24, alignment: .leading)
+                            Text(doc.title)
+                                .font(.orbitWikiTocLabel.weight(isOpen ? .semibold : .regular))
+                                .foregroundStyle(isOpen ? OrbitTokens.Palette.brand
+                                                 : doc.written ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            if doc.needsReview {
+                                Circle()
+                                    .fill(OrbitTokens.Palette.warningSolid)
+                                    .frame(width: 7, height: 7)
+                                    .accessibilityLabel(WikiDocCopy.needsReview)
+                                    .help(WikiDocCopy.needsReview)
+                            }
+                        }
+                    }
+                    if isOpen {
+                        ForEach(doc.sections) { section in
+                            let isSectionActive = activeSection?.slug == doc.slug && activeSection?.key == section.key
+                            MacWikiTocButton(active: isSectionActive, height: 27, leadingPadding: 34, trailingPadding: 8,
+                                             showsActiveBackground: false) {
+                                pick(.doc(slug: doc.slug, section: section.key))
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("\(section.number)")
+                                        .font(.orbitFine.monospacedDigit())
+                                        .foregroundStyle(isSectionActive ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                                        .frame(minWidth: 16, alignment: .leading)
+                                    Text(WikiArticleLogic.plainWords(section.title))
+                                        .font(.orbitWikiTocSub.weight(isSectionActive ? .semibold : .regular))
+                                        .foregroundStyle(isSectionActive ? OrbitTokens.Palette.brand
+                                                         : section.written ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #endif
 }
 
 // MARK: - Browse by category, by document
@@ -1020,6 +1107,14 @@ struct WikiDocsBrowsePage: View {
     @State private var all: Set<String> = []
 
     var body: some View {
+        #if os(macOS)
+        MacWikiDocsBrowsePage(directory: directory, actions: actions, openSection: openSection)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1161,8 +1256,16 @@ struct WikiDocsIndexPage: View {
     var openSection: (String, String) -> Void = { _, _ in }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiDocsIndexPage(items: items, actions: actions, openSection: openSection)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         let groups = WikiDocLogic.indexGroups(items)
-        List {
+        return List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(WikiArticleCopy.azIndex)

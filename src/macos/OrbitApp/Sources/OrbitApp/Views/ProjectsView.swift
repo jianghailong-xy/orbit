@@ -401,6 +401,8 @@ struct ProjectDetailView: View {
     @Environment(AppModel.self) private var model
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
+    #else
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     #endif
     let projectID: String
 
@@ -713,7 +715,8 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            .padding(.top, macSidebarCollapsed ? 44 : 24)
+            .padding(.bottom, 24)
         }
         #endif
     }
@@ -1633,25 +1636,70 @@ struct ProjectDetailView: View {
                     // The lead press is the safe one — go to the conversation. Starting the next
                     // coordinator is a one-way door, so it is held behind the press, where it is
                     // chosen rather than hit.
-                    Menu {
-                        Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }
-                        Button {
-                            if finished { replaceCoordinator(store) } else { confirmingReplace = true }
-                        } label: {
-                            Text(ProjectPage.startNewCoordinator)
-                            Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
+                    Group {
+                        #if os(macOS)
+                        HStack(spacing: 0) {
+                            Button {
+                                openCoordinator(store, focus: nil)
+                            } label: {
+                                Text(ProjectPage.coordinatorPress(finished: finished,
+                                                                  waiting: coordination.session?.pendingApprovals ?? 0))
+                                    .font(.orbitListTitle.weight(.medium))
+                                    .foregroundStyle(Color.white)
+                                    .frame(maxWidth: .infinity, minHeight: 34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Rectangle()
+                                .fill(Color.white.opacity(0.24))
+                                .frame(width: 1, height: 18)
+                            OrbitMenu(align: .trailing, minWidth: 260, wrapLabels: true) {
+                                OrbitMenuAction(CoordinatorChangeCopy.button, systemImage: "folder") {
+                                    pageSheet = .coordinatorChange
+                                }
+                                OrbitMenuAction(
+                                    ProjectPage.startNewCoordinator,
+                                    subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
+                                    systemImage: "arrow.triangle.2.circlepath"
+                                ) {
+                                    if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                                }
+                            } label: { isOpen in
+                                Image(systemName: "chevron.down")
+                                    .font(.orbitChevron)
+                                    .foregroundStyle(Color.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(isOpen ? Color.black.opacity(0.12) : Color.clear)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Coordinator options")
                         }
-                    } label: {
-                        Text(ProjectPage.coordinatorPress(finished: finished,
-                                                          waiting: coordination.session?.pendingApprovals ?? 0))
-                            .frame(maxWidth: .infinity)
-                    } primaryAction: {
-                        openCoordinator(store, focus: nil)
+                        .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+                        .opacity((store.busy || changeMoving) ? 0.5 : 1)
+                        .disabled(store.busy || changeMoving)
+                        #else
+                        Menu {
+                            Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }
+                            Button {
+                                if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                            } label: {
+                                Text(ProjectPage.startNewCoordinator)
+                                Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
+                            }
+                        } label: {
+                            Text(ProjectPage.coordinatorPress(finished: finished,
+                                                              waiting: coordination.session?.pendingApprovals ?? 0))
+                                .frame(maxWidth: .infinity)
+                        } primaryAction: {
+                            openCoordinator(store, focus: nil)
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(store.busy || changeMoving)
+                        #endif
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(store.busy || changeMoving)
                     // On the menu that asks, so the panel opens against it rather than at the top of
                     // the page.
                     .orbitConfirmation(ProjectPage.replaceCoordinatorQuestion, isPresented: $confirmingReplace) {
@@ -2488,18 +2536,20 @@ struct ProjectDetailView: View {
     /// is a criteria change, so the server may hold it for a decision, and then says so.
     @ViewBuilder
     private func modeMenu(_ store: ProjectDetailModel, _ criterion: ProjectCriterion) -> some View {
-        Menu {
-            modeOption(store, criterion, .tasks, ProjectDone.criterionModeTasks, ProjectDone.criterionModeTasksHint)
-            modeOption(store, criterion, .confirmation, ProjectDone.criterionModeConfirmation,
-                       ProjectDone.criterionModeConfirmationHint)
-        } label: {
+        OrbitMenu(align: .leading, minWidth: 260, wrapLabels: true) {
+            modeOptionNode(store, criterion, .tasks, ProjectDone.criterionModeTasks, ProjectDone.criterionModeTasksHint)
+            modeOptionNode(store, criterion, .confirmation, ProjectDone.criterionModeConfirmation,
+                           ProjectDone.criterionModeConfirmationHint)
+        } label: { _ in
             HStack(spacing: 3) {
                 Text(ProjectDone.metByLabel(criterion.satisfiedBy))
                 Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
             }
             .font(.orbitLabel)
+            #if os(macOS)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            #endif
         }
-        .menuStyle(.borderlessButton)
         .fixedSize()
         .disabled(store.busy)
         .accessibilityIdentifier("criterion-mode-\(criterion.ordinal)")
@@ -2508,22 +2558,16 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func modeOption(_ store: ProjectDetailModel, _ criterion: ProjectCriterion, _ mode: CriterionSatisfiedBy,
-                            _ title: String, _ hint: String) -> some View {
-        Button {
+    private func modeOptionNode(_ store: ProjectDetailModel, _ criterion: ProjectCriterion, _ mode: CriterionSatisfiedBy,
+                                _ title: String, _ hint: String) -> OrbitMenuNode {
+        .action(OrbitMenuAction(title, subtitle: hint, selected: mode == criterion.satisfiedBy) {
             guard mode != criterion.satisfiedBy else { return }
             Task {
                 let answer = await store.setCriterionMode(criterion.id, mode)
                 if let refused = answer.error { notice = "\(ProjectDone.criterionModeNotChanged) — \(refused)" }
                 modeNotices[criterion.id] = answer.notice
             }
-        } label: {
-            if mode == criterion.satisfiedBy {
-                Label { Text(title); Text(hint) } icon: { Image(systemName: "checkmark") }
-            } else {
-                Text(title); Text(hint)
-            }
-        }
+        })
     }
 
     /// The ordinal is the row's one mark: a filled disc for met, a ring for unmet, a dashed ring for
@@ -2715,65 +2759,68 @@ struct ProjectDetailView: View {
     // MARK: menu
 
     private func menu(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
-        Menu {
-            if document.status == .open {
-                // On a server with the owner's done door, the same card the coordinator's request is
-                // answered on; on an older one, the status door it had (web's `hasDoneGate`).
-                Button {
-                    if document.derivedDone?.counts != nil {
-                        pageSheet = .done
-                    } else {
-                        confirmingStatus = .done
+        let shareStatus = SharePanel.menuStatus(shareRead)
+        return OrbitMenu(align: .trailing, minWidth: 220) {
+            OrbitMenuSection {
+                if document.status == .open {
+                    // On a server with the owner's done door, the same card the coordinator's request is
+                    // answered on; on an older one, the status door it had (web's `hasDoneGate`).
+                    OrbitMenuAction("Record as done", systemImage: "checkmark.circle") {
+                        if document.derivedDone?.counts != nil {
+                            pageSheet = .done
+                        } else {
+                            confirmingStatus = .done
+                        }
                     }
-                } label: {
-                    Label("Record as done", systemImage: "checkmark.circle")
-                }
-                Button { confirmingStatus = .cancelled } label: {
-                    Label("Record as cancelled", systemImage: "xmark.circle")
-                }
-            } else {
-                Button { confirmingStatus = .open } label: {
-                    Label("Reopen project", systemImage: "arrow.uturn.backward.circle")
+                    OrbitMenuAction("Record as cancelled", systemImage: "xmark.circle") {
+                        confirmingStatus = .cancelled
+                    }
+                } else {
+                    OrbitMenuAction("Reopen project", systemImage: "arrow.uturn.backward.circle") {
+                        confirmingStatus = .open
+                    }
                 }
             }
-            Divider()
-            // Two words for two links (docs/share-links-design.md §8). Copy Link is the signed-in
-            // address, for yourself: copied, not handed to the share sheet. Share… is the public
-            // read-only link, and says under itself whether one is open. Copy as Markdown needs
-            // neither.
-            if let url = model.projectWebURL(document.id) {
-                Button {
-                    PlatformPasteboard.copyString(url.absoluteString)
-                    PlatformHaptics.success()
-                    model.showToast(SharePanelCopy.linkCopied)
-                } label: {
-                    Label(SharePanelCopy.copyLink, systemImage: "link")
+            OrbitMenuSection {
+                // Two words for two links (docs/share-links-design.md §8). Copy Link is the signed-in
+                // address, for yourself: copied, not handed to the share sheet. Share… is the public
+                // read-only link, and says under itself whether one is open. Copy as Markdown needs
+                // neither.
+                if let url = model.projectWebURL(document.id) {
+                    OrbitMenuAction(SharePanelCopy.copyLink, systemImage: "link") {
+                        PlatformPasteboard.copyString(url.absoluteString)
+                        PlatformHaptics.success()
+                        model.showToast(SharePanelCopy.linkCopied)
+                    }
+                }
+                OrbitMenuAction(SharePanelCopy.share, systemImage: "globe",
+                                trailing: shareStatus.map { .text($0, tone: .ok) }) {
+                    sharing = true
+                }
+                if let url = model.projectWebURL(document.id) {
+                    OrbitMenuAction(SharePanelCopy.copyAsMarkdown, systemImage: "doc.plaintext") {
+                        // What the page's Work overview and Tasks blocks have already read: nothing is
+                        // fetched for the copy.
+                        PlatformPasteboard.copyString(ShareMarkdown.project(document, link: url.absoluteString,
+                                                                           buckets: store.panorama?.buckets,
+                                                                           tasks: store.tasks))
+                        PlatformHaptics.success()
+                        model.showToast(SharePanelCopy.markdownCopied)
+                    }
                 }
             }
-            Button { sharing = true } label: {
-                Label(SharePanelCopy.share, systemImage: "globe")
-                if let status = SharePanel.menuStatus(shareRead) { Text(status) }
-            }
-            if let url = model.projectWebURL(document.id) {
-                Button {
-                    // What the page's Work overview and Tasks blocks have already read: nothing is
-                    // fetched for the copy.
-                    PlatformPasteboard.copyString(ShareMarkdown.project(document, link: url.absoluteString,
-                                                                       buckets: store.panorama?.buckets,
-                                                                       tasks: store.tasks))
-                    PlatformHaptics.success()
-                    model.showToast(SharePanelCopy.markdownCopied)
-                } label: {
-                    Label(SharePanelCopy.copyAsMarkdown, systemImage: "doc.plaintext")
+            OrbitMenuSection {
+                OrbitMenuAction("Delete project", systemImage: "trash", role: .destructive,
+                                disabled: document.taskCount > 0) {
+                    confirmingDelete = true
                 }
             }
-            Divider()
-            Button(role: .destructive) { confirmingDelete = true } label: {
-                Label("Delete project", systemImage: "trash")
-            }
-            .disabled(document.taskCount > 0)
-        } label: {
+        } label: { isOpen in
+            #if os(macOS)
+            MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 30, cornerRadius: 10)
+            #else
             Image(systemName: "ellipsis.circle")
+            #endif
         }
         .disabled(store.busy)
         // Both asks are raised by this menu, so they hang off it rather than off the page: the panel

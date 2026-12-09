@@ -276,14 +276,20 @@ final class CoordinatorChangeTests: XCTestCase {
     /// both platforms; the Unavailable and Trash cards open the same Change.
     func testTheProjectPageOffersChangeWorkspace() throws {
         let view = try app("Views/ProjectsView.swift")
-        let menuStart = try XCTUnwrap(view.range(of: "Menu {\n                        Button(CoordinatorChangeCopy.button)"),
-                                      "the coordinator menu leads with Change workspace…")
-        let menuEnd = try XCTUnwrap(view.range(of: "} label: {\n                        Text(ProjectPage.coordinatorPress(",
+        let macMenuStart = try XCTUnwrap(view.range(of: "OrbitMenu(align: .trailing, minWidth: 260, wrapLabels: true) {\n                                OrbitMenuAction(CoordinatorChangeCopy.button"),
+                                         "the macOS coordinator menu leads with Change workspace…")
+        let macMenuEnd = try XCTUnwrap(view.range(of: "} label: { isOpen in", range: macMenuStart.upperBound..<view.endIndex))
+        let macMenu = String(view[macMenuStart.lowerBound..<macMenuEnd.lowerBound])
+        XCTAssertTrue(macMenu.contains("ProjectPage.startNewCoordinator"))
+        XCTAssertEqual(macMenu.components(separatedBy: "OrbitMenuAction(").count - 1, 2, "two macOS items, no more")
+
+        let menuStart = try XCTUnwrap(view.range(of: "Menu {\n                            Button(CoordinatorChangeCopy.button)"),
+                                      "the iOS coordinator menu leads with Change workspace…")
+        let menuEnd = try XCTUnwrap(view.range(of: "} label: {\n                            Text(ProjectPage.coordinatorPress(",
                                                range: menuStart.upperBound..<view.endIndex))
         let menu = String(view[menuStart.lowerBound..<menuEnd.lowerBound])
         XCTAssertTrue(menu.contains("Text(ProjectPage.startNewCoordinator)"))
-        XCTAssertEqual(menu.components(separatedBy: "Button").count - 1, 2, "two items, no more")
-        XCTAssertFalse(menu.contains("#if"), "the same menu on iOS and macOS")
+        XCTAssertEqual(menu.components(separatedBy: "Button").count - 1, 2, "two iOS items, no more")
         for part in ["if status.state == .unavailable || status.state == .trashed {\n                    Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }",
                      "CoordinatorChangeSheet(projectTitle: document.title,",
                      "sessionID: CoordinatorChangeLogic.conversationID(store.coordinator),",

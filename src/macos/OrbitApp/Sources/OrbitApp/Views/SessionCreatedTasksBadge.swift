@@ -38,7 +38,7 @@ struct SessionCreatedTasksBadge: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(active.progressTip)
             #if os(macOS)
-            .help(active.progressTip)
+            .orbitTooltip(active.progressTip, delay: OrbitTooltipDefaults.textDelay)
             #endif
         } else if active.count > 0 {
             HStack(spacing: 3) {
@@ -53,7 +53,7 @@ struct SessionCreatedTasksBadge: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(active.tip)
             #if os(macOS)
-            .help(active.tip)
+            .orbitTooltip(active.tip, delay: OrbitTooltipDefaults.textDelay)
             #endif
         }
     }

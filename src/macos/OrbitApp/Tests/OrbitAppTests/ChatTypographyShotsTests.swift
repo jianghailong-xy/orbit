@@ -299,4 +299,85 @@ final class ChatTypographyShotsTests: XCTestCase {
         try write("chat-chinese-light", view, width: 1100, scheme: .light)
         try write("chat-chinese-dark", view, width: 1100, scheme: .dark)
     }
+
+    /// Renders a view containing `NSViewRepresentable` children (such as `ToolCardView`'s `RowHeightNudge`)
+    /// through an offscreen `NSHostingView` so `ImageRenderer` does not draw a placeholder band.
+    private func writeHosted<V: View>(_ name: String, _ view: V, width: CGFloat, height: CGFloat, scheme: ColorScheme) throws {
+        UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+        let content = view
+            .frame(width: width, height: height, alignment: .topLeading)
+            .background(OrbitTokens.Palette.bgBase)
+            .environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: content)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try png.write(to: evidenceDir.appendingPathComponent("\(name).png"))
+        XCTAssertGreaterThan(png.count, 5_000, "\(name) looks empty")
+    }
+
+    func testRenderLiveStepsAndToolTypographyLightAndDark() throws {
+        let userBubble = UserBubble(
+            id: "u-live",
+            text: "https://example.com/project/167507/event-analysis/result/abc123\n\ndebug it",
+            ts: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-180)),
+            turnId: "turn-1",
+            pending: false
+        )
+
+        let settled = TranscriptItem.toolCall(ToolCard(
+            id: "t-done",
+            name: "Bash",
+            input: .object([
+                "description": .string("Inspect failing query"),
+                "command": .string("ls -la src/"),
+            ]),
+            result: "exit status 1",
+            status: .error,
+            inputSeq: 2,
+            resultSeq: 3
+        ))
+        let running = TranscriptItem.toolCall(ToolCard(
+            id: "t-live",
+            name: "Bash",
+            input: .object([
+                "description": .string("Check action values for Editpilot vip_function_details"),
+                "command": .string("printf '%s\\n' \"SELECT string_params['action'] AS action, count() AS c FROM events WHERE app_id=167507 GROUP BY action ORDER BY c DESC LIMIT 20\""),
+            ]),
+            result: nil,
+            status: .running,
+            inputSeq: 4,
+            resultSeq: nil
+        ))
+        let store = AttachmentImageStore(baseURL: URL(string: "http://127.0.0.1:9")!, tokenStore: InMemoryTokenStore())
+
+        let view = VStack(alignment: .leading, spacing: 12) {
+            Text("Debug event analysis result page")
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            UserBubbleView(bubble: userBubble)
+            StepsRowView(items: [settled, running], live: true)
+            ToolCardView(card: ToolCard(
+                id: "t-read",
+                name: "Read",
+                input: .object(["file_path": .string("src/macos/OrbitApp/Sources/OrbitApp/Views/Typography.swift")]),
+                result: "static let orbitMono: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)",
+                status: .ok,
+                inputSeq: 5,
+                resultSeq: 6
+            ))
+        }
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.vertical, 16)
+        .environment(store)
+
+        try writeHosted("chat-steps-live-light", view, width: 1100, height: 260, scheme: .light)
+        try writeHosted("chat-steps-live-dark", view, width: 1100, height: 260, scheme: .dark)
+    }
 }

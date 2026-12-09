@@ -198,12 +198,15 @@ struct SettingsMacSidebar: View {
 /// 860 wide and centred as the web's settings pages are, or the machine's own page, or the machines overview.
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     let nav: SettingsMacNav
 
     var body: some View {
         if model.selectedSection == .runners {
             if model.selectedRunnerID != nil {
-                RunnerDetailView().centered()
+                RunnerDetailView()
+                    .padding(.top, macSidebarCollapsed ? 24 : 0)
+                    .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
@@ -252,7 +255,7 @@ struct SettingsMacContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, 28).padding(.bottom, 6)
+        .padding(.top, macSidebarCollapsed ? 44 : 28).padding(.bottom, 6)
     }
 }
 

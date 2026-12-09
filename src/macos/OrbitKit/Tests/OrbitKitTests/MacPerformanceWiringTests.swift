@@ -64,7 +64,7 @@ final class MacPerformanceWiringTests: XCTestCase {
                       "orbitSurface and floatingDiscSurface must be static let constants")
 
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
-        XCTAssertTrue(agents.contains("MacSpinnerLayerView(color: color, period: period)")
+        XCTAssertTrue(agents.contains("MacSpinnerLayerView(color: color, period: period, size: size)")
                       && agents.contains("MacBreathingSymbolView(systemImage: systemImage, period: period, trough: trough)"),
                       "macOS SpinnerGlyph and BreathingGlyph must use GPU-composited CoreAnimation instead of 30Hz TimelineView")
 

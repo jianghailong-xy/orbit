@@ -1928,6 +1928,11 @@ public final class APIClient: @unchecked Sendable {
         if let spaceID { items.append(URLQueryItem(name: "space", value: spaceID)) }
         return try await getCancellable("wiki/search", query: items)
     }
+    /// `GET /wiki/search?include=topics,space`: cross-space entry search for the ⌘K palette.
+    public func wikiGlobalSearch(_ query: String) async throws -> WikiGlobalSearchResponse {
+        let items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "include", value: "topics,space")]
+        return try await getCancellable("wiki/search", query: items)
+    }
     /// `POST /wiki/changesets/:id/decide`: the owner's answers to pending ops, one transaction;
     /// answers with the changeset as it now stands. Only this door decides — the runner door has none.
     public func decideWikiChangeset(_ id: String, _ req: WikiDecideRequest) async throws -> WikiChangeset {

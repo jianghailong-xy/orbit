@@ -440,26 +440,26 @@ struct SandboxesSettingsPage: View {
                 .foregroundStyle(Color.accentColor)
 
                 if !row.deleted {
-                    Menu {
+                    OrbitMenu(align: .trailing, minWidth: 180) {
                         if isQueued {
-                            Button {
+                            OrbitMenuAction(AccountSandboxes.stopWaiting, systemImage: "stop.circle") {
                                 Task { await stop(row) }
-                            } label: {
-                                Label(AccountSandboxes.stopWaiting, systemImage: "stop.circle")
                             }
                         }
-                        Button(role: .destructive) {
+                        OrbitMenuAction(AccountSandboxes.deleteMenu, systemImage: "trash", role: .destructive) {
                             pendingDelete = row
-                        } label: {
-                            Label(AccountSandboxes.deleteMenu, systemImage: "trash")
                         }
-                    } label: {
+                    } label: { isOpen in
+                        #if os(macOS)
+                        MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 28, cornerRadius: 8,
+                                           foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                        #else
                         Image(systemName: "ellipsis")
                             .foregroundStyle(.secondary)
                             .frame(width: 28, height: 24)
                             .contentShape(Rectangle())
+                        #endif
                     }
-                    .buttonStyle(.borderless)
                     .disabled(busy)
                     .accessibilityLabel("More for \(headline)")
                 }

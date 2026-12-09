@@ -115,6 +115,16 @@ struct SessionRow: View {
             leadingFullSwipe: canPerformPositiveAction,
             draggable: draggable, drag: drag,
             dragTitle: session.title ?? "Untitled session",
+            hoverMenuItems: { pick in
+                #if os(macOS)
+                SessionRowContextMenu.menuNodes(
+                    session: session, model: model, pick: pick, scope: scope,
+                    onTag: onTag, onMove: onMove, onSessions: onSessions
+                )
+                #else
+                []
+                #endif
+            },
             content: { AgentSessionRow(session: session, deleted: isTrash, projectMark: projectMark).equatable() },
             menu: {
                 SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) { menu }
@@ -286,6 +296,94 @@ struct SessionRowContextMenu: View {
                                role: .destructive) { model.deleteSession(session.id) }.menuItem
             }
         }
+    }
+
+    @MainActor
+    static func menuNodes(
+        session: Session,
+        model: AppModel,
+        pick: SessionPick?,
+        scope: SessionView? = nil,
+        onTag: (() -> Void)? = nil,
+        onMove: (() -> Void)? = nil,
+        onSessions: (() -> Void)? = nil
+    ) -> [OrbitMenuNode] {
+        let isCompleted = scope == .completed
+        let isTrash = scope == .trash
+        if let pick, pick.ids.contains(session.id) {
+            return pickedNodes(pick, isCompleted: isCompleted, isTrash: isTrash)
+        }
+        let canComplete = session.capabilities?.canComplete ?? true
+        let canRestore = session.capabilities?.canRestore ?? true
+        let tagCount = session.tags?.count ?? 0
+        var nodes: [OrbitMenuNode] = []
+        if let onSessions {
+            nodes.append(.section(header: nil, items: [
+                .action(OrbitMenuAction(SessionProjectCopy.sessions, systemImage: "list.bullet", action: onSessions))
+            ]))
+        }
+        var main: [OrbitMenuNode] = []
+        if !isTrash {
+            main.append(.action(OrbitMenuAction("Rename…", systemImage: "pencil") {
+                model.requestRenameSession(session)
+            }))
+            let pin = SessionRowAction.pin(session, in: model)
+            main.append(.action(OrbitMenuAction(pin.title, systemImage: pin.systemImage, disabled: !pin.isEnabled, action: pin.perform)))
+            if let onTag {
+                main.append(.action(OrbitMenuAction("Tags…", systemImage: "tag",
+                                                    trailing: tagCount > 0 ? .text("\(tagCount)") : nil,
+                                                    action: onTag)))
+            }
+        }
+        if isCompleted || isTrash {
+            main.append(.action(OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up", disabled: !canRestore) {
+                model.moveSessionToOpen(session.id)
+            }))
+        } else {
+            main.append(.action(OrbitMenuAction(SessionCompletionPresentation.actionTitle,
+                                                systemImage: "checkmark.circle", disabled: !canComplete) {
+                model.sessionCompletionConfirmation = model.completeSession(session.id)
+            }))
+        }
+        if !isTrash, let onMove,
+           !(onSessions == nil && session.projectMembership != nil && session.projectMembership?.role != .coordinator) {
+            main.append(.action(OrbitMenuAction("Move…", systemImage: "folder", action: onMove)))
+        }
+        nodes.append(.section(header: nil, items: main))
+        if isTrash {
+            nodes.append(.section(header: nil, items: [
+                .action(OrbitMenuAction("Delete Permanently", systemImage: "trash.slash", role: .destructive) {
+                    model.requestPurgeSession(session.id)
+                })
+            ]))
+        } else {
+            nodes.append(.section(header: nil, items: [
+                .action(OrbitMenuAction("Delete", systemImage: "trash", role: .destructive) {
+                    model.deleteSession(session.id)
+                })
+            ]))
+        }
+        return nodes
+    }
+
+    @MainActor
+    private static func pickedNodes(_ pick: SessionPick, isCompleted: Bool, isTrash: Bool) -> [OrbitMenuNode] {
+        let n = pick.ids.count
+        if isTrash {
+            return [
+                .action(OrbitMenuAction("Move \(n) to Open", systemImage: "tray.and.arrow.up") { pick.act(.restore) }),
+                .divider,
+                .action(OrbitMenuAction("Delete \(n) Permanently…", systemImage: "trash.slash", role: .destructive) { pick.act(.purge) }),
+            ]
+        }
+        let primary = isCompleted
+            ? OrbitMenuAction("Move \(n) to Open", systemImage: "tray.and.arrow.up") { pick.act(.restore) }
+            : OrbitMenuAction("Complete \(n)", systemImage: "checkmark.circle") { pick.act(.complete) }
+        return [
+            .action(primary),
+            .divider,
+            .action(OrbitMenuAction("Move \(n) to Trash", systemImage: "trash", role: .destructive) { pick.act(.trash) }),
+        ]
     }
 }
 #endif

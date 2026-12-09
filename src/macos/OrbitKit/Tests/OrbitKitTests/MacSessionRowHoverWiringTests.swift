@@ -63,9 +63,9 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
         let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
         let highlight = try slice(row, from: "private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains(".onHover { hovering = $0 }"))
-        XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)"))
-        XCTAssertTrue(highlight.contains("if hovering {"),
-                      "the hover ⋯ menu must only mount while the row is hovered")
+        XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)"))
+        XCTAssertTrue(highlight.contains("if activeHover {"),
+                      "the hover ⋯ menu must only mount while the row is hovered or its menu is open")
         XCTAssertTrue(highlight.contains("LazyContextMenu(build: menu)"),
                       "the hover ⋯ menu must build its items lazily")
         XCTAssertTrue(highlight.contains("OrbitTokens.Palette.bgHoverStrong"))
@@ -78,7 +78,7 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
         XCTAssertTrue(folderPage.contains(".opacity(folderRowHovered ? 0 : 1)"),
                       "folder chevron must hide while hovered so the trailing ⋯ replaces it")
         let folderMod = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
-        XCTAssertTrue(folderMod.contains(".orbitListRow(selected: false, hovered: hovering)"))
+        XCTAssertTrue(folderMod.contains(".orbitListRow(selected: false, hovered: hovering || menuOpen)"))
         XCTAssertTrue(folderMod.contains("OrbitTokens.Palette.bgHoverStrong"))
 
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
