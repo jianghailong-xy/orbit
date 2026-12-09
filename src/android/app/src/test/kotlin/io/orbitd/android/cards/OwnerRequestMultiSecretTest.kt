@@ -106,6 +106,9 @@ class OwnerRequestMultiSecretTest {
 
     private fun node(t: String) = compose.onNodeWithTag(t, useUnmergedTree = true)
     private fun primary() = compose.onNodeWithTag("$tag:primary")
+    /** A text drawn inside the node tagged [t]: a box's text sits on its children, not on the box. */
+    private fun says(t: String, words: String) =
+        compose.onNode(hasText(words, substring = true) and hasAnyAncestor(hasTestTag(t)), useUnmergedTree = true).assertExists()
 
     private fun replace(row: JsonObject) { fixture.hold(row); load(); compose.waitForIdle() }
 
@@ -114,7 +117,7 @@ class OwnerRequestMultiSecretTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("$tag:key:0:saved:a2", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(1, compose.onAllNodesWithTag("$tag:keys", useUnmergedTree = true).fetchSemanticsNodes().size)
         node("$tag:key:0").assertExists(); node("$tag:key:1").assertExists()
-        node("$tag:delivered-to").assertTextContains("Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY", substring = true)
+        says("$tag:delivered-to", "Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY")
         node("$tag:notice").assertTextEquals("Goes straight to HPC. Orbit keeps these keys out of this conversation and away from the agent; " +
             "only commands the agent runs with them can use them. Use keys you can revoke.")
         compose.onNodeWithText("Provide 2 keys", useUnmergedTree = true).assertExists()
@@ -155,8 +158,8 @@ class OwnerRequestMultiSecretTest {
             put("endReason", "DELIVERY_FAILED"); put("removalNote", "The runner could not hold the key."); put("failedKey", "R2_SECRET_ACCESS_KEY")
         })))
         show()
-        node("$tag:failed").assertTextContains("R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered", substring = true)
-        node("$tag:failed").assertTextContains("The runner could not hold the key. Enter both again.", substring = true)
+        says("$tag:failed", "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered")
+        says("$tag:failed", "The runner could not hold the key. Enter both again.")
         node("$tag:key:0").assertExists(); node("$tag:key:1").assertExists()
         primary().assertIsNotEnabled()
         shot("multi-secret-failed")
