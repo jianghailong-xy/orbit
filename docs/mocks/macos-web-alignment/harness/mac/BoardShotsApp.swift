@@ -322,6 +322,11 @@ enum Board {
             }
             return found
         }
+        // A Settings page pages.mjs gives no Mac row (Feishu): the web's alone, nothing to open or shoot.
+        if page.hasPrefix("settings-") {
+            log("settings: \(page) has no Mac page")
+            return false
+        }
         switch page {
         case "shell":
             model.selectedSection = .agents
@@ -468,13 +473,14 @@ enum Board {
     }
 
     /// The top of the Following page's tab strip, in points from the window's top: the first row, under the title,
-    /// where a tab's span is the track's muted grey.
+    /// where two tabs' spans are the track's muted grey (the picked tab is white). One grey pixel is not enough: at
+    /// 1100 the head's second line ("background.") has edge pixels of that grey at x 340 (run 48233256689).
     @MainActor
     static func followingTabsTop(_ window: NSWindow) -> CGFloat? {
         guard let (rep, scale) = windowPixels(window) else { return nil }
         var y: CGFloat = 90
         while y < 260 {
-            for x in [CGFloat(340), 450, 600] where isTrack(rep, x: x, y: y, scale: scale) { return y }
+            if [CGFloat(340), 450, 600].filter({ isTrack(rep, x: $0, y: y, scale: scale) }).count >= 2 { return y }
             y += 1
         }
         return nil
