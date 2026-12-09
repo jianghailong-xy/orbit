@@ -245,6 +245,7 @@ final class OrbitMenuShotsTests: XCTestCase {
     func testScopeMenuHugsContentAndKeepsStableWidthAcrossSelections() throws {
         func measure(selected: String) -> CGFloat {
             let entries = normalizeOrbitMenuNodes([
+                .action(OrbitMenuAction("All", trailing: .check(selected == "All")) {}),
                 .action(OrbitMenuAction("Open", trailing: .check(selected == "Open")) {}),
                 .action(OrbitMenuAction("Completed", trailing: .check(selected == "Completed")) {}),
                 .action(OrbitMenuAction("Trash", trailing: .check(selected == "Trash")) {}),
@@ -263,59 +264,76 @@ final class OrbitMenuShotsTests: XCTestCase {
             return ceil(probe.fittingSize.width)
         }
 
+        let allWidth = measure(selected: "All")
         let openWidth = measure(selected: "Open")
         let completedWidth = measure(selected: "Completed")
         let trashWidth = measure(selected: "Trash")
 
+        XCTAssertEqual(allWidth, openWidth, "reserved trailing check slot keeps width stable")
         XCTAssertEqual(openWidth, completedWidth, "reserved trailing check slot keeps width stable")
         XCTAssertEqual(openWidth, trashWidth, "reserved trailing check slot keeps width stable")
         XCTAssertGreaterThanOrEqual(openWidth, 120)
         XCTAssertLessThan(openWidth, 175, "scope menu hugs content like web instead of stretching to 200pt")
 
-        let entries = normalizeOrbitMenuNodes([
-            .action(OrbitMenuAction("Open", trailing: .check(true)) {}),
-            .action(OrbitMenuAction("Completed", trailing: .check(false)) {}),
-            .action(OrbitMenuAction("Trash", trailing: .check(false)) {}),
+        let fullEntries = normalizeOrbitMenuNodes([
+            .section(header: nil, items: [
+                .action(OrbitMenuAction("All", trailing: .check(false)) {}),
+                .action(OrbitMenuAction("Open", trailing: .check(true)) {}),
+                .action(OrbitMenuAction("Completed", trailing: .check(false)) {}),
+                .action(OrbitMenuAction("Trash", trailing: .check(false)) {}),
+            ]),
+            .section(header: nil, items: [
+                .submenu(OrbitMenuSubmenu("Filter by Tag") {}),
+                .action(OrbitMenuAction("Group by Tag", trailing: .check(false)) {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(SessionFolderCopy.newFolder) {}),
+            ]),
         ])
+        let fullProbe = NSHostingView(rootView: MacOrbitMenuCard(
+            state: MacOrbitMenuLevelState(entries: fullEntries),
+            minWidth: 0,
+            maxWidth: 340,
+            cardWidth: nil,
+            onHoverItem: { _ in },
+            onSelectAction: { _ in },
+            onOpenSubmenu: { _, _ in },
+            onHoverCard: { _ in }
+        ))
+        let fullWidth = ceil(fullProbe.fittingSize.width)
+        XCTAssertGreaterThanOrEqual(fullWidth, 150)
+        XCTAssertLessThan(fullWidth, 210, "full scope menu stays compact like web")
+
         for scheme in [ColorScheme.light, .dark] {
-            let state = MacOrbitMenuLevelState(entries: entries)
+            let state = MacOrbitMenuLevelState(entries: fullEntries)
             let scene = VStack(alignment: .trailing, spacing: OrbitTokens.Menu.anchorGap) {
                 HStack(spacing: 4) {
-                    HStack(spacing: 4) {
-                        Text("Open")
-                            .foregroundStyle(OrbitTokens.Palette.text2)
-                        Image(systemName: "chevron.down")
-                            .font(.orbitScopeChevron)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
-                    }
-                    .font(.orbitListSubtitle)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                        .fill(OrbitTokens.Palette.bgSunken))
-                    MacMenuIconTrigger(systemImage: "ellipsis", isOpen: false, size: 24, cornerRadius: 6,
-                                       font: .orbitListSubtitle, foreground: OrbitTokens.Palette.text3)
+                    Text("Open")
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                    Image(systemName: "chevron.down")
+                        .font(.orbitScopeChevron)
+                        .foregroundStyle(OrbitTokens.Palette.text4)
                 }
-                HStack {
-                    MacOrbitMenuCard(
-                        state: state,
-                        minWidth: openWidth,
-                        maxWidth: openWidth,
-                        cardWidth: openWidth,
-                        onHoverItem: { _ in },
-                        onSelectAction: { _ in },
-                        onOpenSubmenu: { _, _ in },
-                        onHoverCard: { _ in }
-                    )
-                    Spacer().frame(width: 28)
-                }
+                .font(.orbitListSubtitle)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                MacOrbitMenuCard(
+                    state: state,
+                    minWidth: fullWidth,
+                    maxWidth: fullWidth,
+                    cardWidth: fullWidth,
+                    onHoverItem: { _ in },
+                    onSelectAction: { _ in },
+                    onOpenSubmenu: { _, _ in },
+                    onHoverCard: { _ in }
+                )
             }
             .padding(24)
 
             try write(
                 scheme == .dark ? "scope-menu-dark" : "scope-menu-light",
                 scene,
-                size: CGSize(width: openWidth + 96, height: 220),
+                size: CGSize(width: fullWidth + 48, height: 390),
                 scheme: scheme
             )
         }

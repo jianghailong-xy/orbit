@@ -214,7 +214,17 @@ public final class APIClient: @unchecked Sendable {
         do {
             let sessions = try await listSessions(queryValue: view.queryValue, runnerId: runnerId,
                                                   projectId: projectId, includeLanding: includeLanding)
-            if view == .open || sessions.allSatisfy({ $0.effectiveLifecycleState == view.lifecycleState }) {
+            let matchesScope: Bool
+            if view == .open {
+                matchesScope = true
+            } else if view == .all {
+                matchesScope = sessions.allSatisfy { $0.effectiveLifecycleState != .trash }
+            } else if let expected = view.lifecycleState {
+                matchesScope = sessions.allSatisfy { $0.effectiveLifecycleState == expected }
+            } else {
+                matchesScope = true
+            }
+            if matchesScope {
                 return sessions
             }
         } catch APIError.http(let status, _) where [400, 404, 422].contains(status) {

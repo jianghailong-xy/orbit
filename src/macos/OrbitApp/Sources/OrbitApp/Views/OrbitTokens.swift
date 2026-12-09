@@ -258,8 +258,11 @@ extension OrbitTokens {
         static let disabledFg = Color(light: Color.black.opacity(0.25), dark: Color.white.opacity(0.25))
 
         // MARK: Semantic tones (status dots, trailing notes, badges)
-        /// `--success`: Connected / healthy status text.
+        /// `--success`: Connected / healthy status text and Completed row pill ink.
         static let successFg = Color(light: OrbitTokens.hex(0x1A7F37), dark: OrbitTokens.hex(0x4AC26B))
+        /// `--success-bg`: Completed row pill fill in the `All` session list.
+        static let successBg = Color(light: OrbitTokens.hex(0xE8F6EC),
+                                     dark: Color(red: 46 / 255, green: 161 / 255, blue: 33 / 255, opacity: 0.18))
         /// `--error`: Not connected / error status text.
         static let errorFg = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
         /// `--warning`: Warning / amber status text.

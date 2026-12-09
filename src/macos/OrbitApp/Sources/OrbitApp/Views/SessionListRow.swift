@@ -389,7 +389,12 @@ struct SessionListEntryRow: View {
                 if let project {
                     SessionProjectRowView(row: project).equatable()
                 } else {
-                    AgentSessionRow(session: session, deleted: view == .trash, projectMark: mark).equatable()
+                    AgentSessionRow(
+                        session: session,
+                        deleted: view == .trash,
+                        showCompletedMark: view == .all && session.effectiveLifecycleState == .completed,
+                        projectMark: mark
+                    ).equatable()
                 }
             },
             menu: {

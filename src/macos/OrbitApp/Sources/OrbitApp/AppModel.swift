@@ -4830,18 +4830,28 @@ final class AppModel {
         nav.leaveFolder(folderID)
     }
 
-    /// The Open / Completed / Trash a workspace's session list shows, which its folders' pages share
-    /// (docs/mocks/ios-folder-page-scope, owner 2026-12-03, as web does): Completed picked inside a
-    /// folder is the list's view after Back, and the other way round. Held here rather than by the
-    /// list, which a wide shell takes down while a folder's page has its column. One workspace's at a
-    /// time: another workspace's list opens on Open, as it always has.
+    /// The All / Open / Completed / Trash a workspace's session list shows, which its folders' pages share
+    /// (docs/mocks/ios-folder-page-scope, docs/mocks/session-scope-all, as web does): Completed picked inside a
+    /// folder is the list's view after Back, and the other way round. Choosing All is remembered across launches;
+    /// choosing Open resets to Open; Completed and Trash are temporary visits.
+    private static let sessionListViewDefaultsKey = "orbit.sessionListView"
+
+    private static var defaultSessionListView: SessionView {
+        UserDefaults.standard.string(forKey: sessionListViewDefaultsKey) == SessionView.all.rawValue ? .all : .open
+    }
+
     private(set) var sessionListScope: (workspaceID: String, view: SessionView)?
 
     func sessionListView(for workspaceID: String) -> SessionView {
-        sessionListScope.flatMap { $0.workspaceID == workspaceID ? $0.view : nil } ?? .open
+        sessionListScope.flatMap { $0.workspaceID == workspaceID ? $0.view : nil } ?? Self.defaultSessionListView
     }
 
     func setSessionListView(_ view: SessionView, for workspaceID: String) {
+        if view == .all {
+            UserDefaults.standard.set(SessionView.all.rawValue, forKey: Self.sessionListViewDefaultsKey)
+        } else if view == .open {
+            UserDefaults.standard.removeObject(forKey: Self.sessionListViewDefaultsKey)
+        }
         if let scope = sessionListScope, scope.workspaceID == workspaceID, scope.view == view { return }
         sessionListScope = (workspaceID, view)
     }
