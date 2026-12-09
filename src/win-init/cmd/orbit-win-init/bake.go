@@ -39,7 +39,8 @@ const (
 	bootLimit      = 20 * time.Minute
 	provisionLimit = 3 * time.Hour
 	powerOffLimit  = 15 * time.Minute
-	keyPresses     = 40 * time.Second // Windows Setup's "Press any key to boot from CD or DVD"
+	keyPresses     = 40 * time.Second // Windows Setup's "Press any key to boot from CD or DVD", at most
+	bootRead       = 64 << 20         // read from the install media once its boot prompt took a key: boot.wim
 	shotEvery      = 2 * time.Minute
 	settleTime     = 3 * time.Minute // after the cold boot's logon, before the capture
 	convertLimit   = 2 * time.Hour
@@ -359,10 +360,12 @@ func (b *baker) powerOff(ctx context.Context, m *machine) error {
 	}
 }
 
-// pressKeys presses Enter each second for the first keyPresses, for the install media's boot prompt.
+// pressKeys presses Enter each second for the install media's boot prompt, until the guest has read bootRead from the
+// media (Windows Boot Manager loading boot.wim, which only a key starts), and for keyPresses at most. No key may
+// reach Setup: its pages take Enter for their focused button, which is Cancel on the progress page.
 func pressKeys(ctx context.Context, m *machine) {
 	key := map[string]any{"keys": []map[string]string{{"type": "qcode", "data": "ret"}}}
-	for end := time.Now().Add(keyPresses); time.Now().Before(end); {
+	for end := time.Now().Add(keyPresses); time.Now().Before(end) && mediaRead(ctx, m) < bootRead; {
 		_ = m.qmp.Execute(ctx, "send-key", key, nil)
 		select {
 		case <-ctx.Done():
@@ -370,6 +373,25 @@ func pressKeys(ctx context.Context, m *machine) {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// mediaRead is how many bytes the guest has read from the install media (cd0), or 0 when QMP does not say.
+func mediaRead(ctx context.Context, m *machine) int64 {
+	var stats []struct {
+		Device string `json:"device"`
+		Stats  struct {
+			RdBytes int64 `json:"rd_bytes"`
+		} `json:"stats"`
+	}
+	if m.qmp.Execute(ctx, "query-blockstats", nil, &stats) != nil {
+		return 0
+	}
+	for _, s := range stats {
+		if s.Device == "cd0" {
+			return s.Stats.RdBytes
+		}
+	}
+	return 0
 }
 
 // screenshots saves the screen to /work/shots every shotEvery until stopped, to show where an install stands.
