@@ -114,7 +114,8 @@ Step 'activation' {
     "$($license.Name): activated, $([math]::Round($days, 1)) days left"
 }
 
-if (Get-Command Disable-ComputerRestore -ErrorAction SilentlyContinue) {
+# Only client editions have System Restore: Server's Disable-ComputerRestore exists, and says it is not supported.
+if ($os.ProductType -eq 1) {
     Step 'System Restore off' {
         Disable-ComputerRestore -Drive 'C:\'
         vssadmin.exe delete shadows /all /quiet | Out-Null
