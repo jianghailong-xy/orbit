@@ -1,0 +1,50 @@
+# TEMPORARY evidence probe (task 3504rqYd0etdB6vBq0Sby, never merged): the guest view's composer on the Mac and the
+# iPhone, driven against a real apiserver built from this tree (.guestshot/run.sh), on push to its probe branch.
+name: Guest composer shots
+on:
+  push:
+    branches: ["probe/guest-composer-shots"]
+concurrency:
+  group: guestshot-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios]
+    name: Guest composer (${{ matrix.platform }})
+    runs-on: macos-26
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Tools
+        run: brew install xcodegen postgresql@16 && swift --version && xcodebuild -version && node --version && sw_vers
+      - name: Build, run the server, drive and capture
+        id: capture
+        continue-on-error: true
+        run: |
+          bash .guestshot/run.sh ${{ matrix.platform }} 2>&1 | tee run-output.log
+          exit "${PIPESTATUS[0]}"
+      - name: Keep the logs beside the shots
+        if: always()
+        run: |
+          mkdir -p .guestshot/shots/${{ matrix.platform }}
+          cp run-output.log .guestshot/shots/${{ matrix.platform }}/ 2>/dev/null || true
+          find .guestshot/shots -name '*.log' -size +20M -exec gzip -9 {} \;
+          echo "capture=${{ steps.capture.outcome }} sha=${{ github.sha }}" > .guestshot/shots/${{ matrix.platform }}/outcomes.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: guestshot-${{ matrix.platform }}
+          path: .guestshot/shots
+      - name: Fail as the capture did
+        if: steps.capture.outcome != 'success'
+        run: exit 1
