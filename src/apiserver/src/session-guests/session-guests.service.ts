@@ -420,6 +420,12 @@ export class SessionGuestsService {
     return row?.permissionMode ?? null;
   }
 
+  /** The guest stream's head: the shared head and the session's permission mode, as `events?after=` states them. */
+  async streamHead(sessionId: string): Promise<Record<string, unknown>> {
+    const head = await this.sessions.sharedHead(sessionId);
+    return { ...head, permissionMode: await this.permissionMode(sessionId) };
+  }
+
   /** A page of the transcript, as `/shared/:token/events` pages it: after `after`, or before `before`, or the tail. */
   async events(guestId: string, sessionId: string, query: { before?: string; after?: string; limit?: string; maxPayload?: string }) {
     await this.invitation(guestId, sessionId);
