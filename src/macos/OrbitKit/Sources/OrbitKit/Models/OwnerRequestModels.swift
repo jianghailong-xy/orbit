@@ -65,6 +65,19 @@ public struct OwnerRequestSecretSpec: Codable, Equatable, Sendable {
     }
 }
 
+/// One key of a SECRET request: its label and where it goes. A request asking for several lists them in
+/// `secretSpecs`, the first being `secretSpec`.
+public struct OwnerRequestSecretKey: Codable, Equatable, Sendable {
+    public var name: String
+    public let envVar: String?
+    public let filePath: String?
+    public init(name: String, envVar: String? = nil, filePath: String? = nil) {
+        self.name = name
+        self.envVar = envVar
+        self.filePath = filePath
+    }
+}
+
 /// Where the key a SECRET request delivered stands. Never the value or anything derived from it.
 public struct OwnerRequestSecretGrant: Codable, Equatable, Sendable {
     public enum State: String, Codable, Sendable {
@@ -82,10 +95,15 @@ public struct OwnerRequestSecretGrant: Codable, Equatable, Sendable {
     public let removalNote: String?
     public let runnerOnline: Bool
     public let runnerLastSeenAt: String?
+    /// How many keys the owner entered: one grant per key, moving together. Absent from an older server.
+    public let keyCount: Int?
+    /// A multi-key request whose delivery failed: the env var or path of the key that did not arrive.
+    public let failedKey: String?
 
     public init(state: State, endReason: String? = nil, exposure: String = "ENV", expiresAt: String,
                 deliveredAt: String? = nil, removedAt: String? = nil, removalNote: String? = nil,
-                runnerOnline: Bool = true, runnerLastSeenAt: String? = nil) {
+                runnerOnline: Bool = true, runnerLastSeenAt: String? = nil, keyCount: Int? = nil,
+                failedKey: String? = nil) {
         self.state = state
         self.endReason = endReason
         self.exposure = exposure
@@ -95,6 +113,8 @@ public struct OwnerRequestSecretGrant: Codable, Equatable, Sendable {
         self.removalNote = removalNote
         self.runnerOnline = runnerOnline
         self.runnerLastSeenAt = runnerLastSeenAt
+        self.keyCount = keyCount
+        self.failedKey = failedKey
     }
 }
 
@@ -147,6 +167,9 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
     public let recommendedOption: Int?
     public var steps: [OwnerRequestStep]?
     public let secretSpec: OwnerRequestSecretSpec?
+    /// SECRET: every key the request asks for, the first being `secretSpec`. More than one draws the
+    /// multi-key card. Absent from an older server.
+    public var secretSpecs: [OwnerRequestSecretKey]?
     /// SECRET: what ends the key — `TASK` or `SESSION` (design §6.1).
     public let secretScope: String?
     public let secretGrant: OwnerRequestSecretGrant?
@@ -181,7 +204,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
                 why: String, blocksTaskIds: [String] = [], ifUnanswered: String? = nil,
                 options: [OwnerRequestOption]? = nil, recommendedOption: Int? = nil,
                 steps: [OwnerRequestStep]? = nil, secretSpec: OwnerRequestSecretSpec? = nil,
-                secretScope: String? = nil, secretGrant: OwnerRequestSecretGrant? = nil,
+                secretSpecs: [OwnerRequestSecretKey]? = nil, secretScope: String? = nil, secretGrant: OwnerRequestSecretGrant? = nil,
                 verifyHint: String? = nil, repoUrlNorm: String? = nil, workspaceId: String? = nil,
                 browserSite: String? = nil, browserRunnerId: String? = nil, askedBySessionTitle: String? = nil,
                 expiresAt: String? = nil, askedBySessionId: String,
@@ -201,6 +224,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
         self.recommendedOption = recommendedOption
         self.steps = steps
         self.secretSpec = secretSpec
+        self.secretSpecs = secretSpecs
         self.secretScope = secretScope
         self.secretGrant = secretGrant
         self.verifyHint = verifyHint
@@ -225,7 +249,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, state, title, why, blocksTaskIds, ifUnanswered, options, recommendedOption, steps
-        case secretSpec, secretScope, secretGrant, verifyHint, repoUrlNorm, workspaceId, expiresAt, askedBySessionId, projectId
+        case secretSpec, secretSpecs, secretScope, secretGrant, verifyHint, repoUrlNorm, workspaceId, expiresAt, askedBySessionId, projectId
         case browserSite, browserRunnerId, askedBySessionTitle
         case resolvedAt, resolvedByUserId, resolutionNote, answer, resolvedClient, createdAt, translation, payload, changeSpec
     }
@@ -243,6 +267,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
         recommendedOption = try? c.decodeIfPresent(Int.self, forKey: .recommendedOption)
         steps = try? c.decodeIfPresent([OwnerRequestStep].self, forKey: .steps)
         secretSpec = try? c.decodeIfPresent(OwnerRequestSecretSpec.self, forKey: .secretSpec)
+        secretSpecs = (try? c.decodeIfPresent([OwnerRequestSecretKey].self, forKey: .secretSpecs)) ?? nil
         secretScope = try? c.decodeIfPresent(String.self, forKey: .secretScope)
         secretGrant = try? c.decodeIfPresent(OwnerRequestSecretGrant.self, forKey: .secretGrant)
         verifyHint = try? c.decodeIfPresent(String.self, forKey: .verifyHint)
@@ -352,13 +377,30 @@ public struct OwnerRequestDeclineBody: Encodable, Equatable, Sendable {
     }
 }
 
-/// `POST /owner-requests/:id/secret`: the key, optionally saved under a label, or a saved secret's id.
+/// One key's part of a multi-key Provide: the key by the name the agent filed it under, and its value
+/// (optionally saved under a label) or a saved secret's id.
+public struct OwnerRequestSecretKeyBody: Encodable, Equatable, Sendable {
+    public let name: String
+    public let value: String?
+    public let saveAs: String?
+    public let savedSecretId: String?
+    public init(name: String, value: String? = nil, saveAs: String? = nil, savedSecretId: String? = nil) {
+        self.name = name
+        self.value = value
+        self.saveAs = saveAs
+        self.savedSecretId = savedSecretId
+    }
+}
+
+/// `POST /owner-requests/:id/secret`: the key, optionally saved under a label, or a saved secret's id;
+/// for a request asking for several keys, every one of them at once (`keys`).
 /// Built at the press and handed straight to the request: never stored, logged or put in a URL.
 public enum OwnerRequestSecretBody: Encodable, Sendable {
     case value(String, saveAs: String?)
     case saved(id: String)
+    case keys([OwnerRequestSecretKeyBody])
 
-    private enum CodingKeys: String, CodingKey { case value, saveAs, savedSecretId }
+    private enum CodingKeys: String, CodingKey { case value, saveAs, savedSecretId, keys }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -368,6 +410,8 @@ public enum OwnerRequestSecretBody: Encodable, Sendable {
             try c.encodeIfPresent(saveAs, forKey: .saveAs)
         case let .saved(id):
             try c.encode(id, forKey: .savedSecretId)
+        case let .keys(keys):
+            try c.encode(keys, forKey: .keys)
         }
     }
 }

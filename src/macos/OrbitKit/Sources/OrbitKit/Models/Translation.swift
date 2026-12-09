@@ -1083,6 +1083,11 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
             self.coordinatorChecked = coordinatorChecked
         }
     }
+    /// A multi-key SECRET request's key label (`secretSpecs[i].name`).
+    public struct SecretKey: Codable, Equatable, Sendable {
+        public var name: String?
+        public init(name: String? = nil) { self.name = name }
+    }
     public struct NeedsYou: Codable, Equatable, Sendable {
         public var text: String?
         public var options: [Option]?
@@ -1114,13 +1119,15 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
     /// An open item's `handoverNote`: the coordinator's reason for handing it to the owner. Absent from
     /// an older server.
     public var handoverNote: String?
+    /// A multi-key SECRET request's key labels, index for index with `secretSpecs`.
+    public var secretKeys: [SecretKey]?
 
     public init(lang: String, failed: Bool = false, question: String? = nil, options: [Option]? = nil,
                 ifUnanswered: String? = nil, title: String? = nil, why: String? = nil,
                 steps: [Text]? = nil, verifyHint: String? = nil, judgment: String? = nil,
                 gaps: [Gap]? = nil, needsYou: [NeedsYou]? = nil, reason: String? = nil,
                 problems: [Text]? = nil, proposed: [TranslatedCriterionItem]? = nil,
-                detailLine: String? = nil, handoverNote: String? = nil) {
+                detailLine: String? = nil, handoverNote: String? = nil, secretKeys: [SecretKey]? = nil) {
         self.lang = lang
         self.failed = failed
         self.question = question
@@ -1138,11 +1145,12 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
         self.proposed = proposed
         self.detailLine = detailLine
         self.handoverNote = handoverNote
+        self.secretKeys = secretKeys
     }
 
     private enum CodingKeys: String, CodingKey {
         case lang, failed, question, options, ifUnanswered, title, why, steps, verifyHint, judgment
-        case gaps, needsYou, reason, problems, proposed, detailLine, handoverNote
+        case gaps, needsYou, reason, problems, proposed, detailLine, handoverNote, secretKeys
     }
 
     public init(from decoder: Decoder) throws {
@@ -1164,6 +1172,7 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
         proposed = (try? c.decodeIfPresent([TranslatedCriterionItem].self, forKey: .proposed)) ?? nil
         detailLine = (try? c.decodeIfPresent(String.self, forKey: .detailLine)) ?? nil
         handoverNote = (try? c.decodeIfPresent(String.self, forKey: .handoverNote)) ?? nil
+        secretKeys = (try? c.decodeIfPresent([SecretKey].self, forKey: .secretKeys)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1185,6 +1194,7 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
         try c.encodeIfPresent(proposed, forKey: .proposed)
         try c.encodeIfPresent(detailLine, forKey: .detailLine)
         try c.encodeIfPresent(handoverNote, forKey: .handoverNote)
+        try c.encodeIfPresent(secretKeys, forKey: .secretKeys)
     }
 }
 

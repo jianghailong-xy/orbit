@@ -256,6 +256,75 @@ final class OwnerRequestsTests: XCTestCase {
         guard case .saved(id: "saved1")? = draft.body else { return XCTFail() }
     }
 
+    // MARK: a request asking for several keys (docs/mocks/owner-request-multi-secret)
+
+    private func keyPair(state: OwnerRequestState = .pending, grant: OwnerRequestSecretGrant? = nil,
+                         translation: OwnerCardTranslation? = nil) -> OwnerRequest {
+        OwnerRequest(id: requestID, kind: .secret, state: state, title: "Cloudflare R2 keys for the backup bucket",
+                     why: "The nightly backup uploads to R2.",
+                     secretSpec: OwnerRequestSecretSpec(name: "Access key ID", runnerId: "r1", envVar: "R2_ACCESS_KEY_ID"),
+                     secretSpecs: [OwnerRequestSecretKey(name: "Access key ID", envVar: "R2_ACCESS_KEY_ID"),
+                                   OwnerRequestSecretKey(name: "Secret access key", envVar: "R2_SECRET_ACCESS_KEY")],
+                     secretGrant: grant, expiresAt: "2026-11-10T10:53:00Z", askedBySessionId: sessionID,
+                     createdAt: "2026-11-07T10:53:00Z", translation: translation)
+    }
+
+    func testAKeyPairIsOneCardWhoseProvideWaitsForEveryKey() throws {
+        let pair = keyPair()
+        let keys = try XCTUnwrap(OwnerRequests.multiSecretKeys(pair))
+        XCTAssertEqual(keys.map(\.envVar), ["R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"])
+        XCTAssertNil(OwnerRequests.multiSecretKeys(secret()), "a single-key request keeps its own card")
+        XCTAssertEqual(OwnerRequests.provideKeys(keys.count), "Provide 2 keys")
+        XCTAssertEqual(OwnerRequests.keysDestination(keys, runner: "HPC"), "Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY")
+        XCTAssertEqual(OwnerRequests.secretKeysNotice(keys, runner: "HPC"),
+                       "Goes straight to HPC. Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them. Use keys you can revoke.")
+
+        var drafts = keys.map { OwnerRequests.SecretDraft(name: $0.name) }
+        let empty = OwnerRequests.SecretDraft(spec: nil)
+        XCTAssertFalse(OwnerRequests.canSubmit(pair, draft: empty, option: nil, text: "", keyDrafts: drafts, now: now))
+        drafts[0].value = "AKIA-canary"
+        XCTAssertFalse(OwnerRequests.canSubmit(pair, draft: empty, option: nil, text: "", keyDrafts: drafts, now: now),
+                       "one key filled is not enough")
+        drafts[1].savedID = "saved2"
+        XCTAssertTrue(OwnerRequests.canSubmit(pair, draft: empty, option: nil, text: "", keyDrafts: drafts, now: now))
+        guard case let .keys(parts)? = OwnerRequests.keysBody(keys, drafts: drafts) else { return XCTFail() }
+        XCTAssertEqual(parts, [OwnerRequestSecretKeyBody(name: "Access key ID", value: "AKIA-canary"),
+                               OwnerRequestSecretKeyBody(name: "Secret access key", savedSecretId: "saved2")])
+        let encoded = try XCTUnwrap(String(data: JSONEncoder().encode(OwnerRequests.keysBody(keys, drafts: drafts)!), encoding: .utf8))
+        XCTAssertTrue(encoded.hasPrefix(#"{"keys":["#), encoded)
+        drafts[1].savedID = nil
+        drafts[1].value = "secret"
+        drafts[1].save = true
+        drafts[1].saveAs = " "
+        XCTAssertNil(OwnerRequests.keysBody(keys, drafts: drafts), "saving a key needs a name")
+    }
+
+    func testAKeyPairSaysOnItsWayFailedAndDeliveredInThePlural() throws {
+        let keys = try XCTUnwrap(OwnerRequests.multiSecretKeys(keyPair()))
+        XCTAssertEqual(OwnerRequests.keysOnItsWay(2, runner: "HPC"), "2 keys are on their way to HPC.")
+        let failed = OwnerRequestSecretGrant(state: .removed, endReason: "DELIVERY_FAILED", expiresAt: "2026-11-14T10:55:00Z",
+                                             removalNote: "The runner could not hold the key.", keyCount: 2,
+                                             failedKey: "R2_SECRET_ACCESS_KEY")
+        XCTAssertEqual(OwnerRequests.keysDeliveryFailed(failed.failedKey, runner: "HPC", count: 2),
+                       "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered")
+        XCTAssertEqual(OwnerRequests.keysDeliveryFailedDetail(failed, count: 2), "The runner could not hold the key. Enter both again.")
+        let done = keyPair(state: .done, grant: OwnerRequestSecretGrant(state: .active, expiresAt: "2026-11-14T10:55:00Z", keyCount: 2))
+        XCTAssertEqual(OwnerRequests.outcomeLine(done, runner: "HPC"), "Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY")
+        XCTAssertTrue(OwnerRequests.grantLine(done.secretGrant!, runner: "HPC", now: now)!.hasPrefix("Keys are in · expires"))
+        XCTAssertEqual(OwnerRequests.keysDelivered(keys + [OwnerRequestSecretKey(name: "CA", filePath: "~/r2/ca.pem")], runner: "HPC"),
+                       "Delivered to HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and at ~/r2/ca.pem")
+    }
+
+    func testAKeyPairDecodesFromTheServerAndDrawsTranslatedLabels() throws {
+        let row = json("SECRET", extra: #","secretSpec":{"name":"Access key ID","runnerId":"r1","envVar":"R2_ACCESS_KEY_ID"},"secretSpecs":[{"name":"Access key ID","envVar":"R2_ACCESS_KEY_ID"},{"name":"Secret access key","envVar":"R2_SECRET_ACCESS_KEY"}],"secretGrant":{"state":"PENDING_DELIVERY","endReason":null,"exposure":"ENV","expiresAt":"2026-11-14T10:55:00Z","deliveredAt":null,"removedAt":null,"removalNote":null,"runnerOnline":true,"runnerLastSeenAt":null,"taskScoped":true,"keyCount":2,"failedKey":null},"translation":{"lang":"fr","secretKeys":[{"name":"ID de clé"},{"name":"Clé secrète"}]}"#)
+        let request = try JSONDecoder().decode(OwnerRequest.self, from: Data(row.utf8))
+        XCTAssertEqual(request.secretSpecs?.count, 2)
+        XCTAssertEqual(request.secretGrant?.keyCount, 2)
+        let shown = request.shown(owner: .fr, showOriginal: false)
+        XCTAssertEqual(shown.secretSpecs?.map(\.name), ["ID de clé", "Clé secrète"])
+        XCTAssertEqual(request.secretSpecs?.map(\.name), ["Access key ID", "Secret access key"], "a press sends the filed names")
+    }
+
     func testDecisionNeedsAnOptionOrWordsAndTheOthersOnlyAPress() {
         let empty = OwnerRequests.SecretDraft(spec: nil)
         XCTAssertFalse(OwnerRequests.canSubmit(decision(), draft: empty, option: nil, text: "  ", now: now))
