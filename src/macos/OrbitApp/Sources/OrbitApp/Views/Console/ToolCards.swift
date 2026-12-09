@@ -621,10 +621,57 @@ struct ToolCardView: View {
     }
 
     private var detail: some View {
-        // Decoded once here rather than inside each thumbnail: the same images back the full-screen
-        // pager below, and a screenshot is expensive enough that decoding it twice a body pass shows.
-        let previews = previewImages
-        return VStack(alignment: .leading, spacing: 8) {
+        ToolCardDetailView(
+            card: card,
+            d: d,
+            subagent: subagent,
+            taskProgress: taskProgress,
+            isDelegate: isDelegate,
+            questions: questions,
+            shownQuestions: shownQuestions,
+            questionOutcome: questionOutcome,
+            nestedItems: nestedItems,
+            endedRun: endedRun,
+            subagentRunId: subagentRunId,
+            displayResult: displayResult,
+            isLaunchReceipt: isLaunchReceipt,
+            previews: previewImages,
+            fullPayload: fullPayload,
+            whyExpanded: $whyExpanded,
+            scriptExpanded: $scriptExpanded,
+            previewTarget: $previewTarget,
+            previewNS: previewNS
+        )
+    }
+}
+
+/// Extracted from `ToolCardView` so the expanded detail subtree is a single concrete leaf type in
+/// SwiftUI's type graph instead of being duplicated into every folded `ToolCardView`'s generic body.
+private struct ToolCardDetailView: View {
+    let card: ToolCard
+    let d: ToolDisplay
+    let subagent: SubagentBlock?
+    let taskProgress: TaskProgress?
+    let isDelegate: Bool
+    let questions: [AskQuestion]
+    let shownQuestions: [AskQuestion]
+    let questionOutcome: QuestionOutcome?
+    let nestedItems: [TranscriptItem]
+    let endedRun: SubagentRunView?
+    let subagentRunId: String?
+    let displayResult: String?
+    let isLaunchReceipt: Bool
+    let previews: [PreviewImage]
+    let fullPayload: (@MainActor (Int) async -> JSONValue?)?
+    @Binding var whyExpanded: Bool
+    @Binding var scriptExpanded: Bool
+    @Binding var previewTarget: ImagePreviewTarget?
+    let previewNS: Namespace.ID
+    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.subagentWakes) private var subagentWakes
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             // A SubAgent opens on its router's reasons, then its steps, then the result (board 03).
             // The server's one-line Why, at most two lines; the full reasons sit behind Details.
             if let why = subagent?.why {
@@ -1064,25 +1111,37 @@ struct ToolStatusGlyph: View {
 /// moment that call lands — the condition is transient — and a line snapping from N rows back to
 /// one, at the live edge, is the transcript jumping under the reader's eyes. A failure doesn't open
 /// it either: the line says how many failed, in red, and a tap says which.
-struct StepsRowView: View {
+struct StepsRowView: View, Equatable {
     let items: [TranscriptItem]
+    let live: Bool
+    /// Identity of the owning console so `Equatable` can ignore the `fullPayload` closure while
+    /// still invalidating if the row moves to another console.
+    let consoleID: ObjectIdentifier?
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @State private var expanded = false
     /// macOS: the pointer over the line, which shows its caret (web `.chat-steps-line:hover`).
     @State private var hovering = false
-    private let summary: StepsSummary
 
     /// `live`: whether the turn is still running — only then is a call without its answer drawn under
     /// the line as in flight (`StepsSummary.make`).
-    init(items: [TranscriptItem], live: Bool = true, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
+    init(items: [TranscriptItem], live: Bool = true, consoleID: ObjectIdentifier? = nil,
+         fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
         self.items = items
+        self.live = live
+        self.consoleID = consoleID
         self.fullPayload = fullPayload
-        self.summary = StepsSummary.make(items, live: live)
+    }
+
+    static func == (lhs: StepsRowView, rhs: StepsRowView) -> Bool {
+        lhs.live == rhs.live && lhs.consoleID == rhs.consoleID && lhs.items == rhs.items
     }
 
     var body: some View {
+        // Compute in `body` (gated by `.equatable()`) rather than `init` so unchanged folded runs
+        // skip `StepsSummary.make` completely during transcript list diffs.
+        let summary = StepsSummary.make(items, live: live)
         VStack(alignment: .leading, spacing: 6) {
-            if !summary.line.isEmpty { line }
+            if !summary.line.isEmpty { line(summary) }
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(items) { item in
@@ -1108,7 +1167,7 @@ struct StepsRowView: View {
     /// The muted sentence and its failures. Touch has no hover, so the chevron stays, faint, to say
     /// the line opens. The Mac draws the web's line (board docs/mocks/macos-web-alignment, session row "Tool and
     /// card rows"): 13 in `--text-3`, `--text-2` under the pointer, its caret shown only then or while open.
-    private var line: some View {
+    private func line(_ summary: StepsSummary) -> some View {
         HStack(spacing: 6) {
             (Text(summary.line).foregroundColor(lineInk)
                 + Text(summary.failed > 0 ? " · \(summary.failed) failed" : "").foregroundColor(.red))

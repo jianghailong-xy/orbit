@@ -206,8 +206,8 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(appModel.contains("private var sessionsByID: [String: Session]"),
                       "AppModel must keep an O(1) sessionsByID index")
         let lookup = try slice(appModel, from: "func session(id: String) -> Session? {", to: "\n    }")
-        XCTAssertTrue(lookup.contains("sessionsByID[id]"),
-                      "AppModel.session(id:) must use sessionsByID instead of linear search")
+        XCTAssertTrue(lookup.contains("sessionsByID[id]") || lookup.contains("observedSessionCell(for: id)"),
+                      "AppModel.session(id:) must use sessionsByID or per-session observedSessionCell instead of linear search")
 
         let tasksView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/TasksView.swift")
         let rowActions = try slice(tasksView, from: "private func rowActions<V: View>(", to: "\n    }")

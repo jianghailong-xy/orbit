@@ -73,7 +73,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
             XCTAssertTrue(listing.contains(part), "the workspace grouping carries `\(part)`")
         }
         let inputs = try slice(agents, from: "private var listInputs: SessionListInputs {", to: "\n    }")
-        for part in ["accountSessions: app.sessions, allSessions: agents.allSessions,",
+        for part in ["accountSessions: app.openProjectSessions, allSessions: agents.allProjectSessions,",
                      "projects: app.projects?.sidebarProjects ?? [],",
                      "watches: app.watches?.summaries ?? [:],",
                      "searching: isSearching,"] {

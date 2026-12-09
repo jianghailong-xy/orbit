@@ -82,7 +82,16 @@ final class AgentsModel {
     private(set) var agentSessions: [Session] = []
     /// The same scope across every Workspace, for project wording and coordinator placement (and a
     /// project's sessions page, on every shell).
-    private(set) var allSessions: [Session] = []
+    private(set) var allSessions: [Session] = [] {
+        didSet {
+            let projectRows = allSessions.filter { $0.projectMembership != nil }
+            if projectRows != allProjectSessions { allProjectSessions = projectRows }
+        }
+    }
+    /// Project-affiliated rows from `allSessions` only, so workspace lists that need cross-workspace
+    /// project coordinators / member summaries do not invalidate when an unrelated non-project
+    /// session updates in another workspace.
+    private(set) var allProjectSessions: [Session] = []
     private(set) var sessionsLoading = false
     /// The last (agent, view) `loadSessions` ran for, so a row action can silently refresh the same
     /// list without the view having to thread the agent id / tab back in.

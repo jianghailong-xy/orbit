@@ -2207,7 +2207,9 @@ struct TranscriptView: View {
             // `.awaitingInput` — so it folded a second turn's running call into "Ran 2 shell commands".
             StepsRowView(items: items,
                          live: app.session(id: console.sessionID)?.isGenerating ?? (console.state.status == .running),
+                         consoleID: ObjectIdentifier(console),
                          fullPayload: console.fullPayload)
+                .equatable()
         case .agents(let cards):
             // No `AnchorRow`, for the steps line's reason: a group of Agents is no "Your question".
             AgentGroupView(cards: cards, fullPayload: console.fullPayload)

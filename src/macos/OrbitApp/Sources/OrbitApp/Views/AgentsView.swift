@@ -1395,7 +1395,7 @@ struct AgentPanes: View {
     private var listInputs: SessionListInputs {
         SessionListInputs(workspaceID: agent.id, sessions: agents.agentSessions, tagFilter: tagFilter,
                           folderID: folder?.folderID,
-                          accountSessions: app.sessions, allSessions: agents.allSessions,
+                          accountSessions: app.openProjectSessions, allSessions: agents.allProjectSessions,
                           folders: app.sessionFolders, projects: app.projects?.sidebarProjects ?? [],
                           watches: app.watches?.summaries ?? [:], view: view, groupByTag: groupByTag,
                           searching: isSearching, runnerOffline: agents.runnerIsOffline(agent.runnerId),

@@ -133,4 +133,42 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertFalse(driveLogic.contains("DateFormatter()"),
                        "DriveLogic must reuse RelativeTime.formatDate instead of allocating DateFormatter per row")
     }
+
+    func testRound7StartupAndSteadyStateIsolation() throws {
+        let relativeTime = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RelativeTime.swift")
+        XCTAssertTrue(relativeTime.contains("parseASCIIISO8601"),
+                      "RelativeTime.parse must use fast pure-Swift ASCII ISO-8601 parsing before ICU fallback")
+
+        let shareHandoff = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ShareHandoff.swift")
+        XCTAssertTrue(shareHandoff.contains("Task.detached(priority: .utility)")
+                      && shareHandoff.contains("shareSnapshotTask?.cancel()"),
+                      "writeShareSnapshot must coalesce and encode/save off the main actor")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("ObservedSessionCell")
+                      && appModel.contains("observedSessionCell(for: id)")
+                      && appModel.contains("private(set) var openProjectSessions: [Session] = []"),
+                      "AppModel must isolate per-session observation and project-affiliated sessions")
+        XCTAssertTrue(appModel.contains("verifyKeychainTokenOffMain(for: url)")
+                      && appModel.contains("signedInKey"),
+                      "AppModel.init must avoid blocking startup on synchronous Keychain reads on warm launches")
+
+        let agentsModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AgentsModel.swift")
+        XCTAssertTrue(agentsModel.contains("private(set) var allProjectSessions: [Session] = []"),
+                      "AgentsModel must expose project-only allProjectSessions for workspace list grouping")
+
+        let agentsView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertTrue(agentsView.contains("accountSessions: app.openProjectSessions, allSessions: agents.allProjectSessions"),
+                      "AgentPanes.listInputs must observe project-affiliated sessions rather than all account sessions")
+
+        let toolCards = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ToolCards.swift")
+        XCTAssertTrue(toolCards.contains("struct StepsRowView: View, Equatable")
+                      && toolCards.contains("private struct ToolCardDetailView: View"),
+                      "StepsRowView must conform to Equatable (computing summary in body) and ToolCardView must extract ToolCardDetailView")
+
+        let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(consoleView.contains("consoleID: ObjectIdentifier(console)")
+                      && consoleView.contains(".equatable()"),
+                      "ConsoleView must apply .equatable() to StepsRowView")
+    }
 }

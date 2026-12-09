@@ -291,8 +291,8 @@ struct SessionFolderPage: View {
     /// workspace list's `listInputs`).
     private var listInputs: SessionListInputs {
         SessionListInputs(workspaceID: address.agentID, sessions: app.agents?.agentSessions ?? [],
-                          tagFilter: tagFilter, folderID: address.folderID, accountSessions: app.sessions,
-                          allSessions: app.agents?.allSessions ?? [], folders: app.sessionFolders,
+                          tagFilter: tagFilter, folderID: address.folderID, accountSessions: app.openProjectSessions,
+                          allSessions: app.agents?.allProjectSessions ?? [], folders: app.sessionFolders,
                           projects: app.projects?.sidebarProjects ?? [], watches: app.watches?.summaries ?? [:],
                           view: view, groupByTag: groupByTag, searching: isSearching,
                           runnerOffline: app.agents?.runnerIsOffline(agent?.runnerId) ?? false,

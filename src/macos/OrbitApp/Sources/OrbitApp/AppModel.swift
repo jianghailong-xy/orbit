@@ -23,6 +23,15 @@ struct ToastRequest: Equatable {
     var mergeConflict: ToastMergeConflict?
 }
 
+/// Per-session observable box used by `AppModel.session(id:)` so a view reading one session does
+/// not subscribe to the whole `AppModel.sessions` array.
+@MainActor
+@Observable
+private final class ObservedSessionCell {
+    var session: Session?
+    init(_ session: Session? = nil) { self.session = session }
+}
+
 /// Top-level app state: instance + auth + the Open session list. All UI-driving state lives
 /// here; the heavy protocol logic stays in OrbitKit (APIClient, SessionGrouping, ServerURL).
 @MainActor
@@ -62,11 +71,25 @@ final class AppModel {
             var index: [String: Session] = Dictionary(minimumCapacity: sessions.count)
             for s in sessions { index[s.id] = s }
             sessionsByID = index
+            for (id, cell) in observedSessionCells {
+                let next = index[id]
+                if cell.session != next { cell.session = next }
+            }
+            let projectRows = sessions.filter { $0.projectMembership != nil }
+            if projectRows != openProjectSessions { openProjectSessions = projectRows }
         }
     }
     /// O(1) lookup mirror of `sessions`, kept in sync by `didSet` so `session(id:)` never scans
     /// the whole account list repeatedly during a console or list render.
     @ObservationIgnored private var sessionsByID: [String: Session] = [:]
+    /// Per-session `@Observable` cells backing `session(id:)`: subscribing to one cell instead of
+    /// the whole `sessions` array keeps an open console, transcript, composer and worktree bar from
+    /// invalidating whenever an unrelated session updates.
+    @ObservationIgnored private var observedSessionCells: [String: ObservedSessionCell] = [:]
+    /// Project-affiliated rows from `sessions` only, so workspace lists that need cross-workspace
+    /// project coordinators / member summaries do not invalidate when an unrelated non-project
+    /// session updates in another workspace.
+    private(set) var openProjectSessions: [Session] = []
     /// The owner's session-tag library — the 7 seeded system tags plus any custom ones, fetched from
     /// `GET /session-tags`. Drives the tag picker sheet and the list's tag filter/group chips; empty
     /// on an older server without the endpoint. See `loadSessionTags` / `setSessionTags`.
@@ -345,11 +368,18 @@ final class AppModel {
     /// The cached `Session` for an open console. Fresh list snapshots win; a cold-routed detail is
     /// the fallback when the record lives outside the currently loaded Open / agent list scopes.
     func session(id: String) -> Session? {
-        // Touch `sessions` so @Observable callers still invalidate when the Open snapshot updates,
-        // while resolving the lookup in O(1) via `sessionsByID` instead of scanning the array.
-        _ = sessions.isEmpty
-        if let hit = sessionsByID[id] { return hit }
+        // Subscribe only to this session's cell, not the entire `sessions` array, so an unrelated
+        // session updating in another workspace (or another row in this one) never invalidates the
+        // open console, transcript, composer, or worktree bar.
+        if let hit = observedSessionCell(for: id).session { return hit }
         return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
+    }
+
+    private func observedSessionCell(for id: String) -> ObservedSessionCell {
+        if let existing = observedSessionCells[id] { return existing }
+        let cell = ObservedSessionCell(sessionsByID[id])
+        observedSessionCells[id] = cell
+        return cell
     }
 
     /// The Open sessions blocked on an approval, and agentID → how many of them each agent holds —
@@ -459,6 +489,7 @@ final class AppModel {
     /// signed in with a loaded list; and the snapshot last written, so an unchanged list writes nothing.
     @ObservationIgnored var pendingShareClaim: PendingShareClaim?
     @ObservationIgnored var lastShareSnapshot: RecentSessionsSnapshot?
+    @ObservationIgnored var shareSnapshotTask: Task<Void, Never>?
     /// Sessions known to be leaving Open because somebody FILED them (completed / trashed), rather
     /// than because a run finished. Filing drops the row from Open, which the snapshot diff would
     /// otherwise read as the run finishing and announce with a "Session finished" banner — reporting
@@ -541,6 +572,9 @@ final class AppModel {
     private var eventWrittenRows: Set<String> = []
 
     private static let instanceKey = "orbit.instance"
+    /// Whether the last instance was signed in, so a warm launch can skip blocking `init()` on
+    /// synchronous Keychain IPC (`SecItemCopyMatching`) and verify/warm the token off-main instead.
+    private static let signedInKey = "orbit.wasSignedIn"
     /// The email of the last successful sign-in, prefilled on the login page.
     private static let emailKey = "orbit.email"
     /// Remembers the last agent you selected so a cold launch lands there instead of always the
@@ -572,9 +606,33 @@ final class AppModel {
            let url = ServerURL.normalize(saved) {
             instanceField = saved
             configure(url)
-            if tokenStore.token(for: url) != nil {
+            if UserDefaults.standard.object(forKey: Self.signedInKey) != nil {
+                if UserDefaults.standard.bool(forKey: Self.signedInKey) {
+                    signedIn = true
+                    restoreLaunchSnapshot()
+                    verifyKeychainTokenOffMain(for: url)
+                }
+            } else if tokenStore.token(for: url) != nil {
+                // One-time migration for installs from before `signedInKey` existed.
+                UserDefaults.standard.set(true, forKey: Self.signedInKey)
                 signedIn = true
                 restoreLaunchSnapshot()
+            } else {
+                UserDefaults.standard.set(false, forKey: Self.signedInKey)
+            }
+        }
+    }
+
+    /// Warms `KeychainTokenStore`'s in-memory cache off the main thread and signs out cleanly if the
+    /// Keychain item was removed outside the app.
+    private func verifyKeychainTokenOffMain(for url: URL) {
+        let store = tokenStore
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let hasToken = store.token(for: url) != nil
+            guard !hasToken else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.signedIn, self.baseURL == url else { return }
+                self.logout()
             }
         }
     }
@@ -642,6 +700,10 @@ final class AppModel {
     private func configure(_ url: URL) {
         launchSnapshotRestore?.cancel()
         launchSnapshotRestore = nil
+        shareSnapshotTask?.cancel()
+        shareSnapshotTask = nil
+        for cell in observedSessionCells.values where cell.session != nil { cell.session = nil }
+        observedSessionCells.removeAll()
         controlRefreshGeneration &+= 1
         controlRefreshTask?.cancel()
         controlRefreshTask = nil
@@ -932,6 +994,7 @@ final class AppModel {
             _ = try await api!.login(email: email, password: password)
             // Remember only what signed in, so a mistyped server or email never sticks.
             UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)
+            UserDefaults.standard.set(true, forKey: Self.signedInKey)
             UserDefaults.standard.set(email, forKey: Self.emailKey)
             user = try? await api!.me()
             password = ""
@@ -981,6 +1044,7 @@ final class AppModel {
         do {
             _ = try await GoogleSignIn.signIn(api: api!) { try await sheet.authenticate($0) }
             UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)
+            UserDefaults.standard.set(true, forKey: Self.signedInKey)
             user = try? await api!.me()
             password = ""
             signedIn = true
@@ -1028,6 +1092,7 @@ final class AppModel {
         do {
             _ = try await api!.signInWithApple(request)
             UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)
+            UserDefaults.standard.set(true, forKey: Self.signedInKey)
             user = try? await api!.me()
             password = ""
             signedIn = true
@@ -1120,6 +1185,7 @@ final class AppModel {
             tokenStore.setToken(nil, for: baseURL)
             tokenStore.setRefreshToken(nil, for: baseURL)
         }
+        UserDefaults.standard.set(false, forKey: Self.signedInKey)
         signedIn = false
         machineSetups = [:]
         newWorkspaceRunners = []
