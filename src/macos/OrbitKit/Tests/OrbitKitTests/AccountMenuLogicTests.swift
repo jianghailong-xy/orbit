@@ -152,7 +152,7 @@ final class AccountMenuLogicTests: XCTestCase {
         let cost = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"optimizeFor":"cost"}}"#)
         XCTAssertEqual(AccountMenuLogic.modelRoutingValue(cost.preferences), "Cost")
 
-        let off = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"smartModelSelection":false,"optimizeFor":"intelligence"}}"#)
+        let off = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"modelRouting":false,"optimizeFor":"intelligence"}}"#)
         XCTAssertEqual(AccountMenuLogic.modelRoutingValue(off.preferences), "Off")
     }
 }
