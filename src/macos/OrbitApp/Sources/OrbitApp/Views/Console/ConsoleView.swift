@@ -43,9 +43,6 @@ struct ConsoleView: View {
     @State private var bandOpened = false
     /// The folded pill comes and goes by fading alone under Reduce Motion.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(macOS)
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    #endif
     /// A wide shell: a task this conversation opens opens over it, not in the Tasks section
     /// (`opensTasksOverPage`, owner decision 2026-11-12).
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
@@ -278,13 +275,11 @@ struct ConsoleView: View {
                 }
             }
         }
-        // Level with the list head's name beside it (`AgentsView.macListHeader`) inside the full-height panel,
-        // keeping panelInset (8pt expanded / 0pt collapsed) + top padding constant at 38pt so collapsing never shifts it.
-        .frame(height: 24)
+        // Unified 44pt header band inside the invariant 8pt framed card (center_y = 30pt, body starts at y = 52pt),
+        // level with `AgentsView.macListHeader` and the window chrome with zero vertical shift on sidebar toggle.
+        .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
-        .padding(.top, macSidebarCollapsed ? 38 : 30)
-        .padding(.bottom, 10)
     }
 
     /// The `Task ›` pill beside a task run's title on macOS (mirroring web's `.coordinator-badge-link`

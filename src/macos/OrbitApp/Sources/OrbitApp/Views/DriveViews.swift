@@ -43,6 +43,7 @@ struct DriveDetailColumn: View {
 private struct DriveListColumn: View {
     @Environment(AppModel.self) private var app
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @Bindable var model: DriveModel
     /// The details overlaid on the list were closed (✕ or Esc) for this selection; the selection stays.
     @State private var overlayClosedFor: Set<String>?
@@ -435,8 +436,10 @@ private struct DriveListColumn: View {
                 headButtons(compact: true)
             }
         }
-        .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, macSidebarCollapsed ? 38 : 30)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
+                                                         fullScreen: macWindowFullScreen))
+        .padding(.trailing, OrbitTokens.Space.paneGutter)
         .padding(.bottom, 8)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {

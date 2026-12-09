@@ -403,6 +403,8 @@ struct ProjectDetailView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     #else
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
+    @State private var macPanelWidth: CGFloat = 0
     #endif
     let projectID: String
 
@@ -715,9 +717,9 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.top, macSidebarCollapsed ? 38 : 30)
             .padding(.bottom, 24)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macPanelWidth = $0 }
         #endif
     }
 
@@ -761,6 +763,13 @@ struct ProjectDetailView: View {
     /// and the page's presses on one row, Delete project at its far end, and where the work lands.
     @ViewBuilder
     private func macHeader(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen,
+            containerWidth: macPanelWidth,
+            maxColumnWidth: 1040,
+            horizontalPadding: OrbitTokens.Space.pageSide
+        )
         VStack(alignment: .leading, spacing: 0) {
             Button { model.selectedProjectID = nil } label: {
                 Label("Back", systemImage: "arrow.left")
@@ -769,7 +778,8 @@ struct ProjectDetailView: View {
                     .foregroundStyle(OrbitTokens.Palette.brand)
                     .contentShape(Rectangle())
             }
-            .padding(.bottom, 14)
+            .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
+            .padding(.leading, extraLeading)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)

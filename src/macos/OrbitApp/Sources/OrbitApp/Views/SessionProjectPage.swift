@@ -543,9 +543,6 @@ extension SessionProjectListRow {
 struct SessionProjectPage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    #if os(macOS)
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    #endif
     let address: SessionProjectAddress
     var rowNavigation: SessionRowNavigation = .push
     /// Set while the page is that sheet: closes it, then runs what a press of the page opens, so
@@ -1220,10 +1217,8 @@ struct SessionProjectPage: View {
                 action: onClose)
                 .padding(.trailing, -6)
         }
-        .frame(minHeight: 40)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, macSidebarCollapsed ? 38 : 30)
-        .padding(.bottom, 4)
         .background(OrbitTokens.Palette.bgBase)
     }
     #endif
