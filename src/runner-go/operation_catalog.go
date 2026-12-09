@@ -2729,9 +2729,12 @@ func buildOperationCatalog() []*operation {
 				"not on this list is refused with \"provider not available\". With `workspace` (one of this account's " +
 				"workspaces, by name or id) it answers instead for that workspace's runner: every provider × engine with " +
 				"`usable` true or false as SubAgent routing judges it (installed, signed in, quota, the SubAgent block " +
-				"list), a one-line `reason` when false, and the models usable there; the pair its sessions start on is " +
-				"marked `default`. Call it this way before delegate(workspace) or session_create on another workspace, " +
-				"to learn whether that machine can run what you mean to ask of it.",
+				"list), a one-line `reason` when false, the models usable there (`models`), and `withheld` " +
+				"(`[{model, reason}]`) for catalog models on a usable pair that are currently refused (for example, out " +
+				"of quota or unhealthy) so you can tell \"in the catalog but out of quota now\" from \"not in the " +
+				"catalog\"; the pair its sessions start on is marked `default`. Call it this way before " +
+				"delegate(workspace) or session_create on another workspace, to learn whether that machine can run what " +
+				"you mean to ask of it.",
 			"inputSchema": obj(map[string]interface{}{
 				"workspace": map[string]interface{}{"type": "string", "description": "A workspace of this account, by name or id: judge every provider × engine against its runner instead of listing them."},
 			}),
