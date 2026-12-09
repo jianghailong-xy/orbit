@@ -7437,6 +7437,19 @@ final class ConsoleModel {
         }
     }
 
+    /// Start a new coordinator from an ended coordinator's waiting strip, returning the new session id on success.
+    func startReplacementCoordinator() async -> String? {
+        guard let projectID else { return nil }
+        do {
+            let opened = try await api.replaceProjectCoordinator(projectID)
+            await refreshRulerQuestions(force: true)
+            return opened.sessionId
+        } catch {
+            statusMessage = "No new coordinator was started — \(APIClient.failureReason(error))."
+            return nil
+        }
+    }
+
     /// Mark an exception as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
     /// The owner's ending for an item nobody has to act on any more — and the reason is the whole of
     /// what the record gains, because nothing on the line could verify the ending for itself.

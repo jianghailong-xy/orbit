@@ -397,8 +397,12 @@ public enum SessionProjectGrouping {
                 instant(session.lastTurnAt ?? session.createdAt) > instant(newest.lastTurnAt ?? newest.createdAt)
                     ? session : newest
             }
-            // Unlike counted navigation badges, the row also shows a start request as amber.
+            // Unlike counted navigation badges, the row also shows a start request as amber. A failed
+            // coordinator (no retry) or a project paused for COORDINATOR_ENDED enters Needs you like a
+            // failed plain session.
             let needsYou = members.contains { lines[$0.id]?.tone == .approval }
+                || coordinatorDown == .failed
+                || coordinatorEnded
             let runningCount = runnerOffline ? 0 : members.filter {
                 WorkspaceActivityLogic.isRunning($0, watching: watching[$0.id])
             }.count

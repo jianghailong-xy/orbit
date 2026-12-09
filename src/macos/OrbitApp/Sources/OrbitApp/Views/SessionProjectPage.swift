@@ -83,8 +83,9 @@ struct SessionProjectRowView: View {
                     .foregroundStyle(.secondary)
                     .overlay(alignment: .bottomTrailing) {
                         if let indicator = row.indicator {
+                            let failedDot = indicator == .needsYou && row.coordinatorDown == .failed && row.line.tone == .failed
                             Circle()
-                                .fill(indicator == .needsYou ? Color.orange : Color.accentColor)
+                                .fill(failedDot ? OrbitTokens.Palette.errorSolid : (indicator == .needsYou ? Color.orange : Color.accentColor))
                                 .frame(width: 6, height: 6)
                                 .offset(x: 3, y: 3)
                         }
@@ -175,7 +176,8 @@ struct SessionProjectRowView: View {
     @ViewBuilder private var liveIndicator: some View {
         switch row.indicator {
         case .needsYou:
-            Circle().fill(.orange).frame(width: 7, height: 7)
+            let failedDot = row.coordinatorDown == .failed && row.line.tone == .failed
+            Circle().fill(failedDot ? Color.red : Color.orange).frame(width: 7, height: 7)
         case .running:
             SpinnerGlyph(color: .secondary)
         case nil:
