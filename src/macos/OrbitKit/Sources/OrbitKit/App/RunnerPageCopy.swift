@@ -6,7 +6,8 @@ public enum RunnerPageCopy {
     public static let RUNNER_ONLINE = "Online"
     public static let RUNNER_OFFLINE = "Offline"
     public static let RUNNER_LINE_SEPARATOR = " · "
-    public static let RUNNER_ENGINE_NO_PROVIDER_KEY = "no provider key found"
+    public static let RUNNER_ENGINE_USES_API_KEYS = "Uses API keys"
+    public static let RUNNER_ENGINE_NO_PROVIDER_KEY = "No provider key"
 
     public static func runnerOfflineLastSeen(when: String) -> String { "Offline · last seen \(when)" }
     /// The country a machine's IP is in, first in the line under a machine page's title: `📍 Japan`.

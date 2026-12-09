@@ -84,7 +84,8 @@ internal object RunnerCopy {
     /** About's Version note on a managed runner: Orbit rolls its image, so it neither updates itself nor needs to. */
     const val MANAGED_RUNNER_UPDATED_BY_ORBIT = "Orbit moves it to each new build."
     const val SEP = " · "
-    const val NO_PROVIDER_KEY = "no provider key found"
+    const val NO_PROVIDER_KEY = "No provider key"
+    const val COULDNT_CHECK = "Couldn’t check"
     fun offlineLastSeen(whenText: String) = "Offline · last seen $whenText"
     /** The country a machine's IP is in, first in the line under a machine page's title (OrbitKit `runnerLocation`). */
     fun location(place: String) = "📍 $place"
@@ -1357,10 +1358,6 @@ internal object RunnerPage {
      * first sign-in — and with several accounts, which can be on different sites: each says its own on the engine page. */
     fun engineSite(health: JsonObject): String? =
         if (health.str("engine") != "kimi" || health.list("accounts").size >= 2) null else KimiSite.of(health.str("kimiRegion"))?.domain
-    /** OpenCode's note after its version when its CLI listed no provider key (`1.19.5 · no provider key found`): its
-     * unknown sign-in is about a key, never the version. Null otherwise. */
-    fun engineKeyNote(health: JsonObject): String? =
-        if (health.str("engine") == "opencode" && health.bool("openCodeNoKey") == true && health.str("auth") != "yes") RunnerCopy.NO_PROVIDER_KEY else null
     /** The engines whose quota a runner reads: the ones Orbit signs in. */
     fun reportsQuota(engine: String) = isLoginEngine(engine)
 
@@ -1396,6 +1393,12 @@ internal object RunnerPage {
             if (runner.obj("antigravity")?.str("googleLogin") != "available") return AccountCopy.UPDATE_RUNNER to "muted"
         }
         if (health.bool("installed") != true) return RunnerCopy.NOT_INSTALLED to "muted"
+        if (health.text("engine") == "opencode") return when {
+            health.str("auth") == "yes" -> RunnerCopy.SIGNED_IN to "ok"
+            health.bool("openCodeOrbitKeys") == true -> RunnerCopy.USES_API_KEYS to "muted"
+            health.bool("openCodeNoKey") == true -> RunnerCopy.NO_PROVIDER_KEY to "muted"
+            else -> RunnerCopy.COULDNT_CHECK to "muted"
+        }
         if (!isLoginEngine(health.text("engine"))) return null
         val accounts = health.list("accounts")
         if (accounts.size < 2) {
