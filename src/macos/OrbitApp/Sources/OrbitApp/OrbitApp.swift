@@ -46,8 +46,11 @@ struct OrbitApp: App {
                     model.openOrbitLink(url) ? .handled : .leaving(url)
                 })
                 .onChange(of: scenePhase) { _, phase in
-                    // Checkpoint open transcripts when the app leaves the foreground.
-                    if phase != .active { model.consoleRegistry?.persistAll() }
+                    // Checkpoint open transcripts and the launch snapshot when the app leaves the foreground.
+                    if phase != .active {
+                        model.consoleRegistry?.persistAll()
+                        model.persistLaunchSnapshot()
+                    }
                 }
                 .task {
                     model.bootstrap()

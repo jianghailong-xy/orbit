@@ -194,7 +194,9 @@ struct MainView: View {
             }
             // If the app launches with the sidebar collapsed, `SectionSidebar` is not mounted until opened —
             // kick off the same guarded startup loads here so sections and shortcuts populate immediately.
-            .task { if model.agents?.items.isEmpty ?? true { await model.loadAgentsThenLand() } }
+            // Check `loadState.hasLoaded` rather than `items.isEmpty`: a restored launch snapshot fills `items`
+            // before any server fetch has answered.
+            .task { if model.agents?.loadState.hasLoaded != true { await model.loadAgentsThenLand() } }
             .task { if model.wiki?.spaces.isEmpty ?? true { await model.wiki?.loadSpaces() } }
             .task { if model.projects?.projects.isEmpty ?? true { await model.projects?.load() } }
             .task { if model.drive?.shown != true { await model.drive?.loadCapabilities() } }
