@@ -356,7 +356,7 @@ class Bench:
                 self.row("9. tar xf 2,000-file source archive", side, lambda b: sh(f"tar xf {q(archive)} -C {q(x)}")[0], rep)
                 files = sorted(os.path.join(d, n) for d, _, ns in os.walk(x) for n in ns)[:500]
                 self.row("9. rewrite 500 files (O_TRUNC, write, close)", side, lambda b: self.rewrite(files), rep)
-                shutil.rmtree(x)
+                shutil.rmtree(x, ignore_errors=True)
                 r = os.path.join(base, "rsync")
                 if self.tools.get("rsync"):
                     self.row("9. rsync -a local -> target (1,542 files)", side, lambda b: sh(f"rsync -a {q(rsync_src)}/ {q(r)}/")[0], rep)
@@ -384,14 +384,14 @@ class Bench:
                 self.create_one(d, 500, four_k)
                 self.row("10. rename 500 files (one process)", side,
                          lambda b: [os.rename(os.path.join(d, f"f{i}"), os.path.join(d, f"g{i}")) for i in range(1, 501)] and 0, rep)
-                shutil.rmtree(d)
+                shutil.rmtree(d, ignore_errors=True)
                 s = os.path.join(self.scratch[side], "sed")
                 os.makedirs(s)
                 for i in range(200):
                     with open(os.path.join(s, f"t{i}.txt"), "w") as f:
                         f.write("alpha beta gamma\n" * 50)
                 self.row("10. sed -i on 200 files", side, lambda b: sh(f"cd {q(s)} && sed -i s/beta/BETA/ t*.txt")[0], rep)
-                shutil.rmtree(s)
+                shutil.rmtree(s, ignore_errors=True)
 
     # ------------------------------------------------------------ row 11: parallel creates
 
@@ -410,7 +410,7 @@ class Bench:
                     procs = [subprocess.Popen([sys.executable, "-c", code, d, "250", four_k]) for d in dirs]
                     return max(p.wait() for p in procs)
                 self.row("11. parallel creates, 8 processes x 250", side, run, rep)
-                shutil.rmtree(base)
+                shutil.rmtree(base, ignore_errors=True)
 
     # ------------------------------------------------------------ row 12: read-your-own-write
 
@@ -472,7 +472,7 @@ class Bench:
                     th.join()
                 return rc, f"{touched[0]} touches during the read"
             self.row(f"13. cold tar read {COLD['mixed-read']} beside a touch loop", side, read_beside_touch)
-            shutil.rmtree(touch_dir)
+            shutil.rmtree(touch_dir, ignore_errors=True)
 
     # ------------------------------------------------------------ row 14: builds
 
@@ -605,7 +605,11 @@ class Bench:
             if g not in groups:
                 continue
             print(f"--- {g}", flush=True)
-            getattr(self, {"tree": "tree_rows"}.get(g, g))()
+            try:
+                getattr(self, {"tree": "tree_rows"}.get(g, g))()
+            except Exception as ex:  # setup or cleanup failed: keep the rows so far, go on with the next group
+                self.notes[f"group {g} stopped"] = f"{type(ex).__name__}: {ex}"[-600:]
+                print(f"--- {g} stopped: {type(ex).__name__}: {ex}", flush=True)
         last = daemon_stats()
         for side in ("mount", "local"):
             shutil.rmtree(self.scratch[side], ignore_errors=True)
@@ -906,14 +910,20 @@ def main():
     os.makedirs(out, exist_ok=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     results = Bench(args).run()
-    with open(os.path.join(out, "results.json"), "w") as f:
-        json.dump(results, f)
     text = report(results)
-    with open(os.path.join(out, "report.md"), "w") as f:
-        f.write(text + "\n")
+    # A copy on local disk too: the mount can end mid-run (a runner restart ends it).
+    for d in dict.fromkeys([out, os.path.join(args.local, "out")]):
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "results.json"), "w") as f:
+                json.dump(results, f)
+            with open(os.path.join(d, "report.md"), "w") as f:
+                f.write(text + "\n")
+            print(f"mount benchmark: results in {d}/results.json and {d}/report.md", flush=True)
+        except OSError as ex:
+            print(f"mount benchmark: could not write {d}: {ex}", flush=True)
     print()
     print(text)
-    print(f"\nmount benchmark: results in {out}/results.json and {out}/report.md")
     return 0
 
 
