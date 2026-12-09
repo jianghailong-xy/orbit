@@ -176,6 +176,8 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         print("Not started column: change=\(String(describing: app.scheduled?.changes["sch-bump"])) "
               + "errorText=\(app.scheduled?.errorText ?? "nil")")
         let direct = await app.scheduled?.changeConversation("sch-bump")
+        await app.scheduled?.loadChange("sch-bump")
+        print("After loadChange: change=\(app.scheduled?.changes["sch-bump"] != nil)")
         print("Direct change read: \(String(describing: direct)) errorText=\(app.scheduled?.errorText ?? "nil")")
         // 02 ①: Schedule › swaps the column for the schedule's detail.
         app.scheduled?.inspectedAsSchedule = true
@@ -236,27 +238,41 @@ final class ShotsStubServer: @unchecked Sendable {
         read(connection, buffer: Data())
     }
 
+    /// HTTP/1.1 with keep-alive: URLSession reuses a connection for its next request, so each one is answered and the
+    /// connection read on, never closed under a request already sent on it.
     private func read(_ connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
             guard let self else { return }
             var buffer = buffer
             if let data { buffer.append(data) }
-            guard let head = buffer.range(of: Data("\r\n\r\n".utf8)) else {
-                if done || error != nil { connection.cancel() } else { self.read(connection, buffer: buffer) }
-                return
-            }
-            let line = String(decoding: buffer[..<head.lowerBound], as: UTF8.self).split(separator: "\r\n").first ?? ""
-            let parts = line.split(separator: " ")
+            self.answer(connection, buffer: &buffer)
+            if done || error != nil { connection.cancel() } else { self.read(connection, buffer: buffer) }
+        }
+    }
+
+    /// Answer every whole request in `buffer`, leaving a partial one there.
+    private func answer(_ connection: NWConnection, buffer: inout Data) {
+        while let head = buffer.range(of: Data("\r\n\r\n".utf8)) {
+            let lines = String(decoding: buffer[..<head.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+            let length = lines.dropFirst().compactMap { line -> Int? in
+                let parts = line.split(separator: ":", maxSplits: 1)
+                guard parts.count == 2, parts[0].lowercased() == "content-length" else { return nil }
+                return Int(parts[1].trimmingCharacters(in: .whitespaces))
+            }.first ?? 0
+            guard buffer.distance(from: buffer.startIndex, to: head.upperBound) + length <= buffer.count else { return }
+            let end = buffer.index(head.upperBound, offsetBy: length)
+            buffer = Data(buffer[end...])
+            let parts = (lines.first ?? "").split(separator: " ")
             let method = parts.first.map(String.init) ?? "GET"
             let target = parts.count > 1 ? String(parts[1]) : "/"
             let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
-            self.lock.lock(); self.seen.append("\(method) \(target)"); self.lock.unlock()
-            let body = method == "GET" ? self.routes[path] : nil
+            lock.lock(); seen.append("\(method) \(target)"); lock.unlock()
+            let body = method == "GET" ? routes[path] : nil
             let status = body == nil ? "404 Not Found" : "200 OK"
             let payload = body ?? Data("{}".utf8)
-            var response = Data("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n".utf8)
+            var response = Data("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\n\r\n".utf8)
             response.append(payload)
-            connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+            connection.send(content: response, completion: .contentProcessed { _ in })
         }
     }
 }
