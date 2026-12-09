@@ -1,6 +1,6 @@
 # Agent-First Feishu Setup & Configuration: Design Proposal
 
-> **Status:** Draft v2, revised after technical review by Gemini 4 Carbon (2026-12-08). Ready for owner decisions (§11). Nothing here is built yet.
+> **Status:** Approved by the owner on 2026-12-09 (all six recommendations in §11: D1 A, D2 B, D3 A, D4 B, D5 A, D6 A), after technical review by Gemini 4 Carbon on 2026-12-08. Implementation of v1 in progress.
 > **Visual reference:** Mirrors Orbit's `Add a machine` pattern (`src/web/src/components/RunnerRegisterGuide.tsx`, `src/web/public/runner-setup.md`) and extends `docs/settings-from-conversation-design.md` (`SETTINGS_CHANGE`) and `docs/design/owner-request-change.md` (`CHANGE`) to Integrations.
 
 ## 0. Summary
@@ -20,7 +20,7 @@ Configuring Feishu today (`Settings → Integrations → Feishu`) forces a perso
    - Add inline **`Fix with an agent`** buttons on degraded Feishu banners (missing `contact:user.base:readonly` scope, `secretUnreadable`, `connectedReplicas === 0`, `BOT_REMOVED` groups), matching `MachineSettingsPage` (`src/web/src/lib/agentFix.ts`).
    - Add read + proposal tools **`feishu_get`**, **`feishu_propose`**, and **`feishu_test`** (avoiding the existing `integration_*` Project Integration Line tool prefix) using Orbit's server-held `OwnerRequest` card model, keeping access-widening and permanent `removeApp` strictly owner-UI-only (`orbit-settings:` deep-links) and refusing all non-owner/guest sessions (including spawned descendants).
 
-**Six decisions need owner ruling (§11):**
+**Six decisions, ruled by the owner on 2026-12-09 (§11): all six as recommended.**
 
 1. **D1 (Day-1 entry point):** Show one-click **Set up with Orbit agent** *only* when an Orbit Cloud managed runner with Cloud Browser enabled + ready workspace/engine exists, otherwise **Copy prompt** alone (recommended).
 2. **D2 (App Secret entry):** **Secret-free staging only** — agent stages `{ platform, appId }`, owner always pastes `App Secret` once on the Orbit `OWNER_INTERACTIVE` approval card (recommended; eliminates secret leakage into `run_event`, transcripts, share links, and LLM vendor logs).
@@ -353,7 +353,7 @@ Copy is English everywhere (`AGENTS.md §5`).
 
 ---
 
-## 11. Open Decisions for the Owner
+## 11. Decisions (ruled by the owner, 2026-12-09 — all as recommended)
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
