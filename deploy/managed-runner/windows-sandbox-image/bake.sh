@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# bake.sh PROFILE BAKER COMMIT: bake one Windows sandbox profile on workstation (.3), as root on the node itself
+# (docs/windows-sandbox-design.md §2, §9). BAKER is the commit's baker image by digest, as the node pulls it.
+#
+# The bake runs as Pods of the baker image in the scratch namespace orbit-win-bake, never in orbit-cloud-sandboxes, with
+# the run Pod's security context (§4) and two hostPath mounts: the work directory and the installation media. Each Pod
+# takes the namespace's one KVM slot, and starts only while W1's capacity rule holds (gate below). In order:
+#   install   Windows Setup from the evaluation ISO, the agent, then the O5 toolchain through the agent; powers off
+#   capture   a cold boot, the settle, the checks, the clean checkpoint and the compressed disk
+# leaving the device image's base in $ORBIT_WINDOWS_BAKE_DIR/COMMIT/PROFILE/base. A rerun keeps a finished base,
+# captures a provisioned disk, and boots an installed one to provision it again; delete the profile's directory to start over.
+set -euo pipefail
+umask 022
+die() { echo "bake: $*" >&2; exit 1; }
+ts() { date -u +%FT%TZ; }
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+lock=$here/image.lock
+[[ $# == 3 ]] || die "Expected PROFILE BAKER COMMIT."
+profile=$1 baker=$2 commit=$3
+case "$profile" in win2025-dev|win11-dev) ;; *) die "Unknown profile $profile." ;; esac
+[[ "$baker" =~ ^[A-Za-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ]] || die "Name the baker image by digest."
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Name the commit by its full hash."
+[[ $(id -u) == 0 ]] || die "Run as root on the node."
+root=${ORBIT_WINDOWS_BAKE_DIR:-/var/lib/orbit-windows-bake}
+cache=$root/cache
+work=$root/$commit/$profile
+ns=orbit-win-bake
+pod=bake-$profile
+fact() { awk -v n="$1" '$1 == "fact" && $2 == n { print $3 }' "$lock"; }
+machine=$(fact machine)
+cpu=$(fact cpu)
+[[ -n "$machine" && -n "$cpu" ]] || die "image.lock names no machine or CPU model."
+
+# W1's guard rules: the one pinned node, and the node profiles every Windows Pod names (node/node-profiles.sh).
+grep -qE '^node-name:[[:space:]]*workstation[[:space:]]*$' /etc/rancher/k3s/config.yaml.d/90-node-name.yaml ||
+  die "k3s's node-name is not pinned to workstation."
+[[ $(kubectl get nodes -o name) == node/workstation ]] || die "The cluster has other nodes than workstation."
+cmp -s "$here/node/orbit-win-passt.json" /var/lib/kubelet/seccomp/profiles/orbit-win-passt.json &&
+  cmp -s "$here/node/orbit-win-passt" /etc/apparmor.d/orbit-win-passt &&
+  grep -q '^orbit-win-passt ' /sys/kernel/security/apparmor/profiles ||
+  die "The node lacks this revision's security profiles: run node/node-profiles.sh install first."
+if [[ -s "$work/base/vm.json" ]]; then
+  echo "$(ts) $profile of $commit is baked already: $work/base"
+  exit 0
+fi
+# Checkpoints stay on / (local NVMe, §9), never on the data pool, and the bake leaves / under 80 %.
+mkdir -p "$root"
+[[ $(stat -c %d "$root") == $(stat -c %d /) ]] || die "$root is not on /: keep the bake on the node's NVMe."
+mkdir -p "$cache/iso" "$cache/tools" "$work"
+read -r size used < <(df --output=size,used -B1 / | tail -1)
+(( (used + (120 << 30)) * 100 <= size * 80 )) || die "/ has no room for a bake (120 GiB) under 80 %."
+chown 10001:10001 "$work"
+chmod 0700 "$work"
+
+# The installation media and the toolchain, each checked against image.lock: a cached copy is checked again.
+fetch() { # SHA256 URL DEST
+  if [[ -f "$3" ]] && sha256sum --check --status <<<"$1  $3"; then return 0; fi
+  echo "$(ts) fetching $2"
+  curl -fL --retry 5 --retry-all-errors --connect-timeout 30 -o "$3.part" "$2"
+  sha256sum --check --strict --quiet <<<"$1  $3.part" || { rm -f "$3.part"; die "$2 does not match image.lock."; }
+  chmod 0644 "$3.part"
+  mv -f "$3.part" "$3"
+}
+while read -r kind name sha rest; do
+  case "$kind" in
+    iso) fetch "$sha" "${rest#* }" "$cache/iso/$name.iso" ;;
+    tool) fetch "$sha" "$rest" "$cache/tools/$name" ;;
+  esac
+done < <(grep -E '^(iso|tool) ' "$lock")
+
+# The scratch namespace: one KVM slot, and the production sandbox-egress policy, read from orbit-cloud-sandboxes (never
+# changed there) and applied unchanged, so the guest's downloads reach the public internet and nothing private.
+if kubectl get namespace "$ns" >/dev/null 2>&1; then
+  [[ $(kubectl get namespace "$ns" -o jsonpath='{.metadata.labels.orbit\.dev/role}') == windows-bake ]] ||
+    die "Namespace $ns exists and is not the bake's."
+fi
+egress=$(kubectl -n orbit-cloud-sandboxes get networkpolicy sandbox-egress -o json)
+python3 -I -c '
+import json, sys
+ns, spec = sys.argv[1], json.loads(sys.argv[2])["spec"]
+meta = lambda name: {"name": name, "namespace": ns, "labels": {"orbit.dev/role": "windows-bake"}}
+print(json.dumps({"apiVersion": "v1", "kind": "List", "items": [
+    {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns, "labels": {"orbit.dev/role": "windows-bake"}}},
+    {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": meta("kvm-slot"),
+     "spec": {"hard": {"requests.devices.kubevirt.io/kvm": "1"}}},
+    {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": meta("sandbox-egress"), "spec": spec}]}))
+' "$ns" "$egress" | kubectl apply -f -
+spec_sha() { python3 -I -c 'import hashlib, json, sys; print(hashlib.sha256(json.dumps(json.load(sys.stdin)["spec"], sort_keys=True).encode()).hexdigest())'; }
+[[ $(spec_sha <<<"$egress") == $(kubectl -n "$ns" get networkpolicy sandbox-egress -o json | spec_sha) ]] ||
+  die "The scratch namespace's sandbox-egress differs from production's."
+
+# W1's capacity rule (W1b's gate): the bake takes a KVM slot only while no other Pod holds one, so one stays free for an
+# Android sandbox; CPU, memory and ephemeral storage left after it still fit one Android Pod (2 CPU, 8Gi, 2Gi); all four
+# Cloud runners are Ready; the node is healthy. It waits, saying why once per reason.
+gate() {
+  python3 -I - "$ns" "${ORBIT_WINDOWS_GATE_WAIT:-10800}" <<'PY'
+import json, re, subprocess, sys, time
+from decimal import Decimal
+ns, wait = sys.argv[1], int(sys.argv[2])
+mine = {"cpu": "2", "memory": "8Gi", "ephemeral-storage": "1Gi"}
+android = {"cpu": "2", "memory": "8Gi", "ephemeral-storage": "2Gi"}
+scale = {"": 1, "m": Decimal("0.001"), "k": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4,
+         "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4}
+def quantity(v):
+    m = re.fullmatch(r"([0-9.]+)(m|k|M|G|T|Ki|Mi|Gi|Ti)?", v)
+    return Decimal(m[1]) * scale[m[2] or ""]
+def get(*a):
+    return subprocess.check_output(["kubectl", *a], text=True)
+def refusal():
+    node = json.loads(get("get", "node", "workstation", "-o", "json"))["status"]
+    cond = {c["type"]: c["status"] for c in node["conditions"]}
+    if cond.get("Ready") != "True" or any(cond.get(k) != "False" for k in ("MemoryPressure", "DiskPressure", "PIDPressure")):
+        return f"the node is not healthy: {cond}"
+    alloc = get("describe", "node", "workstation").split("Allocated resources:")[-1]
+    kvm = re.search(r"^\s*devices\.kubevirt\.io/kvm\s+(\d+)", alloc, re.M)
+    if int(node["allocatable"].get("devices.kubevirt.io/kvm", 0)) < 2 or not kvm or kvm[1] != "0":
+        return "another Pod holds a KVM slot"
+    for r in mine:
+        row = re.search(r"^\s*" + re.escape(r) + r"\s+(\S+)", alloc, re.M)
+        if quantity(node["allocatable"][r]) - quantity(row[1]) - quantity(mine[r]) < quantity(android[r]):
+            return f"too little {r} would be left for an Android sandbox"
+    pods = json.loads(get("-n", "orbit-cloud", "get", "pods", "-o", "json"))["items"]
+    ready = sum(p["metadata"]["name"].startswith("mr-") and p["spec"].get("nodeName") == "workstation" and
+                any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in pods)
+    if ready < 4:
+        return f"{ready} of the four Cloud runners are Ready"
+    if json.loads(get("-n", ns, "get", "resourcequota", "kvm-slot", "-o", "json"))["spec"]["hard"].get(
+            "requests.devices.kubevirt.io/kvm") != "1":
+        return "the scratch quota does not cap the bake at one KVM slot"
+    return None
+deadline, said = time.monotonic() + wait, None
+while (why := refusal()) is not None:
+    if why != said:
+        print(time.strftime("%FT%TZ", time.gmtime()), "gate waits:", why, flush=True)
+        said = why
+    if time.monotonic() > deadline:
+        sys.exit("bake: the gate did not open: " + why)
+    time.sleep(20)
+print(time.strftime("%FT%TZ", time.gmtime()), "gate open", flush=True)
+PY
+}
+
+# One verb of orbit-win-init's bake in its own Pod, its log saved in the work directory; fails with the verb. Read a
+# running bake with kubectl -n orbit-win-bake logs, and its screen in the work directory's shots.
+phase() { kubectl -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || echo Unknown; }
+run() { # VERB DEADLINE_SECONDS
+  kubectl -n "$ns" delete pod "$pod" --ignore-not-found --wait=true >/dev/null
+  gate
+  echo "$(ts) $profile: $1"
+  kubectl -n "$ns" create -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $pod
+  labels: {orbit.dev/role: windows-bake, orbit.dev/windows-profile: $profile}
+spec:
+  nodeSelector: {kubernetes.io/hostname: workstation, kubernetes.io/os: linux, kubernetes.io/arch: amd64}
+  restartPolicy: Never
+  activeDeadlineSeconds: $2
+  terminationGracePeriodSeconds: 30
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: None
+  dnsConfig: {nameservers: ["1.1.1.1", "8.8.8.8"]}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    supplementalGroups: [$(stat -c %g /dev/kvm)]
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: vm
+      image: $baker
+      imagePullPolicy: IfNotPresent
+      command: ["/.orbit/orbit-win-init", "bake", "$1", "$profile", "$machine", "$cpu"]
+      resources:
+        requests: {cpu: "2", memory: 8Gi, ephemeral-storage: 1Gi, devices.kubevirt.io/kvm: "1"}
+        limits: {cpu: "4", memory: 8Gi, ephemeral-storage: 2Gi, devices.kubevirt.io/kvm: "1"}
+      securityContext:
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+        seccompProfile: {type: Localhost, localhostProfile: profiles/orbit-win-passt.json}
+        appArmorProfile: {type: Localhost, localhostProfile: orbit-win-passt}
+      volumeMounts:
+        - {name: scratch, mountPath: /scratch}
+        - {name: work, mountPath: /work}
+        - {name: iso, mountPath: /iso, readOnly: true}
+  volumes:
+    - {name: scratch, emptyDir: {sizeLimit: 1Gi}}
+    - {name: work, hostPath: {path: $work, type: Directory}}
+    - {name: iso, hostPath: {path: $cache/iso, type: Directory}}
+YAML
+  local now waited=0
+  while now=$(phase); [[ "$now" == Pending || "$now" == Unknown ]]; do
+    (( waited < 600 )) || { kubectl -n "$ns" describe pod "$pod" | tail -20; die "The $1 Pod did not start."; }
+    sleep 5
+    waited=$((waited + 5))
+  done
+  while [[ "$now" == Running || "$now" == Unknown ]]; do
+    sleep 30
+    now=$(phase)
+  done
+  kubectl -n "$ns" logs "pod/$pod" > "$work/$1.log" 2>&1 || true
+  tail -5 "$work/$1.log"
+  [[ "$now" == Succeeded ]] || die "$1 ended in phase $now; see $work/$1.log and $work/shots."
+  kubectl -n "$ns" delete pod "$pod" --wait=true >/dev/null
+}
+
+if [[ ! -s "$work/toolchain.json" ]]; then
+  # The cfg ISO, built by the baker's xorriso: autounattend.xml with a password made for this bake (never stored
+  # elsewhere, and unknown after it), the two guest scripts, the agent of this commit, and the toolchain with its sums.
+  if [[ ! -s "$work/cfg.iso" ]]; then
+    stage=$(mktemp -d "$root/.cfg.XXXXXX")
+    mkdir "$stage/in" "$stage/in/tools" "$stage/out"
+    password="Orbit-$(openssl rand -hex 12)-Z9"
+    sed "s/__PASSWORD__/$password/g" "$here/autounattend-$profile.xml" > "$stage/in/autounattend.xml"
+    unset password
+    cp "$here/orbit-setup.ps1" "$here/orbit-provision.ps1" "$stage/in/"
+    awk '$1 == "tool" { print $3 "  " $2 }' "$lock" > "$stage/in/tools.sha256"
+    for name in $(awk '$1 == "tool" { print $2 }' "$lock"); do ln "$cache/tools/$name" "$stage/in/tools/$name"; done
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 0:0 \
+      -v "$stage/in:/in:ro" -v "$stage/out:/out" --entrypoint xorriso "$baker" -as mkisofs -quiet -r -J -V ORBIT_CFG \
+      -o /out/cfg.iso -graft-points /=/in /orbit-win-agent.exe=/.orbit/orbit-win-agent.exe
+    install -o 10001 -g 10001 -m 0400 "$stage/out/cfg.iso" "$work/cfg.iso"
+    rm -rf -- "$stage"
+  fi
+  run install 25200
+fi
+run capture 10800
+rm -f -- "$work/cfg.iso"
+[[ -s "$work/base/vm.json" ]] || die "The capture left no vm.json."
+echo "$(ts) $profile of $commit is baked: $work/base"
+cat "$work/base/vm.json"
+du -h --apparent-size "$work/base"/* | sed 's/^/  logical /'
+du -h "$work/base"/* | sed 's/^/  allocated /'

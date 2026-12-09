@@ -1,0 +1,191 @@
+# The bake's provisioning (docs/windows-sandbox-design.md §2). `orbit-win-init bake install` runs it through the agent,
+# elevated, after the first logon: the O5 toolchain from this cfg ISO, each installer checked against tools.sha256
+# (image.lock's tool lines); the evaluation activated; BitLocker off; a record of what was installed in
+# C:\orbit\toolchain.json; and C: compacted and shrunk to about 12 GiB free. Every step can run again on the same disk.
+param([Parameter(Mandatory)][ValidateSet('win2025-dev', 'win11-dev')][string]$Profile)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$tools = Join-Path $PSScriptRoot 'tools'
+
+function Step([string]$name, [scriptblock]$body) {
+    $t = Get-Date
+    "== $name"
+    & $body
+    "== $name done in $([int]((Get-Date) - $t).TotalSeconds) s"
+}
+
+# A native command, failing on a nonzero exit; its output is the result.
+function Native([string]$file) {
+    & $file @args
+    if ($LASTEXITCODE -ne 0) { throw "$file exited with $LASTEXITCODE." }
+}
+
+# An installer, retried while another installation holds Windows Installer (1618); 3010 asks for the reboot that the
+# capture's cold boot is.
+function Install([string]$file, [string[]]$arguments) {
+    for ($i = 1; ; $i++) {
+        $p = Start-Process -FilePath $file -ArgumentList $arguments -Wait -PassThru
+        if ($p.ExitCode -in 0, 3010) { return }
+        if ($p.ExitCode -ne 1618 -or $i -ge 5) { throw "$file exited with $($p.ExitCode)." }
+        Start-Sleep -Seconds 30
+    }
+}
+
+function Install-Msi([string]$name) {
+    Install msiexec.exe @('/i', (Join-Path $tools $name), '/qn', '/norestart', '/l*v', "C:\orbit\$name.log")
+}
+
+$os = Get-CimInstance Win32_OperatingSystem
+$edition = @{ 'win2025-dev' = 'Windows Server 2025 Datacenter Evaluation'; 'win11-dev' = 'Windows 11 Enterprise Evaluation' }[$Profile]
+if ($os.Caption -notlike "*$edition*") { throw "This is $($os.Caption), not $edition." }
+"$($os.Caption) $($os.Version), for $Profile"
+
+$sums = [ordered]@{}
+Step 'installers' {
+    foreach ($line in Get-Content (Join-Path $PSScriptRoot 'tools.sha256')) {
+        $hash, $name = $line.Trim() -split '\s+', 2
+        $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $tools $name)).Hash.ToLowerInvariant()
+        if ($got -ne $hash) { throw "$name has SHA-256 $got, not image.lock's $hash." }
+        $sums[$name] = $hash
+    }
+    "$($sums.Count) installers match image.lock."
+}
+
+$git = 'C:\Program Files\Git\cmd\git.exe'
+$go = 'C:\Program Files\Go\bin\go.exe'
+$node = 'C:\Program Files\nodejs\node.exe'
+$sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+$pwshDir = 'C:\Program Files\PowerShell\7'
+$pwsh = Join-Path $pwshDir 'pwsh.exe'
+$vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+$python = { (Get-ItemProperty 'HKLM:\SOFTWARE\Python\PythonCore\3.14\InstallPath' -ErrorAction SilentlyContinue).ExecutablePath }
+$vsQuery = { if (Test-Path $vswhere) { Native $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json | Select-Object -First 1 } }
+
+Step 'Git' {
+    if (-not (Test-Path $git)) { Install (Join-Path $tools 'git.exe') @('/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-', '/SUPPRESSMSGBOXES') }
+    Native $git --version
+}
+Step 'Go' {
+    if (-not (Test-Path $go)) { Install-Msi 'go.msi' }
+    Native $go version
+}
+Step 'Node.js' {
+    if (-not (Test-Path $node)) { Install-Msi 'node.msi' }
+    Native $node --version
+}
+Step 'Python' {
+    if (-not (& $python)) { Install (Join-Path $tools 'python.exe') @('/quiet', 'InstallAllUsers=1', 'PrependPath=1', 'Include_test=0') }
+    Native (& $python) --version
+}
+Step '7-Zip' {
+    if (-not (Test-Path $sevenZip)) { Install-Msi '7zip.msi' }
+    (Get-Item $sevenZip).VersionInfo.ProductVersion
+}
+Step 'PowerShell 7' {
+    if (-not (Test-Path $pwsh)) {
+        New-Item -ItemType Directory -Force $pwshDir | Out-Null
+        Expand-Archive -LiteralPath (Join-Path $tools 'pwsh.zip') -DestinationPath $pwshDir -Force
+    }
+    $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    if (($path -split ';') -notcontains $pwshDir) { [Environment]::SetEnvironmentVariable('Path', "$path;$pwshDir", 'Machine') }
+    Native $pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+}
+Step 'VS 2022 Build Tools' {
+    if (-not (& $vsQuery)) {
+        Install (Join-Path $tools 'vs_BuildTools.exe') @('--quiet', '--wait', '--norestart', '--nocache',
+            '--add', 'Microsoft.VisualStudio.Workload.VCTools', '--includeRecommended')
+    }
+    $vs = & $vsQuery
+    if (-not $vs) { throw 'The VS 2022 C++ build tools are missing.' }
+    $vs.installationVersion
+}
+
+Step 'activation' {
+    # An evaluation that is never activated keeps only its 10-day grace, which restores would refuse (IMAGE_EXPIRED).
+    $filter = "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL"
+    for ($i = 1; ; $i++) {
+        $license = Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $filter | Select-Object -First 1
+        $days = $license.GracePeriodRemaining / 1440
+        if ($license.LicenseStatus -eq 1 -and $days -ge 60) { break }
+        if ($i -gt 10) { throw "The evaluation is not activated: license status $($license.LicenseStatus), $([math]::Round($days, 1)) days left." }
+        cscript.exe //nologo C:\Windows\System32\slmgr.vbs /ato
+        Start-Sleep -Seconds 30
+    }
+    "$($license.Name): activated, $([math]::Round($days, 1)) days left"
+}
+
+if (Get-Command Disable-ComputerRestore -ErrorAction SilentlyContinue) {
+    Step 'System Restore off' {
+        Disable-ComputerRestore -Drive 'C:\'
+        vssadmin.exe delete shadows /all /quiet | Out-Null
+        'No restore points.'
+    }
+}
+
+Step 'BitLocker' {
+    # An encrypted clone would bind every Pod to one TPM state: C: must be fully decrypted before the capture.
+    if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) { return 'This edition has no BitLocker.' }
+    $b = Get-BitLockerVolume -MountPoint C:
+    if ($b.VolumeStatus -notin 'FullyDecrypted', 'DecryptionInProgress') { Disable-BitLocker -MountPoint C: | Out-Null }
+    $until = (Get-Date).AddHours(1)
+    while ((Get-BitLockerVolume -MountPoint C:).VolumeStatus -ne 'FullyDecrypted' -and (Get-Date) -lt $until) { Start-Sleep -Seconds 10 }
+    $b = Get-BitLockerVolume -MountPoint C:
+    if ($b.VolumeStatus -ne 'FullyDecrypted') { throw "C: is $($b.VolumeStatus)." }
+    "C: is fully decrypted, protection $($b.ProtectionStatus)."
+}
+
+Step 'record' {
+    $vs = & $vsQuery
+    $msvc = Get-ChildItem (Join-Path $vs.installationPath 'VC\Tools\MSVC') | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+    $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+    $ubr = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR
+    $record = [ordered]@{
+        profile      = $Profile
+        windows      = "$($os.Caption) $($os.Version).$ubr"
+        agentSha256  = (Get-FileHash -Algorithm SHA256 C:\orbit\orbit-win-agent.exe).Hash.ToLowerInvariant()
+        installers   = $sums
+        git          = (Native $git --version)
+        go           = (Native $go version)
+        node         = (Native $node --version)
+        npm          = (Native 'C:\Program Files\nodejs\npm.cmd' --version)
+        python       = (Native (& $python) --version)
+        pwsh         = (Native $pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')
+        sevenZip     = (Get-Item $sevenZip).VersionInfo.ProductVersion
+        vsBuildTools = $vs.installationVersion
+        msvc         = $msvc.Name
+        windowsSdk   = $sdk.Name
+    }
+    $json = $record | ConvertTo-Json -Depth 4
+    [IO.File]::WriteAllText('C:\orbit\toolchain.json', $json, (New-Object Text.UTF8Encoding $false))
+    $json
+}
+
+Step 'compaction' {
+    Remove-Item -Recurse -Force "$env:TEMP\*", 'C:\Windows\Temp\*' -ErrorAction SilentlyContinue
+    # Shrink C: to about 12 GiB free (D3's guest-disk cap), as far as its unmovable files allow, then trim what it gave
+    # up: a partition over that space, formatted, which trims it, and removed.
+    $part = Get-Partition -DriveLetter C
+    $vol = Get-Volume -DriveLetter C
+    $size = [math]::Ceiling(($vol.Size - $vol.SizeRemaining + 12GB) / 1MB) * 1MB
+    $size = [math]::Max($size, (Get-PartitionSupportedSize -DriveLetter C).SizeMin)
+    if ($size -lt $part.Size - 1GB) {
+        Resize-Partition -DriveLetter C -Size $size
+        $tail = New-Partition -DiskNumber $part.DiskNumber -UseMaximumSize
+        Format-Volume -Partition $tail -FileSystem NTFS -Confirm:$false | Out-Null
+        Remove-Partition -DiskNumber $part.DiskNumber -PartitionNumber $tail.PartitionNumber -Confirm:$false
+    }
+    # Return C:'s free space to the host. Without TRIM, write it as zeros, which QEMU turns into holes.
+    try {
+        Optimize-Volume -DriveLetter C -ReTrim
+    } catch {
+        "TRIM failed ($_); zeroing the free space"
+        $sdelete = Join-Path $env:TEMP 'sdelete'
+        Expand-Archive -LiteralPath (Join-Path $tools 'SDelete.zip') -DestinationPath $sdelete -Force
+        $sig = Get-AuthenticodeSignature (Join-Path $sdelete 'sdelete64.exe')
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'SDelete is not signed by Microsoft.' }
+        Native (Join-Path $sdelete 'sdelete64.exe') -accepteula -nobanner -z C:
+        Remove-Item -Recurse -Force $sdelete
+    }
+    $vol = Get-Volume -DriveLetter C
+    "C: is $([math]::Round($vol.Size / 1GB, 2)) GiB with $([math]::Round($vol.SizeRemaining / 1GB, 2)) GiB free."
+}
