@@ -100,6 +100,8 @@ final class HeaderJumpUpShotsTests: XCTestCase {
     }
 
     private func shoot(_ name: String, width: CGFloat, dark: Bool, scrolledUp: Bool) throws {
+        // xctest has no application object, and the app model badges the Dock through `NSApp`.
+        _ = NSApplication.shared
         let store = KeptTranscripts()
         store.save(sessionID: "S1", reducer: try transcript())
         let base = URL(string: "https://header-shots.invalid")!
