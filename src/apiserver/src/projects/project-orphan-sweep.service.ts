@@ -18,7 +18,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused, coordinatorEndedKey } from './coordinator-evidence-queue';
 import { type PendingItem, type PendingReadWithEvidence, readPendingWithEvidence } from './pending-addressees';
 import { derivedUuid } from './project-dispatch-identity';
-import { conversationIsOver } from './project-open-item';
+import { conversationIsOver, openItemsNoLongerOwed } from './project-open-item';
 
 /**
  * THE ORPHAN SWEEP (docs/evidence-always-has-an-addressee-design.md §4, owner decision D3 = A).
@@ -124,10 +124,15 @@ export function orphanMessage(root: PendingItem, waiting: readonly PendingItem[]
 const COORDINATOR_ENDED = 'COORDINATOR_ENDED' satisfies ProjectPauseReason;
 
 /** The one push that tells the owner their project was paused over an ended coordinator. */
-export function coordinatorEndedPush(projectTitle: string): { title: string; body: string } {
+export function coordinatorEndedPush(
+  projectTitle: string,
+  waiting: 'EVIDENCE' | 'EXCEPTION_ITEM' = 'EVIDENCE',
+): { title: string; body: string } {
   return {
     title: `${projectTitle}: paused`,
-    body: 'Its coordinator has ended and evidence is waiting for it.',
+    body: waiting === 'EXCEPTION_ITEM'
+      ? 'Its coordinator has ended and an exception is waiting for it.'
+      : 'Its coordinator has ended and evidence is waiting for it.',
   };
 }
 
@@ -212,7 +217,10 @@ export class ProjectOrphanSweepService {
       where: {
         status: ProjectStatus.OPEN,
         pausedAt: null,
-        tasks: { some: { status: { in: [TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.FAILED] } } },
+        OR: [
+          { tasks: { some: { status: { in: [TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.FAILED] } } } },
+          { openItems: { some: { state: 'OPEN', assignee: 'COORDINATOR' } } },
+        ],
       },
       select: { id: true, ownerId: true },
       orderBy: { id: 'asc' },
@@ -257,8 +265,26 @@ export class ProjectOrphanSweepService {
     projectId: string,
     pending: PendingReadWithEvidence,
   ): Promise<OrphanReport[] | null> {
-    const waiting = pending.evidence.filter((one) => one.waitsFor !== null);
-    if (waiting.length === 0) return null;
+    const waitingEvidence = pending.evidence.filter((one) => one.waitsFor !== null);
+    const waitingExceptions = pending.read.items.filter(
+      (one) => one.kind === 'EXCEPTION_ITEM' && one.addresseeAbsentReason === 'COORDINATOR_ENDED',
+    );
+    let fallbackExceptionTaskId: string | null = null;
+    if (waitingEvidence.length === 0 && waitingExceptions.length === 0) {
+      // Also catch coordinator exception items on DONE tasks (e.g. DELIVERY_REVIEW,
+      // LANDING_UNOBSERVED), which `readPendingWithEvidence` skips because its task population is
+      // unfinished tasks only.
+      const candidates = await this.prisma.projectOpenItem.findMany({
+        where: { projectId, ownerId, state: 'OPEN', assignee: 'COORDINATOR', taskId: { not: null } },
+        select: { id: true, taskId: true },
+        orderBy: [{ assignedAt: 'asc' }, { id: 'asc' }],
+      });
+      if (candidates.length === 0) return null;
+      const gone = await openItemsNoLongerOwed(this.prisma, candidates.map((item) => item.id));
+      const owed = candidates.find((item) => !gone.has(item.id) && item.taskId);
+      if (!owed?.taskId) return null;
+      fallbackExceptionTaskId = owed.taskId;
+    }
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
       select: {
@@ -270,15 +296,23 @@ export class ProjectOrphanSweepService {
     const coordinator = project?.coordinatorSession;
     if (!project || project.startedAt === null || !coordinator) return null;
     if (!conversationIsOver(coordinator)) return null;
-    // The revision that has waited longest names the pause: the ledger row carries its task.
-    const [trigger] = waiting
+    // The waiting evidence revision or coordinator exception item that has waited longest names
+    // the pause: the ledger row carries its task and kind.
+    const [evidenceTrigger] = waitingEvidence
       .filter((one) => one.waitsFor === coordinator.id)
       .sort((left, right) => left.item.since.getTime() - right.item.since.getTime()
         || left.item.taskId.localeCompare(right.item.taskId));
-    if (!trigger) return null;
+    const [exceptionTrigger] = waitingExceptions
+      .sort((left, right) => left.since.getTime() - right.since.getTime()
+        || left.taskId.localeCompare(right.taskId));
+    const triggerKind: 'EVIDENCE' | 'EXCEPTION_ITEM' | null =
+      evidenceTrigger ? 'EVIDENCE'
+        : (exceptionTrigger || fallbackExceptionTaskId) ? 'EXCEPTION_ITEM'
+          : null;
+    const taskId = evidenceTrigger?.item.taskId ?? exceptionTrigger?.taskId ?? fallbackExceptionTaskId;
+    if (!triggerKind || !taskId) return null;
 
     const orphanKey = coordinatorEndedKey(coordinator.id);
-    const taskId = trigger.item.taskId;
     const paused = await withTransactionRetry(this.prisma, async (tx) => {
       const [locked] = await tx.$queryRaw<Array<{
         startedAt: Date | null;
@@ -300,9 +334,9 @@ export class ProjectOrphanSweepService {
       });
       if (!conversation || !conversationIsOver(conversation)) return false;
       // Once per coordinator conversation: a row that is already there is a pause the owner has since
-      // resumed, and the revision is their card (`coordinatorHolds`). Nothing is written again.
+      // resumed. Nothing is written again.
       const written = await tx.projectOrphanNotice.createMany({
-        data: [{ projectId, ownerId, taskId, orphanKey, kind: 'EVIDENCE', recipient: 'OWNER', sessionId: coordinator.id }],
+        data: [{ projectId, ownerId, taskId, orphanKey, kind: triggerKind, recipient: 'OWNER', sessionId: coordinator.id }],
         skipDuplicates: true,
       });
       if (written.count === 0) return false;
@@ -319,7 +353,7 @@ export class ProjectOrphanSweepService {
       ownerId,
       projectId,
       noticeId: derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`),
-      ...coordinatorEndedPush(project.title),
+      ...coordinatorEndedPush(project.title, triggerKind),
       taskId,
       // A tap opens the conversation that ended: writing to it is what brings the coordinator back.
       sessionId: coordinator.id,
