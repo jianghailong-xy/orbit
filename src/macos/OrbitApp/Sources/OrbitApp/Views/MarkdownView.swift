@@ -554,7 +554,14 @@ private struct MarkdownBlockView: View {
 /// *and* its sibling paragraphs by forcing the whole transcript row past the screen edge.
 private struct MarkdownTableView: View {
     let table: MarkdownTable
+    #if os(iOS)
     private let border = Color.secondary.opacity(0.3)
+    private let headerFill = Color.primary.opacity(0.06)
+    #else
+    // Web's `.md table`: --border lines, a --fill-muted header.
+    private let border = OrbitTokens.Palette.border
+    private let headerFill = OrbitTokens.Palette.fillMuted
+    #endif
     private let cornerRadius: CGFloat = 6
 
     var body: some View {
@@ -597,21 +604,22 @@ private struct MarkdownTableView: View {
                 case .image(let source, let alt):
                     MarkdownImageView(source: source, alt: alt, cap: MarkdownImageView.cellCap)
                 case .paragraph(let text):
-                    inlineMarkdown(text)
+                    inlineMarkdownRendered(text, style: .tableCell).text
                 default:
                     EmptyView()
                 }
             }
         }
         .font(.orbitTableCell)
-        .fontWeight(header ? .semibold : .regular)
+        // Only the header sets a weight: a body cell's `**bold**` runs keep their own.
+        .fontWeight(header ? .semibold : nil)
         .frame(maxWidth: .infinity, alignment: frameAlignment(column))
         .padding(.vertical, 4)
         .padding(.horizontal, 8)
         // Fill the row's height, so a short cell beside a tall one (an image) keeps its border at the
         // row's bottom instead of drawing it under its own text, like an underline.
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(header ? Color.primary.opacity(0.06) : Color.clear)
+        .background(header ? headerFill : Color.clear)
         .overlay(Rectangle().stroke(border, lineWidth: 0.5))
     }
 
@@ -645,15 +653,26 @@ private struct CodeBlockView: View {
                 .padding(.vertical, 10)
                 .padding(.trailing, 54)
             #else
+            // `.fixedSize()`: the block's full height and width, every line of it. Without it the
+            // horizontal scroller could hand the text a shorter height than it needs, and SwiftUI cut
+            // the block after its first lines with an ellipsis.
             Text(code)
                 .font(.orbitCodeBlock)
                 .lineSpacing(2)
                 .textSelection(.enabled)
-                .padding(10)
+                .fixedSize()
+                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
             #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
         .background(.gray.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+        #else
+        // Web's `.md pre`: a --bg-sunken fill inside a 1px --border-subtle edge.
+        .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+        #endif
         .overlay(alignment: .topTrailing) {
             if copyButtonShown {
                 Button(action: copy) {
@@ -1330,11 +1349,12 @@ enum InlineMarkdownStyle: Hashable {
     case prose
     case heading(Int)
     case bilingual
+    case tableCell
 
     #if os(macOS)
     var codeFont: Font {
         switch self {
-        case .prose: return .orbitInlineCode
+        case .prose, .tableCell: return .orbitInlineCode
         case .heading(let level): return .orbitHeadingInlineCode(level)
         case .bilingual: return .orbitBilingualInlineCode
         }
@@ -1342,7 +1362,7 @@ enum InlineMarkdownStyle: Hashable {
 
     var boldCodeFont: Font {
         switch self {
-        case .prose: return .orbitInlineCodeMedium
+        case .prose, .tableCell: return .orbitInlineCodeMedium
         case .heading(let level): return .orbitHeadingInlineCode(level)
         case .bilingual: return .orbitBilingualInlineCode
         }
@@ -1352,6 +1372,7 @@ enum InlineMarkdownStyle: Hashable {
         switch self {
         case .prose: return .orbitProseStrong
         case .bilingual: return .orbitBilingualStrong
+        case .tableCell: return .orbitTableCellStrong
         case .heading: return nil
         }
     }
@@ -1359,7 +1380,7 @@ enum InlineMarkdownStyle: Hashable {
     var fileFont: Font {
         switch self {
         case .bilingual: return .orbitBilingualFileChip
-        case .prose, .heading: return .orbitFileChip
+        case .prose, .heading, .tableCell: return .orbitFileChip
         }
     }
     #endif
