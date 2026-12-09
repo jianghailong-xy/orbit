@@ -31548,6 +31548,52 @@ button.agent-progress-agent:hover {
   border-top: 1px solid var(--border);
 }
 
+.login-apple.orbit-button {
+  height: 50px;
+  gap: 10px;
+  border-color: #000;
+  border-radius: 999px;
+  background: #000;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.login-apple.orbit-button:hover:not(:disabled) {
+  border-color: #1a1a1a;
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.login-apple.orbit-button:active:not(:disabled) {
+  border-color: #2c2c2c;
+  background: #2c2c2c;
+}
+
+:root[data-theme='dark'] .login-apple.orbit-button {
+  border-color: #fff;
+  background: #fff;
+  color: #000;
+}
+
+:root[data-theme='dark'] .login-apple.orbit-button:hover:not(:disabled) {
+  border-color: #ebebeb;
+  background: #ebebeb;
+  color: #000;
+}
+
+:root[data-theme='dark'] .login-apple.orbit-button:active:not(:disabled) {
+  border-color: #dcdcdc;
+  background: #dcdcdc;
+}
+
+.login-apple-mark {
+  display: block;
+  width: 19px;
+  height: 19px;
+  transform: translateY(-1px);
+}
+
 .login-google.orbit-button {
   height: 50px;
   gap: 12px;
