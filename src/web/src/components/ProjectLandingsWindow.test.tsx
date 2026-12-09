@@ -1436,4 +1436,139 @@ describe('Agent-First Landing candidate receipts (§11.4)', () => {
       },
     });
   });
+
+  it('shows zero failed counts, no on-try-4 suffix, and clean sentences for passing Agent-First candidate sections', async () => {
+    const candidateTimeline = {
+      sections: [
+        {
+          title: 'Prepare candidate · 1',
+          jobId: 'job-prep-1',
+          kind: 'PREPARE_CANDIDATE' as const,
+          generation: 1,
+          state: 'READY',
+          entries: [
+            {
+              id: 'e-p1', seq: 1, kind: 'CLAIMED' as const, at: at(14, 55, 1), claim: 1, round: 1,
+              check: null, phase: 'FETCH' as const, step: null, actor: { type: 'RUNNER' as const }, reason: null,
+              data: null, text: 'Claimed by runner ws-1 · claim 1',
+            },
+            {
+              id: 'e-p2', seq: 2, kind: 'RESULT' as const, at: at(14, 55, 5), claim: 1, round: 1,
+              check: null, phase: 'VERIFY' as const, step: null, actor: null, reason: null,
+              data: { state: 'READY' }, text: 'Ready to merge into main',
+            },
+          ],
+        },
+        {
+          title: 'Verification step · 1',
+          jobId: 'job-shell-1',
+          kind: 'LANDING_STEP_SHELL' as const,
+          generation: 1,
+          state: 'READY',
+          entries: [
+            {
+              id: 'e-s1', seq: 1, kind: 'CLAIMED' as const, at: at(14, 55, 10), claim: 1, round: 1,
+              check: null, phase: 'CHECK' as const, step: null, actor: { type: 'RUNNER' as const }, reason: null,
+              data: null, text: 'Claimed by runner ws-1 · claim 1',
+            },
+            {
+              id: 'e-s2', seq: 2, kind: 'CHECK_FINISHED' as const, at: at(14, 55, 30), claim: 1, round: 1,
+              check: { name: 'LANDING_CHECK' as const, index: 1 }, phase: 'CHECK' as const, step: null, actor: null,
+              reason: null, data: { exitCode: 0, expectedExitCode: 0, timedOut: false },
+              text: 'Landing check passed · 0m 20s',
+            },
+            {
+              id: 'e-s3', seq: 3, kind: 'RESULT' as const, at: at(14, 55, 31), claim: 1, round: 1,
+              check: null, phase: 'CHECK' as const, step: null, actor: null, reason: null,
+              data: { state: 'READY' }, text: 'Ready to merge into main',
+            },
+          ],
+        },
+      ],
+      facts: [],
+      truncated: false,
+    };
+
+    // (1) While AWAITING_OWNER after passing PREPARE_CANDIDATE + LANDING_STEP_SHELL:
+    //     zero red `· 1 failed`, and reply says Ready to land / awaiting your approval (never Did not land / Stopped landing).
+    view = landing({
+      subject: 'CANDIDATE',
+      taskId: null,
+      currentAttempt: attempt({
+        jobId: 'job-shell-1',
+        kind: 'LANDING_STEP_SHELL',
+        state: 'READY',
+        targetRef: 'refs/heads/main',
+        phase: 'CHECK',
+        check: null,
+        liveness: null,
+      }),
+      candidate: candidateOf({ state: 'AWAITING_OWNER', gateVerdict: 'PASS', gateSummary: 'All checks passed.' }),
+      timeline: candidateTimeline,
+    });
+    awaiting = true;
+    await mount();
+
+    expect(page().querySelectorAll('.chat-steps-failed')).toHaveLength(0);
+    const awaitingReply = page().querySelector('.landings-window-reply')?.textContent ?? '';
+    expect(awaitingReply).toContain('awaiting your approval');
+    expect(awaitingReply).not.toContain('Stopped landing');
+    expect(awaitingReply).not.toContain('Did not land');
+    expect(awaitingReply).not.toContain('stopped · not landed');
+
+    // (2) Once LANDED across 4 sections (PREPARE + 2 SHELL + LAND_CANDIDATE):
+    //     zero `· 1 failed`, and reply does NOT report `on try 4`.
+    view = landing({
+      subject: 'CANDIDATE',
+      taskId: null,
+      settledAt: at(14, 57, 14),
+      settledAs: 'LANDED',
+      currentAttempt: attempt({
+        jobId: 'job-land-1',
+        kind: 'LAND_CANDIDATE',
+        state: 'LANDED',
+        targetRef: 'refs/heads/main',
+        phase: 'VERIFY',
+        check: null,
+        liveness: null,
+      }),
+      candidate: candidateOf({
+        state: 'LANDED',
+        gateVerdict: 'PASS',
+        landedSha: '3f1c2a9111111111111111111111111111111111',
+        settledAt: at(14, 57, 14),
+      }),
+      timeline: {
+        ...candidateTimeline,
+        sections: [
+          ...candidateTimeline.sections,
+          { ...candidateTimeline.sections[1]!, title: 'Verification step · 2', jobId: 'job-shell-2', generation: 2 },
+          {
+            title: 'Land to main · 1',
+            jobId: 'job-land-1',
+            kind: 'LAND_CANDIDATE',
+            generation: 1,
+            state: 'LANDED',
+            entries: [
+              {
+                id: 'e-l1', seq: 1, kind: 'RESULT', at: at(14, 57, 14), claim: 1, round: 1,
+                check: null, phase: 'VERIFY', step: null, actor: null, reason: null,
+                data: { state: 'LANDED', landedSha: '3f1c2a9111111111111111111111111111111111' },
+                text: 'Landed on main · 3f1c2a9',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    awaiting = false;
+    await mount();
+
+    expect(page().querySelectorAll('.chat-steps-failed')).toHaveLength(0);
+    const landedReply = page().querySelector('.landings-window-reply')?.textContent ?? '';
+    expect(landedReply).toContain('Landed');
+    expect(landedReply).toContain('3f1c2a9');
+    expect(landedReply).not.toContain('on try 4');
+    expect(landedReply).not.toContain('Stopped landing');
+  });
 });
