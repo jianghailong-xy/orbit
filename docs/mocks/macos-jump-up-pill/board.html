@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>macOS · 回顶胶囊（对齐网页 jumpUpPill）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; color: #1d1f23; }
+  .b-part { padding: 28px 36px 36px; width: 1640px; }
+  .b-part h1 { font-size: 26px; margin: 0 0 4px; }
+  .b-part h2 { font-size: 20px; margin: 0 0 4px; }
+  .b-sub { color: #5c6370; margin: 0 0 18px; }
+  .b-row { display: flex; gap: 28px; align-items: flex-start; }
+  .b-col { display: flex; flex-direction: column; gap: 10px; }
+  .b-cap { font-weight: 600; font-size: 16px; }
+  .b-cap small { font-weight: 400; color: #5c6370; margin-left: 6px; }
+  .b-notes { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; max-width: 1560px; }
+  .b-notes li { display: flex; gap: 8px; }
+  .b-num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .b-mark { position: absolute; z-index: 9; }
+  .b-ring { position: absolute; border: 2px dashed #e5484d; border-radius: 999px; z-index: 8; pointer-events: none; }
+  .b-box { background: #fff; border-radius: 12px; padding: 16px 20px; max-width: 1560px; }
+  .b-box table { border-collapse: collapse; width: 100%; }
+  .b-box td, .b-box th { text-align: left; padding: 6px 10px; border-bottom: 1px solid #eceef1; vertical-align: top; }
+  .b-rec { color: #1a7f37; font-weight: 600; }
+
+  /* Mac window */
+  .w { position: relative; width: 760px; height: 520px; border-radius: 11px; overflow: hidden; background: #fff;
+       box-shadow: 0 0 0 1px rgba(0,0,0,.14), 0 14px 36px rgba(0,0,0,.18); display: flex; }
+  .w-side { width: 190px; background: #f3f3f5; border-right: 1px solid #e3e3e6; padding: 40px 10px 0; font-size: 12.5px; color: #3a3d42; }
+  .w-side .lights { position: absolute; top: 14px; left: 14px; display: flex; gap: 8px; }
+  .w-side .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .w-side .s-row { padding: 5px 8px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .w-side .s-row.on { background: #dcdde2; font-weight: 600; }
+  .w-side .s-h { font-size: 11px; color: #8a8d93; margin: 10px 8px 4px; font-weight: 600; }
+  .w-main { flex: 1; display: flex; flex-direction: column; position: relative; min-width: 0; }
+  .w-head { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid #ececef; flex: none; }
+  .w-head .t { font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .w-head .st { font-size: 12px; color: #7a7e86; }
+  .w-head .sp { flex: 1; }
+  .w-head .btn { font-size: 12px; border: 1px solid #dcdde1; border-radius: 7px; padding: 3px 9px; color: #3a3d42; }
+  .w-tx { flex: 1; position: relative; overflow: hidden; padding: 14px 26px 0; }
+  .w-comp { flex: none; margin: 0 18px 14px; border: 1px solid #dcdde1; border-radius: 14px; height: 62px; padding: 10px 14px; color: #a0a3a9; font-size: 13px; }
+  .msg { font-size: 13px; line-height: 1.6; color: #24272c; margin: 0 0 12px; }
+  .msg code { font: 12px "JetBrains Mono", monospace; background: #f2f3f5; padding: 1px 4px; border-radius: 4px; }
+  .me { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+  .me span { background: #f1f2f4; border-radius: 16px; padding: 7px 13px; font-size: 13px; max-width: 70%; }
+  .step { font-size: 12px; color: #8a8d93; margin: 0 0 10px; }
+  .disc { position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%); width: 36px; height: 36px; border-radius: 50%;
+          background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.16); display: flex; align-items: center; justify-content: center; font-size: 16px; color: #1d1f23; z-index: 5; }
+
+  /* The pill (what ConsoleView.jumpUpPill draws) */
+  .pill { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 6; display: inline-flex; align-items: stretch;
+          height: 30px; max-width: min(86%, 560px); border-radius: 999px; background: #fff; border: 1px solid rgba(0,0,0,.12);
+          box-shadow: 0 2px 8px rgba(0,0,0,.12); overflow: hidden; font-size: 13px; }
+  .pill .q { padding: 0 10px 0 14px; display: flex; align-items: center; font-weight: 500; color: #1d1f23; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .pill .q.hov { background: rgba(0,0,0,.05); }
+  .pill .div { width: 1px; background: rgba(0,0,0,.12); }
+  .pill .up { width: 36px; display: flex; align-items: center; justify-content: center; color: #8a8d93; }
+  .pill .up.hov { background: rgba(0,0,0,.05); }
+  .pill .solo { padding: 0 12px; display: flex; align-items: center; gap: 6px; color: #6b6f76; }
+  .tip { position: absolute; z-index: 7; background: #2b2d31; color: #fff; font-size: 11.5px; border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+
+  /* dark */
+  .dark .w { background: #1f1f21; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 14px 36px rgba(0,0,0,.4); }
+  .dark .w-side { background: #262628; border-color: #333336; color: #d5d6d9; }
+  .dark .w-side .s-row.on { background: #3a3a3e; }
+  .dark .w-head { border-color: #333336; } .dark .w-head .t { color: #ececee; }
+  .dark .w-head .btn { border-color: #444448; color: #d5d6d9; }
+  .dark .w-comp { border-color: #3c3c40; color: #77797f; }
+  .dark .msg { color: #dcdde0; } .dark .msg code { background: #2c2c2f; }
+  .dark .me span { background: #2e2e31; color: #ececee; }
+  .dark .pill { background: #2e2e30; border-color: rgba(255,255,255,.12); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  .dark .pill .q { color: #ececee; } .dark .pill .div { background: rgba(255,255,255,.14); }
+  .dark .disc { background: #2e2e30; color: #ececee; }
+</style>
+</head>
+<body>
+<script>
+const CHEV = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11.5l6-6 6 6M6 18.5l6-6 6 6"/></svg>';
+const LIGHTS = '<div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>';
+const Q = '把设置页的分组顺序按使用频率重新排一下，先出效果图我看下';
+function body(kind) {
+  // the transcript scrolled up: the reply to Q is under the fold top, Q itself above it
+  const reply = `
+    <p class="step">✓ Read 6 files · Edited SettingsView.swift</p>
+    <p class="msg">设置页现在的分组是按功能写的：账号、外观、通知、运行器、实验功能。按过去 30 天的打开次数，运行器（41 次）和通知（27 次）远多于外观（3 次）。</p>
+    <p class="msg">建议的顺序：<code>账号</code> → <code>运行器</code> → <code>通知</code> → <code>翻译</code> → <code>外观</code> → <code>实验功能</code>。</p>
+    <p class="step">✓ Rendered 2 boards · docs/mocks/settings-order</p>
+    <p class="msg">两张效果图已经放在 docs/mocks/settings-order 下：01 是今天的顺序，02 是建议的顺序，每组右边标了打开次数。</p>
+    <p class="msg">还有一个待定：「实验功能」要不要收进「关于」里，我倾向于保留单独一组，入口更好找。</p>
+    <p class="msg">确认后我再改 iOS 和 macOS 两端，Android 跟着同一张表走。</p>`;
+  const top = kind === 'noq' ? `
+    <p class="step">Session started · orbit-ws02</p>
+    <p class="msg">Orbit 打开了这一轮：定时任务「每日依赖检查」到点，没有你写的消息。</p>
+    <p class="msg">依赖检查结果：3 个包有新的小版本，没有安全公告。</p>` + reply.split('<p class="msg">还有')[0] : reply;
+  return top;
+}
+function win(o) {
+  const side = `<div class="w-side">${LIGHTS}
+    <div class="s-h">Today</div>
+    <div class="s-row on">Settings order</div><div class="s-row">Runner update drain</div><div class="s-row">Wiki plan draft</div>
+    <div class="s-h">Yesterday</div><div class="s-row">Landing gate triage</div><div class="s-row">Android push kinds</div></div>`;
+  let pill = '';
+  if (o.pill === 'split') pill = `<div class="pill" id="${o.id}-pill"><span class="q${o.hovQ ? ' hov' : ''}" id="${o.id}-q">${Q}</span><span class="div"></span><span class="up${o.hovUp ? ' hov' : ''}" id="${o.id}-up">${CHEV}</span></div>`;
+  if (o.pill === 'solo') pill = `<div class="pill" id="${o.id}-pill"><span class="solo">↑ Jump to the beginning</span></div>`;
+  const tip = o.tip ? `<div class="tip" style="${o.tip.style}">${o.tip.text}</div>` : '';
+  const tx = o.atTail
+    ? `<div class="me"><span>${Q}</span></div><p class="step">✓ Read 6 files</p><p class="msg">设置页现在的分组是按功能写的：账号、外观、通知、运行器、实验功能……</p><p class="msg">两张效果图已经放在 docs/mocks/settings-order 下。</p>`
+    : body(o.kind);
+  return `<div class="w" id="${o.id}">${side}<div class="w-main">
+    <div class="w-head"><span class="t">Settings order</span><span class="st"><b style="color:#2f6feb">Running</b> · 2m</span><span class="sp"></span><span class="btn">⋯</span><span class="btn">Share</span></div>
+    ${pill}${tip}
+    <div class="w-tx" style="${o.atTail ? 'display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:12px' : ''}">${tx}</div>
+    ${o.disc ? '<div class="disc">↓</div>' : ''}
+    <div class="w-comp">Message Orbit…</div></div></div>`;
+}
+function frame(cap, o) { return `<div class="b-col"><div class="b-cap">${cap}</div>${win(o)}</div>`; }
+function part(id, h, sub, frames, notes) {
+  return `<section class="b-part" id="${id}"><h2>${h}</h2><p class="b-sub">${sub}</p><div class="b-row">${frames}</div>
+    ${notes ? `<ul class="b-notes">${notes.map((n, i) => `<li><span class="b-num">${i + 1}</span><span>${n}</span></li>`).join('')}</ul>` : ''}</section>`;
+}
+document.body.innerHTML = `
+<section class="b-part" id="part-0"><h1>macOS · 回顶胶囊，对齐网页</h1>
+<p class="b-sub">往上翻看历史时，Mac 也浮出网页 11-25 那颗胶囊：左边是你上一条消息（点它回到那条），右边双箭头回到开头。界面文字是英文；示例对话是样例数据。</p></section>
+${part('part-1', '① 今天 vs ② 新：离开底部，上方有你的消息',
+  '左：今天 Mac 往上翻只剩底部 ↓ 圆钮，看不出这段回复回答的是哪句话。右：顶部居中浮出胶囊。',
+  frame('① 今天<small>没有提示</small>', { id: 'f1', disc: true }) +
+  frame('② 新<small>胶囊浮在转录区顶部</small>', { id: 'f2', pill: 'split', disc: true }),
+  ['胶囊左段：<b>视口上方最近一条你写的消息</b>，一行，超长省略。往上翻会一条条往前换（和 iOS 顶部胶囊同一套判断：Orbit 自己开的轮次、唤醒、排队中的消息不算）。',
+   '点左段：那条消息滚到转录区顶部（0.2 s 缓动）。',
+   '右段双箭头：回到会话开头——先一页页把更早的历史载进来（最多 30 页，和网页一样），再落到第一条。',
+   '底部 ↓ 圆钮不变；胶囊和它同一个条件出现：离开底部，或打开的是某条记录的窗口。'])}
+${part('part-2', '③ 悬停 · ④ 上方没有你的消息',
+  '左：悬停左段浅灰底，提示框给出完整文字；悬停双箭头提示 “Jump to the beginning”。右：这段历史是 Orbit 开的轮次，上方没有你写的话，但还有更早的历史可载 → 只剩一颗 “↑ Jump to the beginning”。',
+  frame('③ 悬停左段<small>完整文字提示</small>', { id: 'f3', pill: 'split', hovQ: true, disc: true,
+     tip: { style: 'top:92px;left:50%;transform:translateX(-50%)', text: Q } }) +
+  frame('④ 上方没有你的消息<small>只剩回到开头</small>', { id: 'f4', pill: 'solo', kind: 'noq', disc: true }),
+  ['悬停只加一层浅灰（网页 .chat-older-mine:hover），不改字色；提示框只在文字被截断时有用，短消息也一样显示（macOS .help）。',
+   '历史已全部载入、上方又没有你的消息时，胶囊不出现：已经没有可以“回去”的地方。'])}
+${part('part-3', '⑤ 回到底部 · ⑥ 深色',
+  '左：回到最新消息，胶囊和 ↓ 圆钮一起收起（0.15 s 淡出）。右：深色模式，胶囊用 ↓ 圆钮同一个抬起的灰（floatingDiscSurface），不会沉进背景。',
+  frame('⑤ 在底部<small>胶囊收起</small>', { id: 'f5', atTail: true }) +
+  `<div class="dark">${frame('⑥ 深色', { id: 'f6', pill: 'split', disc: true })}</div>`,
+  null)}
+<section class="b-part" id="part-4"><h2>待定 · 要你拍板：胶囊放哪</h2>
+<div class="b-box"><table>
+<tr><th style="width:180px">方案</th><th>做法</th><th>取舍</th></tr>
+<tr><td><b>A 浮在转录区顶部</b> <span class="b-rec">推荐</span></td><td>标题行下方 8 pt，居中浮在消息上面（上面 ②③④⑥ 画的就是 A，也是已写好的代码）。</td><td>标题、Project、⋯、Share 不受挤；窄窗口也放得下（最宽 560 pt）；和底部 ↓ 圆钮一上一下呼应。</td></tr>
+<tr><td><b>B 放进标题行居中</b></td><td>网页宽窗口的做法：胶囊在标题行正中，标题让出一半宽度。</td><td>和网页位置完全一致；但 Mac 标题行还有 Project 按钮和运行状态，窗口一窄标题就被截得很短，要再做一套窄窗口换行规则。</td></tr>
+</table></div>
+<h2 style="margin-top:22px">落地（按代价排）</h2>
+<div class="b-box"><table>
+<tr><td style="width:180px">A（已写好）</td><td>ConsoleView.swift 一处：overlay + jumpUpPill + jumpToStart，复用 iOS 的“上方那条消息”判断；Mac 上 OrbitApp 编译通过，OrbitKit 测试新增一条接线测试，已通过。分支 orbit/macos-d767ae，未推到 main。</td></tr>
+<tr><td>B</td><td>在 A 之上把胶囊挪进标题行，加窄窗口规则；约多半天，另需一张窄窗口效果图。</td></tr>
+</table></div></section>`;
+</script>
+</body>
+</html>
