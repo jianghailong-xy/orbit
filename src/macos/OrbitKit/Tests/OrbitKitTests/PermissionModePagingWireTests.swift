@@ -79,9 +79,10 @@ final class PermissionModePagingWireTests: XCTestCase {
         XCTAssertEqual(all.dropFirst(7).map(\.cause),
                        Array(repeating: ["ENGINE_REPORT", "RUNNER_CORRECTION"], count: 52).flatMap { $0 })
         XCTAssertTrue(all.dropFirst(7).allSatisfy { $0.client == nil })
-        XCTAssertEqual(all[1...6].map(\.line), [
-            "Mode set to Plan by you on the web", "Mode set to Auto by you on iOS", "Mode set to Accept Edits by you on Android",
-            "Mode set to Auto by you on the web", "Mode set to Plan by you on iOS", "Mode set to Auto by you on Android",
+        let lines = PermissionModeLine.lines(Array(all[0...6]), facts: ModeFacts(intent: .auto), actual: "auto")
+        XCTAssertEqual(lines.map(\.text), [
+            "Mode set to Plan by you, on the web", "Mode set to Auto by you, on iPhone", "Mode set to Accept Edits by you, on Android",
+            "Mode set to Auto by you, on the web", "Mode set to Plan by you, on iPhone", "Mode set to Auto by you, on Android",
         ])
         // Repeated transitions recorded in the same millisecond are still two changes, told apart by their seq.
         XCTAssertGreaterThan(zip(all, all.dropFirst()).filter { $0.at == $1.at }.count, 0, "some changes share their millisecond")
@@ -99,7 +100,11 @@ final class PermissionModePagingWireTests: XCTestCase {
         let session = try detail()
         var held = ModeChangeHistory().adopt(try XCTUnwrap(session.permissionModeChanges), hasMore: true)
         for page in try pages() { held = held.withOlder(before: try XCTUnwrap(held.changes.first?.seq), page) }
-        let cards = held.changes.map { DeliveredDecisionCard(kind: .permissionModeChange($0), placement: .at($0.at)) }
+        // A line for every change but the first claim, in the mode asked for, and the 52 reports the runner corrected,
+        // each said by the correction's own line.
+        let lines = PermissionModeLine.lines(held.changes, facts: ModeFacts(intent: .auto), actual: "auto")
+        XCTAssertEqual(lines.count, held.changes.count - 53)
+        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
         XCTAssertEqual(Set(cards.map(\.id)).count, cards.count, "one row each")
         // One message older than every change: each change's row follows it, in the order the changes were recorded.
         var state = TranscriptState()

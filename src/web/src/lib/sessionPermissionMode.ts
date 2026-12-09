@@ -317,9 +317,9 @@ function byWhom(client: string | null): string {
     case 'web':
       return 'by you, on the web';
     case 'ios':
-      return 'by you, on iOS';
+      return 'by you, on iPhone';
     case 'macos':
-      return 'by you, on the Mac';
+      return 'by you, on Mac';
     case 'android':
       return 'by you, on Android';
     case 'terminal':

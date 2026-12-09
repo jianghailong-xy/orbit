@@ -266,7 +266,7 @@ describe('the wiki chat says the mode the session is actually running in', { tim
     await found(() => lines().length === 3);
     expect(lines()).toEqual([
       'Mode set back to Auto by the runner — Claude had started in Default',
-      'Mode set to Plan by you, on iOS',
+      'Mode set to Plan by you, on iPhone',
       'Mode now Default — you picked Haiku 4.5, which has no Auto (amber)',
     ]);
     const order = [...container.querySelectorAll('.chat-user, .chat-assistant, .chat-mode-line')].map((el) =>

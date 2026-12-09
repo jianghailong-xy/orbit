@@ -200,7 +200,7 @@ object PermissionModeDisplay {
     /** Where the owner was: the app the request named (`turn-sender-client.ts`). */
     private fun where(client: String?) = when (client) {
         "web" -> ", on the web"
-        "ios" -> ", on iOS"
+        "ios" -> ", on iPhone"
         "macos" -> ", on Mac"
         "android" -> ", on Android"
         "terminal" -> ", in the terminal"

@@ -2547,16 +2547,8 @@ struct DeliveredDecisionCardView: View {
                 CrossingDecisionCard(console: console, batchID: batchID)
             case .scheduleCard, .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport:
                 ScheduleConsoleCard(console: console, kind: card.kind)
-            case .permissionModeChange(let change):
-                Label(change.line, systemImage: "shield")
-                    .font(.orbitLabel)
-                    .foregroundStyle(console.modeChangeShowsGap(change) ? Color.orange : Color.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            case .permissionModeRefusal(let refusal):
-                Label(refusal.line, systemImage: "shield")
-                    .font(.orbitLabel)
-                    .foregroundStyle(console.modeRefusalShowsGap(refusal) ? Color.orange : Color.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            case .permissionModeLine(let line):
+                PermissionModeLineView(line: line)
             }
         }
         .environment(\.approvalReviewTarget, .delivered(card))
@@ -2565,8 +2557,7 @@ struct DeliveredDecisionCardView: View {
         // answered in a browser while a phone is asleep, and the phone has to find that out by
         // asking rather than by being told.
         .task {
-            if case .permissionModeChange = card.kind { return }
-            if case .permissionModeRefusal = card.kind { return }
+            if case .permissionModeLine = card.kind { return }
             // Both reads, and each is a no-op where it does not apply: the project's questions
             // belong to a coordinator conversation, the confirmation to a task's run — and a
             // receipt of one of these cards is on screen in the same conversation as the card was.
@@ -6710,5 +6701,30 @@ private struct CardRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One recorded change of the session's permission mode (board docs/mocks/permission-mode-actual B1): a quiet line with a
+/// shield, the sentence saying who or what made the change with the mode's name bold, amber while it is the change behind
+/// the gap the Mode capsule shows.
+struct PermissionModeLineView: View {
+    let line: PermissionModeLine
+
+    /// The board's amber (`--warning`, `--ios-amber` #C2710C): a mode running short of the intent — the Mode capsule's dot
+    /// and label, the menu head's lead and the transcript line behind the gap.
+    static let gapAmber = Color(red: 0xC2 / 255, green: 0x71 / 255, blue: 0x0C / 255)
+
+    var body: some View {
+        let tone = line.gap ? Self.gapAmber : Color.secondary
+        Label {
+            Text("\(line.before)\(Text(line.mode).fontWeight(.semibold).foregroundStyle(line.gap ? tone : Color.primary.opacity(0.85)))\(line.after)")
+        } icon: {
+            Image(systemName: "shield")
+        }
+        .font(.orbitLabel)
+        .foregroundStyle(tone)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(line.text)
     }
 }

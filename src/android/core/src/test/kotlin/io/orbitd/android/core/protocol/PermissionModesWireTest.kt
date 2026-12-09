@@ -98,7 +98,7 @@ class PermissionModesWireTest {
         assertEquals(listOf(
             "Mode set back to Auto by the runner — Claude had started in Default",
             "Mode set to Plan by you, on the web",
-            "Mode set to Accept Edits by you, on iOS",
+            "Mode set to Accept Edits by you, on iPhone",
             "Mode set to Auto by you, on Android",
             "Mode set back to Auto by the runner — Claude had restarted in Default",
             "Mode set to Default by Orbit",

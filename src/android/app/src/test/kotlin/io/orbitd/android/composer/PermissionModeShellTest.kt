@@ -162,7 +162,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         session("every-cause", replyAfter = 2)
         signIn(); openSession()
         val said = listOf("Mode set back to Auto by the runner — Claude had started in Default",
-            "Mode set to Plan by you, on the web", "Mode set to Accept Edits by you, on iOS", "Mode set to Auto by you, on Android",
+            "Mode set to Plan by you, on the web", "Mode set to Accept Edits by you, on iPhone", "Mode set to Auto by you, on Android",
             "Mode set back to Auto by the runner — Claude had restarted in Default", "Mode set to Default by Orbit",
             "Mode set to Auto by you, on Android", "Mode now Default — you picked Haiku 4.5, which has no Auto")
         // Each line by its change (the owner picked Auto on Android twice, so two lines say the same words).
@@ -216,8 +216,8 @@ class PermissionModeShellTest : ComposerShellTest() {
             assertEquals(line.key, 1, compose.onAllNodesWithTag(line.key).fetchSemanticsNodes().size)
             compose.onNodeWithTag(line.key).assertTextEquals(line.text)
         }
-        assertEquals(listOf("Mode set to Plan by you, on the web", "Mode set to Auto by you, on iOS",
-            "Mode set to Accept Edits by you, on Android", "Mode set to Auto by you, on the web", "Mode set to Plan by you, on iOS",
+        assertEquals(listOf("Mode set to Plan by you, on the web", "Mode set to Auto by you, on iPhone",
+            "Mode set to Accept Edits by you, on Android", "Mode set to Auto by you, on the web", "Mode set to Plan by you, on iPhone",
             "Mode set to Auto by you, on Android"), lines.take(6).map { it.text })
         // In the order they were recorded, after the question that opened the session. Where each is in the whole transcript, not
         // the window: the reader follows the tail, so the oldest lines are above it, where their visible bounds are clipped to 0.

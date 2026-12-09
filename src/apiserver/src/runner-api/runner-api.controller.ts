@@ -818,7 +818,7 @@ interface IngestOutcome {
   /** The batch's events not stored because their seq holds another event, and the door they came by. */
   seqConflicts: RunEventSeqConflict[];
   door: RunEventDoor;
-  /** This batch changed the session's starting state or permission semantics. */
+  /** This batch changed the session's starting state or permission semantics, or the mode it runs in. */
   sessionUpdated: boolean;
 }
 /**
@@ -6257,6 +6257,8 @@ export class RunnerApiController {
     let reloadRefused = false;
     // A turn a runner stop cut before its engine spoke, handed out again: its run's wait restarts here.
     let restartRedelivered = false;
+    // A reload handed out recorded the mode it carries as the one running: the clients read it off the session.
+    let reloadModeRecorded = false;
     // Retried whole. This is the inbox claim: it selects a queued turn under the Session row lock
     // and marks it in flight. A deadlock victim's claim never happened — the row is still queued —
     // so a re-run claims from the state that actually exists rather than reporting a turn it does
@@ -6268,6 +6270,7 @@ export class RunnerApiController {
       dispatchRequeued = false;
       reloadRefused = false;
       restartRedelivered = false;
+      reloadModeRecorded = false;
       // More than one inbox poller can briefly exist around a warm activation or runner
       // restart. Serialize them on the Session row so their NOT EXISTS(in-flight) checks
       // cannot both lease different messages from the same snapshot.
@@ -7027,7 +7030,7 @@ export class RunnerApiController {
         // that names no mode (an account move) leaves the engine in the one it had.
         const payload = configTurnPayload(t.content);
         if (payload.permissionMode !== undefined) {
-          await recordActualPermissionMode(
+          reloadModeRecorded = await recordActualPermissionMode(
             tx, sessionId, payload.permissionMode, causeOfConfigTurn(t.clientTurnId), t.senderClient,
             configTurnSubstitution(payload.permissionModeSubstitution),
           );
@@ -7094,8 +7097,9 @@ export class RunnerApiController {
       // to this generation, so the poll is not answered with it again as a resend.
       return this.dequeueTurn(sessionId, runnerId, leaseGeneration, acceptsSteer, declaredCapabilities, redelivery, resend, draining);
     }
-    // The run's wait moved (restartRedelivered): the clients read it off the session.
-    if (restartRedelivered) this.realtime.publishSessionUpdated(sessionId);
+    // The run's wait moved (restartRedelivered), or the mode it runs in (reloadModeRecorded): the clients read it off
+    // the session.
+    if (restartRedelivered || reloadModeRecorded) this.realtime.publishSessionUpdated(sessionId);
     return outcome ?? null;
   }
 
@@ -7818,22 +7822,25 @@ export class RunnerApiController {
    * held the mode, which no longer says the engine runs in it — a config change hands Auto as asked
    * (claimPermissionMode), and an engine spawned in Auto may have settled lower — so the mode the engine last
    * reported stands. setConfigApplied names a mode it sent as `permission mode "<mode>"`.
+   *
+   * Returns whether a change was recorded or put down to the turn. The turn was answered on delivery, so its
+   * completion settles nothing else and announces nothing: turnComplete announces the session for this alone.
    */
   private async recordSetConfigAck(
     tx: Prisma.TransactionClient,
     sessionId: string,
     turnId: string,
     result: string | undefined,
-  ): Promise<void> {
-    if (typeof result === 'string' && result.startsWith('unreadable payload')) return;
+  ): Promise<boolean> {
+    if (typeof result === 'string' && result.startsWith('unreadable payload')) return false;
     if (typeof result === 'string' && !result.startsWith('fell back to a re-spawn') && !result.includes('permission mode "')) {
-      return;
+      return false;
     }
     const turn = await tx.conversationTurn.findFirst({
       where: { id: turnId, sessionId, kind: 'setconfig' },
       select: { seq: true, content: true, senderClient: true, clientTurnId: true },
     });
-    if (!turn) return;
+    if (!turn) return false;
     const payload = configTurnPayload(turn.content);
     const cause = causeOfConfigTurn(turn.clientTurnId);
     const substitution = configTurnSubstitution(payload.permissionModeSubstitution);
@@ -7842,13 +7849,13 @@ export class RunnerApiController {
     if (await attributeEngineConfirmation(
       tx, sessionId, turnId, payload.permissionMode, cause, turn.senderClient, substitution,
     )) {
-      return;
+      return true;
     }
     const later = await tx.conversationTurn.count({
       where: { sessionId, kind: { in: ['setconfig', 'reload'] }, seq: { gt: turn.seq }, status: 'ANSWERED' },
     });
-    if (later > 0) return;
-    await recordActualPermissionMode(tx, sessionId, payload.permissionMode, cause, turn.senderClient, substitution);
+    if (later > 0) return false;
+    return recordActualPermissionMode(tx, sessionId, payload.permissionMode, cause, turn.senderClient, substitution);
   }
 
   /** A single interactive turn finished; retain or release its active-turn slot. */
@@ -7891,6 +7898,8 @@ export class RunnerApiController {
     // billing accrual — is taken from the Session row read under its own lock inside the closure,
     // so a re-run cannot accrue against a turn the winner already closed. `dto` is outside, so a
     // retry books the same numbers and not a second set.
+    // Whether the committed attempt recorded a setconfig's mode (recordSetConfigAck), announced below.
+    let setConfigModeRecorded = false;
     const settle = (dto: TurnCompleteRequest) => withTransactionRetry(this.prisma, async (tx) => {
       // Go's legacy `omitempty` encoding can omit an empty changedFiles slice. A new runner's
       // baseSha still proves that it computed a worktree snapshot, so normalize that shape to the
@@ -7906,8 +7915,9 @@ export class RunnerApiController {
       // ack below, which a control turn answered on delivery never reaches. The runner settles every setconfig turn
       // as succeeded (runner-go settleSetConfigTurn), so its result, read in recordSetConfigAck, is what says whether
       // anything was applied.
+      setConfigModeRecorded = false;
       if (dto.subtype === TURN_COMPLETE_SETCONFIG) {
-        await this.recordSetConfigAck(tx, sessionId, dto.turnId, dto.result);
+        setConfigModeRecorded = await this.recordSetConfigAck(tx, sessionId, dto.turnId, dto.result);
       }
       const current = await tx.session.findUniqueOrThrow({
         where: { id: sessionId },
@@ -9299,6 +9309,9 @@ export class RunnerApiController {
     // heartbeat records it, so a session this put back in the queue reads runner_updating before the runner is answered,
     // not after its next heartbeat.
     if (dto.draining === true) await this.recordRunnerDraining(runner.id);
+    // A setconfig's mode, recorded or put down to whoever picked it: the clients read the mode and its changes off
+    // the session, and nothing else announces it — the turn was answered on delivery, so its completion is not applied.
+    if (setConfigModeRecorded) this.realtime.publishSessionUpdated(sessionId);
     // A message refused for the region went back in the queue with its session (§10): no turn ended, so nothing a
     // turn's end hands over is owed. The row and its queue changed, and the runner's slot is free for another session.
     if ('regionHeld' in finalized) {
@@ -10508,7 +10521,7 @@ export class RunnerApiController {
       // The session's Agent Tools report (Session.agentTools): the newest one in the batch, kept whole.
       const agentTools = latestAgentToolsReport(durable);
       // And the mode the engine says it runs in, or that the runner corrected it to (actual-permission-mode.ts).
-      await recordEngineReportedModes(tx, sessionId, durable);
+      const modeRecorded = await recordEngineReportedModes(tx, sessionId, durable);
       // What the engine is doing in a stretch where it produces nothing else — see
       // Session.enginePhase. Reduced separately from engineTurnActive above because the two
       // answer different questions off overlapping events: a compaction is not a turn, and the
@@ -10852,7 +10865,7 @@ export class RunnerApiController {
       return {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
-        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted,
+        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || modeRecorded,
       };
     };
     return ingest.call(this);
