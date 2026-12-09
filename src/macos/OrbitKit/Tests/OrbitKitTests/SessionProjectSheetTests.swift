@@ -390,6 +390,32 @@ final class SessionProjectSheetTests: XCTestCase {
                                                          fallbackAgentID: "w1", view: .open))
     }
 
+    func testWidenedWindowFrameGrowsByTheShortfallSoTheColumnDocks() {
+        let visible = CGRect(x: 0, y: 0, width: 1512, height: 900)
+        // Detail 600 needs 480 + 320 + 1 = 801: grows 202 to the right, origin kept.
+        let grown = SessionProjectSheet.widenedWindowFrame(
+            window: CGRect(x: 100, y: 50, width: 1100, height: 720), visible: visible,
+            maxWidth: .greatestFiniteMagnitude, detailWidth: 600, columnWidth: 320)
+        XCTAssertEqual(grown, CGRect(x: 100, y: 50, width: 1302, height: 720))
+        let measured = 600 + Double(grown!.width - 1100)
+        XCTAssertFalse(SessionProjectSheet.desktopColumnVisibility(
+            hasProject: true, handFolded: false, detailWidth: measured, columnWidth: 320, onDemand: false).crowds)
+
+        // Against the screen's right edge: slides left to stay on screen.
+        XCTAssertEqual(SessionProjectSheet.widenedWindowFrame(
+            window: CGRect(x: 400, y: 50, width: 1100, height: 720), visible: visible,
+            maxWidth: .greatestFiniteMagnitude, detailWidth: 600, columnWidth: 320),
+            CGRect(x: 210, y: 50, width: 1302, height: 720))
+
+        // Wider than the screen or the window's maximum: nil, the column floats instead.
+        XCTAssertNil(SessionProjectSheet.widenedWindowFrame(
+            window: CGRect(x: 0, y: 0, width: 1400, height: 720), visible: visible,
+            maxWidth: .greatestFiniteMagnitude, detailWidth: 600, columnWidth: 320))
+        XCTAssertNil(SessionProjectSheet.widenedWindowFrame(
+            window: CGRect(x: 0, y: 0, width: 1100, height: 720), visible: visible,
+            maxWidth: 1200, detailWidth: 600, columnWidth: 320))
+    }
+
     func testDesktopColumnAutoFoldsWhenNarrowAndFloatsOnDemand() {
         // Wide window (detail 900 - column 320 - 1 = 579 >= 480): docks side-by-side.
         XCTAssertEqual(
