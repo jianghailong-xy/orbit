@@ -172,10 +172,10 @@ test('the owner channel refuses a personal access token door by door and field b
   for (const requestId of [secretToCancel, secretToRevoke, secretToRevokeByGrant]) {
     ok(await api('POST', `/owner-requests/${requestId}/secret`, login, { value: 'fixture-key' }), 'preparing a secret grant');
   }
-  await db.ownerRequestSecret.update({ where: { requestId: secretToRevoke }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
-  await db.ownerRequestSecret.update({ where: { requestId: secretToRevokeByGrant }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
-  const grantToRevoke = (await db.ownerRequestSecret.findUniqueOrThrow({ where: { requestId: secretToRevokeByGrant } })).id;
-  const grantRow = (requestId: string) => db.ownerRequestSecret.findUnique({ where: { requestId } });
+  await db.ownerRequestSecret.updateMany({ where: { requestId: secretToRevoke }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
+  await db.ownerRequestSecret.updateMany({ where: { requestId: secretToRevokeByGrant }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
+  const grantToRevoke = (await db.ownerRequestSecret.findFirstOrThrow({ where: { requestId: secretToRevokeByGrant } })).id;
+  const grantRow = (requestId: string) => db.ownerRequestSecret.findFirst({ where: { requestId } });
   const savedSecret = await db.accountSecret.create({ data: { ownerId: userId, label: 'door fixture', valueEnc: 'to be replaced' } });
   const savedRow = () => db.accountSecret.findUnique({ where: { id: savedSecret.id } });
 
