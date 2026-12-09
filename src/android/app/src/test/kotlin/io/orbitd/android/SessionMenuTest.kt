@@ -137,9 +137,13 @@ class SessionMenuTest {
         item("Settings").performClick()
         await { compose.onAllNodesWithTag("session-settings").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("session-settings").performScrollToNode(hasText("Restart"))
+        // The page takes no second write while one is on its way, and a press on a disabled switch is dropped: the server having
+        // the restart is not the page having its answer, so each press waits for its switch.
+        await { compose.onAllNodes(hasText("Restart") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Restart") and hasClickAction()).performClick()
         await { NavShell.calls.any { it == "POST sessions/${NavShell.PLAIN}/restart" } }
         compose.onNodeWithTag("session-settings").performScrollToNode(hasText("Mute this session"))
+        await { compose.onAllNodes(hasText("Mute this session") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Mute this session").performClick()
         await { NavShell.calls.any { it == "PATCH sessions/${NavShell.PLAIN}/settings" } }
         await { NavShell.muted }
