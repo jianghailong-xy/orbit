@@ -65,7 +65,7 @@ import { installManagedRunnerAdmission } from '../test-support/managed-runner-ad
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import type { PersistentVolumeClaim, Pod, Secret } from './kube-client';
 import { refuseManagedRunnerDeletion } from './managed-runner-delete';
-import { ManagedRunnerManager, type ReconcileOutcome } from './managed-runner-manager';
+import { ManagedRunnerManager, type ReconcileOutcome, type TransientWaitKind } from './managed-runner-manager';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import {
   MANAGED_RUNNER_NAME,
@@ -740,5 +740,117 @@ test('managed runner manager: unique mapping and idempotent reconciliation again
     const early = await call(server, 'POST', '/api/managed-runner/retry', alice, { idempotencyKey: 'alice-retry', revision: mine.revision });
     assert.equal(early.status, 409, early.text);
     assert.equal(early.json.code, 'MANAGED_RUNNER_TRANSITION_REFUSED');
+  });
+
+  await t.test('(14) transient provisioning/starting waits trigger fast re-kick; steady-state waits keep pollIntervalSeconds', async () => {
+    const w = world();
+    const observed: TransientWaitKind[] = [];
+    w.primary.onTransientWait = (_id, kind) => observed.push(kind);
+
+    const ownerId = await makeUser('fast-rekick');
+    await w.service.ensure(ownerId, 'ensure-fast');
+    const mapping = await mappingOf(ownerId);
+
+    // 1. Unbound PVC (!volume.boundTo) -> PVC_UNBOUND
+    w.cluster.autoBind = false;
+    assert.equal(await w.primary.reconcile(mapping.id), 'WAITING');
+    assert.deepEqual(observed, ['PVC_UNBOUND']);
+
+    // 2. Bound PVC whose backing PV is not readable yet (!backing) -> PV_UNREADABLE
+    observed.length = 0;
+    const pvcName = managedPvcName(mapping.runnerId);
+    w.cluster.mutate<PersistentVolumeClaim>('persistentvolumeclaims', pvcName, (pvc) => {
+      pvc.spec.volumeName = `pv-missing-${RUN}`;
+      pvc.status = { phase: 'Bound' };
+    });
+    assert.equal(await w.primary.reconcile(mapping.id), 'WAITING');
+    assert.deepEqual(observed, ['PV_UNREADABLE']);
+
+    // 3. Bind PVC to a real PV, create Pod in Pending -> STARTING awaiting Pod Running -> AWAITING_RUNNING
+    observed.length = 0;
+    w.cluster.mutate<PersistentVolumeClaim>('persistentvolumeclaims', pvcName, (pvc) => {
+      delete pvc.spec.volumeName;
+      pvc.status = { phase: 'Pending' };
+    });
+    w.cluster.bind(pvcName);
+    w.cluster.podPhase = 'Pending';
+    assert.equal(await w.primary.reconcile(mapping.id), 'WAITING');
+    assert.equal((await mappingOf(ownerId)).managementState, 'STARTING');
+    assert.deepEqual(observed, ['AWAITING_RUNNING']);
+
+    // 4. Terminating Pod (instance.removing) -> INSTANCE_REMOVING
+    observed.length = 0;
+    const podName = managedPodName(mapping.runnerId);
+    w.cluster.mutate<Pod>('pods', podName, (pod) => {
+      pod.metadata.deletionTimestamp = w.now().toISOString();
+    });
+    assert.equal(await w.primary.reconcile(mapping.id), 'WAITING');
+    assert.deepEqual(observed, ['INSTANCE_REMOVING']);
+
+    // 5. Pod Running without first heartbeat -> AWAITING_HEARTBEAT
+    observed.length = 0;
+    w.cluster.mutate<Pod>('pods', podName, (pod) => {
+      delete pod.metadata.deletionTimestamp;
+      pod.status = { phase: 'Running' };
+    });
+    assert.equal(await w.primary.reconcile(mapping.id), 'WAITING');
+    assert.deepEqual(observed, ['AWAITING_HEARTBEAT']);
+
+    // 6. Heartbeat with no signed-in runtime (MODEL_UNAVAILABLE) is a steady-state wait: no transient wait emitted.
+    observed.length = 0;
+    w.advance(1_000);
+    await db.runner.update({
+      where: { id: mapping.runnerId },
+      data: { status: 'ONLINE', lastHeartbeatAt: w.now(), engines: [{ engine: 'claude', installed: true, auth: 'no' }] },
+    });
+    assert.equal(await w.primary.reconcile(mapping.id), 'WAITING');
+    assert.deepEqual(observed, [], 'MODEL_UNAVAILABLE must stay on steady-state polling');
+
+    // 7. Heartbeat with signed-in runtime -> READY: no transient wait emitted.
+    observed.length = 0;
+    w.advance(1_000);
+    await heartbeat(mapping.runnerId, w.now());
+    assert.equal(await w.primary.reconcile(mapping.id), 'READY');
+    assert.deepEqual(observed, [], 'READY must stay on steady-state polling');
+
+    // 8. End-to-end ManagedRunnerWorker fast re-kick with 60s steady-state pollInterval:
+    // unbound PVC resolves shortly after first pass and worker advances to READY well under 60s.
+    const w2 = world();
+    w2.cluster.autoBind = false;
+    const owner2 = await makeUser('fast-worker');
+    await w2.service.ensure(owner2, 'ensure-fast-worker');
+    const mapping2 = await mappingOf(owner2);
+    const pvc2 = managedPvcName(mapping2.runnerId);
+    const worker = new ManagedRunnerWorker(w2.primary, 60_000, quiet, {
+      fastRekickBaseMs: 25,
+      fastRekickMaxWindowMs: 3_000,
+    });
+    const startedAt = Date.now();
+    worker.start();
+    try {
+      // Wait for PVC to be created unbound, then bind it without calling worker.kick().
+      const bindDeadline = Date.now() + 3_000;
+      while (!(await mappingOf(owner2)).pvcUid) {
+        if (Date.now() > bindDeadline) assert.fail('PVC was not created');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      w2.cluster.bind(pvc2);
+      // Wait for Pod creation via fast re-kick, then deliver heartbeat without calling worker.kick().
+      const podDeadline = Date.now() + 3_000;
+      while (!(await mappingOf(owner2)).podUid) {
+        if (Date.now() > podDeadline) assert.fail('Pod was not created via fast re-kick');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      w2.advance(1_000);
+      await heartbeat(mapping2.runnerId, w2.now());
+      const readyDeadline = Date.now() + 3_000;
+      while ((await mappingOf(owner2)).managementState !== 'READY') {
+        if (Date.now() > readyDeadline) assert.fail('mapping did not reach READY via fast re-kick');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.ok(Date.now() - startedAt < 5_000, 'reached READY via fast re-kick well before the 60s steady-state poll interval');
+    } finally {
+      await worker.stop();
+    }
   });
 });

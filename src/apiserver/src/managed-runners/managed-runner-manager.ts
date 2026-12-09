@@ -421,8 +421,18 @@ export function managedRunnerReason(code: string): ManagedRunnerReason {
   return { code, message: known?.message ?? 'The managed runner could not be provisioned.', retryable: known?.retryable ?? false };
 }
 
+/** Transient provisioning/starting wait reasons eligible for bounded fast re-kick in ManagedRunnerWorker. */
+export type TransientWaitKind =
+  | 'PVC_UNBOUND'
+  | 'PV_UNREADABLE'
+  | 'CREDENTIAL_REMOVING'
+  | 'DRIVE_MOUNT_PENDING'
+  | 'INSTANCE_REMOVING'
+  | 'AWAITING_RUNNING'
+  | 'AWAITING_HEARTBEAT';
+
 /** What a step decided: stop the pass with an outcome, or go on from the row it committed. */
-type Step = { done: ReconcileOutcome } | { next: ManagedRunner };
+type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind } | { next: ManagedRunner };
 
 /** The states a RUNNING desire drives towards READY (and READY itself, watched). */
 const ACTIVE_STATES = ['REQUESTED', 'PROVISIONING', 'STARTING', 'READY', 'FENCING'] as const;
@@ -463,6 +473,12 @@ export class ManagedRunnerManager {
   private pool?: Promise<string>;
   /** Which mappings are this manager's: its backend's, and with `ownLocationOnly` its location's only. */
   readonly scope: { backend: string; clusterKey?: string; namespace?: string };
+  /**
+   * Called when `reconcile` ends in WAITING on a transient provisioning/starting condition
+   * (unbound PVC, unreadable backing PV, removing instance/credential, or STARTING awaiting Pod
+   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick.
+   */
+  onTransientWait?: (mappingId: string, kind: TransientWaitKind) => void;
 
   /** On `backend`, with the profile's lifecycle budgets. */
   constructor(prisma: PrismaService, backend: ManagedRunnerBackend, profile: Pick<ManagedRunnerProfile, 'lifecycle'>, options?: ManagedRunnerManagerOptions);
@@ -609,7 +625,12 @@ export class ManagedRunnerManager {
       let mapping = leased;
       for (let steps = 0; steps < MAX_STEPS_PER_PASS; steps += 1) {
         const step = await this.step(mapping);
-        if ('done' in step) return step.done;
+        if ('done' in step) {
+          if (step.done === 'WAITING' && step.transientWait) {
+            this.onTransientWait?.(mappingId, step.transientWait);
+          }
+          return step.done;
+        }
         mapping = step.next;
       }
       return 'WAITING';
@@ -839,10 +860,10 @@ export class ManagedRunnerManager {
   private async provisioning(start: ManagedRunner): Promise<Step> {
     const { mapping, volume } = await this.ensureVolume(start);
     if (!mapping.pvcUid) return { next: await this.commit(mapping, { pvcUid: volume.uid, ...this.settled(mapping), ...this.roomMade(mapping) }) };
-    if (!volume.boundTo) return this.waitWithin(mapping);
+    if (!volume.boundTo) return this.waitWithin(mapping, 'PVC_UNBOUND');
 
     const backing = await this.backend.readBacking(volume);
-    if (!backing) return this.waitWithin(mapping);
+    if (!backing) return this.waitWithin(mapping, 'PV_UNREADABLE');
     const backingProblem = this.backend.backingProblem(backing, mapping);
     if (backingProblem) throw new ManagedRunnerConflict('PV_CONFLICT', backingProblem);
     if (!mapping.pvUid || !mapping.volumeHandle) {
@@ -918,10 +939,10 @@ export class ManagedRunnerManager {
     }
     if (instance.terminated) return this.terminated(mapping, instance);
     // A released instance still being removed: wait for it to go, then the gate decides.
-    if (instance.removing) return this.waitWithin(mapping);
+    if (instance.removing) return this.waitWithin(mapping, 'INSTANCE_REMOVING');
     if (!instance.running && instance.preparing) return this.whilePreparing(mapping, instance);
     const report = instance.running ? await this.reportSince(mapping, mapping.stateEnteredAt) : null;
-    if (!report) return this.waitWithin(mapping);
+    if (!report) return this.waitWithin(mapping, instance.running ? 'AWAITING_HEARTBEAT' : 'AWAITING_RUNNING');
     // READY needs model supply as well as a live instance: a runtime signed in on the runner, or else
     // one of the owner's own model keys a runtime it has installed runs. What it is found ready with —
     // the runtime's name, or the key's slug — is what a first session on this runner starts on,
@@ -1665,7 +1686,7 @@ export class ManagedRunnerManager {
           const { recorded, interruptSessions } = this.observedStopRecord(mapping, instance);
           current = await this.commit(mapping, recorded, { interruptSessions });
         }
-        if (instance.removing) return { done: 'WAITING' };
+        if (instance.removing) return { done: 'WAITING', transientWait: 'INSTANCE_REMOVING' };
         // Released by UID: a successor under the same name is never removed.
         const begun = await this.beginOperation(current, 'DELETE_POD');
         await this.backend.removeInstance(mapping);
@@ -1819,7 +1840,7 @@ export class ManagedRunnerManager {
     if (!credential || credential.generation === null || credential.generation >= mapping.generation) return null;
     // Not this runner's: ensureCredential reports the conflict.
     if (credential.ownerId !== mapping.ownerId || credential.runnerId !== mapping.runnerId) return null;
-    if (credential.removing) return this.waitWithin(mapping);
+    if (credential.removing) return this.waitWithin(mapping, 'CREDENTIAL_REMOVING');
     const begun = await this.beginOperation(mapping, 'DELETE_SECRET');
     await this.backend.removeCredential(mapping, credential);
     return { next: await this.commit(begun, { resourceOperationState: 'COMPLETED' }) };
@@ -2180,7 +2201,7 @@ export class ManagedRunnerManager {
       throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
     }
     if (found) {
-      if (found.removing) return this.waitWithin(mapping);
+      if (found.removing) return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
       await drive.remove(mapping, found);
     }
     await revokeDriveMountCredentials(this.prisma, mapping.runnerId, mapping.generation + 1);
@@ -2191,7 +2212,7 @@ export class ManagedRunnerManager {
     // Another one under the name (an older one not gone yet, or one whose credential the issue above revoked):
     // removed, and this generation's delivered on a later pass.
     if (!delivered.removing) await drive.remove(mapping, delivered);
-    return this.waitWithin(mapping);
+    return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
   }
 
   /** An instance under the fixed name that is not this generation's is a conflict for an operator.
@@ -2463,15 +2484,15 @@ export class ManagedRunnerManager {
       );
       await this.commit(mapping, { startupDeadlineAt: new Date(now.getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000) });
     }
-    return { done: 'WAITING' };
+    return { done: 'WAITING', transientWait: 'AWAITING_RUNNING' };
   }
 
   /** Keep waiting, unless the startup deadline has passed. */
-  private async waitWithin(mapping: ManagedRunner): Promise<Step> {
+  private async waitWithin(mapping: ManagedRunner, transientWait?: TransientWaitKind): Promise<Step> {
     if (mapping.startupDeadlineAt && mapping.startupDeadlineAt <= this.now()) {
       return this.fail(mapping, 'STARTUP_TIMEOUT', `no fresh heartbeat by ${mapping.startupDeadlineAt.toISOString()}`);
     }
-    return { done: 'WAITING' };
+    return transientWait ? { done: 'WAITING', transientWait } : { done: 'WAITING' };
   }
 
   /**
