@@ -717,6 +717,14 @@ final class AppModel {
     private(set) var runnerControl: RunnerControl?
     #endif
 
+    #if DEBUG
+    /// Shots tests: every store reads from `url` (a stub server), with no sign-in and nothing kept.
+    func configureForShots(_ url: URL) {
+        configure(url)
+        selectedSection = .scheduled
+    }
+    #endif
+
     private func configure(_ url: URL) {
         launchSnapshotRestore?.cancel()
         launchSnapshotRestore = nil
