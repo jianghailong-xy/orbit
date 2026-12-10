@@ -642,23 +642,318 @@ final class MacProseChipAttr: NSObject {
     }
 }
 
-/// Tracks the single active read-only prose selection so starting a drag in another message, prose
-/// group, or Wiki section immediately clears the previous view's inactive grey selection.
-@MainActor final class ActiveProseSelection {
-    static let shared = ActiveProseSelection()
-    private weak var current: MacSelectableTextView?
+/// Coordinates read-only prose selection across mounted `MacSelectableTextView` instances sharing
+/// the same outermost vertical scroll container (e.g. a transcript `List` or Wiki `ScrollView`),
+/// so drag-selecting crosses multiple messages, fenced code blocks, and Wiki sections seamlessly
+/// while keeping independent panes (such as a file preview panel) isolated.
+@MainActor final class ProseSelectionCoordinator {
+    static let shared = ProseSelectionCoordinator()
+    static let horizontalScrollIdentifier = NSUserInterfaceItemIdentifier("io.orbitd.horizontalScrollView")
 
-    func activate(_ view: MacSelectableTextView) {
-        if let prev = current, prev !== view, prev.selectedRange().length > 0 {
-            prev.setSelectedRange(NSRange(location: 0, length: 0))
-        }
-        current = view
+    private struct WeakView {
+        weak var view: MacSelectableTextView?
     }
 
-    func clearIfCurrent(_ view: MacSelectableTextView) {
-        if current === view { current = nil }
+    private var registered: [WeakView] = []
+    private weak var owner: MacSelectableTextView?
+    private weak var activeContainer: NSView?
+    private var anchorPointInContainer: NSPoint?
+    private var participating: [WeakView] = []
+    private(set) var isTransitioningFirstResponder = false
+    private var keyWindowObservers: [NSObjectProtocol] = []
+
+    private init() {
+        let nc = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            let token = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.redrawParticipating()
+                }
+            }
+            keyWindowObservers.append(token)
+        }
+    }
+
+    func register(_ view: MacSelectableTextView) {
+        registered.removeAll { $0.view == nil }
+        if !registered.contains(where: { $0.view === view }) {
+            registered.append(WeakView(view: view))
+        }
+    }
+
+    func unregister(_ view: MacSelectableTextView) {
+        registered.removeAll { $0.view == nil || $0.view === view }
+        participating.removeAll { $0.view == nil || $0.view === view }
+        view.isInActiveSelection = false
+        if owner === view {
+            owner = nil
+            if participating.isEmpty {
+                activeContainer = nil
+                anchorPointInContainer = nil
+            }
+        }
+    }
+
+    /// Outermost vertical `NSScrollView` enclosing `view`, walking past inner horizontal scrollers
+    /// (`HorizontalScrollView` on code blocks and tables) so code islands share the transcript or
+    /// Wiki selection scope while separate split panes stay isolated.
+    static func outerVerticalScrollView(for view: NSView) -> NSScrollView? {
+        var outer: NSScrollView?
+        var cursor = view.enclosingScrollView
+        while let sv = cursor {
+            if sv.identifier != horizontalScrollIdentifier {
+                outer = sv
+            }
+            cursor = sv.superview?.enclosingScrollView
+        }
+        return outer
+    }
+
+    static func selectionContainer(for view: NSView) -> NSView? {
+        if let doc = outerVerticalScrollView(for: view)?.documentView {
+            return doc
+        }
+        return view.window?.contentView
+    }
+
+    /// Visual top-to-bottom Y coordinate in `container` (always ascending downward regardless of
+    /// whether `container.isFlipped` is true or false).
+    static func visualY(of pointInContainer: NSPoint, in container: NSView) -> CGFloat {
+        container.isFlipped ? pointInContainer.y : (container.bounds.height - pointInContainer.y)
+    }
+
+    static func visualRect(of view: NSView, in container: NSView) -> CGRect {
+        let rect = view.convert(view.bounds, to: container)
+        if container.isFlipped { return rect }
+        return CGRect(
+            x: rect.minX,
+            y: container.bounds.height - rect.maxY,
+            width: rect.width,
+            height: rect.height
+        )
+    }
+
+    func whileTransitioningFirstResponder(_ body: () -> Void) {
+        let prior = isTransitioningFirstResponder
+        isTransitioningFirstResponder = true
+        defer { isTransitioningFirstResponder = prior }
+        body()
+    }
+
+    /// Activate single-view ownership on `view`, clearing stale selections in any other prose views.
+    func activate(_ view: MacSelectableTextView) {
+        clearAll(except: view)
+        owner = view
+        activeContainer = Self.selectionContainer(for: view)
+        anchorPointInContainer = nil
+        setParticipating([view])
+    }
+
+    func clearAll(except kept: MacSelectableTextView? = nil) {
+        let prior = participating.compactMap(\.view)
+        for v in prior where v !== kept {
+            v.isInActiveSelection = false
+            if v.selectedRange().length > 0 {
+                v.setSelectedRange(NSRange(location: 0, length: 0))
+            }
+        }
+        if let prevOwner = owner, prevOwner !== kept {
+            prevOwner.isInActiveSelection = false
+            if prevOwner.selectedRange().length > 0 {
+                prevOwner.setSelectedRange(NSRange(location: 0, length: 0))
+            }
+        }
+        if let kept {
+            participating = [WeakView(view: kept)]
+            kept.isInActiveSelection = true
+        } else {
+            owner = nil
+            activeContainer = nil
+            anchorPointInContainer = nil
+            participating = []
+        }
+    }
+
+    func clearSelection(ifOwnedBy view: MacSelectableTextView) {
+        guard !isTransitioningFirstResponder else { return }
+        if owner === view {
+            clearAll(except: nil)
+        } else if view.selectedRange().length > 0 {
+            view.isInActiveSelection = false
+            view.setSelectedRange(NSRange(location: 0, length: 0))
+        }
+    }
+
+    func canExtendSelection(in container: NSView) -> Bool {
+        activeContainer === container && anchorPointInContainer != nil
+    }
+
+    func beginDragSelection(anchorPoint: NSPoint, in container: NSView, owner: MacSelectableTextView) {
+        clearAll(except: nil)
+        register(owner)
+        self.owner = owner
+        self.activeContainer = container
+        self.anchorPointInContainer = anchorPoint
+        let idx = owner.clampedCharIndex(forContainerPoint: anchorPoint, in: container)
+        owner.setSelectedRange(NSRange(location: idx, length: 0))
+        setParticipating([owner])
+    }
+
+    func updateDragSelection(to currentPoint: NSPoint, in container: NSView, owner: MacSelectableTextView) {
+        register(owner)
+        let anchor = (activeContainer === container ? anchorPointInContainer : nil) ?? currentPoint
+        self.owner = owner
+        self.activeContainer = container
+        self.anchorPointInContainer = anchor
+
+        let anchorVY = Self.visualY(of: anchor, in: container)
+        let currentVY = Self.visualY(of: currentPoint, in: container)
+        let topPoint: NSPoint
+        let bottomPoint: NSPoint
+        let topVY: CGFloat
+        let bottomVY: CGFloat
+        if anchorVY < currentVY || (abs(anchorVY - currentVY) < 0.5 && anchor.x <= currentPoint.x) {
+            topPoint = anchor
+            bottomPoint = currentPoint
+            topVY = anchorVY
+            bottomVY = currentVY
+        } else {
+            topPoint = currentPoint
+            bottomPoint = anchor
+            topVY = currentVY
+            bottomVY = anchorVY
+        }
+
+        let views = candidateViews(in: container)
+        var selectedViews: [MacSelectableTextView] = []
+
+        for view in views {
+            let rect = Self.visualRect(of: view, in: container)
+            let len = view.selectableLength
+            let range: NSRange
+
+            let topInside = topVY >= rect.minY && topVY <= rect.maxY
+            let bottomInside = bottomVY >= rect.minY && bottomVY <= rect.maxY
+
+            if bottomVY < rect.minY || topVY > rect.maxY {
+                range = NSRange(location: 0, length: 0)
+            } else if topInside && bottomInside {
+                let i1 = view.clampedCharIndex(forContainerPoint: anchor, in: container)
+                let i2 = view.clampedCharIndex(forContainerPoint: currentPoint, in: container)
+                range = NSRange(location: min(i1, i2), length: abs(i2 - i1))
+            } else if topVY < rect.minY && bottomVY > rect.maxY {
+                range = NSRange(location: 0, length: len)
+            } else if topInside {
+                let start = view.clampedCharIndex(forContainerPoint: topPoint, in: container)
+                range = NSRange(location: start, length: max(0, len - start))
+            } else {
+                let end = view.clampedCharIndex(forContainerPoint: bottomPoint, in: container)
+                range = NSRange(location: 0, length: end)
+            }
+
+            if view.selectedRange() != range {
+                view.setSelectedRange(range)
+            }
+            if range.length > 0 {
+                selectedViews.append(view)
+            }
+        }
+
+        let selectedIDs = Set(selectedViews.map(ObjectIdentifier.init))
+        for prev in participating.compactMap(\.view) where !selectedIDs.contains(ObjectIdentifier(prev)) {
+            prev.isInActiveSelection = false
+            if prev.selectedRange().length > 0 {
+                prev.setSelectedRange(NSRange(location: 0, length: 0))
+            }
+        }
+        setParticipating(selectedViews)
+    }
+
+    func hasSelection(for view: MacSelectableTextView) -> Bool {
+        if isParticipatingOrOwner(view) {
+            return participating.compactMap(\.view).contains { $0.selectedRange().length > 0 }
+                || view.selectedRange().length > 0
+        }
+        return view.selectedRange().length > 0
+    }
+
+    func combinedPlainText(for view: MacSelectableTextView) -> String {
+        guard isParticipatingOrOwner(view) else {
+            return view.ownSelectedPlainText()
+        }
+        let views = selectedViewsInVisualOrder(fallback: view)
+        return views
+            .map { $0.ownSelectedPlainText() }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+    }
+
+    private func isParticipatingOrOwner(_ view: MacSelectableTextView) -> Bool {
+        owner === view || participating.contains { $0.view === view }
+    }
+
+    private func selectedViewsInVisualOrder(fallback: MacSelectableTextView) -> [MacSelectableTextView] {
+        let active = participating.compactMap(\.view).filter { $0.selectedRange().length > 0 }
+        guard !active.isEmpty else {
+            return fallback.selectedRange().length > 0 ? [fallback] : []
+        }
+        guard active.count > 1,
+              let container = activeContainer ?? Self.selectionContainer(for: fallback) else {
+            return active
+        }
+        return active.sorted { a, b in
+            let ra = Self.visualRect(of: a, in: container)
+            let rb = Self.visualRect(of: b, in: container)
+            if abs(ra.minY - rb.minY) > 0.5 { return ra.minY < rb.minY }
+            return ra.minX < rb.minX
+        }
+    }
+
+    private func candidateViews(in container: NSView) -> [MacSelectableTextView] {
+        registered.removeAll { $0.view == nil }
+        return registered.compactMap { entry -> MacSelectableTextView? in
+            guard let v = entry.view,
+                  let win = v.window, win === container.window,
+                  !v.isHiddenOrHasHiddenAncestor,
+                  !v.bounds.isEmpty,
+                  v.selectableLength > 0,
+                  Self.selectionContainer(for: v) === container else {
+                return nil
+            }
+            return v
+        }.sorted { a, b in
+            let ra = Self.visualRect(of: a, in: container)
+            let rb = Self.visualRect(of: b, in: container)
+            if abs(ra.minY - rb.minY) > 0.5 { return ra.minY < rb.minY }
+            return ra.minX < rb.minX
+        }
+    }
+
+    private func setParticipating(_ views: [MacSelectableTextView]) {
+        let newIDs = Set(views.map(ObjectIdentifier.init))
+        for old in participating.compactMap(\.view) where !newIDs.contains(ObjectIdentifier(old)) {
+            if old.isInActiveSelection {
+                old.isInActiveSelection = false
+                old.needsDisplay = true
+            }
+        }
+        participating = views.map(WeakView.init)
+        for v in views {
+            if !v.isInActiveSelection {
+                v.isInActiveSelection = true
+                v.needsDisplay = true
+            }
+        }
+    }
+
+    private func redrawParticipating() {
+        for v in participating.compactMap(\.view) {
+            v.needsDisplay = true
+        }
     }
 }
+
+typealias ActiveProseSelection = ProseSelectionCoordinator
 
 /// TextKit 1 `NSLayoutManagerDelegate` that strips trailing `lineSpacing` on line fragments ending a
 /// paragraph (`\n`) or ending the text storage, matching SwiftUI's `Text.lineSpacing` so inter-block
@@ -696,6 +991,30 @@ final class ProseChipLayoutManager: NSLayoutManager {
             NSGraphicsContext.restoreGraphicsState()
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+
+    override func fillBackgroundRectArray(
+        _ rectArray: UnsafePointer<NSRect>,
+        count rectCount: Int,
+        forCharacterRange charRange: NSRange,
+        color: NSColor
+    ) {
+        var drawColor = color
+        if let tv = firstTextView as? MacSelectableTextView,
+           tv.isInActiveSelection,
+           tv.window?.isKeyWindow == true,
+           tv.window?.firstResponder !== tv,
+           NSIntersectionRange(charRange, tv.selectedRange()).length > 0 {
+            // Preserve explicit `.backgroundColor` runs (such as Wiki sentence marks); promote
+            // only AppKit's inactive-selection grey to the active accent highlight.
+            let attrBg: NSColor? = (charRange.location < (textStorage?.length ?? 0))
+                ? (textStorage?.attribute(.backgroundColor, at: charRange.location, effectiveRange: nil) as? NSColor)
+                : nil
+            if attrBg == nil || (attrBg !== color && attrBg != color) {
+                drawColor = NSColor.selectedTextBackgroundColor
+            }
+        }
+        super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: drawColor)
     }
 
     /// Compute the drawn rounded-rect frames for every chip slice in `glyphsToShow`. Exposed
@@ -830,6 +1149,12 @@ final class MacSelectableTextView: NSTextView {
 
     let proseLayoutManager: ProseChipLayoutManager
     private let layoutDelegate = MacProseLayoutDelegate()
+    /// Whether lines wrap to `bounds.width`. Fenced code blocks set `false` so long lines stay
+    /// unwrapped inside their `HorizontalScrollView` while still joining cross-view selection.
+    var wraps: Bool = true
+    /// True while this view participates in the active selection in `ProseSelectionCoordinator`,
+    /// letting `ProseChipLayoutManager` paint active accent blue even when a sibling view owns focus.
+    var isInActiveSelection: Bool = false
     /// Optional context-menu item builder given the right-clicked (or selection-start) character index.
     var contextMenuItemProvider: ((Int) -> NSMenuItem?)?
 
@@ -869,39 +1194,193 @@ final class MacSelectableTextView: NSTextView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            ProseSelectionCoordinator.shared.register(self)
+        } else {
+            ProseSelectionCoordinator.shared.unregister(self)
+        }
+    }
+
     override func layout() {
         super.layout()
-        if let container = textContainer, bounds.width > 0 {
-            let targetWidth = bounds.width
-            if abs(container.containerSize.width - targetWidth) > 0.25 {
+        if let container = textContainer {
+            let targetWidth = wraps ? bounds.width : Self.unboundedWidth
+            if targetWidth > 0, abs(container.containerSize.width - targetWidth) > 0.25 {
                 container.containerSize = NSSize(width: targetWidth, height: Self.unboundedHeight)
             }
         }
     }
 
+    /// Length of the selectable content, excluding any trailing `.orbitMarkdownTail` control
+    /// ("  Translated · Show original") so dragging to the end of a translated message never
+    /// visually highlights the translation toggle while keeping its link clickable.
+    var selectableLength: Int {
+        guard let storage = textStorage, storage.length > 0 else { return 0 }
+        let last = storage.length - 1
+        guard (storage.attribute(.orbitMarkdownTail, at: last, effectiveRange: nil) as? Bool) == true else {
+            return storage.length
+        }
+        var tailRange = NSRange(location: 0, length: 0)
+        _ = storage.attribute(
+            .orbitMarkdownTail,
+            at: last,
+            longestEffectiveRange: &tailRange,
+            in: NSRange(location: 0, length: storage.length)
+        )
+        return tailRange.location
+    }
+
+    func clampSelectionToSelectableLength() {
+        let limit = selectableLength
+        let sel = selectedRange()
+        guard sel.location > limit || NSMaxRange(sel) > limit else { return }
+        let loc = min(sel.location, limit)
+        let len = max(0, min(NSMaxRange(sel), limit) - loc)
+        setSelectedRange(NSRange(location: loc, length: len))
+    }
+
+    func clampedCharIndex(forContainerPoint containerPoint: NSPoint, in container: NSView) -> Int {
+        guard let storage = textStorage, storage.length > 0 else { return 0 }
+        let local = convert(containerPoint, from: container)
+        let clamped = NSPoint(
+            x: min(max(local.x, 0), max(0, bounds.width)),
+            y: min(max(local.y, 0), max(0, bounds.height))
+        )
+        let idx = characterIndexForInsertion(at: clamped)
+        return min(max(0, idx), selectableLength)
+    }
+
+    func linkAt(localPoint: NSPoint) -> (link: Any, charIndex: Int)? {
+        guard let storage = textStorage, storage.length > 0, let container = textContainer else { return nil }
+        var fraction: CGFloat = 0
+        let glyphIndex = proseLayoutManager.glyphIndex(
+            for: localPoint,
+            in: container,
+            fractionOfDistanceThroughGlyph: &fraction
+        )
+        guard glyphIndex < proseLayoutManager.numberOfGlyphs else { return nil }
+        let glyphRect = proseLayoutManager.boundingRect(
+            forGlyphRange: NSRange(location: glyphIndex, length: 1),
+            in: container
+        )
+        guard glyphRect.insetBy(dx: -2, dy: -2).contains(localPoint) else { return nil }
+        let charIndex = proseLayoutManager.characterIndexForGlyph(at: glyphIndex)
+        guard charIndex < storage.length,
+              let link = storage.attribute(.link, at: charIndex, effectiveRange: nil) else {
+            return nil
+        }
+        return (link, charIndex)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        ActiveProseSelection.shared.activate(self)
-        super.mouseDown(with: event)
+        if event.modifierFlags.contains(.control) {
+            super.mouseDown(with: event)
+            return
+        }
+        guard let window else {
+            super.mouseDown(with: event)
+            return
+        }
+        let coordinator = ProseSelectionCoordinator.shared
+        if event.clickCount >= 2 {
+            coordinator.activate(self)
+            super.mouseDown(with: event)
+            clampSelectionToSelectableLength()
+            return
+        }
+
+        let downInWindow = event.locationInWindow
+        let localDown = convert(downInWindow, from: nil)
+        let hitLink = linkAt(localPoint: localDown)
+        let container = ProseSelectionCoordinator.selectionContainer(for: self) ?? window.contentView ?? self
+        let scrollDoc = ProseSelectionCoordinator.outerVerticalScrollView(for: self)?.documentView
+        let downInContainer = container.convert(downInWindow, from: nil)
+        let extendShift = event.modifierFlags.contains(.shift) && coordinator.canExtendSelection(in: container)
+
+        coordinator.whileTransitioningFirstResponder {
+            window.makeFirstResponder(self)
+        }
+
+        if extendShift {
+            coordinator.updateDragSelection(to: downInContainer, in: container, owner: self)
+        } else {
+            coordinator.beginDragSelection(anchorPoint: downInContainer, in: container, owner: self)
+        }
+
+        var dragged = extendShift
+        var lastDragEvent = event
+        var periodicStarted = false
+        defer {
+            if periodicStarted { NSEvent.stopPeriodicEvents() }
+        }
+
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .periodic]) {
+            switch next.type {
+            case .leftMouseDragged:
+                lastDragEvent = next
+                let curInWindow = next.locationInWindow
+                if !dragged && hypot(curInWindow.x - downInWindow.x, curInWindow.y - downInWindow.y) >= 3 {
+                    dragged = true
+                    NSEvent.startPeriodicEvents(afterDelay: 0.05, withPeriod: 0.05)
+                    periodicStarted = true
+                }
+                if dragged {
+                    if let scrollDoc {
+                        _ = scrollDoc.autoscroll(with: next)
+                    }
+                    let curInContainer = container.convert(curInWindow, from: nil)
+                    coordinator.updateDragSelection(to: curInContainer, in: container, owner: self)
+                }
+            case .periodic:
+                if dragged, let scrollDoc {
+                    if scrollDoc.autoscroll(with: lastDragEvent) {
+                        let curInWindow = window.mouseLocationOutsideOfEventStream
+                        let curInContainer = container.convert(curInWindow, from: nil)
+                        coordinator.updateDragSelection(to: curInContainer, in: container, owner: self)
+                    }
+                }
+            case .leftMouseUp:
+                if !dragged, let hitLink {
+                    _ = delegate?.textView?(self, clickedOnLink: hitLink.link, at: hitLink.charIndex)
+                }
+                return
+            default:
+                break
+            }
+        }
     }
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { ActiveProseSelection.shared.activate(self) }
+        if ok && !ProseSelectionCoordinator.shared.isTransitioningFirstResponder {
+            ProseSelectionCoordinator.shared.activate(self)
+        }
         return ok
     }
 
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
         if ok {
-            // Clear stale grey highlight once focus moves to another control in the same window
-            // (e.g. clicking the composer or another prose block). AppKit keeps firstResponder
+            // Clear stale selection across all participating views once focus moves to another
+            // control in the same window (e.g. clicking the composer). AppKit keeps firstResponder
             // intact during right-click context menus and Cmd+Tab app switches.
-            if selectedRange().length > 0 {
-                setSelectedRange(NSRange(location: 0, length: 0))
-            }
-            ActiveProseSelection.shared.clearIfCurrent(self)
+            ProseSelectionCoordinator.shared.clearSelection(ifOwnedBy: self)
         }
         return ok
+    }
+
+    override func selectAll(_ sender: Any?) {
+        ProseSelectionCoordinator.shared.activate(self)
+        setSelectedRange(NSRange(location: 0, length: selectableLength))
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(copy(_:)) {
+            return ProseSelectionCoordinator.shared.hasSelection(for: self)
+        }
+        return super.validateUserInterfaceItem(item)
     }
 
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
@@ -943,7 +1422,13 @@ final class MacSelectableTextView: NSTextView {
         return menu
     }
 
+    /// Plain text of the active selection, combining all views in top-to-bottom order when this
+    /// view participates in a cross-view selection, or returning this view's own selection alone.
     func selectedPlainText() -> String {
+        ProseSelectionCoordinator.shared.combinedPlainText(for: self)
+    }
+
+    func ownSelectedPlainText() -> String {
         guard let storage = textStorage else { return "" }
         let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
         guard !ranges.isEmpty else { return "" }
@@ -998,6 +1483,7 @@ struct MacAttributedSelectableText: NSViewRepresentable {
     let attributedText: NSAttributedString
     let renderKey: Int
     var fillWidth: Bool = true
+    var wraps: Bool = true
     var contextMenuItemProvider: ((Int) -> NSMenuItem?)? = nil
 
     @Environment(\.openURL) private var openURL
@@ -1006,6 +1492,7 @@ struct MacAttributedSelectableText: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MacSelectableTextView {
         let tv = MacSelectableTextView()
+        tv.wraps = wraps
         tv.delegate = context.coordinator
         return tv
     }
@@ -1013,6 +1500,10 @@ struct MacAttributedSelectableText: NSViewRepresentable {
     func updateNSView(_ tv: MacSelectableTextView, context: Context) {
         context.coordinator.openURL = openURL
         tv.contextMenuItemProvider = contextMenuItemProvider
+        if tv.wraps != wraps {
+            tv.wraps = wraps
+            tv.needsLayout = true
+        }
         guard context.coordinator.key != renderKey else { return }
         context.coordinator.key = renderKey
         context.coordinator.measuredKey = nil
@@ -1031,7 +1522,7 @@ struct MacAttributedSelectableText: NSViewRepresentable {
             return CGSize(width: 0, height: 0)
         }
         let maxWidth: CGFloat
-        if let w = proposal.width, w.isFinite, w > 0 {
+        if wraps, let w = proposal.width, w.isFinite, w > 0 {
             maxWidth = w
         } else {
             maxWidth = MacSelectableTextView.unboundedWidth
@@ -1049,7 +1540,9 @@ struct MacAttributedSelectableText: NSViewRepresentable {
 
         let naturalWidth = ceil(used.maxX)
         let width: CGFloat
-        if fillWidth, let w = proposal.width, w.isFinite, w > 0 {
+        if !wraps {
+            width = naturalWidth
+        } else if fillWidth, let w = proposal.width, w.isFinite, w > 0 {
             width = w
         } else {
             width = min(maxWidth, naturalWidth)
@@ -1133,8 +1626,13 @@ struct SelectableText: NSViewRepresentable {
         return hasher.finalize()
     }
 
+    private var wraps: Bool {
+        !segments.allSatisfy { $0.role == .code }
+    }
+
     func makeNSView(context: Context) -> MacSelectableTextView {
         let tv = MacSelectableTextView()
+        tv.wraps = wraps
         tv.delegate = context.coordinator
         return tv
     }
@@ -1147,6 +1645,10 @@ struct SelectableText: NSViewRepresentable {
         context.coordinator.sessionID = sessionPreview?.sessionID
         context.coordinator.openFilePreview = openFilePreview
         context.coordinator.openURL = openURL
+        if tv.wraps != wraps {
+            tv.wraps = wraps
+            tv.needsLayout = true
+        }
 
         let key = renderKey
         guard context.coordinator.key != key else { return }
@@ -1177,7 +1679,7 @@ struct SelectableText: NSViewRepresentable {
             return CGSize(width: 0, height: 0)
         }
         let maxWidth: CGFloat
-        if let w = proposal.width, w.isFinite, w > 0 {
+        if wraps, let w = proposal.width, w.isFinite, w > 0 {
             maxWidth = w
         } else {
             maxWidth = MacSelectableTextView.unboundedWidth
@@ -1196,7 +1698,9 @@ struct SelectableText: NSViewRepresentable {
 
         let naturalWidth = ceil(used.maxX)
         let width: CGFloat
-        if fillWidth, let w = proposal.width, w.isFinite, w > 0 {
+        if !wraps {
+            width = naturalWidth
+        } else if fillWidth, let w = proposal.width, w.isFinite, w > 0 {
             width = w
         } else {
             width = min(maxWidth, naturalWidth)
@@ -1277,7 +1781,6 @@ struct SelectableText: NSViewRepresentable {
         let para = NSMutableParagraphStyle()
         para.lineSpacing = lineSpacing(for: seg.role)
         para.paragraphSpacingBefore = seg.spacingBefore
-        if seg.role == .code { para.lineBreakMode = .byClipping }
 
         let indentBase = CGFloat(seg.indent) * seg.indentStep
         let textIndentBase = seg.isQuote ? indentBase + quoteBarInset : indentBase
@@ -1575,7 +2078,7 @@ struct SelectableText: NSViewRepresentable {
         case .label:              return .orbitLabel
         case .bilingual:          return .orbitBilingual
         case .tableCell:          return .orbitProseAside
-        case .code:               return .orbitInlineCode
+        case .code:               return .orbitCodeBlock
         case .heading(let level): return .orbitHeading(level, weight: .semibold)
         }
     }

@@ -1466,13 +1466,16 @@ private struct InnerHorizontalScrollProbe: NSViewRepresentable {
         }
 
         func capture() {
+            let tag = NSUserInterfaceItemIdentifier("io.orbitd.horizontalScrollView")
             if let scroll = enclosingScrollView {
+                if scroll.identifier == nil { scroll.identifier = tag }
                 box.inner = scroll
                 return
             }
             var node = superview
             while let current = node {
                 if let scroll = current as? NSScrollView {
+                    if scroll.identifier == nil { scroll.identifier = tag }
                     box.inner = scroll
                     return
                 }

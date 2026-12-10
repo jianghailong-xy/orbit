@@ -280,6 +280,7 @@ extension NSFont {
     static let orbitBilingualStrong: NSFont = .systemFont(ofSize: 12.5, weight: .medium)
     static let orbitInlineCode: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .regular)
     static let orbitInlineCodeMedium: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .medium)
+    static let orbitCodeBlock: NSFont = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
     static let orbitBilingualInlineCode: NSFont = .monospacedSystemFont(ofSize: 11, weight: .regular)
     static let orbitFileChip: NSFont = .systemFont(ofSize: 12)
     static let orbitBilingualFileChip: NSFont = .systemFont(ofSize: 11.5)

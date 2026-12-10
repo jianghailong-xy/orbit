@@ -662,9 +662,9 @@ private struct CodeBlockView: View {
 
     var body: some View {
         HorizontalScrollView(showsIndicators: false) {
-            // iOS: a read-only UITextView so a snippet can still be selected + copied by hand in
-            // addition to the always-visible whole-block copy button. It doesn't wrap — the natural
-            // width scrolls here, web parity. macOS keeps `Text` plus its hover copy button.
+            // Both platforms use `SelectableText` (read-only TextKit 1 text view) unwrapped inside
+            // `HorizontalScrollView` so wide code scrolls horizontally (web parity) while on macOS
+            // participating seamlessly in cross-view drag selection across prose → code → prose.
             #if os(iOS)
             SelectableText(text: code, role: .code, ink: .primary)
                 // Add scrollable tail room so the last characters of a long line can move fully out
@@ -673,16 +673,9 @@ private struct CodeBlockView: View {
                 .padding(.vertical, 10)
                 .padding(.trailing, 54)
             #else
-            // `.fixedSize()`: the block's full height and width, every line of it. Without it the
-            // horizontal scroller could hand the text a shorter height than it needs, and SwiftUI cut
-            // the block after its first lines with an ellipsis.
-            // Web's `.md` line-height 1.6: 12.5pt mono lines 20pt apart, the half-leading above the first line and
-            // below the last folded into the vertical padding.
-            Text(code)
-                .font(.orbitCodeBlock)
-                .lineSpacing(5)
-                .textSelection(.enabled)
-                .fixedSize()
+            // Web's `.md` line-height 1.6: 12.5pt mono lines 20pt apart, the half-leading above
+            // the first line and below the last folded into the vertical padding.
+            SelectableText(text: code, role: .code, ink: .primary, fillWidth: false)
                 .padding(.vertical, 12.5)
                 .padding(.horizontal, 12)
             #endif
