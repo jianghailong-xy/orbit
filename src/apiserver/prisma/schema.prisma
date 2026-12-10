@@ -4864,6 +4864,9 @@ model ProjectIntegrationJob {
   idempotencyKey String @unique(map: "project_integration_job_idempotency_key") @map("idempotency_key")
 
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Backoff instant for a QUEUED automatic retry (e.g. ERROR / CHECK_KILLED, migration 2272).
+  /// NULL claims immediately; non-null is skipped by claimOne until `not_before_at <= now()`.
+  notBeforeAt DateTime? @map("not_before_at") @db.Timestamptz(3)
   startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

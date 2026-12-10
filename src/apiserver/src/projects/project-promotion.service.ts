@@ -16,10 +16,13 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { type MergeReceiptResult, resultLanded } from '../sessions/merge-receipt';
 import { MergeReceiptService, type MergeReceiptPullRequest, type MergeReceiptPushedAs } from '../sessions/merge-receipt.service';
 import {
+  CHECK_KILLED_AUTO_RETRY_LIMIT,
+  CHECK_KILLED_ERROR_CODE,
   IntegrationCheckResult,
   LandingRetryRequest,
   LandingWorkSessionFacts,
   PROMOTION_AUTOMATIC_LAND,
+  checkKilledBackoffMs,
   integrationSerialKey,
   pushBoundaryPassed,
   queuePromotionJob,
@@ -957,6 +960,11 @@ export interface PromotionJobOutcome {
    */
   requeuedUnderConfirmation?: boolean;
   /**
+   * The job's check was killed by SIGKILL / exit 137 / OOM (`ERROR / CHECK_KILLED`), and the next
+   * attempt has been automatically queued with backoff. The relay opens no item until retries exhaust.
+   */
+  requeuedForCheckKilled?: boolean;
+  /**
    * The job's runner refused it because git has no name or email for the repository (GIT_IDENTITY_MISSING): nothing was
    * merged, checked or pushed, and the candidate stays where it was — CHECKING, or CONFIRMED / RECHECKING with the
    * owner's confirmation kept. Not a failure: the relay opens no item, and the owner is asked for an identity instead
@@ -1557,6 +1565,54 @@ export async function applyPromotionJobResult(
       promotionId: promotion.id, state: promotion.state as PromotionState, receiptIds: [], openApproval: null,
       pausedForGitIdentity: true,
     };
+  }
+
+  // A check killed by the OS (exit 137 / SIGKILL / OOM) is retried automatically with backoff up to
+  // CHECK_KILLED_AUTO_RETRY_LIMIT times before blocking the candidate and opening a "killed" error item.
+  if (input.state === 'ERROR' && input.errorCode === CHECK_KILLED_ERROR_CODE
+      && (input.jobKind === 'CHECK_PROMOTION' || input.jobKind === 'LAND_PROMOTION')) {
+    const prior = await tx.projectIntegrationJob.findMany({
+      where: { promotionId: promotion.id, kind: input.jobKind },
+      orderBy: [{ generation: 'desc' }, { id: 'desc' }],
+      take: CHECK_KILLED_AUTO_RETRY_LIMIT + 2,
+      select: { id: true, state: true, errorCode: true, retryOfJobId: true },
+    });
+    let consecutiveKills = 0;
+    for (const row of prior) {
+      const isKilled = row.id === input.jobId
+        || (row.state === 'ERROR' && row.errorCode === CHECK_KILLED_ERROR_CODE);
+      if (!isKilled) break;
+      consecutiveKills++;
+      if (row.retryOfJobId !== null) break;
+    }
+    const backoffMs = checkKilledBackoffMs(consecutiveKills);
+    if (backoffMs !== null) {
+      const codebase = await tx.projectCodebase.findUnique({
+        where: { id: promotion.codebaseId },
+        select: { canonicalRepoUrl: true },
+      });
+      if (codebase) {
+        const nextJobId = await queuePromotionJob(tx, {
+          kind: input.jobKind,
+          promotion,
+          canonicalRepoUrl: codebase.canonicalRepoUrl,
+          confirmedAutomatically: input.jobKind === 'LAND_PROMOTION' && promotion.confirmedAutomatically,
+          cause: 'RETRY',
+          notBeforeAt: new Date(Date.now() + backoffMs),
+        });
+        await tx.projectPromotion.update({
+          where: { id: promotion.id },
+          data: input.jobKind === 'CHECK_PROMOTION' ? { checkJobId: nextJobId } : { landJobId: nextJobId },
+        });
+        return {
+          promotionId: promotion.id,
+          state: promotion.state as PromotionState,
+          receiptIds: [],
+          openApproval: null,
+          requeuedForCheckKilled: true,
+        };
+      }
+    }
   }
 
   if (input.jobKind === 'CHECK_PROMOTION') {
