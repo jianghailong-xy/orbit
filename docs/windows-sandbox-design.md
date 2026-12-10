@@ -40,18 +40,18 @@ W1's runner Pod UID changes were a release roll, unrelated to the spike. Teardow
 Secrets, node profiles or checkpoints. [W1](orbit-task:35ApFPPiHYrE0G0BCF0hz) ·
 [W1b](orbit-task:35BGHKQGOGEsAJCfKONcX) · [W1b report](orbit-attachment:35BMLivTq4vs1KY37VsmH)
 
-**What W4 recorded.** These figures were not available to W2. W4 measured them for win11-dev on .3, in the P1 Pod, on 2026-12-09 and 2026-12-10 ([W4](orbit-task:35ApFPUUHkpXBX0ZMvlHM)):
+**What W4 recorded.** These figures were not available to W2. W4 measured them for win11-dev on .3, in the P1 Pod ([W4](orbit-task:35ApFPUUHkpXBX0ZMvlHM)). Two images were measured: the published image, baked at d400fb6d83 and checked on 2026-12-10, and night 1's image, baked at a4cda68eb6 and checked on 2026-12-09:
 
 | Figure | W4's value |
 | --- | --- |
-| Native containerd pull | **347.3 s** for the 15.13 GB image (43.6 MB/s). |
-| Fresh-Pod restore from containerd's store | The QEMU restore took **8.9–12.8 s** over six restores. Pod creation to agent ready and §5's checks took **24.4–35.1 s** over five fresh creates. That splits into Pod start (4.3–6.6 s), the restore, and §5's guest checks (9.8–17.0 s), which run one after another. |
-| Cold boot | **37.8 s** from QEMU's launch to the agent's answer, at the capture. Cold boot is a build step, never a create path. |
-| virtio-serial, 1 GiB copy | **77.8 MB/s** into the guest (13.2 s) and **131.7 MB/s** out (7.8 s). Both are above 50 MB/s, so there is no second (D5) port. |
-| Clock skew | Right after a restore, the guest clock lags by the checkpoint's age: **26.5–30.6 min** over six restores. After `set-time` the skew is **−9.9 to +3.6 ms**, inside the canary's < 2 s bound (§5). |
+| Native containerd pull | **421.7 s** for the published 14.38 GB image (34.1 MB/s), by day under production load. Night 1's 15.13 GB image took 347.3 s (43.6 MB/s). |
+| Fresh-Pod restore from containerd's store | For the published image, the QEMU restore took **7.2–10.6 s**, and Pod creation to agent ready and §5's checks took **24.4–31.6 s**, over six fresh creates. That splits into Pod start (3.0–6.0 s), the restore, and §5's guest checks (11.0–17.0 s), which run one after another. Night 1: restore 8.9–12.8 s over six restores, and creation to ready 24.4–35.1 s over five fresh creates. |
+| Cold boot | **28.3 s** from QEMU's launch to the agent's answer, at the published image's capture (night 1: 37.8 s). Cold boot is a build step, never a create path. |
+| virtio-serial, 1 GiB copy | **62.8 MB/s** into the guest (16.3 s) and **150.3 MB/s** out (6.8 s) on the published image. Night 1: 77.8 MB/s in (13.2 s), 131.7 MB/s out (7.8 s). Every run is above 50 MB/s, so there is no second (D5) port. |
+| Clock skew | Right after a restore, the guest clock lags by the checkpoint's age: **87.8–94.6 min** over the published image's six fresh restores, and 26.5–30.6 min on night 1. After `set-time` the skew is **−9.3 to +29.8 ms** over its seven restores (−9.9 to +3.6 ms on night 1), inside the canary's < 2 s bound (§5). |
 | QEMU CPU model and machine type | `Skylake-Client-v4` on `pc-q35-10.0`, pinned in `image.lock` (`fact cpu`, `fact machine`). |
 | .3's CPU | Intel Core i5-10210U (Comet Lake), 4 cores / 8 threads, family 6 model 142 stepping 12, with VT-x and no AVX-512. Kernel 6.1.0-52-amd64. `lscpu`'s flags are in `image.lock` (`fact node-flags`). |
-| Reset under P1 | **23.69 s** in place, to agent ready and §5's checks. The Pod UID stayed the same, with 0 restarts. |
+| Reset under P1 | **21.28 s** in place on the published image, to agent ready and §5's checks (night 1: 23.69 s). The Pod UID stayed the same, with 0 restarts. |
 
 ### What fits
 
@@ -616,7 +616,8 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
    `10.66.0.3:30500` and pre-pull it on .3. Optionally pre-read its `clean.state` once on the node after the pull,
    outside any Pod, so that restores read from memory. Qualify four consecutive fresh creates at **< 30 s from
    Pod creation to agent ready and §5's checks**, and a reset at < 20 s, at the shipping limits. W4 recorded the native pull time and the
-   containerd-store restore in §1. Its fresh creates (24.4–35.1 s) and its reset (23.7 s) do not meet these targets yet.
+   containerd-store restore in §1. Its fresh creates (24.4–31.6 s for the published image, 24.4–35.1 s on night 1) and its resets (21.3 s and 23.7 s)
+   do not meet these targets yet.
 6. **Deploy and lab.** Apply the schema, then deploy kind-aware readers, workers, relay, admission and clients before
    enabling Windows. In the lab and in a `.3` scratch namespace (W8), verify:
    - only the allowed shapes pass;
