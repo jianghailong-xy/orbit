@@ -45,6 +45,7 @@ import AppKit
 // orbitGraphMeta   a task-graph mark's status line, fold legend      10.5 (static)         10.5
 // orbitFigure      a machine page Resources tile's reading (`38`)    .title semi  28       28 semi
 // orbitFigureUnit  the `%` beside it                                 .callout med 16       16 med
+// orbitHeroFigure  a single-value sheet's centerpiece numeral        56 bold (static)      44 bold
 // orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
 // orbitCountFigure the menu bar card's waiting count (macOS only)    —                     22 bold
@@ -81,6 +82,8 @@ extension Font {
     static let orbitGraphMeta: Font = .system(size: 10.5)
     static let orbitFigure: Font = .title.weight(.semibold)
     static let orbitFigureUnit: Font = .callout.weight(.medium)
+    /// Centerpiece numeral in a single-value adjustment sheet (Max Concurrent).
+    static let orbitHeroFigure: Font = .system(size: 56, weight: .bold)
 
     static func orbitHeading(_ level: Int) -> Font {
         // .headline is 17pt semibold — same size as orbitProse, so an h3/h4 distinguishes itself
@@ -176,6 +179,8 @@ extension Font {
     static let orbitGraphMeta: Font = .system(size: 10.5)
     static let orbitFigure: Font = .system(size: 28, weight: .semibold)
     static let orbitFigureUnit: Font = .system(size: 16, weight: .medium)
+    /// Centerpiece numeral in a single-value adjustment sheet (Max Concurrent).
+    static let orbitHeroFigure: Font = .system(size: 44, weight: .bold)
     /// Settings → Sandboxes monthly core-hours hero figure and unit (`.sandbox-hero-figure`, `.sandbox-hero-unit`): 34 semi / 15.
     static let orbitSandboxHeroFigure: Font = .system(size: 34, weight: .semibold)
     static let orbitSandboxHeroUnit: Font = .system(size: 15)
