@@ -168,6 +168,40 @@ func removeAllForce(path string) error {
 	return err
 }
 
+// hasAntigravityBrainScratch reports whether scratchDir holds any antigravity/antigravity-cli/brain/*/scratch entry
+// without following symlinks, so gcSubagentRuns only queries sessions that actually have scratch left to prune.
+func hasAntigravityBrainScratch(scratchDir string) bool {
+	if strings.TrimSpace(scratchDir) == "" {
+		return false
+	}
+	geminiDir := filepath.Join(scratchDir, "antigravity")
+	if !lstatRealDir(geminiDir) {
+		return false
+	}
+	cliDir := filepath.Join(geminiDir, "antigravity-cli")
+	if !lstatRealDir(cliDir) {
+		return false
+	}
+	brainDir := filepath.Join(cliDir, "brain")
+	if !lstatRealDir(brainDir) {
+		return false
+	}
+	entries, err := os.ReadDir(brainDir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		convDir := filepath.Join(brainDir, entry.Name())
+		if !lstatRealDir(convDir) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(convDir, "scratch")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // pruneAntigravityBrainScratch removes <scratchDir>/antigravity/antigravity-cli/brain/*/scratch and any leftover Google
 // OAuth token copy (<scratchDir>/antigravity/antigravity-cli/antigravity-oauth-token). Every intermediate component is
 // verified with lstatRealDir so a symlink never escapes scratchDir. When storage != nil, removed bytes are credited via
