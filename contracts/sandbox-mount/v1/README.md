@@ -47,6 +47,18 @@ that has not. Six vectors were added (`request-bulkwrite`, `reply-bulkwrite`, `r
 `reply-bulkunlink`, and the protocol errors `malformed-bulk-empty` and `malformed-bulkwrite-file`); the
 `unknown-op-link` vector moved from op 20 to op 22. Every other layout is byte-identical.
 
+**Amendment 2026-12-10 (task 35CJrLKtALjXqVbwV5PHb): a reattach announces the features too; the daemon's keepalive.**
+No layout changes. (1) `ctl mount-attach`, once it has reached the daemon and before it relays a message, sends the
+control message `attached`, `{"id", "features"}`, the features as `mounted` names them. The apiserver passes it on as
+it passes `mounted`, with `direct: true` when it offers the direct path (§11). A runner takes the features and the
+offer from it as from `mounted`; what makes a reattached mount ready is still the handshake. Before this, a mount
+whose first relay was lost during the tree load, before `mounted`, ran for its life with neither: on the relay, a
+round trip per WRITE. An older `ctl` sends no `attached`, and an older apiserver or runner ignores it. (2) While 16
+of its PINGs wait for PONGs and a message from the runner has arrived since its last PING or keepalive, the daemon
+sends, on its 250 ms tick, BARRIER with id 0 instead of a PING. It answers no barrier (§10, item 11) and is only a
+sign of life for §6.5's 10 s, which PONGs queued behind a long TREE on a slow relay could outlast: live, a PONG came
+15 s after its PING. A runner of any version ignores it, as it ignores a barrier it no longer waits for.
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:
@@ -399,7 +411,8 @@ where §1–§9 and the plan leave a choice. The daemon reads the stream the sam
 10. **A rescan** (the watcher lost events) is TRUST {root, off}, a CHANGE for each entry that differs from what
     was last sent or is gone, then TRUST {root, on}. The daemon keeps its tree through it. The sweep sends the same
     records with no TRUST around them.
-11. **BARRIER** ids count from 1 for each mount. The runner gives a barrier up after 3 s.
+11. **BARRIER** ids count from 1 for each mount. The runner gives a barrier up after 3 s. A daemon's BARRIER with
+    id 0 is its keepalive (amendment 2026-12-10).
 
 **Requests**
 
