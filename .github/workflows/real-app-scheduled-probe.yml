@@ -1,0 +1,28 @@
+# One-off probe (task 35BposWmEAo4PiH1IBN1z): does the REAL Orbit Mac app (not the parity harness) trap on opening
+# Scheduled under main's unified-titlebar NSToolbar? Lives only on this probe branch.
+name: Real app Scheduled probe
+on:
+  push:
+    branches: ["probe/real-app-scheduled-*"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [fix, tip-page]
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - run: swift --version; sw_vers
+      - run: bash .probe/run.sh ${{ matrix.variant }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: real-app-${{ matrix.variant }}
+          path: out
