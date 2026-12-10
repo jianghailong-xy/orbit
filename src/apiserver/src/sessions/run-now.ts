@@ -14,8 +14,8 @@ import { queuedGateLateral, runNowGateRefusal, runNowOf, type QueuedGateRow } fr
  * overflow turn counts as active like any other, so a message already waiting still starts only below the limit (F).
  * When the turn ends the slot is returned (RunnerApiController.turnComplete): the session's next message queues.
  *
- * People only (E): the door refuses a personal access token (@PatForbidden('OWNER_INTERACTIVE')), a terminal
- * (TERMINAL_REFUSED_ROUTES) and a request carrying an acting session, and no MCP tool or CLI flag reaches it.
+ * People only (E): the door refuses a personal access token (@PatForbidden('OWNER_INTERACTIVE'))
+ * and a request carrying an acting session, and no MCP tool or CLI flag reaches it.
  */
 export const RUN_NOW_REFUSED = 'RUN_NOW_REFUSED';
 export const RUN_NOW_OWNER_CHANNEL_ONLY = 'RUN_NOW_OWNER_CHANNEL_ONLY';

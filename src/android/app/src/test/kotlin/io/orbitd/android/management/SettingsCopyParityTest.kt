@@ -62,7 +62,6 @@ class SettingsCopyParityTest {
         assertTrue("iOS heads Resources", compact.contains("case .resources: return \"$SETTINGS_RESOURCES\""))
         assertTrue("iOS heads Machines, not Providers", compact.contains("case .machines: return MachinesAndModels.machines") && compact.contains("case .providers: return nil"))
         assertTrue("iOS lists the machines themselves in the Machines group", compact.contains("case .machines: return []"))
-        // No Terminals row: each machine's page lists its own terminals (docs/mocks/terminals-on-machine-page).
         assertTrue("iOS's Personal rows", compact.contains("case .personal: return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]"))
         assertTrue("iOS's Resources rows", compact.contains("case .resources: return [.storage, .sandboxes]"))
         listOf(GENERAL, SETTINGS_PROFILE, SETTINGS_PROVIDERS, "1 needs you", DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT,

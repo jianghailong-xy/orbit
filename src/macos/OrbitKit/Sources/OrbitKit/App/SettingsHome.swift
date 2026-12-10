@@ -40,8 +40,7 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
 /// Machines comes up to third (owner, 2026-11-25): a machine is what a person opens Settings for
 /// most, so the group lists the machines themselves, each opening its own page, and ends in Add
 /// machine — as the web nav lists them; it holds no fixed rows, and the view draws it from the
-/// machines. Providers stays one row opening its page. Terminals has no row: an approved terminal
-/// lives on its machine's page (docs/mocks/terminals-on-machine-page). The web's pages the app has
+/// machines. Providers stays one row opening its page. The web's pages the app has
 /// no page for yet (Feishu, Workspaces) are left out. Storage is listed only while the server has Drive on, as on the
 /// web; it is Drive's Storage page, and Drive's Trash opens from it (docs/mocks/drive-ios-files-native ⑥).
 public enum SettingsHome {

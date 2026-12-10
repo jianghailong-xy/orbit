@@ -684,7 +684,6 @@ struct RunnerDetailContent: View {
     @State private var fixPressing = false
     /// The token a rotation just minted: shown on this page once, and gone with it.
     @State private var rotatedToken: String?
-    /// The approved terminal whose Revoke is up: its own row asks, so only that one's question is ever open.
     @State private var notice: String?
 
     var body: some View {

@@ -38,6 +38,6 @@ If **Settings** shows **Notifications are off**, tap **Turn on** and allow notif
 
 - Check the phone's Focus or Do Not Disturb settings, and that notifications for Orbit are allowed in the system settings.
 - Check the two switches above. Only the always-sent kinds arrive with both off.
-- Look where the request waits: a session's row in the session list shows an amber dot and what it wants, terminals to approve are on their machine's page under **Settings → Machines**, and scheduled runs that need you are on the [Scheduled](orbit:/scheduled) page.
+- Look where the request waits: a session's row in the session list shows an amber dot and what it wants, and scheduled runs that need you are on the [Scheduled](orbit:/scheduled) page.
 
 Full guide: [Find what needs you](orbit:/help/projects-and-tasks/find-what-needs-you).

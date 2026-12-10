@@ -394,8 +394,6 @@ private struct EditBadge: View {
 /// where a Machines row and its page made it two — then Add machine. The header says what the old
 /// row did: how many of the machines' lines need a person, or with none how many are online. The
 /// managed runner's setup card leads the group while the server offers it, as it leads the page.
-/// Terminals waiting on approval sit in a Needs you section just above it — where the Settings-only
-/// Machines page had them, and where a terminal's push opens Settings (`AppModel.openTerminalRequests`).
 private struct SettingsMachinesSection: View {
     @Environment(AppModel.self) private var model
     @State private var addingRunner = false

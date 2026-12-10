@@ -27,7 +27,7 @@ const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } as const;
  *  - disabled (`disabled_at`), so every door that refuses a disabled account refuses it, and stamped
  *    `closed_at`, which nothing clears;
  *  - stripped of every credential and linked identity: refresh tokens, personal access tokens, service
- *    and enrollment tokens, terminal credentials, device registrations, Google and Apple identities,
+ *    and enrollment tokens, device registrations, Google and Apple identities,
  *    account secrets, its own model providers' keys, GitHub connections, Drive mount credentials,
  *    share links and guest seats;
  *  - its email, name, password, photo and preferences replaced or removed.
