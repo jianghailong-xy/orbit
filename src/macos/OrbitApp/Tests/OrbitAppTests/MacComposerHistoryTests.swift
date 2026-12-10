@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 import OrbitKit
 @testable import OrbitApp
@@ -225,5 +226,134 @@ final class MacComposerHistoryTests: XCTestCase {
             .init(text: "Sent on web edited", caretPosition: .end)
         )
         XCTAssertEqual(console.composerText, "Sent on web edited")
+    }
+
+    private func firstTextField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        for sub in view.subviews {
+            if let found = firstTextField(in: sub) { return found }
+        }
+        return nil
+    }
+
+    private func pumpRunLoop(_ seconds: TimeInterval = 0.12) {
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    private func dispatchKeyDown(_ event: NSEvent) -> Bool {
+        NSApp.postEvent(event, atStart: false)
+        if let unhandled = NSApp.nextEvent(
+            matching: .keyDown,
+            until: Date().addingTimeInterval(0.05),
+            inMode: .default,
+            dequeue: true
+        ) {
+            NSApp.sendEvent(unhandled)
+            return false
+        }
+        return true
+    }
+
+    func testLiveSwiftUIComposerViewRecallsHistoryAndParksCaretOnArrowKeys() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.regular)
+
+        let suite = "orbit.tests.liveComposerHistory.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var reducer = TranscriptReducer()
+        let page = try JSONDecoder().decode(EventPage.self, from: Data(#"""
+        {"events":[
+          {"seq":1,"type":"user","turnId":"t1","payload":{"text":"First message"}},
+          {"seq":2,"type":"assistant","turnId":"t1","payload":{"text":"ok"}},
+          {"seq":3,"type":"user","turnId":"t2","payload":{"text":"Second line 1\nSecond line 2"}},
+          {"seq":4,"type":"assistant","turnId":"t2","payload":{"text":"done"}},
+          {"seq":5,"type":"turn_end","turnId":"t2","payload":{"subtype":"success"}}
+        ],"hasMore":false}
+        """#.utf8))
+        reducer.applyTailPage(page)
+
+        let baseURL = URL(string: "https://orbit.test")!
+        let tokens = InMemoryTokenStore()
+        let console = ConsoleModel(
+            sessionID: "sess-live-history",
+            baseURL: baseURL,
+            tokenStore: tokens,
+            attachments: AttachmentImageStore(baseURL: baseURL, tokenStore: tokens),
+            restoring: reducer
+        )
+        console.composerHistoryStore = ComposerHistoryStore(defaults: defaults)
+        let app = AppModel()
+
+        let host = NSHostingView(
+            rootView: ComposerView(console: console, autoFocus: true)
+                .frame(width: 600)
+                .environment(app)
+        )
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 180)
+        let window = NSWindow(
+            contentRect: host.frame,
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        defer {
+            window.contentView = nil
+            window.orderOut(nil)
+        }
+
+        host.layoutSubtreeIfNeeded()
+        pumpRunLoop(0.25)
+
+        if !(window.firstResponder is NSTextView), let field = firstTextField(in: host) {
+            window.makeFirstResponder(field)
+            pumpRunLoop(0.15)
+        }
+
+        let textView = try XCTUnwrap(
+            window.firstResponder as? NSTextView,
+            "Expected live ComposerView TextField to focus an editable NSTextView; firstResponder=\(String(describing: window.firstResponder))"
+        )
+        XCTAssertTrue(textView.isEditable)
+
+        let up = try arrowEvent(keyCode: MacArrowKeyHandling.upArrowKeyCode, modifiers: [], window: window)
+        let down = try arrowEvent(keyCode: MacArrowKeyHandling.downArrowKeyCode, modifiers: [], window: window)
+
+        // 1. First Up recalls the newest multi-line message and parks caret at start (0).
+        XCTAssertTrue(dispatchKeyDown(up), "First Up should be swallowed by composer history monitor")
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, "Second line 1\nSecond line 2")
+        XCTAssertEqual(textView.string, "Second line 1\nSecond line 2")
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
+
+        // 2. Second Up steps to the older message because caret was parked at 0 (line 1).
+        XCTAssertTrue(dispatchKeyDown(up), "Second Up should step past multi-line message")
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, "First message")
+        XCTAssertEqual(textView.string, "First message")
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
+
+        // 3. Down steps forward to the multi-line message and parks caret at end.
+        XCTAssertTrue(dispatchKeyDown(down), "First Down should step forward")
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, "Second line 1\nSecond line 2")
+        XCTAssertEqual(textView.string, "Second line 1\nSecond line 2")
+        XCTAssertEqual(
+            textView.selectedRange(),
+            NSRange(location: ("Second line 1\nSecond line 2" as NSString).length, length: 0)
+        )
+
+        // 4. Down again restores the empty draft.
+        XCTAssertTrue(dispatchKeyDown(down), "Second Down should restore draft")
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, "")
+        XCTAssertEqual(textView.string, "")
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
     }
 }
