@@ -1487,16 +1487,9 @@ struct AccountFooter: View {
                             trailing: .text(machines.summary, tone: .secondary),
                             maxWidth: 280
                         ) {
-                            if let cloud = machines.managedRow {
-                                OrbitMenuSection {
-                                    machineMenuAction(cloud, runners: runners)
-                                }
-                            }
-                            if !machines.ownRows.isEmpty {
-                                OrbitMenuSection {
-                                    for row in machines.ownRows {
-                                        machineMenuAction(row, runners: runners)
-                                    }
+                            OrbitMenuSection {
+                                for row in machines.rows {
+                                    machineMenuAction(row, runners: runners)
                                 }
                             }
                             OrbitMenuSection {
@@ -1589,7 +1582,6 @@ struct AccountFooter: View {
         return OrbitMenuAction(
             row.name,
             id: "machine-\(row.id)",
-            boldTitle: row.isManaged,
             icon: icon,
             trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel)
         ) {
