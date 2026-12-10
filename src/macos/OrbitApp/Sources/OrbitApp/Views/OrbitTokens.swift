@@ -22,7 +22,7 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-raised`: a raised surface: a card, a popover, the wiki chat's panel.
         static let bgRaised = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x2B2B2E))
-        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`).
+        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`); a table's day heading, a quiet tag.
         static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
@@ -68,8 +68,6 @@ enum OrbitTokens {
         static let warningBorder = Color(light: OrbitTokens.hex(0xFFD591), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.38))
         /// `--error`: words that refuse: the Drive full.
         static let error = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
-        /// `--bg-subtle`: a table's day heading, a quiet tag.
-        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--dot-idle`: an idle project or status dot.
         static let dotIdle = Color(light: OrbitTokens.hex(0xC0C4CC), dark: OrbitTokens.hex(0x4A4E56))
         /// `.chat-tone-exec`'s `--tone`: a shell or job card's rail, icon and kind chip.
