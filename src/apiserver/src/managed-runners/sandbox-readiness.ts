@@ -379,7 +379,7 @@ export class SandboxReadiness extends SandboxCanary {
    * Windows configuration, its KVM Node and this profile's canary and breaches decide it: never Linux or Android.
    */
   async windowsRefusal(name: string = WINDOWS_DEFAULT_PROFILE): Promise<WindowsRefusal | null> {
-    if (!windowsProfiles.some(known => known === name)) return { code: 'WINDOWS_PROFILE_UNKNOWN', message: 'Windows profiles are win2025-dev and win11-dev.' };
+    if (!windowsProfiles.some(known => known === name)) return { code: 'WINDOWS_PROFILE_UNKNOWN', message: 'The Windows profile is win11-dev.' };
     const profile = name as WindowsProfileName;
     const config = this.sandbox.windows;
     if (!config?.enabled) {

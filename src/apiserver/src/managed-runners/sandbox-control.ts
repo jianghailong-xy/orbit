@@ -89,7 +89,7 @@ const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DO
 
 export class SandboxCreateDto {
   @IsOptional() @IsIn(['LINUX', 'ANDROID', 'WINDOWS']) kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
-  /** A curated profile of its kind: Android's `api36-phone` (default) or `api36-tablet`, Windows' `win2025-dev` (default) or `win11-dev`. */
+  /** A curated profile of its kind: Android's `api36-phone` (default) or `api36-tablet`, Windows' `win11-dev` (its default and only profile). */
   @IsOptional() @IsString() profile?: string;
   /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
   @IsOptional() @IsString() purpose?: string | null;

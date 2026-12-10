@@ -1,7 +1,7 @@
 /**
  * Windows readiness (docs/windows-sandbox-design.md §5): per deployment and profile, refused in the design's order, and
  * isolated both ways from Linux gVisor readiness and from Android: a broken Windows configuration, Node, canary or
- * breach refuses only Windows creates (and only the profile concerned), and neither Linux nor Android readiness ever
+ * breach refuses only Windows creates, and neither Linux nor Android readiness ever
  * authorizes or refuses Windows. KVM canaries of the two kinds run one at a time.
  */
 import assert from 'node:assert/strict';
@@ -92,10 +92,10 @@ test('a Windows create is refused in the design order by the Windows gate alone'
   await refused(w.create(w.readiness(), { kind: 'WINDOWS', profile: 'win11-dev' }), 403, 'WINDOWS_SANDBOX_DISABLED');
   w.sandbox.windows = { enabled: false, error: 'sandbox.windows.kvmGid: must be a positive integer' };
   await refused(w.create(w.readiness(), { kind: 'WINDOWS' }), 503, 'WINDOWS_PROFILE_INVALID', /^Windows sandboxes are misconfigured: sandbox\.windows\.kvmGid: must be a positive integer\.$/);
-  await refused(w.create(w.readiness(), { kind: 'WINDOWS', profile: 'win2022-dev' }), 400, 'WINDOWS_PROFILE_UNKNOWN', /win2025-dev and win11-dev/);
+  await refused(w.create(w.readiness(), { kind: 'WINDOWS', profile: 'win2022-dev' }), 400, 'WINDOWS_PROFILE_UNKNOWN', /^The Windows profile is win11-dev\.$/);
   w.sandbox.windows = w.windows;
   const gate = w.readiness();
-  for (const profile of ['api36-phone', 'WIN11-DEV', '']) await refused(w.create(gate, { kind: 'WINDOWS', profile }), 400, 'WINDOWS_PROFILE_UNKNOWN');
+  for (const profile of ['api36-phone', 'WIN11-DEV', 'win2025-dev', '']) await refused(w.create(gate, { kind: 'WINDOWS', profile }), 400, 'WINDOWS_PROFILE_UNKNOWN');
   await refused(w.create(gate, { kind: 'WINDOWS', imageRef: 'registry.example/win@sha256:' + 'd'.repeat(64) }), 400, 'WINDOWS_PROFILE_FIXED');
   await refused(w.create(gate, { kind: 'WINDOWS', cpuMillis: 4000 }), 400, 'WINDOWS_PROFILE_FIXED');
   // The Node has not been read yet, then it is NotReady, of another architecture, or has no KVM to allocate.
@@ -110,7 +110,7 @@ test('a Windows create is refused in the design order by the Windows gate alone'
   assert.equal(w.pods.length, 0, 'no canary runs without KVM');
   // A Windows profile on an Android create is that kind's unknown profile.
   w.sandbox.android = testAndroidProfile();
-  await refused(w.create(w.readiness(), { kind: 'ANDROID', profile: 'win2025-dev' }), 400, 'ANDROID_PROFILE_UNKNOWN');
+  await refused(w.create(w.readiness(), { kind: 'ANDROID', profile: 'win11-dev' }), 400, 'ANDROID_PROFILE_UNKNOWN');
 });
 
 test('a server that cannot build the Windows canary keeps Windows unproven and runs none', async () => {
@@ -119,57 +119,51 @@ test('a server that cannot build the Windows canary keeps Windows unproven and r
   const gate = w.readiness();
   await gate.refreshWindows();
   assert.equal(w.pods.length, 0);
-  await refused(w.create(gate, { kind: 'WINDOWS' }), 503, 'WINDOWS_READINESS_UNPROVEN', /win2025-dev: this server cannot run the Windows canary/);
+  await refused(w.create(gate, { kind: 'WINDOWS' }), 503, 'WINDOWS_READINESS_UNPROVEN', /win11-dev: this server cannot run the Windows canary/);
 });
 
-test('each Windows profile is proven, failed and breached on its own, apart from Linux and Android', async () => {
+test('the Windows profile is proven, failed and breached on its own, apart from Linux and Android', async () => {
   const w = world();
   w.sandbox.windows = w.windows;
   w.failing.add('win11-dev');
   const gate = w.readiness();
   await gate.refreshWindows();
-  assert.deepEqual(w.pods.map(p => p.metadata.labels?.['orbit.dev/windows-profile']), ['win2025-dev', 'win11-dev'], 'one canary per profile');
+  assert.deepEqual(w.pods.map(p => p.metadata.labels?.['orbit.dev/windows-profile']), ['win11-dev'], 'one canary, for the one profile');
   assert.ok(w.owned.every(Boolean), 'the sweep sees each running canary as this process\'s');
   assert.ok(!gate.ownsCanary(w.pods[0].metadata.name), 'and not once it has ended');
-  assert.equal(await gate.windowsRefusal('win2025-dev'), null);
-  assert.equal(await gate.windowsRefusal(), null, 'win2025-dev is the default');
   await refused(w.create(gate, { kind: 'WINDOWS', profile: 'win11-dev' }), 503, 'WINDOWS_READINESS_UNPROVEN', /^Windows sandboxes are not proven safe right now: win11-dev: /);
-  // A proven profile passes the gate; the run Pod is W5's, so the create is still refused, after the gate.
-  await refused(w.create(gate, { kind: 'WINDOWS' }), 503, 'WINDOWS_READINESS_UNPROVEN', /cannot start a Windows machine yet/);
-  assert.deepEqual(w.queried, [{ kind: 'WINDOWS', windowsProfile: 'win2025-dev' }, { kind: 'WINDOWS', windowsProfile: 'win2025-dev' }, { kind: 'WINDOWS', windowsProfile: 'win2025-dev' }],
-    'only Windows breaches of the profile asked about are read');
+  await refused(w.create(gate, { kind: 'WINDOWS' }), 503, 'WINDOWS_READINESS_UNPROVEN', /win11-dev: /);
+  w.failing.clear();
+  await gate.refreshWindows();
+  assert.equal(await gate.windowsRefusal('win11-dev'), null, 'a later canary proves win11-dev');
+  assert.equal(await gate.windowsRefusal(), null, 'win11-dev is the default');
+  assert.ok(w.queried.every(q => q.kind === 'WINDOWS' && q.windowsProfile === 'win11-dev'), 'only Windows breaches of the profile asked about are read');
 
   // Linux readiness is unproven here (no RuntimeClass, no canary) and Android is off: neither gates Windows.
   assert.equal((await gate.refusal())?.code, 'SANDBOX_RUNTIME_MISSING');
   assert.equal((await gate.androidRefusal())?.code, 'ANDROID_SANDBOX_DISABLED');
-  assert.equal(await gate.windowsRefusal('win2025-dev'), null);
+  assert.equal(await gate.windowsRefusal('win11-dev'), null);
 
-  // A broken Windows profile does not gate Linux: its checks and canary pass, and it is ready.
+  // Linux passes its own checks and canary, and is ready.
   w.kube.runtimeClassExists = w.kube.storageClassExists = async () => true;
   await gate.checkClasses();
   await gate.startCanary();
   assert.equal(await gate.refusal(), null);
 
-  // A breach on a win11-dev machine leaves win2025-dev and Linux alone, and the other way round.
-  w.failing.clear();
-  await gate.refreshWindows();
-  assert.equal(await gate.windowsRefusal('win11-dev'), null, 'a later canary proves win11-dev');
+  // A breach on a Windows machine leaves Linux alone.
   gate.windowsBreached('win11-dev', 'machine', ['10.0.2.2:445']);
   assert.equal((await gate.windowsRefusal('win11-dev'))?.code, 'WINDOWS_READINESS_UNPROVEN');
-  assert.equal(await gate.windowsRefusal('win2025-dev'), null);
   assert.equal(await gate.refusal(), null);
   await gate.refreshWindows();
   assert.equal(await gate.windowsRefusal('win11-dev'), null, 'the breached profile\'s canary is due and passes');
-  // A breach another apiserver recorded on a win2025-dev row.
-  w.breaches.push({ kind: 'WINDOWS', windowsProfile: 'win2025-dev' });
-  assert.equal((await gate.windowsRefusal('win2025-dev'))?.code, 'WINDOWS_READINESS_UNPROVEN');
-  assert.equal(await gate.windowsRefusal('win11-dev'), null);
+  // A breach another apiserver recorded on a Windows row.
+  w.breaches.push({ kind: 'WINDOWS', windowsProfile: 'win11-dev' });
+  assert.equal((await gate.windowsRefusal('win11-dev'))?.code, 'WINDOWS_READINESS_UNPROVEN');
   assert.equal(await gate.refusal(), null, 'a Windows breach is not a Linux one');
   w.breaches.length = 0;
   // A Linux breach is not a Windows one.
   gate.breached('linux', ['10.43.0.1:443']);
   assert.equal((await gate.refusal())?.code, 'SANDBOX_NETWORK_UNPROVEN');
-  assert.equal(await gate.windowsRefusal('win2025-dev'), null);
   assert.equal(await gate.windowsRefusal('win11-dev'), null);
 });
 
@@ -195,7 +189,6 @@ test('a broken Windows configuration leaves Android ready, and Android breaches 
   assert.equal(await gate.windowsRefusal(), null);
   gate.androidBreached('device', ['10.0.2.2:5037']);
   assert.equal((await gate.androidRefusal())?.code, 'ANDROID_READINESS_UNPROVEN');
-  assert.equal(await gate.windowsRefusal('win2025-dev'), null);
   assert.equal(await gate.windowsRefusal('win11-dev'), null);
   // A Windows Node that went away refuses Windows, not Android.
   w.kube.getNode = async () => null;
@@ -208,25 +201,23 @@ test('a canary Pod that cannot be built fails that profile and never rejects the
   w.sandbox.windows = w.windows;
   const gate = new SandboxReadiness({ managedSandbox: { findFirst: async () => null } } as unknown as PrismaClient, w.kube, w.sandbox, 'deployment', {
     log: { log() {}, warn() {}, error() {} },
-    windowsCanaryPod: (_id, _deployment, _sandbox, _config, name) => { if (name === 'win11-dev') throw new Error('no swtpm in this image'); return { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'sandbox-windows-canary-x', labels: {} }, spec: {} }; },
+    windowsCanaryPod: () => { throw new Error('no swtpm in this image'); },
   });
   await gate.refreshWindows();
-  assert.equal(await gate.windowsRefusal('win2025-dev'), null);
   const refusal = await gate.windowsRefusal('win11-dev');
   assert.equal(refusal?.code, 'WINDOWS_READINESS_UNPROVEN');
   assert.match(refusal!.message, /could not be built: no swtpm in this image/);
 });
 
-test('a first Windows canary the quota refuses waits for room: creates may queue, and only that profile waits', async () => {
+test('a first Windows canary the quota refuses waits for room: creates may queue, and Linux does not wait', async () => {
   const w = world();
   w.sandbox.windows = w.windows;
   const gate = w.readiness();
   w.kube.pods.create = async () => { throw new KubeApiError(403, 'Forbidden', 'exceeded quota'); };
   await gate.refreshWindows();
-  assert.equal(gate.windowsWaitingForRoom('win2025-dev'), true);
   assert.equal(gate.windowsWaitingForRoom('win11-dev'), true);
   assert.equal(await gate.windowsRefusal(), null, 'a first capacity wait permits queueing');
   assert.equal(gate.waitingForRoom(), false, 'the Linux canary is not waiting');
-  assert.equal(gate.windowsCanaryPending('win2025-dev'), true, 'a queue pass runs the waiting canary first');
+  assert.equal(gate.windowsCanaryPending('win11-dev'), true, 'a queue pass runs the waiting canary first');
   await gate.refreshWindows();
 });

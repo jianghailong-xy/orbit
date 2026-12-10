@@ -6,16 +6,16 @@ import { parseImageReference } from './sandbox-registry';
  * field. Operators choose the images; the sizes are D3's and fixed, and a create may choose only a profile.
  */
 
-/** The curated profiles (D2). `win2025-dev` is the default. */
-export const windowsProfiles = ['win2025-dev', 'win11-dev'] as const;
+/** The curated profiles (D2): `win11-dev` alone, the default. */
+export const windowsProfiles = ['win11-dev'] as const;
 export type WindowsProfileName = typeof windowsProfiles[number];
-export const WINDOWS_DEFAULT_PROFILE: WindowsProfileName = 'win2025-dev';
+export const WINDOWS_DEFAULT_PROFILE: WindowsProfileName = 'win11-dev';
 
-/** D3: the outer Pod's requests and limits, and the guest's vCPUs and memory, the same for both profiles. */
+/** D3: the outer Pod's requests and limits, and the guest's vCPUs and memory. */
 export const windowsSandboxSize = {
   cpuMillis: 2000, cpuLimitMillis: 4000, memoryMiB: 8192, ephemeralMiB: 16384, guestCpus: 4, guestMemoryMiB: 6144,
 } as const;
-/** `win11-dev` boots with swtpm and OVMF Secure Boot; `win2025-dev` with neither. */
+/** `win11-dev` boots with swtpm and OVMF Secure Boot. */
 type WindowsImage = typeof windowsSandboxSize & { image: string; tpm: boolean; secureBoot: boolean };
 export interface WindowsConfig {
   enabled: true;
@@ -54,12 +54,10 @@ function imageProfile(value: unknown, name: WindowsProfileName): WindowsImage {
   for (const [key, expected] of Object.entries(windowsSandboxSize)) {
     if (item[key] !== expected) invalid(path + '.' + key, 'must be ' + expected);
   }
-  const client = name === 'win11-dev';
   for (const key of ['tpm', 'secureBoot']) {
-    if (client && item[key] !== true) invalid(path + '.' + key, 'must be true');
-    if (!client && item[key] !== undefined) invalid(path + '.' + key, 'is not allowed on this profile');
+    if (item[key] !== true) invalid(path + '.' + key, 'must be true');
   }
-  return { ...windowsSandboxSize, image, tpm: client, secureBoot: client };
+  return { ...windowsSandboxSize, image, tpm: true, secureBoot: true };
 }
 
 export function parseWindowsSection(raw: unknown): WindowsSection {
@@ -91,7 +89,7 @@ export function parseWindowsSection(raw: unknown): WindowsSection {
     if (deadlineSeconds <= bootTimeoutSeconds) invalid('canary.deadlineSeconds', 'must exceed bootTimeoutSeconds');
     return {
       enabled: true, nodeSelector, kvmResourceName: resource, kvmGid: positive(cfg.kvmGid, 'kvmGid'),
-      profiles: { 'win2025-dev': imageProfile(profiles['win2025-dev'], 'win2025-dev'), 'win11-dev': imageProfile(profiles['win11-dev'], 'win11-dev') },
+      profiles: { 'win11-dev': imageProfile(profiles['win11-dev'], 'win11-dev') },
       canary: { intervalSeconds: seconds('intervalSeconds', 600), deadlineSeconds, bootTimeoutSeconds },
     };
   } catch (error) {
