@@ -8,7 +8,10 @@ import OrbitKit
 /// numbers, change backgrounds and code colours. The rail's width and the diff's view are remembered, as on the web.
 struct WorktreeReviewSheet: View {
     let console: ConsoleModel
-    /// Opened from somewhere that names no commit (the main checkout's changed-files link): the whole branch.
+    /// Specific commit picked from the expanded worktree bar; nil falls back to the newest commit.
+    var initialCommitSha: String? = nil
+    /// Opened from somewhere that names no commit (the main checkout's changed-files link, or
+    /// "All changes" / "Uncommitted changes" in the expanded bar): the whole branch.
     var startOnAllChanges = false
 
     @Environment(\.dismiss) private var dismiss
@@ -92,13 +95,20 @@ struct WorktreeReviewSheet: View {
     private func openFirst(commits: [BranchCommit], files: [SessionChangedFile]) {
         guard !opened, console.worktree.detail != nil else { return }
         opened = true
-        if !startOnAllChanges, let first = commits.first { open(commit: first) } else { openAll(files) }
+        if startOnAllChanges {
+            openAll(files)
+        } else if let sha = initialCommitSha, let picked = commits.first(where: { $0.sha == sha }) {
+            open(commit: picked)
+        } else if let first = commits.first {
+            open(commit: first)
+        } else {
+            openAll(files)
+        }
     }
 
     private func open(commit: BranchCommit) {
-        guard let first = WorktreeDiff.firstFile(commit.changedFiles) else { return }
         openCommit = commit.sha
-        openPath = first
+        openPath = WorktreeDiff.firstFile(commit.changedFiles)
     }
 
     private func openAll(_ files: [SessionChangedFile]) {

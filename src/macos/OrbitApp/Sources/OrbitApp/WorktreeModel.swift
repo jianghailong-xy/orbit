@@ -71,6 +71,14 @@ final class WorktreeModel {
         catch { /* keep last */ }
     }
 
+    /// Best-effort refresh when opening the inline commits list on a live session: the agent may
+    /// have committed since the last turn ended (web parity: `SessionOutputs` `toggleCommits`).
+    func refreshBranchForCommitList() async {
+        guard !sessionID.isEmpty, canRefreshLiveDiff else { return }
+        try? await api.refreshDiff(sessionID: sessionID)
+        await loadDetail()
+    }
+
     /// Keep the status bar current while the console is focused, mirroring web's refetch policy:
     /// poll every 3s while a merge/commit is pending (the runner's outcome is ≤1 heartbeat away),
     /// every 5s while the session is live (so a mid-turn diff appears without waiting for turn-end),
