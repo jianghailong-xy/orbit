@@ -875,7 +875,9 @@ private struct DriveTableFit: NSViewRepresentable {
         context.coordinator.key = key
         DispatchQueue.main.async {
             guard let table = Self.nearestTable(from: view) else { return }
-            table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+            // Name takes what the other columns leave, as the web's list; the list never scrolls sideways.
+            table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+            table.enclosingScrollView?.hasHorizontalScroller = false
             table.sizeToFit()
         }
     }
