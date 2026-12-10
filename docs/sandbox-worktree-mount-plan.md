@@ -2262,10 +2262,76 @@ line beside the runner's caps (§2.3), does not see a direct stream; the runner'
 | `src/runner-go`: a daemon without K's key behind the granted address (`TestMountDirectRefusals`) | The runner refuses it, stays on the relay and counts no bad proof; an older image stops the attempts at once; an `error` without a code is retried |
 | `src/runner-go`: the direct stream cut in the middle of a workload (`TestMountDirectCutFallsBackToRelay`) | The client falls back through `op=mount-attach`; every request is answered once, the id table answers the resent mutating ones, the worktree holds each write once |
 | `src/runner-go`: the control socket lost under a direct stream (`TestMountDirectControlLossKeepsTheStream`) | The stream goes on; a new grant's socket claims the row back |
-| The real-FUSE lab (`scripts/mount-bench/direct-lab`) | The Phase 0 benchmark's create and write rows run while the direct connection is cut; the benchmark exits 0 and its files match the runner's |
+| The lab (`scripts/mount-bench/direct-lab`, §6.13.10): the sandbox's real init, daemon and listener in gVisor on a veth pair, the runner's real mount client, and an apiserver double that runs `ctl` through `runsc exec` | `lab.sh cut`: the direct connection reset in the middle of the Phase 0 kit's create row, dropped in the middle of its 500 MiB write and of a checked write of 2,000 files, and reset in the middle of a checked 512 MiB write. The kit and the writes exit 0, every row succeeds, every cut is back on the relay, and every byte the sandbox reads and the runner's disk holds is what was written. `lab.sh bench … direct`: strangers at the real listener (no certificate, a key not from K, no TLS) are refused, and the mount stays direct |
 | `src/apiserver`: `sandbox-mount-direct.spec.ts` | The peer policy, the webhook's decision on every shape of the manager's requests, a policy kept or replaced, the switch, the kit |
 | `src/apiserver`: `sandbox-mount-direct.pg.spec.ts` | Through the real route and runner authentication: the offer, the grant before the daemon, the claim and `direct-held`, the fallback that supersedes it, a late claim refused, every refusal, the webhook, the settle pass |
 | `src/apiserver`: `managed-runner-admission.spec.ts` | The runner-id label: the mapping's runner, unchanged by an update, on no other Pod |
+
+#### 6.13.10 Measured in the lab
+
+The direct path is off by default and deployed nowhere yet, so its figures come from the lab,
+`scripts/mount-bench/direct-lab` (`lab.sh`; the runner half is `src/runner-go/sandbox_mount_lab_test.go`), measured on
+2026-12-10:
+
+- **The sandbox**: this branch's `orbit-sandbox-init` as the init of a gVisor sandbox (runsc release-20261207.2 with
+  its defaults, as production's empty `[runsc_config]`), limited to 1 CPU and 2 GiB, its network a veth pair whose
+  far end gVisor's netstack takes, as a Pod's `eth0`.
+- **The runner**: the real mount client and file server, serving a git checkout on the host's disk.
+- **The apiserver**: a double in the runner's test binary. It runs `ctl mount`, `ctl mount-attach` and
+  `ctl mount-direct` through `runsc exec`, as the apiserver does through `pods/exec`, answers the control messages as
+  the apiserver does, and holds the relay to a 12 ms round trip and 25 MB/s each way.
+- **The direct path** is real: TLS 1.3 over TCP through gVisor's network stack, on one host. A third direct run adds
+  0.25 ms each way (`tc netem`) for a hop between two nodes.
+- **The kit**: Phase 0's `bench.py`, its create and write groups, 500 files, 3 repeats per run; two relay runs and two
+  direct runs, interleaved, so each figure below is the median of 6.
+
+**The relay model against production.** Phase 0's run 1 measured the relay from a Cloud runner (fuse-optimization
+plan §2.2): a round trip of 11–13 ms, 500 files created in 14.55 s, deleted in 5.62 s, 100 MiB written with `fsync`
+in 5.37 s. The lab's relay: 13 ms, 15.44 s, 6.73 s and 6.67 s, so the model is 6–24% slower than production on
+these rows, and the ratios below a little kinder to the direct path than production's relay would make them.
+
+**One request.** The daemon's round trip per request to the runner: about 13 ms on the relay for every small request
+(CREATE 13.09 ms, LOOKUP 12.96, UNLINK 13.13), against 0.12–0.43 ms direct (CREATE 0.31, LOOKUP 0.12, UNLINK 0.14),
+and 0.66–1.13 ms with the node hop added. Over every request of a run, bulk WRITE and READ included, the mean is
+34 ms on the relay and 4.4 ms direct. The PING-to-PONG figure (69 ms against 27.5 ms) is not the link's: the runner
+answers a PING after its freshness work, and the PONG queues behind bulk frames.
+
+| Row | Relay | Direct | Direct / relay | Direct, node hop | Sandbox's own disk |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Create 500 x 4 KiB, a process per file | 15.44 s | 2.53 s | 0.16 | 2.39 s | 1.95 s |
+| Create 500 x 4 KiB, one process | 13.90 s | 0.31 s | 0.02 | 0.74 s | 0.02 s |
+| `rm -r` 500 files | 6.73 s | 0.11 s | 0.02 | 0.37 s | 0.01 s |
+| Write 100 MiB random, `dd bs=1M`, `fsync` | 6.67 s | 0.58 s | 0.09 | 0.59 s | 0.78 s |
+| Write 500 MiB random, `dd bs=1M`, `fsync` | 36.39 s | 6.83 s | 0.19 | 6.83 s | 4.25 s |
+| Write 100 MiB text, `dd bs=1M`, `fsync` | 6.48 s | 1.56 s | 0.24 | 2.19 s | 0.42 s |
+| Re-read 100 MiB just written, `dd bs=1M` | 5.97 s | 0.38 s | 0.06 | 1.19 s | 0.02 s |
+
+Direct, the link stops being the bound. A process per file now costs mostly its spawn (the sandbox's own disk takes
+1.95 s for the same row), and a large write is held by the runner's disk: the data arrive faster than the disk takes
+them, so the `fsync` that closes a write waits 1.36 s on average, against 0.56 s on the relay, and the 500 MiB write
+took 6.82–6.88 s in all six direct samples.
+
+**Cuts.** `lab.sh cut` ran the kit's create and write groups once more, direct, then two writes that `check.py`
+verifies, and cut the direct connection four times in the middle of a command:
+
+| Cut | Where | Back on the relay after | Direct again after |
+| --- | --- | ---: | ---: |
+| Reset | The kit's create row, a process per file, at file 250 of 500 | 0.12 s | 10.1 s |
+| Drop | The kit's 500 MiB write, at 150 MiB | 5.34 s | 25.3 s |
+| Drop | 2,000 files of 4 KiB with a log appended after each, at file 1,000 | 5.44 s | 45.6 s |
+| Reset | 512 MiB in 1 MiB writes, `fsync` at the end, at 128 MiB | 0.13 s | 80.1 s |
+
+The kit exited 0 with its 24 rows all succeeding, both writes exited 0, and the sha256, size and path of every file,
+read in the sandbox and on the runner's disk, matched what was written. A reset is noticed at once; a path that drops
+everything takes the 5 s `TCP_USER_TIMEOUT` (§6.13.5). The runner went direct again after 10 s, 20 s, 40 s and 80 s of
+backoff. In each direct run, the lab also dialled the real listener without a certificate, with a key not derived
+from K and without TLS: each was refused, and the mount stayed direct.
+
+What the figures do not show: production. The relay here is a model of Phase 0's run 1, not the apiserver under load;
+the direct path crosses one host's veth, not flannel's VXLAN between nodes, which the netem run only models; the
+runner's disk is the host's; and there is no loaded condition, since the lab host's load tool is disabled at the
+owner's request. The figures that count are the kit's on the cluster, idle and loaded, once the operator turns the
+switch on (§6.13.7).
 
 ## 7. Open questions
 
