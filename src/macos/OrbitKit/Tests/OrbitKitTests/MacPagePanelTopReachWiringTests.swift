@@ -117,6 +117,9 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         XCTAssertTrue(platform.contains("private func positionTrafficLights(in window: NSWindow)"))
         XCTAssertTrue(platform.contains("guard !window.styleMask.contains(.fullScreen) else { return }"),
                       "WebWindowChrome must not fight macOS's fullscreen dropdown titlebar when in native fullscreen")
+        XCTAssertTrue(platform.contains("private func syncUnifiedToolbar(for window: NSWindow, fullScreen: Bool)")
+                          && platform.contains("window.toolbar = nil"),
+                      "WebWindowChrome must detach the empty unified NSToolbar in fullscreen so macOS does not pin an extra white bar")
         XCTAssertTrue(platform.contains("item.titlebarSeparatorStyle = .none"))
         XCTAssertTrue(platform.contains("toolbarBackgroundVisibility(.hidden, for: .windowToolbar)"))
         XCTAssertTrue(platform.contains("containerBackground(OrbitTokens.Palette.canvas, for: .window)"))
