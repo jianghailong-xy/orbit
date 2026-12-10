@@ -615,6 +615,14 @@ class WikiMaintainRun {
       report.ops = addCounts(report.ops, pipeline.ops);
       report.cursorAdvanced = true;
     }
+    if (!this.backfill) {
+      const applied = await this.deps.prisma.wikiChangesetOp.count({ where: {
+        ownerId: job.ownerId, changeset: { jobId: job.id, spaceId: job.spaceId, origin: 'maintenance' },
+        answersChallenge: { not: null }, appliedByMode: 'automatic',
+      } });
+      report.ops = { ...report.ops, recorded: report.ops.recorded + applied, proposed: report.ops.proposed + applied,
+        applied: report.ops.applied + applied };
+    }
     // Off the rows, so that a verdict any attempt recorded is counted once, an adopted op's among them.
     report.claims = {
       ...report.claims,
@@ -1775,6 +1783,11 @@ class WikiMaintainRun {
   private async triageChallenges(): Promise<void> {
     const snapshot = this.snapshot!;
     const { ownerId, spaceId, id: jobId } = this.jobContext.job;
+    // Verification can trip the space back to Tiered in this same run.
+    const automatic = await this.deps.prisma.wikiSpace.findFirst({
+      where: { id: spaceId, ownerId, settings: { path: ['reviewMode'], equals: 'automatic' } }, select: { id: true },
+    });
+    if (!automatic) return;
     const challenges = await openWikiChallenges(this.deps.prisma, ownerId, spaceId, this.deps.triageChallengesMax);
     if (!challenges.length) return;
     const literals = await ownerEnvLiterals(this.deps.prisma, ownerId);

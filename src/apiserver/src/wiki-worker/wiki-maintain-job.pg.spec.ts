@@ -5473,6 +5473,9 @@ test('automatic challenge research applies one reversible batch and leaves vouch
   }
   const sets = await h.prisma.wikiChangeset.findMany({ where: { jobId: fx.jobId }, include: { ops: true } });
   assert.equal(sets.length, 1);
+  const report = (await runRow(h, fx.runId)).report as unknown as { ops: { recorded: number; applied: number } };
+  assert.equal(report.ops.recorded, 3);
+  assert.equal(report.ops.applied, 3);
   assert.equal(sets[0]!.origin, 'maintenance');
   assert.deepEqual(sets[0]!.ops.map(o => o.answersChallenge).sort(), [ops[0]!, ops[1]!, ops[rebaseline]!].map(o => o.id).sort());
   assert.ok(sets[0]!.ops.every(o => o.appliedByMode === 'automatic'));
