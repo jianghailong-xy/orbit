@@ -766,8 +766,8 @@ daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, 
    (`sandbox_cli.go:518`).
 2. **Apiserver ↔ `ctl`: the supervisor's frames**: a kind byte, a big-endian u32 length and at most `MAX_FRAME` = 1 MiB
    of payload (`sandbox-exec-protocol.ts:62`, `protocol.go:37`). Kind 4 passes through both ways, one fragment (below)
-   per frame. Kind 3 (control) stays `ctl`'s own: `mounted`, and the end with its reason. The relay never logs a kind-4
-   payload, since OPEN carries K.
+   per frame. Kind 3 (control) stays `ctl`'s own: `mounted` (a reattach's `attached`), and the end with its reason.
+   The relay never logs a kind-4 payload, since OPEN carries K.
 3. **`ctl` ↔ the daemon**, over fd 3 for the first stream and over the rendezvous socket for each reattach (§6.5): a
    u32 length, then the message. `ctl` reads each message whole and writes it as kind-4 frames of its own, never
    copying raw bytes, so the daemon can neither forge a control frame nor send another kind.
@@ -1398,9 +1398,9 @@ in the command's result, and coalesced, batched operations (§7 C11). It is buil
 (`src/sandbox-init/mount_journal.go`, `mount_batch.go`, `mount_ledger.go`; `src/runner-go/mountfs/drain.go`,
 `sandbox_mount_service.go`; contract amendments W3 and W4 in `contracts/sandbox-mount/v1/README.md`).
 
-- **When it is on.** A daemon that can announces `write-behind` in its `mounted` message; a runner that can answers
-  with DRAIN `id = 0` (again after each reattach), and says with `seq = 2` that it takes batches. A read-only mount
-  never writes behind. Either side older: §6.4.1 as first built.
+- **When it is on.** A daemon that can announces `write-behind` in its `mounted` message (and a reattach's
+  `attached`); a runner that can answers with DRAIN `id = 0` (again after each reattach), and says with `seq = 2`
+  that it takes batches. A read-only mount never writes behind. Either side older: §6.4.1 as first built.
 - **The answer.** CREATE, MKDIR, SYMLINK, WRITE, SETATTR, UNLINK, RMDIR, RENAME and an `O_TRUNC` OPEN are checked
   against the daemon's tree first: a name the runner would refuse, `.git` and the `.git` view (§3.4), an excluded
   name, a symlink target out of the root, an existing name, a non-empty directory, a read-only mount, and room past the
@@ -2333,7 +2333,8 @@ Runners on users' machines are not in the cluster: for them the relay is the onl
 1. `op=mount` makes the mount through the relay (§6.2.2, §6.2.3). The apiserver's `mounted` control says
    `direct: true` when the deployment's switch is on (§6.13.7) and the caller is a Cloud runner the path reaches: its
    authenticated instance's mapping is on the Kubernetes backend, in this deployment's cluster and runners' namespace.
-   Otherwise the runner never asks.
+   Otherwise the runner never asks. A reattach's `attached` says it too, so a mount whose first relay was lost before
+   `mounted` still goes direct (contract amendment 2026-12-10).
 2. Once the tree is loaded (§6.3.8), the runner opens a second exec WebSocket, `op=mount-direct&id=<mount id>`. It is
    a control socket: kind 3 both ways, never kind 4.
 3. The apiserver checks that the caller is the mounting session (403 `SANDBOX_MOUNT_NOT_YOURS`), that the mount's row

@@ -422,6 +422,12 @@ func (r *mountRig) reattach(t *testing.T, epoch uint64) *mountMessage {
 	t.Helper()
 	p := newTestPeer(r.s, "mount-attach", false)
 	t.Cleanup(func() { p.Close() })
+	// What ctl mount says in `mounted`, a reattach says in `attached`: a mount whose first relay was lost
+	// before `mounted` learns the daemon's features from it.
+	if said, _ := p.control(t, "attached")["attached"].(map[string]any); said["id"] != testMountID ||
+		fmt.Sprint(said["features"]) != fmt.Sprint(mountFeatures) {
+		t.Fatalf("attached %v", said)
+	}
 	var nr [32]byte
 	rand.Read(nr[:])
 	id := mountID(testMountID)
