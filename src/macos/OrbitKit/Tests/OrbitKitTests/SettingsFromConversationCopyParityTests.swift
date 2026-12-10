@@ -99,7 +99,7 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
         // Route by tier and Optimize For are on the web's Model routing page, which has no sections: the card names it
         // `Settings › Model routing`, as `settingPathLabel` does, and Open in Settings opens that page.
         assertSays(pages, "MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: 'Model routing' }", in: Self.pages)
-        assertSays(card, "[...PERSONAL_PAGES, MODEL_ROUTING_PAGE]", in: Self.copy)
+        assertSays(card, "[PROFILE_PAGE, ...PERSONAL_PAGES, ...RESOURCE_PAGES, MODEL_ROUTING_PAGE]", in: Self.copy)
         for key in ["modelRouting", "optimizeFor"] {
             assertSays(index, "'\(key)', '/settings/providers/routing',", in: Self.index)
             XCTAssertFalse(card.contains("\(key): '"), "the web gave \(key) a section; the native card names none")
