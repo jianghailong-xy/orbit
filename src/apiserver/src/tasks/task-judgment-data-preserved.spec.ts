@@ -3924,7 +3924,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
       // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
       // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
-      '2255_retire_v1_landing_checks'],
+      '2255_retire_v1_landing_checks',
+      // 2265 creates the new feishu_setup_session table (device-code staging) with its indexes and a
+      // foreign key to "user"; 2266 re-adds oauth_login_flow_provider_chk admitting 'apple' beside
+      // 'google'. Neither writes a row or names a preserved relation, trigger, function or DONE fence.
+      '2265_feishu_setup_session',
+      '2266_apple_web_login_flow'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

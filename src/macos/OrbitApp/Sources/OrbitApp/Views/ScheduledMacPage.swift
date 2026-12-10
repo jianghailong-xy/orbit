@@ -14,6 +14,8 @@ private typealias SC = ScheduleCopy
 /// The timeline column (web board 01 ① ② ③ ⑤).
 struct ScheduledMacPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @State private var typed = ""
     @State private var asking = false
     @AppStorage("scheduled.quickAddWorkspace") private var chosenWorkspace = ""
@@ -86,8 +88,6 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            // The title's ink is 48 down the window, as the web's (its `h1` starts at 35, in a 47pt line).
-            .padding(.top, 3)
             .padding(.bottom, 28)
         }
         .task {
@@ -97,6 +97,9 @@ struct ScheduledMacPage: View {
                 for s in scheduled.schedules { await scheduled.loadDetail(s.id) }
             }
         }
+        // The column's session streams while it is the one shown (a run's, or a change conversation).
+        .onChange(of: scheduled.columnSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
+        .onDisappear { model.syncConsoleFocus() }
         // A row's Delete and Stop ask first, as the detail panel's ⋯ → Delete does.
         .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title) },
                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -123,7 +126,15 @@ struct ScheduledMacPage: View {
 
     /// "Scheduled" in the boards' blue and the count at the right (Reminders' head).
     private func header(_ scheduled: ScheduledModel) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        let extraLeading = max(
+            0,
+            MacChromeLayout.headerLeading(
+                collapsed: macSidebarCollapsed,
+                fullScreen: macWindowFullScreen,
+                natural: 44
+            ) - 44
+        )
+        return HStack(alignment: .firstTextBaseline) {
             Text(SC.Page.title)
                 .font(.orbitDisplayTitle)
                 .foregroundStyle(OrbitTokens.Palette.brand)
@@ -133,8 +144,8 @@ struct ScheduledMacPage: View {
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
-        // The rest of the web's taller title line, so the filter under it keeps the web's place.
-        .padding(.bottom, 11)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.leading, extraLeading)
     }
 
     /// The workspace filter (web board ① ④).
@@ -192,6 +203,7 @@ struct ScheduledMacPage: View {
                                              scheduled.draftPanel = nil
                                              scheduled.changeDraft = nil
                                              scheduled.inspectedID = s.id
+                                             scheduled.inspectedAsSchedule = true
                                              scheduled.renamingID = s.id
                                          },
                                          askDelete: { deleting = $0 }, askStop: { stopping = $0 },
@@ -367,9 +379,28 @@ struct ScheduleTitleField: View {
     }
 }
 
-/// The detail column beside the timeline shows a schedule's detail or a draft's create card.
+/// The detail column beside the timeline. A row's click shows what the web's column shows (docs/mocks/
+/// schedule-run-session): a run's session, or the schedule's change conversation led by its Not started card; Schedule ›
+/// there shows the schedule's detail. A draft's row shows its create card.
 struct ScheduledMacDetail: View {
     @Environment(AppModel.self) private var model
+
+    @ViewBuilder
+    private func column(_ scheduled: ScheduledModel, _ id: String) -> some View {
+        let schedule = scheduled.schedule(id)
+        let run = scheduled.inspectedRunID.flatMap { scheduled.run($0, of: id) }
+        if scheduled.inspectedAsSchedule || schedule == nil {
+            ScheduleDetailPanel(scheduleID: id)
+                .id(id)
+        } else if let schedule, let run, let session = run.sessionId {
+            ScheduleRunPane(schedule: schedule, run: run, sessionID: session)
+                .id(run.id)
+        } else if let schedule {
+            // A run that never had a session (missed, skipped, held) opens its schedule's column, its card saying so.
+            ScheduleNotStartedPane(schedule: schedule, run: run)
+                .id("\(schedule.id)-\(run?.id ?? "")")
+        }
+    }
 
     var body: some View {
         if let scheduled = model.scheduled, let draft = scheduled.changeDraft {
@@ -378,8 +409,7 @@ struct ScheduledMacDetail: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .id(draft.scheduleID)
         } else if let scheduled = model.scheduled, let id = scheduled.inspectedID {
-            ScheduleDetailPanel(scheduleID: id)
-                .id(id)
+            column(scheduled, id)
         } else if let scheduled = model.scheduled, let panel = scheduled.draftPanel {
             ScheduleDraftPanel(panel: panel)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

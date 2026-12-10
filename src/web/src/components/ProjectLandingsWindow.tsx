@@ -711,7 +711,12 @@ function LandingWindowRow({
   const sentence: SentencePart[] = merge
     ? landingSentence(sentenceFacts({ kind: 'MERGED', task: row.title, landing, promotion: row.promotion }))
     : landing
-      ? landingSentence(sentenceFacts({ kind: settledSentenceKind(landing.settledAs), task: row.title, landing }))
+      ? landingSentence(sentenceFacts({
+          kind: settledSentenceKind(landing.settledAs, landing.candidate?.state),
+          task: row.title,
+          landing,
+          reason: landing.candidate?.gateSummary ?? null,
+        }))
       : [{ text: `${row.detail} ` }, { text: row.title, strong: true }, { text: '.' }];
   return (
     <div
@@ -978,13 +983,16 @@ function LandingWindowCard({
   const task = landing?.subject === 'PROMOTION' && card && !card.rightIsClock
     ? [card.word, entry.title].filter(Boolean).join(' · ') : entry.title;
   // The reply: how it ended once it settled; what stopped it while it waits; what it is doing while it runs or queues.
+  const candidateState = landing?.subject === 'CANDIDATE' ? landing.candidate?.state ?? null : null;
   const sentence: SentencePart[] = landingSentence(sentenceFacts({
-    kind: outcome ? settledSentenceKind(settledAt ? landing?.settledAs : null)
-      : running || !card ? 'RUNNING'
-        : card.failure || card.stoppedOnFailure || timedOut || waiting ? 'NOT_LANDED' : 'RUNNING',
+    kind: candidateState
+      ? settledSentenceKind(settledAt ? landing?.settledAs : null, candidateState)
+      : outcome ? settledSentenceKind(settledAt ? landing?.settledAs : null)
+        : running || !card ? 'RUNNING'
+          : card.failure || card.stoppedOnFailure || timedOut || waiting ? 'NOT_LANDED' : 'RUNNING',
     task,
     landing,
-    reason: card?.failure ?? null,
+    reason: candidateState ? (landing?.candidate?.gateSummary ?? card?.failure ?? null) : (card?.failure ?? null),
     nothingPushed: attempt != null && ['CHECK_FAILED', 'CONFLICT'].includes(attempt.state),
   }));
   const started = attempt?.startedAt ? Date.parse(attempt.startedAt) : Number.NaN;

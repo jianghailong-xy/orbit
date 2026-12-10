@@ -174,13 +174,14 @@ async function refusal(run: () => Promise<unknown>): Promise<{ code?: string; st
   };
 }
 
-async function makeDue(stack: Stack, itemId: string): Promise<void> {
-  await stack.db.$executeRaw(Prisma.sql`
-    UPDATE "project_open_item"
-       SET "escalate_at" = now() - interval '1 minute'
-     WHERE "id" = ${itemId}::uuid`);
-  const rows = await stack.escalation.sweep();
-  assert.ok(rows.some((row) => row.itemId === itemId), 'the due item was escalated');
+async function handItemToOwner(stack: Stack, itemId: string): Promise<void> {
+  const row = await stack.db.projectOpenItem.findUniqueOrThrow({
+    where: { id: itemId },
+    select: { ownerId: true, projectId: true, project: { select: { coordinatorSessionId: true } } },
+  });
+  await stack.openItems.handOver(row.ownerId, row.projectId, itemId, {
+    note: 'Handed to owner in fix-link spec',
+  }, { kind: 'SESSION', sessionId: row.project.coordinatorSessionId! });
 }
 
 async function ageItem(stack: Stack, itemId: string, ms: number): Promise<void> {
@@ -238,18 +239,8 @@ test('fix links validate every authority and are visible as handledBy', { skip, 
     }));
     assert.equal(wrongKind.code, 'FIXES_OPEN_ITEM_KIND_REFUSED');
 
-    // A live coordinator keeps an item it took (§4.6); the clock reaches it once that conversation
-    // is down, as it is here for the one sweep: released by a failed turn, so it holds no turn
-    // (session_turn_state_released_chk), and then held again exactly as it was.
-    const held = await stack.db.session.findUniqueOrThrow({
-      where: { id: w.coordinatorSessionId }, select: { turnState: true, lastTurnOutcome: true },
-    });
-    await stack.db.session.update({
-      where: { id: w.coordinatorSessionId },
-      data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
-    });
-    await makeDue(stack, item.id);
-    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { ...held, finishedAt: null } });
+    // Hand the item to the owner so the owner can close it, then verify linking a closed item is refused.
+    await handItemToOwner(stack, item.id);
     const closed = await stack.openItems.resolveOpenItem(
       w.ownerId, w.projectId, item.id, { note: 'closed before fixing' }, { kind: 'OWNER' },
     );
@@ -320,14 +311,12 @@ test('a live fix has no escalation deadline, then one quiet window after it ends
       assert.equal(liveRead.withCoordinator.find((row) => row.itemId === item.id)?.escalateAt, null,
         'the reader agrees that an in-flight fix has no deadline');
 
-      // End the fix and move its durable update instant back beyond one frozen window.
+      // Even after the fix ends and ages past one window, the item stays with the coordinator.
       await stack.db.task.update({ where: { id: fix.id }, data: { status: PrismaTaskStatus.CANCELLED } });
       await stack.db.$executeRaw(Prisma.sql`
         UPDATE "task" SET "updated_at" = now() - interval '3 hours' WHERE "id" = ${fix.id}::uuid`);
-      const escalated = await stack.escalation.sweep();
-      assert.ok(escalated.some((row) => row.itemId === item.id),
-        'after the fix ends, one quiet window hands the item to the owner');
-      assert.equal((await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: item.id } })).assignee, 'OWNER');
+      assert.deepEqual(await stack.escalation.sweep(), []);
+      assert.equal((await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: item.id } })).assignee, 'COORDINATOR');
     } finally {
       await stack.db.$disconnect();
     }
@@ -374,8 +363,7 @@ test('a taken delivery holds the item for its coordinator with or without an ans
       const read = await stack.openItems.list(w.ownerId, w.projectId);
       const takenRow = read.withCoordinator.find((row) => row.itemId === taken.id);
       assert.ok(takenRow, 'taken item stays with the coordinator');
-      assert.ok(takenRow!.escalateAt && takenRow!.escalateAt.getTime() > Date.now(),
-        'under G3 dead-man\'s switch, recent coordinator activity moves the liveness deadline into the future');
+      assert.equal(takenRow!.escalateAt, null, 'coordinator exception items carry no escalation deadline');
     } finally {
       await stack.db.$disconnect();
     }

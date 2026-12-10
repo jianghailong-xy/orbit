@@ -28,9 +28,13 @@ func (d *mountDaemon) applyGeneration(n *mountNode, g mountGeneration) {
 // Cache at most a window of a large file, even when the overall contents budget is larger.
 func (d *mountDaemon) readChunk(n *mountNode, revision, off uint64, r *replyBody) {
 	if n.gone || n.revision != revision || r.Gen.ID != n.Gen.ID {
+		d.stats.dropped++
 		return
 	}
 	d.applyGeneration(n, *r.Gen)
+	if !n.Gen.Settled {
+		d.stats.notKept++
+	}
 	for base, el := range n.extents {
 		if n.Gen.Size > prefetchBytes && (base > off && base-off >= prefetchBytes || base < off && off-base >= prefetchBytes) {
 			d.cache.dropExtent(el)
@@ -116,6 +120,10 @@ func (d *mountDaemon) bulk(k *fuseCall, n *mountNode, off uint64, size uint32) (
 			caller = k
 		}
 		r, e := d.begin(caller, opBulkread, &requestBody{Path: directory, Names: g.names}, opt)
+		if e == 0 {
+			d.stats.bulkRequests++
+			d.stats.bulkNames += uint64(len(g.names))
+		}
 		if e != 0 {
 			if foreground {
 				return nil, false, e
@@ -126,9 +134,7 @@ func (d *mountDaemon) bulk(k *fuseCall, n *mountNode, off uint64, size uint32) (
 			waited = r
 		}
 	}
-	for !waited.done && !d.ended {
-		d.cond.Wait()
-	}
+	d.await(k, waited)
 	k.rpc = nil
 	if !waited.done {
 		return nil, false, unix.EIO
@@ -143,15 +149,20 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 	n := h.n
 	seq := b.Offset == h.nextRead
 	h.nextRead = b.Offset + uint64(b.Size)
+	if !trusted && !n.gone {
+		d.stats.cacheMisses++ // an untrusted file is always read from the runner
+	}
 	if trusted || n.gone {
 		if n.Gen.Settled {
 			if data, ok := d.cache.cached(n, b.Offset, b.Size); ok {
+				d.stats.cacheHits++
 				return data, 0
 			}
 		}
 		if n.gone {
 			return nil, unix.ESTALE
 		}
+		d.stats.cacheMisses++
 		if n.Attrs.Size <= smallFile {
 			data, ok, e := d.bulk(k, n, b.Offset, b.Size)
 			if e != 0 || ok {
@@ -194,9 +205,7 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 			h.ahead++
 		}
 	}
-	for !r.done && !d.ended {
-		d.cond.Wait()
-	}
+	d.await(k, r)
 	k.rpc = nil
 	if !r.done {
 		return nil, unix.EIO

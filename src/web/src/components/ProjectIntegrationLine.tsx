@@ -13,6 +13,7 @@ import {
   startMainBranch,
 } from '../lib/projectStart';
 import { projectOpenItemsQuery } from '../lib/queries';
+import { isAgentFirstLandingPolicy, projectLandingPolicyQuery } from '../lib/landingPolicy';
 import { ago } from '../lib/watches';
 import { useProjectIntegration } from '../lib/pollOwner';
 
@@ -94,6 +95,10 @@ export function ProjectIntegrationLine({
   started?: boolean | null;
 }) {
   const integration = useProjectIntegration(projectId);
+  const landingPolicy = useQuery({
+    ...projectLandingPolicyQuery(projectId),
+    enabled: Boolean(projectId) && Boolean(integration.data?.line),
+  });
   const items = useQuery({
     ...projectOpenItemsQuery(projectId),
     enabled: Boolean(projectId) && started === false,
@@ -129,6 +134,7 @@ export function ProjectIntegrationLine({
   }
 
   const branchLine = view.line === 'PROJECT_BRANCH';
+  const agentFirstActive = isAgentFirstLandingPolicy(landingPolicy.data);
   const tip = TIP_STATE[view.mergeCheckOnTip] ?? TIP_STATE.UNKNOWN;
   const ahead = view.commitsAheadOfUpstream;
   const main = mainBranchName(view.upstreamRef);
@@ -169,10 +175,14 @@ export function ProjectIntegrationLine({
             <b>Running jobs</b> {view.integratingCount} <Separator /> <b>Queued</b>{' '}
             {view.queuedCount}
           </span>
-          <Separator />
-          <span>
-            Last landing check <span style={{ color: tip.color }}>{tip.text}</span>
-          </span>
+          {agentFirstActive ? null : (
+            <>
+              <Separator />
+              <span>
+                Last landing check <span style={{ color: tip.color }}>{tip.text}</span>
+              </span>
+            </>
+          )}
         </span>
       </div>
       {/* The current landings (§2.7a): what the queue is doing, what stopped, what landed last —

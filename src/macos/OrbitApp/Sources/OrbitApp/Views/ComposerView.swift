@@ -185,8 +185,9 @@ extension View {
                 .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
         }
         #else
-        background(Color.primary.opacity(0.04), in: shape).clipShape(shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
+        // Web's `--bg-subtle` fill and `--border-subtle` edge (`.bg-tray`, `.wt-bar`), not a grey wash.
+        background(OrbitTokens.Palette.bgSubtle, in: shape).clipShape(shape)
+            .overlay(shape.strokeBorder(OrbitTokens.Palette.borderSubtle))
         #endif
     }
 
@@ -276,41 +277,43 @@ private struct ComposerGlassSurface: ViewModifier {
 }
 #endif
 
+/// What a mode's row says under its name (board ①b, ②, ④ C1): Bypass on a root runner is unavailable; Auto on a
+/// model with no Auto says what the session does instead; a mode DeepSeek Harness or Cursor CLI cannot run says so.
+@MainActor private func permissionModeNote(_ mode: PermissionMode, console: ConsoleModel) -> String? {
+    if console.engine == CursorRuntime.engine { return CursorRuntime.modeNote(mode) }
+    if !AgentDefaults.isSupported(mode, engine: console.engine) { return "Unavailable on DeepSeek Harness" }
+    if !AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot) { return ModeFacts.rootRunnerNote }
+    if mode == .auto { return console.modeFacts.autoMenuNote(started: console.modeStarted) }
+    return nil
+}
+
 #if os(macOS)
 /// Standalone macOS permission-mode menu extracted from `ComposerView.toolbar` so its `OrbitMenu`
-/// tree is a single leaf type in `ComposerView`'s generic SwiftUI body.
+/// tree is a single leaf type in `ComposerView`'s generic SwiftUI body. The capsule is the mode the engine runs in
+/// (`ModeCapsule`): a switch under way reads "Default → Auto" with a spinner, a gap that lasts "• Default", both in
+/// amber; the menu's head says why and its ✓ stays on the intent.
 private struct MacComposerModeMenuView: View {
     let console: ConsoleModel
-
-    private func modeSupported(_ mode: PermissionMode) -> Bool {
-        AgentDefaults.isSupported(mode, engine: console.engine)
-    }
+    /// Bumped when a switch under way stops counting as one, so the capsule is read again.
+    @State private var modeTick = 0
 
     private func modeRunnable(_ mode: PermissionMode) -> Bool {
-        AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot) && modeSupported(mode)
+        AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot)
+            && AgentDefaults.isSupported(mode, engine: console.engine)
     }
 
     var body: some View {
-        let display = console.modeDisplay
-        OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 320, wrapLabels: true) {
-            OrbitMenuSection(display.reason) {
+        _ = modeTick
+        let capsule = console.modeCapsule()
+        let reason = capsule.reason?.text
+        return OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 320, wrapLabels: true) {
+            OrbitMenuSection(reason) {
                 for mode in AgentDefaults.permissionModes {
-                    let title = AgentDefaults.label(mode)
-                    let selected = mode == console.permissionMode
-                    let note: String? = if mode == .auto && (console.isDraft || console.sessionStatus == .pending) {
-                        console.autoStartHint
-                    } else if console.engine == CursorRuntime.engine {
-                        CursorRuntime.modeNote(mode)
-                    } else if !modeSupported(mode) {
-                        "Unavailable on DeepSeek Harness"
-                    } else {
-                        nil
-                    }
                     OrbitMenuAction(
-                        title,
-                        subtitle: note,
+                        AgentDefaults.label(mode),
+                        subtitle: permissionModeNote(mode, console: console),
                         disabled: !modeRunnable(mode) || console.permissionModeUpdating,
-                        selected: selected
+                        selected: mode == console.permissionMode
                     ) {
                         Task { await console.selectPermissionMode(mode) }
                     }
@@ -318,21 +321,36 @@ private struct MacComposerModeMenuView: View {
             }
         } label: { isOpen in
             HStack(spacing: 4) {
-                if display.isCorrecting {
+                switch capsule.gap {
+                case .switching:
                     ProgressView()
                         .controlSize(.mini)
+                        .tint(PermissionModeLineView.gapAmber)
                         .accessibilityHidden(true)
+                case .lasting:
+                    Circle()
+                        .fill(PermissionModeLineView.gapAmber)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                case .none:
+                    EmptyView()
                 }
-                Text(display.label)
+                Text(capsule.label)
                     .lineLimit(1)
-                    .foregroundStyle((display.reason != nil || isOpen) ? Color.orange : OrbitTokens.Palette.text2)
+                    .foregroundStyle(capsule.gap != .none ? PermissionModeLineView.gapAmber
+                                     : isOpen ? Color.orange : OrbitTokens.Palette.text2)
                     .contentShape(Rectangle())
             }
         }
-        .accessibilityLabel("Mode: \(display.label)")
-        .accessibilityHint(display.reason ?? "")
-        .help(display.reason ?? "Permission mode")
+        .accessibilityLabel("Mode: \(capsule.label)")
+        .accessibilityHint(reason ?? "")
+        .help(reason ?? "Permission mode")
         .layoutPriority(2)
+        .task(id: capsule.switchingUntil) {
+            guard let until = capsule.switchingUntil else { return }
+            try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 0.1))
+            modeTick &+= 1
+        }
     }
 }
 #endif
@@ -376,6 +394,10 @@ struct ComposerView: View {
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
+    /// iOS: the Mode capsule's menu is open.
+    @State private var showModeMenu = false
+    /// Bumped when a switch under way stops counting as one, so the capsule is read again.
+    @State private var modeTick = 0
     #endif
 
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
@@ -830,8 +852,10 @@ struct ComposerView: View {
         // the keystroke here: when the composer is focused and the clipboard holds an image, attach
         // it (web parity) and swallow the paste; anything else falls through to normal text paste.
         .onAppear {
-            if autoFocus { requestFocus() }
             #if os(macOS)
+            // A field just inserted is not in the window yet, and a focus set now is dropped (⌘N
+            // from a session opened a draft whose box never took the caret): ask on the next turn.
+            if autoFocus { DispatchQueue.main.async { requestFocus() } }
             guard pasteMonitor == nil else { return }
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard pasteState.focused,
@@ -845,6 +869,8 @@ struct ComposerView: View {
                 attach(png)
                 return nil
             }
+            #else
+            if autoFocus { requestFocus() }
             #endif
         }
         .onChange(of: autoFocus) { _, now in
@@ -1174,70 +1200,118 @@ struct ComposerView: View {
     /// The permission mode, on the toolbar's left where the web composer has it. It outranks the
     /// model control for room (`layoutPriority(2)` over the chrome's 1), so a long model name is
     /// what truncates — never the mode, which says how much the agent may do on its own.
+    ///
+    /// The capsule is the mode the engine runs in (`ModeCapsule`, board docs/mocks/permission-mode-actual A1): a switch
+    /// under way reads "Default → Auto" with a spinner, a gap that lasts "• Default", both in amber; the menu's head says
+    /// why, its lead bold amber, and the menu's ✓ stays on the intent. iOS draws the board's menu in a popover — a system
+    /// menu can neither colour its head nor hold a check column beside subtitles; macOS keeps its own menu.
     private var modeMenu: some View {
         #if os(macOS)
         MacComposerModeMenuView(console: console)
         #else
-        let display = console.modeDisplay
-        return Menu {
-            if let reason = display.reason {
-                Section(reason) {
-                    permissionModeItems
-                }
-            } else {
-                permissionModeItems
+        _ = modeTick   // read so the capsule is drawn again when a switch under way stops counting as one
+        let capsule = console.modeCapsule()
+        let reason = capsule.reason?.text
+        return Button { showModeMenu = true } label: { modeCapsuleLabel(capsule) }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showModeMenu, arrowEdge: .bottom) {
+                modeMenuPopover(capsule).presentationCompactAdaptation(.popover)
             }
+            .accessibilityLabel("Mode: \(capsule.label)")
+            .accessibilityHint(reason ?? "")
+            .layoutPriority(2)
+            .task(id: capsule.switchingUntil) {
+                guard let until = capsule.switchingUntil else { return }
+                try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 0.1))
+                modeTick &+= 1
+            }
+        #endif
+    }
+
+    #if os(iOS)
+    /// The capsule: the spinner of a switch under way or the amber dot of a gap that lasts, then the mode's word.
+    private func modeCapsuleLabel(_ capsule: ModeCapsule) -> some View {
+        HStack(spacing: 5) {
+            switch capsule.gap {
+            case .switching:
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(PermissionModeLineView.gapAmber)
+                    .accessibilityHidden(true)
+            case .lasting:
+                Circle()
+                    .fill(PermissionModeLineView.gapAmber)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+            case .none:
+                EmptyView()
+            }
+            menuLabel(capsule.label, highlighted: capsule.gap != .none)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(showModeMenu ? Color(.tertiarySystemFill) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(Rectangle())
+    }
+    #endif
+
+    #if os(iOS)
+    /// The board's iPhone mode menu: the reason for a gap at its head, its lead bold amber; then every mode in the
+    /// board's order, the intent ticked in a column of its own and a row's note under its name.
+    private func modeMenuPopover(_ capsule: ModeCapsule) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let reason = capsule.reason {
+                Text("\(Text(reason.lead).fontWeight(.semibold).foregroundStyle(PermissionModeLineView.gapAmber)) \(reason.rest)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                Divider()
+            }
+            ForEach(Array(permissionModeMenuItems.enumerated()), id: \.element) { index, mode in
+                if index > 0 { Divider().padding(.leading, 16) }
+                modeMenuRow(mode)
+            }
+        }
+        .frame(width: 286)
+    }
+
+    private func modeMenuRow(_ mode: PermissionMode) -> some View {
+        let enabled = modeRunnable(mode) && !console.permissionModeUpdating
+        let note = permissionModeNote(mode, console: console)
+        return Button {
+            showModeMenu = false
+            Task { await console.selectPermissionMode(mode) }
         } label: {
-            HStack(spacing: 4) {
-                if display.isCorrecting {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .opacity(mode == console.permissionMode ? 1 : 0)
+                    .frame(width: 16)
+                    .accessibilityHidden(mode != console.permissionMode)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(AgentDefaults.label(mode))
+                    if let note {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(enabled ? Color.secondary : Color(.tertiaryLabel))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                menuLabel(display.label, highlighted: display.reason != nil)
+                Spacer(minLength: 0)
             }
+            .foregroundStyle(enabled ? Color.primary : Color(.tertiaryLabel))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
-        .accessibilityLabel("Mode: \(display.label)")
-        .accessibilityHint(display.reason ?? "")
-        .help(display.reason ?? "Permission mode")
-        .footerMenuChrome()
-        .layoutPriority(2)
-        #endif
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityAddTraits(mode == console.permissionMode ? .isSelected : [])
     }
-
-    private var permissionModeItems: some View {
-        ForEach(permissionModeMenuItems, id: \.self) { mode in
-            Button {
-                Task { await console.selectPermissionMode(mode) }
-            } label: {
-                let title = AgentDefaults.label(mode)
-                let selected = mode == console.permissionMode
-                let note = mode == .auto && (console.isDraft || console.sessionStatus == .pending)
-                    ? console.autoStartHint : nil
-                if let note {
-                    menuItemLabel("\(title) — \(note)", selected: selected)
-                } else if console.engine == CursorRuntime.engine {
-                    cursorModeLabel(mode)
-                } else {
-                    menuItemLabel(modeSupported(mode) ? title : "\(title) — unavailable on DeepSeek Harness",
-                                  selected: selected)
-                }
-            }
-            .disabled(!modeRunnable(mode) || console.permissionModeUpdating)
-        }
-    }
-
-    /// The Cursor CLI picker explains what each mode does under its name.
-    @ViewBuilder
-    private func cursorModeLabel(_ mode: PermissionMode) -> some View {
-        let note = CursorRuntime.modeNote(mode)
-        #if os(iOS)
-        accountRowLabel(AgentDefaults.label(mode), detail: note, selected: mode == console.permissionMode)
-        #else
-        menuItemLabel(note.map { "\(AgentDefaults.label(mode)) — \($0)" } ?? AgentDefaults.label(mode),
-                      selected: mode == console.permissionMode)
-        #endif
-    }
+    #endif
 
     /// The session's Cursor CLI model read against the runner's catalogue, Auto aside: the model, its row
     /// and the settings its value names (`CursorRuntime.pick`).
@@ -1987,9 +2061,9 @@ struct ComposerView: View {
             #endif
             .lineLimit(1)
             #if os(macOS)
-            .foregroundStyle(highlighted ? Color.orange : OrbitTokens.Palette.text2)
+            .foregroundStyle(highlighted ? PermissionModeLineView.gapAmber : OrbitTokens.Palette.text2)
             #else
-            .foregroundStyle(highlighted ? Color.orange : Color.secondary)
+            .foregroundStyle(highlighted ? PermissionModeLineView.gapAmber : Color.secondary)
             #endif
             .contentShape(Rectangle())
     }

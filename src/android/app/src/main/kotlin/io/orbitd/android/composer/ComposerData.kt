@@ -201,6 +201,9 @@ data class PoolAccount(val pool: String, val label: String, val usage: JsonObjec
         else "A session on $pool starts on $label — " + if (shared) "the key it picks for you right now" else "the account whose quota resets soonest"
 }
 
+/** Every permission mode in the order the board permission-mode-actual, the web and iOS (`AgentDefaults.permissionModes`) list them. */
+internal val MODE_ORDER = listOf("default", "plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions")
+
 /**
  * What the composer's pickers judge by: the runner a session runs on (its engines, accounts, model catalogue and quotas) and the
  * account's keys and pools ([providers]: GET /providers with each key's `engines`, and the pools read as providers). [own] is the
@@ -640,10 +643,10 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
      * The permission modes a session on [engine] can pick for [model] (web `permissionModeSupported`): DeepSeek Harness enforces
      * Default, Auto and Don't Ask alone and the server refuses the rest at admission, so those are not offered; elsewhere Bypass is
      * gone on a root runner. Auto stays a pick on a model that has none ([autoMissing]): it starts in Default there, and the pick
-     * applies again on a model that has it (board permission-mode-actual C1).
+     * applies again on a model that has it (board permission-mode-actual C1). In [MODE_ORDER], the board's and the web's order.
      */
     fun permissions(engine: String, provider: String, model: String): List<String> {
-        val modes = listOf("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
+        val modes = MODE_ORDER
         if (engine == ProviderEngines.DSH) return modes.filter { it in ProviderEngines.DSH_PERMISSION_MODES }
         // Cursor CLI keeps every mode but Default, which can't ask before an edit (the owner's choice D6; the server refuses it). Auto is
         // the runner's own review of each request, on any model; Bypass goes on a root runner, as everywhere.

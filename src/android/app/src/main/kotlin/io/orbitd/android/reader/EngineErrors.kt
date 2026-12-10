@@ -33,7 +33,9 @@ internal object EngineErrors {
         // Codex's rate-limit retry budget: "exceeded retry limit, last status: 429 Too Many Requests".
         "exceeded retry limit, last status: 429 too many requests",
         // Antigravity losing the connection to Google before the model answered (droppedConnectionErrorPrefix).
-        "agent executor error: generating and executing: request failed: ")
+        "agent executor error: generating and executing: request failed: ",
+        // Antigravity refusing to start on a model and effort Google's model list briefly did not offer.
+        "invalid model selection (")
 
     /** Antigravity's wrapper around a model request whose connection broke before Google answered (web
      * `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the connection dropped. */

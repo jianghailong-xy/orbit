@@ -476,6 +476,10 @@ func appendUnique(values []string, additions ...string) []string {
 // current claimed session may orchestrate; arbitrary orbit subcommands and
 // PATH-resolved binaries do not become approval-free.
 func appendClaudeAgentInstructionArgs(args []string, agent AgentExecConfig, shape SessionShape) []string {
+	return appendClaudeAgentInstructionArgsWithCLI(args, agent, shape, !agent.ScheduledCheckOnly)
+}
+
+func appendClaudeAgentInstructionArgsWithCLI(args []string, agent AgentExecConfig, shape SessionShape, includeOrbitCLI bool) []string {
 	// The raw absolute path remains safe for direct exec/MCP configuration. Only
 	// inject and auto-allow the CLI when it is also unambiguous in Claude's
 	// comma-separated Bash(...) permission grammar.
@@ -487,9 +491,9 @@ func appendClaudeAgentInstructionArgs(args []string, agent AgentExecConfig, shap
 		args = append(args, "--append-system-prompt", appendPrompt)
 	}
 	allowed := agent.AllowedTools
-	// A scheduled CHECK_ONLY run does not get the CLI: it reads Orbit through the tools the claim allows, and its
-	// deny list names this executable (schedule_check_only.go).
-	if !agent.ScheduledCheckOnly {
+	// A scheduled CHECK_ONLY run or a restricted landing role (POLICY_GATE / LANDING_VERIFIER)
+	// does not get the general Orbit CLI allowlist: it reads/reports through its allowlisted MCP tools.
+	if includeOrbitCLI {
 		allowed = appendUnique(allowed, orbitCLIAllowedTools(shape.CLI, shape.Orchestration, shape.Browser, shape.Sandbox)...)
 	}
 	if len(allowed) > 0 {

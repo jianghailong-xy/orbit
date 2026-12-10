@@ -280,7 +280,10 @@ func TestProjectCLICapabilitiesAreAccurate(t *testing.T) {
 	// waits or stopped, and each candidate's newest check and merge. It is what replaces a
 	// coordinator querying the production database, and it writes nothing.
 	// K7 adds request-promotion: one durable request, consumed by one candidate.
-	if len(specs) != 15 {
+	// Agent-First Landing adds four: `landing-policy` and `landings` read the policy and the
+	// candidates, and `landing-propose` and `landing-submit` act as the coordinator session. The
+	// owner's own doors (the policy edit, a candidate's approve, decline and cancel) stay in the app.
+	if len(specs) != 19 {
 		t.Fatalf("project capabilities = %#v", projectCLICapabilities)
 	}
 	spec, ok := specs["project_get"]

@@ -15,6 +15,7 @@ import {
   type LandingAuthority,
   type ProjectLandingPolicyDto,
   type ProjectLandingPolicyInput,
+  type ProjectLandingPolicySummary,
   type UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -238,6 +239,44 @@ function toPolicyDto(
     confirmedByUserId: policy?.confirmedByUserId ?? null,
     updatedAt: policy?.updatedAt?.toISOString() ?? null,
   };
+}
+
+type PolicyRow = Parameters<typeof toPolicyDto>[1];
+
+/**
+ * The summary `project_get` and `project_landing_get` serve beside their own facts, from a policy
+ * row and the project's binding each caller has already read; null when there is no row.
+ */
+export function landingPolicySummary(
+  policy: PolicyRow,
+  codebase: { upstreamRef: string } | null,
+): ProjectLandingPolicySummary | null {
+  if (!policy) return null;
+  const dto = toPolicyDto('', policy, codebase);
+  return {
+    policyRevision: dto.policyRevision,
+    authority: dto.authority,
+    policyText: dto.policyText,
+    hardGuardrails: dto.hardGuardrails,
+    upstreamRef: dto.upstreamRef,
+    confirmedAt: dto.confirmedAt,
+    updatedAt: policy.updatedAt.toISOString(),
+  };
+}
+
+/** `landingPolicySummary` for a project whose policy and binding the caller has not read: two statements. */
+export async function readProjectLandingPolicySummary(
+  db: Pick<PrismaService, 'projectLandingPolicy' | 'projectCodebase'>,
+  projectId: string,
+): Promise<ProjectLandingPolicySummary | null> {
+  const [policy, codebase] = await Promise.all([
+    db.projectLandingPolicy.findUnique({ where: { projectId } }),
+    db.projectCodebase.findFirst({
+      where: { projectId, slot: 'primary' },
+      select: { upstreamRef: true },
+    }),
+  ]);
+  return landingPolicySummary(policy, codebase);
 }
 
 type DbClient = Pick<PrismaService, 'project' | 'projectLandingPolicy' | 'projectCodebase'>;

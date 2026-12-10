@@ -44,7 +44,6 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import { LANDING_FIX_TURN_KEY_PREFIX } from '../sessions/landing-fix-turn-key';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
-import { coordinatorLivenessWindowSecondsOf } from './coordinator-health';
 import { runLastWords } from './run-last-words';
 
 /** Nest token for the post-commit delivery edge, kept structural to avoid a service import cycle. */
@@ -131,6 +130,29 @@ export const OPEN_ITEM_ESCALATION_REASONS: ReadonlyArray<OpenItemAssigneeReason>
   'CHAIN_LIMIT',
   'ESCALATED',
   'HANDED_OVER',
+];
+
+/**
+ * Exception kinds that belong to the project's coordinator by default (same rule as
+ * `EVIDENCE_UNDECIDED`, owner ruling 2026-12-09): always opened for `COORDINATOR`, never
+ * auto-escalated to `OWNER` on a clock or unavailable coordinator; only an explicit coordinator
+ * `open_item_hand_over` (`HANDED_OVER`) hands one to the owner.
+ */
+export const COORDINATOR_EXCEPTION_KINDS: ReadonlyArray<OpenItemKind> = [
+  'TASK_FAILED',
+  'INTEGRATION_CONFLICT',
+  'INTEGRATION_CHECK_FAILED',
+  'INTEGRATION_ERROR',
+  'DELIVERY_REVIEW',
+  'LANDING_UNOBSERVED',
+];
+
+/** Retired automatic escalation reasons reclaimed back to `COORDINATOR / DEFAULT` by the backstop. */
+export const AUTO_ESCALATED_REASONS: ReadonlyArray<OpenItemAssigneeReason> = [
+  'ESCALATED',
+  'NO_COORDINATOR',
+  'COORDINATOR_ENDED',
+  'CHAIN_LIMIT',
 ];
 
 /**
@@ -1145,11 +1167,7 @@ export async function recordTaskFailure(
   if (!task?.projectId) return null;
   const project = await tx.project.findUnique({
     where: { id: task.projectId },
-    select: {
-      coordinatorSessionId: true,
-      owner: { select: { preferences: true } },
-      coordinatorSession: { select: SESSION_ENDING_SELECT },
-    },
+    select: { id: true },
   });
   if (!project) return null;
 
@@ -1158,12 +1176,8 @@ export async function recordTaskFailure(
   const dedupeKey = failure.sessionId
     ? `TF:${failure.taskId}:${failure.sessionId}`
     : `TF:${failure.taskId}:write:${chain.writes + 1}`;
-  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
-  const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
-    failuresInChain >= TASK_FAILURE_CHAIN_LIMIT ? ['OWNER', 'CHAIN_LIMIT']
-      : !coordinator ? ['OWNER', 'NO_COORDINATOR']
-        : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
-          : ['COORDINATOR', 'DEFAULT'];
+  const assignee: OpenItemAssignee = 'COORDINATOR';
+  const assigneeReason: OpenItemAssigneeReason = 'DEFAULT';
   const now = new Date();
   const payload = {
     how: failure.how,
@@ -1176,7 +1190,6 @@ export async function recordTaskFailure(
       limit: TASK_FAILURE_CHAIN_LIMIT,
     },
   };
-  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1192,9 +1205,7 @@ export async function recordTaskFailure(
       payload: payload as unknown as Prisma.InputJsonValue,
       waitingSince: now,
       assignedAt: now,
-      escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
-        : null,
+      escalateAt: null,
     }],
     skipDuplicates: true,
     select: { id: true },
@@ -1419,10 +1430,7 @@ export async function handBackLandingFix(
     sessionId: item.workSessionId, integrationJobId: item.integrationJobId, candidateId,
   });
   const now = input.now ?? new Date();
-  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(item.project.owner?.preferences);
-  const escalateAt = input.reason !== 'TASK_MOVED_ON' && item.assignee === 'COORDINATOR'
-    ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
-    : null;
+  const escalateAt = null;
   const written = await tx.$executeRaw(Prisma.sql`
     UPDATE "project_open_item"
        SET "work_session_returned_at" = ${now},
@@ -1514,27 +1522,18 @@ export async function recordIntegrationFailure(
 ): Promise<RecordedOpenItem | null> {
   const project = await tx.project.findUnique({
     where: { id: failure.projectId },
-    select: {
-      coordinatorSessionId: true,
-      owner: { select: { preferences: true } },
-      coordinatorSession: { select: SESSION_ENDING_SELECT },
-    },
+    select: { id: true },
   });
   if (!project) return null;
 
-  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
-  const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
-    !coordinator ? ['OWNER', 'NO_COORDINATOR']
-      : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
-        : ['COORDINATOR', 'DEFAULT'];
   const now = new Date();
-  // §4.7 H4: a rerun's failure stays with the owner who already held the failure it repeats.
-  const held = failure.heldByOwner ?? null;
+  // §4.7 H4: a rerun's failure stays with the owner only when the coordinator explicitly handed it
+  // over (`HANDED_OVER`); otherwise coordinator exception items stay with `COORDINATOR / DEFAULT`.
+  const held = failure.heldByOwner?.assigneeReason === 'HANDED_OVER' ? failure.heldByOwner : null;
   const workSessionId = failure.workSessionId ?? null;
   const exhausted = workSessionId ? null : failure.roundsExhausted ?? null;
   const [holder, holderBecause]: [OpenItemAssignee, OpenItemAssigneeReason] =
-    held ? ['OWNER', held.assigneeReason] : [assignee, assigneeReason];
-  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
+    held ? ['OWNER', held.assigneeReason] : ['COORDINATOR', 'DEFAULT'];
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: failure.projectId,
@@ -1557,10 +1556,7 @@ export async function recordIntegrationFailure(
       waitingSince: held?.waitingSince ?? now,
       assignedAt: now,
       escalatedAt: held?.escalatedAt ?? null,
-      // W5: nobody owes an item the work session holds, so no clock runs for it.
-      escalateAt: holder === 'COORDINATOR' && !workSessionId
-        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
-        : null,
+      escalateAt: null,
       // W8: handed back the moment it opens, when the work session's rounds are used up.
       workSessionId: workSessionId ?? exhausted?.sessionId ?? null,
       workSessionOfferedAt: workSessionId || exhausted ? now : null,
@@ -1771,21 +1767,13 @@ export async function recordDeliveryReview(
   if (!task || task.projectId !== review.projectId) return null;
   const project = await tx.project.findUnique({
     where: { id: review.projectId },
-    select: {
-      coordinatorSessionId: true,
-      owner: { select: { preferences: true } },
-      coordinatorSession: { select: SESSION_ENDING_SELECT },
-    },
+    select: { id: true },
   });
   if (!project) return null;
 
-  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
-  const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
-    !coordinator ? ['OWNER', 'NO_COORDINATOR']
-      : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
-        : ['COORDINATOR', 'DEFAULT'];
+  const assignee: OpenItemAssignee = 'COORDINATOR';
+  const assigneeReason: OpenItemAssigneeReason = 'DEFAULT';
   const now = new Date();
-  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: review.projectId,
@@ -1807,9 +1795,7 @@ export async function recordDeliveryReview(
       },
       waitingSince: now,
       assignedAt: now,
-      escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
-        : null,
+      escalateAt: null,
     }],
     skipDuplicates: true,
     select: { id: true },
@@ -1898,11 +1884,7 @@ export async function recordLandingUnobserved(
   if (!task?.projectId) return null;
   const project = await tx.project.findUnique({
     where: { id: task.projectId },
-    select: {
-      coordinatorSessionId: true,
-      owner: { select: { preferences: true } },
-      coordinatorSession: { select: SESSION_ENDING_SELECT },
-    },
+    select: { id: true },
   });
   const codebase = await tx.projectCodebase.findFirst({
     where: { projectId: task.projectId, slot: 'primary' },
@@ -1910,13 +1892,9 @@ export async function recordLandingUnobserved(
   });
   if (!project || !codebase) return null;
 
-  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
-  const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
-    !coordinator ? ['OWNER', 'NO_COORDINATOR']
-      : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
-        : ['COORDINATOR', 'DEFAULT'];
+  const assignee: OpenItemAssignee = 'COORDINATOR';
+  const assigneeReason: OpenItemAssigneeReason = 'DEFAULT';
   const now = new Date();
-  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1943,9 +1921,7 @@ export async function recordLandingUnobserved(
       },
       waitingSince: now,
       assignedAt: now,
-      escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
-        : null,
+      escalateAt: null,
     }],
     skipDuplicates: true,
     select: { id: true },
@@ -2410,30 +2386,16 @@ export async function returnQueuedTurns(
     data: { returnedAt: now, returnCode: unrun.code },
   });
   if (!('ending' in unrun)) return;
-  const session = await tx.session.findUnique({ where: { id: sessionId }, select: SESSION_ENDING_SELECT });
-  if (session && conversationIsDown(session)) {
-    await tx.projectOpenItem.updateMany({
-      where: {
-        id: { in: sent.map((delivery) => delivery.itemId) },
-        state: 'OPEN',
-        assignee: 'COORDINATOR',
-      },
-      data: { assignedAt: now },
-    });
-    return;
-  }
+  // Keep every item assigned to COORDINATOR when its coordinator session ends, fails, or is
+  // deleted (owner ruling 2026-12-09): moving `assignedAt` gives the next available coordinator
+  // a fresh delivery key so it receives the waiting item once revived or replaced.
   await tx.projectOpenItem.updateMany({
     where: {
       id: { in: sent.map((delivery) => delivery.itemId) },
       state: 'OPEN',
       assignee: 'COORDINATOR',
     },
-    data: {
-      assignee: 'OWNER' satisfies OpenItemAssignee,
-      assigneeReason: 'COORDINATOR_ENDED' satisfies OpenItemAssigneeReason,
-      assignedAt: now,
-      escalateAt: null,
-    },
+    data: { assignedAt: now },
   });
 }
 
@@ -3477,7 +3439,6 @@ function openItemBody(item: OpenItemMessageSource): string {
   }
   const taskId = uuidToBase62(item.taskId);
   const attempt = payload.chain?.failuresInChain ?? 1;
-  const limit = payload.chain?.limit ?? TASK_FAILURE_CHAIN_LIMIT;
   const detail = [
     payload.exitCode !== undefined
       ? `The acceptance command exited with code ${payload.exitCode}; its declaration expects ${payload.expectedExitCode ?? 0}.`
@@ -3487,8 +3448,7 @@ function openItemBody(item: OpenItemMessageSource): string {
   return `From Orbit · exception item: ${item.title}\n\n`
     + `Task ${taskId} in project ${projectId} failed: ${howInWords(payload.how)}.\n`
     + (detail.length > 0 ? `${detail.join('\n')}\n` : '')
-    + `This is failure ${attempt} on this chain of attempts (the limit is ${limit}; at failure ${limit} the item no longer comes to you `
-    + 'and goes straight to the account owner).\n\n'
+    + `This is failure ${attempt} on this chain of attempts.\n\n`
     + `This item is yours, and what you have to judge is the next step: run it again (${doorNames.taskStartMcp}), file a task that supersedes it `
     + `(${doorNames.taskCreateMcp} with supersedesTaskId), or cancel it (${doorNames.taskUpdateMcp} to CANCELLED). `
     + `For why it failed, first read the task’s comments and its session with ${doorNames.taskGetMcp} (taskId: ${taskId}); do not guess from this message.\n`

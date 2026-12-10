@@ -125,6 +125,8 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(spinner.contains("static let arcFraction: CGFloat = 0.25"), "spinner uses web LoadingOutlined's 90° quarter-circle arc")
         XCTAssertTrue(spinner.contains("static let strokeRatio: CGFloat = 72.0 / 1024.0"), "spinner matches web LoadingOutlined's 72/1024 stroke ratio")
         XCTAssertTrue(spinner.contains("private let period: Double = 1.0"), "spinner matches web LoadingOutlined's 1s linear rotation")
+        XCTAssertTrue(spinner.contains("private let period: Double = 0.85"), "iOS keeps its own spinner cadence")
+        XCTAssertTrue(spinner.contains(".trim(from: 0, to: 0.7)"), "iOS keeps its ¾ arc; the web geometry is the Mac's alone")
 
         let project = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(project, from: "struct SessionProjectRowView: View {", to: "struct SessionProjectMarkChip: View {")
@@ -157,7 +159,8 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(header.contains(".font(.orbitCardTitle)"), "header title uses 15pt semibold like web")
         XCTAssertTrue(header.contains(".foregroundStyle(OrbitTokens.Palette.text4)"), "header subtitle uses --text-4")
         XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter)"), "header aligns to 20pt pane gutter")
-        XCTAssertTrue(header.contains(".padding(.top, 2)"), "header sits level with list and conversation headers, 2pt under the panel's contentTop")
+        XCTAssertTrue(header.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
+                      "header sits on the unified 44pt horizon (center_y = 30pt) level with list and conversation headers")
         XCTAssertFalse(header.contains("OrbitTokens.Palette.borderSubtle"), "header has no bottom divider line, matching web")
 
         let progress = try slice(page, from: "private var progressCard: some View {", to: "private var startLine:")

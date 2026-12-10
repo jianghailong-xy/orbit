@@ -16,6 +16,7 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import type { SessionsService } from '../sessions/sessions.service';
 import { branchName } from './project-criterion-landing';
+import { startCheckSummary } from './project-start-request';
 import { SESSION_ENDING_SELECT, sessionHasEnded } from './project-open-item';
 
 /**
@@ -276,7 +277,9 @@ function projectStartSettingsLine(settings: ProjectStartSettings): string {
   return [
     line,
     `at most ${settings.maxConcurrentTasks} ${tasks} at a time`,
-    settings.mergeCheckCommand ? `merge check \`${settings.mergeCheckCommand}\`` : 'no merge check',
+    settings.landingPolicy
+      ? startCheckSummary(settings)
+      : settings.mergeCheckCommand ? `merge check \`${settings.mergeCheckCommand}\`` : 'no merge check',
   ].join(' · ');
 }
 

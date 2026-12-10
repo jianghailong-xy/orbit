@@ -7,7 +7,7 @@ import OrbitKit
 /// content, the actions, and what a tap opens. There is no branch here on whether the subject is a
 /// plain session or a project's coordinator; both are sessions, and a project row names its
 /// coordinator as the subject.
-struct SessionListRow<Content: View, Menu: View>: View {
+struct SessionListRow<Content: View>: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -33,12 +33,15 @@ struct SessionListRow<Content: View, Menu: View>: View {
     /// The title the drag's preview card shows.
     let dragTitle: String
     let content: Content
-    let menu: () -> Menu
+    // Erased at the lazy closure boundary so every row kind does not embed its full `@ViewBuilder`
+    // menu opaque type into `SessionListRow` / `MacSessionRowHighlight` generic metadata (which drove
+    // ~78% of `SessionListRow.body` startup time in `swift_getTypeByMangledName`).
+    let menu: () -> AnyView
     #if os(macOS)
     let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     #endif
 
-    init(subject: Session, projectID: String? = nil, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
+    init<Menu: View>(subject: Session, projectID: String? = nil, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
          leading: @autoclosure @escaping () -> [RowSwipeAction] = [],
          trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
          leadingFullSwipe: Bool = false,
@@ -59,7 +62,7 @@ struct SessionListRow<Content: View, Menu: View>: View {
         self.hoverMenuItems = hoverMenuItems
         #endif
         self.content = content()
-        self.menu = menu
+        self.menu = { AnyView(menu()) }
     }
 
     var body: some View {
@@ -171,8 +174,8 @@ struct SessionListRow<Content: View, Menu: View>: View {
 /// Defers evaluating the row's menu builder until the context menu actually opens. SwiftUI's
 /// `.contextMenu(menuItems:)` invokes its `@ViewBuilder` closure eagerly during row layout, so
 /// wrapping the builder in a child `View` avoids building every row's menu items upfront.
-private struct LazyContextMenu<Content: View>: View {
-    let build: () -> Content
+private struct LazyContextMenu: View {
+    let build: () -> AnyView
     var body: some View { build() }
 }
 
@@ -210,13 +213,13 @@ private enum MacSessionRowHoverPalette {
 /// selection/hover fills, and hover-revealed `⋯` actions button) in its own modifier so changing the
 /// selected or hovered session only re-evaluates this row's chrome instead of the row's content or
 /// eagerly building menus for unhovered rows.
-private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
+private struct MacSessionRowHighlight: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
     @Environment(\.macSessionRowHoverProbeID) private var hoverProbeID
     let sessionID: String
     let projectID: String?
-    let menu: () -> MenuContent
+    let menu: () -> AnyView
     let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     @State private var hovering = false
     @State private var menuOpen = false
@@ -386,7 +389,12 @@ struct SessionListEntryRow: View {
                 if let project {
                     SessionProjectRowView(row: project).equatable()
                 } else {
-                    AgentSessionRow(session: session, deleted: view == .trash, projectMark: mark).equatable()
+                    AgentSessionRow(
+                        session: session,
+                        deleted: view == .trash,
+                        showCompletedMark: view == .all && session.effectiveLifecycleState == .completed,
+                        projectMark: mark
+                    ).equatable()
                 }
             },
             menu: {

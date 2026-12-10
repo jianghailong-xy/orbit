@@ -33,6 +33,10 @@
  *       or ORBIT_CHANGE), whether Claude's status frame confirming it reaches the server before the setconfig's
  *       acknowledgement (as it does in production: the runner flushes it first) or after; picks handed out back to back
  *       each take their own confirmation. A mode the engine moves to by itself is still ENGINE_REPORT.
+ *   (9) Every change of the mode running is announced as the session's update, which is what makes a client holding the
+ *       detail read it again (task 35BWJUedI5UEV6RbayfCV): an event batch that records a report, a correction or a
+ *       refusal says its row changed (publishBatch's `rowChanged`), and a setconfig's acknowledgement that records the
+ *       pick, or puts Claude's confirmation down to it, publishes session.updated. One that records nothing says nothing.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/sessions/actual-permission-mode.pg.spec.ts
  *
@@ -91,7 +95,22 @@ const ENGINES: RunnerEngineHealth[] = [
   { engine: 'codex', installed: true, auth: 'yes', accounts: [{ id: 'default', home: '/root/.codex', auth: 'yes' }] },
 ];
 
-const quiet = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
+/** What the realtime service was told, per session: session.updated publishes, and event batches that said their row changed. */
+const announced = new Map<string, { updated: number; rowChanged: number }>();
+const announcedTo = (id: string) => {
+  let seen = announced.get(id);
+  if (!seen) announced.set(id, (seen = { updated: 0, rowChanged: 0 }));
+  return seen;
+};
+const quiet = new Proxy({}, {
+  get: (_target, name) => {
+    if (name === 'publishSessionUpdated') return (id: string) => void (announcedTo(id).updated += 1);
+    if (name === 'publishBatch' || name === 'publishBatchHere') {
+      return (id: string, _events: unknown, rowChanged?: boolean) => void (rowChanged && (announcedTo(id).rowChanged += 1));
+    }
+    return () => undefined;
+  },
+}) as unknown as RealtimeService;
 
 test('the stored mode, the mode running, and the ceiling on PostgreSQL', { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
   const url = URL!;
@@ -768,5 +787,62 @@ test('the stored mode, the mode running, and the ceiling on PostgreSQL', { skip,
       [[PermissionMode.DEFAULT, 'OWNER_PICK', 'web'], [PermissionMode.AUTO, 'OWNER_PICK', 'ios']],
       'the detail the transcript draws reads the picks with their clients',
     );
+  });
+
+  await t.test('(9) every change of the mode running is announced as the session\'s update', async () => {
+    const w = await world('announce');
+    const { id } = await claimed(w, { permissionMode: PermissionMode.AUTO });
+    /** What one step told the clients: [session.updated publishes, batches that said their row changed]. */
+    const told = async (step: () => Promise<unknown>): Promise<[number, number]> => {
+      const before = { ...announcedTo(id) };
+      await step();
+      const after = announcedTo(id);
+      return [after.updated - before.updated, after.rowChanged - before.rowChanged];
+    };
+
+    // A workspace whose settings disable Auto: Claude settles on Default, the runner's correction is refused.
+    assert.equal((await told(() => say(w, id, init('claude', PermissionMode.DEFAULT))))[1], 1, 'the engine report is announced');
+    assert.equal(
+      (await told(() => say(w, id, {
+        subtype: PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE, mode: PermissionMode.DEFAULT, requested: PermissionMode.AUTO,
+        reason: 'Cannot set permission mode to auto: auto mode disabled by settings',
+      })))[1], 1,
+      'the refusal written onto it is announced',
+    );
+    assert.deepEqual(await told(() => say(w, id, init('claude', PermissionMode.DEFAULT))), [0, 0], 'a report restating the mode is not');
+    assert.equal(
+      (await told(() => say(w, id, { subtype: PERMISSION_MODE_CORRECTED_EVENT_SUBTYPE, mode: PermissionMode.AUTO, from: PermissionMode.DEFAULT })))[1],
+      1,
+      'a correction that took is announced',
+    );
+
+    // Owner picks from the web, Auto → Default → Auto, Claude's status frame first as in production: the report is
+    // announced as it lands, and so is the acknowledgement that makes it the owner's pick.
+    const applied = (mode: PermissionMode) => `applied to the running engine: permission mode "${mode}"`;
+    for (const mode of [PermissionMode.DEFAULT, PermissionMode.AUTO]) {
+      await sessions.updateConfig(w.ownerId, id, { permissionMode: mode }, undefined, { origin: 'OWNER', senderClient: { client: 'web' } });
+      const turn = await fetch(w, id);
+      assert.equal(turn.kind, 'setconfig');
+      assert.equal((await told(() => say(w, id, init('claude', mode))))[1], 1, `Claude's confirmation of ${mode} is announced`);
+      assert.equal(
+        (await told(() => acknowledge(w, id, turn.turnId, applied(mode))))[0], 1,
+        `the acknowledgement that puts ${mode} down to the owner is announced`,
+      );
+    }
+    assert.deepEqual((await changes(id)).slice(-2), [
+      { fromMode: PermissionMode.AUTO, toMode: PermissionMode.DEFAULT, cause: 'OWNER_PICK', client: 'web' },
+      { fromMode: PermissionMode.DEFAULT, toMode: PermissionMode.AUTO, cause: 'OWNER_PICK', client: 'web' },
+    ]);
+
+    // The ack first: the pick is recorded by it, and announced.
+    await sessions.updateConfig(w.ownerId, id, { permissionMode: PermissionMode.PLAN }, undefined, { origin: 'OWNER', senderClient: { client: 'web' } });
+    const plan = await fetch(w, id);
+    assert.equal((await told(() => acknowledge(w, id, plan.turnId, applied(PermissionMode.PLAN))))[0], 1, 'an ack that records the pick is announced');
+    assert.deepEqual(await told(() => say(w, id, init('claude', PermissionMode.PLAN))), [0, 0], 'the report restating it is not');
+
+    // An ack that sent the engine no mode records nothing, and announces nothing.
+    await sessions.updateConfig(w.ownerId, id, { model: WITHOUT_AUTO }, undefined, { origin: 'OWNER', senderClient: { client: 'web' } });
+    const model = await fetch(w, id);
+    assert.deepEqual(await told(() => acknowledge(w, id, model.turnId, `applied to the running engine: model "${WITHOUT_AUTO}"`)), [0, 0]);
   });
 });

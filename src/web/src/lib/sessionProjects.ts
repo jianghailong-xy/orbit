@@ -945,7 +945,9 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     ? members.reduce((newest, session) => instant(session.lastTurnAt ?? session.createdAt) > instant(newest.lastTurnAt ?? newest.createdAt) ? session : newest)
     : null;
   const motions = opts.runnerOffline ? [] : members.map(opts.motion);
-  const needsYou = members.some((session) => lines.get(session.id)?.tone === 'approval');
+  const needsYou = members.some((session) => lines.get(session.id)?.tone === 'approval')
+    || coordinatorDown === 'failed'
+    || coordinatorEnded;
   // A member with a background job in flight runs here too (the server's `jobs`, an older server's breathing row).
   const running = motions.some((motion) => motion !== null) || (!opts.runnerOffline && !!(placed?.running || placed?.jobs));
   const listedAt = placed?.placedAt ?? latest?.listedAt ?? latest?.createdAt ?? null;

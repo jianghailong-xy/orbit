@@ -104,10 +104,10 @@ public enum LoadFailureLogic {
     /// workspace remembered from the previous run. The selection is only claimed while it is still
     /// the launch default: Workspaces, with no workspace or session picked.
     ///
-    /// `provisionalAgentID` is the workspace the launch snapshot landed on before this fetch
-    /// answered (`LaunchSnapshot.landingAgentID`). While it is still the one selected, nobody has
-    /// chosen anything yet, so this fetch decides afresh — a workspace deleted since the snapshot
-    /// was written isn't kept.
+    /// `provisionalAgentID` and `provisionalSessionID` are what the launch snapshot landed on before
+    /// this fetch answered (`LaunchSnapshot.landingAgentID` and, on macOS, its newest Open session).
+    /// While those are still what is selected, nobody has chosen anything yet, so this fetch decides
+    /// afresh — a workspace deleted since the snapshot was written isn't kept.
     ///
     /// `firstOnlineMachine` is the first runner online or eligible for managed setup, where an account with no workspace
     /// lands rather than on a page of engines.
@@ -118,12 +118,14 @@ public enum LoadFailureLogic {
                                       selectedAgentID: String?,
                                       selectedSessionID: String?,
                                       provisionalAgentID: String? = nil,
+                                      provisionalSessionID: String? = nil,
                                       firstOnlineMachine: String? = nil) -> DefaultLanding {
         // A failed fetch leaves the empty starting list in hand; "no workspaces" read off that is
         // what sent returning users to Runners onboarding.
         guard agents.hasLoaded, !agents.lastLoadFailed else { return .undecided }
         let chosenAgentID = selectedAgentID == provisionalAgentID ? nil : selectedAgentID
-        guard section == .agents, chosenAgentID == nil, selectedSessionID == nil else { return .keepCurrent }
+        let chosenSessionID = selectedSessionID == provisionalSessionID ? nil : selectedSessionID
+        guard section == .agents, chosenAgentID == nil, chosenSessionID == nil else { return .keepCurrent }
         if let id = landingAgent(orderedAgentIDs: orderedAgentIDs, lastAgentID: lastAgentID) {
             return .agent(id)
         }

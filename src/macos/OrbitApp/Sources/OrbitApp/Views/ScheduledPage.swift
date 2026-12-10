@@ -887,7 +887,7 @@ extension ScheduleDetailPanel {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                     if let lastLine {
-                        Text(lastLine).font(.orbitLabel).foregroundStyle(.secondary).padding(.leading, 4)
+                        lastRunLine(lastLine, lastRun, scheduled, s).padding(.leading, 4)
                     }
                 } else {
                     block {
@@ -895,7 +895,7 @@ extension ScheduleDetailPanel {
                             Text(SC.Inspector.nextRun).font(.orbitLabel).foregroundStyle(.secondary)
                             Text(next).font(.title2.weight(.bold))
                             if let lastLine {
-                                Text(lastLine).font(.orbitLabel).foregroundStyle(.secondary)
+                                lastRunLine(lastLine, lastRun, scheduled, s)
                             }
                         }
                     }
@@ -908,8 +908,13 @@ extension ScheduleDetailPanel {
                         doorButton(SC.Actions.pause) { await scheduled.pause(s.id) }
                     }
                     doorButton(SC.Actions.change) {
+                        #if os(macOS)
+                        // The column is the schedule's change conversation (docs/mocks/schedule-run-session/02).
+                        scheduled.inspectedID = s.id
+                        #else
                         scheduled.inspectedID = nil
                         model.openChangeConversation(for: s)
+                        #endif
                     }
                     #if os(macOS)
                     // The web inspector's ⋯ beside Change…: Rename…, and Delete, which asks first.
@@ -972,6 +977,27 @@ extension ScheduleDetailPanel {
         .task(id: conditionID) { if let conditionID { await scheduled.loadCondition(conditionID) } }
         .background(Color.schedulePanelFill)
         .accessibilityIdentifier("schedule-detail-panel")
+    }
+
+    /// "Last · Today 06:00 · …": on the Mac, Open run › shows that run's session in the column (schedule-run-session ⑤).
+    private func lastRunLine(_ line: String, _ lastRun: ScheduleRunView?, _ scheduled: ScheduledModel,
+                             _ s: ScheduleView) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(line).foregroundStyle(.secondary)
+            #if os(macOS)
+            if let lastRun, lastRun.sessionId != nil {
+                Button(SC.Inspector.openRun) {
+                    scheduled.inspectedID = s.id
+                    scheduled.inspectedRunID = lastRun.id
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+                .fixedSize()
+                .accessibilityIdentifier("schedule-detail-open-run")
+            }
+            #endif
+        }
+        .font(.orbitLabel)
     }
 
     private func doorButton(_ title: String, prominent: Bool = false, _ action: @escaping () async -> Void) -> some View {

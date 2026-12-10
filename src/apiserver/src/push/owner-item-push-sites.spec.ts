@@ -41,7 +41,7 @@ const OWNER_ITEM_WRITERS: Record<string, string> = {
     'the in-transaction writers (recordTaskFailure, recordPromotionApproval, the drain that hands a '
     + 'queue over when a conversation ends); announced by the callers below, after their commit',
   'projects/project-open-item.service.ts':
-    'askOwner (R9) and handToOwner (X-D6), which announce here; requestStart and requestDone file the '
+    'askOwner (R9) and handOver (explicit coordinator hand-over), which announce here; requestStart and requestDone file the '
     + 'coordinator’s start and done requests, which are none of the four and ring nothing — the '
     + 'coordinator’s row says Ready to start or Ready to close instead',
   'projects/open-item-doors.ts':
@@ -64,12 +64,11 @@ const OWNER_ITEM_WRITERS: Record<string, string> = {
 /** Every file that must carry the announcement, and the fact each one announces. */
 const ANNOUNCERS: Record<string, string> = {
   'projects/project-open-item.service.ts':
-    'a question filed for the owner (R9), an item handed over when nobody can read it (X-D6), and '
-    + 'a failure opened with the owner on it already (X-C3)',
+    'a question filed for the owner (R9), a deliberate coordinator hand-over (handOver), and '
+    + 'an owner-held failure rerun',
   'projects/project-fuse.service.ts': 'the coordinator pausing itself (F-T1)',
   'projects/open-item-escalation.service.ts':
-    'the clock handing an item over (X-E1), and the one it opens for a claim whose runner stopped '
-    + 'reporting (X-E5)',
+    'the alarm it opens for a claim whose runner stopped reporting (X-E5)',
   'runner-api/integration-aftermath.ts':
     'the merge approval an integration result opened (M-T2), after a runner\'s result or the pull request door\'s '
     + 'landing (docs/design/protected-branch-landing.md §4.2)',

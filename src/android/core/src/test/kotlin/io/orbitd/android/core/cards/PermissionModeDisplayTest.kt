@@ -135,7 +135,7 @@ class PermissionModeDisplayTest {
             intent = "plan")
         assertEquals(listOf(
             "Mode set to Plan by you, on the web",
-            "Mode set to Accept Edits by you, on iOS",
+            "Mode set to Accept Edits by you, on iPhone",
             "Mode set to Don't Ask by you, on Mac",
             "Mode set to Auto by you, on Android",
             "Mode set to Plan by you, in the terminal",

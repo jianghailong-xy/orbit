@@ -1221,39 +1221,34 @@ test('the coordinator closed the item by hand: an Automatic project still reruns
     }
   });
 
-test('with no coordinator the failure is the owner\'s, and a coordinator opened later is refused — until the owner hands it over',
+test('with no coordinator the failure stays COORDINATOR waiting, and a coordinator opened later can retry it directly',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
       const w = await world(stack, 'retry-uncoordinated', false);
       const { task } = await failedLanding(stack, w, 'retry-uncoordinated');
       const [item] = await itemsOf(stack.db, task.taskId);
-      assert.equal(item?.assignee, 'OWNER', 'with no coordinator a failed landing is the owner\'s from birth');
-      assert.equal(item?.assigneeReason, 'NO_COORDINATOR');
-      // The project gets its coordinator conversation after the item opened: the item stays the owner's.
+      assert.equal(item?.assignee, 'COORDINATOR', 'with no coordinator a failed landing waits on COORDINATOR');
+      assert.equal(item?.assigneeReason, 'DEFAULT');
+      // The project gets its coordinator conversation after the item opened: the coordinator handles it directly.
       await bindCoordinator(stack, w);
+      await stack.openItems.deliverOwed(w.projectId);
 
-      const refused = await denied(() => retry(stack, w, task.taskId, REASON));
-      assert.equal(refused.status, 409);
-      assert.equal(refused.code, 'INTEGRATION_RETRY_OWNER_ITEM');
-      assert.match(refused.message, /NO_COORDINATOR/);
-      assert.equal((await landings(stack.db, task.taskId)).length, 1, 'nothing queued');
-
-      // The owner's own press puts the item in front of the coordinator, and with it the decision.
-      await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item!.id);
       const retried = await retry(stack, w, task.taskId, REASON);
       assert.equal(retried.generation, 2);
       assert.deepEqual(retried.handlingItemIds, [item!.id]);
 
-      // And once the owner closes such an item nothing of theirs stands on the failure, so the
-      // coordinator may run it again with a reason (design §2.5 item 7: no switch is asked first).
-      const quiet = await world(stack, 'retry-uncoordinated-closed', false);
+      // And once the owner closes an explicitly handed-over item nothing of theirs stands on the
+      // failure, so the coordinator may run it again with a reason.
+      const quiet = await world(stack, 'retry-uncoordinated-closed', true);
       const other = await failedLanding(stack, quiet, 'retry-uncoordinated-closed');
       const [otherItem] = await itemsOf(stack.db, other.task.taskId);
+      await stack.openItems.handOver(quiet.ownerId, quiet.projectId, otherItem!.id, {
+        note: 'Need owner sign-off',
+      }, { kind: 'SESSION', sessionId: quiet.coordinatorSessionId });
       await stack.openItems.resolveOpenItem(quiet.ownerId, quiet.projectId, otherItem!.id, {
         note: 'looked at it; leaving it for later',
       }, { kind: 'OWNER' });
-      await bindCoordinator(stack, quiet);
       const again = await retry(stack, quiet, other.task.taskId, REASON);
       assert.equal(again.generation, 2);
       assert.equal((await landings(stack.db, other.task.taskId)).length, 2);
@@ -1300,7 +1295,7 @@ test('a taken unanswered exception survives an owner-card wait beyond the window
     }
   });
 
-test('escalated: a failure that went to the owner on the clock is theirs, and the coordinator is refused',
+test('handed over: a failure explicitly handed to the owner is theirs, and the coordinator is refused',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -1308,19 +1303,17 @@ test('escalated: a failure that went to the owner on the clock is theirs, and th
       const { task } = await failedLanding(stack, w, 'retry-escalated');
       const [item] = await itemsOf(stack.db, task.taskId);
       await receiveOpenItem(stack.db, item!.id);
-      // A taken item only escalates after its coordinator can no longer carry it.
-      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, finishedAt: new Date()} });
-      await stack.db.$executeRaw(
-        Prisma.sql`UPDATE "project_open_item" SET "escalate_at" = now() - interval '1 minute'
-                    WHERE "id" = ${item!.id}::uuid`,
-      );
+      // Sweep never escalates; explicit coordinator hand-over hands the item to the owner.
       const swept = await new ProjectOpenItemEscalationService(stack.db as unknown as PrismaService).sweep();
-      assert.deepEqual(swept.map((row) => row.itemId), [item!.id]);
+      assert.deepEqual(swept, []);
+      await stack.openItems.handOver(w.ownerId, w.projectId, item!.id, {
+        note: 'Needs owner credentials to unblock the build',
+      }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
 
       const refused = await denied(() => retry(stack, w, task.taskId, REASON));
       assert.equal(refused.status, 409);
       assert.equal(refused.code, 'INTEGRATION_RETRY_OWNER_ITEM');
-      assert.match(refused.message, /ESCALATED/);
+      assert.match(refused.message, /HANDED_OVER/);
       assert.equal((await landings(stack.db, task.taskId)).length, 1, 'nothing queued');
       const [after] = await itemsOf(stack.db, task.taskId);
       assert.equal(after?.state, 'OPEN', 'the owner\'s item is left exactly as it was');
@@ -1410,8 +1403,12 @@ test('owner task retry records a USER requester, creates one generation, and ded
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'owner-task-dedupe', false);
+      const w = await world(stack, 'owner-task-dedupe', true);
       const { task } = await failedLanding(stack, w, 'owner-task-dedupe');
+      const [opened] = await itemsOf(stack.db, task.taskId);
+      await stack.openItems.handOver(w.ownerId, w.projectId, opened!.id, {
+        note: 'Handed to owner for retry',
+      }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
       const [item] = await itemsOf(stack.db, task.taskId);
       assert.equal(item?.assignee, 'OWNER');
 
@@ -1445,8 +1442,12 @@ test('owner task retry resolves as USER, or supersedes as USER with the next ite
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const successWorld = await world(stack, 'owner-task-handled', false);
+      const successWorld = await world(stack, 'owner-task-handled', true);
       const success = await failedLanding(stack, successWorld, 'owner-task-handled');
+      const [successItem] = await itemsOf(stack.db, success.task.taskId);
+      await stack.openItems.handOver(successWorld.ownerId, successWorld.projectId, successItem!.id, {
+        note: 'Handed to owner',
+      }, { kind: 'SESSION', sessionId: successWorld.coordinatorSessionId });
       const retried = await ownerRetry(stack, successWorld, success.task.taskId, REASON);
       const [rerun] = await claim(stack, successWorld, 'owner-task-handled-rerun');
       assert.equal(rerun?.jobId, retried.jobId);
@@ -1458,8 +1459,12 @@ test('owner task retry resolves as USER, or supersedes as USER with the next ite
       assert.equal(handled?.resolvedByUserId, successWorld.ownerId);
       assert.equal(handled?.resolvedBySessionId, null);
 
-      const retryWorld = await world(stack, 'owner-task-retried', false);
+      const retryWorld = await world(stack, 'owner-task-retried', true);
       const failed = await failedLanding(stack, retryWorld, 'owner-task-retried');
+      const [failedItem] = await itemsOf(stack.db, failed.task.taskId);
+      await stack.openItems.handOver(retryWorld.ownerId, retryWorld.projectId, failedItem!.id, {
+        note: 'Handed to owner',
+      }, { kind: 'SESSION', sessionId: retryWorld.coordinatorSessionId });
       const ownerRun = await ownerRetry(stack, retryWorld, failed.task.taskId, REASON);
       const [ownerJob] = await claim(stack, retryWorld, 'owner-task-retried-rerun');
       assert.equal(ownerJob?.jobId, ownerRun.jobId);
@@ -1486,8 +1491,16 @@ test('owner task retry uses the shared refusal codes',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const reasonWorld = await world(stack, 'owner-refuse-reason', false);
+      const handOverTaskItem = async (w: World, taskId: string) => {
+        const [item] = await itemsOf(stack.db, taskId);
+        await stack.openItems.handOver(w.ownerId, w.projectId, item!.id, {
+          note: 'Handed to owner for refusal test',
+        }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
+      };
+
+      const reasonWorld = await world(stack, 'owner-refuse-reason', true);
       const reasonFailure = await failedLanding(stack, reasonWorld, 'owner-refuse-reason');
+      await handOverTaskItem(reasonWorld, reasonFailure.task.taskId);
       const blank = await denied(() => ownerRetry(stack, reasonWorld, reasonFailure.task.taskId, '  '));
       assert.equal(blank.status, 400);
       assert.equal(blank.code, 'INTEGRATION_RETRY_REASON_REQUIRED');
@@ -1513,8 +1526,9 @@ test('owner task retry uses the shared refusal codes',
       assert.equal(ownerOnly.code, 'INTEGRATION_RETRY_OWNER_ONLY');
       assert.equal(ownerItem.assignee, 'COORDINATOR');
 
-      const blockerWorld = await world(stack, 'owner-refuse-blocker', false);
+      const blockerWorld = await world(stack, 'owner-refuse-blocker', true);
       const blockerFailure = await failedLanding(stack, blockerWorld, 'owner-refuse-blocker');
+      await handOverTaskItem(blockerWorld, blockerFailure.task.taskId);
       const now = new Date();
       await stack.db.projectBlocker.create({
         data: {
@@ -1539,14 +1553,16 @@ test('owner task retry uses the shared refusal codes',
       assert.equal(blocker.status, 409);
       assert.equal(blocker.code, 'INTEGRATION_RETRY_OWNER_BLOCKER');
 
-      const conflictWorld = await world(stack, 'owner-refuse-conflict', false);
+      const conflictWorld = await world(stack, 'owner-refuse-conflict', true);
       const conflict = await failedLanding(stack, conflictWorld, 'owner-refuse-conflict', CONFLICTED);
+      await handOverTaskItem(conflictWorld, conflict.task.taskId);
       const conflictRefusal = await denied(() => ownerRetry(stack, conflictWorld, conflict.task.taskId, REASON));
       assert.equal(conflictRefusal.status, 409);
       assert.equal(conflictRefusal.code, 'INTEGRATION_RETRY_NOT_APPLICABLE');
 
-      const flightWorld = await world(stack, 'owner-refuse-flight', false);
+      const flightWorld = await world(stack, 'owner-refuse-flight', true);
       const flight = await failedLanding(stack, flightWorld, 'owner-refuse-flight');
+      await handOverTaskItem(flightWorld, flight.task.taskId);
       await ownerRetry(stack, flightWorld, flight.task.taskId, REASON);
       const inFlight = await denied(() => ownerRetry(stack, flightWorld, flight.task.taskId, REASON));
       assert.equal(inFlight.status, 409);

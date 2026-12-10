@@ -347,6 +347,7 @@ describe('PolicyGate production helpers across all 7 §13.2 eval corpus scenario
 
       // 4. Real Turn 2 JUDGING prompt & verdict validation
       const judgingPrompt = renderPolicyGateJudgingPrompt({
+        projectId: scenario.project.id,
         candidateId: scenario.candidate.id,
         candidateCommitSha: scenario.candidate.candidateCommitSha,
         candidateTreeSha: scenario.candidate.candidateTreeSha,
@@ -357,6 +358,10 @@ describe('PolicyGate production helpers across all 7 §13.2 eval corpus scenario
         receipts: scenario.executionReceipts,
       });
       assert.ok(judgingPrompt.includes('Turn 2: JUDGING'));
+      assert.ok(
+        judgingPrompt.includes(`Project: ${scenario.project.id}\nCandidate: ${scenario.candidate.id}`),
+        `judging prompt must include Project: ${scenario.project.id} right above Candidate: ${scenario.candidate.id}`,
+      );
       for (const r of scenario.executionReceipts) {
         assert.ok(judgingPrompt.includes(r.stepId), `judging prompt must include receipt ${r.stepId}`);
       }

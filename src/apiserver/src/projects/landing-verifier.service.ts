@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
-import type { AgentInspectionStep } from '@orbit/shared';
+import { PermissionMode, type AgentInspectionStep } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { ManagedRunnerBrowserService } from '../managed-runners/browser-state';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -119,6 +119,7 @@ export function validateVerifierStepReport(raw: unknown): VerifierStepReportInpu
 }
 
 export function renderLandingVerifierPrompt(input: {
+  projectId: string;
   candidateId: string;
   stepId: string;
   candidateCommitSha: string;
@@ -131,6 +132,7 @@ export function renderLandingVerifierPrompt(input: {
   const lines: string[] = [
     'You are Orbit\'s isolated LANDING_VERIFIER session.',
     'You are strictly read-only: NEVER modify tracked repository files or run git commit/push (CHECK_MUTATED_TREE is enforced).',
+    `Project: ${input.projectId}`,
     `Candidate: ${input.candidateId} (commit ${input.candidateCommitSha}, tree ${input.candidateTreeSha})`,
     `Step: ${input.stepId} — ${input.spec.name} [mode: ${input.spec.mode}]`,
     `Why: ${input.spec.why}`,
@@ -165,7 +167,7 @@ export function renderLandingVerifierPrompt(input: {
       : 'None required, though uploading supporting transcripts/screenshots via `file_upload` is encouraged.',
     '',
     `AttemptBudget: maxTurns=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxTurns}, maxWallClockMs=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxWallClockMs}, maxToolCalls=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxToolCalls}.`,
-    'When finished, call `verifier_report_step_result` with `{ result: "PASS" | "FAIL" | "NEEDS_OWNER", summary, evidenceFileIds }`.',
+    'When finished, call `verifier_report_step_result` with `{ projectId, candidateId, stepId, result: "PASS" | "FAIL" | "NEEDS_OWNER", summary, evidenceFileIds }`.',
   );
   return lines.join('\n');
 }
@@ -239,6 +241,7 @@ export class LandingVerifierService {
     const modelSeed = await resolvePolicyGateModelSeed(this.prisma, input.projectId, input.workspaceId);
     const title = `Verify · ${input.spec.name}`.slice(0, 120);
     const prompt = renderLandingVerifierPrompt({
+      projectId: input.projectId,
       candidateId: input.candidateId,
       stepId: input.stepId,
       candidateCommitSha: input.candidateCommitSha,
@@ -256,6 +259,7 @@ export class LandingVerifierService {
           workspaceId: input.workspaceId,
           title,
           prompt,
+          permissionMode: PermissionMode.AUTO,
           ...(modelSeed.provider ? { provider: modelSeed.provider } : {}),
           ...(modelSeed.model ? { model: modelSeed.model } : {}),
         },

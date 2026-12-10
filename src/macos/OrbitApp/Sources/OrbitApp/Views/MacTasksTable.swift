@@ -9,6 +9,8 @@ import OrbitKit
 /// Assignee column hidden, as the web's. Batches is the web's per-label progress table in place of the rows.
 struct MacTasksTable<Banners: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let tasks: TasksModel
     /// The row's actions and menu, as the narrow list attaches them.
     let decorate: (AnyView, TaskItem) -> AnyView
@@ -28,7 +30,6 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The window's toolbar band already holds the web's 24pt above the page.
             header
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
@@ -67,7 +68,15 @@ struct MacTasksTable<Banners: View>: View {
     // MARK: header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let extraLeading = max(
+            0,
+            MacChromeLayout.headerLeading(
+                collapsed: macSidebarCollapsed,
+                fullScreen: macWindowFullScreen,
+                natural: OrbitTokens.Space.pageSide
+            ) - OrbitTokens.Space.pageSide
+        )
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 scopeMenu
                 if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
@@ -83,6 +92,8 @@ struct MacTasksTable<Banners: View>: View {
                 }
                 Spacer(minLength: 0)
             }
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.leading, extraLeading)
             if hasLabels {
                 viewSwitch
                     .padding(.top, 12)

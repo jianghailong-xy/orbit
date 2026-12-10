@@ -130,6 +130,10 @@ func mountDaemonMain(args []string) error {
 	save()
 	d.start(c, received)
 	go d.listen(ln)
+	if stats := listenStats(); stats != nil {
+		defer stats.Close()
+		go d.serveStats(stats)
+	}
 	go d.serveFuse(dev)
 	t := time.NewTicker(time.Second)
 	defer t.Stop()

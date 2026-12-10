@@ -751,7 +751,8 @@ public enum AgentDefaults {
         return knownContextWindow(for: id)
     }
 
-    public static let permissionModes = PermissionMode.allCases
+    /// Every mode, in the order every picker lists them (web `MODE_OPTIONS`, board docs/mocks/permission-mode-actual).
+    public static let permissionModes: [PermissionMode] = [.default, .plan, .acceptEdits, .auto, .dontAsk, .bypass]
 
     /// Modes a runner deployed as root cannot run at all. Mirrors `ROOT_REFUSED_PERMISSION_MODES`
     /// in shared/permissionSemantics.ts: claude refuses Bypass under root ("--dangerously-skip-

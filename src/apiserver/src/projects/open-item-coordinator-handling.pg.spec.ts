@@ -582,24 +582,13 @@ async function makeDue(stack: Stack, itemId: string): Promise<void> {
 }
 
 async function escalate(stack: Stack, itemId: string): Promise<void> {
-  await makeDue(stack, itemId);
-  // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
-  // down, as it is here for the one sweep: released by a failed turn, so it holds no turn
-  // (session_turn_state_released_chk), and then held again exactly as it was.
   const target = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } });
   const { coordinatorSessionId } = await stack.db.project.findUniqueOrThrow({
     where: { id: target.projectId }, select: { coordinatorSessionId: true },
   });
-  const before = await stack.db.session.findUniqueOrThrow({
-    where: { id: coordinatorSessionId! }, select: { turnState: true, lastTurnOutcome: true },
-  });
-  await stack.db.session.update({
-    where: { id: coordinatorSessionId! },
-    data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
-  });
-  const swept = await stack.escalation.sweep();
-  await stack.db.session.update({ where: { id: coordinatorSessionId! }, data: { ...before, finishedAt: null } });
-  assert.ok(swept.some((row) => row.itemId === itemId), 'the clock handed the item to the owner');
+  await stack.openItems.handOver(target.ownerId, target.projectId, itemId, {
+    note: 'Handed to owner in coordinator-handling spec',
+  }, { kind: 'SESSION', sessionId: coordinatorSessionId! });
 }
 
 /** Name the world's conversation as the project's coordinator: one opened after the fact. */
@@ -1053,27 +1042,24 @@ test('escalated before anything was done: the owner\'s item refuses the coordina
     }
   });
 
-test('with no coordinator a blocked merge is the owner\'s from birth; handed to a coordinator opened later, it re-checks it, and the clean check merges by itself',
+test('with no coordinator a blocked merge stays COORDINATOR waiting; once a coordinator is bound, it re-checks it, and the clean check merges by itself',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
       const w = await world(stack, 'promo-uncoordinated', { coordinated: false });
       const blocked = await blockedCandidate(stack, w);
       const born = await item(stack.db, blocked.itemId);
-      assert.equal(born.assignee, 'OWNER');
-      assert.equal(born.assigneeReason, 'NO_COORDINATOR');
-      // A coordinator conversation is opened after the item: the item stays the owner's until handed over.
+      assert.equal(born.assignee, 'COORDINATOR');
+      assert.equal(born.assigneeReason, 'DEFAULT');
+      // A coordinator conversation is opened after the item: it can act directly without owner hand-back.
       await bindCoordinator(stack, w);
-      const refused = await denied(() => retryCandidate(stack, w, blocked.promotionId));
-      assert.equal(refused.code, 'INTEGRATION_RETRY_OWNER_ITEM');
-      assert.match(refused.message, /no coordinator conversation/);
+      await stack.openItems.deliverOwed(w.projectId);
 
-      await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId);
       const retried = await retryCandidate(stack, w, blocked.promotionId);
       const recheck = await onlyClaim(stack, w, 'CHECK_PROMOTION');
       const checked = await report(stack, w, recheck, cleanCheck(LINE_FIRST));
       const row = await item(stack.db, blocked.itemId);
-      assert.equal(row.resolution, 'HANDLED', 'the item handed to the coordinator is handled by it');
+      assert.equal(row.resolution, 'HANDLED', 'the waiting item is handled by the coordinator once bound');
       assert.equal(row.resolvedByJobId, retried.jobId);
       assert.equal(checked.openItemId, null, 'no owner card is opened');
       assert.deepEqual(await stack.db.projectPromotion.findUniqueOrThrow({
@@ -1171,7 +1157,7 @@ test('escalated merge into main: the owner\'s card offers "Ask the coordinator a
       assert.equal(owners!.kind, 'INTEGRATION_CHECK_FAILED');
       assert.equal(owners!.promotionId, blocked.promotionId);
       assert.equal(owners!.taskId, null, 'about the candidate, and about no task');
-      assert.equal(owners!.assigneeReason, 'ESCALATED');
+      assert.equal(owners!.assigneeReason, 'HANDED_OVER');
       assert.deepEqual(owners!.actions, ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW', 'OPEN_LANDING']);
       const before = await denied(() => retryCandidate(stack, w, blocked.promotionId));
       assert.equal(before.code, 'INTEGRATION_RETRY_OWNER_ITEM', 'until the press, the re-check is the owner\'s');
@@ -1233,16 +1219,16 @@ test('asked again, the coordinator re-checks the blocked merge, and the merge ca
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
-      // The owner's from birth (no coordinator yet), and checked by a runner whose clean result is the
-      // owner's card to merge.
-      const w = await world(stack, 'promo-ask-owner', { coordinated: false, capabilities: OLDER });
+      // Handed over to the owner by the coordinator, and checked by a runner whose clean result is
+      // the owner's card to merge.
+      const w = await world(stack, 'promo-ask-owner', { capabilities: OLDER });
       const blocked = await blockedCandidate(stack, w);
-      await bindCoordinator(stack, w);
+      await escalate(stack, blocked.itemId);
       let read = await stack.openItems.list(w.ownerId, w.projectId);
       const born = read.needsYou.find((row) => row.itemId === blocked.itemId);
-      assert.equal(born?.assigneeReason, 'NO_COORDINATOR', 'the owner\'s from birth');
+      assert.equal(born?.assigneeReason, 'HANDED_OVER', 'handed over to the owner');
       assert.deepEqual(born?.actions, ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW', 'OPEN_LANDING'],
-        'a coordinator conversation exists now, so the press is offered');
+        'a coordinator conversation exists, so the press is offered');
 
       await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId);
       const retried = await retryCandidate(stack, w, blocked.promotionId);

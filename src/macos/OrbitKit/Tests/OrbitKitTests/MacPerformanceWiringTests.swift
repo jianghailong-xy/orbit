@@ -198,4 +198,49 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(worktree.contains("private struct WorktreeSharedFolderNudgeView: View"),
                       "WorktreeBar must isolate its shared-folder nudge into a standalone view struct")
     }
+
+    func testRound9LinkDetectionAndRunnerPageDateFormatters() throws {
+        let link = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/LinkDetection.swift")
+        XCTAssertTrue(link.contains("NSRegularExpression("),
+                      "LinkDetection must use a precompiled NSRegularExpression instead of NSDataDetector")
+        XCTAssertFalse(link.contains("NSDataDetector("),
+                       "LinkDetection must not construct NSDataDetector (which runs liblangid on Main Thread)")
+
+        let runnerFormat = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageFormat.swift")
+        XCTAssertFalse(runnerFormat.contains("DateFormatter()"),
+                       "RunnerPageFormat must reuse RelativeTime.formatDate instead of allocating DateFormatter per call")
+        XCTAssertTrue(runnerFormat.contains("RelativeTime.formatDate("),
+                      "RunnerPageFormat must format dates through RelativeTime.formatDate")
+
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(platform.contains("apply()\n            if cachedTable == nil, window != nil"),
+                      "TableHighlightRemover must configure selectionHighlightStyle synchronously in viewDidMoveToWindow before falling back to async")
+    }
+
+    func testRound11SessionListRowTypeErasureAndConsoleRegistryIsolation() throws {
+        let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        XCTAssertTrue(row.contains("struct SessionListRow<Content: View>: View"),
+                      "SessionListRow must erase its lazy Menu type to AnyView instead of parameterizing on Menu")
+        XCTAssertTrue(row.contains("private struct MacSessionRowHighlight: ViewModifier"),
+                      "MacSessionRowHighlight must be non-generic over MenuContent")
+        XCTAssertTrue(row.contains("private struct LazyContextMenu: View"),
+                      "LazyContextMenu must be non-generic over Content")
+
+        let registry = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift")
+        XCTAssertTrue(registry.contains("@ObservationIgnored private var models: [String: ConsoleModel]")
+                      && registry.contains("fileprivate final class ObservedConsoleCell")
+                      && registry.contains("func preloadOffMain(_ sessionID: String) async")
+                      && registry.contains("preloadGeneration == generation"),
+                      "ConsoleRegistry must isolate peek observation per session and guard off-main transcript preloading")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("await registry.preloadOffMain(preloadedID)")
+                      && appModel.contains("self.adoptLaunchSnapshot(snapshot, deferProvisionalSession: true)"),
+                      "AppModel.restoreLaunchSnapshot must adopt sidebar rows before pre-decoding the provisional transcript off-main")
+
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private static let ioQueue = DispatchQueue")
+                      && tokenStore.contains("public func tokenAsync(for serverURL: URL) async -> String?"),
+                      "KeychainTokenStore must single-flight cold reads on a dedicated DispatchQueue instead of blocking the cooperative pool")
+    }
 }

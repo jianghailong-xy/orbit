@@ -94,6 +94,8 @@ extension Font {
     /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
     static let orbitProseAside: Font = .system(size: 13)
     static let orbitTableCell: Font = .system(size: 13)
+    /// `**bold**` inside a table cell: the cell's 13 at web's 600, not the 14 of prose.
+    static let orbitTableCellStrong: Font = .system(size: 13, weight: .semibold)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
     // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
@@ -186,10 +188,15 @@ extension Font {
     static let orbitMenuItem: Font = .system(size: 15)
     static let orbitMenuIcon: Font = .system(size: 16, weight: .regular)
     static let orbitMenuTrailing: Font = .system(size: 13)
-    static let orbitMenuChevron: Font = .system(size: 12, weight: .medium)
+    static let orbitMenuChevron: Font = .system(size: 12, weight: .regular)
     static let orbitMenuCheck: Font = .system(size: 13, weight: .semibold)
     static let orbitMenuGroupLabel: Font = .system(size: 12.5)
     static let orbitMenuSubtitle: Font = .system(size: 12)
+    /// `.session-scope-menu .anticon`: compact 10pt disclosure chevron beside the view label.
+    static let orbitScopeChevron: Font = .system(size: 10, weight: .regular)
+    /// `.session-completed-mark`: Completed pill beside a completed session's title in `All`.
+    static let orbitCompletedMark: Font = .system(size: 10, weight: .semibold)
+    static let orbitCompletedMarkIcon: Font = .system(size: 9, weight: .semibold)
     // The web's desktop Wiki typography (index.css `.wk-*` sizes, macOS only).
     /// Directory column row label (`.wk-toc-item`): 13.5.
     static let orbitWikiTocLabel: Font = .system(size: 13.5)

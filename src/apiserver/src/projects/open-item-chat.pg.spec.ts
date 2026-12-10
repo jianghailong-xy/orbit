@@ -488,26 +488,13 @@ async function blockedCandidate(stack: Stack, w: World) {
 
 /** The one clock (§4.6), made due for this item and run: it becomes the owner's. */
 async function escalate(stack: Stack, itemId: string): Promise<void> {
-  await stack.db.$executeRaw(
-    Prisma.sql`UPDATE "project_open_item" SET "escalate_at" = now() - interval '1 minute'
-                WHERE "id" = ${itemId}::uuid`,
-  );
-  // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
-  // down, as it is here for the one sweep: released by a failed turn, so it holds no turn
-  // (session_turn_state_released_chk), and then held again exactly as it was.
   const target = await stack.db.projectOpenItem.findUniqueOrThrow({
-    where: { id: itemId }, select: { project: { select: { coordinatorSessionId: true } } },
+    where: { id: itemId },
+    select: { ownerId: true, projectId: true, project: { select: { coordinatorSessionId: true } } },
   });
-  const coordinator = target.project.coordinatorSessionId!;
-  const held = await stack.db.session.findUniqueOrThrow({
-    where: { id: coordinator }, select: { turnState: true, lastTurnOutcome: true },
-  });
-  await stack.db.session.update({
-    where: { id: coordinator }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
-  });
-  const swept = await stack.escalation.sweep();
-  await stack.db.session.update({ where: { id: coordinator }, data: { ...held, finishedAt: null } });
-  assert.ok(swept.some((row) => row.itemId === itemId), 'the clock handed the item to the owner');
+  await stack.openItems.handOver(target.ownerId, target.projectId, itemId, {
+    note: 'Handed to owner for chat spec',
+  }, { kind: 'SESSION', sessionId: target.project.coordinatorSessionId! });
 }
 
 async function denied(run: () => Promise<unknown>): Promise<{ status: number; code?: string }> {
@@ -774,10 +761,10 @@ test('escalated, coordinator reaped while its runner is away: Ask again can queu
       await stack.db.runner.update({ where: { id: w.runnerId }, data: { lastHeartbeatAt: new Date() } });
       let read = await rowOf(stack, w, red.itemId);
       assert.equal(read.group, 'needsYou');
-      assert.equal(read.row.assigneeReason, 'ESCALATED');
+      assert.equal(read.row.assigneeReason, 'HANDED_OVER');
       assert.ok(read.row.actions.includes('ASK_COORDINATOR_AGAIN'), 'the press that asks the coordinator is drawn');
       assert.equal(read.row.requiredAction,
-        'This task cannot reach the project branch until its landing check passes — re-run it or ask the coordinator to fix it.');
+        'The coordinator handed this item over with this note: “Handed to owner for chat spec” — follow it, then use the available door.');
       assert.equal(read.row.chat.refusal, null);
       assert.equal(read.row.coordinatorUnreachable, false);
 
@@ -794,7 +781,7 @@ test('escalated, coordinator reaped while its runner is away: Ask again can queu
       read = await rowOf(stack, w, red.itemId);
       assert.ok(read.row.actions.includes('ASK_COORDINATOR_AGAIN'), 'the press can queue the item');
       assert.equal(read.row.requiredAction,
-        'This task cannot reach the project branch until its landing check passes — re-run it or ask the coordinator to fix it.');
+        'The coordinator handed this item over with this note: “Handed to owner for chat spec” — follow it, then use the available door.');
       assert.equal(read.row.chat.refusal, 'COORDINATOR_UNAVAILABLE');
       assert.equal(read.row.coordinatorUnreachable, false);
       const returned = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, red.itemId);
@@ -826,12 +813,12 @@ test('escalated, coordinator reaped and its runner back (2026-11-15): Ask again 
 
       const read = await rowOf(stack, w, red.itemId);
       assert.equal(read.group, 'needsYou');
-      assert.equal(read.row.assigneeReason, 'ESCALATED', 'the ordinary escalation heading: no one acted on this');
+      assert.equal(read.row.assigneeReason, 'HANDED_OVER', 'deliberate hand-over heading');
       assert.ok(read.row.actions.includes('ASK_COORDINATOR_AGAIN'), 'the press that asks the coordinator is drawn');
       assert.equal(read.row.chat.refusal, null, 'and the chat is live');
       assert.equal(read.row.coordinatorUnreachable, false, 'so the heading does not say it cannot take messages');
       assert.equal(read.row.requiredAction,
-        'This task cannot reach the project branch until its landing check passes — re-run it or ask the coordinator to fix it.');
+        'The coordinator handed this item over with this note: “Handed to owner for chat spec” — follow it, then use the available door.');
 
       // The press hands the item back without changing the failed session.
       const returned = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, red.itemId);

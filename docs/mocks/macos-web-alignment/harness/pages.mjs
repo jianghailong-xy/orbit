@@ -121,3 +121,9 @@ async function openRowEdit(page, title) {
   await row.getByRole('button', { name: 'Edit' }).first().click();
   await page.waitForTimeout(1000);
 }
+
+// Pages outside the board, shot only when named (`PAGES=markdown`): the Markdown renderer on one reply with a fenced
+// code block and a table (seed.mjs MARKDOWN_SAMPLE, the docs session's last message).
+export const EXTRA_PAGES = [
+  { key: 'markdown', title: 'Markdown: code block and table', web: (s) => `/sessions/${s.pub.sessions.docs}` },
+];

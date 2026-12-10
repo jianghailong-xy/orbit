@@ -181,6 +181,9 @@ type integrationResult struct {
 	// tell them apart — see J-S4 below.
 	SourceFullyApplied *bool
 	FilesChanged       *int
+	ChangedPaths       []string
+	DiffStat           string
+	DiffExcerpt        string
 	Checks             []IntegrationCheckResult
 	Conflicts          []string
 	ErrorCode          string
@@ -736,8 +739,9 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 	// a session's own "merge to main" moves, and the two must not interleave.
 	// A landing that would publish an owner-request secret is refused (secret_wire.go).
 	// The landed result and the source it was made from: a rebase rewrites the commits, so what the source holds is
-	// asked of the source too (secret_taint.go). Excluded is only what the target already has.
-	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, targetSha); refusal != "" {
+	// asked of the source too (secret_taint.go). Excluded is what the target already has, and what origin's upstream
+	// already publishes (secretPushExcludes).
+	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, secretPushExcludes(local, upstreamSha, targetSha)...); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -947,7 +951,7 @@ func stageTaskHoldingRefOnce(stop context.Context, cmd IntegrationJobCommand, re
 		return stopped
 	}
 	exclude := firstNonEmpty(targetSha, cmd.SessionBaseSha, upstreamSha)
-	if refusal := secretPushRefusalOf(repoRoot, []string{sourceSha}, exclude); refusal != "" {
+	if refusal := secretPushRefusalOf(repoRoot, []string{sourceSha}, secretPushExcludes(local, upstreamSha, exclude)...); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -1057,7 +1061,7 @@ func pushMainSync(stop context.Context, cmd IntegrationJobCommand, repoRoot, scr
 	}); !ok {
 		return stopped
 	}
-	if refusal := secretPushRefusalOf(repoRoot, []string{sync}, targetSha); refusal != "" {
+	if refusal := secretPushRefusalOf(repoRoot, []string{sync}, secretPushExcludes(local, result.UpstreamSha, targetSha)...); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -2674,6 +2678,19 @@ func integrationTip(repoRoot, remote, ref string, local bool) (string, error) {
 		"refs/remotes/"+remote+"/"+branch+"^{commit}")
 }
 
+// secretPushExcludes is what a landing's secret guard leaves out of what it reads: the target the push moves, and,
+// when the refs are origin's, the upstream tip this job fetched from origin a moment ago. A landing onto a project
+// line carries the main it synced, and a value already published on origin's main gains no exposure by being pushed
+// again (2026-12-09: the platform's own merge commits on main, recorded while the owner's email was a secret, refused
+// two project landings). The tip, not the remote-tracking ref: a checkout's session may move that ref, never what this
+// job's fetch read. A RUNNER_LOCAL upstream is a local branch, published nowhere, so it is not left out.
+func secretPushExcludes(local bool, upstreamSha string, target ...string) []string {
+	if local || upstreamSha == "" {
+		return target
+	}
+	return append(append([]string(nil), target...), upstreamSha)
+}
+
 func isAncestor(dir, ancestor, descendant string) bool {
 	if ancestor == "" || descendant == "" {
 		return false
@@ -2897,6 +2914,9 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		SourceOnUpstream:     result.SourceOnUpstream,
 		SourceFullyApplied:   result.SourceFullyApplied,
 		FilesChanged:         result.FilesChanged,
+		ChangedPaths:         result.ChangedPaths,
+		DiffStat:             result.DiffStat,
+		DiffExcerpt:          result.DiffExcerpt,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,
 		Conflicts:            result.Conflicts,
