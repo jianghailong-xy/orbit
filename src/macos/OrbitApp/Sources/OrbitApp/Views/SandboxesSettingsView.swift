@@ -24,6 +24,15 @@ struct SandboxesSettingsPage: View {
     @State private var notice: String?
     @State private var savingSwitch = false
 
+    init() {}
+
+    /// Opens with All sandboxes shown, at `now`, and on Stop's question for `asking`: only the shots use it.
+    init(historyOpen: Bool, now: Date, asking: AccountSandbox? = nil) {
+        _historyOpen = State(initialValue: historyOpen)
+        _now = State(initialValue: now)
+        _pendingStop = State(initialValue: asking)
+    }
+
     var body: some View {
         let store = model.sandboxes
         let rows = store?.sandboxes ?? []

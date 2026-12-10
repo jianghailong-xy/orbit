@@ -50,7 +50,8 @@ struct SandboxListCard: View {
     var stop: (SessionSandbox) async -> Void
     @State var open = false
     @State private var turn = 0
-    @State private var question: SessionSandbox?
+    /// The running sandbox whose Stop asks first; set from outside only by the shots, to draw the question.
+    @State var question: SessionSandbox? = nil
 
     var body: some View {
         if let folded = SessionSandbox.fold(rows) {

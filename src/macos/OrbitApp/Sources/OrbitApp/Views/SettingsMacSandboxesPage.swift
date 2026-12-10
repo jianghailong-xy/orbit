@@ -20,9 +20,11 @@ struct SettingsMacSandboxesPage: View {
     @State private var hoveredDay: Int?
     @State private var savingSwitch = false
 
-    init(initialHistoryOpen: Bool = false, initialNow: Date? = nil) {
+    /// `asking` opens on Stop's question for that sandbox: only the shots pass it, to draw the question.
+    init(initialHistoryOpen: Bool = false, initialNow: Date? = nil, asking: AccountSandbox? = nil) {
         _historyOpen = State(initialValue: initialHistoryOpen)
         _now = State(initialValue: initialNow ?? Date())
+        _pendingStop = State(initialValue: asking)
     }
 
     var body: some View {
