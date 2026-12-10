@@ -25,7 +25,7 @@ iPhone 和 iPad 应用显示与 Web 相同的账户：你的项目、任务、�
 
 ## 审批和问题
 
-审批卡片和确认与 Web 上一样：它们出现在提出请求的会话里，那一行说明它要什么，例如 **Decision for you**。打开会话并回答。请求登录的终端会显示一次性的 **Approve a terminal** 提示，并在 **Machines & models** 下对应机器的页面中等待。参见 [找到需要你处理的事](orbit:/help/projects-and-tasks/find-what-needs-you)。打开[通知](orbit:/help/phone-and-desktop-apps/notifications)，这样你能及时知道。
+审批卡片和确认与 Web 上一样：它们出现在提出请求的会话里，那一行说明它要什么，例如 **Decision for you**。打开会话并回答。参见 [找到需要你处理的事](orbit:/help/projects-and-tasks/find-what-needs-you)。打开[通知](orbit:/help/phone-and-desktop-apps/notifications)，这样你能及时知道。
 
 ## 在 iPad 上
 
