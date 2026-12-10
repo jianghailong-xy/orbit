@@ -1477,3 +1477,273 @@ test('phase 2A · closeAnsweredChallenge (amend/retire/supersede, answered_by=re
     assert.equal(replay.body.replayed, true);
   });
 });
+
+test('phase 3 · Automatic retire/supersede routing, 15/session cap, wikiNegativeVerdictApplies, supersede CAS/floor/zero-leak, 90-day retired counter-examples, and MCP taint', { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await boot();
+  const owner = await account(h, 'phase3');
+  const wsAuto = await workspace(h, owner.id);
+  const wsTiered = await workspace(h, owner.id);
+  const autoSpace = await modeSpace(h, owner, 'automatic', wsAuto);
+  const tieredSpace = await modeSpace(h, owner, 'tiered', wsTiered);
+  const machine = await runner(h, owner.id);
+  const records = await session(h, owner.id, wsAuto, machine);
+  const tcId = await toolCall(h, records, 'Bash', 'local unmerged worktree output: deleted legacy helper');
+  const citeTool = [{ kind: 'tool_call', ref: tcId }];
+
+  // Create an owner turn (verified owner_words) and two merge receipts (MERGED vs CONFLICT).
+  const ownerTurnId = await turn(h, records, 'Please retire the deprecated sync rule and replace it with the new v2 sync rule.');
+  const mergedReceiptId = randomUUID();
+  const conflictReceiptId = randomUUID();
+  await h.prisma.sessionMergeReceipt.createMany({
+    data: [
+      {
+        id: mergedReceiptId,
+        ownerId: owner.id,
+        sessionId: records,
+        sourceBranch: 'feat/retire',
+        sourceSha: 'a'.repeat(40),
+        targetBranch: 'main',
+        targetShaAfter: 'b'.repeat(40),
+        result: 'MERGED',
+        recordedBy: 'RUNNER',
+        idempotencyKey: `mr-merged-${randomUUID()}`,
+      },
+      {
+        id: conflictReceiptId,
+        ownerId: owner.id,
+        sessionId: records,
+        sourceBranch: 'feat/conflict',
+        sourceSha: 'c'.repeat(40),
+        targetBranch: 'main',
+        targetShaAfter: null,
+        result: 'CONFLICT',
+        conflicts: ['src/app.ts'],
+        recordedBy: 'RUNNER',
+        idempotencyKey: `mr-conflict-${randomUUID()}`,
+      },
+    ],
+  });
+  const noteId = randomUUID();
+  await h.prisma.wikiNote.create({
+    data: { id: noteId, ownerId: owner.id, spaceId: autoSpace, path: 'memory/retire-note.md', text: 'Agent note claiming entry is obsolete.', contentSha256: createHash('sha256').update('note').digest('hex') },
+  });
+
+  const proposeIn = (sess: string, ops: unknown[], wsId = wsAuto) =>
+    call(h, { runner: machine, headers: { 'x-orbit-session-id': sess } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'phase 3 negative op test',
+      ops,
+      idempotencyKey: `p3-${randomUUID()}`,
+      ...(wsId ? {} : {}),
+    });
+
+  await t.test('1 · Automatic routes Machine-Tier retire/supersede to verifying (capped at 15/session); Tiered & Vouched stay pending', async () => {
+    const autoSess = await session(h, owner.id, wsAuto, machine);
+    const tieredSess = await session(h, owner.id, wsTiered, machine);
+
+    // Tiered: Machine-Tier retire and supersede NEVER instant-apply (stay pending).
+    const tieredRetireTarget = await machineEntry(h, owner.id, tieredSpace, 'pitfall', 'Tiered retire target', { trust: 'auto', sourceSession: records });
+    const tieredSupTarget = await machineEntry(h, owner.id, tieredSpace, 'pitfall', 'Tiered supersede target', { trust: 'auto', sourceSession: records });
+    const tieredRes = await proposeIn(tieredSess, [
+      { op: 'retire', entryId: uuidToBase62(tieredRetireTarget), baseRevision: 1, reason: 'Obsolete in tiered', sources: [{ kind: 'turn', ref: ownerTurnId }] },
+      { op: 'supersede', entryId: uuidToBase62(tieredSupTarget), baseRevision: 1, entry: draft('pitfall', 'Tiered successor'), sources: [{ kind: 'turn', ref: ownerTurnId }] },
+    ], wsTiered);
+    expectStatus(tieredRes, 200, 'tiered negative ops');
+    for (const op of tieredRes.body.ops as Outcome[]) {
+      assert.equal(op.status, 'pending');
+      assert.equal(op.waitsFor, undefined, 'Tiered never routes retire/supersede to verifying or instant-applies');
+    }
+
+    // Automatic: Vouched-Tier (confirmed / ownerRevisions > 0) stays pending, never verifying.
+    const confirmedTarget = await machineEntry(h, owner.id, autoSpace, 'pitfall', 'Confirmed target', { trust: 'auto', sourceSession: records });
+    await h.sql.query(`UPDATE "wiki_entry" SET "trust" = 'confirmed' WHERE "id" = $1`, [confirmedTarget]);
+    const vouchedRes = await proposeIn(autoSess, [
+      { op: 'retire', entryId: uuidToBase62(confirmedTarget), baseRevision: 1, reason: 'Try retiring confirmed' },
+      { op: 'supersede', entryId: uuidToBase62(confirmedTarget), baseRevision: 1, entry: draft('pitfall', 'Try superseding confirmed'), sources: [{ kind: 'turn', ref: ownerTurnId }] },
+    ]);
+    expectStatus(vouchedRes, 200, 'vouched negative ops in automatic');
+    for (const op of vouchedRes.body.ops as Outcome[]) {
+      assert.equal(op.status, 'pending');
+      assert.equal(op.waitsFor, undefined, 'Vouched-Tier stays pending in Automatic');
+    }
+
+    // Automatic: Machine-Tier retire/supersede route to verifying, capped at opsPerSession (15) per session.
+    const capSess = await session(h, owner.id, wsAuto, machine);
+    const targets: string[] = [];
+    for (let i = 0; i < WIKI_LIMITS.opsPerSession + 1; i += 1) {
+      targets.push(await machineEntry(h, owner.id, autoSpace, 'pitfall', `Cap target ${i}`, { trust: 'auto', sourceSession: records }));
+    }
+    const batch = await proposeIn(
+      capSess,
+      targets.map((id, i) => i % 2 === 0
+        ? { op: 'retire', entryId: uuidToBase62(id), baseRevision: 1, reason: `Retire cap target ${i}` }
+        : { op: 'supersede', entryId: uuidToBase62(id), baseRevision: 1, entry: draft('pitfall', `Cap successor ${i}`), sources: citeTool }),
+    );
+    expectStatus(batch, 200, '16 verifying negative ops in one session');
+    const outcomes = batch.body.ops as Outcome[];
+    for (let i = 0; i < WIKI_LIMITS.opsPerSession; i += 1) {
+      assert.equal(outcomes[i].status, 'pending', `op ${i} pending`);
+      assert.equal(outcomes[i].waitsFor, 'verification', `op ${i} routed to verifying`);
+    }
+    assert.equal(outcomes[WIKI_LIMITS.opsPerSession].status, 'refused', '16th verifying negative op refused');
+    assert.equal(outcomes[WIKI_LIMITS.opsPerSession].reasons?.[0]?.code, 'WIKI_QUOTA');
+  });
+
+  await t.test('2 · wikiNegativeVerdictApplies applies ONLY on supported + admissible grounding, re-checks CAS/floor, and leaks zero proposed successors', async () => {
+    const sess = await session(h, owner.id, wsAuto, machine);
+    const verifier: WikiPrincipal = { origin: 'agent', ownerId: owner.id, userId: null, sessionId: sess, authorKind: 'system' };
+
+    // (a) Verified owner_words + supported -> retire applies; landed merge_receipt + supported -> supersede applies.
+    const retireOkTarget = await machineEntry(h, owner.id, autoSpace, 'pitfall', 'Retire by owner words', { trust: 'auto', sourceSession: records });
+    const supOkTarget = await machineEntry(h, owner.id, autoSpace, 'pitfall', 'Supersede by merge receipt', { trust: 'auto', sourceSession: records });
+    const okSub = await proposeIn(sess, [
+      { op: 'retire', entryId: uuidToBase62(retireOkTarget), baseRevision: 1, reason: 'Owner asked to retire it.', sources: [{ kind: 'turn', ref: ownerTurnId }] },
+      { op: 'supersede', entryId: uuidToBase62(supOkTarget), baseRevision: 1, entry: draft('pitfall', 'V2 replacement'), sources: [{ kind: 'merge_receipt', ref: mergedReceiptId }] },
+    ]);
+    expectStatus(okSub, 200, 'submit DB-grounded negative ops');
+    const [retireOkOp, supOkOp] = okSub.body.ops as Outcome[];
+    assert.equal(retireOkOp.waitsFor, 'verification');
+    assert.equal(supOkOp.waitsFor, 'verification');
+
+    // listVerifications loads target entry + negativeGrounding for both retire and supersede.
+    const list = await h.service.listVerifications(verifier, autoSpace);
+    const listedRetire = list.items.find((i) => i.opId === toUuid(retireOkOp.opId!));
+    const listedSup = list.items.find((i) => i.opId === toUuid(supOkOp.opId!));
+    assert.equal(listedRetire?.target?.id, retireOkTarget);
+    assert.equal(listedRetire?.negativeGrounding, 'owner_words');
+    assert.equal(listedRetire?.reason, 'Owner asked to retire it.');
+    assert.equal(listedSup?.target?.id, supOkTarget);
+    assert.equal(listedSup?.negativeGrounding, 'merge_receipt');
+
+    const applied = await h.service.recordVerifications(verifier, autoSpace, [
+      { opId: retireOkOp.opId!, verdict: 'supported', reason: 'Owner turn confirms retirement.', model: 'test-model' },
+      { opId: supOkOp.opId!, verdict: 'supported', reason: 'Landed merge receipt confirms replacement.', model: 'test-model' },
+    ]);
+    assert.deepEqual(applied.outcomes.map((o) => o.status), ['applied', 'applied']);
+    assert.equal((await entryRow(h, retireOkTarget)).status, 'retired');
+    assert.equal((await entryRow(h, supOkTarget)).status, 'superseded');
+    assert.equal((await entryRow(h, toUuid(supOkOp.entryId!))).status, 'active');
+    assert.equal((await entryRow(h, toUuid(supOkOp.entryId!))).trust, 'auto');
+
+    // (b) Reject partial, unsupported, unreadable, second_hand (note), non-landed merge_receipt (CONFLICT), and unmerged worktree tool_call — zero proposed successors leak!
+    const rejectCases: Array<{
+      name: string;
+      op: 'retire' | 'supersede';
+      sources: unknown[];
+      verdict: 'supported' | 'partial' | 'unsupported';
+    }> = [
+      { name: 'partial with owner_words', op: 'supersede', sources: [{ kind: 'turn', ref: ownerTurnId }], verdict: 'partial' },
+      { name: 'unsupported with owner_words', op: 'supersede', sources: [{ kind: 'turn', ref: ownerTurnId }], verdict: 'unsupported' },
+      { name: 'unreadable (no sources)', op: 'retire', sources: [], verdict: 'supported' },
+      { name: 'second_hand (note only)', op: 'supersede', sources: [{ kind: 'note', ref: noteId }], verdict: 'supported' },
+      { name: 'non-landed CONFLICT merge_receipt', op: 'supersede', sources: [{ kind: 'merge_receipt', ref: conflictReceiptId }], verdict: 'supported' },
+      { name: 'unmerged worktree tool_call', op: 'supersede', sources: citeTool, verdict: 'supported' },
+    ];
+    for (const c of rejectCases) {
+      const targetId = await machineEntry(h, owner.id, autoSpace, 'pitfall', `Reject case ${c.name}`, { trust: 'auto', sourceSession: records });
+      const sub = await proposeIn(sess, [
+        c.op === 'retire'
+          ? { op: 'retire', entryId: uuidToBase62(targetId), baseRevision: 1, reason: `Retire ${c.name}`, sources: c.sources }
+          : { op: 'supersede', entryId: uuidToBase62(targetId), baseRevision: 1, entry: draft('pitfall', `Leaked successor ${c.name}`), sources: c.sources },
+      ]);
+      expectStatus(sub, 200, `submit ${c.name}`);
+      const out = (sub.body.ops as Outcome[])[0];
+      assert.equal(out.waitsFor, 'verification', `${c.name} verifying`);
+      const res = await h.service.recordVerifications(verifier, autoSpace, [
+        { opId: out.opId!, verdict: c.verdict, reason: `Verdict for ${c.name}.`, model: 'test-model' },
+      ]);
+      assert.equal(res.outcomes[0].status, 'rejected', `${c.name} must be rejected`);
+      assert.equal((await entryRow(h, targetId)).status, 'active', `${c.name} leaves target active`);
+      if (c.op === 'supersede') {
+        assert.equal((await entryRow(h, toUuid(out.entryId!))).status, 'rejected', `${c.name} rejects proposed successor so zero proposed rows leak`);
+      }
+    }
+
+    // (c) Supersede CAS mismatch & Vouched-Tier promotion while verifying -> conflict AND rejects proposed successor!
+    const casTarget = await machineEntry(h, owner.id, autoSpace, 'pitfall', 'CAS target', { trust: 'auto', sourceSession: records });
+    const casSub = await proposeIn(sess, [
+      { op: 'supersede', entryId: uuidToBase62(casTarget), baseRevision: 1, entry: draft('pitfall', 'CAS successor'), sources: [{ kind: 'turn', ref: ownerTurnId }] },
+    ]);
+    expectStatus(casSub, 200, 'submit CAS supersede');
+    const casOp = (casSub.body.ops as Outcome[])[0];
+    // Owner amends target while supersede waits -> advances revision AND makes it owner-vouched.
+    const ownerAmend = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${uuidToBase62(autoSpace)}/changesets`, {
+      rationale: 'owner updates target before verdict lands',
+      ops: [{ op: 'amend', entryId: uuidToBase62(casTarget), baseRevision: 1, changes: { summary: 'Owner updated summary.' } }],
+    });
+    expectStatus(ownerAmend, 200, 'owner amend');
+    const casVerdict = await h.service.recordVerifications(verifier, autoSpace, [
+      { opId: casOp.opId!, verdict: 'supported', reason: 'Owner words.', model: 'test-model' },
+    ]);
+    assert.equal(casVerdict.outcomes[0].status, 'conflict', 'CAS/floor mismatch yields conflict');
+    assert.equal((await entryRow(h, casTarget)).status, 'active', 'target stays active');
+    assert.equal((await entryRow(h, toUuid(casOp.entryId!))).status, 'rejected', 'conflict rejects proposed successor so zero rows leak');
+
+    // (d) Revert withdrawal of a still-verifying supersede rejects its proposed successor.
+    const revertTarget = await machineEntry(h, owner.id, autoSpace, 'pitfall', 'Revert withdraw target', { trust: 'auto', sourceSession: records });
+    const revSub = await proposeIn(sess, [
+      { op: 'supersede', entryId: uuidToBase62(revertTarget), baseRevision: 1, entry: draft('pitfall', 'Revert withdrawn successor'), sources: [{ kind: 'turn', ref: ownerTurnId }] },
+    ]);
+    expectStatus(revSub, 200, 'submit revert-withdraw supersede');
+    const revOp = (revSub.body.ops as Outcome[])[0];
+    const revAnswer = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/changesets/${revSub.body.changesetId}/revert`);
+    expectStatus(revAnswer, 200, 'revert verifying supersede changeset');
+    assert.equal((await entryRow(h, toUuid(revOp.entryId!))).status, 'rejected', 'revert withdrawal rejects proposed successor');
+  });
+
+  await t.test('3 · 90-day retired counter-examples in nearNeighbours and MCP web/browser taint in sessionWasTainted', async () => {
+    const wsAnti = await workspace(h, owner.id);
+    const antiSpace = await modeSpace(h, owner, 'automatic', wsAnti);
+    const antiSess = await session(h, owner.id, wsAnti, machine);
+
+    // Create two retired entries: one retired today (within 90 days) with rationale, one retired 120 days ago.
+    const recentTitle = 'Deprecated Redis cluster lock retry workaround';
+    const oldTitle = 'Ancient Memcached cluster lock retry workaround';
+    const recentId = await machineEntry(h, owner.id, antiSpace, 'pitfall', recentTitle, { trust: 'auto', sourceSession: records });
+    const oldId = await machineEntry(h, owner.id, antiSpace, 'pitfall', oldTitle, { trust: 'auto', sourceSession: records });
+    const retireBoth = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${uuidToBase62(antiSpace)}/changesets`, {
+      rationale: 'retire both legacy workarounds',
+      ops: [
+        { op: 'retire', entryId: uuidToBase62(recentId), baseRevision: 1, reason: 'Redis lock driver was replaced by Postgres advisory locks on origin/main.' },
+        { op: 'retire', entryId: uuidToBase62(oldId), baseRevision: 1, reason: 'Old Memcached layer removed long ago.' },
+      ],
+    });
+    expectStatus(retireBoth, 200, 'retire both entries');
+    // Age oldId past 90 days.
+    await h.sql.query(`UPDATE "wiki_entry" SET "retired_at" = now() - interval '120 days' WHERE "id" = $1`, [oldId]);
+
+    const reAdd = await proposeIn(antiSess, [
+      { op: 'add', entry: draft('pitfall', recentTitle), sources: citeTool },
+      { op: 'add', entry: draft('pitfall', oldTitle), sources: citeTool },
+    ], wsAnti);
+    expectStatus(reAdd, 200, 're-propose retired entries');
+    const [recentOut, oldOut] = reAdd.body.ops as Array<Omit<Outcome, 'similar'> & { similar?: Array<{ id: string; status: string; retiredReason?: string }> }>;
+    const recentNeighbour = (recentOut.similar ?? []).find((n) => toUuid(n.id) === recentId);
+    assert.ok(recentNeighbour, 'retired entry within 90 days appears in similar[]');
+    assert.equal(recentNeighbour.status, 'retired');
+    assert.equal(recentNeighbour.retiredReason, 'Redis lock driver was replaced by Postgres advisory locks on origin/main.');
+    const oldNeighbour = (oldOut.similar ?? []).find((n) => toUuid(n.id) === oldId);
+    assert.equal(oldNeighbour, undefined, 'retired entry older than 90 days is excluded from similar[]');
+
+    // sessionWasTainted covers MCP web/browser tools while ignoring internal Orbit tools.
+    const mcpBrowserSess = await session(h, owner.id, wsAnti, machine);
+    await recordToolCall(h.sql, { sessionId: mcpBrowserSess, name: 'mcp__playwright__browser_navigate', output: 'Navigated to https://example.com' });
+    const mcpFetchSess = await session(h, owner.id, wsAnti, machine);
+    await recordToolCall(h.sql, { sessionId: mcpFetchSess, name: 'mcp__fetch__fetch', output: 'Fetched web page' });
+    const safeInternalSess = await session(h, owner.id, wsAnti, machine);
+    await recordToolCall(h.sql, { sessionId: safeInternalSess, name: 'mcp__orbit__file_fetch', output: 'Fetched internal session artifact' });
+
+    const browserSub = await proposeIn(mcpBrowserSess, [{ op: 'add', entry: draft('pitfall', 'From playwright browser'), sources: citeTool }], wsAnti);
+    const fetchSub = await proposeIn(mcpFetchSess, [{ op: 'add', entry: draft('pitfall', 'From mcp fetch'), sources: citeTool }], wsAnti);
+    const safeSub = await proposeIn(safeInternalSess, [{ op: 'add', entry: draft('pitfall', 'From internal file_fetch'), sources: citeTool }], wsAnti);
+    expectStatus(browserSub, 200, 'browser proposal');
+    expectStatus(fetchSub, 200, 'mcp fetch proposal');
+    expectStatus(safeSub, 200, 'internal file_fetch proposal');
+
+    const browserOp = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: toUuid(browserSub.body.ops[0].opId) }, select: { tainted: true } });
+    const fetchOp = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: toUuid(fetchSub.body.ops[0].opId) }, select: { tainted: true } });
+    const safeOp = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: toUuid(safeSub.body.ops[0].opId) }, select: { tainted: true } });
+    assert.equal(browserOp.tainted, true, 'mcp__playwright__browser_navigate taints session');
+    assert.equal(fetchOp.tainted, true, 'mcp__fetch__fetch taints session');
+    assert.equal(safeOp.tainted, false, 'mcp__orbit__file_fetch does NOT taint session');
+  });
+});

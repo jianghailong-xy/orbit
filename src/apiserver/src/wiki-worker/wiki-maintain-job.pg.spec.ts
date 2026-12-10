@@ -5570,3 +5570,218 @@ test('git challenge research follows a rename from the cited commit and caps the
   assert.equal((ops[1]!.payload as Prisma.JsonObject).research, undefined);
   assert.ok(ops.every(op => op.decision === 'pending'));
 });
+
+test('phase 3 · repo-backed negative ops stay verifying when runner is offline and verify against origin/main when online', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const ownerId = h.ownerId;
+  // First run with runner offline (`workspace: false` -> snapshot === null).
+  const offlineFx = await fixture(h, { workspace: false });
+  noDossiers(h, offlineFx);
+  const [offlineTarget] = await anchoredEntries(h, offlineFx.spaceId, randomUUID().slice(0, 8), [[{ type: 'path', path: 'src/removed.go' }]]);
+  const offlineSess = randomUUID();
+  await h.prisma.session.create({
+    data: { id: offlineSess, title: 'active session', prompt: 'p', ownerId, creatorId: ownerId, dispatchOrigin: 'USER' },
+  });
+  const offlineTc = (await recordToolCall(h.sql, { sessionId: offlineSess, name: 'Bash', output: 'git status: deleted src/removed.go' })).toolUseId!;
+  const offlineSub = await h.service.submitChangeset(
+    { origin: 'agent', ownerId, userId: null, sessionId: offlineSess },
+    offlineFx.spaceId,
+    {
+      rationale: 'retire while runner offline',
+      ops: [{ op: 'retire', entryId: offlineTarget, baseRevision: 1, reason: 'src/removed.go deleted on origin/main', sources: [{ kind: 'tool_call', ref: offlineTc }] }],
+      idempotencyKey: `p3-offline-${randomUUID()}`,
+    },
+  );
+  const offlineOpId = (offlineSub.ops as Array<{ opId: string }>)[0].opId;
+  let offlineModelCalls = 0;
+  h.model.answer = () => {
+    offlineModelCalls += 1;
+    return '{"verdict": "unsupported", "reason": "should not be asked"}';
+  };
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, offlineFx.jobId)).state));
+  assert.equal((await jobOf(h, offlineFx.jobId)).state, 'succeeded');
+  assert.equal(offlineModelCalls, 0, 'offline run never calls verifier on repo-backed negative ops');
+  const offlineOpAfter = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: offlineOpId } });
+  assert.equal(offlineOpAfter.decision, 'verifying', 'offline run leaves repo-backed negative op verifying (honoring noClock)');
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: offlineTarget } })).status, 'active');
+
+  // Second run with online git snapshot of origin/main:
+  // 1) origin/main-proven retire (anchored path src/deleted.go absent on origin/main) -> applies + withdraws doc sentence!
+  // 2) unmerged-worktree retire (anchored path src/app.go still live on origin/main) -> rejected!
+  // 3) unmerged-worktree supersede (no anchors / unmerged worktree claim; even if model said supported) -> rejected + successor rejected (zero proposed rows leak)!
+  const onlineFx = await fixture(h, { wholeFile: true, snapshot: { files: { 'src/app.go': FOLDER_APP }, commits: [REPO.sha] } });
+  noDossiers(h, onlineFx);
+  const [provenRetireId, unmergedRetireId] = await anchoredEntries(h, onlineFx.spaceId, randomUUID().slice(0, 8), [
+    [{ type: 'path', path: 'src/deleted.go' }],
+    [{ type: 'path', path: 'src/app.go' }],
+  ]);
+  const [unanchoredSupId] = await anchoredEntries(h, onlineFx.spaceId, randomUUID().slice(0, 8), [[]]);
+  // Attach a doc sentence via provenRetireId to verify doc withdrawal on applied retire.
+  const doc = await h.prisma.wikiDoc.create({
+    data: { ownerId, spaceId: onlineFx.spaceId, slug: 'phase3-retire', planId: randomUUID(), planDocId: randomUUID(), planVersion: 1, repoSha: REPO.sha },
+  });
+  const section = await h.prisma.wikiDocSection.create({
+    data: { docId: doc.id, ownerId, key: 'phase3-retire', planSectionId: randomUUID(), materialSha256: 'a'.repeat(64), blocks: [], repoSha: REPO.sha },
+  });
+  const sentence = await h.prisma.wikiDocSentence.create({
+    data: { ownerId, sectionId: section.id, position: 0, block: 0, status: 'sourced', text: 'The legacy file src/deleted.go handles boot.' },
+  });
+  await h.prisma.wikiDocFootnote.create({
+    data: { ownerId, sentenceId: sentence.id, position: 0, kind: 'code', ref: 'src/app.go', sha: REPO.sha, lineStart: 1, lineEnd: 1, verdict: 'verified', quote: 'package main', checkedBy: 'runner', viaEntryId: provenRetireId },
+  });
+
+  const activeSess = randomUUID();
+  await h.prisma.session.create({
+    data: { id: activeSess, title: 'interactive session', prompt: 'p', ownerId, creatorId: ownerId, dispatchOrigin: 'USER' },
+  });
+  const tc = (await recordToolCall(h.sql, { sessionId: activeSess, name: 'Bash', output: 'local worktree change' })).toolUseId!;
+  const submitted = await h.service.submitChangeset(
+    { origin: 'agent', ownerId, userId: null, sessionId: activeSess },
+    onlineFx.spaceId,
+    {
+      rationale: 'three interactive repo-backed negative ops',
+      ops: [
+        { op: 'retire', entryId: provenRetireId, baseRevision: 1, reason: 'src/deleted.go was deleted on origin/main.', sources: [{ kind: 'tool_call', ref: tc }] },
+        { op: 'retire', entryId: unmergedRetireId, baseRevision: 1, reason: 'Deleted src/app.go in my local worktree.', sources: [{ kind: 'tool_call', ref: tc }] },
+        {
+          op: 'supersede',
+          entryId: unanchoredSupId,
+          baseRevision: 1,
+          entry: { kind: 'pitfall', title: 'Unmerged worktree successor', summary: 'Claimed only in local worktree.', fields: { trigger: { paths: [], commands: ['make'] }, symptom: 's', cause: 'c', fix: 'f' } },
+          sources: [{ kind: 'tool_call', ref: tc }],
+        },
+      ],
+      idempotencyKey: `p3-online-${randomUUID()}`,
+    },
+  );
+  const [provenOp, unmergedOp, supOp] = submitted.ops as Array<{ opId: string; entryId: string; waitsFor?: string }>;
+  assert.equal(provenOp.waitsFor, 'verification');
+  assert.equal(unmergedOp.waitsFor, 'verification');
+  assert.equal(supOp.waitsFor, 'verification');
+
+  const seenPrompts: string[] = [];
+  h.model.answer = (hit) => {
+    seenPrompts.push(hit.prompt);
+    if (hit.prompt.includes('src/deleted.go') && hit.prompt.includes('(Does NOT exist on origin/main at this commit.)')) {
+      return '{"verdict": "supported", "reason": "src/deleted.go does not exist on origin/main."}';
+    }
+    if (hit.prompt.includes('src/app.go') && hit.prompt.includes(FOLDER_APP.trim())) {
+      return '{"verdict": "unsupported", "reason": "src/app.go still exists on origin/main; worktree deletion is unmerged."}';
+    }
+    // Even if the model were fooled into answering supported for the ungrounded worktree supersede,
+    // wikiNegativeVerdictApplies MUST reject it server-side and reject the proposed successor!
+    return '{"verdict": "supported", "reason": "Claimed supported without origin/main grounding."}';
+  };
+
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, onlineFx.jobId)).state), {
+    filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } },
+    checkAnchor: runnerAt(['src/deleted.go']),
+  });
+  const doneJob = await jobOf(h, onlineFx.jobId);
+  assert.equal(doneJob.state, 'succeeded', doneJob.error ?? '');
+  assert.equal(seenPrompts.length, 3, 'all three negative ops inspected in WikiMaintainRun.verify()');
+
+  // 1) origin/main-proven retire applied AND withdrew doc sentence.
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: provenRetireId } })).status, 'retired');
+  assert.equal((await h.prisma.wikiDocSentence.findUniqueOrThrow({ where: { id: sentence.id } })).withdrawnReason, 'retired');
+  // 2) unmerged-worktree retire rejected; target remains active.
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: unmergedRetireId } })).status, 'active');
+  assert.equal((await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: unmergedOp.opId } })).decision, 'rejected');
+  // 3) ungrounded worktree supersede rejected server-side AND proposed successor rejected (zero proposed rows leak!).
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: unanchoredSupId } })).status, 'active');
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: supOp.entryId } })).status, 'rejected', 'zero proposed rows leak');
+  assert.equal((await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: supOp.opId } })).decision, 'rejected');
+});
+
+test('phase 3 · retired neighbours from the last 90 days surface in verifier prompt to prevent re-extraction', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const ownerId = h.ownerId;
+  const fx = await fixture(h, { wholeFile: true, snapshot: { files: { 'src/app.go': FOLDER_APP }, commits: [REPO.sha] } });
+  noDossiers(h, fx);
+
+  // Seed an entry and retire it with a clear rationale.
+  const retiredTitle = 'Legacy polling worker deadlock workaround';
+  const retiredId = randomUUID();
+  const now = new Date();
+  await h.prisma.wikiEntry.create({
+    data: {
+      id: retiredId,
+      ownerId,
+      spaceId: fx.spaceId,
+      kind: 'pitfall',
+      status: 'retired',
+      trust: 'auto',
+      currentRevision: 1,
+      title: retiredTitle,
+      summary: 'Old polling worker deadlocks when queue is full.',
+      fields: { trigger: { paths: ['src/app.go'], commands: [] }, symptom: 'hang', cause: 'lock', fix: 'restart' },
+      anchors: [{ type: 'path', path: 'src/app.go' }],
+      validFrom: now,
+      validTo: now,
+      recordedAt: now,
+      retiredAt: now,
+    },
+  });
+  const retireCs = await h.prisma.wikiChangeset.create({
+    data: { ownerId, spaceId: fx.spaceId, origin: 'owner', status: 'settled', rationale: 'retire obsolete entry', decidedAt: now },
+  });
+  await h.prisma.wikiChangesetOp.create({
+    data: {
+      ownerId,
+      changesetId: retireCs.id,
+      seq: 0,
+      op: 'retire',
+      entryId: retiredId,
+      baseRevision: 1,
+      payload: { op: 'retire', entryId: retiredId, baseRevision: 1, reason: 'Legacy polling worker was deleted in commit abc123 on origin/main.' },
+      decision: 'auto_applied',
+      decidedAt: now,
+    },
+  });
+
+  // An ended session re-proposes the retired claim; WikiMaintainRun adopts and verifies it.
+  const endedSess = randomUUID();
+  await h.prisma.session.create({
+    data: { id: endedSess, title: 'ended session', prompt: 'p', ownerId, creatorId: ownerId, dispatchOrigin: 'USER', completedAt: now },
+  });
+  const tc = (await recordToolCall(h.sql, { sessionId: endedSess, name: 'Bash', output: 'Legacy polling worker deadlocks when queue is full.' })).toolUseId!;
+  const reSub = await h.service.submitChangeset(
+    { origin: 'agent', ownerId, userId: null, sessionId: endedSess },
+    fx.spaceId,
+    {
+      rationale: 're-extract retired claim',
+      ops: [{
+        op: 'add',
+        entry: {
+          kind: 'pitfall',
+          title: retiredTitle,
+          summary: 'Old polling worker deadlocks when queue is full.',
+          fields: { trigger: { paths: ['src/app.go'], commands: [] }, symptom: 'hang', cause: 'lock', fix: 'restart' },
+        },
+        sources: [{ kind: 'tool_call', ref: tc }],
+      }],
+      idempotencyKey: `p3-anti-reingest-${randomUUID()}`,
+    },
+  );
+  const reOp = (reSub.ops as Array<{ opId: string; entryId: string }>)[0];
+
+  let promptSeen = '';
+  h.model.answer = (hit) => {
+    promptSeen = hit.prompt;
+    if (hit.prompt.includes('## Recently retired entries (counter-examples') && hit.prompt.includes('Legacy polling worker was deleted in commit abc123 on origin/main.')) {
+      return '{"verdict": "unsupported", "reason": "This claim repeats a recently retired entry whose retirement rationale still holds."}';
+    }
+    return '{"verdict": "supported", "reason": "No counter-example shown."}';
+  };
+
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), {
+    filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } },
+    checkAnchor: runnerAt([]),
+  });
+  assert.equal((await jobOf(h, fx.jobId)).state, 'succeeded');
+  assert.ok(promptSeen.includes('## Recently retired entries (counter-examples'), 'verifier prompt includes retired counter-example section');
+  assert.ok(promptSeen.includes('Legacy polling worker was deleted in commit abc123 on origin/main.'), 'verifier prompt includes retirement rationale');
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: reOp.entryId } })).status, 'rejected', 're-extracted entry rejected rather than re-ingested');
+});
