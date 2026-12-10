@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -80,11 +81,365 @@ func readRemoteSubagentRecord(runID string) (remoteSubagentRecord, bool) {
 // endRemoteSubagentRecord keeps an ended run's directory for a resume when it holds a conversation, else removes it.
 func endRemoteSubagentRecord(dir string, rec remoteSubagentRecord) {
 	if rec.EngineSession == "" {
-		_ = os.RemoveAll(dir)
+		_ = removeAllForce(dir)
 		return
 	}
 	rec.Ended = true
 	_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
+}
+
+// remoteSubagentKeptScratchEntries are the entries directly under a conversation's stateDir (<runId>/scratch) that an
+// engine needs to resume a finished remote SubAgent conversation. Per-spawn files (Claude's mcp.json, settings.json,
+// orbit-plugin; OpenCode's opencode-*; Kimi's kimi-home overlay) are regenerated on resume.
+var remoteSubagentKeptScratchEntries = map[string]bool{
+	"meta.json":    true, // Codex layout, partition, codexHome, runtimeSessionId (resolveCodexStateDir)
+	"codex-home":   true, // Credential-isolated Codex state + SQLite thread DB
+	"codex-state":  true, // Legacy Codex state DB
+	"orbit-skills": true, // Codex managed skill root
+	"antigravity":  true, // Gemini dir: conversations/*.db, brain/*, config/, GEMINI.md
+	"cursor":       true, // Cursor config/, data/, home/, shell wrapper, sandbox
+	"dsh-home":     true, // Sealed DSH profile + orbit-owner.json + conversation state
+}
+
+// lstatRealDir reports whether path exists as a real directory (false for symlinks, files, or errors).
+func lstatRealDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSymlink == 0 && info.IsDir()
+}
+
+// removeAllForce removes path without following a top-level symlink. If os.RemoveAll fails with fs.ErrPermission (e.g.
+// 0555 Go module caches or read-only build artifacts), it makes real directories 0700 and regular files 0600 via
+// filepath.WalkDir (never following symlinks) and retries os.RemoveAll, logging any remaining error.
+func removeAllForce(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()) {
+		err = os.Remove(path)
+		if err != nil && errors.Is(err, fs.ErrPermission) && info.Mode()&os.ModeSymlink == 0 {
+			_ = os.Chmod(path, 0o600)
+			err = os.Remove(path)
+		}
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		logln("remote SubAgent cleanup: could not remove", path+":", err)
+		return err
+	}
+	err = os.RemoveAll(path)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				if lstatRealDir(p) {
+					_ = os.Chmod(p, 0o700)
+				}
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
+			if d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			} else if d.Type().IsRegular() {
+				_ = os.Chmod(p, 0o600)
+			}
+			return nil
+		})
+		err = os.RemoveAll(path)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
+	logln("remote SubAgent cleanup: could not remove", path+":", err)
+	return err
+}
+
+// pruneAntigravityBrainScratch removes <scratchDir>/antigravity/antigravity-cli/brain/*/scratch and any leftover Google
+// OAuth token copy (<scratchDir>/antigravity/antigravity-cli/antigravity-oauth-token). Every intermediate component is
+// verified with lstatRealDir so a symlink never escapes scratchDir. When storage != nil, removed bytes are credited via
+// storage.removing/done. Reports true if anything under brain/*/scratch was removed.
+func pruneAntigravityBrainScratch(scratchDir string, storage *checkoutStorage) bool {
+	if strings.TrimSpace(scratchDir) == "" {
+		return false
+	}
+	geminiDir := filepath.Join(scratchDir, "antigravity")
+	if !lstatRealDir(geminiDir) {
+		return false
+	}
+	cliDir := filepath.Join(geminiDir, "antigravity-cli")
+	if !lstatRealDir(cliDir) {
+		return false
+	}
+	_ = removeAntigravityToken(geminiDir)
+	brainDir := filepath.Join(cliDir, "brain")
+	if !lstatRealDir(brainDir) {
+		return false
+	}
+	entries, err := os.ReadDir(brainDir)
+	if err != nil {
+		return false
+	}
+	removed := false
+	for _, entry := range entries {
+		convDir := filepath.Join(brainDir, entry.Name())
+		if !lstatRealDir(convDir) {
+			continue
+		}
+		target := filepath.Join(convDir, "scratch")
+		info, err := os.Lstat(target)
+		if err != nil {
+			continue
+		}
+		var removal checkoutRemoval
+		if info.Mode()&os.ModeSymlink == 0 {
+			removal = storage.removing(target)
+		}
+		if removeAllForce(target) == nil {
+			removal.done()
+			removed = true
+		}
+	}
+	return removed
+}
+
+// pruneRemoteSubagentDir removes non-conversation entries from one run directory dir:
+//   - Anything directly under dir except "run.json" and (when dir owns rec.StateDir) real directory "scratch"
+//     (tearing down processes first if a leftover "tree" is present and !rec.InPlace).
+//   - Anything directly under <dir>/scratch not in remoteSubagentKeptScratchEntries (using removeKimiHomeOverlay for
+//     "kimi-home", and rejecting symlinks masquerading as kept directories), plus brain/*/scratch inside
+//     <dir>/scratch/antigravity.
+//
+// Credits storage (when non-nil) for every removed path and reports whether anything was removed.
+func pruneRemoteSubagentDir(dir string, rec remoteSubagentRecord, storage *checkoutStorage) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	scratch := filepath.Join(dir, "scratch")
+	ownsState := rec.StateDir == "" || filepath.Clean(rec.StateDir) == filepath.Clean(scratch)
+	removed := false
+	for _, entry := range entries {
+		name := entry.Name()
+		p := filepath.Join(dir, name)
+		if name == "run.json" {
+			continue
+		}
+		if name == "scratch" && ownsState && lstatRealDir(p) {
+			continue
+		}
+		if name == "tree" && !rec.InPlace && lstatRealDir(p) {
+			teardownWorktreeProcesses(p)
+		}
+		info, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		var removal checkoutRemoval
+		if info.Mode()&os.ModeSymlink == 0 {
+			removal = storage.removing(p)
+		}
+		if removeAllForce(p) == nil {
+			removal.done()
+			removed = true
+		}
+	}
+	if !ownsState || !lstatRealDir(scratch) {
+		return removed
+	}
+	scratchEntries, err := os.ReadDir(scratch)
+	if err != nil {
+		return removed
+	}
+	for _, entry := range scratchEntries {
+		name := entry.Name()
+		p := filepath.Join(scratch, name)
+		if remoteSubagentKeptScratchEntries[name] {
+			if name == "meta.json" {
+				if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
+					continue
+				}
+			} else if lstatRealDir(p) {
+				continue
+			}
+		}
+		if name == "kimi-home" {
+			_ = removeKimiHomeOverlay(p)
+			if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+				removed = true
+				continue
+			}
+		}
+		info, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		var removal checkoutRemoval
+		if info.Mode()&os.ModeSymlink == 0 {
+			removal = storage.removing(p)
+		}
+		if removeAllForce(p) == nil {
+			removal.done()
+			removed = true
+		}
+	}
+	if pruneAntigravityBrainScratch(scratch, storage) {
+		removed = true
+	}
+	return removed
+}
+
+// canonicalPathSpellings returns path's cleaned spelling plus its symlink-resolved spelling (falling back to resolving
+// the parent directory when path itself no longer exists, so macOS /var -> /private/var still matches).
+func canonicalPathSpellings(path string) []string {
+	clean := filepath.Clean(path)
+	if clean == "" || clean == "." {
+		return nil
+	}
+	spellings := []string{clean}
+	if eval, err := filepath.EvalSymlinks(clean); err == nil {
+		eval = filepath.Clean(eval)
+		if eval != clean {
+			spellings = append(spellings, eval)
+		}
+	} else if parentEval, err := filepath.EvalSymlinks(filepath.Dir(clean)); err == nil {
+		joined := filepath.Clean(filepath.Join(parentEval, filepath.Base(clean)))
+		if joined != clean {
+			spellings = append(spellings, joined)
+		}
+	}
+	return spellings
+}
+
+// pathStrictlyUnder reports whether candidate is strictly beneath any prefix in prefixes (comparing both cleaned and
+// symlink-resolved spellings).
+func pathStrictlyUnder(candidate string, prefixes []string) bool {
+	for _, cand := range canonicalPathSpellings(candidate) {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(cand, prefix+string(filepath.Separator)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sameCanonicalPath reports whether a and b share a cleaned or symlink-resolved spelling.
+func sameCanonicalPath(a, b string) bool {
+	as, bs := canonicalPathSpellings(a), canonicalPathSpellings(b)
+	for _, x := range as {
+		for _, y := range bs {
+			if x == y {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// listedGitWorktrees returns the worktree paths `git -C repoRoot worktree list --porcelain` reports, preferring `-z`
+// and falling back to line-delimited output on Git < 2.36.
+func listedGitWorktrees(repoRoot string) []string {
+	var paths []string
+	if out, err := gitNulOutput(repoRoot, "worktree", "list", "--porcelain", "-z"); err == nil {
+		for _, rec := range strings.Split(string(out), "\x00") {
+			if raw, ok := strings.CutPrefix(rec, "worktree "); ok {
+				if p, err := gitPathOut(raw, nil); err == nil && p != "" {
+					paths = append(paths, p)
+				}
+			}
+		}
+		return paths
+	}
+	out, err := git(repoRoot, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil
+	}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if raw, ok := strings.CutPrefix(line, "worktree "); ok {
+			if p, err := gitPathOut(raw, nil); err == nil && p != "" {
+				paths = append(paths, p)
+			}
+		}
+	}
+	return paths
+}
+
+// unregisterRemoteSubagentWorktrees cleans up any git worktrees of workDir registered anywhere inside roots (e.g.
+// <runId>/tree, <runId>/verify-wt, <runId>/scratch/verify-wt, or brain/<id>/scratch/head), locked or not, without
+// walking roots or running git inside untrusted SubAgent directories.
+func unregisterRemoteSubagentWorktrees(workDir string, roots ...string) {
+	workDir = strings.TrimSpace(workDir)
+	if workDir == "" || len(roots) == 0 {
+		return
+	}
+	repoRoot, err := gitPathOut(git(workDir, "rev-parse", "--show-toplevel"))
+	if err != nil || repoRoot == "" {
+		return
+	}
+	var prefixes []string
+	for _, r := range roots {
+		if strings.TrimSpace(r) == "" {
+			continue
+		}
+		prefixes = append(prefixes, canonicalPathSpellings(r)...)
+	}
+	if len(prefixes) == 0 {
+		return
+	}
+	for _, wt := range listedGitWorktrees(repoRoot) {
+		if sameCanonicalPath(wt, repoRoot) || !pathStrictlyUnder(wt, prefixes) {
+			continue
+		}
+		teardownWorktreeProcesses(wt)
+		_, _ = git(repoRoot, "worktree", "unlock", wt)
+		_, _ = git(repoRoot, "worktree", "remove", "--force", wt)
+		_ = removeAllForce(wt)
+	}
+	_, _ = git(repoRoot, "worktree", "prune")
+}
+
+// remoteSubagentOwnerDir returns the conversation-owning run directory under remoteSubagentsDir() when rec.StateDir
+// belongs to another run's directory (a resumed run), or "" otherwise.
+func remoteSubagentOwnerDir(dir string, rec remoteSubagentRecord) string {
+	if rec.StateDir == "" {
+		return ""
+	}
+	owner := filepath.Clean(filepath.Dir(rec.StateDir))
+	if sameCanonicalPath(owner, dir) {
+		return ""
+	}
+	if !pathStrictlyUnder(owner, canonicalPathSpellings(remoteSubagentsDir())) {
+		return ""
+	}
+	return owner
+}
+
+// cleanupFinishedRemoteSubagent runs at the end of a hosted run (while takeTree(busy) is still held) and during startup
+// crash recovery: removes rec.Tree (if !rec.InPlace), prunes dir and—when rec.StateDir lives under an earlier run's
+// directory—that owner directory too, then unregisters any stray or locked git worktrees under them.
+func cleanupFinishedRemoteSubagent(dir string, rec remoteSubagentRecord) {
+	if !rec.InPlace && rec.Tree != "" {
+		if rec.WorkDir != "" {
+			removeRemoteSubagentTree(rec.WorkDir, rec.Tree)
+		} else {
+			teardownWorktreeProcesses(rec.Tree)
+			_ = removeAllForce(rec.Tree)
+		}
+	}
+	pruneRemoteSubagentDir(dir, rec, nil)
+	roots := []string{dir}
+	if owner := remoteSubagentOwnerDir(dir, rec); owner != "" {
+		pruneRemoteSubagentDir(owner, rec, nil)
+		roots = append(roots, owner)
+	}
+	if rec.WorkDir != "" {
+		unregisterRemoteSubagentWorktrees(rec.WorkDir, roots...)
+	}
 }
 
 // gcRemoteSubagentConversations removes the ended remote runs' directories nothing will resume: ended, last written
@@ -350,9 +705,7 @@ func recoverRemoteSubagents(t *Transport) {
 		if rec.RunID == "" {
 			rec.RunID = entry.Name()
 		}
-		if rec.WorkDir != "" && rec.Tree != "" {
-			removeRemoteSubagentTree(rec.WorkDir, rec.Tree)
-		}
+		cleanupFinishedRemoteSubagent(dir, rec)
 		logln("remote SubAgent", rec.RunID, "was running when this runner last stopped; reporting it interrupted")
 		if reportRemoteSubagentEnd(t, rec.RunID, subagentStatusInterrupted,
 			"The SubAgent was interrupted: the runner of the workspace it ran on stopped (a restart or an update) before "+
@@ -437,14 +790,17 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		return fail("another run is already continuing that SubAgent's conversation; resume it once that run has ended.")
 	}
 	defer remoteSubagents.releaseTree(busy)
+	// Recorded before the worktree exists, so a crash while it is made still leaves the next start a record to clean.
+	_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
+	defer func() {
+		cleanupFinishedRemoteSubagent(dir, rec)
+	}()
 	if claim.ResumeOf != "" && !claim.InPlace {
 		// A worktree an earlier run of the conversation left behind, of the work dir it had then.
 		if prev, ok := readRemoteSubagentRecord(claim.ResumeOf); ok {
 			removeRemoteSubagentTree(firstNonEmpty(prev.WorkDir, workDir), tree)
 		}
 	}
-	// Recorded before the worktree exists, so a crash while it is made still leaves the next start a record to clean.
-	_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
 	if claim.InPlace {
 		if info, err := os.Stat(workDir); err != nil || !info.IsDir() {
 			return fail(fmt.Sprintf("the work directory %s of the workspace it was handed to does not exist on this machine.", workDir))
@@ -453,7 +809,6 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		if err := addRemoteSubagentTree(claim.RunID, workDir, tree); err != nil {
 			return fail(err.Error())
 		}
-		defer removeRemoteSubagentTree(workDir, tree)
 	}
 
 	// The definition as the target workspace has it, read from the directory the child runs in.
@@ -584,7 +939,12 @@ func addRemoteSubagentTree(runID, workDir, tree string) error {
 
 // removeRemoteSubagentTree removes the temporary worktree, and git's record of it in workDir.
 func removeRemoteSubagentTree(workDir, tree string) {
+	teardownWorktreeProcesses(tree)
 	removePartialCheckout(workDir, tree)
+	if _, err := os.Lstat(tree); err == nil {
+		_ = removeAllForce(tree)
+		_, _ = git(workDir, "worktree", "prune")
+	}
 }
 
 // remoteSubagentTreeChanges is every path the child left changed in its worktree, tracked or not, sorted.

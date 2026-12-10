@@ -699,3 +699,187 @@ func TestRemoteSubagentDoneEndCarriesNoFailure(t *testing.T) {
 		}
 	}
 }
+
+// On finish, a remote SubAgent drops stray sibling dirs, non-engine-state scratch dirs, Antigravity brain/*/scratch
+// build output, leftover OAuth token copies, and nested/locked git worktrees while preserving every engine's
+// resume state and never following symlinks outside the run directory.
+func TestRemoteSubagentFinishPrunesScratchStrayDirsAndNestedWorktrees(t *testing.T) {
+	r := newRemoteRig(t)
+	sharedBin := t.TempDir()
+	sharedEncoder := writeTestFile(t, filepath.Join(sharedBin, "webm_encoder"), "bin")
+
+	bin := t.TempDir()
+	script := `#!/bin/sh
+set -e
+read -r frame
+run_dir="$(dirname "$PWD")"
+scratch="$run_dir/scratch"
+git -C "$REMOTE_WORK_DIR" worktree add -q --lock --detach "$run_dir/verify-wt" HEAD
+mkdir -p "$scratch/gates/ro"
+printf 'x' > "$scratch/gates/ro/file"
+chmod 0444 "$scratch/gates/ro/file"
+chmod 0555 "$scratch/gates/ro"
+agy="$scratch/antigravity/antigravity-cli"
+mkdir -p "$agy/brain/conv-1/scratch/ios-dd/Build" "$agy/brain/conv-1/.system_generated/logs" "$agy/conversations"
+printf 'obj' > "$agy/brain/conv-1/scratch/ios-dd/Build/foo.o"
+git -C "$REMOTE_WORK_DIR" worktree add -q --detach "$agy/brain/conv-1/scratch/head" HEAD
+printf 'db' > "$agy/conversations/conv-1.db"
+printf 'log' > "$agy/brain/conv-1/.system_generated/logs/transcript.jsonl"
+printf 'plan' > "$agy/brain/conv-1/plan.md"
+printf 'secret' > "$agy/antigravity-oauth-token"
+ln -s "$REMOTE_SHARED_BIN" "$agy/bin"
+mkdir -p "$scratch/codex-home" "$scratch/cursor/data" "$scratch/dsh-home"
+printf '{}' > "$scratch/meta.json"
+printf 'sq' > "$scratch/codex-home/state.sqlite"
+printf 'db' > "$scratch/cursor/data/db"
+printf '{}' > "$scratch/dsh-home/orbit-owner.json"
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"child"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("REMOTE_WORK_DIR", r.workDir)
+	t.Setenv("REMOTE_SHARED_BIN", sharedBin)
+
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusDone {
+		t.Fatalf("run-1 ended as %v", end)
+	}
+	waitUntil(t, func() bool { rec, _ := readRemoteSubagentRecord("run-1"); return rec.Ended }, "run-1 was not kept ended")
+
+	dir := remoteSubagentDir("run-1")
+	scratch := filepath.Join(dir, "scratch")
+	agy := filepath.Join(scratch, "antigravity", "antigravity-cli")
+	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+	for _, gone := range []string{
+		filepath.Join(dir, "tree"),
+		filepath.Join(dir, "verify-wt"),
+		filepath.Join(scratch, "gates"),
+		filepath.Join(agy, "brain", "conv-1", "scratch"),
+		filepath.Join(agy, "antigravity-oauth-token"),
+	} {
+		if exists(gone) {
+			t.Errorf("expected %s to be pruned on finish", gone)
+		}
+	}
+	for _, kept := range []string{
+		filepath.Join(dir, "run.json"),
+		filepath.Join(agy, "conversations", "conv-1.db"),
+		filepath.Join(agy, "brain", "conv-1", ".system_generated", "logs", "transcript.jsonl"),
+		filepath.Join(agy, "brain", "conv-1", "plan.md"),
+		filepath.Join(scratch, "meta.json"),
+		filepath.Join(scratch, "codex-home", "state.sqlite"),
+		filepath.Join(scratch, "cursor", "data", "db"),
+		filepath.Join(scratch, "dsh-home", "orbit-owner.json"),
+		sharedEncoder,
+	} {
+		if !exists(kept) {
+			t.Errorf("expected %s to remain after finish prune", kept)
+		}
+	}
+	if list := gitLines(t, r.workDir, "worktree", "list"); len(list) != 1 {
+		t.Fatalf("worktrees left registered after finish: %v", list)
+	}
+}
+
+// A resumed run (run-2 resuming run-1) executes in run-1/tree with stateDir=run-1/scratch; on finish it prunes
+// stray siblings and Antigravity brain/*/scratch under run-1/ as well as run-2/scratch itself.
+func TestRemoteSubagentResumeFinishPrunesOpeningRunsStateDirAndSiblings(t *testing.T) {
+	r := newRemoteRig(t)
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	r.stub.awaitEnd(t)
+	waitUntil(t, func() bool { rec, _ := readRemoteSubagentRecord("run-1"); return rec.Ended }, "run-1 was not kept ended")
+
+	run1Dir := remoteSubagentDir("run-1")
+	run1Agy := filepath.Join(run1Dir, "scratch", "antigravity", "antigravity-cli")
+	writeTestFile(t, filepath.Join(run1Agy, "conversations", "conv-1.db"), "db")
+
+	bin := t.TempDir()
+	script := `#!/bin/sh
+set -e
+read -r frame
+owner_dir="$(dirname "$PWD")"
+mkdir -p "$owner_dir/verify-wt" "$owner_dir/scratch/antigravity/antigravity-cli/brain/conv-1/scratch/dd"
+printf 'wt' > "$owner_dir/verify-wt/a.txt"
+printf 'dd' > "$owner_dir/scratch/antigravity/antigravity-cli/brain/conv-1/scratch/dd/out.o"
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"child"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"resumed done"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	r.stub.mu.Lock()
+	r.stub.claim["runId"], r.stub.claim["resumeOf"], r.stub.claim["prompt"] = "run-2", "run-1", "verify again"
+	r.stub.mu.Unlock()
+	remoteSubagents.onHeartbeat(r.t, []string{"run-2"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusDone {
+		t.Fatalf("run-2 ended as %v", end)
+	}
+	waitUntil(t, func() bool { rec, _ := readRemoteSubagentRecord("run-2"); return rec.Ended }, "run-2 was not kept ended")
+
+	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+	for _, gone := range []string{
+		filepath.Join(run1Dir, "verify-wt"),
+		filepath.Join(run1Agy, "brain", "conv-1", "scratch"),
+		filepath.Join(remoteSubagentDir("run-2"), "scratch"),
+	} {
+		if exists(gone) {
+			t.Errorf("expected %s to be pruned on resumed run finish", gone)
+		}
+	}
+	for _, kept := range []string{
+		filepath.Join(run1Agy, "conversations", "conv-1.db"),
+		filepath.Join(remoteSubagentDir("run-2"), "run.json"),
+	} {
+		if !exists(kept) {
+			t.Errorf("expected %s to remain after resumed run finish", kept)
+		}
+	}
+}
+
+// Symlinks at any intermediate segment under antigravity-cli/brain must never be followed into outside directories.
+func TestPruneAntigravityBrainScratchRefusesIntermediateSymlinks(t *testing.T) {
+	outside := t.TempDir()
+	keep := writeTestFile(t, filepath.Join(outside, "scratch", "keep.txt"), "do not touch")
+
+	// Case 1: brain/<conv-id> is a symlink to outside.
+	scratch1 := t.TempDir()
+	brain1 := filepath.Join(scratch1, "antigravity", "antigravity-cli", "brain")
+	if err := os.MkdirAll(brain1, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(brain1, "evil")); err != nil {
+		t.Fatal(err)
+	}
+	if pruneAntigravityBrainScratch(scratch1, nil) {
+		t.Fatal("pruneAntigravityBrainScratch reported removal across a symlinked conversation dir")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("file outside scratch was removed via symlinked conv dir: %v", err)
+	}
+
+	// Case 2: antigravity-cli itself is a symlink to outside.
+	outside2 := t.TempDir()
+	keep2 := writeTestFile(t, filepath.Join(outside2, "brain", "c1", "scratch", "keep.txt"), "do not touch")
+	scratch2 := t.TempDir()
+	agy2 := filepath.Join(scratch2, "antigravity")
+	if err := os.MkdirAll(agy2, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside2, filepath.Join(agy2, "antigravity-cli")); err != nil {
+		t.Fatal(err)
+	}
+	if pruneAntigravityBrainScratch(scratch2, nil) {
+		t.Fatal("pruneAntigravityBrainScratch reported removal across a symlinked antigravity-cli dir")
+	}
+	if _, err := os.Stat(keep2); err != nil {
+		t.Fatalf("file outside scratch was removed via symlinked antigravity-cli: %v", err)
+	}
+}
