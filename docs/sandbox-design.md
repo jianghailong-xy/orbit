@@ -2043,7 +2043,9 @@ cleaning below; a longer one is cut at the last space before it, and ends with "
 ## S36: Worktree mount
 
 The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mount-plan.md#11-the-text-as-the-owner-confirmed-it)
-(rulings `358cUgJGlWXqhSAHfLmWE` and `358rpNTTgA9GOMle4u9f6`). S36 is its number here.
+(rulings `358cUgJGlWXqhSAHfLmWE` and `358rpNTTgA9GOMle4u9f6`). S36 is its number here. Its "What it shows", "What
+this exposes" and "Ruled out" follow the owner's decisions of 2026-12-09 (write-behind and read-only git; the plan's
+§7 C11 and C14).
 
 > **S36 — Getting code in, with a mount (amends S3).** As S3 (`seed: checkout` at create, `orbit sandbox cp` both
 > ways), and also a **mount**: a session can mount its own worktree into a sandbox, at `/mnt/worktree`. Commands in
@@ -2051,9 +2053,11 @@ The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mo
 > connection. It is not a copy and not a sync.
 >
 > - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only.
-> - **What it shows (f).** Every file and directory in the worktree, ignored files included, except `.git` at any depth
->   and any repository inside the worktree, which it does not show at all. A per-mount exclude list can hide more.
->   Nothing outside the worktree can be reached through it.
+> - **What it shows (f).** Every file and directory in the worktree, ignored files included. The worktree's own `.git`
+>   is a read-only, filtered view: its `HEAD`, index, refs and objects, and a configuration without credentials,
+>   includes or program-running keys, with no hooks. `git status`, `git diff` and `git log` work; a git command that
+>   changes the repository fails. Every other `.git`, at any depth, and any repository inside the worktree are not
+>   shown at all. A per-mount exclude list can hide more. Nothing outside the worktree can be reached through it.
 > - **What it cannot change (b).** Engine and agent configuration is read-only through the mount: `.claude/`,
 >   `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `.agents/`,
 >   `.codex/`, `.cursor/`, `.cursorrules`, `.gemini/`, `.kimi/`, `.kimi-code/`, `.opencode/`, `opencode.json`,
@@ -2077,14 +2081,15 @@ The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mo
 >   turn-end auto-commit and land. It may run on the user's machine. Secrets in the worktree, such as `.env`, are
 >   readable by it, and since the sandbox reaches the public internet, it can send them anywhere. What it writes is
 >   also read by the session's agent, so it can carry instructions meant to steer the agent. The mount is slower than
->   the sandbox's own disk: every created file and every MiB written waits for the runner (5,000 small files take
->   minutes; a 500 MB write takes 25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file
+>   the sandbox's own disk: a change is answered once the sandbox has queued it and reaches the runner behind it, a
+>   command's exit waits until its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes
+>   about twice as long as on the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file
 >   generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
 > - **Where.** From a Cloud session and other Linux runners. By the owner's decision, mounts from a Mac are not
 >   supported for now. A registered Windows machine refuses the mount until the Windows runner is released.
 > - **When it ends.** When the session unmounts it, when the sandbox stops, or when the session ends.
 > - **Ruled out.** A mount of any directory other than the session's own worktree; a mount with no session (the
->   owner's own shell, S17); a mount of `.git`.
+>   owner's own shell, S17); a writable `.git`, and any git write passed on to the runner.
 
 ### The mount as built
 
@@ -2093,11 +2098,18 @@ The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mo
 - `sandbox_create` and `sandbox_wake` can request a standing mount. `sandbox_mount` attaches to a running sandbox.
   `bg_run {sandbox, mount}` can request a mount for the call, released when the last per-call holder ends.
   The apiserver allows one mount per sandbox. Only the mounting session can reattach it.
-- The runner serves FUSE over the existing sandbox exec relay. It filters and checks paths, enforces permission
-  mode on writes, and acknowledges mutations after applying them to the runner OS. `FSYNC` requests durability.
+- The runner serves FUSE over the existing sandbox exec relay, or, for an Orbit Cloud runner where the profile's
+  `sandbox.mountDirect` is on, over a direct TLS connection to the sandbox's run Pod that falls back to the relay
+  when it drops ([plan §6.13](sandbox-worktree-mount-plan.md#613-the-direct-path-a-cloud-runner-straight-to-the-sandbox-t1)).
+  It filters and checks paths and enforces permission mode on writes. On a read-write mount the daemon writes
+  behind: it answers a change once journalled (2,000 changes or 64 MiB) and the runner applies the journal in order;
+  a command's exit is reported only after its changes are applied, and the command's output names those the runner
+  refused or never got ([plan §6.4.7](sandbox-worktree-mount-plan.md#647-write-behind-w3-w4-adopted-2026-12-09)).
   The daemon can resend in-flight mutations only on a successful reattach to the same live runner mount, where
   request IDs prevent a second application. On a runner restart or after 60 s without reattach, requests fail
   and in-flight mutations are never replayed on a new mount.
+- The worktree's own `.git` is a read-only, filtered view: `git status`, `git diff` and `git log` work in the
+  sandbox, and every git write fails with "Read-only file system".
 - On Linux the runner keeps at least 4 GiB or 5% of the worktree filesystem free, whichever is greater. Each mount
   has a net growth cap of 10 GiB and a net creation cap of 250,000 entries. The turn-end auto-commit disables
   Git hooks after a read-write mount was attached during that turn.

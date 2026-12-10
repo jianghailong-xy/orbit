@@ -4,6 +4,7 @@ package mountfs
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -258,6 +259,8 @@ func TestGitViewStandardCheckout(t *testing.T) {
 	gitIn(t, root, "config", "user.name", "Test")
 	gitIn(t, root, "config", "user.email", "test@example.com")
 	gitIn(t, root, "config", "core.fsmonitor", "/bin/true")
+	gitIn(t, root, "config", "core.checkStat", "default")
+	gitIn(t, root, "config", "core.trustctime", "true")
 	put(t, root, "a.txt", "alpha\n")
 	gitIn(t, root, "add", "a.txt")
 	gitIn(t, root, "commit", "-q", "-m", "init")
@@ -272,6 +275,16 @@ func TestGitViewStandardCheckout(t *testing.T) {
 	cfgText := string(readAllViaMount(t, d, Path{".git", "config"}))
 	if strings.Contains(cfgText, "fsmonitor") {
 		t.Fatalf("fsmonitor leaked in standard checkout:\n%s", cfgText)
+	}
+	// The view always asks git for minimal stat checks: the repository's own values never reach it.
+	cfgPath := filepath.Join(t.TempDir(), "config")
+	mustOK(t, os.WriteFile(cfgPath, []byte(cfgText), 0o644))
+	for key, want := range map[string]string{"core.checkstat": "minimal", "core.trustctime": "false"} {
+		out, err := exec.Command("git", "config", "--file", cfgPath, "--get-all", key).Output()
+		mustOK(t, err)
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("filtered config %s = %q, want only %q:\n%s", key, got, want, cfgText)
+		}
 	}
 	// Bulkread under `.git` serves allowed regular files and skips dirs/hidden names.
 	headEnt := d.ask(OpLookup, RequestBody{Parent: Path{".git"}, Name: "HEAD"}, OK).Entry

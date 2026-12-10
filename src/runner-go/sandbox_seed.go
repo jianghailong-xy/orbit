@@ -69,8 +69,9 @@ var sandboxSeedRetryWait = sandboxBackoff
 // SEEDING's 120 s stall allowance. A variable for the tests.
 var sandboxSeedProgressEvery = 10 * time.Second
 
-// sandboxSeedPreRunning are the states a sandbox passes before SEEDING: the watch waits through them.
-var sandboxSeedPreRunning = map[string]bool{"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true}
+// sandboxSeedPreRunning are the states a sandbox passes before SEEDING: the watch waits through them, and so does a
+// create-time mount. QUEUED is one: a create waiting for capacity goes back to the state it left once room frees.
+var sandboxSeedPreRunning = map[string]bool{"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true, "QUEUED": true}
 
 // sandboxSeedOp is the job socket's request to seed a sandbox this session created with seed checkout.
 const sandboxSeedOp = "sandbox_seed"

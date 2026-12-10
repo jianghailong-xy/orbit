@@ -12,7 +12,7 @@
  * runner's side are the Go tests and the lab.
  *
  *   1. The offer: a Cloud runner's `mounted` says `direct: true`; a runner on a user's machine's does not, nor any
- *      while the switch is off.
+ *      while the switch is off. A reattach's `attached` says it as `mounted` does.
  *   2. The grant: the peer policy is written, exactly the mount's, through the webhook, before the daemon is asked;
  *      then the run Pod's address. `direct-attached` takes the row from the attach that held it at the grant and is
  *      answered `direct-held` (again for a repeat); the socket reports for the mount. The runner's fallback,
@@ -137,7 +137,8 @@ test("a mount's direct path: offer, grant, claim, refusals, the webhook and the 
       exec.stdout(control({ direct: { port: MOUNT_DIRECT_PORT } }));
       return exec.exit(0);
     }
-    if (sub === 'mount' || sub === 'mount-attach') return exec.stdout(control({ mounted: {} }));
+    if (sub === 'mount') return exec.stdout(control({ mounted: {} }));
+    if (sub === 'mount-attach') return exec.stdout(control({ attached: {} }));
     return played(exec);
   };
 
@@ -245,9 +246,14 @@ test("a mount's direct path: offer, grant, claim, refusals, the webhook and the 
 
     const own = await machine();
     const other = await w.running(accountId, own.sessionId);
-    const plain = open(other.id, { op: 'mount', id: mountId() }, own.headers);
+    const plainId = mountId();
+    const plain = open(other.id, { op: 'mount', id: plainId }, own.headers);
     await plain.until(() => plain.controls.some((c) => c.type === 'mounted'), 'mounted');
     assert.deepEqual(plain.controls, [{ type: 'mounted' }], "a runner on a user's machine is never offered the path");
+    const again = open(other.id, { op: 'mount-attach', id: plainId }, own.headers);
+    await again.until(() => again.controls.some((c) => c.type === 'attached'), 'attached');
+    assert.deepEqual(again.controls, [{ type: 'attached' }], 'nor when it reattaches');
+    again.close();
     plain.close();
 
     w.sandbox.mountDirect = false;
@@ -299,6 +305,8 @@ test("a mount's direct path: offer, grant, claim, refusals, the webhook and the 
     assert.deepEqual(grant.controls.at(-1), { type: 'end', reason: 'superseded', message: 'A newer attach took this mount over.' });
     held = await row(at.execId);
     assert.deepEqual([held.mountHolder, held.attachedCount], [3, 1], 'the relay holds it; the closed socket let nothing go');
+    await fallback.until(() => fallback.controls.some((c) => c.type === 'attached'), 'attached');
+    assert.deepEqual(fallback.controls, [{ type: 'attached', direct: true }], 'the reattach is offered the path again');
     fallback.close();
   });
 
