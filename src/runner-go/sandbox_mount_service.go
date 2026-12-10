@@ -86,8 +86,8 @@ func (l *liveMount) settled() bool {
 
 // unappliedListWait bounds how long a drain waits, once its mount is over, for the daemon's list of
 // the changes it had not applied: the list comes with the mount's end, or from the sandbox once it
-// can be reached again.
-const unappliedListWait = 30 * time.Second
+// can be reached again. Tests that cut a link shorten it.
+var unappliedListWait = 30 * time.Second
 
 type sessionMount struct {
 	mu         sync.Mutex

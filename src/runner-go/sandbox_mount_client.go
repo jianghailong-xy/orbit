@@ -130,13 +130,16 @@ func waitMount(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// mountReattachLimit is the runner's L: tests that cut a link shorten it.
+var mountReattachLimit = mountfs.ReattachLimit
+
 // The deadline includes time in an HTTP upgrade and in HELLO/PROVE. A new
 // connection alone never resets L. Only a completed handshake does.
 func retryMount(ctx context.Context, now func() time.Time, wait func(context.Context, time.Duration) error, jitter func(time.Duration) time.Duration, attach func(context.Context) error) error {
 	start := now()
 	delay := 100 * time.Millisecond
 	for {
-		left := mountfs.ReattachLimit - now().Sub(start)
+		left := mountReattachLimit - now().Sub(start)
 		if left <= 0 {
 			return &mountEnd{reason: "timeout", message: "The mount could not reattach within 60 s."}
 		}
@@ -149,7 +152,7 @@ func retryMount(ctx context.Context, now func() time.Time, wait func(context.Con
 		if err == nil || !mountRetryable(err) {
 			return err
 		}
-		left = mountfs.ReattachLimit - now().Sub(start)
+		left = mountReattachLimit - now().Sub(start)
 		if err := wait(ctx, min(max(left, 0), jitter(delay))); err != nil {
 			return err
 		}
