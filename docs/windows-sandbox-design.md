@@ -13,25 +13,26 @@ ephemeral lifecycle of Android. [Linux sandbox design](sandbox-design.md) · [An
 | Decision | v1 contract |
 | --- | --- |
 | D1 · Lifetime | One ephemeral Pod per machine. Restore the image's `clean` RAM checkpoint into a thin writable overlay on local NVMe. Reset the live machine in place. Stop discards its state. Windows has no Ceph PVC, kept storage or `sandbox_wake`. |
-| D2 · Profiles | Offer exactly `win2025-dev` (the default for Windows) and `win11-dev`. Each selects an Orbit image pinned by digest with the same toolchain. Users choose a profile, never a version, an image or a size. |
-| D3 · Size and quota | Both profiles request **2 CPU, 8 GiB memory, 16 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal the requests. The guest has 4 vCPU and 6 GiB. A Windows create takes one of the account's two places and queues under S29 when the cluster is full. |
+| D2 · Profiles | Offer exactly one profile, `win11-dev`, the default for Windows. It selects an Orbit image pinned by digest. Users choose a profile, never a version, an image or a size. |
+| D3 · Size and quota | The profile requests **2 CPU, 8 GiB memory, 16 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal the requests. The guest has 4 vCPU and 6 GiB. A Windows create takes one of the account's two places and queues under S29 when the cluster is full. |
 | D4 · Node | Ship on **workstation (.3)**, sharing its two KVM slots with Android. Raise `sandbox-budget` ephemeral storage **from 8 GiB to 40 GiB**. CPU and memory stay at 4 / 32 GiB. This change is required: at 8 GiB, quota refuses every Windows Pod. |
 | D5 · Interaction | Use the Linux exec operations (`run`, `attach`, `kill`, `tar-in`, `tar-out`) in PowerShell 7, plus Android's one-shot PNG capture and reset. `--seed checkout` places the checkout in `C:\work`. A live viewer, VNC and RDP are deferred to v1.1. |
-| D6 · Licensing | **Owner-only.** Both images are built from Microsoft's evaluation media and rebuilt monthly. No other account gets Windows until the owner settles production licensing. See §9. |
+| D6 · Licensing | **Owner-only.** The image is built from Microsoft's evaluation media and rebuilt monthly. No other account gets Windows until the owner settles production licensing. See §9. |
 
 The owner recorded O1–O5 on 2026-12-08: the plan's recommended options, plus Windows 11 as a second profile that users choose at create time.
+On 2026-12-10 the owner dropped Windows Server 2025: v1 ships `win11-dev` alone, as the default.
 
 ### What W1 and W1b measured
 
 | On .3, 2026-12-08 | Observation |
 | --- | --- |
-| Fresh Pod creation to guest agent ready, checkpoint in memory | win2025-dev: **4.46, 4.69, 5.67, 6.55 s** (W1) and **4.66 s** in the P1 Pod (W1b). win11-dev: **6.11, 6.76, 7.74, 8.62 s** (W1) and **5.0–8.5 s** over 6 runs (W1b). |
+| Fresh Pod creation to guest agent ready, checkpoint in memory | win11-dev: **6.11, 6.76, 7.74, 8.62 s** (W1) and **5.0–8.5 s** over 6 runs (W1b). |
 | Fresh Pod creation to agent ready, checkpoint read cold from NVMe | win11-dev: **10.1, 10.9, 11.6, 12.1 s**. QEMU read the 3.3 GiB of allocated RAM-file pages at 285–354 MiB/s. Each GiB of captured guest RAM adds about 3.4 s cold. |
 | Same, checkpoint read cold from the `data` ZFS pool (RAIDZ1 of USB hard disks) | **38.6 and 40.3 s** (W1b), and **66.5 s** (W1). The pool reads at about 90 MiB/s. **Rule: checkpoints are read only from NVMe.** |
-| In-place reset in the same Pod | **5.90 s** (win2025-dev) and **6.37 s** (win11-dev), measured by W1. |
-| Bounded Go workload: `go build ./...`, `go vet ./...`, `go test` of three `src/runner-go` packages | Exit 0 on both profiles. Pod peaks: **6.50 GiB** memory, **4.00 cores** and **1.26 GiB** scratch (win11-dev), and **6.25 GiB**, **4.02 cores** and **1.42 GiB** (win2025-dev). 0 OOM events, throttling cost ≤ 1.4 s per command. W1, including `npm ci` of `src/web`: **6.87 GiB** memory and **2.34 GiB** scratch, no OOM. |
+| In-place reset in the same Pod | **6.37 s** (win11-dev), measured by W1. |
+| Bounded Go workload: `go build ./...`, `go vet ./...`, `go test` of three `src/runner-go` packages | Exit 0 on win11-dev. Pod peaks: **6.50 GiB** memory, **4.00 cores** and **1.26 GiB** scratch. 0 OOM events, throttling cost ≤ 1.4 s per command. W1, including `npm ci` of `src/web`: **6.87 GiB** memory and **2.34 GiB** scratch, no OOM. |
 | Guest disk | The 64 GiB virtual disks had **46.5–46.9 GB** free. Without a cap, the overlay could outgrow the emptyDir. |
-| Images, compressed / unpacked | win11-dev **12.08 / 17.24 GiB**. win2025-dev **13.40 / 18.48 GiB**. Plus a 0.23 GiB runtime image shared by both. On disk, each profile revision takes **29.3 / 31.9 GiB**, because containerd keeps the compressed blobs next to the unpacked snapshot. |
+| Images, compressed / unpacked | win11-dev **12.08 / 17.24 GiB**, plus a 0.23 GiB runtime image. On disk, one revision takes **29.3 GiB**, because containerd keeps the compressed blobs next to the unpacked snapshot. |
 | Node disk `/` (containerd's store, NVMe) | 936.39 GiB, **83.04 % used** before any Windows pull. Kubelet image GC starts at 85 %. |
 | Network | passt with `--no-map-gw` in the P1 Pod (§4): the guest reached public DNS and HTTPS. All 15 private targets, cluster DNS over TCP and UDP, and `10.0.2.2` on 18 ports got no connection and no data. The outer Pod had **0 TCP LISTEN sockets** in every census, and every bound UDP socket was passt's connected per-flow socket. A second Pod's 185 packets never reached the outer Pod's namespace. |
 
@@ -41,7 +42,7 @@ Secrets, node profiles or checkpoints. [W1](orbit-task:35ApFPPiHYrE0G0BCF0hz) ·
 
 **Not available to W2: W4 records these.** None of these figures is estimated in this document:
 - The native containerd pull time, and the fresh-Pod restore from containerd's own store. `/` was already past 80 %, so no native pull was made. The cold-NVMe runs model this path.
-- The cold-boot time per profile. Cold boot is a build step, never a create path.
+- The cold-boot time. Cold boot is a build step, never a create path.
 - virtio-serial throughput for a 1 GiB copy. W1 verified the transfers, but its numbers are on its runner and could not be reached.
 - Clock skew right after restore and after `set-time`. The canary's bound stays at < 2 s after `set-time` (§5).
 - The named QEMU CPU model and the exact machine type W1 used.
@@ -78,7 +79,7 @@ Linux and Android are unaffected.
 | `enabled` | Boolean. |
 | `nodeSelector` | Exact map. On .3: `kubernetes.io/hostname=workstation`, `kubernetes.io/os=linux`, `kubernetes.io/arch=amd64`. |
 | `kvmResourceName`, `kvmGid` | `devices.kubevirt.io/kvm` and the numeric group of `/dev/kvm` on the node (**105** on .3). |
-| `profiles` | Map keyed by the two D2 identifiers. Each entry: `image` (trusted registry/repository plus `@sha256:` and 64 hex digits), `cpuMillis: 2000`, `cpuLimitMillis: 4000`, `memoryMiB: 8192`, `ephemeralMiB: 16384`, `guestCpus: 4`, `guestMemoryMiB: 6144`. `win11-dev` also requires `tpm: true, secureBoot: true`. These keys are refused on `win2025-dev`. |
+| `profiles` | Map keyed by the D2 identifier, `win11-dev`. Its entry: `image` (trusted registry/repository plus `@sha256:` and 64 hex digits), `cpuMillis: 2000`, `cpuLimitMillis: 4000`, `memoryMiB: 8192`, `ephemeralMiB: 16384`, `guestCpus: 4`, `guestMemoryMiB: 6144`, `tpm: true`, `secureBoot: true`. |
 | `canary` | Defaults `intervalSeconds: 600`, `deadlineSeconds: 180`, `bootTimeoutSeconds: 60`. Positive whole seconds, with the deadline above the boot timeout. 60 s is five times the slowest cold-NVMe restore. |
 
 There is **no key Secret field**. The guest exposes no network service, and the control channel is a private
@@ -87,13 +88,12 @@ selector or probe set, and sizes outside D3. These are operator inputs. A create
 
 | Profile | Guest | Extra outer-Pod pieces | Evaluation window |
 | --- | --- | --- | --- |
-| `win2025-dev` (default) | Windows Server 2025 Datacenter Evaluation, Desktop Experience. Same build family as GitHub `windows-latest` and the existing Windows runners. | none | 180 days |
-| `win11-dev` | Windows 11 Enterprise Evaluation, current GA release, x64. A local autologon account is created by `autounattend.xml`: no Microsoft account, OOBE skipped. | **swtpm** (TPM 2.0, non-root, state in `/scratch/run/tpm`, control on a 0600 Unix socket) and **OVMF Secure Boot** with Microsoft keys enrolled in the baked VARS | 90 days |
+| `win11-dev` (default) | Windows 11 Enterprise Evaluation, current GA release, x64. A local autologon account is created by `autounattend.xml`: no Microsoft account, OOBE skipped. | **swtpm** (TPM 2.0, non-root, state in `/scratch/run/tpm`, control on a 0600 Unix socket) and **OVMF Secure Boot** with Microsoft keys enrolled in the baked VARS | 90 days |
 
-**Choosing a profile.** `win2025-dev` is the default. It matches CI and the repository's Windows targets, so use it for
-`go test` of `src/runner-go`, Node and PowerShell work. Choose `win11-dev` for client-OS behaviour: desktop apps,
-Electron, and Edge/WebView2 as users see them. Pass it as `--profile win11-dev` in the CLI or `profile: "win11-dev"` in MCP. Any other value is `400 WINDOWS_PROFILE_UNKNOWN`.
-Each profile has its own digest, canary and readiness, so a broken `win11-dev` refuses only `win11-dev` creates.
+**The profile.** `win11-dev` is the only profile and the default. Use it for `go test` of `src/runner-go`, Node and
+PowerShell work, and for client-OS behaviour: desktop apps, Electron, and Edge/WebView2 as users see them. Omit the
+profile, or pass `--profile win11-dev` in the CLI or `profile: "win11-dev"` in MCP. Any other value is `400 WINDOWS_PROFILE_UNKNOWN`.
+The profile has its own digest, canary and readiness, so a broken `win11-dev` refuses only Windows creates.
 
 **Image build.** Pin every input by URL and SHA-256 in `deploy/managed-runner/windows-sandbox-image/image.lock`:
 - QEMU (Debian trixie, ≥ 9.0 for `mapped-ram`), OVMF, passt (`0.0~git20250503.587980c` qualified in W1b), swtpm, `virtio-win`, and the evaluation ISO.
@@ -139,7 +139,7 @@ Pick the next free numbers across `main`, `project/*` and pushed `orbit/*` (`225
 
 | Kind | Required row shape |
 | --- | --- |
-| `WINDOWS` | `windowsProfile` in (`win2025-dev`, `win11-dev`), `androidProfile IS NULL`, `pvcName IS NULL`, `diskGiB=reservedDiskGiB=reservedAttachments=0`. `seedRequested` may be true. Freeze the image ref, digest and D3 size on create. |
+| `WINDOWS` | `windowsProfile` = `win11-dev`, `androidProfile IS NULL`, `pvcName IS NULL`, `diskGiB=reservedDiskGiB=reservedAttachments=0`. `seedRequested` may be true. Freeze the image ref, digest and D3 size on create. |
 
 An admitted Windows create holds `reservedCpu=2000`, `reservedMemoryMiB=8192`, `reservedEphemeralMiB=16384` and
 `reservedPods=1`. Guard every PVC operation by kind, as for Android: sweep, account deletion, orphan reconciliation and disk accounting.
@@ -252,14 +252,14 @@ spec:
 
 The Pod stays within Pod Security "restricted". Both profiles are node files (§9), and admission allows exactly these two names.
 
-**Canary shape.** Build the same Pod for each profile with these changes:
+**Canary shape.** Build the same Pod for the profile with these changes:
 - name it `sandbox-windows-canary-<uuid>`;
 - omit the sandbox-ID label and set `orbit.dev/sandbox-pod=canary`;
 - replace `serve` with `canary`;
 - set `activeDeadlineSeconds` from `canary.deadlineSeconds`.
 
 It uses the profile's real image, selector, resources and security profiles. PID 1 performs §5's proofs and exits. There is no row, relay or billing.
-Delete it after success, failure or a no-room retry. Each canary holds 2 CPU of quota and a KVM slot for about a minute. Run the two serially, after any due Android canary.
+Delete it after success, failure or a no-room retry. The canary holds 2 CPU of quota and a KVM slot for about a minute. Run it after any due Android canary.
 
 **Admission.** Extend the existing fail-closed sandbox Pod and exec webhooks. The manager and the webhook both build the
 template from the same row and the trusted deployment profile.
@@ -519,8 +519,8 @@ stream:u32be | kind:u8 | length:u32be | payload      (payload ≤ 64 KiB)
 
 ## 8. API, runner and owner surfaces
 
-**Create.** The runner and owner sandbox POST routes accept `kind: WINDOWS` and `profile` (`win2025-dev`, the Windows
-default, or `win11-dev`). `purpose`, `ttlMinutes` and the eligibility, account-switch and permission-mode checks are unchanged.
+**Create.** The runner and owner sandbox POST routes accept `kind: WINDOWS` and `profile` (`win11-dev`, the Windows
+default and its only value). `purpose`, `ttlMinutes` and the eligibility, account-switch and permission-mode checks are unchanged.
 `seed: checkout` is accepted. A size or image override is `400 WINDOWS_PROFILE_FIXED`. A Windows profile on a Linux or Android create is a 400.
 The DTO's kind enum gains `WINDOWS`. `SandboxView.profile` is `androidProfile ?? windowsProfile`. For Windows, `diskGiB=0`,
 `diskUsedBytes=null` and `purgeAt=null`. Old payloads without `kind` render as Linux. Native clients must tolerate
@@ -549,7 +549,7 @@ Output, citing a `bgj_…`, reattach and kill work as on Linux.
 `git clone` the bundle into `C:\work`, then apply the uncommitted changes. The same `.env` warning applies.
 
 **MCP.** `sandbox_create.inputSchema` takes `kind: enum["linux","android","windows"]` and
-`profile: enum["api36-phone","api36-tablet","win2025-dev","win11-dev"]`, validated per kind. The shared output schema
+`profile: enum["api36-phone","api36-tablet","win11-dev"]`, validated per kind. The shared output schema
 gains `kind: WINDOWS`. `sandbox_wake` and `sandbox_mount` stay Linux-only. The guide documents pwsh semantics for
 `bg_run {sandbox}` and says "Windows paths are C:/work/…".
 
@@ -565,7 +565,7 @@ gains `kind: WINDOWS`. `sandbox_wake` and `sandbox_mount` stay Linux-only. The g
 | `mount` options, mount, reattach or unmount | `400 SANDBOX_WINDOWS_ACTION_UNSUPPORTED` | "Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp." |
 | `adb` | `400 SANDBOX_WINDOWS_ACTION_UNSUPPORTED` | "This sandbox runs Windows. Use orbit sandbox exec." |
 | Screenshot or reset on Linux | `400 SANDBOX_ANDROID_REQUIRED` | "This operation requires an Android or Windows sandbox." |
-| Profile outside D2 | `400 WINDOWS_PROFILE_UNKNOWN` | "Windows profiles are win2025-dev and win11-dev." |
+| Profile outside D2 | `400 WINDOWS_PROFILE_UNKNOWN` | "The Windows profile is win11-dev." |
 | Image or size override | `400 WINDOWS_PROFILE_FIXED` | "A Windows sandbox's image and size come from its profile." |
 | A path that is not drive-absolute | `400 SANDBOX_EXEC_BAD_REQUEST` | "A Windows sandbox path is drive-absolute, as in C:/work/out.txt." |
 | Windows off | `403 WINDOWS_SANDBOX_DISABLED` | "Windows sandboxes are turned off on this deployment." |
@@ -580,7 +580,7 @@ Runner-only operations validate the kind and refuse locally before reading the c
 Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another account still gets 404.
 
 **Web copy.** A mock board comes first (`docs/mocks/windows-sandbox/`), and work waits for the owner's OK. The copy:
-- The Session Sandboxes strip and Settings → Sandboxes show the purpose and "Windows · win2025-dev" or "Windows · win11-dev".
+- The Session Sandboxes strip and Settings → Sandboxes show the purpose and "Windows · win11-dev".
 - Queued rows read "Queued · position N".
 - The stop confirmation reads "Stopping this Windows sandbox deletes its files and installed programs."
 - "Resetting" shows during a reset. Purged history reads "Stopped · Files deleted" with the stop reason.
@@ -603,26 +603,25 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
 3. **Quota.** Patch `sandbox-budget` `requests.ephemeral-storage` and `limits.ephemeral-storage` from 8Gi to **40Gi**, with the owner's approval.
    CPU, memory and Pods are unchanged. The manager never changes the quota.
 4. **Disk headroom on `/`. This is a prerequisite, and it is not met today.** `/` is at 83.04 %, and kubelet image GC starts at 85 %.
-   - One revision of one profile takes 29.32 GiB (`win11-dev`) or 31.88 GiB (`win2025-dev`).
-   - Both profiles take 61.20 GiB. Rolling one profile at a time adds at most one more revision, 93.08 GiB at the peak.
-   - Keeping `/` at or under 80 % means freeing **89.64 GiB** for both profiles at steady state, and **121.52 GiB** to roll them monthly one at a time.
+   - One revision of `win11-dev` takes 29.32 GiB. Rolling to a new revision adds at most one more, 58.64 GiB at the peak.
+   - Keeping `/` at or under 80 % means freeing **57.76 GiB** at steady state, and **87.08 GiB** to roll it monthly.
    - Retire the old revision after its rows drain.
 
    The owner decides how to make that room on .3: prune, a larger disk, or a dedicated node (O3). No native pull may happen before that.
-5. **Images.** Build both profiles on .3 itself (named CPU model, pinned machine type) from `image.lock`. Publish them by digest to
-   `10.66.0.3:30500` and pre-pull them on .3. Optionally pre-read each `clean.state` once on the node after the pull,
-   outside any Pod, so that restores read from memory. Qualify four consecutive fresh creates per profile at **< 30 s from
+5. **Images.** Build the profile on .3 itself (named CPU model, pinned machine type) from `image.lock`. Publish it by digest to
+   `10.66.0.3:30500` and pre-pull it on .3. Optionally pre-read its `clean.state` once on the node after the pull,
+   outside any Pod, so that restores read from memory. Qualify four consecutive fresh creates at **< 30 s from
    Pod creation to agent ready and §5's checks**, and a reset at < 20 s, at the shipping limits. W4 records the native pull time and the
    containerd-store restore here.
 6. **Deploy and lab.** Apply the schema, then deploy kind-aware readers, workers, relay, admission and clients before
    enabling Windows. In the lab and in a `.3` scratch namespace (W8), verify:
    - only the allowed shapes pass;
-   - both canaries complete;
+   - the canary completes;
    - the guest probes have §5's outcomes;
    - Linux and Android readiness and lifecycles still pass with Windows disabled or broken;
    - one Windows machine beside Android, two Windows machines, the account cap, queue and cancellation;
    - reset racing stop, idle and TTL expiry, and every watchdog reason.
-7. **Production (W9).** Back up the profile, add `sandbox.windows`, and recreate the apiserver. Verify both live canaries and the security matrix.
+7. **Production (W9).** Back up the profile, add `sandbox.windows`, and recreate the apiserver. Verify the live canary and the security matrix.
    Then pass one real test: `bg_run {sandbox}` running `go test` of `src/runner-go` on a seeded checkout. Also verify:
    - a GUI screenshot;
    - a reset that removes a marker file and an installed program and keeps the Pod UID and TTL;
@@ -630,12 +629,12 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
 
    Update [Sandbox operations](sandbox-operations.md) and the [.3 deployment record](managed-runner-k3s-xfs-deployment.md).
 
-**Licensing posture (O1).** Both profiles run Microsoft **evaluation** editions: Windows Server 2025 Datacenter
-Evaluation (180 days) and Windows 11 Enterprise Evaluation (90 days). They serve **only the owner's own account**. The deployment's
+**Licensing posture (O1).** The profile runs a Microsoft **evaluation** edition: Windows 11 Enterprise Evaluation
+(90 days). It serves **only the owner's own account**. The deployment's
 account eligibility must keep every other account off `kind=WINDOWS`. Images are rebuilt **monthly after Patch Tuesday**, which also
 renews the evaluation clock. The canary refuses a profile with fewer than 14 days left, so a missed rebuild ends in a
 refusal, never in an expired guest. Before any other account gets Windows, the owner settles production licensing (for example
-SPLA through a provider). Windows 11 on hosted hardware is the more restricted case. This document records the posture.
+SPLA through a provider). Windows 11 on hosted hardware is a restricted case. This document records the posture.
 It is not legal advice.
 
 To turn off Windows, set `sandbox.windows.enabled=false`. That refuses new creates, cancels the queue, closes relays and purges
