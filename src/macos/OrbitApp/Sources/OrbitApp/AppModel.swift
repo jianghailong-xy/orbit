@@ -545,8 +545,9 @@ final class AppModel {
     private var trashingSessions: Set<String> = []
     /// The last badge string written to the OS (dock tile / app icon). Both writes cross a process
     /// boundary, so an unchanged snapshot skips them — `didWriteBadge` keeps the FIRST snapshot after
-    /// launch/sign-in writing even when it matches the initial value, since a badge set by a silent
-    /// push while the app was backgrounded has to be reconciled down. See docs/cross-platform-badge-sync.md.
+    /// launch, sign-in, or returning to the foreground (`invalidateOSBadge`) writing even when it
+    /// matches the previous value, since an APNs push while backgrounded can move the OS icon badge
+    /// behind `lastBadge`. See docs/cross-platform-badge-sync.md.
     private var lastBadge: String?
     private var didWriteBadge = false
     /// iOS: the "needs you" id set the delivered-notification reconcile last ran for. nil until the
@@ -2309,8 +2310,10 @@ final class AppModel {
         do {
             guard case .list(let list) = try await reader.read() else {
                 // Unchanged: `sessions` is still the list the server has, so there is nothing to
-                // adopt or announce. The review-due timer re-arms against it, as an adopted snapshot does.
+                // adopt or announce. The review-due timer re-arms against it, as an adopted snapshot does,
+                // and a foreground return still reconciles the OS badge against what we hold.
                 scheduleReviewDueRefresh(sessions)
+                syncOSBadge(menuSummary.badge)
                 return true
             }
             openListFromLaunchSnapshot = false
@@ -2324,6 +2327,7 @@ final class AppModel {
                 for change in poll.changes { applySessionRow(.replace(index: change.index, row: change.row)) }
                 if poll.reordered { adoptOpenOrder(list) }
                 scheduleReviewDueRefresh(sessions)
+                syncOSBadge(menuSummary.badge)
             } else {
                 applySessionSnapshot(list)
             }
@@ -2383,13 +2387,10 @@ final class AppModel {
         let summary = MenuBar.summary(from: list)
         if summary != menuSummary { menuSummary = summary }
         if menuBarBadge != summary.badge { menuBarBadge = summary.badge }
-        if !didWriteBadge || lastBadge != summary.badge {
-            didWriteBadge = true
-            lastBadge = summary.badge
-            updateDockBadge(summary.badge)
-        }
         #if os(iOS)
-        reconcileDeliveredApprovals(Set(SessionGrouping.group(list).needsYou.map(\.id)))
+        syncOSBadge(summary.badge, needsYou: Set(SessionGrouping.group(list).needsYou.map(\.id)))
+        #else
+        syncOSBadge(summary.badge)
         #endif
         // Share to Orbit: the picker's snapshot follows the list, and a share waiting for the list
         // (to know whether its session is still there) is staged now (ShareHandoff.swift).
@@ -2485,12 +2486,11 @@ final class AppModel {
         }
         if derived.menu != menuSummary { menuSummary = derived.menu }
         if menuBarBadge != derived.menu.badge { menuBarBadge = derived.menu.badge }
-        if lastBadge != derived.menu.badge {
-            lastBadge = derived.menu.badge
-            updateDockBadge(derived.menu.badge)
-        }
         #if os(iOS)
-        if needsYouIDsMoved { reconcileDeliveredApprovals(Set(derived.needsYou.map(\.id))) }
+        syncOSBadge(derived.menu.badge,
+                    needsYou: needsYouIDsMoved ? Set(derived.needsYou.map(\.id)) : nil)
+        #else
+        syncOSBadge(derived.menu.badge)
         #endif
         return true
     }
@@ -5913,6 +5913,31 @@ final class AppModel {
         guard let api else { return }
         _ = try? await api.sendTurn(sessionID: sessionID,
                                     SessionTurnRequest(clientTurnId: UUID().uuidString, content: text))
+    }
+
+    /// Back in the foreground: an APNs alert or silent push while away may have changed the OS
+    /// icon badge or Notification Center behind `lastBadge` / `lastNeedsYou`, so the next
+    /// server-answered Open list reconciles both even when the count matches what we last wrote.
+    func invalidateOSBadge() {
+        didWriteBadge = false
+        lastNeedsYou = nil
+    }
+
+    /// Write the OS badge (dock tile / app icon) and reconcile iOS delivered approval banners when
+    /// the count changed or hasn't been written since launch, sign-in, or returning from background.
+    private func syncOSBadge(_ badge: String?, needsYou: Set<String>? = nil) {
+        if !didWriteBadge || lastBadge != badge {
+            didWriteBadge = true
+            lastBadge = badge
+            updateDockBadge(badge)
+        }
+        #if os(iOS)
+        if let needsYou {
+            reconcileDeliveredApprovals(needsYou)
+        } else if lastNeedsYou == nil {
+            reconcileDeliveredApprovals(Set(needsYouSessions.map(\.id)))
+        }
+        #endif
     }
 
     private func updateDockBadge(_ badge: String?) {

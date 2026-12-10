@@ -940,6 +940,60 @@ describe('DAG change approval', () => {
     expect(html).toContain('approval-tool-chip');
     expect(html).toContain('ls -la');
   });
+
+  it('keeps Always allow single-line and lists remembered rules in the footer scope row', () => {
+    const command =
+      'W=/tmp/orbit-release-0.2.2-beta.4 && git fetch origin --tags && git worktree add --detach "$W" origin/main && cd "$W" && .agents/skills/release/scripts/release.sh 0.2.2-beta.4 && git worktree remove --force "$W"';
+    const html = renderToStaticMarkup(
+      <ApprovalPanel
+        approval={{ id: 'b2', toolName: 'Bash', input: { command } } as ApprovalInfo}
+        onDecide={() => {}}
+      />,
+    );
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const card = doc.querySelector('.approval-card.is-tool-call');
+    expect(card, 'plain tool card should carry is-tool-call').not.toBeNull();
+
+    const actionButtons = [...card!.querySelectorAll('.approval-actions button')];
+    expect(actionButtons.map((b) => b.textContent?.trim())).toEqual(['Approve', 'Always allow', 'Reject']);
+    // No rule chips stuffed inside the button itself, so long paths cannot blow up the action row or clip Reject.
+    expect(card!.querySelector('.approval-actions .approval-rule')).toBeNull();
+
+    const scope = card!.querySelector('.approval-remember-scope');
+    expect(scope).not.toBeNull();
+    expect([...scope!.querySelectorAll('.approval-rule')].map((el) => el.textContent)).toEqual([
+      'git fetch',
+      'git worktree',
+      'cd',
+      '.agents/skills/release/scripts/release.sh',
+    ]);
+  });
+
+  it('collapses remembered rules past six into a +N more pill', () => {
+    const command =
+      'git fetch origin && git status && git diff && npm ci && npm run build && npm test && git push origin HEAD';
+    const html = renderToStaticMarkup(
+      <ApprovalPanel
+        approval={{ id: 'b3', toolName: 'Bash', input: { command } } as ApprovalInfo}
+        onDecide={() => {}}
+      />,
+    );
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelectorAll('.approval-remember-scope .approval-rule')).toHaveLength(6);
+    expect(doc.querySelector('.approval-remember-scope .approval-rule-more')?.textContent).toBe('+1 more');
+  });
+
+  it('omits the remember scope row when rememberable is false', () => {
+    const html = renderToStaticMarkup(
+      <ApprovalPanel
+        approval={{ id: 'b4', toolName: 'Bash', input: { command: 'npm test' } } as ApprovalInfo}
+        onDecide={() => {}}
+        rememberable={false}
+      />,
+    );
+    expect(html).not.toContain('approval-remember-scope');
+    expect(html).not.toContain('Always allow');
+  });
 });
 
 /**

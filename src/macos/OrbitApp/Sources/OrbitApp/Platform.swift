@@ -566,6 +566,7 @@ private struct WebWindowChrome: NSViewRepresentable {
         private let windowObservers = ObserverBag()
         private let titlebarObservers = ObserverBag()
         private var lastReportedFullScreen: Bool?
+        private var enteringFullScreen = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -579,12 +580,45 @@ private struct WebWindowChrome: NSViewRepresentable {
                 windowObservers.clear()
                 titlebarObservers.clear()
                 observedTitlebarView = nil
+                enteringFullScreen = false
                 return
             }
             if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
             if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
+            if configuredWindow !== window {
+                configuredWindow = window
+                cachedSplit = nil
+                observedTitlebarView = nil
+                enteringFullScreen = false
+                window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
+                installWindowObservers(for: window)
+                reportFullScreen(window.styleMask.contains(.fullScreen))
+            }
+            let fullScreen = window.styleMask.contains(.fullScreen) || enteringFullScreen
+            syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+            if cachedSplit == nil, let content = window.contentView {
+                cachedSplit = Self.firstSplitView(in: content)
+            }
+            if let split = cachedSplit {
+                SplitDividerHiding.apply(to: split)
+            }
+            positionTrafficLights(in: window)
+        }
+
+        /// Keeps the empty unified `NSToolbar` attached only in windowed mode, where it expands the
+        /// titlebar so traffic lights at `center_y = 30pt` are never clipped. In native fullscreen,
+        /// AppKit hoists any attached `NSToolbar` into a permanent opaque white `NSToolbarFullScreenWindow`
+        /// strip across the top of the window; detaching it lets macOS use its auto-hiding fullscreen
+        /// titlebar sheet with zero reserved top bar.
+        private func syncUnifiedToolbar(for window: NSWindow, fullScreen: Bool) {
+            if fullScreen {
+                if window.toolbar?.identifier == Self.unifiedToolbarID {
+                    window.toolbar = nil
+                }
+                return
+            }
             if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
             if window.toolbar == nil {
                 let toolbar = NSToolbar(identifier: Self.unifiedToolbarID)
@@ -595,50 +629,49 @@ private struct WebWindowChrome: NSViewRepresentable {
             } else if window.toolbar?.showsBaselineSeparator == true {
                 window.toolbar?.showsBaselineSeparator = false
             }
-            if configuredWindow !== window {
-                configuredWindow = window
-                cachedSplit = nil
-                observedTitlebarView = nil
-                window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
-                installWindowObservers(for: window)
-                reportFullScreen(window.styleMask.contains(.fullScreen))
-            }
-            if cachedSplit == nil, let content = window.contentView {
-                cachedSplit = Self.firstSplitView(in: content)
-            }
-            if let split = cachedSplit {
-                SplitDividerHiding.apply(to: split)
-            }
-            positionTrafficLights(in: window)
         }
 
         private func installWindowObservers(for window: NSWindow) {
             let nc = NotificationCenter.default
             windowObservers.replace(with: [
-                nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = true
+                        if let window {
+                            self?.syncUnifiedToolbar(for: window, fullScreen: true)
+                        }
                         self?.onFullScreenTransition?(true)
                         self?.reportFullScreen(true)
                     }
                 },
                 nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = false
                         self?.onFullScreenTransition?(false)
                         guard let window else { return }
-                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                        let fullScreen = window.styleMask.contains(.fullScreen)
+                        self?.syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+                        self?.reportFullScreen(fullScreen)
+                        if !fullScreen {
+                            self?.positionTrafficLights(in: window)
+                        }
                     }
                 },
                 nc.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = false
                         self?.onFullScreenTransition?(true)
                         self?.reportFullScreen(false)
                     }
                 },
                 nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = false
                         self?.onFullScreenTransition?(false)
                         guard let window else { return }
-                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                        let fullScreen = window.styleMask.contains(.fullScreen)
+                        self?.syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+                        self?.reportFullScreen(fullScreen)
                         self?.positionTrafficLights(in: window)
                         DispatchQueue.main.async { [weak self, weak window] in
                             guard let window else { return }
@@ -692,6 +725,7 @@ private struct WebWindowChrome: NSViewRepresentable {
         /// Skips repositioning in native fullscreen so macOS owns the hover-revealed fullscreen titlebar sheet.
         private func positionTrafficLights(in window: NSWindow) {
             guard !window.styleMask.contains(.fullScreen) else { return }
+            guard !enteringFullScreen else { return }
             let buttons = [
                 window.standardWindowButton(.closeButton),
                 window.standardWindowButton(.miniaturizeButton),

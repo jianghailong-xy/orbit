@@ -194,7 +194,7 @@ describe('Machines in the account menu', () => {
     expect(accountRow('Orbit Cloud')!.querySelector('.tp-account-machine-dot')!.getAttribute('data-online')).toBe(dot);
   });
 
-  it('pins Orbit Cloud first, marked, with a line before your own machines in their order', async () => {
+  it('pins Orbit Cloud first, marked, with no line before your own machines in their order', async () => {
     runners = [
       { id: 'r1', name: 'mbp', displayName: 'MacBook Pro', online: true },
       { id: 'r2', name: 'orbit-cloud', online: true, managed: true },
@@ -212,7 +212,7 @@ describe('Machines in the account menu', () => {
     const rows = [...level.children].map((row) =>
       row.getAttribute('role') === 'separator' ? '—' : (row.textContent ?? ''),
     );
-    expect(rows).toEqual(['Orbit Cloud', '—', 'MacBook Pro', 'old-linuxOffline', '—', 'Add a machine']);
+    expect(rows).toEqual(['Orbit Cloud', 'MacBook Pro', 'old-linuxOffline', '—', 'Add a machine']);
     expect(accountRow('Orbit Cloud')!.querySelector('.tp-account-machine-cloud .anticon-cloud')).not.toBeNull();
     expect(accountRow('MacBook Pro')!.querySelector('.tp-account-machine-cloud')).toBeNull();
   });
