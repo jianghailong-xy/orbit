@@ -29,7 +29,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { admitRunner, RUNNER_OWNER_STATE } from '../runner-api/runner-auth.guard';
 import type { KubeExec } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
-import { SANDBOX_INIT } from './managed-sandbox-pods';
+import { SANDBOX_INIT, WINDOWS_CONTAINER } from './managed-sandbox-pods';
 import { SandboxControl } from './sandbox-control';
 import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
 import {
@@ -82,11 +82,13 @@ import {
   type SupervisorMount,
 } from './sandbox-mount-records';
 import {
+  checkExecPaths,
   controlMessage,
   ctlCommand,
   endMessage,
   ExecQueryRefused,
   encodeFrame,
+  execKindRefusal,
   FrameReader,
   KIND_CONTROL,
   KIND_MOUNT,
@@ -97,6 +99,9 @@ import {
   message,
   parseExecQuery,
   SANDBOX_COPY_MAX_BYTES,
+  SANDBOX_EXEC_BAD_REQUEST,
+  WINDOWS_RUN_RECORD_MAX,
+  windowsRunRecord,
   type ExecRequest,
 } from './sandbox-exec-protocol';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
@@ -196,6 +201,11 @@ class Refusal extends Error {
   }
 }
 
+/** The row's image environment, as the strings it holds. */
+function imageEnvOf(sandbox: Pick<ManagedSandbox, 'imageEnv'>): string[] {
+  return Array.isArray(sandbox.imageEnv) ? (sandbox.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
+}
+
 function asBuffer(data: Buffer | ArrayBuffer | Buffer[]): Buffer {
   if (Buffer.isBuffer(data)) return data;
   if (Array.isArray(data)) return Buffer.concat(data);
@@ -277,7 +287,7 @@ export class ExecRelay {
 
   constructor(
     private readonly deps: SandboxExecDeps,
-    readonly sandbox: Pick<ManagedSandbox, 'id' | 'accountId' | 'podName' | 'imageEnv' | 'imageWorkingDir'>,
+    readonly sandbox: Pick<ManagedSandbox, 'id' | 'accountId' | 'podName' | 'imageEnv' | 'imageWorkingDir'> & { kind?: ManagedSandbox['kind'] },
     private readonly request: ExecRequest,
     private readonly attachment: ExecAttachment | MountAttachment | null,
     private readonly onEnd: (relay: ExecRelay) => void,
@@ -289,8 +299,13 @@ export class ExecRelay {
     this.mountAt = this.mounting && attachment && 'holder' in attachment ? attachment : null;
   }
 
+  /** The Android-shaped ops: adb, and the one-shot screenshot and reset that Windows takes too. */
   private get android(): boolean {
     return this.request.op === 'adb' || this.request.op === 'emu-reset' || this.request.op === 'emu-screenshot';
+  }
+
+  private get windows(): boolean {
+    return this.sandbox.kind === 'WINDOWS';
   }
 
   private get mounting(): boolean {
@@ -316,6 +331,14 @@ export class ExecRelay {
   /** The WebSocket is open: start the `ctl` in the run Pod and relay both ways. */
   async start(ws: WsSocket): Promise<void> {
     this.ws = ws;
+    const request = this.request;
+    if (this.windows && request.op === 'run') {
+      // A Windows run's command is its first stdin record (§7): first in the stdin chain, before any client message.
+      const record = windowsRunRecord(request, imageEnvOf(this.sandbox));
+      this.stdinChain = this.stdinChain.then(async () => {
+        if (!this.ended && this.exec) await this.exec.write(record);
+      }).catch(() => undefined);
+    }
     ws.on('message', (data, isBinary) => {
       if (this.android && (!isBinary || asBuffer(data).length === 0)) this.end('client', 'Invalid Android frame', 1002);
       else if (isBinary) this.fromClient(asBuffer(data));
@@ -338,8 +361,8 @@ export class ExecRelay {
           if (!row || row.state !== 'RUNNING') {
             if (row?.state === 'EXITED' && row.exitCode === 0) {
               this.send(controlMessage({ type: 'exit', code: 0 }));
-              this.end('sandbox', 'Android reset completed');
-            } else this.fail('Android reset failed.');
+              this.end('sandbox', `${this.windows ? 'Windows' : 'Android'} reset completed`);
+            } else this.fail(`${this.windows ? 'Windows' : 'Android'} reset failed.`);
             return;
           }
           await new Promise(resolve => setTimeout(resolve, 1000));
@@ -349,8 +372,8 @@ export class ExecRelay {
     }
     if (op === 'emu-screenshot') this.send(controlMessage({ type: 'started' }));
     const frames = op === 'adb' || op === 'run' || op === 'attach' || this.mounting;
-    const env = Array.isArray(this.sandbox.imageEnv) ? (this.sandbox.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
-    const command = ctlCommand(this.request, { env, workingDir: this.sandbox.imageWorkingDir });
+    const env = imageEnvOf(this.sandbox);
+    const command = ctlCommand(this.request, { env, workingDir: this.sandbox.imageWorkingDir }, this.sandbox.kind ?? 'LINUX');
     const query = op === 'kill' || op === 'unmount' || op === 'mount-direct';
     const out: Buffer[] = [];
     const since = this.deps.now();
@@ -358,7 +381,7 @@ export class ExecRelay {
     try {
       exec = await this.deps.runtime.lifecycle.kube.exec(this.sandbox.podName!, {
         command,
-        ...(this.android && { container: 'emulator' }),
+        ...(this.windows ? { container: WINDOWS_CONTAINER } : this.android && { container: 'emulator' }),
         stdin: frames || op === 'tar-in',
         onStdout: (chunk) => {
           if (frames) this.fromCtl(chunk);
@@ -371,7 +394,7 @@ export class ExecRelay {
         },
       });
     } catch (error) {
-      if (this.android) return this.end('server', 'The Android relay could not reach the device', 1011);
+      if (this.android) return this.end('server', `The ${this.windows ? 'Windows' : 'Android'} relay could not reach the ${this.windows ? 'machine' : 'device'}`, 1011);
       // A mount that never reached the sandbox is not one to reattach to.
       this.fail(`The sandbox could not be reached: ${(error as Error).message}`, op === 'mount' ? 1000 : 1011);
       return;
@@ -441,7 +464,9 @@ export class ExecRelay {
   /** The sandbox stopped under the command (§8, "close on stop"). */
   private stopped(stopReason: string | null): void {
     if (this.android) {
-      this.send(controlMessage({ type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: 'The Android device stopped or reset.' }));
+      this.send(controlMessage(this.windows
+        ? { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'SANDBOX_RESET', message: 'The Windows sandbox stopped or reset.' }
+        : { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: 'The Android device stopped or reset.' }));
     } else if (this.mounting || this.directing) {
       this.send(controlMessage({ type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', ...(stopReason ? { stopReason } : {}) }));
     } else if (this.request.op === 'run' || this.request.op === 'attach') {
@@ -879,7 +904,7 @@ export class ExecRelay {
     if (this.ended) return;
     this.copied += chunk.length;
     if (this.request.op === 'emu-screenshot') {
-      if (this.copied > (32 << 20)) return this.fail('Android capture exceeds 32 MiB.');
+      if (this.copied > (32 << 20)) return this.fail(`${this.windows ? 'The Windows' : 'Android'} capture exceeds 32 MiB.`);
       for (let at = 0; at < chunk.length; at += MAX_FRAME) this.send(message(KIND_STDOUT, chunk.subarray(at, at + MAX_FRAME)));
       return;
     }
@@ -1163,14 +1188,18 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: deps.runtime.lifecycle.deploymentId, state: { not: 'PURGED' } },
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
-    const android = request.op === 'adb' || request.op === 'emu-screenshot' || request.op === 'emu-reset';
-    if (android && sandbox.kind !== 'ANDROID') throw new Refusal(400, { code: 'SANDBOX_ANDROID_REQUIRED', message: 'This operation requires an Android device.' });
-    if (!android && sandbox.kind === 'ANDROID') {
-      const operation = request.op;
-      const message = operation.includes('mount') ? 'Worktree mounts require a Linux sandbox.'
-        : operation.startsWith('tar-') ? 'Sandbox copy requires Linux. Use adb push or adb pull for Android files.'
-        : 'This device takes adb commands. Run adb on the runner.';
-      throw new Refusal(400, { code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation, message });
+    // The kind/op matrix (docs/windows-sandbox-design.md §7), enforced before anything is dispatched; then the
+    // request's paths against the row's kind.
+    const refusedKind = execKindRefusal(request.op, sandbox.kind);
+    if (refusedKind) throw new Refusal(400, refusedKind);
+    try {
+      checkExecPaths(request, sandbox.kind);
+      if (sandbox.kind === 'WINDOWS' && request.op === 'run' && windowsRunRecord(request, imageEnvOf(sandbox)).length > WINDOWS_RUN_RECORD_MAX) {
+        throw new ExecQueryRefused(SANDBOX_EXEC_BAD_REQUEST, 'The command is too long.');
+      }
+    } catch (error) {
+      if (error instanceof ExecQueryRefused) throw new Refusal(400, { code: error.code, message: error.message });
+      throw error;
     }
     if (request.op !== 'emu-reset' && (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName)) {
       // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.

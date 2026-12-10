@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  checkExecPaths,
   ctlCommand,
   encodeFrame,
   endMessage,
+  execKindRefusal,
   ExecQueryRefused,
   FrameReader,
   KIND_MOUNT,
@@ -13,7 +15,11 @@ import {
   message,
   parseExecQuery,
   SANDBOX_EXEC_RELEASE,
+  windowsRunRecord,
+  type ExecRequest,
+  type SandboxKind,
 } from './sandbox-exec-protocol';
+import { WINDOWS_PATH_MESSAGE } from './windows-sandbox-path';
 
 // The exec WebSocket's protocol, v=1 (docs/sandbox-design.md §8): the query, the ctl command it becomes, the
 // supervisor's frames cut out of a stream, and how a command's end is told. The relay itself is sandbox-exec.pg.spec.ts.
@@ -21,6 +27,10 @@ import {
 const q = (pairs: Array<[string, string]>) => new URLSearchParams(pairs);
 const refused = (pairs: Array<[string, string]>, code: string, message: RegExp) =>
   assert.throws(() => parseExecQuery(q(pairs)), (e: unknown) => e instanceof ExecQueryRefused && e.code === code && message.test(e.message));
+/** The query, then its paths against the row's kind, as the relay checks them once it has read the row. */
+const pathsFor = (pairs: Array<[string, string]>, kind: SandboxKind) => checkExecPaths(parseExecQuery(q(pairs)), kind);
+const refusedFor = (pairs: Array<[string, string]>, kind: SandboxKind, message: RegExp) =>
+  assert.throws(() => pathsFor(pairs, kind), (e: unknown) => e instanceof ExecQueryRefused && e.code === 'SANDBOX_EXEC_BAD_REQUEST' && message.test(e.message));
 
 test('only v=1 is spoken; any other version, or none, is refused naming the release that speaks it', () => {
   const release = new RegExp(`Update this runner to ${SANDBOX_EXEC_RELEASE.replace(/\./g, '\\.')} to use sandboxes\\.$`);
@@ -39,7 +49,8 @@ test('run: argv, a login shell with a terminal when there is none, sizes, cwd an
   });
   refused([['v', '1'], ['rows', '40']], 'SANDBOX_EXEC_BAD_REQUEST', /rows and cols go together/);
   refused([['v', '1'], ['rows', '0'], ['cols', '5']], 'SANDBOX_EXEC_BAD_REQUEST', /rows must be/);
-  refused([['v', '1'], ['cwd', 'work']], 'SANDBOX_EXEC_BAD_REQUEST', /cwd must be an absolute path/);
+  refusedFor([['v', '1'], ['cwd', 'work']], 'LINUX', /cwd must be an absolute path/);
+  refused([['v', '1'], ['cwd', '']], 'SANDBOX_EXEC_BAD_REQUEST', /cwd must be an absolute path/);
   refused([['v', '1'], ['argv', 'a\0b']], 'SANDBOX_EXEC_BAD_REQUEST', /NUL/);
   refused([['v', '1'], ['term', 'x; rm -rf /']], 'SANDBOX_EXEC_BAD_REQUEST', /terminal type/);
   refused([['v', '1'], ['op', 'shell']], 'SANDBOX_EXEC_BAD_REQUEST', /Unknown op/);
@@ -53,7 +64,8 @@ test('attach, kill and the copies', () => {
   refused([['v', '1'], ['op', 'attach']], 'SANDBOX_EXEC_BAD_REQUEST', /needs the command's id/);
   refused([['v', '1'], ['op', 'kill'], ['id', '../x']], 'SANDBOX_EXEC_BAD_REQUEST', /needs the command's id/);
   refused([['v', '1'], ['op', 'attach'], ['id', 'a'], ['offset', '-1']], 'SANDBOX_EXEC_BAD_REQUEST', /offset/);
-  refused([['v', '1'], ['op', 'tar-out'], ['path', 'relative']], 'SANDBOX_EXEC_BAD_REQUEST', /path must be an absolute path/);
+  refusedFor([['v', '1'], ['op', 'tar-out'], ['path', 'relative']], 'LINUX', /path must be an absolute path/);
+  refused([['v', '1'], ['op', 'tar-out']], 'SANDBOX_EXEC_BAD_REQUEST', /path must be an absolute path/);
 });
 
 test('what runs in the Pod is always the supervisor\'s ctl, with --frames for run and attach', () => {
@@ -158,4 +170,76 @@ test('Android query parameters are unique and resume offsets must be safe intege
   for (const suffix of ['&host=localhost', '&offset=0', '&resume=1', '&resume=1&offset=9007199254740992', '&id=' + id]) {
     assert.throws(() => parse(suffix), ExecQueryRefused);
   }
+});
+
+// ---- Windows (docs/windows-sandbox-design.md §7) ------------------------------------------------------------------------
+
+test('the kind/op matrix: run, attach, kill and the copies on Linux and Windows, mounts on Linux, adb on Android, screenshot and reset on Android and Windows', () => {
+  const ops: Array<ExecRequest['op']> = ['run', 'attach', 'kill', 'tar-in', 'tar-out', 'mount', 'mount-attach', 'mount-direct', 'unmount', 'adb', 'emu-screenshot', 'emu-reset'];
+  const code = (op: ExecRequest['op'], kind: SandboxKind) => execKindRefusal(op, kind)?.code ?? 'ok';
+  const table = Object.fromEntries(ops.map((op) => [op, [code(op, 'LINUX'), code(op, 'ANDROID'), code(op, 'WINDOWS')]]));
+  const A = 'SANDBOX_ANDROID_ACTION_UNSUPPORTED';
+  const W = 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED';
+  const R = 'SANDBOX_ANDROID_REQUIRED';
+  assert.deepEqual(table, {
+    run: ['ok', A, 'ok'], attach: ['ok', A, 'ok'], kill: ['ok', A, 'ok'], 'tar-in': ['ok', A, 'ok'], 'tar-out': ['ok', A, 'ok'],
+    mount: ['ok', A, W], 'mount-attach': ['ok', A, W], 'mount-direct': ['ok', A, W], unmount: ['ok', A, W],
+    adb: [R, 'ok', W],
+    'emu-screenshot': [R, 'ok', 'ok'], 'emu-reset': [R, 'ok', 'ok'],
+  });
+  // Every refusal names its operation, with the English message §8 gives it.
+  assert.deepEqual(execKindRefusal('emu-screenshot', 'LINUX'), { code: R, operation: 'emu-screenshot', message: 'This operation requires an Android or Windows sandbox.' });
+  assert.deepEqual(execKindRefusal('emu-reset', 'LINUX'), { code: R, operation: 'emu-reset', message: 'This operation requires an Android or Windows sandbox.' });
+  assert.deepEqual(execKindRefusal('adb', 'LINUX'), { code: R, operation: 'adb', message: 'This operation requires an Android device.' });
+  assert.deepEqual(execKindRefusal('adb', 'WINDOWS'), { code: W, operation: 'adb', message: 'This sandbox runs Windows. Use orbit sandbox exec.' });
+  for (const op of ['mount', 'mount-attach', 'unmount'] as const) {
+    assert.deepEqual(execKindRefusal(op, 'WINDOWS'), { code: W, operation: op, message: 'Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp.' });
+  }
+  assert.equal(execKindRefusal('tar-in', 'ANDROID')?.message, 'Sandbox copy requires Linux. Use adb push or adb pull for Android files.');
+});
+
+test('a Windows row takes drive-absolute paths only, and a Linux row POSIX ones only', () => {
+  for (const path of ['C:\\work', 'C:/work/out.txt', 'd:\\Users\\orbit\\x y.txt', 'C:/']) {
+    assert.doesNotThrow(() => pathsFor([['v', '1'], ['op', 'tar-in'], ['path', path]], 'WINDOWS'), path);
+    assert.doesNotThrow(() => pathsFor([['v', '1'], ['op', 'tar-out'], ['path', path]], 'WINDOWS'), path);
+    assert.doesNotThrow(() => pathsFor([['v', '1'], ['cwd', path], ['argv', 'dir']], 'WINDOWS'), path);
+    refusedFor([['v', '1'], ['op', 'tar-in'], ['path', path]], 'LINUX', /path must be an absolute path in the sandbox/);
+  }
+  const message = new RegExp(WINDOWS_PATH_MESSAGE.replace(/[.]/g, '\\.'));
+  for (const path of [
+    '/work', 'work', 'C:', 'C:work', '\\\\host\\share\\x', '//host/share/x', '\\\\?\\C:\\work', '\\\\.\\C:\\work', '\\\\.\\PhysicalDrive0',
+    'C:\\work\\..\\Windows', 'C:/work/../x', 'C:/..', 'C:\\work\\file.txt:secret', 'C:\\work\\CON', 'C:/work/nul.txt', 'C:\\COM1\\x',
+    'C:/work/lpt9.log', 'C:/work/aux ', 'C:/' + 'a'.repeat(4094),
+  ]) {
+    refusedFor([['v', '1'], ['op', 'tar-out'], ['path', path]], 'WINDOWS', message);
+    refusedFor([['v', '1'], ['cwd', path], ['argv', 'dir']], 'WINDOWS', message);
+  }
+  refusedFor([['v', '1'], ['op', 'tar-in'], ['path', 'C:/work/a\0b']], 'WINDOWS', message);
+  refusedFor([['v', '1'], ['op', 'tar-in'], ['path', '/work/a\0b']], 'LINUX', /absolute path/);
+  refusedFor([['v', '1'], ['op', 'tar-in'], ['path', '/' + 'a'.repeat(4096)]], 'LINUX', /absolute path/);
+  assert.doesNotThrow(() => pathsFor([['v', '1'], ['argv', 'dir']], 'WINDOWS'), 'no cwd: the guest agent picks it');
+});
+
+test('what runs in a Windows Pod is orbit-win-init ctl, with the command in the first stdin record and never in the argv', () => {
+  const init = '/.orbit/orbit-win-init';
+  const none = { env: [], workingDir: null };
+  const run: ExecRequest = { op: 'run', argv: ['pwsh', '-Command', 'Get-ChildItem C:\\work'], tty: false, cwd: 'C:\\work' };
+  assert.deepEqual(ctlCommand(run, none, 'WINDOWS'), [init, 'ctl', 'run', '--frames']);
+  assert.deepEqual(ctlCommand({ op: 'run', argv: null, tty: true, rows: 40, cols: 120 }, none, 'WINDOWS'), [init, 'ctl', 'run', '--frames']);
+  assert.deepEqual(ctlCommand({ op: 'attach', commandId: '0123456789abcdef', offset: 4096 }, none, 'WINDOWS'), [init, 'ctl', 'attach', '--frames', '0123456789abcdef', '4096']);
+  assert.deepEqual(ctlCommand({ op: 'kill', commandId: '0123456789abcdef' }, none, 'WINDOWS'), [init, 'ctl', 'kill', '0123456789abcdef']);
+  assert.deepEqual(ctlCommand({ op: 'tar-in', path: 'C:/work' }, none, 'WINDOWS'), [init, 'ctl', 'tar-in', 'C:/work']);
+  assert.deepEqual(ctlCommand({ op: 'tar-out', path: 'C:\\work\\out.txt' }, none, 'WINDOWS'), [init, 'ctl', 'tar-out', 'C:\\work\\out.txt']);
+  assert.deepEqual(ctlCommand({ op: 'emu-screenshot' }, none, 'WINDOWS'), [init, 'ctl', 'screenshot']);
+  assert.throws(() => ctlCommand({ op: 'emu-reset', id: 'a'.repeat(32) }, none, 'WINDOWS'), /lifecycle/);
+  assert.throws(() => ctlCommand({ op: 'mount', mountId: 'a'.repeat(32), readOnly: false }, none, 'WINDOWS'), /no mount/);
+  assert.throws(() => ctlCommand({ op: 'adb', id: 'a'.repeat(32), resume: false, offset: 0 }, none, 'WINDOWS'), /no adb/);
+
+  // The run record: one kind-3 frame, as src/win-init/internal/wire.RunRequest reads it.
+  const frames = new FrameReader().push(windowsRunRecord(run as Extract<ExecRequest, { op: 'run' }>, ['A=1']));
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].kind, 3);
+  assert.deepEqual(JSON.parse(frames[0].payload.toString()), { argv: ['pwsh', '-Command', 'Get-ChildItem C:\\work'], cwd: 'C:\\work', env: ['A=1'], tty: false });
+  const shell = new FrameReader().push(windowsRunRecord({ op: 'run', argv: null, tty: true, rows: 40, cols: 120 }, []));
+  assert.deepEqual(JSON.parse(shell[0].payload.toString()), { tty: true, rows: 40, cols: 120 }, 'no argv: the agent opens an interactive pwsh in C:\\work');
 });
