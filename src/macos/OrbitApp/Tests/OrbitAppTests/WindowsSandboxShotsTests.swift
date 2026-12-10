@@ -168,7 +168,9 @@ final class WindowsSandboxShotsTests: XCTestCase {
         #if os(iOS)
         let host = UIHostingController(rootView: root)
         let screen = UIScreen.main.bounds.size
-        let size = fits ? host.sizeThatFits(in: CGSize(width: screen.width, height: 4000))
+        // sizeThatFits comes out short when rows wrap, which clipped the last row: leave 400 pt below, trimmed later.
+        let fitted = host.sizeThatFits(in: CGSize(width: screen.width, height: 4000))
+        let size = fits ? CGSize(width: screen.width, height: fitted.height + 400)
             : tall ? CGSize(width: screen.width, height: 2400) : screen
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
