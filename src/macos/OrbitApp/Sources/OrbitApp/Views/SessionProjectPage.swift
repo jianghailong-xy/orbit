@@ -1621,7 +1621,8 @@ private extension View {
     @ViewBuilder func macProjectCardRow() -> some View {
         #if os(macOS)
         self
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.leading, OrbitTokens.Space.listRowPaneLeading)
+            .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
             .listRowInsets(EdgeInsets())
         #else
         self

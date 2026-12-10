@@ -524,9 +524,15 @@ final class RunnerControl {
             message = "Name can't be empty."
             return
         }
-        if let proxy, let validation = proxy.validationError() {
-            proxyError = validation
-            return
+        if let proxy {
+            if !proxy.isEnabled {
+                proxyError = "Enter a proxy URL (for example http://127.0.0.1:7890)."
+                return
+            }
+            if let validation = proxy.validationError() {
+                proxyError = validation
+                return
+            }
         }
 
         enrolling = true

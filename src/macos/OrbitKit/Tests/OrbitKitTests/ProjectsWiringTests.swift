@@ -327,6 +327,10 @@ final class ProjectsWiringTests: XCTestCase {
                           "the web-aligned account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
                        "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")
+        XCTAssertTrue(footer.contains("for row in machines.rows"),
+                      "Orbit Cloud shares one Machines section with the user's machines (no divider below it)")
+        XCTAssertFalse(footer.contains("boldTitle: row.isManaged"),
+                       "Orbit Cloud uses regular weight in the Machines submenu")
     }
 
     /// The `#if os(macOS)` … `#endif` blocks at the top level of a file, nested `#if`s inside them

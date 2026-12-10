@@ -373,6 +373,15 @@ func helpFor(cmd string) string {
 
 func main() {
 	restoreOrbitOOMScore()
+	// Managed-runner container bootstrap (`orbit container init-volume|check|run`, and the
+	// `/usr/local/bin/orbit-container` symlink): runs before runnerEnginePath so it receives
+	// the untouched container environment and hands off directly into cmdRun().
+	if len(os.Args) > 0 && filepath.Base(os.Args[0]) == containerCompatCommand {
+		os.Exit(runContainerBootstrap(os.Args[1:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == containerCommand {
+		os.Exit(runContainerBootstrap(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == memoryToolShellComm {
 		os.Exit(runMemoryToolShell(os.Args[2:]))
 	}

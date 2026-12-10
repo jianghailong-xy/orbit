@@ -18,6 +18,7 @@ TestParseKernelOOMLogForPIDs | not Windows | not built on Windows: parses the Li
 TestMountDirectLab | not Windows | not built on Windows: the sandbox worktree mount's lab runner, serving a Linux sandbox's FUSE mount over the direct path; a sandbox mounts only from a Linux Pod [sandbox_mount_lab_test.go]
 TestMountDirectLabStranger | not Windows | not built on Windows: the same lab, probing its direct listener without the runner's key; a sandbox mounts only from a Linux Pod [sandbox_mount_lab_test.go]
 TestMountW3LinkCut | not Windows | not built on Windows: runs the sandbox's mount daemon on /dev/fuse and cuts its link; FUSE and the sandbox are Linux only [sandbox_mount_w3_linkcut_test.go]
+TestOpenCode2ServerOwnsProcessGroupAndReapsEscapedDescendantOnCancel | shells/process | Unix-only file: tests POSIX process-group isolation (Setpgid/Getpgid) and reaping an escaped descendant via kill(pid, 0) [opencode_server_unix_test.go]
 
 # Built on Windows, and not passing there.
 TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]

@@ -211,7 +211,7 @@ final class WikiChatWiringTests: XCTestCase {
     func testTheComposerIsTheSessionPagesComposer() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
-        assertOrder(composer, ["ComposerBand {", "ComposerView(console: console,",
+        assertOrder(composer, ["ComposerBand(side: Self.side, foot: Self.foot) {", "ComposerView(console: console,",
                                "emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,",
                                "? nil : AnyView(WikiChatChips(chat: chat)))",
                                ".onAppear { console.wikiChat = composing }", ".onDisappear { console.wikiChat = nil }",

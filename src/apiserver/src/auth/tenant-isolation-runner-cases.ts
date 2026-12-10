@@ -2370,6 +2370,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'drive.controller.ts:279'])),
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
+  'GET /clients/latest':
+    'the public client download metadata the signed-out /download page reads: release feeds fetched from GitHub and '
+    + 'the App Store link, with no account in the request and no table read — clients/clients.controller.ts:15, '
+    + 'clients.service.ts:202',
   'ALL /gw/codex':
     'the Codex pools\' gateway: its one credential is a gateway session token, found by its hash and bound to the '
     + '(pool, person, session) it was issued for, so a token reaches only the session it belongs to; the path is '

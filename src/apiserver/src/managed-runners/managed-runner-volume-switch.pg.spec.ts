@@ -389,6 +389,11 @@ test('managed runner volume switch: an administrator puts a restored volume back
     const pod = w.cluster.object<Pod>('pods', managedPodName(woken.runnerId))!;
     assert.equal(pod.metadata.uid, woken.podUid);
     assert.deepEqual(
+      (pod.spec.initContainers as Array<{ name: string }> | undefined)?.map((c) => c.name),
+      ['private-volume-directories'],
+      'the first Pod after switchVolume runs init-volume on the restored claim',
+    );
+    assert.deepEqual(
       [pod.metadata.annotations![PVC_UID_ANNOTATION], pod.metadata.annotations![GENERATION_ANNOTATION], pod.spec.volumes!.find((v) => v.persistentVolumeClaim)!.persistentVolumeClaim!.claimName],
       [to.pvcUid, String(failed.generation), failed.pvcName],
       'admitted for the new claim',

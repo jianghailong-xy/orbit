@@ -1304,4 +1304,119 @@ test('managed runner recovery: restarts, visibility, a held volume and a restore
     );
     assert.equal((await drive(r, ownerId)).at(-1), 'READY');
   });
+
+  await t.test('(17) gen 1 runs init-volume, wake after READY omits it and passes admission, and startup failure, retry or switchVolume re-include init-volume [kubernetes]', async () => {
+    const logs: string[] = [];
+    const w = managedRunnerWorld(db, { log: capture(logs) });
+    const admin = (await db.user.create({ data: { email: `init-vol-admin-${randomUUID()}@example.invalid`, name: 'init-vol-admin', role: 'ADMIN' } })).id;
+    const initNames = (runnerId: string) => {
+      const pod = w.cluster.object<Pod>('pods', managedPodName(runnerId));
+      assert.ok(pod, 'expected a Pod in the cluster');
+      return Array.isArray(pod.spec.initContainers)
+        ? (pod.spec.initContainers as Array<{ name: string }>).map((c) => c.name)
+        : [];
+    };
+
+    // Gen 1: fresh volume includes init-volume; volumeInitializedAt is set once READY.
+    const ownerId = await w.makeUser('init-vol');
+    await w.service.ensure(ownerId, 'ensure-init-vol');
+    const beforeReady = await w.mappingOf(ownerId);
+    assert.equal(beforeReady.volumeInitializedAt, null, 'new mapping starts with volumeInitializedAt null');
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    const gen1 = await w.mappingOf(ownerId);
+    assert.equal(gen1.generation, 1);
+    assert.ok(gen1.volumeInitializedAt instanceof Date, 'reaching READY stamps volumeInitializedAt');
+    assert.deepEqual(initNames(gen1.runnerId), ['private-volume-directories'], 'gen 1 includes init-volume');
+
+    // Sleep -> wake after READY: gen 2 omits initContainers and passes the installed admission webhook.
+    const asleep1 = await w.putToSleep(ownerId);
+    assert.ok(asleep1.volumeInitializedAt instanceof Date, 'sleep preserves volumeInitializedAt');
+    assert.equal(asleep1.attempt, 0);
+    w.advance(1_000);
+    assert.ok(await recordManagedDemand(prisma, asleep1.runnerId, w.now()));
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    const gen2 = await w.mappingOf(ownerId);
+    assert.equal(gen2.generation, 2);
+    assert.equal('initContainers' in w.cluster.object<Pod>('pods', managedPodName(gen2.runnerId))!.spec, false, 'wake after READY omits initContainers');
+    assert.deepEqual(initNames(gen2.runnerId), [], 'no initContainers on initialized volume wake');
+
+    // Startup failure of a Pod created without init-volume (e.g. ownership/mode error in STARTING):
+    // clears volumeInitializedAt and retries automatically with init-volume.
+    const asleep2 = await w.putToSleep(ownerId);
+    w.advance(1_000);
+    assert.ok(await recordManagedDemand(prisma, asleep2.runnerId, w.now()));
+    // Drive until gen 3 Pod is created (STARTING, before any heartbeat).
+    let gen3 = await w.mappingOf(ownerId);
+    for (let i = 0; i < 10 && !(gen3.managementState === 'STARTING' && gen3.podUid); i += 1) {
+      await w.primary.reconcile(gen3.id);
+      gen3 = await w.mappingOf(ownerId);
+    }
+    assert.equal(gen3.generation, 3);
+    assert.ok(gen3.podUid, 'gen 3 Pod created');
+    assert.deepEqual(initNames(gen3.runnerId), [], 'gen 3 wake initially omits init-volume');
+    w.cluster.stopPod(managedPodName(gen3.runnerId), 1);
+    assert.equal(await w.primary.reconcile(gen3.id), 'BACKOFF');
+    const afterStartupFail = await w.mappingOf(ownerId);
+    assert.equal(afterStartupFail.volumeInitializedAt, null, 'startup failure without init-volume clears volumeInitializedAt');
+    assert.equal(afterStartupFail.attempt, 1);
+    assert.ok(logs.some((line) => line.includes('clearing volumeInitializedAt')));
+
+    // Automatic retry creates gen 4 WITH init-volume, passes admission, and re-sets volumeInitializedAt on READY.
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    const gen4 = await w.mappingOf(ownerId);
+    assert.equal(gen4.generation, 4);
+    assert.deepEqual(initNames(gen4.runnerId), ['private-volume-directories'], 'retry after startup failure re-includes init-volume');
+    assert.ok(gen4.volumeInitializedAt instanceof Date, 'READY after repair re-stamps volumeInitializedAt');
+
+    // Crash while READY (volumeInitializedAt still set): automatic retry (attempt > 0) still re-includes init-volume.
+    const asleep3 = await w.putToSleep(ownerId);
+    w.advance(1_000);
+    assert.ok(await recordManagedDemand(prisma, asleep3.runnerId, w.now()));
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    const gen5 = await w.mappingOf(ownerId);
+    assert.equal(gen5.generation, 5);
+    assert.deepEqual(initNames(gen5.runnerId), [], 'gen 5 wake omits init-volume again');
+    w.cluster.stopPod(managedPodName(gen5.runnerId), 255);
+    assert.equal(await w.primary.reconcile(gen5.id), 'BACKOFF');
+    const restartingReady = await w.mappingOf(ownerId);
+    assert.ok(restartingReady.volumeInitializedAt instanceof Date, 'READY crash keeps volumeInitializedAt');
+    assert.equal(restartingReady.attempt, 1);
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    const gen6 = await w.mappingOf(ownerId);
+    assert.equal(gen6.generation, 6);
+    assert.deepEqual(initNames(gen6.runnerId), ['private-volume-directories'], 'attempt > 0 retry includes init-volume');
+
+    // switchVolume clears volumeInitializedAt so the restored volume always re-runs init-volume.
+    const asleep4 = await w.putToSleep(ownerId);
+    assert.ok(asleep4.volumeInitializedAt instanceof Date);
+    w.cluster.remove('persistentvolumeclaims', asleep4.pvcName);
+    const restoredPvc = w.cluster.plant(
+      'persistentvolumeclaims',
+      buildManagedPvc({ ownerId, runnerId: asleep4.runnerId, generation: asleep4.generation, namespace: asleep4.namespace }, w.profile),
+    );
+    const switched = await w.primary.switchVolume({
+      mappingId: asleep4.id,
+      actorId: admin,
+      idempotencyKey: `switch-${randomUUID()}`,
+      revision: asleep4.revision,
+      volumeUid: restoredPvc.metadata.uid!,
+      reason: 'restored volume must run init-volume',
+      confirmReplacement: true,
+    });
+    assert.equal(switched.mapping.volumeInitializedAt, null, 'switchVolume clears volumeInitializedAt');
+    w.advance(1_000);
+    assert.ok(await recordManagedDemand(prisma, asleep4.runnerId, w.now()));
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    const gen7 = await w.mappingOf(ownerId);
+    assert.equal(gen7.pvcUid, restoredPvc.metadata.uid);
+    assert.deepEqual(initNames(gen7.runnerId), ['private-volume-directories'], 'first wake after switchVolume includes init-volume');
+    assert.ok(gen7.volumeInitializedAt instanceof Date, 'READY on switched volume stamps volumeInitializedAt again');
+
+    // Subsequent wake on the now-initialized switched volume omits init-volume again.
+    const asleep5 = await w.putToSleep(ownerId);
+    w.advance(1_000);
+    assert.ok(await recordManagedDemand(prisma, asleep5.runnerId, w.now()));
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    assert.deepEqual(initNames(asleep5.runnerId), [], 'subsequent wake on switched volume omits init-volume');
+  });
 });

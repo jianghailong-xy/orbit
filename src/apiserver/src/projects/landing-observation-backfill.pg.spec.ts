@@ -190,6 +190,7 @@ async function connect(): Promise<Stack> {
       pending.push(done);
       return done;
     },
+    scheduleBadgeSync: (): void => undefined,
   };
   const openItems = new ProjectOpenItemService(prisma, sessions, notifier as unknown as PushService);
   const tasks = new TasksService(prisma, sessions, realtime, undefined, undefined, undefined, openItems);

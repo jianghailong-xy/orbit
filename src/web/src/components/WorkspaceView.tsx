@@ -7849,6 +7849,11 @@ export function WorkspaceView({
       if (managed && managed.display.kind !== 'available') {
         qc.invalidateQueries({ queryKey: managedRunnerStatusQuery().queryKey });
       }
+      // Accepting the free-model trial records account consent on the server; refresh eligibility so a
+      // subsequent draft while the runner is still preparing goes straight onto the trial without re-prompting.
+      if (vars.freeTrial?.consent) {
+        void qc.invalidateQueries({ queryKey: ['free-model-trial', runner.id] });
+      }
       pushHistory(id, vars.shell ? `!${vars.content}` : vars.content); // record under the resolved session id, new sessions included
       // Delivered, to the run that has this task rather than to the one it was typed in. Nothing
       // about this row changed, so none of the optimistic painting below applies — the bubble is
@@ -7877,6 +7882,14 @@ export function WorkspaceView({
           id,
           assignedRunnerId: runner.id,
           workspace: workspaceId ? { id: workspaceId } : null,
+          ...(vars.freeTrial
+            ? {
+                engine: AgentProvider.OPENCODE,
+                provider: AgentProvider.OPENCODE,
+                model: vars.freeTrial.model,
+                freeTrial: true,
+              }
+            : {}),
         });
       }
       // The provider pick is deliberately not written back — see DRAFT_PROVIDER_PREFIX. The session
@@ -9353,14 +9366,25 @@ export function WorkspaceView({
     // While the card shows the connect options, a key added in another tab or a sign-in is seen without a reload.
     refetchInterval: heldForTrial?.connecting ? 5_000 : false,
   });
-  const openCodeReportedInstalled = !!runner.engines?.some((e) => e.engine === AgentProvider.OPENCODE && e.installed);
-  const prevOpenCodeReported = useRef(openCodeReportedInstalled);
+  // Refresh trial eligibility whenever the runner's reported engines change (including the first heartbeat on a
+  // Preparing managed runner, whether or not OpenCode is installed) or its managed lifecycle state transitions.
+  const trialRefreshKey = `${
+    runner.engines == null
+      ? 'unreported'
+      : runner.engines
+          .map(
+            (e) =>
+              `${e.engine}:${e.installed ? 1 : 0}:${e.auth ?? ''}:${e.installationError ?? ''}:${(e.accounts ?? []).map((a) => a.auth ?? '').join('/')}`,
+          )
+          .join('|')
+  }#${managed?.status.managementState ?? ''}#${managed?.status.reason?.code ?? ''}`;
+  const prevTrialRefreshKey = useRef(trialRefreshKey);
   useEffect(() => {
-    if (prevOpenCodeReported.current !== openCodeReportedInstalled) {
-      prevOpenCodeReported.current = openCodeReportedInstalled;
+    if (prevTrialRefreshKey.current !== trialRefreshKey) {
+      prevTrialRefreshKey.current = trialRefreshKey;
       void qc.invalidateQueries({ queryKey: ['free-model-trial', runner.id] });
     }
-  }, [openCodeReportedInstalled, qc, runner.id]);
+  }, [trialRefreshKey, qc, runner.id]);
   const trialOffer = !selectedId && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
   // No model of the owner's, and this machine cannot run OpenCode's free ones either (Orbit Cloud while the trial is
   // off, or no working OpenCode): the menu offers none of them, and the chip says No model (board free-model-trial/04 ②).

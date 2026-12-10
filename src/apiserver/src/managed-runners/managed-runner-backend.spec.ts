@@ -11,7 +11,7 @@ import { FakeKubeCluster, tripwireKubeClientFactory } from '../test-support/fake
 import { MemoryRunBackend } from '../test-support/memory-run-backend';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import { KubeAmbiguousError, KubeApiError, KubeUnreachableError, type PersistentVolumeClaim, type Pod } from './kube-client';
-import { KubernetesBackend } from './kubernetes-backend';
+import { KubernetesBackend, shouldOmitVolumeInit } from './kubernetes-backend';
 import { LEGACY_MANAGED_ADMISSION_DENIAL_MARKER, MANAGED_ADMISSION_DENIAL_MARKER } from './managed-runner-admission';
 import { MANAGED_RUNNER_BACKENDS, ManagedRunnerConflict } from './managed-runner-backend';
 import { capacityBudget, computeShare, storageShare } from './managed-runner-capacity';
@@ -347,6 +347,40 @@ test('KubernetesBackend stops the recorded Pod for the owner\'s Update Now: dele
     { uid: cluster.object<Pod>('pods', name)!.metadata.uid, deleting: cluster.object<Pod>('pods', name)!.metadata.deletionTimestamp ?? null },
     { uid: successor.uid, deleting: null },
   );
+});
+
+test('KubernetesBackend omits init-volume only when volumeInitializedAt is set and attempt is 0', async () => {
+  const profile = testManagedRunnerProfile();
+  const cluster = new FakeKubeCluster(profile.kubernetes.namespace);
+  const backend = new KubernetesBackend(cluster.client(), profile);
+  const name = managedPodName(RUNNER);
+  const initializedAt = new Date('2026-12-09T00:00:00.000Z');
+
+  assert.equal(shouldOmitVolumeInit({ volumeInitializedAt: null, attempt: 0 }), false);
+  assert.equal(shouldOmitVolumeInit({ volumeInitializedAt: initializedAt, attempt: 0 }), true);
+  assert.equal(shouldOmitVolumeInit({ volumeInitializedAt: initializedAt, attempt: 1 }), false);
+  assert.equal(shouldOmitVolumeInit({ volumeInitializedAt: null, attempt: 1 }), false);
+
+  // Gen 1 / uninitialized volume: includes init-volume.
+  const gen1 = mapping({ pvcUid: '0195c0de-0000-7000-8000-0000000000d1', volumeInitializedAt: null, attempt: 0 });
+  const inst1 = await backend.createInstance(gen1);
+  assert.equal(inst1.omittedVolumeInit, undefined);
+  assert.equal((cluster.object<Pod>('pods', name)!.spec.initContainers as Array<{ name: string }>)[0].name, 'private-volume-directories');
+  cluster.remove('pods', name);
+
+  // Initialized volume, attempt 0: omits initContainers and flags omittedVolumeInit.
+  const wake = mapping({ pvcUid: '0195c0de-0000-7000-8000-0000000000d1', generation: 2, volumeInitializedAt: initializedAt, attempt: 0 });
+  const inst2 = await backend.createInstance(wake);
+  assert.equal(inst2.omittedVolumeInit, true);
+  assert.equal('initContainers' in cluster.object<Pod>('pods', name)!.spec, false);
+  assert.equal((await backend.readInstance(wake))?.omittedVolumeInit, true);
+  cluster.remove('pods', name);
+
+  // Initialized volume, retry attempt > 0: re-includes init-volume.
+  const retry = mapping({ pvcUid: '0195c0de-0000-7000-8000-0000000000d1', generation: 3, volumeInitializedAt: initializedAt, attempt: 1 });
+  const inst3 = await backend.createInstance(retry);
+  assert.equal(inst3.omittedVolumeInit, undefined);
+  assert.equal((cluster.object<Pod>('pods', name)!.spec.initContainers as Array<{ name: string }>)[0].name, 'private-volume-directories');
 });
 
 test('KubernetesBackend proves the admission guard before a Pod, and words failures as the manager did', async () => {

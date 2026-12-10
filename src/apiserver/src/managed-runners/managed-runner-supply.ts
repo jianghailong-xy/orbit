@@ -275,9 +275,12 @@ export async function assertManagedFirstSessionRuntime(
   // and not yet heard from; the heartbeat stores a report, an empty one included, as sent — has not said
   // what it lacks. A session that brings its own credential, such as one of the owner's model keys,
   // needs only its engine there, which the managed image has to install: it is queued, and the runner
-  // runs it once it is READY. One that needs a runtime's own sign-in has none to wait for on a runner
-  // nobody could sign in to yet.
+  // runs it once it is READY. While the Cloud free-model trial switch is on, a free-trial session on
+  // OpenCode queues the same way before the first heartbeat; once a heartbeat reports engines, it falls
+  // back strictly to the reported OpenCode state above. One that needs a runtime's own sign-in has none
+  // to wait for on a runner nobody could sign in to yet.
   if (ownCredentials && managedKeyRunnable(args.runner, args.runtime)) return;
+  if (args.freeTrial === true && args.runtime === MANAGED_TRIAL_SUPPLY && openCodeFreeTrialCloudOn() && args.runner.engines == null) return;
   const ran = await prisma.session.findFirst({
     // `kind` is the seed's own measure (workspace-provider.ts): a LANDING row is not a session a
     // person started, and its provider is the reserved `orbit` slug no engine runs. So is `opened_by`

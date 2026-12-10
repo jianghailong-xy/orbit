@@ -88,6 +88,10 @@ export function trialOnRunner(
   if (owner.real) return no(owner.real);
   if (workspace && workspaceBringsCredential(workspace.env)) return no('WORKSPACE_CREDENTIAL');
   if (managed && !openCodeFreeTrialCloudOn()) return no('MANAGED_RUNNER');
+  // A brand-new managed runner before its first heartbeat has not reported its engines yet; the managed image ships
+  // OpenCode, so treat it as available while Preparing. Once a heartbeat reports engines (an empty list included),
+  // fall back strictly to the reported OpenCode state.
+  if (managed && runner.engines == null) return { eligible: true, reason: null };
   const openCode = usedRunnerEngines(runner)?.find((entry) => entry.engine === 'opencode');
   if (!openCode?.installed) return no('OPENCODE_NOT_INSTALLED');
   if (openCodeInstallationError(runner.engines)) return no('OPENCODE_INSTALLATION_ERROR');
