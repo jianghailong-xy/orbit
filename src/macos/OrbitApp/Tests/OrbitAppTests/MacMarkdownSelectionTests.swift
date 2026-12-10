@@ -222,13 +222,13 @@ final class MacMarkdownSelectionTests: XCTestCase {
               "blocks": [
                 { "kind": "heading", "text": "Pipeline" },
                 { "kind": "paragraph", "sentences": [
-                  { "id": "s1", "text": "First paragraph with `code`.", "notes": [1] }
+                  { "id": "s1", "text": "First paragraph with `code`.", "status": "sourced", "notes": [1] }
                 ]},
                 { "kind": "item", "sentences": [
-                  { "id": "s2", "text": "Bullet one.", "notes": [] }
+                  { "id": "s2", "text": "Bullet one.", "status": "sourced", "notes": [] }
                 ]},
                 { "kind": "item", "sentences": [
-                  { "id": "s3", "text": "Bullet two.", "notes": [] }
+                  { "id": "s3", "text": "Bullet two.", "status": "sourced", "notes": [] }
                 ]}
               ]
             }
