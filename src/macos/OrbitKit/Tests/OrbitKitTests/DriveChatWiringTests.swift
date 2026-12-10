@@ -181,7 +181,7 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(phone.contains("app.driveChat?.commitShown(in: markScope)"))
         let mac = code(try source("Views/DriveViews.swift"))
         XCTAssertTrue(mac.contains("if let mark = app.driveChat?.mark(entry.id) { DriveMarkPill(mark: mark) }"))
-        XCTAssertEqual(mac.components(separatedBy: ".modifier(MarkedCell(marked: marked(entry)))").count - 1, 4,
+        XCTAssertEqual(mac.components(separatedBy: ".modifier(MarkedCell(marked: marked(entry)))").count - 1, 6,
                        "every column of a marked row is green")
         XCTAssertTrue(mac.contains("if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }"))
         XCTAssertTrue(mac.contains("app.driveChat?.shown(in: markScope, keys: keys)"))
