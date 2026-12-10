@@ -3527,7 +3527,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
 
 /// Whose quota the windows below are, ruled off from them: "Account" and the account's name, which
 /// gives way with an ellipsis (names are often emails), and the note under it when there is one.
-private struct PlanUsageAccountRow: View {
+struct PlanUsageAccountRow: View {
     let account: PlanUsageAccount
     var compact: Bool = false
 
@@ -3669,7 +3669,7 @@ struct PlanUsageOtherAccountsSection: View {
 /// The per-window rows shared by the popovers and the compact iOS sheet (Option B, board
 /// docs/mocks/android-usage-sheet). `compact` shrinks the type and bar for the tighter macOS
 /// popover; the touch clients use the roomier sizing.
-private struct PlanUsageDetailRows: View {
+struct PlanUsageDetailRows: View {
     let rows: [PlanUsageRow]
     var provider: String? = nil
     var compact: Bool = false
