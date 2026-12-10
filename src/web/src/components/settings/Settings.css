@@ -122,22 +122,19 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 42px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-raised);
+  min-height: 48px;
+  padding: 6px 8px;
+  margin-bottom: 16px;
+  border-radius: 8px;
   color: var(--text-1);
-  font-size: 14px;
   text-decoration: none;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease;
 }
 .settings-nav-profile:hover {
   background: var(--bg-hover);
   color: var(--text-1);
 }
 .settings-nav-profile.active {
-  border-color: var(--brand);
   background: var(--brand-tint);
   color: var(--brand);
 }
@@ -145,12 +142,25 @@
   outline: none;
   box-shadow: 0 0 0 2px var(--brand-border);
 }
-.settings-nav-profile-arrow {
-  flex: none;
-  font-size: 11px;
-  color: var(--text-3);
+.settings-nav-profile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.3;
 }
-.settings-nav-profile.active .settings-nav-profile-arrow {
+.settings-nav-profile .settings-nav-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-nav-profile-email {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-nav-profile.active .settings-nav-profile-email {
   color: var(--brand);
 }
 
