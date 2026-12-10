@@ -234,6 +234,7 @@ internal class ProjectPageState {
     var loadFailed by mutableStateOf(false)
     var panorama by mutableStateOf<JsonObject?>(null)
     var integration by mutableStateOf<JsonObject?>(null)
+    var integrationReadFailed by mutableStateOf(false)
     var landingPolicy by mutableStateOf<ProjectLandingPolicy?>(null)
     var openItems by mutableStateOf<JsonObject?>(null)
     /** A failed first read must not leave the Open items sheet spinning or claim there are none. */
@@ -323,7 +324,10 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                     if (failure is ApiError && failure.status in setOf(403, 404)) { state.missing = true; state.document = null } else state.loadFailed = true
                 }
                 panorama.await()?.let { state.panorama = it }
-                integration.await()?.let { state.integration = it }
+                integration.await().let { view ->
+                    state.integrationReadFailed = view == null
+                    if (view != null) state.integration = view
+                }
                 landingPolicy.await()?.let { state.landingPolicy = it }
                 openItems.await().let { if (it != null) { state.openItems = it; state.openItemsUnread = false } else state.openItemsUnread = state.openItems == null }
                 coordinator.await()?.let { state.coordinator = it }
