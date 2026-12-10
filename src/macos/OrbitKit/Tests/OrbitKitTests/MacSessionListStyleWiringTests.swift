@@ -202,7 +202,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
                        "macOS folder rows omit the raw session count like web")
         XCTAssertTrue(macRow.contains("OrbitTokens.Palette.text1"), "folder name uses --text-1")
         XCTAssertTrue(macRow.contains("OrbitTokens.Palette.text4"), "folder chevron uses --text-4")
-        XCTAssertTrue(macRow.contains(".font(.system(size: 10, weight: .semibold))"),
+        XCTAssertTrue(macRow.contains(".font(.orbitMicroLabel.weight(.semibold))"),
                       "folder chevron matches web's 10px chevron")
         XCTAssertTrue(macRow.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"),
                       "folder rows carry the same 8pt horizontal inset as session rows")
