@@ -330,6 +330,9 @@ func (m *sessionMount) release(live *liveMount) {
 	}
 }
 
+// unmountDrainWait bounds the drain before an unmount stops the daemon. Tests shorten it.
+var unmountDrainWait = 15 * time.Second
+
 // unmountLocked ends this slot's mount. Its notes name the changes a write-behind daemon had not
 // applied when it was stopped (plan W3).
 func (m *sessionMount) unmountLocked(anyMount bool) (string, []string, error) {
@@ -341,13 +344,15 @@ func (m *sessionMount) unmountLocked(anyMount bool) (string, []string, error) {
 	}
 	old := m.record.ID
 	live := m.live
+	var dr mountfs.DrainResult
 	if live != nil {
 		if live.server.WriteBehind() {
 			// The journal reaches the runner before the daemon is stopped; what still does not is
 			// on the list the daemon leaves.
-			drainCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			live.server.Drain(drainCtx, 0)
+			drainCtx, cancel := context.WithTimeout(context.Background(), unmountDrainWait)
+			dr = live.server.Drain(drainCtx, 0)
 			cancel()
+			dr.Refused = nil // each refusal was told to the command that made the change
 		}
 		live.cancel()
 		<-live.done
@@ -373,7 +378,9 @@ func (m *sessionMount) unmountLocked(anyMount bool) (string, []string, error) {
 			live.settle(unapplied, unapplied != nil)
 		}
 		live.settle(nil, false)
-		notes = mountfs.FormatDrainNotes(live.over(mountfs.DrainResult{}))
+		if !dr.Drained {
+			notes = mountfs.FormatDrainNotes(live.over(dr))
+		}
 	}
 	m.record.ID, m.record.EndReason = "", ""
 	return id, notes, m.save()

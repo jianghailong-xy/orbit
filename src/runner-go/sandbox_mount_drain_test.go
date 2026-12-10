@@ -212,3 +212,49 @@ func TestMountW3UnmountAndTurnEndCommitDrain(t *testing.T) {
 	}
 	_ = os.RemoveAll(filepath.Join(wt.Path, "from-journal.txt"))
 }
+
+// An unmount whose drain cannot finish names, in its result, the changes the daemon had not applied:
+// its list, less what the runner did apply.
+func TestMountW3UnmountNamesUnappliedChanges(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	wait := unmountDrainWait
+	unmountDrainWait = 300 * time.Millisecond
+	t.Cleanup(func() { unmountDrainWait = wait })
+	f := newMountTestRelay(t)
+	f.writeBehind = true
+	f.onDrain = func(*mountTestPeer, uint64) {} // the daemon's journal does not reach the runner
+	f.unappliedOnEnd = []mountfs.UnappliedEntry{{ID: 2, Path: "applied.txt"}, {ID: 3, Path: "in-flight.txt"}, {Path: "journal-only.txt"}}
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sW3Unmount")
+	s, stop := f.service(t, wt, t.TempDir())
+	defer stop()
+	m, err := s.mountSlot(testSandbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.acquire(mountOptions{Mode: mountRW}, true); err != nil {
+		t.Fatal(err)
+	}
+	p := f.next(t)
+	linkWaitFor(t, 3*time.Second, "write-behind active", func() bool {
+		live := m.serving.Load()
+		return live != nil && live.server.WriteBehind()
+	})
+	if r := p.reply(t, &mountfs.Message{
+		Type: mountfs.MsgTypeRequest, Op: mountfs.OpCreate, ID: 2, Floor: 2,
+		Body: &mountfs.RequestBody{Name: "applied.txt", Mode: 0o644},
+	}); r.Errno != 0 {
+		t.Fatalf("create failed: %d", r.Errno)
+	}
+	res, err := s.mountOperation("sandbox_unmount", map[string]any{"id": testSandbox})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, _ := res.(map[string]any)["notes"].([]string)
+	want := "2 changes to the worktree were not applied: in-flight.txt, journal-only.txt"
+	if len(notes) != 1 || notes[0] != want {
+		t.Fatalf("unmount notes = %q, want %q", notes, want)
+	}
+}
