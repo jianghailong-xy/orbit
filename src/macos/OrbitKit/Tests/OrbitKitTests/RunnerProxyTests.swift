@@ -261,6 +261,12 @@ final class RunnerProxyTests: XCTestCase {
         let detail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SkillsRunnersView.swift")
         XCTAssertTrue(detail.contains("model.openSettings(page: .thisMac)"),
                       "Local runner detail page should cross-link to Settings -> This Mac")
+
+        let pane = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerControlPane.swift")
+        XCTAssertTrue(pane.contains("SettingsMacSwitch(label: \"Use a proxy\", isOn: $proxyEnabled)"),
+                      "Network proxy section should be gated by a Use a proxy toggle")
+        XCTAssertTrue(pane.contains("if proxyEnabled {"),
+                      "Proxy URL/No proxy/Bypass rows should only appear when the proxy toggle is on")
     }
 
     private func repoSource(_ relativePath: String) throws -> String {
