@@ -984,6 +984,7 @@ func (s *worktreeSweeper) makeRoom(t *Transport, pool *sessionPool, pressure wor
 		return
 	}
 	gcWorktrees(t, pool.ids(), pressure)
+	gcRemoteSubagentConversations(pool.clock.Now(), pressure)
 	s.sweepResumable(t, pool, pressure, true)
 }
 
@@ -3366,6 +3367,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		liveSet := pool.ids()
 		pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
 		gcWorktrees(t, liveSet, pressure)
+		gcRemoteSubagentConversations(time.Now(), pressure)
 		worktreeGC.sweepResumable(t, pool, pressure, false)
 		gcUploads(t, liveSet)
 		gcSubagentRuns(t, liveSet)
@@ -3531,9 +3533,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		if worktreeGC.due(time.Now()) {
 			pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
 			gcWorktrees(t, pool.ids(), pressure)
+			gcRemoteSubagentConversations(time.Now(), pressure)
 			worktreeGC.sweepResumable(t, pool, pressure, false)
 			gcSubagentRuns(t, pool.ids())
-			gcRemoteSubagentConversations(time.Now())
 		}
 		// Saturation, counted against everything this machine is doing rather than
 		// against turn permits alone: a parked session whose runner-hosted build is

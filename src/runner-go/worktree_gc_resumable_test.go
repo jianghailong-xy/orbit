@@ -3044,12 +3044,15 @@ func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(source)
-	// The first half first and on nothing but the sweeper's schedule, and the second behind it, both times.
-	if !strings.Contains(body, "if worktreeGC.due(time.Now()) {\n\t\tliveSet := pool.ids()\n\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\tgcWorktrees(t, liveSet, pressure)\n\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
-		t.Error("the startup sweep must run the first half, then the second, whenever a sweep is due")
+	// The first half first and on nothing but the sweeper's schedule, then remote SubAgent conversations, and the second behind it, both times.
+	if !strings.Contains(body, "if worktreeGC.due(time.Now()) {\n\t\tliveSet := pool.ids()\n\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\tgcWorktrees(t, liveSet, pressure)\n\t\tgcRemoteSubagentConversations(time.Now(), pressure)\n\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
+		t.Error("the startup sweep must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable whenever a sweep is due")
 	}
-	if !strings.Contains(body, "if worktreeGC.due(time.Now()) {\n\t\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\t\tgcWorktrees(t, pool.ids(), pressure)\n\t\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
-		t.Error("the claim loop's sweep must run the first half, then the second, whenever a sweep is due")
+	if !strings.Contains(body, "if worktreeGC.due(time.Now()) {\n\t\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\t\tgcWorktrees(t, pool.ids(), pressure)\n\t\t\tgcRemoteSubagentConversations(time.Now(), pressure)\n\t\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
+		t.Error("the claim loop's sweep must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable whenever a sweep is due")
+	}
+	if !strings.Contains(body, "gcWorktrees(t, pool.ids(), pressure)\n\tgcRemoteSubagentConversations(pool.clock.Now(), pressure)\n\ts.sweepResumable(t, pool, pressure, true)\n") {
+		t.Error("makeRoom must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable")
 	}
 	if got := strings.Count(body, "gcResumableCheckouts(t, pool, pressure)"); got != 1 {
 		t.Errorf("sweepResumable must be the one door to the second half, or it runs past a wait: found %d calls", got)
