@@ -186,6 +186,18 @@ final class ProjectsWiringTests: XCTestCase {
                       "the selected row's tap only closes the drawer")
         XCTAssertTrue(entry.contains("nav.switchWorkspace(from: selectedAgentID, to: agentID, folders: sessionFolders)"),
                       "another workspace's row lands on the folder page its list was left on")
+        XCTAssertTrue(entry.contains("openDrawerProject(projectID, inColumn: inColumn)"),
+                      "a drawer project row opens the project's coordinator conversation")
+        let drawerProject = try slice(app, from: "func openDrawerProject(_ projectID: String, inColumn: Bool) {",
+                                      to: "\n    }\n")
+        XCTAssertTrue(drawerProject.contains("$0.projectMembership?.role == .coordinator"),
+                      "resolves the project's coordinator")
+        XCTAssertTrue(drawerProject.contains("nav.path = [.console(sessionID: coordinator.id, origin: .projectDestination(projectID: projectID))]"),
+                      "a phone opens the coordinator directly as the drawer row's root")
+        XCTAssertTrue(drawerProject.contains("nav.enterProjectSessions(address, asDestination: true)"),
+                      "the iPad opens the project's sessions column as the drawer destination")
+        XCTAssertTrue(drawerProject.contains("openProjectMember(coordinator, push: false)"),
+                      "and selects the coordinator in the iPad detail pane")
         let project = try slice(app, from: "func openProjectSessions(_ projectID: String, inColumn: Bool) {",
                                 to: "\n    }\n")
         XCTAssertTrue(project.contains("$0.projectMembership?.role == .coordinator"), "over the coordinator's workspace")
@@ -223,7 +235,15 @@ final class ProjectsWiringTests: XCTestCase {
             + "                                    .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }\n"
             + "                                    .navigationBarBackButtonHidden()\n                                    .drawerToggle(open: openDrawer)"),
                       "a shared session's guest view is its Shared with me row's own page, and leads the same way")
-        XCTAssertEqual(shell.components(separatedBy: "SwipeBackGestureToggle(enabled:").count - 1, 3,
+        XCTAssertTrue(agents.contains(
+            "case .console(let sessionID, .projectDestination):\n"
+            + "                                AgentConsolePage(sessionID: sessionID)\n"
+            + "                                    .environment(\\.opensPagesOverConsole, true)\n"
+            + "                                    .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }\n"
+            + "                                    .navigationBarBackButtonHidden()\n"
+            + "                                    .drawerToggle(open: openDrawer)"),
+                      "a drawer project row's coordinator conversation leads with the drawer's hamburger, not back")
+        XCTAssertEqual(shell.components(separatedBy: "SwipeBackGestureToggle(enabled:").count - 1, 4,
                        "no other page turns the system back-swipe off")
         let toggle = try slice(shell, from: "private func setSwipeBacks(enabled: Bool) {", to: "\n        }")
         XCTAssertTrue(toggle.contains("interactiveContentPopGestureRecognizer?.isEnabled = enabled"),

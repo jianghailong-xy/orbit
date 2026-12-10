@@ -267,7 +267,7 @@ private func splitFileLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock] {
 
     let standalone = isOnlyFileLinks(text, matches: matches)
     let cardMatches = matches.filter { match in
-        standalone || match.ref.isImage || AttachmentLink.attachmentID(source: match.ref.href) != nil
+        standalone || match.ref.isImage || match.ref.isHTML || AttachmentLink.attachmentID(source: match.ref.href) != nil
     }
     guard !cardMatches.isEmpty else { return [.markdown(block)] }
 
@@ -1076,7 +1076,7 @@ private struct MarkdownFileLinkView: View {
             text: textPreview?.text ?? "",
             lineCount: textPreview?.lineCount ?? 0,
             title: fileName,
-            isMarkdown: textPreview?.isMarkdown ?? false,
+            previewKind: textPreview?.kind ?? .plain,
             onOpenFile: {
                 if let previewData, !FileHandoff.deliver(previewData, named: fileName, app: app) {
                     app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
@@ -1490,6 +1490,7 @@ private struct InlineMarkdownCacheKey: Hashable {
     // compact paperclip chips (`ProseChips`) rather than plain text or block-splitting cards.
     #if os(macOS)
     var fileRanges: [Range<AttributedString.Index>] = []
+    var fileURLs: [URL] = []
     var lastFileURL: URL?
     for run in attributed.runs {
         if let url = run.link, AttachmentLink.isFileReference(url) {
@@ -1497,10 +1498,20 @@ private struct InlineMarkdownCacheKey: Hashable {
                 fileRanges[fileRanges.count - 1] = last.lowerBound..<run.range.upperBound
             } else {
                 fileRanges.append(run.range)
+                fileURLs.append(url)
                 lastFileURL = url
             }
         } else {
             lastFileURL = nil
+        }
+    }
+    var htmlChipLinks: [(range: Range<AttributedString.Index>, url: URL)] = []
+    for (range, url) in zip(fileRanges, fileURLs) {
+        let label = String(attributed[range].characters).trimmingCharacters(in: .whitespacesAndNewlines)
+        if AttachmentLink.looksLikeHTML(path: label) || AttachmentLink.looksLikeHTML(path: url.absoluteString),
+           let previewURL = AttachmentLink.htmlPreviewLinkURL(href: url.absoluteString,
+                                                              name: label.isEmpty ? AttachmentLink.fileName(inPath: url.absoluteString) : label) {
+            htmlChipLinks.append((range: range, url: previewURL))
         }
     }
     #endif
@@ -1518,6 +1529,12 @@ private struct InlineMarkdownCacheKey: Hashable {
         attributed[range].link = nil
     }
     #if os(macOS)
+    // Keep inline HTML paperclip chips clickable on macOS (bullet lists, bilingual originals, quotes)
+    // so clicking them opens the right-hand HTML preview panel without leaving the app.
+    for item in htmlChipLinks {
+        attributed[item.range].link = item.url
+        attributed[item.range].swiftUI.foregroundColor = (style == .bilingual ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+    }
     // Soften CommonMark `**bold**` (default 700 bold) to semibold in primary prose and medium in
     // bilingual English originals so emphasis stays calm and readable like web's hierarchy.
     if let strongFont = style.strongFont {

@@ -218,6 +218,9 @@ export function buildManagedPod(identity: ManagedRunnerIdentity, pvcUid: string,
       labels: {
         'app.kubernetes.io/name': 'orbit-cloud-runner',
         'orbit-test-environment': profile.environmentId,
+        // A mount's peer policy lets this Pod alone reach its sandbox by this label (sandbox-mount-direct.ts); the
+        // admission guard keeps it the mapping's runner, and off every other Pod.
+        [RUNNER_ANNOTATION]: identity.runnerId,
       },
       annotations: {
         [OWNER_ANNOTATION]: identity.ownerId,

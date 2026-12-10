@@ -39,6 +39,7 @@ import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-run
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { sandboxDeploymentId, sandboxPodOfName } from './managed-sandbox-pods';
 import { managedRunnerUnavailableReason } from './managed-runner-status';
+import { decideMountPeerPolicyAdmission, sandboxOfMountPeerPolicy, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
 export const MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE = 'MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE';
@@ -177,10 +178,48 @@ export async function reviewSandboxPodAdmission(
 }
 
 /**
+ * The decision for one NetworkPolicy request of the sandbox manager (sandbox-mount-direct.ts,
+ * `decideMountPeerPolicyAdmission`): for a peer policy's create, the sandbox's RUNNING mount and the runner its session
+ * is on are read from the database, and the row, never the policy, says whom the policy may let in. A failed read
+ * throws, which the API server, with `failurePolicy: Fail`, takes as a refusal.
+ */
+export async function reviewMountPeerPolicyAdmission(
+  prisma: Pick<PrismaService, 'managedSandboxExec'>,
+  profile: ManagedRunnerProfile,
+  request: PolicyAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const sandbox = profile.sandbox;
+  // Only an installed policy configuration sends one; without the profile's sandbox section there is no manager to admit.
+  if (!sandbox) return { allowed: false, code: 'NO_SANDBOXES', message: 'this deployment has no sandboxes, so no NetworkPolicy of a sandbox manager is admitted' };
+  const deploymentId = sandboxDeploymentId(profile);
+  const sandboxId = request.operation === 'CREATE' && request.userInfo?.username === sandbox.context.username
+    ? sandboxOfMountPeerPolicy(request.object?.metadata?.name ?? request.name)
+    : null;
+  const row = sandboxId
+    ? await prisma.managedSandboxExec.findFirst({
+      where: { sandboxId, state: 'RUNNING', mountMode: { not: null }, sandbox: { deploymentId } },
+      select: { sandbox: { select: { deploymentId: true } }, session: { select: { assignedRunnerId: true } } },
+    })
+    : null;
+  return decideMountPeerPolicyAdmission(
+    request,
+    row ? { deploymentId: row.sandbox.deploymentId, runnerId: row.session?.assignedRunnerId ?? null } : null,
+    {
+      namespace: sandbox.context.namespace,
+      managerUsername: sandbox.context.username,
+      deploymentId,
+      runnerNamespace: profile.kubernetes.namespace,
+      on: sandbox.mountDirect === true,
+    },
+  );
+}
+
+/**
  * POST /api/managed-runner/admission — the single-Pod admission webhook
- * (managed-runner-admission.ts), and with the profile's sandbox section its two sandbox configurations: Pods in the
- * sandbox namespace (`reviewSandboxPodAdmission`) and the sandbox manager's `pods/exec` CONNECTs
- * (`decidePodExecAdmission`). Each request goes to the decision its own content names, whichever configuration
+ * (managed-runner-admission.ts), and with the profile's sandbox section its three sandbox configurations: Pods in the
+ * sandbox namespace (`reviewSandboxPodAdmission`), the sandbox manager's `pods/exec` CONNECTs
+ * (`decidePodExecAdmission`) and its NetworkPolicy writes (`reviewMountPeerPolicyAdmission`). Each request goes to the
+ * decision its own content names, whichever configuration
  * sent it. Raw ids both ways (`@MachineProtocol()`): the answer echoes the
  * request's `uid` exactly. 200 with `allowed` true or false is a decision; anything else is the
  * webhook failing, which the API server turns into a refusal.
@@ -235,11 +274,13 @@ export class ManagedRunnerAdmissionController {
     const profile = runtime.profile;
     const decision = request.operation === 'CONNECT'
       ? await this.reviewExec(request, profile)
-      : profile.sandbox && request.namespace === profile.sandbox.context.namespace
-        ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
-        : request.namespace === SANDBOX_NAMESPACE
-          ? noSandboxesDecision()
-          : await reviewPodAdmission(this.prisma, profile, request);
+      : request.resource?.resource === 'networkpolicies'
+        ? await reviewMountPeerPolicyAdmission(this.prisma, profile, request as unknown as PolicyAdmissionRequest)
+        : profile.sandbox && request.namespace === profile.sandbox.context.namespace
+          ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
+          : request.namespace === SANDBOX_NAMESPACE
+            ? noSandboxesDecision()
+            : await reviewPodAdmission(this.prisma, profile, request);
     if (!decision.allowed) this.sayRefusal(request, decision, profile.runner.image);
     return admissionReviewResponse(request.uid, decision);
   }
@@ -251,9 +292,10 @@ export class ManagedRunnerAdmissionController {
   private sayRefusal(request: PodAdmissionRequest, decision: { code: string; message: string }, pinned: string): void {
     const pod = request.object ?? request.oldObject;
     const name = request.name || pod?.metadata?.name || '(unnamed)';
+    const policy = request.resource?.resource === 'networkpolicies';
     const line = `refused ${request.operation}${request.subResource ? ` ${request.subResource}` : ''}${request.dryRun ? ' (dry run)' : ''}`
-      + ` of Pod ${request.namespace}/${name} by ${request.userInfo?.username ?? '(unknown)'}: ${decision.code}: ${decision.message}`
-      + ` (images ${podImages(pod).join(', ') || 'none'}; pinned ${pinned})`;
+      + ` of ${policy ? 'NetworkPolicy' : 'Pod'} ${request.namespace}/${name} by ${request.userInfo?.username ?? '(unknown)'}: ${decision.code}: ${decision.message}`
+      + (policy ? '' : ` (images ${podImages(pod).join(', ') || 'none'}; pinned ${pinned})`);
     if (request.dryRun) this.log.log(line);
     else this.log.warn(line);
   }

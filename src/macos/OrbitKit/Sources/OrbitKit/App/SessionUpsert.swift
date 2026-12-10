@@ -321,6 +321,7 @@ public extension Session {
             merged.queuedActive = queuedActive
             merged.queuedLimit = queuedLimit
             merged.queuedHeldByJobs = queuedHeldByJobs
+            merged.queuedSubagents = queuedSubagents
             merged.queuedRunnerUpdate = queuedRunnerUpdate
             merged.runNowAvailable = runNowAvailable
             merged.runNowRefusal = runNowRefusal

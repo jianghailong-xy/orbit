@@ -328,6 +328,7 @@ export function useSessionStream({
   // workspace's Read polls). The loaded event window only holds recent launches, so the tray merges
   // this complete set with its live-derived overlay — see BackgroundShellsTray.
   const [serverBgShells, setServerBgShells] = useState<BgShell[]>([]);
+  const [subagentRefreshTick, setSubagentRefreshTick] = useState(0);
   const seen = useRef<Set<number>>(new Set());
   // Per-session transcript cache (mount-scoped): switching seeds events from here for
   // an instant paint (its newest page, reopenWindow) and reads only what is newer than the
@@ -935,6 +936,7 @@ export function useSessionStream({
         // Re-fetch the durable queue when another web/native client adds or withdraws one.
         if (ev.type === 'queued_turns_changed') {
           refreshQueued();
+          setSubagentRefreshTick((n) => n + 1);
           return;
         }
         // Whole-output snapshots for a foreground `!` shell are live animation, like the text
@@ -1563,6 +1565,7 @@ export function useSessionStream({
     acceptedUserTurns: visibleAcceptedUserTurns,
     setAcceptedUserTurns,
     serverBgShells,
+    subagentRefreshTick,
     loadOlder,
     loadNewer,
     hasOlderNow,

@@ -880,7 +880,19 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val runningSubagentCount = sessionDetail?.let(WorktreeBarLogic::runningSubagents)
     var subagentRuns by remember(handle, route.id) { mutableStateOf<Map<String, SubagentRun>>(emptyMap()) }
     var workflowRuns by remember(handle, route.id) { mutableStateOf<Map<String, WorkflowRun>>(emptyMap()) }
-    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature, runningSubagentCount) {
+    var subagentStopBump by remember(handle, route.id) { mutableStateOf(0) }
+    val stopSubagentAction: (String) -> Unit = { runId ->
+        val sid = route.id
+        if (sid != null) {
+            scope.launch {
+                runCatching {
+                    app.session.request(handle, io.orbitd.android.core.net.ApiRequest(listOf("sessions", sid, "subagents", runId, "stop"), method = HttpMethod.POST, body = "{}".encodeToByteArray()))
+                }
+                subagentStopBump++
+            }
+        }
+    }
+    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature, runningSubagentCount, state.session?.snapshot?.queuedTurns, subagentStopBump) {
         suspend fun rows(path: String) = (Wire.decode(app.session.request(handle, io.orbitd.android.core.net.ApiRequest(listOf("sessions", route.id!!, path))).body,
             JsonElement.serializer()) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         try {
@@ -977,6 +989,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
+        LocalSubagentStopAction provides stopSubagentAction,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
         LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards,
         LocalLandingCandidates provides landingCandidateHost) {

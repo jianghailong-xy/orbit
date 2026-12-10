@@ -16,6 +16,10 @@ the apiserver never creates any of them. They change nothing in the runners' nam
 The admission webhook's two sandbox configurations are beside the runners' in [../admission](../admission):
 `sandbox-pod-admission-webhook.template.json` and `sandbox-exec-admission-webhook.template.json` (below).
 
+A mount's direct path, off by default, has a kit of its own: [../mount-direct](../mount-direct/README.md). It adds the
+manager's NetworkPolicy rights in this namespace, the webhook configuration that bounds them, and the runner side's
+egress to the run Pods' TCP 7420.
+
 ## The manager's identity
 
 The Role allows, in `orbit-cloud-sandboxes` only: Pods get, list, watch, create, delete; PVCs get, list, create,

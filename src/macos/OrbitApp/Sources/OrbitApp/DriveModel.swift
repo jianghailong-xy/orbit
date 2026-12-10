@@ -157,6 +157,8 @@ final class DriveModel {
             selection = selection.filter { sel in read.entries.contains { $0.id == sel } }
             learnSessions(read.entries.map(\.lastWriter))
             readCounts(read.entries.filter(\.isFolder).map(\.id))
+            // The title's path: a folder opened without its parents read (a reveal, a link) reads its own path.
+            if let id, folderPath(of: id) == nil, entryDetails[id] == nil { _ = await entry(id) }
         } catch {
             guard id == folderID else { return }
             loadError = APIClient.failureReason(error)
@@ -227,6 +229,11 @@ final class DriveModel {
 
     /// The folder's own entry, for the title.
     var folderTitle: String { DriveLogic.folderTitle(listing?.folder) }
+
+    /// The folder on show's path, `/a/b` (`/` for the root), for the page title; nil until it is known.
+    var shownFolderPath: String? {
+        folderPath(of: folderID) ?? folderID.flatMap { entryDetails[$0]?.path }
+    }
 
     /// The one entry the inspector shows.
     var inspected: DriveEntry? {
@@ -302,6 +309,11 @@ final class DriveModel {
                 if let session = try? await self.api.session(id) { self.sessionTitles[id] = session.title ?? "" }
             }
         }
+    }
+
+    /// The list's Last written by cell: "You", an agent glyph and the session's title, "An agent on Orbit Cloud".
+    func writerCell(_ writer: DriveWriter) -> (agentGlyph: Bool, text: String) {
+        DriveLogic.writerCell(writer, sessionTitle: writer.sessionId.flatMap { sessionTitles[$0] })
     }
 
     /// "You", "Agent in <session>", "An agent on Orbit Cloud".

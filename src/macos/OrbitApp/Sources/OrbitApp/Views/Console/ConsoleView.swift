@@ -32,6 +32,7 @@ struct ConsoleView: View {
     @State private var coordinatorDeliveryTold: CoordinatorDeliveryTold?
     @State private var approvalReview: ApprovalReviewTarget?
     @State private var evidenceFiles: EvidenceFilesTarget?
+    @State private var filePreview: TextFilePreviewTarget?
     @State private var approvalReviewDrafts = ApprovalReviewDrafts()
     @State private var startingReplacementCoordinator = false
     /// Whether the reader has gone back far enough through the history for a phone's composer band to
@@ -749,7 +750,8 @@ struct ConsoleView: View {
                 // opens over the conversation on a wide shell (owner decision 2026-11-12). With
                 // the flag false (every phone) this is the app's own door, word for word.
                 .environment(\.openURL, OpenURLAction { url in
-                    appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
+                    if appModel.openHtmlPreviewLink(url, sessionID: sessionID) { return .handled }
+                    return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
                 })
                 .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
                     promotionReview = PromotionReviewTarget(id: promotionID)
@@ -796,6 +798,25 @@ struct ConsoleView: View {
                 .sheet(item: $evidenceFiles) { target in
                     EvidenceFilesPage(console: console, target: target)
                 }
+                .environment(\.openTextFilePreview, EquatableAction(id: ObjectIdentifier(console)) { target in
+                    filePreview = target
+                })
+                .monospaceOutputViewer(
+                    isPresented: Binding(
+                        get: { filePreview != nil },
+                        set: { if !$0 { filePreview = nil } }
+                    ),
+                    text: filePreview?.preview.text ?? "",
+                    lineCount: filePreview?.preview.lineCount ?? 0,
+                    title: filePreview?.title ?? "File",
+                    previewKind: filePreview?.preview.kind ?? .plain,
+                    onOpenFile: {
+                        if let target = filePreview,
+                           !FileHandoff.deliver(target.data, named: target.title, app: appModel) {
+                            appModel.showToast("Couldn't open that file", detail: target.title, tone: .error)
+                        }
+                    }
+                )
                 .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
                               store: registry.attachments)
             } else {
@@ -821,6 +842,7 @@ struct ConsoleView: View {
             coordinatorDeliveryTold = nil
             approvalReview = nil
             evidenceFiles = nil
+            filePreview = nil
             approvalReviewDrafts = ApprovalReviewDrafts()
             readingBack = false
             bandOpened = false
@@ -1757,6 +1779,7 @@ struct TranscriptView: View {
         // Don't send (`SubagentCardEnd`).
         .environment(\.subagentWakes, console.subagentWakes)
         .environment(\.subagentQueuedWakes, console.subagentQueuedWakes)
+        .environment(\.subagentStopAction, { console.stopSubagentRun(runID: $0) })
         // Each owner request's ending turn, for the request's card to say where it stands, with Send now.
         .environment(\.resolutionTurns, console.resolutionTurns(
             turnRunning: (app.session(id: console.sessionID)?.effectiveRunStatus ?? console.state.status) == .running))

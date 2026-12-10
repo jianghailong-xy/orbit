@@ -14,6 +14,7 @@ import {
   type SubagentRunCreateRequest,
   type SubagentRunUpdateRequest,
   type SubagentSize,
+  type SubagentSlotWait,
   type RunFailure,
   uuidToBase62,
 } from '@orbit/shared';
@@ -150,6 +151,10 @@ export class SubagentRunUpdateDto implements SubagentRunUpdateRequest {
   @IsOptional()
   @IsBoolean()
   wake?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  started?: boolean;
 
   /** Truncated to SUBAGENT_RESULT_SUMMARY_MAX on write, so a long result is not refused. */
   @IsOptional()
@@ -481,6 +486,8 @@ export function subagentRunView(
     costUsd: number;
     resultSummary: string | null;
     createdAt: Date;
+    startedAt?: Date | null;
+    claimedAt?: Date | null;
     endedAt: Date | null;
     /** The workspace a remote run went to (§10), read beside the row; absent for one on the parent's machine. */
     workspace?: { name: string } | null;
@@ -494,6 +501,7 @@ export function subagentRunView(
     phase?: string | null;
   },
   labels?: ReadonlyMap<string, string>,
+  slotWait?: SubagentSlotWait | null,
 ): SubagentRunView {
   const decision = (row.decision ?? {}) as Partial<SubagentDecision>;
   const instead = decision.runModel !== undefined;
@@ -501,6 +509,7 @@ export function subagentRunView(
   const effort = (instead ? decision.runEffort : decision.effort) ?? null;
   // A shadow row runs on the parent's engine, whatever it picked; a moved run on its last attempt's.
   const engine = decision.applied === false ? null : attemptsOf(row.attempts).at(-1)?.engine ?? decision.engine ?? null;
+  const started = row.startedAt ?? row.claimedAt ?? null;
   return {
     ...(row.id ? { runId: uuidToBase62(row.id) } : {}),
     toolUseId: row.toolUseId,
@@ -528,7 +537,9 @@ export function subagentRunView(
     label: row.label || null,
     phase: row.phase || null,
     createdAt: row.createdAt.toISOString(),
+    ...(started ? { startedAt: started.toISOString() } : {}),
     endedAt: row.endedAt ? row.endedAt.toISOString() : null,
+    ...(slotWait ? { slotWait } : {}),
   };
 }
 

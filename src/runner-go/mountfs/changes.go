@@ -464,7 +464,13 @@ func (s *Server) opTree(ctx context.Context, epoch uint64, m *Message) {
 					recs = append(recs, pe)
 					size += pathEntrySize(pe)
 					if l.v.kind == viewServed && l.v.st.typ == ObjTypeDir {
-						queue = append(queue, pe.Path)
+						if len(comps) == 0 && l.name == ".git" && s.gitView != nil {
+							s.mu.Lock()
+							s.emitTrustLocked(Path{".git"}, false)
+							s.mu.Unlock()
+						} else {
+							queue = append(queue, pe.Path)
+						}
 					}
 				}
 			}
@@ -496,6 +502,10 @@ func (s *Server) opListdir(ctx context.Context, epoch uint64, m *Message) {
 	}
 	s.viewRLock()
 	defer s.viewMu.RUnlock()
+	if s.isGitPath(b.Path) {
+		s.gitListdir(ctx, epoch, m, b)
+		return
+	}
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e != OK {
 		s.reply(epoch, m, fail(e), false)

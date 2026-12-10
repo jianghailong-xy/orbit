@@ -1,6 +1,11 @@
-import { lazy, useEffect, useState, type ReactNode } from 'react';
+import { createContext, lazy, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { MenuOutlined } from '@ant-design/icons';
 import { Outlet, useLocation } from 'react-router-dom';
+
+/** Opens the phone navigation drawer from a route that hides `.app-topbar` (e.g. a drawer project's
+ *  coordinator conversation). Null outside `AppShell`. */
+export const MobileNavContext = createContext<(() => void) | null>(null);
+export const useOpenMobileNav = (): (() => void) | null => useContext(MobileNavContext);
 import { TasksSidePanel } from './TasksSidePanel';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { WebPushOffer } from './WebPushOffer';
@@ -24,6 +29,7 @@ const LazyTaskOverPagePanel = lazy(async () => {
 export function AppShell() {
   const loc = useLocation();
   const [navOpen, setNavOpen] = useState(false);
+  const openNav = useCallback(() => setNavOpen(true), []);
   // Any navigation (nav item, session row, deep link) closes the drawer so the chosen
   // view isn't left sitting under the overlay.
   useEffect(() => setNavOpen(false), [loc.pathname]);
@@ -55,7 +61,9 @@ export function AppShell() {
       {/* The ⌘K session palette. Mounted here (not in the workspace console) so the shortcut works
           from every route, including the task list and settings pages. */}
       <SessionSearch />
-      <Outlet />
+      <MobileNavContext.Provider value={openNav}>
+        <Outlet />
+      </MobileNavContext.Provider>
       {/* Help, docked at the right: a column that narrows the page (lib/helpDrawer). */}
       <HelpDrawer />
       {overPage && (

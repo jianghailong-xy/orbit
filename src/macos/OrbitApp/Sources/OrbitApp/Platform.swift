@@ -392,6 +392,21 @@ extension View {
     ) -> some View {
         self.background(MacEscapeKeyHook(isEnabled: isEnabled, onEscape: onEscape))
     }
+
+    /// macOS: handles bare `↑` / `↓` in a focused composer field for shell-style history recall,
+    /// yielding when suppressed (e.g. slash menu open), during IME composition, with active text
+    /// selection, or when an overlay panel / menu owns arrows.
+    func onMacComposerHistoryArrow(
+        isFocused: @escaping () -> Bool,
+        isSuppressed: @escaping () -> Bool,
+        onStep: @escaping (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+    ) -> some View {
+        self.background(MacComposerHistoryKeyHook(
+            isFocused: isFocused,
+            isSuppressed: isSuppressed,
+            onStep: onStep
+        ))
+    }
     #endif
 
     /// Pin a `Menu`'s label to a neutral tint on iOS. Because `borderlessMenuStyle()` is a no-op there
@@ -442,6 +457,19 @@ extension View {
     @ViewBuilder func dismissesKeyboardOnBackgroundTap() -> some View {
         #if os(iOS)
         self.background(KeyboardDismissInstaller())
+        #else
+        self
+        #endif
+    }
+
+    /// iOS: taps inside this view's bounds do not trigger the window-level background-tap keyboard
+    /// dismiss (`KeyboardDismissInstaller`). Attach to composer toolbar controls that present an
+    /// anchored menu or popover (`addMenu`, `modeMenu`, `modelMenu`) so touch-up does not lower the
+    /// keyboard out from under the presentation and leave it stranded at pre-collapse coordinates.
+    /// No-op on macOS.
+    @ViewBuilder func keepsKeyboardOpen() -> some View {
+        #if os(iOS)
+        self.background(KeyboardKeepOpenInstaller())
         #else
         self
         #endif
@@ -1669,6 +1697,179 @@ struct MacTranscriptWheelObserver: NSViewRepresentable {
         }
     }
 }
+
+/// Window-scoped AppKit key-event rules for bare `↑` / `↓` composer history recall on macOS.
+/// Exposed internally so `OrbitAppTests` can verify real `NSEvent`, `NSWindow`, `NSPanel`, and
+/// `NSTextView` interactions directly.
+enum MacComposerHistoryKeyHandling {
+    /// Whether `window` currently has an overlay (sheet, modal, interactive child panel like
+    /// `OrbitMenu` or a popover, or menu event-tracking loop) that owns arrow keys before the
+    /// composer does. Non-interactive hover tooltips (`ignoresMouseEvents == true`) do not block.
+    @MainActor
+    static func shouldDeferArrow(
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode
+    ) -> Bool {
+        if runLoopMode == .eventTracking { return true }
+        if window.attachedSheet != nil || NSApp?.modalWindow != nil { return true }
+        if let children = window.childWindows,
+           children.contains(where: { $0 is NSPanel && $0.isVisible && !$0.ignoresMouseEvents }) {
+            return true
+        }
+        return false
+    }
+
+    /// Parks the field editor's caret at the start (`↑`) or end (`↓`) once SwiftUI flushes
+    /// `expectedText` into `textView`, so repeated presses keep stepping through multi-line entries.
+    @MainActor
+    static func scheduleCaretPlacement(
+        in textView: NSTextView,
+        window: NSWindow,
+        expectedText: String,
+        caretPosition: ComposerHistoryNavigator.CaretPosition,
+        retriesRemaining: Int = 2
+    ) {
+        DispatchQueue.main.async { [weak textView, weak window] in
+            guard let textView, let window, window.firstResponder === textView else { return }
+            if textView.string == expectedText {
+                let length = (textView.string as NSString).length
+                let location = caretPosition == .start ? 0 : length
+                textView.setSelectedRange(NSRange(location: location, length: 0))
+            } else if retriesRemaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16)) { [weak textView, weak window] in
+                    guard let textView, let window else { return }
+                    scheduleCaretPlacement(
+                        in: textView,
+                        window: window,
+                        expectedText: expectedText,
+                        caretPosition: caretPosition,
+                        retriesRemaining: retriesRemaining - 1
+                    )
+                }
+            }
+        }
+    }
+
+    /// Handles one bare `↑` / `↓` `keyDown` event for a focused macOS composer in `window`.
+    /// Returns true (swallowing the event) only when history recall actually stepped.
+    @MainActor
+    static func handleArrow(
+        _ event: NSEvent,
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode,
+        isFocused: () -> Bool,
+        isSuppressed: () -> Bool,
+        onStep: (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?,
+        placeCaret: ((NSTextView, ComposerHistoryNavigator.StepResult) -> Void)? = nil
+    ) -> Bool {
+        guard let direction = MacArrowKeyHandling.direction(for: event, requiredModifiers: []) else {
+            return false
+        }
+        guard event.window === window,
+              !shouldDeferArrow(in: window, runLoopMode: runLoopMode),
+              isFocused(),
+              !isSuppressed(),
+              let caret = MacArrowKeyHandling.editableCaret(for: window.firstResponder) else {
+            return false
+        }
+        guard let result = onStep(direction, caret) else { return false }
+        if let textView = window.firstResponder as? NSTextView, textView.isEditable {
+            if let placeCaret {
+                placeCaret(textView, result)
+            } else {
+                scheduleCaretPlacement(
+                    in: textView,
+                    window: window,
+                    expectedText: result.text,
+                    caretPosition: result.caretPosition
+                )
+            }
+        }
+        return true
+    }
+}
+
+/// Installs a local `keyDown` monitor for bare `↑` / `↓` composer history recall scoped to the
+/// hosting `NSWindow`, cleaning it up when the view leaves the window or is dismantled.
+private struct MacComposerHistoryKeyHook: NSViewRepresentable {
+    let isFocused: () -> Bool
+    let isSuppressed: () -> Bool
+    let onStep: (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(isFocused: isFocused, isSuppressed: isSuppressed, onStep: onStep)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.isFocused = isFocused
+        nsView.isSuppressed = isSuppressed
+        nsView.onStep = onStep
+        nsView.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class HookView: NSView {
+        var isFocused: () -> Bool
+        var isSuppressed: () -> Bool
+        var onStep: (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+        private var monitor: Any?
+
+        init(
+            isFocused: @escaping () -> Bool,
+            isSuppressed: @escaping () -> Bool,
+            onStep: @escaping (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+        ) {
+            self.isFocused = isFocused
+            self.isSuppressed = isSuppressed
+            self.onStep = onStep
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window else { return event }
+                    let handled = MacComposerHistoryKeyHandling.handleArrow(
+                        event,
+                        in: window,
+                        isFocused: self.isFocused,
+                        isSuppressed: self.isSuppressed,
+                        onStep: self.onStep
+                    )
+                    return handled ? nil : event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+    }
+}
 #endif
 
 /// A horizontal `ScrollView` that forwards vertical mouse-wheel and vertical trackpad scrolls to
@@ -1750,17 +1951,102 @@ private struct KeyboardDismissInstaller: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-        // Ignore taps that land inside a text input, so tapping the composer field to move the cursor
-        // keeps focus instead of dismissing-then-refocusing (a keyboard flicker).
+        // Ignore taps inside a text input (so tapping the composer field to move the cursor keeps
+        // focus instead of flickering) or on a primary-action menu control (`Menu` — `+`, model
+        // picker, guest attach): touch-down opens the context menu anchored to the control's
+        // keyboard-up frame, so resigning first responder on touch-up collapses the keyboard out
+        // from under the open menu and strands it mid-screen. Anchored popover triggers in the
+        // composer toolbar (`modeMenu`) opt out via `.keepsKeyboardOpen()` for the same reason.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             // Every tap: the session search spots a press of its X with this (`BottomSearchMode`).
             SearchCloseTap.record(touch)
             var view = touch.view
             while let current = view {
                 if current is UITextField || current is UITextView { return false }
+                if let control = current as? UIControl, control.showsMenuAsPrimaryAction { return false }
                 view = current.superview
             }
+            if KeyboardKeepOpenRegion.contains(touch) { return false }
             return true
+        }
+    }
+}
+
+/// Tracks live views whose bounds should not trigger `KeyboardDismissInstaller` (e.g. composer
+/// toolbar popovers and menus). Stored weakly so dismantling or deallocating a view cleans up
+/// automatically.
+private enum KeyboardKeepOpenRegion {
+    private struct Entry { weak var view: UIView? }
+    private static var entries: [Entry] = []
+
+    static func register(_ view: UIView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+        entries.append(Entry(view: view))
+    }
+
+    static func unregister(_ view: UIView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+    }
+
+    static func contains(_ touch: UITouch) -> Bool {
+        entries.removeAll { $0.view == nil }
+        guard let touchWindow = touch.window, let touchView = touch.view else { return false }
+        for entry in entries {
+            guard let region = entry.view,
+                  region.window === touchWindow,
+                  isVisible(region),
+                  !region.bounds.isEmpty,
+                  region.bounds.contains(touch.location(in: region)) else { continue }
+            // Keep the match within the same presentation hierarchy so a composer occluded behind
+            // a presented sheet never suppresses keyboard dismissal inside the sheet.
+            if let hostView = nearestControllerView(of: region), !touchView.isDescendant(of: hostView) {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func isVisible(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let v = current {
+            if v.isHidden || v.alpha <= 0.01 { return false }
+            current = v.superview
+        }
+        return true
+    }
+
+    private static func nearestControllerView(of view: UIView) -> UIView? {
+        var responder: UIResponder? = view.next
+        while let current = responder {
+            if let vc = current as? UIViewController { return vc.view }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+private struct KeyboardKeepOpenInstaller: UIViewRepresentable {
+    func makeUIView(context: Context) -> RegionView { RegionView() }
+    func updateUIView(_ uiView: RegionView, context: Context) {}
+    static func dismantleUIView(_ uiView: RegionView, coordinator: ()) {
+        KeyboardKeepOpenRegion.unregister(uiView)
+    }
+
+    final class RegionView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                KeyboardKeepOpenRegion.register(self)
+            } else {
+                KeyboardKeepOpenRegion.unregister(self)
+            }
         }
     }
 }

@@ -443,6 +443,12 @@ public final class APIClient: @unchecked Sendable {
         try await get("sessions/\(sessionID)/subagents")
     }
 
+    /// Stop a queued or running SubAgent run of this session (POST /sessions/:id/subagents/:runId/stop).
+    public func stopSubagentRun(sessionID: String, runID: String) async throws {
+        _ = try await send(makeRequest("sessions/\(sessionID)/subagents/\(runID)/stop",
+                                       method: "POST", body: Optional<Empty>.none))
+    }
+
     /// The session's Orbit workflows, oldest first (GET /sessions/:id/workflows): what each
     /// `mcp__orbit__workflow` call's block shows — its phases, counts, cost and how it ended.
     public func sessionWorkflows(sessionID: String) async throws -> [WorkflowRunView] {

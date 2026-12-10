@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>Mac Drive list follows the web: Last written by, row buttons, title path</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+h2.sec{font-size:26px;font-weight:700;margin:10px 0 18px;padding-top:18px;border-top:2px solid #d6d6dc}
+.lede{font-size:17px;color:#55555c;max-width:2000px;line-height:1.55;margin-bottom:30px}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:40px;align-items:flex-start;margin-bottom:44px;flex-wrap:wrap}
+.fh{font-size:18px;font-weight:650;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.n{display:inline-flex;width:26px;height:26px;border-radius:13px;border:2px solid #1c1c1e;font-size:14px;align-items:center;justify-content:center;flex:none}
+.cap{font-size:14.5px;line-height:1.55;color:#3a3a40;margin-top:12px}
+.mk{display:inline-flex;width:24px;height:24px;border-radius:12px;background:#e5372b;color:#fff;font-size:13px;font-weight:700;align-items:center;justify-content:center;flex:none;box-shadow:0 0 0 2px #fff}
+.pin{position:absolute;z-index:9}
+.ring{position:absolute;border:2.5px solid #e5372b;border-radius:8px;z-index:8}
+.shot{position:relative;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12)}
+.shot img{display:block}
+
+/* --- Mac window (proposal) --- */
+.mac{position:relative;border-radius:12px;overflow:hidden;background:#f3f3f3;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);font-size:13px;display:flex;color:#1f2329}
+.mside{width:200px;padding:14px 10px;color:#3a3a40;flex:none}
+.mside .lg{font-weight:700;font-size:16px;margin:0 6px 14px}
+.mside .it{padding:6px 8px;border-radius:6px;display:flex;gap:8px;align-items:center}
+.mside .it.on{background:#e4ecfb;color:#3370ff}
+.mside .g{font-size:12px;color:#8f959e;margin:16px 8px 6px;font-weight:600}
+.card{flex:1;min-width:0;margin:6px 6px 6px 0;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #e6e6ea;display:flex;flex-direction:column;overflow:hidden}
+.mhead{display:flex;align-items:center;gap:8px;padding:14px 16px 10px;min-width:0}
+.ttl{font-size:20px;font-weight:600;white-space:nowrap;display:flex;min-width:0;overflow:hidden}
+.ttl .p{color:#8f959e}
+.ttl .p.lnk{text-decoration:underline dotted #c4c7cc;text-underline-offset:4px}
+.ttl .sep{color:#8f959e;padding:0 6px}
+.ttl .cur{overflow:hidden;text-overflow:ellipsis}
+.sp{flex:1}
+.search{width:240px;height:32px;border:1px solid #dee0e3;border-radius:7px;color:#a8acb3;display:flex;align-items:center;padding:0 10px;gap:6px;flex:none}
+.btn{height:32px;border:1px solid #dee0e3;border-radius:7px;display:flex;align-items:center;padding:0 12px;gap:6px;white-space:nowrap;flex:none}
+.btn.ic{width:34px;padding:0;justify-content:center}
+.btn.brand{background:#3370ff;border-color:#3370ff;color:#fff}
+.mbody{flex:1;display:flex;border-top:1px solid #eceef1;min-height:0}
+.tree{width:190px;border-right:1px solid #eceef1;padding:8px;color:#3a3a40;flex:none}
+.tree div{padding:5px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree .on{background:#eaf1ff;color:#3370ff}
+.list{flex:1;display:flex;flex-direction:column;min-width:0}
+.tr{display:grid;padding:0 12px;height:40px;align-items:center;border-bottom:1px solid #f0f1f3;gap:0}
+.tr>span{padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr.h{height:28px;color:#8f959e;font-size:12px;border-bottom:1px solid #e3e5e8}
+.tr.h>span{border-right:1px solid #e3e5e8}
+.tr.h>span:last-child,.tr.h>span:nth-last-child(2){border-right:0}
+.tr .r{text-align:right;color:#8f959e;font-variant-numeric:tabular-nums}
+.tr .w{color:#646a73}
+.tr.hov{background:#f5f6f7}
+.tr.sel{background:#3370ff;color:#fff}
+.tr.sel .r,.tr.sel .w,.tr.sel .fi,.tr.sel .rb{color:#fff!important}
+.nm{display:flex;align-items:center;gap:8px;min-width:0}
+.nm b{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.fo{color:#3370ff;flex:none}
+.fi{color:#646a73;flex:none}
+.bot{display:inline-block;width:13px;height:11px;border:1.6px solid currentColor;border-radius:3px;margin-right:6px;vertical-align:-1px;position:relative}
+.bot:before{content:'';position:absolute;left:4.5px;top:-5px;width:1.5px;height:4px;background:currentColor}
+.acts{display:flex;justify-content:flex-end;gap:2px;padding:0 4px!important}
+.rb{width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#8f959e;font-size:15px}
+.rb.dl:hover,.rb.hl{background:#eaf1ff;color:#245ae0}
+.rb.on{background:#e3e6eb;color:#1f2329}
+.sbar{height:26px;border-top:1px solid #eceef1;display:flex;align-items:center;justify-content:center;color:#8f959e;font-size:12px;margin-top:auto;background:#fafafa}
+.chat{width:300px;border-left:1px solid #eceef1;background:#fff;padding:14px;color:#646a73;font-size:12.5px;line-height:1.5;flex:none}
+.chat .t{font-weight:600;color:#1f2329;font-size:14px;margin-bottom:12px}
+.bub{background:#eaf1ff;color:#1f2329;border-radius:10px;padding:8px 10px;margin:10px 0 10px 50px}
+.menu{position:absolute;background:#f6f6f8;border-radius:9px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 10px 26px rgba(0,0,0,.18);padding:5px;font-size:13px;width:190px;z-index:7}
+.menu div{padding:4px 10px;border-radius:5px}
+.menu .on{background:#3370ff;color:#fff}
+.menu hr{border:0;border-top:1px solid #dcdce1;margin:4px 6px}
+.menu .red{color:#d83931}
+.tip{position:absolute;background:#1f2329;color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;z-index:7}
+
+/* --- web reference --- */
+.web{position:relative;border-radius:12px;overflow:hidden;background:#f5f6f7;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);font-size:14px;color:#1f2329;padding:8px}
+.web .card{margin:0}
+.web .mhead{padding:24px 24px 16px}
+.web .tr{padding:0 24px;height:48px;border-bottom:1px solid #eceef1}
+.web .tr.h{height:36px;font-size:13px;font-weight:500;border-bottom:1px solid #eceef1}
+.web .tr.h>span{border-right:0}
+.web .tr .r,.web .tr .w{font-size:13.5px}
+.web .search{width:220px;height:34px;border-radius:8px}
+
+/* --- tables --- */
+table.t{border-collapse:collapse;font-size:15px;line-height:1.5;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #d6d6dc}
+table.t th,table.t td{padding:10px 14px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:top}
+table.t th{background:#f0f0f4;font-size:14px;color:#55555c}
+.rec{color:#1a7f37;font-weight:700}
+.q{font-weight:700}
+</style></head><body><div class="board">
+
+<h1>Mac 的 Drive 列表跟上网页：Last written by、行尾按钮、标题路径</h1>
+<p class="lede">2026-12-09。列宽已在 <code>f87339c707</code> 修好（Size 96 / Modified 120，Name 吃剩下的宽度）。这张板子画剩下的三处差异：① 网页有 <b>Last written by</b> 列，Mac 没有；② 网页鼠标移到一行，行尾出现 <b>Download</b> 和 <b>⋯</b>，Mac 只能右键；③ 网页标题写出路径 <b>Drive / Video / MP4</b>，Mac 永远只写 <b>Drive</b>。三处都按网页的规则画，Mac 保留原生表格、原生选中色、右键菜单和 12-04 定下的底部状态栏。界面文字全是英文。</p>
+
+<h2 class="sec">⓪ 今天（你的截图，列宽修复之前）</h2>
+<div class="row">
+  <div>
+    <div class="shot" style="width:1200px">
+      <img src="00-today-mac.jpg" style="width:1200px">
+      <div class="ring" style="left:112px;top:3px;width:48px;height:26px"></div>
+      <div class="pin" style="left:162px;top:4px"><span class="mk">③</span></div>
+      <div class="ring" style="left:204px;top:24px;width:330px;height:22px"></div>
+      <div class="pin" style="left:536px;top:23px"><span class="mk">①</span></div>
+      <div class="ring" style="left:960px;top:38px;width:72px;height:24px"></div>
+      <div class="pin" style="left:1006px;top:64px"><span class="mk">②</span></div>
+    </div>
+    <div class="cap">① 没有 Last written by：是谁（你，还是哪个会话里的 agent）最后写的这个文件，Mac 列表上看不到，要选中后去右侧详情里找。<br>② 行尾空着：下载、分享、移动都只能右键。<br>③ 进到任何文件夹，标题都只写 “Drive”，只能靠左侧树的高亮看自己在哪。</div>
+  </div>
+  <div style="width:1060px">
+    <div class="fh">网页今天怎么做（<code>DrivePage.tsx</code> / <code>DrivePage.css</code>）</div>
+    <table class="t" style="width:1060px">
+      <tr><th style="width:150px">差异</th><th>网页的规则</th></tr>
+      <tr><td>① Last written by</td><td>Name 后面一列，<code>DriveWriterName glyph</code>：你写的是 “You”；agent 写的是 🤖 + 会话标题，点它打开那个会话；查不到会话的是 “An agent on Orbit Cloud”。宽 <code>clamp(160px, 100cqw − 528px, 340px)</code>，先让位：列表宽度 &lt; 688 时整列隐藏；右侧详情打开时也隐藏（<code>no-writer</code>）。Modified 显示的是 <code>lastWriter.at</code>。</td></tr>
+      <tr><td>② 行尾按钮</td><td>最后一列 72 宽：Download（只在文件上）和 ⋯，各 28×28；平时透明，鼠标移到行上、行被选中、菜单打开时才出现。⋯ 打开的菜单和右键一样：Open · Download · Share link… ｜ Rename · Move to… · New folder here ｜ Move to Trash（红）。多选时 ⋯ 是多选菜单。</td></tr>
+      <tr><td>③ 标题路径</td><td>根目录写 “Drive”；进去后写 “Drive / Video / MP4”，20 号半粗。父级灰色（<code>--text-3</code>），当前文件夹黑色。能点的只有 “Drive” 和上一级，中间的层级是灰色文字。</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2 class="sec">① 提议：三处都照网页，Mac 窗口宽、聊天关闭</h2>
+<div class="row">
+  <div>
+    <div class="mac" style="width:1460px;height:640px">
+      <div class="mside">
+        <div class="lg">Orbit</div>
+        <div class="it">▦ Projects</div><div class="it">☰ Tasks</div><div class="it">◷ Scheduled</div><div class="it">▤ Wiki</div><div class="it on">▢ Drive</div>
+        <div class="g">Workspaces</div><div class="it">▢ orbit-ws01</div><div class="it">▢ orbit-ws02</div><div class="it">▢ orbit-ws05</div>
+      </div>
+      <div class="card">
+        <div class="mhead">
+          <div class="ttl"><span class="p lnk">Drive</span><span class="sep">/</span><span class="p">Video</span><span class="sep">/</span><span class="p lnk">鬼灭之刃 游郭篇</span><span class="sep">/</span><span class="cur">MP4</span></div>
+          <div class="sp"></div>
+          <div class="search">⌕ Search Drive</div>
+          <div class="btn">▢⁺ New folder</div><div class="btn">⇪ Upload</div><div class="btn brand">◌ Agents</div>
+        </div>
+        <div class="mbody">
+          <div class="tree">
+            <div>⌄ ▢ Drive</div><div style="padding-left:20px">› ▢ App Store</div><div style="padding-left:20px">› ▢ Books</div><div style="padding-left:20px">⌄ ▢ Video</div><div style="padding-left:34px">⌄ ▢ 鬼灭之刃 游郭篇</div><div style="padding-left:52px">▢ MKV</div><div class="on" style="padding-left:52px">▢ MP4</div><div style="padding-left:20px">› ▢ 书格</div>
+          </div>
+          <div class="list">
+            <div class="tr h" style="grid-template-columns:1fr 300px 96px 120px 64px"><span>Name</span><span>Last written by</span><span>Size</span><span>Modified</span><span></span></div>
+            <div class="tr" style="grid-template-columns:1fr 300px 96px 120px 64px"><span class="nm"><span class="fi">▶︎</span><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E01.1080p.mp4</b></span><span class="w"><i class="bot"></i>查找 App Store 上传截图</span><span class="r">1.4 GB</span><span class="r">Dec 4</span><span class="acts"></span></div>
+            <div class="tr hov" style="grid-template-columns:1fr 300px 96px 120px 64px"><span class="nm"><span class="fi">▶︎</span><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E02.1080p.mp4</b></span><span class="w"><i class="bot"></i>查找 App Store 上传截图</span><span class="r">1.3 GB</span><span class="r">Dec 4</span><span class="acts"><span class="rb hl">⤓</span><span class="rb">⋯</span></span></div>
+            <div class="tr" style="grid-template-columns:1fr 300px 96px 120px 64px"><span class="nm"><span class="fi">▶︎</span><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E03.1080p.mp4</b></span><span class="w"><i class="bot"></i>查找 App Store 上传截图</span><span class="r">1.4 GB</span><span class="r">Dec 4</span><span class="acts"></span></div>
+            <div class="tr sel" style="grid-template-columns:1fr 300px 96px 120px 64px"><span class="nm"><span class="fi">▶︎</span><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E04.1080p.mp4</b></span><span class="w"><i class="bot"></i>查找 App Store 上传截图</span><span class="r">1.4 GB</span><span class="r">Dec 4</span><span class="acts"><span class="rb">⤓</span><span class="rb">⋯</span></span></div>
+            <div class="tr" style="grid-template-columns:1fr 300px 96px 120px 64px"><span class="nm"><span class="fi">▶︎</span><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E05.1080p.mp4</b></span><span class="w">An agent on Orbit Cloud</span><span class="r">1.3 GB</span><span class="r">Dec 3</span><span class="acts"></span></div>
+            <div class="tr" style="grid-template-columns:1fr 300px 96px 120px 64px"><span class="nm"><span class="fi">▣</span><b>cover.jpg</b></span><span class="w">You</span><span class="r">412 KB</span><span class="r">Nov 27</span><span class="acts"></span></div>
+            <div class="tr" style="grid-template-columns:1fr 300px 96px 120px 64px"><span class="nm"><span class="fo">▆</span><b>Extras</b></span><span class="w">You</span><span class="r">2 items</span><span class="r">Nov 27</span><span class="acts"></span></div>
+            <div class="sbar">1 folder, 6 files · 2.7 TiB used</div>
+          </div>
+        </div>
+      </div>
+      <div class="tip" style="left:1362px;top:116px">Download</div>
+      <!-- marks -->
+      <div class="ring" style="left:206px;top:16px;width:370px;height:34px"></div>
+      <div class="pin" style="left:582px;top:20px"><span class="mk">③</span></div>
+      <div class="ring" style="left:858px;top:72px;width:306px;height:300px"></div>
+      <div class="pin" style="left:1170px;top:62px"><span class="mk">①</span></div>
+      <div class="ring" style="left:1374px;top:132px;width:80px;height:124px"></div>
+      <div class="pin" style="left:1372px;top:262px"><span class="mk">②</span></div>
+    </div>
+    <div class="cap">① <b>Last written by</b> 插在 Name 和 Size 之间，宽 160–340（网页同式）。agent 行是小机器人图标 + 会话标题，点它打开会话（就是现在详情里的 <code>DriveWriterLabel</code>）；“You”、“An agent on Orbit Cloud” 是灰字。文件夹也有这一列（网页一样）。Modified 改读 <code>lastWriter.at</code>，跟网页同一个时间。<br>
+    ② 行尾 64 宽：<b>⤓ Download</b>（只在文件上，悬停浅蓝）和 <b>⋯</b>。鼠标在行上、行被选中、菜单开着时出现，其余时候不画。下载中 ⤓ 换成转圈。<br>
+    ③ 标题 “Drive / Video / 鬼灭之刃 游郭篇 / MP4”：父级灰，当前黑。“Drive” 和上一级可点（虚下划线只是板子上标出来，真实界面没有下划线，悬停时变手形）。根目录仍只写 “Drive”。</div>
+  </div>
+  <div style="width:800px">
+    <div class="fh"><span class="n">a</span>⋯ 菜单（和右键同一份，按网页顺序）</div>
+    <div class="mac" style="width:520px;height:330px;background:#fff">
+      <div class="list" style="padding-top:6px">
+        <div class="tr" style="grid-template-columns:1fr 64px;width:520px"><span class="nm"><span class="fi">▶︎</span><b>…S03E03.1080p.mp4</b></span><span class="acts"></span></div>
+        <div class="tr hov" style="grid-template-columns:1fr 64px;width:520px"><span class="nm"><span class="fi">▶︎</span><b>…S03E04.1080p.mp4</b></span><span class="acts"><span class="rb">⤓</span><span class="rb on">⋯</span></span></div>
+        <div class="tr" style="grid-template-columns:1fr 64px;width:520px"><span class="nm"><span class="fi">▶︎</span><b>…S03E05.1080p.mp4</b></span><span class="acts"></span></div>
+      </div>
+      <div class="menu" style="left:310px;top:80px">
+        <div>Open</div><div class="on">Download</div><div>Share Link…</div><hr><div>Rename</div><div>Move to…</div><div>New Folder Here</div><hr><div class="red">Move to Trash</div>
+      </div>
+    </div>
+    <div class="cap">今天 Mac 的右键菜单：Open / Download / Share Link… ｜ Rename · Move to… · New Folder ｜ Move to Trash。改成网页的顺序和内容：加 <b>Open</b>（文件也有：能预览的打开预览，否则选中显示详情），“New Folder” 改 “New Folder Here”，Move to Trash 红色。Mac 菜单保留标题式大写（Share Link…），这是 Mac 菜单的写法。多选时 ⋯ 打开多选菜单：Download N files · Move N items to… ｜ Move to Trash。</div>
+    <div class="fh" style="margin-top:26px"><span class="n">b</span>网页同一个文件夹（参照）</div>
+    <div class="web" style="width:800px;height:300px">
+      <div class="card" style="height:284px">
+        <div class="mhead" style="padding:18px 20px 12px"><div class="ttl"><span class="p">Drive</span><span class="sep">/</span><span class="p">Video</span><span class="sep">/</span><span class="p">鬼灭之刃 游郭篇</span><span class="sep">/</span><span class="cur">MP4</span></div><div class="sp"></div><div class="search">⌕ Search Drive</div></div>
+        <div class="list" style="border-top:1px solid #eceef1">
+          <div class="tr h" style="grid-template-columns:1fr 170px 80px 90px 60px;padding:0 12px"><span>Name</span><span>Last written by</span><span style="text-align:right">Size</span><span style="text-align:right">Modified</span><span></span></div>
+          <div class="tr" style="grid-template-columns:1fr 170px 80px 90px 60px;padding:0 12px"><span class="nm"><span class="fi">▶︎</span><b>…S03E01.1080p.mp4</b></span><span class="w"><i class="bot"></i>查找 App Store 上传截图</span><span class="r">1.4 GB</span><span class="r">Dec 4</span><span class="acts"></span></div>
+          <div class="tr hov" style="grid-template-columns:1fr 170px 80px 90px 60px;padding:0 12px"><span class="nm"><span class="fi">▶︎</span><b>…S03E02.1080p.mp4</b></span><span class="w"><i class="bot"></i>查找 App Store 上传截图</span><span class="r">1.3 GB</span><span class="r">Dec 4</span><span class="acts"><span class="rb hl">⤓</span><span class="rb">⋯</span></span></div>
+          <div class="tr" style="grid-template-columns:1fr 170px 80px 90px 60px;padding:0 12px"><span class="nm"><span class="fi">▣</span><b>cover.jpg</b></span><span class="w">You</span><span class="r">412 KB</span><span class="r">Nov 27</span><span class="acts"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">网页按 <code>DrivePage.css</code> 的尺寸画（行 48、表头 36、Size/Modified 表头右对齐）。Mac 行高 40、表头左对齐、表头有原生分隔线，这几处不变（表头右对齐要 macOS 15）。</div>
+  </div>
+</div>
+
+<h2 class="sec">② 窄的时候：聊天打开、窗口不大</h2>
+<div class="row">
+  <div>
+    <div class="mac" style="width:1220px;height:430px">
+      <div class="card" style="margin:6px">
+        <div class="mhead">
+          <div class="ttl" style="max-width:380px"><span class="p lnk">Drive</span><span class="sep">/</span><span class="p">…</span><span class="sep">/</span><span class="p lnk">鬼灭之刃 游郭篇</span><span class="sep">/</span><span class="cur">MP4</span></div>
+          <div class="sp"></div>
+          <div class="search" style="width:150px">⌕ Search Drive</div>
+          <div class="btn ic">▢⁺</div><div class="btn ic">⇪</div><div class="btn brand ic">◌</div>
+        </div>
+        <div class="mbody">
+          <div class="tree" style="width:170px"><div>⌄ ▢ Drive</div><div style="padding-left:20px">⌄ ▢ Video</div><div style="padding-left:34px">⌄ ▢ 鬼灭之刃 游郭篇</div><div class="on" style="padding-left:52px">▢ MP4</div></div>
+          <div class="list">
+            <div class="tr h" style="grid-template-columns:1fr 96px 120px 64px"><span>Name</span><span>Size</span><span>Modified</span><span></span></div>
+            <div class="tr" style="grid-template-columns:1fr 96px 120px 64px"><span class="nm"><span class="fi">▶︎</span><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E01.1080p.mp4</b></span><span class="r">1.4 GB</span><span class="r">Dec 4</span><span class="acts"></span></div>
+            <div class="tr hov" style="grid-template-columns:1fr 96px 120px 64px"><span class="nm"><span class="fi">▶︎</span><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E02.1080p.mp4</b></span><span class="r">1.3 GB</span><span class="r">Dec 4</span><span class="acts"><span class="rb hl">⤓</span><span class="rb">⋯</span></span></div>
+            <div class="tr" style="grid-template-columns:1fr 96px 120px 64px"><span class="nm"><span class="fi">▣</span><b>cover.jpg</b></span><span class="r">412 KB</span><span class="r">Nov 27</span><span class="acts"></span></div>
+            <div class="sbar">6 files · 2.7 TiB used</div>
+          </div>
+        </div>
+      </div>
+      <div class="chat"><div class="t">查找 App Store 上传截图 ⌄</div>把 mp4 和 mkv 放到不同的文件夹<div class="bub">Put mp4 and mkv into different folders</div>Done. Moved 22 files into MKV/ and MP4/.</div>
+      <div class="pin" style="left:372px;top:20px"><span class="mk">③</span></div>
+      <div class="pin" style="left:540px;top:56px"><span class="mk">①</span></div>
+    </div>
+    <div class="cap">① 列表宽度 &lt; 688 时 Last written by 整列隐藏，和网页同一个数；右侧文件详情打开（盖在列表上，或宽屏时站在聊天旁边）时也隐藏，详情里本来就写着 “Last written”。行尾按钮不让位。<br>
+    ③ 标题放不下时，中间的层级缩成 “…”，“Drive”、上一级和当前文件夹保留；再窄就当前文件夹名截尾。网页现在是整行不换行硬撑，Mac 这里多做一步，不改网页。</div>
+  </div>
+  <div style="width:1020px">
+    <div class="fh">待你定</div>
+    <table class="t" style="width:1020px">
+      <tr><th style="width:70px"></th><th>选项</th></tr>
+      <tr><td class="q">Q1<br>①</td><td><span class="rec">A（推荐）</span> 加 Last written by 列，规则全照网页（160–340 宽，&lt;688 隐藏，详情开时隐藏），Modified 读 <code>lastWriter.at</code>。Drive 里 agent 和你一起写文件，“谁写的”是要一眼看到的边界。<br>B 不加，继续只在详情里看。</td></tr>
+      <tr><td class="q">Q2<br>②</td><td><span class="rec">A（推荐）</span> 行尾 Download + ⋯，悬停 / 选中时出现；右键菜单同时改成网页的内容和顺序（加 Open、New Folder Here、Move to Trash 红色）。<br>B 只加 ⋯，不加 Download。<br>C 都不加，只靠右键（Finder 的做法）。</td></tr>
+      <tr><td class="q">Q3<br>③</td><td><span class="rec">A（推荐）</span> 标题写路径，父级灰，“Drive” 和上一级可点；窄时中间缩成 “…”。<br>A′ 同 A，但每一级都可点（网页只拿得到上一级的 id，每一级都可点要多读每一级的 id，网页也得一起改才一致）。<br>B 保持只写 “Drive”。</td></tr>
+    </table>
+    <div class="fh" style="margin-top:26px">会动的文件</div>
+    <table class="t" style="width:1020px">
+      <tr><th style="width:420px">文件</th><th>改什么</th></tr>
+      <tr><td><code>OrbitApp/Views/DriveViews.swift</code></td><td>表格加 Last written by 列（复用 <code>DriveWriterLabel</code>，带图标）和行尾按钮列；可见性随列表宽度和详情开关变；右键 / ⋯ 菜单换成网页的顺序；标题改成路径。全在 <code>#if os(macOS)</code> 里，iPhone 不受影响。</td></tr>
+      <tr><td><code>OrbitKit/App/DriveLogic.swift</code></td><td>标题的路径分段（含窄时缩 “…”）、writer 列的显示阈值 688，加 OrbitKit 单测。</td></tr>
+      <tr><td><code>OrbitApp/DriveModel.swift</code></td><td>上一级文件夹的 id（标题里的可点父级），已有的 <code>folderPath(of:)</code> 旁边。</td></tr>
+    </table>
+    <div class="cap">不动：底部状态栏（12-04 定的）、文件夹 Size 写 “N items”（12-04 定的）、原生选中色、原生表头。改完按惯例发：网页 | 改前 | 改后 三联图。</div>
+  </div>
+</div>
+
+</div></body></html>

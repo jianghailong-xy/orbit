@@ -32,6 +32,8 @@ export const SANDBOX_MOUNT_NOT_YOURS = 'SANDBOX_MOUNT_NOT_YOURS';
 export const SANDBOX_MOUNT_ENDED = 'SANDBOX_MOUNT_ENDED';
 export const SANDBOX_NOT_MOUNTED = 'SANDBOX_NOT_MOUNTED';
 export const SANDBOX_MOUNT_UNSUPPORTED = 'SANDBOX_MOUNT_UNSUPPORTED';
+/** A direct path's claim found the row taken by a later attach (sandbox-mount-direct.ts): that attach keeps it. */
+export const SANDBOX_MOUNT_SUPERSEDED = 'SANDBOX_MOUNT_SUPERSEDED';
 
 /** What a sandbox whose base image has no `ctl mount` is told (plan §6.2.3). */
 export const SANDBOX_MOUNT_UNSUPPORTED_MESSAGE = 'This sandbox runs an older base image without mounts. Stop and wake it to use a mount.';
@@ -119,10 +121,14 @@ function mountExists(
  * without this mount's own attachment, so a mount is never refused for the relay it lost; the new relay is the row's
  * one attachment, and whichever relay held it before is no longer its holder. Refused for a mount this sandbox has no
  * row of (404), to anyone but the mounting session (403), and for a mount that has ended (409).
+ *
+ * `expectHolder`: a direct path's claim (§6.13.3), which takes the row only from the attach that held it when the path
+ * was granted. One that a later attach has taken since is refused SANDBOX_MOUNT_SUPERSEDED, so a claim that comes late
+ * never takes the row from the relay the runner fell back to.
  */
 export async function retakeMount(
   prisma: Db,
-  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string },
+  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; expectHolder?: number },
   now: Date,
 ): Promise<MountAttachment> {
   return inSandboxAccount(prisma as PrismaClient, input.accountId, (tx) => retakeMountRow(tx, input, now));
@@ -131,7 +137,7 @@ export async function retakeMount(
 /** retakeMount's unit, in the account's transaction. */
 async function retakeMountRow(
   tx: Prisma.TransactionClient,
-  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string },
+  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; expectHolder?: number },
   now: Date,
 ): Promise<MountAttachment> {
   await requireExecSandbox(tx, input);
@@ -145,6 +151,9 @@ async function retakeMountRow(
   }
   if (row.state !== 'RUNNING') {
     throw new ExecAttachRefused(409, SANDBOX_MOUNT_ENDED, `Mount ${input.mountId} has ended${row.mountEndReason ? `: ${row.mountEndReason}` : '.'}`);
+  }
+  if (input.expectHolder !== undefined && row.mountHolder !== input.expectHolder) {
+    throw new ExecAttachRefused(409, SANDBOX_MOUNT_SUPERSEDED, `A later attach holds mount ${input.mountId}.`);
   }
   await requireAttachRoom(tx, input.sandboxId, now, row.id);
   const holder = row.mountHolder + 1;

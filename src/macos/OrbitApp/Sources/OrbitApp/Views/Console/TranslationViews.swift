@@ -356,8 +356,9 @@ private struct DashedDivider: View {
     }
 }
 
-/// The composer's tag (6A): "<Language> → <Agent language>", pressing which opens Settings › General, where
-/// Translation is. Drawn only while the account translates.
+/// The composer's tag (6A): "<Language> → <Agent language>". Drawn only while the account translates.
+/// A quick tap focuses the input box so tapping the empty composer near the pill does not jump away
+/// to Settings by accident; holding opens Settings › General, where Translation is.
 struct ComposerTranslationTag: View {
     let language: TranslationLanguage
     let agentLanguage: TranslationLanguage
@@ -365,6 +366,7 @@ struct ComposerTranslationTag: View {
     /// policy board frame 6): till then the tag reads "… · unavailable, messages will wait". The server
     /// does not announce the instant passing, so the tag redraws itself then.
     var unavailableUntil: Date? = nil
+    let focus: () -> Void
     let open: () -> Void
 
     var body: some View {
@@ -378,16 +380,30 @@ struct ComposerTranslationTag: View {
     }
 
     private func tag(unavailable: Bool) -> some View {
-        Button(action: open) {
-            Text(language.tag(to: agentLanguage, unavailable: unavailable))
-                .font(.orbitMeta)
-                .foregroundStyle(unavailable ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(unavailable ? Color.orange.opacity(0.12) : Color.primary.opacity(0.06), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(TranslationCopy.title)
-        .accessibilityLabel(language.tag(to: agentLanguage, unavailable: unavailable))
+        Text(language.tag(to: agentLanguage, unavailable: unavailable))
+            .font(.orbitMeta)
+            .foregroundStyle(unavailable ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(unavailable ? Color.orange.opacity(0.12) : Color.primary.opacity(0.06), in: Capsule())
+            .contentShape(Capsule())
+            .gesture(
+                LongPressGesture(minimumDuration: 0.45)
+                    .exclusively(before: TapGesture())
+                    .onEnded { result in
+                        switch result {
+                        case .first:
+                            PlatformHaptics.tap()
+                            open()
+                        case .second:
+                            focus()
+                        }
+                    }
+            )
+            .help("\(TranslationCopy.title) — hold to open settings")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(language.tag(to: agentLanguage, unavailable: unavailable))
+            .accessibilityHint("Hold to open Translation settings")
+            .accessibilityAction(named: "Open Translation settings", open)
     }
 }
 

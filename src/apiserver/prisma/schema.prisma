@@ -1378,6 +1378,8 @@ model RunnerPresence {
   /// How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner) currently hold
   /// beyond active session turns, as its last beat reported (migration 2254, RunnerHeartbeatRequest.subagentSlots).
   subagentSlots           Int      @default(0) @map("subagent_slots")
+  /// SubAgent run IDs waiting in FIFO order for a slot on this runner (migration 2267, RunnerHeartbeatRequest.queuedSubagentRunIds).
+  queuedSubagentRunIds    String[] @default([]) @map("queued_subagent_run_ids") @db.Uuid
 
   @@map("runner_presence")
 }
@@ -3555,6 +3557,8 @@ model SubagentRun {
   costUsd          Float     @default(0) @map("cost_usd")
   usage            Json?
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// When execution actually began (remote claim or local slot admission); null while queued or on older rows (migration 2267).
+  startedAt        DateTime? @map("started_at") @db.Timestamptz(3)
   endedAt          DateTime? @map("ended_at") @db.Timestamptz(3)
   /// The delegate call's own 3-to-8-word description, which the wake for its end names.
   description      String?

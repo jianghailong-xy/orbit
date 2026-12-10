@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -36,6 +38,7 @@ type mountLink struct {
 	ctx     context.Context
 	conn    *websocket.Conn
 	mounted func(features []string)
+	offered func() // the apiserver's `mounted` offered the direct path (plan §6.13)
 	mu      sync.Mutex
 	failure error
 }
@@ -60,12 +63,16 @@ func (l *mountLink) ReadFragment() ([]byte, error) {
 			var c struct {
 				Type, Reason, Message, Code string
 				Features                    []string
+				Direct                      bool
 			}
 			if json.Unmarshal(p[1:], &c) != nil {
 				return nil, l.remember(&mountEnd{reason: "protocol", message: "The mount relay sent an invalid control message."})
 			}
 			switch c.Type {
 			case "mounted":
+				if c.Direct && l.offered != nil {
+					l.offered()
+				}
 				l.mounted(c.Features)
 			case "end":
 				return nil, l.remember(&mountEnd{reason: c.Reason, message: c.Message})
@@ -150,6 +157,17 @@ type mountClient struct {
 	id, mode  string
 	ready     chan struct{}
 	readyOnce sync.Once
+	key       [32]byte // K and the mount id: the direct path's TLS keys come from them (contract §11)
+	mountID   [16]byte
+	offered   atomic.Bool
+	// directDial opens the TCP connection of the direct path; nil is a net.Dialer. Tests replace it.
+	directDial func(ctx context.Context, addr string) (net.Conn, error)
+}
+
+// mountTransport is the link that carries the mount's stream now: the relay's or the direct one.
+type mountTransport interface {
+	lostError() error
+	report(unwatched int) error
 }
 
 func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mountLink, <-chan struct{}, error) {
@@ -169,7 +187,7 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 	l := &mountLink{ctx: ctx, conn: ws, mounted: func(features []string) {
 		c.server.PeerFeatures(features)
 		c.readyOnce.Do(func() { close(c.ready) })
-	}}
+	}, offered: func() { c.offered.Store(true) }}
 	stop := context.AfterFunc(attempt, func() { l.Close() })
 	var lost <-chan struct{}
 	if reattach {
@@ -200,6 +218,14 @@ func (c *mountClient) run(ctx context.Context) error {
 	reports := time.NewTicker(time.Second)
 	defer reports.Stop()
 	lastReport := -1
+	var cur mountTransport = link
+	// The direct path (plan §6.13), once the tree is in and the apiserver offered it: directLoop
+	// offers streams and new control sockets; only this loop attaches, claims and falls back.
+	var direct, lastDirect *directStream
+	var streams chan *directStream
+	var regrants chan *directRegrant
+	dctx, stopDirect := context.WithCancel(ctx)
+	defer stopDirect()
 	for {
 		if err == nil {
 			select {
@@ -214,22 +240,55 @@ func (c *mountClient) run(ctx context.Context) error {
 			case <-tree:
 				tree = nil
 			case <-reports.C:
+			case ds := <-streams:
+				// Going direct is a reattach: the server detaches the relay's link once the
+				// handshake has passed, and resends what the daemon has not applied.
+				l, e := c.server.Attach(ds.link)
+				if e == nil {
+					direct, lastDirect, cur, lost, lastReport = ds, ds, ds, l, -1
+					ds.claim()
+				}
+				ds.result <- e
+			case r := <-regrants:
+				if r.stream == direct && direct != nil {
+					direct.setControl(r.ctl)
+					direct.claim()
+					r.taken <- true
+				} else {
+					r.ctl.close()
+					r.taken <- false
+				}
 			case <-lost:
-				err = link.lostError()
+				if direct != nil {
+					close(direct.lost) // directLoop stops claiming before the relay is asked
+					direct = nil
+				}
+				err = cur.lostError()
 				if err == nil {
 					err = io.ErrUnexpectedEOF
 				}
 			}
 			if err == nil {
 				if tree == nil {
+					if streams == nil && c.offered.Load() {
+						streams, regrants = make(chan *directStream), make(chan *directRegrant)
+						go c.directLoop(dctx, streams, regrants)
+					}
 					n, _, _ := c.server.Unwatched()
 					if n != lastReport {
-						if link.report(n) == nil {
+						if cur.report(n) == nil {
 							lastReport = n
 						}
 					}
 				}
 				continue
+			}
+		}
+		if lastDirect != nil {
+			// The direct stream's control socket may have said why it went: the sandbox stopped, or the
+			// mount was unmounted.
+			if end := lastDirect.ended(); end != nil {
+				return end
 			}
 		}
 		if !mountRetryable(err) {
@@ -251,8 +310,14 @@ func (c *mountClient) run(ctx context.Context) error {
 			return e
 		})
 		if err != nil {
+			if lastDirect != nil {
+				if end := lastDirect.ended(); end != nil {
+					return end
+				}
+			}
 			return err
 		}
+		cur = link
 	}
 }
 func newMountClient(c *sandboxExecClient, s *mountfs.Server, cfg mountfs.Config) *mountClient {
@@ -260,7 +325,8 @@ func newMountClient(c *sandboxExecClient, s *mountfs.Server, cfg mountfs.Config)
 	if cfg.ReadOnly {
 		mode = "read-only"
 	}
-	return &mountClient{exec: c, server: s, id: hex.EncodeToString(cfg.MountID[:]), mode: mode, ready: make(chan struct{})}
+	return &mountClient{exec: c, server: s, id: hex.EncodeToString(cfg.MountID[:]), mode: mode, ready: make(chan struct{}),
+		key: cfg.K, mountID: cfg.MountID}
 }
 
 // Any session or the owner can unmount. Cleanup and recovery always name their

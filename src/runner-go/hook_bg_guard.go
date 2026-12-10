@@ -145,6 +145,14 @@ const subagentAsksNobodyReason = "You are a SubAgent, so you cannot ask the user
 	" no person reads your questions. Decide sensibly and carry on, or stop and put your question (or your plan)" +
 	" in your result, so the agent that sent you can answer it or ask the user."
 
+// bgGuardPDFReadReason is what Claude Code is told when it tries to use its built-in Read tool on a
+// PDF against a third-party Anthropic-compatible endpoint (e.g. DeepSeek): Read returns an inline
+// base64 `document` block in tool_result, which those endpoints reject with 400.
+const bgGuardPDFReadReason = "This model endpoint does not support inline base64 PDF document blocks," +
+	" which Claude Code's Read tool produces when reading a PDF file (sending one fails the turn with an API error)." +
+	" Extract the PDF's text with a shell tool instead — for example `pdftotext <file> -` or a short python3 script" +
+	" (pypdf/pymupdf/pdfplumber) via Bash."
+
 // isSubagentEngine reports whether this process runs inside an engine started as a SubAgent.
 func isSubagentEngine() bool {
 	return strings.TrimSpace(os.Getenv(envSubagentRunID)) != ""
@@ -190,6 +198,15 @@ func bgGuardDecision(in hookInput) map[string]interface{} {
 			return map[string]interface{}{}
 		}
 		decision, reason = "deny", subagentAsksNobodyReason
+	// On non-Anthropic endpoints, Claude Code's Read tool on a PDF emits a base64 `document` block
+	// in tool_result that the endpoint rejects (e.g. DeepSeek 400). Never auto-allow Read: non-PDF
+	// reads (and reads on Anthropic/Bedrock/Vertex) stay on Claude Code's own permission flow.
+	case "Read":
+		if !claudeHookSupportsBase64PDF() && isPDFReadInput(in.ToolInput) {
+			decision, reason = "deny", bgGuardPDFReadReason
+		} else {
+			return map[string]interface{}{}
+		}
 	// Only the shell tools: Bash, and PowerShell, which Claude Code has beside it on Windows.
 	// run_in_background also appears on sub-agent launches, which are engine-internal work the
 	// runner cannot host — denying those would remove a working capability to no end.
