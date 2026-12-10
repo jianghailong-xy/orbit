@@ -62,7 +62,9 @@ rig)
   (cd "$tmp" && GOFLAGS=-mod=mod go build -buildvcs=false -o "$3" .) && rm -rf "$tmp"
   ;;
 up)
-  (cd "$LAB/bundle" && setsid taskset -c "${SANDBOX_CPUS:-20-23}" "$RUNSC" --root "$LAB/runsc-root" --network=none run "$ID" >"$LAB/serve.log" 2>&1 </dev/null &)
+  # The container outlives this script: start it with only stdio, or it keeps whatever the caller holds open,
+  # such as a flock(1) lock's descriptor, for as long as it runs.
+  (cd "$LAB/bundle" && for fd in $(ls /proc/self/fd); do [ "$fd" -gt 2 ] && eval "exec $fd>&-"; done; setsid taskset -c "${SANDBOX_CPUS:-20-23}" "$RUNSC" --root "$LAB/runsc-root" --network=none run "$ID" >"$LAB/serve.log" 2>&1 </dev/null &)
   for _ in $(seq 60); do
     rs exec "$ID" /.orbit/init ctl status 2>/dev/null | grep -q '"confined"' && exit 0
     sleep 1
