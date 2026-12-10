@@ -81,25 +81,25 @@ const (
 	maxPathParts     = 64
 	maxBulkNames     = 256
 	maxBulkWriteFile = 256 << 10 // one BULKWRITE file's data (W4)
-	idTableWindow    = 128  // §6.4.2 of the plan (baseline v1)
-	idTableWindowWB  = 2048 // W3 write-behind id window (amendment 2026-12-10)
-	maxWaitingPings  = 16   // §4 of the plan
-	errnoStale       = 116 // ESTALE
+	idTableWindow    = 128       // §6.4.2 of the plan (baseline v1)
+	idTableWindowWB  = 2048      // W3 write-behind id window (amendment 2026-12-10)
+	maxWaitingPings  = 16        // §4 of the plan
+	errnoStale       = 116       // ESTALE
 )
 
 // Protocol error codes (contract §8).
 const (
-	protoBadVersion     = "BAD_VERSION"
-	protoUnknownType    = "UNKNOWN_TYPE"
-	protoUnknownOp      = "UNKNOWN_OP"
-	protoMalformedPath  = "MALFORMED_PATH"
-	protoMalformed      = "MALFORMED"
-	protoIDBelowFloor   = "ID_BELOW_FLOOR"
+	protoBadVersion       = "BAD_VERSION"
+	protoUnknownType      = "UNKNOWN_TYPE"
+	protoUnknownOp        = "UNKNOWN_OP"
+	protoMalformedPath    = "MALFORMED_PATH"
+	protoMalformed        = "MALFORMED"
+	protoIDBelowFloor     = "ID_BELOW_FLOOR"
 	protoIDDigestMismatch = "ID_DIGEST_MISMATCH"
-	protoIDWindowFull   = "ID_WINDOW_FULL"
-	protoIDSkipped      = "ID_SKIPPED"
-	protoSecondTree     = "SECOND_TREE"
-	protoPingOverflow   = "PING_OVERFLOW"
+	protoIDWindowFull     = "ID_WINDOW_FULL"
+	protoIDSkipped        = "ID_SKIPPED"
+	protoSecondTree       = "SECOND_TREE"
+	protoPingOverflow     = "PING_OVERFLOW"
 )
 
 // A protocolError is a violation of the contract that ends the mount (contract §8).
@@ -108,7 +108,9 @@ type protocolError struct {
 	text string
 }
 
-func (e *protocolError) Error() string { return fmt.Sprintf("mount protocol error %s: %s", e.code, e.text) }
+func (e *protocolError) Error() string {
+	return fmt.Sprintf("mount protocol error %s: %s", e.code, e.text)
+}
 
 func protoErr(code, format string, args ...any) *protocolError {
 	return &protocolError{code: code, text: fmt.Sprintf(format, args...)}
@@ -130,11 +132,11 @@ const (
 
 // BULKREAD outcomes (contract §6.4).
 const (
-	bulkServed         = 0
-	bulkChanged        = 1
-	bulkTooLarge       = 2
-	bulkNotServedFile  = 3
-	bulkPrefetchEmpty  = 4
+	bulkServed        = 0
+	bulkChanged       = 1
+	bulkTooLarge      = 2
+	bulkNotServedFile = 3
+	bulkPrefetchEmpty = 4
 )
 
 // SETATTR time kinds (contract §6.3).
@@ -161,11 +163,11 @@ type mountFileID struct {
 }
 
 type mountGeneration struct {
-	ID       mountFileID
-	Size     uint64
-	Mtime    int64
-	Ctime    int64
-	Settled  bool
+	ID      mountFileID
+	Size    uint64
+	Mtime   int64
+	Ctime   int64
+	Settled bool
 }
 
 type mountAttrs struct {
@@ -223,28 +225,28 @@ type bulkName struct {
 // requestBody holds every op's fields; the encoder and decoder use the ones the op defines
 // (contract §6.3).
 type requestBody struct {
-	Path, Parent, ToParent       mountPath
-	Name, ToName                 string
-	ID                           mountFileID
-	Offset                       uint64
-	Size                         uint32
-	Data                         []byte
-	Append, Truncate, Exclusive  bool
-	OpenTruncate                 bool
-	Mode                         uint32
-	Target                       string
-	Names                        []bulkName
-	Flags                        uint32
-	Valid                        uint32
-	SetSize                      uint64
-	SetMode                      uint32
-	AtimeKind                    uint8
-	Atime                        int64
-	MtimeKind                    uint8
-	Mtime                        int64
-	Datasync                     bool
-	Puts                         []bulkPut   // BULKWRITE
-	Unlinks                      []bulkUnlink // BULKUNLINK
+	Path, Parent, ToParent      mountPath
+	Name, ToName                string
+	ID                          mountFileID
+	Offset                      uint64
+	Size                        uint32
+	Data                        []byte
+	Append, Truncate, Exclusive bool
+	OpenTruncate                bool
+	Mode                        uint32
+	Target                      string
+	Names                       []bulkName
+	Flags                       uint32
+	Valid                       uint32
+	SetSize                     uint64
+	SetMode                     uint32
+	AtimeKind                   uint8
+	Atime                       int64
+	MtimeKind                   uint8
+	Mtime                       int64
+	Datasync                    bool
+	Puts                        []bulkPut    // BULKWRITE
+	Unlinks                     []bulkUnlink // BULKUNLINK
 }
 
 // A bulkPut is one file of a BULKWRITE (W4): a new file's CREATE, its data from offset 0 and the
@@ -302,18 +304,18 @@ type pathEntry struct {
 
 type replyBody struct {
 	Errno     uint32
-	Entry     *mountProtoEntry    // LOOKUP; also ESTALE replies that carry what the runner saw
-	Attrs     *mountAttrs    // GETATTR, OPEN, CREATE, MKDIR, SYMLINK, SETATTR
-	Gen       *mountGeneration // GETATTR, OPEN, READ, CREATE, SETATTR; READ: the generation read under
-	Target    string         // READLINK
-	Data      []byte         // READ
-	Count     uint32         // WRITE
-	GenBefore mountGeneration // WRITE
-	GenAfter  mountGeneration // WRITE
-	Tree      []pathEntry    // TREE chunks (path-carrying entries)
-	Entries   []mountProtoEntry   // LISTDIR chunks
-	Bulk      []bulkResult   // BULKREAD
-	Statfs    *statfsBody    // STATFS
+	Entry     *mountProtoEntry  // LOOKUP; also ESTALE replies that carry what the runner saw
+	Attrs     *mountAttrs       // GETATTR, OPEN, CREATE, MKDIR, SYMLINK, SETATTR
+	Gen       *mountGeneration  // GETATTR, OPEN, READ, CREATE, SETATTR; READ: the generation read under
+	Target    string            // READLINK
+	Data      []byte            // READ
+	Count     uint32            // WRITE
+	GenBefore mountGeneration   // WRITE
+	GenAfter  mountGeneration   // WRITE
+	Tree      []pathEntry       // TREE chunks (path-carrying entries)
+	Entries   []mountProtoEntry // LISTDIR chunks
+	Bulk      []bulkResult      // BULKREAD
+	Statfs    *statfsBody       // STATFS
 	Results   []bulkEntryResult // BULKWRITE, BULKUNLINK: one per entry, in the request's order
 }
 
@@ -354,7 +356,7 @@ type proveBody struct {
 }
 
 type acceptBody struct {
-	Macr         [32]byte
+	Macr          [32]byte
 	HighestIDSeen uint64
 }
 
@@ -735,7 +737,6 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 	}
 	return m, nil
 }
-
 
 func decodeOpenBody(c *cursor) (*openBody, error) {
 	b := &openBody{}
