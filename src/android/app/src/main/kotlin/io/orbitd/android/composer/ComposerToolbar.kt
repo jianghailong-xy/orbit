@@ -120,12 +120,13 @@ internal fun rememberToolbarMeasure(): (String, TextStyle) -> Float {
     }
 }
 
-/** The `+` at the toolbar's left end: a 40 dp cell whose target reaches 48 dp into the room beside it. */
+/** The `+` at the toolbar's left end: a 40 dp cell whose target reaches 48 dp into the room beside it. [description] is what it is
+ * called aloud: the guest's holds images only. */
 @Composable
-internal fun ToolbarPlus(enabled: Boolean, open: () -> Unit) {
+internal fun ToolbarPlus(enabled: Boolean, description: String = "Add a command, skill, shell command, or attachment", open: () -> Unit) {
     Box(Modifier.size(width = TOOLBAR_PLUS.dp, height = 48.dp).clip(CircleShape)
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Add", onClick = open)
-        .semantics { contentDescription = "Add a command, skill, shell command, or attachment" }.testTag("composer-plus"),
+        .semantics { contentDescription = description }.testTag("composer-plus"),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(24.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))

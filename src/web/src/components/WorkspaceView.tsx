@@ -124,6 +124,7 @@ import {
   type DragEvent as ReactDragEvent,
   Fragment,
   type MouseEvent as ReactMouseEvent,
+  type ReactElement,
   type ReactNode,
   type RefObject,
   type SetStateAction,
@@ -3178,6 +3179,8 @@ export function QueuedTurnMeta({
   wake,
   translationHeld,
   held,
+  onSteer,
+  steering,
   onCancel,
   onPutBack,
 }: {
@@ -3192,6 +3195,10 @@ export function QueuedTurnMeta({
   /** What holds a turn waiting for its own turn, said in place of its label: `Queued · runner updating`
    *  (RunnerUpdatingTag) while its runner's update holds the session (board queued-card-runner-updating ②). */
   held?: ReactNode;
+  /** Send this queued message into the turn running now (the guest page's Steer). */
+  onSteer?: () => void;
+  /** Steer was pressed and the server has not answered yet. */
+  steering?: boolean;
   onCancel: () => void;
   onPutBack?: () => void;
 }) {
@@ -3200,7 +3207,7 @@ export function QueuedTurnMeta({
     ? 'Not delivered'
     : delivery === 'unconfirmed'
       ? steerDeliveryState('unconfirmed').label
-    : placement === 'steer'
+    : placement === 'steer' || steering
       ? steerDeliveryState(undefined).label
       : 'Queued for next turn';
   const why = delivery != null ? deliveryFailureExplanation(deliveryCode, deliveryReason) : undefined;
@@ -3214,7 +3221,12 @@ export function QueuedTurnMeta({
         )}
         {why && <span className="chat-queued-why">{why}</span>}
         {delivery == null
-          ? placement === 'queued' && <a onClick={onCancel}>{wake ? 'Withdraw wake' : 'Cancel'}</a>
+          ? placement === 'queued' && !steering && (
+              <>
+                {onSteer && <a onClick={onSteer}>Steer</a>}
+                <a onClick={onCancel}>{wake ? 'Withdraw wake' : 'Cancel'}</a>
+              </>
+            )
           : onPutBack && <a onClick={onPutBack}>Put back in the composer</a>}
       </span>
     </Tooltip>
@@ -14426,6 +14438,8 @@ export function WorkspaceView({
  * PromptSuggestionTests — and the session page's tests do not change with the move (C18).
  */
 export interface SessionComposerProps {
+  /** Role of the composer: defaults to `'owner'`. Pass `role="guest"` (GuestSessionComposerProps) for a guest view. */
+  role?: 'owner';
   text: string;
   setText: Dispatch<SetStateAction<string>>;
   /** The session's project, whose folder under Files the picker opens on (D22). */
@@ -14438,6 +14452,8 @@ export interface SessionComposerProps {
   setHistDraft: Dispatch<SetStateAction<string>>;
   /** Whose sent messages Up and Down recall (`loadHistory`): a session's, or null for a new one. */
   selectedId: string | null;
+  /** Optional override for Up/Down message history recall; defaults to `loadHistory(selectedId)`. */
+  recallHistory?: () => readonly string[];
   images: ComposerImage[];
   readyImages: ComposerImage[];
   addImage: (file: File) => Promise<void>;
@@ -14526,6 +14542,55 @@ export interface SessionComposerProps {
   promptOptimizer?: PromptOptimizerTarget;
 }
 
+/**
+ * The guest role of `SessionComposer` (project 3504qZwKVUy7ccEQYo3HR, D1 & D3): intent tools on (text, images,
+ * ✦ Optimize, reply-to, ↑ recall of the guest's own messages, queue/steer send), limit-setting controls off (no
+ * permission mode, model, effort, fast, provider, account, `!` shell, `/` commands, context actions, Stop, plan-usage
+ * or context meters, non-image files, or `@`/`#` references), and one read-only limits line in the toolbar.
+ */
+export interface GuestSessionComposerProps {
+  role: 'guest';
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
+  histIdx: number;
+  setHistIdx: Dispatch<SetStateAction<number>>;
+  histDraft: string;
+  setHistDraft: Dispatch<SetStateAction<string>>;
+  selectedId: string | null;
+  /** Returns the guest's OWN earlier messages, oldest first, for Up/Down recall. */
+  recallHistory: () => readonly string[];
+  images: ComposerImage[];
+  readyImages: ComposerImage[];
+  addImage: (file: File) => Promise<void>;
+  removeImage: (uid: string) => void;
+  taRef: RefObject<HTMLTextAreaElement | null>;
+  composerPlaceholder: string;
+  composerDisabled: boolean;
+  /** An armed reply-to quote: Enter is this box's, Esc cancels it when no optimizer card is open. */
+  replyTo?: unknown;
+  onCancelReply?: () => void;
+  /** The one read-only limits line (D3), e.g. "Lin Wei’s agent · Auto · Lin Wei approves risky steps". */
+  guestLimitsLine: string;
+  canSend: boolean;
+  sending: boolean;
+  onSend: (intentOverride?: SessionTurnIntent) => void;
+  queueOffered: boolean;
+  defaultSendIntent: SessionTurnIntent;
+  promptOptimizer?: PromptOptimizerTarget;
+}
+
+const EMPTY_COMPOSER_REFS: ReferenceMap = {};
+const EMPTY_SLASH_ITEMS: ComposerSlashItem[] = [];
+const EMPTY_WORKSPACES: ReadonlyArray<{ id: string; name: string }> = [];
+const EMPTY_CURSOR_SETTINGS: Parameters<typeof cursorChipSettings>[0] = [];
+const GUEST_RUNNER_STUB: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'> = {
+  online: false,
+  runsAsRoot: false,
+  modelCatalog: undefined,
+};
+const NOOP = () => {};
+const NOOP_CONFIG_MUT = { mutate: NOOP };
+
 /** The title a link preview answers with, or null when the object cannot be shown. */
 function previewTitle(preview: LinkPreview | undefined): string | null {
   if (!preview || preview.state !== 'ok') return null;
@@ -14535,84 +14600,90 @@ function previewTitle(preview: LinkPreview | undefined): string | null {
   return null;
 }
 
-export function SessionComposer({
-  text,
-  setText,
-  projectFolder,
-  composerRefs,
-  setComposerRefs,
-  histIdx,
-  setHistIdx,
-  histDraft,
-  setHistDraft,
-  selectedId,
-  images,
-  readyImages,
-  addImage,
-  removeImage,
-  canAttach,
-  taRef,
-  attachmentsBefore,
-  composerPlaceholder,
-  composerDisabled,
-  offeredSuggestion,
-  acceptSuggestion,
-  replyTo,
-  slashItems,
-  runner,
-  workspacesForRunner,
-  shellOffered = true,
-  measureOnPlaceholder = false,
-  shellUnavailable,
-  workspaceReadOnly,
-  shownWorkspaceId,
-  setWorkspaceId,
-  lockedWorkspaceId,
-  live,
-  shownMode,
-  modeCapsule: shownCapsule,
-  autoModeNote = null,
-  configMut,
-  onDraftMode,
-  permissionSemanticsFor,
-  shownEngine,
-  configEditable,
-  modelMenuOpen,
-  setModelMenuOpen,
-  setProviderMenuOpen,
-  modelMenuItems,
-  noModel = false,
-  onConnectModel,
-  smartRoute,
-  shownModelLabel,
-  freeTrialLabel,
-  shownEffortLabel,
-  cursorAuto,
-  fastModeUsable,
-  shownFastMode,
-  cursorSettings,
-  shownPool,
-  shownPoolAccount,
-  shownPlanUsage,
-  shownModel,
-  planUsageAccount,
-  planUsageOthers,
-  planUsageReset,
-  contextTokens,
-  reportedContextWindow,
-  shownProvider,
-  configuredProviders,
-  showStop,
-  onStop,
-  stopping = false,
-  canSend,
-  sending,
-  onSend,
-  queueOffered,
-  defaultSendIntent,
-  contextActions,
-  promptOptimizer,
-}: SessionComposerProps) {
+export function SessionComposer(props: GuestSessionComposerProps): ReactElement;
+export function SessionComposer(props: SessionComposerProps): ReactElement;
+export function SessionComposer(props: SessionComposerProps | GuestSessionComposerProps): ReactElement {
+  const isGuest = props.role === 'guest';
+  const owner = isGuest ? null : props;
+  const {
+    text,
+    setText,
+    histIdx,
+    setHistIdx,
+    histDraft,
+    setHistDraft,
+    selectedId,
+    recallHistory,
+    images,
+    readyImages,
+    addImage,
+    removeImage,
+    taRef,
+    composerPlaceholder,
+    composerDisabled,
+    replyTo,
+    canSend,
+    sending,
+    onSend,
+    queueOffered,
+    defaultSendIntent,
+    promptOptimizer,
+  } = props;
+  const projectFolder = owner?.projectFolder;
+  const composerRefs = owner?.composerRefs ?? EMPTY_COMPOSER_REFS;
+  const setComposerRefs = owner?.setComposerRefs ?? NOOP;
+  const attachmentsBefore = owner?.attachmentsBefore;
+  const offeredSuggestion = owner?.offeredSuggestion ?? null;
+  const acceptSuggestion = owner?.acceptSuggestion ?? NOOP;
+  const slashItems = owner?.slashItems ?? EMPTY_SLASH_ITEMS;
+  const runner = owner?.runner ?? GUEST_RUNNER_STUB;
+  const workspacesForRunner = owner?.workspacesForRunner ?? EMPTY_WORKSPACES;
+  const shellOffered = isGuest ? false : (owner?.shellOffered ?? true);
+  const measureOnPlaceholder = owner?.measureOnPlaceholder ?? false;
+  const shellUnavailable = owner?.shellUnavailable ?? true;
+  const workspaceReadOnly = owner?.workspaceReadOnly ?? true;
+  const shownWorkspaceId = owner?.shownWorkspaceId;
+  const setWorkspaceId = owner?.setWorkspaceId ?? NOOP;
+  const lockedWorkspaceId = owner?.lockedWorkspaceId;
+  const live = owner?.live ?? false;
+  const shownMode = owner?.shownMode ?? 'Default';
+  const shownCapsule = owner?.modeCapsule;
+  const autoModeNote = owner?.autoModeNote ?? null;
+  const configMut = owner?.configMut ?? NOOP_CONFIG_MUT;
+  const onDraftMode = owner?.onDraftMode ?? NOOP;
+  const permissionSemanticsFor = owner?.permissionSemanticsFor;
+  const shownEngine = owner?.shownEngine ?? AgentProvider.CLAUDE;
+  const configEditable = owner?.configEditable;
+  const modelMenuOpen = owner?.modelMenuOpen ?? false;
+  const setModelMenuOpen = owner?.setModelMenuOpen ?? NOOP;
+  const setProviderMenuOpen = owner?.setProviderMenuOpen ?? NOOP;
+  const modelMenuItems = owner?.modelMenuItems ?? [];
+  const noModel = owner?.noModel ?? false;
+  const onConnectModel = owner?.onConnectModel;
+  const smartRoute = owner?.smartRoute ?? null;
+  const shownModelLabel = owner?.shownModelLabel ?? '';
+  const freeTrialLabel = owner?.freeTrialLabel;
+  const shownEffortLabel = owner?.shownEffortLabel ?? '';
+  const cursorAuto = owner?.cursorAuto ?? false;
+  const fastModeUsable = owner?.fastModeUsable ?? false;
+  const shownFastMode = owner?.shownFastMode ?? false;
+  const cursorSettings = owner?.cursorSettings ?? EMPTY_CURSOR_SETTINGS;
+  const shownPool = owner?.shownPool ?? null;
+  const shownPoolAccount = owner?.shownPoolAccount ?? null;
+  const shownPlanUsage = owner?.shownPlanUsage ?? null;
+  const shownModel = owner?.shownModel ?? '';
+  const planUsageAccount = owner?.planUsageAccount;
+  const planUsageOthers = owner?.planUsageOthers;
+  const planUsageReset = owner?.planUsageReset;
+  const contextTokens = owner?.contextTokens ?? 0;
+  const reportedContextWindow = owner?.reportedContextWindow;
+  const shownProvider = owner?.shownProvider ?? '';
+  const configuredProviders = owner?.configuredProviders ?? [];
+  const showStop = isGuest ? false : (owner?.showStop ?? false);
+  const onStop = owner?.onStop ?? NOOP;
+  const stopping = owner?.stopping ?? false;
+  const contextActions = owner?.contextActions;
+  const onCancelReply = isGuest ? props.onCancelReply : undefined;
   const capsule: ModeCapsule = shownCapsule ?? {
     mode: MODE_TO_PERMISSION[shownMode] ?? shownMode,
     gap: 'none',
@@ -14622,11 +14693,12 @@ export function SessionComposer({
     switchingUntil: null,
   };
   // Settings › Translation (6A): the account's switch and language, for the composer's tag.
+  // In the guest role, translation follows the OWNER's settings, not the guest's, so never draw the guest's own tag.
   const navigate = useNavigate();
   const me = useQuery(meQuery());
-  const translationIsOn = translationOn(me.data);
+  const translationIsOn = isGuest ? false : translationOn(me.data);
   // A failing translator being skipped (policy board frame 6): warned here, before the send.
-  const translationUnavailable = useTranslationUnavailable(me.data);
+  const translationUnavailable = useTranslationUnavailable(isGuest ? undefined : me.data);
   // Settings › Translation (6A), drawn the way the Apple clients draw it: the "<Language> → <agent
   // language>" capsule sits at the composer's top-right on the empty box's first line, and gives that
   // line up to a suggestion — the tag is about the words being typed, and a guess needs the width
@@ -14697,8 +14769,8 @@ export function SessionComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The `+` menu's Drive picker (board docs/mocks/drive, 02-web frame 8).
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
-  // No Drive item on a server without Drive (ORBIT_DRIVE_ENABLED), nor until that is read.
-  const driveEnabled = useDriveEnabled().enabled;
+  // No Drive item on a server without Drive (ORBIT_DRIVE_ENABLED), nor until that is read, nor in the guest role.
+  const driveEnabled = useDriveEnabled(!isGuest).enabled && !isGuest;
   // Manual composer height (px). null = autoSize auto-grow (up to maxRows); once the user
   // drags the top handle, that height wins over autoSize until they double-click to reset.
   const [composerHeight, setComposerHeight] = useState<number | null>(null);
@@ -14745,7 +14817,7 @@ export function SessionComposer({
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
   // The `+` menu opens the picker scoped to one asset kind; null (manual `/` typing) shows both.
   const [slashScope, setSlashScope] = useState<'command' | 'skill' | null>(null);
-  const slashToken = getSlashToken(text);
+  const slashToken = isGuest ? null : getSlashToken(text);
   const slashMatches = useMemo(() => {
     const items = runner.online ? slashItems : slashItems.filter((it) => it.type === 'local');
     return getSlashMatches(items, slashToken, slashScope);
@@ -14777,7 +14849,7 @@ export function SessionComposer({
   // session at itself.
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionToken = referenceToken(text, '@', composerRefs);
+  const mentionToken = isGuest ? null : referenceToken(text, '@', composerRefs);
   const mentionSearchQ = useQuery({
     ...sessionSearchQuery(mentionToken?.trim() ?? ''),
     enabled: mentionToken !== null && !composerDisabled,
@@ -14836,7 +14908,7 @@ export function SessionComposer({
   // caret aligned with it.
   const [refIndex, setRefIndex] = useState(0);
   const [refDismissed, setRefDismissed] = useState<string | null>(null);
-  const refToken = referenceToken(text, '#', composerRefs);
+  const refToken = isGuest ? null : referenceToken(text, '#', composerRefs);
   const refProjectsQ = useQuery({
     ...openProjectsQuery(),
     // Only once the user reaches for the menu: most drafts never contain a reference.
@@ -15186,7 +15258,9 @@ export function SessionComposer({
         }}
       />
       {/* Hidden picker for the `File` menu item — any type (the runner routes by
-          MIME: images/PDFs inline, everything else into the worktree). Same upload path. */}
+          MIME: images/PDFs inline, everything else into the worktree). Same upload path.
+          Not drawn in the guest role (D1: images only). */}
+      {!isGuest && (
       <input
         ref={fileInputRef}
         type="file"
@@ -15197,6 +15271,7 @@ export function SessionComposer({
           e.target.value = '';
         }}
       />
+      )}
       {/* Staged attachments sit inside the card, above the text they go out with, so a
           screenshot reads as part of the message you're about to send — not as one more strip
           of the band above, separated from the text by the watch, tray and branch bars. */}
@@ -15265,8 +15340,8 @@ export function SessionComposer({
         className="composer-field"
         style={{ '--composer-tag-reserve': `${translationTagWidth}px` } as CSSProperties}
       >
-      {/* Behind the input, drawing its chips. Same characters, same metrics — see the
-          `.composer-field` block in index.css for why that is not negotiable. */}
+      {/* Behind the input, drawing its text and chips. Same characters, same metrics — see the
+          `.composer-field` block in index.css for why that is not negotiable (the textarea text is transparent). */}
       <ComposerMirror text={text} refs={composerRefs} scrollTop={composerScroll} anchorAt={menuAnchorAt} />
       <Textarea
         ref={taRef}
@@ -15296,9 +15371,9 @@ export function SessionComposer({
         // OS file manager (best-effort: only where the browser exposes it as a clipboard
         // file). Only swallow the paste when it carries files, so pasting text is untouched.
         onPaste={(e) => {
-          // A pasted session, project or task link becomes its chip once its title is read.
+          // A pasted session, project or task link becomes its chip once its title is read (owner role only).
           const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
-          if (pastedText) chipPastedUrl(pastedText);
+          if (!isGuest && pastedText) chipPastedUrl(pastedText);
           const files = Array.from(e.clipboardData?.items ?? [])
             .filter((it) => it.kind === 'file')
             .map((it) => it.getAsFile())
@@ -15397,6 +15472,11 @@ export function SessionComposer({
             }
           }
           if (optimizer.onKeyDown(e)) return;
+          if (isGuest && e.key === 'Escape' && replyTo && onCancelReply && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            onCancelReply();
+            return;
+          }
           // Tab takes the offered suggestion. An open menu above has already had the key, and
           // with no suggestion on offer Tab moves focus as it always has.
           if (
@@ -15435,7 +15515,7 @@ export function SessionComposer({
               }, 0);
             };
             if (e.key === 'ArrowUp' && noSelection && onFirstLine) {
-              const list = loadHistory(selectedId);
+              const list = recallHistory ? recallHistory() : loadHistory(selectedId);
               if (list.length) {
                 e.preventDefault();
                 if (histIdx === -1) setHistDraft(text);
@@ -15448,7 +15528,7 @@ export function SessionComposer({
             }
             if (e.key === 'ArrowDown' && noSelection && onLastLine && histIdx !== -1) {
               e.preventDefault();
-              const list = loadHistory(selectedId);
+              const list = recallHistory ? recallHistory() : loadHistory(selectedId);
               if (histIdx < list.length - 1) {
                 const idx = histIdx + 1;
                 setHistIdx(idx);
@@ -15575,6 +15655,24 @@ export function SessionComposer({
       )}
       </div>
       <div className="composer-toolbar">
+        {isGuest ? (
+          <>
+            <Tooltip content="Attach image">
+              <Button
+                className="composer-attach-btn"
+                variant="text"
+                icon={<PictureOutlined />}
+                onClick={() => imageInputRef.current?.click()}
+                disabled={composerDisabled}
+                aria-label="Attach image"
+              />
+            </Tooltip>
+            <Tooltip content={props.guestLimitsLine} truncatedOnly align="start">
+              <span className="composer-guest-limits">{props.guestLimitsLine}</span>
+            </Tooltip>
+          </>
+        ) : (
+        <>
         {/* In shell mode this stops being a menu: the `❯` below is a button on its own that leaves
             shell mode, instead of opening the attachment menu. Nothing in that menu applies to a
             raw command anyway — and a mode you can enter needs a visible way out. */}
@@ -15749,7 +15847,7 @@ export function SessionComposer({
               // A mode the RUNTIME refuses outright (DeepSeek Harness outside Default, Auto and
               // Don't Ask) is disabled for the same reason: the server rejects the session rather
               // than run it as something else, so it is not an intent that can wait.
-              const semantics = permissionSemanticsFor(m);
+              const semantics = permissionSemanticsFor?.(m);
               const runnable =
                 permissionModeAvailableOnRunner(MODE_TO_PERMISSION[m], runner.runsAsRoot) &&
                 permissionModeSupported(MODE_TO_PERMISSION[m], shownEngine);
@@ -15855,6 +15953,8 @@ export function SessionComposer({
             unavailable={shownEngine === AgentProvider.CURSOR ? CURSOR_CONTEXT_UNAVAILABLE : undefined}
             actions={contextActions}
           />
+        )}
+        </>
         )}
         {/* A 32px icon like `+` and Send, there whenever the optimizer is on and only disabled with
             nothing to optimize: a button that came and went with the draft moved every control to

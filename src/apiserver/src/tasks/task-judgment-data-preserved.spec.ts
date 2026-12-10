@@ -3934,6 +3934,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // nullable `subagent_run.started_at` (TIMESTAMPTZ(3)); catalog-only on `runner_presence` and
       // `subagent_run`, no task row, preserved relation, trigger, function, or DONE fence is named.
       '2267_subagent_slot_queue',
+      // 2270 adds two columns to `session_guest` (a guest's daily ✦ Optimize count); no preserved relation,
+      // trigger, function or DONE fence changes.
+      '2270_session_guest_optimizer_uses',
       // 2271 lets a SECRET owner request hold one grant per key: `owner_request_secret` gains `key_index` (INTEGER NOT
       // NULL DEFAULT 0) and the nullable `acked_at`, and its unique key moves from (request_id) to (request_id,
       // key_index). Only that table is altered; no row is written, no function, trigger or type is created, replaced or
