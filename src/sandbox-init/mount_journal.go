@@ -202,6 +202,7 @@ func (d *mountDaemon) pushJournal(e *journalEntry) {
 	}
 	d.journalSeq++
 	e.jseq = d.journalSeq
+	d.ledger.journalled(e.jseq, e.msg.Op, e.path)
 	if e.node != nil {
 		e.node.journalPending++
 	}
@@ -254,6 +255,7 @@ func (d *mountDaemon) pumpJournal() {
 		d.dispatchJournalEntry(e)
 		d.journalNext++
 	}
+	d.ledger.flush()
 }
 
 func (d *mountDaemon) dispatchJournalEntry(e *journalEntry) {
@@ -261,6 +263,7 @@ func (d *mountDaemon) dispatchJournalEntry(e *journalEntry) {
 	d.nextID++
 	e.msg.ID = id
 	e.dispatched = true
+	d.ledger.dispatched(e.jseq, id)
 	r := &mountRPC{
 		msg:     e.msg,
 		at:      time.Now(),
@@ -287,6 +290,7 @@ func (d *mountDaemon) finishJournalEntry(e *journalEntry, reply *replyBody) {
 // finishEntryLocked settles one journal entry with its reply: its accounting, then its onReply.
 func (d *mountDaemon) finishEntryLocked(e *journalEntry, reply *replyBody) {
 	e.done = true
+	d.ledger.applied(e.jseq)
 	d.unaccount(e)
 	if e.onReply != nil {
 		e.onReply(reply)
@@ -330,6 +334,7 @@ func (d *mountDaemon) afterJournalReply() {
 		d.journalNext -= popped
 		if len(d.journal) == 0 {
 			d.journal = nil
+			d.ledger.empty()
 		}
 	}
 

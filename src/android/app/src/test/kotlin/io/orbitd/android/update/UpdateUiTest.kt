@@ -44,14 +44,14 @@ import org.robolectric.annotation.Config
 
 internal object UpdateUiFixture {
     const val SIGNER = "1535cc478f09a4209585518569428c9a0f12bd14add7309fba3547609ca82310"
-    val github by lazy { GitHubFixture(MockWebServer().apply { start() }) }
+    val r2 by lazy { R2FeedFixture(MockWebServer().apply { start() }) }
     val inspector = FakeInspector(setOf(SIGNER))
     val installed = CopyOnWriteArrayList<File>()
 }
 
 class UpdateTestApplication : TestOrbitApplication() {
     override fun createUpdates() = AppUpdater(this, processScope,
-        UpdateConfig(true, UpdateUiFixture.github.listUrl, BuildConfig.APPLICATION_ID, BuildConfig.VERSION_CODE.toLong(), 29, "test"),
+        UpdateConfig(true, UpdateUiFixture.r2.feedUrl, BuildConfig.APPLICATION_ID, BuildConfig.VERSION_CODE.toLong(), 29, "test"),
         UpdateUiFixture.inspector, { UpdateUiFixture.installed += it })
 }
 
@@ -65,8 +65,8 @@ class UpdateUiTest {
     val fixture = object : TestWatcher() {
         override fun starting(description: Description) {
             Dispatchers.setMain(UnconfinedTestDispatcher())
-            UpdateUiFixture.github.releases.clear()
-            UpdateUiFixture.github.files.clear()
+            UpdateUiFixture.r2.releases.clear()
+            UpdateUiFixture.r2.files.clear()
             val detailLines = List(8) { i ->
                 "- Detail line ${i + 1} describing verification and rollback behavior for commit `abc1234$i`."
             }.joinToString("\n")
@@ -84,7 +84,7 @@ class UpdateUiTest {
 
                 ## Details
             """.trimIndent() + "\n\n" + detailLines
-            UpdateUiFixture.github.publish("9.0.0", code, ByteArray(70_000) { it.toByte() }, UpdateUiFixture.SIGNER,
+            UpdateUiFixture.r2.publish("9.0.0", code, ByteArray(70_000) { it.toByte() }, UpdateUiFixture.SIGNER,
                 applicationId = BuildConfig.APPLICATION_ID,
                 notes = if (description.methodName == "rendersMarkdownReleaseNotesInPromptAndAbout") markdownNotes else "Notes for 9.0.0")
             UpdateUiFixture.inspector.archive = { ArchiveIdentity(BuildConfig.APPLICATION_ID, code, setOf(UpdateUiFixture.SIGNER)) }
@@ -181,8 +181,8 @@ class UpdateUiTest {
         compose.onNodeWithText("About").performScrollTo().performClick()
 
         val betaCode = code + 1L
-        UpdateUiFixture.github.releases.clear()
-        UpdateUiFixture.github.publish("9.1.0-beta.1", betaCode, ByteArray(70_000) { it.toByte() }, UpdateUiFixture.SIGNER,
+        UpdateUiFixture.r2.releases.clear()
+        UpdateUiFixture.r2.publish("9.1.0-beta.1", betaCode, ByteArray(70_000) { it.toByte() }, UpdateUiFixture.SIGNER,
             applicationId = BuildConfig.APPLICATION_ID)
 
         // Default off: beta release is ignored.

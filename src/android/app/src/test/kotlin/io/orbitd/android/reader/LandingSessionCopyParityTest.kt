@@ -5,18 +5,66 @@ import io.orbitd.android.core.landing.LandingPolicyCopy
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Agent-First Landing 3-client copy parity (Web `landingPolicy.ts` -> Swift `LandingPolicyCopy.swift` -> Kotlin).
- * The legacy Landings ledger window (`LandingSessionPage.swift` / `LandingSessionPageView.swift`) was retired in
- * `19079501ce`, matching `3a432a788b` on web and `46a5745dce` on Android.
+ * The merge card's words for a timed-out merge job ([LandingSessionCopy]) are the Swift's and the web's: every fixed word is a literal
+ * in OrbitKit's `OwnerItemCards.swift` (`PromotionCards`) and in the web's `projectMerge.ts` / `landingSession.ts`, and the queued-jobs
+ * line is the web's `moreJobsQueued`. The agent-first landing copy below is held to web and Swift byte for byte.
+ *
+ * The landing page and the Landings window these words once shared went on all three clients (web 3a432a788b, Swift 19079501ce,
+ * Android 46a5745dce and this test's commit): [thePagesWordsAndTheirModelAreGoneOnAllThreeClients] keeps them gone.
  */
 class LandingSessionCopyParityTest {
     private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
         .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
     private val kit = "src/macos/OrbitKit/Sources/OrbitKit/App/"
+    private val views = "src/macos/OrbitApp/Sources/OrbitApp/Views/"
+    private val source = File(root, "${kit}OwnerItemCards.swift").readText()
+        // `"a" + "b"` across lines is one sentence to a reader.
+        .replace(Regex("\"\\s*\\+\\s*\""), "")
+    private val web = listOf("src/web/src/lib/projectMerge.ts", "src/web/src/lib/landingSession.ts").joinToString("\n") { File(root, it).readText() }
+
+    private fun strings(owner: Any): Map<String, String> = owner.javaClass.declaredFields
+        .flatMap { field ->
+            field.isAccessible = true
+            when (val value = runCatching { field.get(owner) }.getOrNull()) {
+                is String -> listOf(field.name to value)
+                is Map<*, *> -> value.filterValues { it is String }.map { (k, v) -> "${field.name}[$k]" to v as String }
+                else -> emptyList()
+            }
+        }.toMap()
+
+    @Test fun everyWordIsTheSwifts() {
+        val missing = strings(LandingSessionCopy).filterValues { !source.contains("\"$it\"") }
+        assertTrue("LandingSessionCopy strings not in OwnerItemCards.swift: $missing", missing.isEmpty())
+    }
+
+    @Test fun everyWordIsTheWebs() {
+        val missing = strings(LandingSessionCopy).filter { (name, value) -> !web.contains("$name: '$value'") && !web.contains("$name = '$value';") }
+        assertTrue("LandingSessionCopy strings not in projectMerge.ts / landingSession.ts under their own names: $missing", missing.isEmpty())
+    }
+
+    @Test fun theQueuedJobsLineIsTheWebs() {
+        assertEquals("+1 job queued", LandingSessionCopy.moreJobsQueued(2))
+        assertEquals("+2 jobs queued", LandingSessionCopy.moreJobsQueued(3))
+        assertNull(LandingSessionCopy.moreJobsQueued(1))
+        assertTrue("projectMerge.ts no longer builds the queued-jobs line",
+            web.contains("return `+\${others} job\${others === 1 ? '' : 's'} queued`;"))
+    }
+
+    /** The page's files are gone from the Swift, and the page's model from Android: what is left decodes a landing, nothing draws it. */
+    @Test fun thePagesWordsAndTheirModelAreGoneOnAllThreeClients() {
+        listOf("${kit}LandingSessionPage.swift", "${kit}LandingSteps.swift", "${views}LandingSessionPageView.swift",
+            "${views}ProjectLandingsWindowView.swift", "src/web/src/components/ProjectLandingsWindow.tsx",
+            "src/android/app/src/main/kotlin/io/orbitd/android/reader/LandingSteps.kt",
+        ).forEach { assertFalse("the landing page's $it is back", File(root, it).exists()) }
+        listOf("attemptCard", "outcomeCard", "mergeReceipt", "gates", "menuItems", "headerTitle", "timeoutLine", "pushSentence").forEach { name ->
+            assertFalse("LandingSessionModel.$name is back", LandingSessionModel::class.java.declaredMethods.any { it.name == name })
+        }
+    }
 
     // MARK: Agent-First Landing 3-Client Copy Parity (Web -> Swift -> Kotlin, §11.1–11.4, §12 Phase 3)
 

@@ -282,6 +282,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/guest-sessions/:id/events` | path `id`; query `after`, `before`, `limit`, `maxPayload` | `GuestSessionsController.events` |
 | `GET` | `/api/guest-sessions/:id/events/:seq` | path `id`, `seq` | `GuestSessionsController.event` |
 | `POST` | `/api/guest-sessions/:id/leave` | path `id` | `GuestSessionsController.leave` |
+| `POST` | `/api/guest-sessions/:id/prompt-optimizations` | body `Object`; path `id` | `GuestSessionsController.optimize` |
 | `GET` | `/api/guest-sessions/:id/stream` | path `id`; query `maxPayload`, `sinceSeq` | `GuestSessionsController.stream` |
 | `GET` | `/api/guest-sessions/:id/turns` | path `id` | `GuestSessionsController.ownTurns` |
 | `POST` | `/api/guest-sessions/:id/turns` | body `Object`; path `id` | `GuestSessionsController.turn` |

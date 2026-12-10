@@ -206,7 +206,7 @@ class GuestSessionsTest {
         val s = state(GuestRunState.RUNNING)
         assertEquals("Running", s.word)
         assertEquals(GuestTone.RUNNING, s.tone)
-        assertEquals("Runs on Ana’s machine", s.hint("Ana"))
+        assertTrue(s.live)
         assertEquals(4_000L, GuestFollow.delay(s, moved = false))
         assertEquals("Message Ana’s agent…", GuestCopy.placeholder("Ana"))
     }
@@ -215,12 +215,11 @@ class GuestSessionsTest {
         val s = state(GuestRunState.AWAITING_INPUT, waiting = true)
         assertTrue(s.waiting)
         assertEquals("Awaiting reply", s.word)
-        assertEquals("Your message waits its turn", s.hint("Ana"))
         assertEquals("Waiting for Ana to approve", GuestCopy.waiting("Ana"))
         assertEquals(30_000L, GuestFollow.delay(s, moved = false))
         assertEquals(4_000L, GuestFollow.delay(s, moved = true))
         // Awaiting the next message is not waiting on the owner.
-        assertEquals("Runs on Ana’s machine", state(GuestRunState.AWAITING_INPUT).hint("Ana"))
+        assertFalse(state(GuestRunState.AWAITING_INPUT).waiting)
     }
 
     @Test fun aRetryWaitingOnItsWakeIsFollowedAtTheWaitingPace() {
@@ -235,12 +234,12 @@ class GuestSessionsTest {
         for (s in listOf(state(GuestRunState.ENDED), state(GuestRunState.SUCCEEDED), state(GuestRunState.FAILED),
             state(GuestRunState.RUNNING, lifecycle = "COMPLETED"))) {
             assertFalse(s.live)
-            assertEquals("Send to continue — this restarts the session on Ana’s machine.", s.hint("Ana"))
             // A run still moving is followed even once filed Completed (web `followDelay` asks `isSessionBusy` first).
             if (s.busy) assertEquals(4_000L, GuestFollow.delay(s, moved = false))
             else assertNull(GuestFollow.delay(s, moved = false))
             assertEquals(4_000L, GuestFollow.delay(s, moved = false, expecting = true))
         }
+        assertEquals("Send to continue — this restarts the session on Ana’s machine.", GuestCopy.restarts("Ana"))
         assertEquals("Completed", state(GuestRunState.SUCCEEDED, lifecycle = "COMPLETED").word)
         assertEquals(GuestTone.DONE, state(GuestRunState.SUCCEEDED, lifecycle = "COMPLETED").tone)
         assertEquals("Ended", state(GuestRunState.ENDED).word)
@@ -344,7 +343,7 @@ class GuestSessionsTest {
         val follow = backgroundScope.launch { view.follow() }
         runCurrent()
         assertTrue(view.state.value.loaded)
-        assertEquals(GuestCopy.restarts("Ana"), view.state.value.state.hint("Ana"))
+        assertFalse(view.state.value.state.live)
         advanceTimeBy(120_000)
         // Ended and quiet: nothing is asked after the root.
         assertEquals(listOf("guest-sessions/34A"), session.asked)
@@ -790,11 +789,10 @@ class GuestSessionsTest {
         val view = streamed(session, stream, backgroundScope)
         val follow = backgroundScope.launch { view.follow() }
         runCurrent()
-        assertEquals(GuestCopy.runsOn("Ana"), view.state.value.state.hint("Ana"))
+        assertTrue(view.state.value.state.live)
         stream.frame(headFrame("AWAITING_INPUT", waitingOnOwner = true, title = "Fix the redirect"))
         runCurrent()
         assertTrue(view.state.value.state.waiting)
-        assertEquals(GuestCopy.WAITS_ITS_TURN, view.state.value.state.hint("Ana"))
         assertEquals("Fix the redirect", view.state.value.title)
         // A run that ended takes its half-typed reply with it, and the next message restarts the session.
         stream.frame(delta("Half a"))
@@ -802,7 +800,7 @@ class GuestSessionsTest {
         runCurrent()
         assertEquals(GuestRunState.ENDED, view.state.value.state.resolvedRunState)
         assertEquals(emptyMap<String, String>(), view.state.value.textDrafts)
-        assertEquals(GuestCopy.restarts("Ana"), view.state.value.state.hint("Ana"))
+        assertFalse(view.state.value.state.live)
         follow.cancel()
     }
 

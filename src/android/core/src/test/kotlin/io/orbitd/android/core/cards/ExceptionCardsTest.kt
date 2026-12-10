@@ -857,8 +857,7 @@ class ExceptionCardsTest {
         assertEquals("Merge conflict · Retry failed webhook deliveries", ExceptionCards.whoFixesSubline(conflict(), null))
         assertEquals("Opens the task session. Fix the conflict there and push to the task branch.", ExceptionCards.fixItMyselfLine(conflict()))
         assertEquals("Opens the task session.", ExceptionCards.fixItMyselfLine(conflict(kind = "TASK_FAILED")))
-        assertEquals("Details · 9 files · Open landing", ExceptionCards.detailsSummary(conflict(), landing = true))
-        assertEquals("Details · 9 files", ExceptionCards.detailsSummary(conflict(), landing = false))
+        assertEquals("Details · 9 files", ExceptionCards.detailsSummary(conflict()))
         val rows = ExceptionCards.detailRows(conflict(), "Checkout v2")
         assertEquals(listOf("Into", "Files (9)", "Came to you"), rows.map { it.label })
         // web `shortRef`: the first 16 characters (`name.slice(0, 16)`), so the project id is cut after 8.

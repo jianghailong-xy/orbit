@@ -20206,82 +20206,66 @@ button.chat-jump-start:hover {
   border-radius: 50%;
   background: var(--warning);
 }
-.guest-composer {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-raised);
-  padding: 10px 12px;
+.guest-composer-error {
+  margin-bottom: 8px;
+  padding: 0 4px;
+  color: var(--error);
+  font-size: 12.5px;
 }
-.guest-composer-input {
-  display: block;
-  width: 100%;
-  min-height: 24px;
-  max-height: 200px;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  font-size: 14px;
-}
-.guest-composer-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-.guest-composer-hint {
-  flex: 1;
-  min-width: 0;
+.guest-composer-note {
+  margin-top: 6px;
+  padding: 0 12px;
   color: var(--text-3);
   font-size: 12px;
 }
-.guest-composer-hint.is-error {
-  color: var(--error);
-}
-.guest-composer-send {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--brand);
-  color: #fff;
-  cursor: pointer;
-}
-.guest-composer.is-dragging {
+.guest-composer-wrap.is-dragging .composer-box {
   border-color: var(--brand);
 }
-/* The owner composer's staged-image chips (.composer-attachments), above the guest's words. */
-.guest-composer-attachments {
-  padding: 0 0 8px;
+/* One read-only limits line in SessionComposer's guest role (project 3504qZwKVUy7ccEQYo3HR, D3). */
+.composer-guest-limits {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.guest-composer-attach {
-  flex: none;
+/* Opt-in Reply action on transcript messages when TranscriptReplyCtx is provided (guest view). */
+.chat-assistant-reply-wrap {
+  position: relative;
+}
+.chat-assistant-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  height: 18px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.chat-assistant-reply-wrap:hover .chat-assistant-meta,
+.chat-assistant-meta:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .chat-assistant-meta {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.chat-copy.chat-reply-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-3);
-  font-size: 16px;
-  cursor: pointer;
-}
-.guest-composer-attach:hover {
-  background: var(--bg-sunken);
-  color: var(--text-1);
-}
-.guest-composer-send:disabled {
-  background: var(--bg-sunken);
-  color: var(--text-4);
-  cursor: default;
+  gap: 3px;
+  width: auto;
+  padding: 0 4px;
+  white-space: nowrap;
+  font-size: 12px;
 }
 
 /* ── Share dialog (ShareModal) ─────────────────────────────────────────────────
@@ -31013,11 +30997,15 @@ button.agent-progress-agent:hover {
   text-wrap: balance;
 }
 
-/* The privacy policy's link, at the page's foot, where a signed-out visitor finds it. */
+/* Public links at the login page's foot (Download apps · Privacy), where a signed-out visitor finds them. */
 .login-footer {
   grid-row: 3;
   align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 13px;
+  color: var(--text-3);
 }
 
 .login-footer a {

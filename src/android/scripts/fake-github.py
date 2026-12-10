@@ -33,6 +33,19 @@ def handler(state):
 
         def route(self, path):
             releases = json.loads((state / 'releases.json').read_text())
+            if path == '/android/feed.json':
+                feed_releases = []
+                for rel in releases:
+                    if rel.get('draft') or not rel.get('tag_name', '').startswith('v'):
+                        continue
+                    tag = rel['tag_name']
+                    manifest_file = state / 'files' / tag / 'android-update.json'
+                    if manifest_file.is_file():
+                        entry = json.loads(manifest_file.read_text())
+                        entry['prerelease'] = bool(rel.get('prerelease')) or ('-' in tag)
+                        feed_releases.append(entry)
+                feed_releases.sort(key=lambda r: int(r.get('versionCode', 0)), reverse=True)
+                return 200, json.dumps({'schemaVersion': 1, 'releases': feed_releases}).encode()
             if re.fullmatch(r'/repos/[^/]+/[^/]+/releases', path):
                 return 200, json.dumps(releases).encode()
             tagged = re.fullmatch(r'/repos/[^/]+/[^/]+/releases/tags/([^/]+)', path)

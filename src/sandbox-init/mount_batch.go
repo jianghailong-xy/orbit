@@ -163,10 +163,13 @@ func (d *mountDaemon) dropPut(n *mountNode) bool {
 		return false // cannot happen: an open put is never sent
 	}
 	d.journal = slices.Delete(d.journal, i, i+1)
+	e.done = true
+	d.ledger.applied(e.jseq) // nothing of it is left to apply
 	if len(d.journal) == 0 {
 		d.journal = nil
+		d.ledger.empty()
 	}
-	e.done = true
+	d.ledger.flush()
 	d.unaccount(e)
 	d.stats.putsDropped++
 	d.checkDrains()
@@ -296,6 +299,7 @@ func (d *mountDaemon) pumpBatch(kind batchKind) bool {
 	for _, e := range run {
 		d.closePut(e)
 		e.dispatched, e.rpc = true, r
+		d.ledger.dispatched(e.jseq, id)
 	}
 	d.reqs[id] = r
 	d.window = append(d.window, id)

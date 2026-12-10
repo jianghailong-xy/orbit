@@ -168,7 +168,7 @@ func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 		}
 		defer m.release(live)
 	}
-	cmd, done := m.beginCommand(live)
+	cmd, done := m.beginCommand(live, getString(args, "command"))
 	defer done()
 	cursor := 0
 	if len(cmd.lives) > 0 {
@@ -266,7 +266,7 @@ func holdCommandMount(opts sandboxExecOptions, notes io.Writer) (*commandMountHo
 		}
 		return nil, err
 	}
-	args := map[string]any{"id": opts.id}
+	args := map[string]any{"id": opts.id, "command": sandboxCommandLabel(opts)}
 	if opts.mount != "" {
 		args["mount"] = opts.mount
 	} else {
@@ -303,4 +303,12 @@ func holdCommandMount(opts sandboxExecOptions, notes io.Writer) (*commandMountHo
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return &commandMountHold{conn: conn, holding: true}, nil
+}
+
+// sandboxCommandLabel is the command as a later notice about it names it.
+func sandboxCommandLabel(opts sandboxExecOptions) string {
+	if len(opts.argv) == 0 {
+		return "orbit sandbox exec " + opts.id
+	}
+	return strings.Join(opts.argv, " ")
 }

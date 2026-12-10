@@ -31,6 +31,8 @@ type DrainResult struct {
 	Refused     []RefusedChange `json:"refused,omitempty"`
 	Lost        []string        `json:"lost,omitempty"`
 	LostUnknown bool            `json:"lostUnknown,omitempty"`
+	// LostLater: the list may still come from the sandbox, and a notice in the session will name it.
+	LostLater bool `json:"lostLater,omitempty"`
 }
 
 // FormatDrainNotes turns a DrainResult into the human-readable lines shown in a command's result.
@@ -56,6 +58,9 @@ func FormatDrainNotes(r DrainResult) []string {
 	}
 	if !r.Drained && r.LostUnknown {
 		notes = append(notes, "The worktree mount ended before its journal was drained, and the sandbox could not say which changes were not applied: some may be missing from the worktree.")
+		if r.LostLater {
+			notes = append(notes, "Once the sandbox can be reached again, a notice in this session will name them.")
+		}
 	}
 	return notes
 }

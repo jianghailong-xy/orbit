@@ -8,9 +8,9 @@ import { useLocation } from 'react-router-dom';
  */
 let lastOutside: string | null = null;
 
-/** Settings, and Admin and the help center, which are drawn as Settings is: moving between their pages is not leaving them. */
+/** Settings, Admin, Help center, and Download: standalone chrome with "Back to Orbit" that shouldn't overwrite the return path. */
 export const isSettingsPath = (pathname: string): boolean =>
-  /^\/(settings|admin|help)(\/|$)/.test(pathname);
+  /^\/(settings|admin|help|download)(\/|$)/.test(pathname);
 
 export function settingsReturnPath(): string {
   return lastOutside ?? '/';

@@ -38,9 +38,10 @@ describe('resolveOrbitLink: an orbit:/ link for the reader', () => {
     expect(resolveOrbitLink('orbit:/admin/sign-in', { ...account, admin: true })).toBe('/admin/sign-in');
   });
 
-  it('answers null for every app page signed out, but still links another article', () => {
+  it('answers null for every app page signed out, but still links another article or /download', () => {
     expect(resolveOrbitLink('orbit:/settings/providers/new', null)).toBeNull();
     expect(resolveOrbitLink('orbit:/help/wiki/review-proposals', null)).toBe('/help/wiki/review-proposals');
+    expect(resolveOrbitLink('orbit:/download', null)).toBe('/download');
   });
 
   it('is not fooled by other schemes', () => {

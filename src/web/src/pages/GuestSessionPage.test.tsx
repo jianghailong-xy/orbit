@@ -24,6 +24,9 @@ vi.mock('../api', async (importOriginal) => ({
   getGuestEventFull: vi.fn(),
   sendGuestTurn: vi.fn(),
   cancelGuestTurn: vi.fn(),
+  steerGuestTurn: vi.fn(),
+  optimizeGuestPrompt: vi.fn(),
+  optimizePrompt: vi.fn(),
   getGuestTurns: vi.fn(),
   retryGuestTurnTranslation: vi.fn(),
   sendGuestTurnAsWritten: vi.fn(),
@@ -32,10 +35,11 @@ vi.mock('../api', async (importOriginal) => ({
   fetchGuestAttachmentObjectUrl: vi.fn(),
 }));
 const {
-  api, ApiError, cancelGuestTurn, fetchAttachmentObjectUrl, fetchGuestAttachmentObjectUrl, getGuestSession, getGuestEventsAfter,
+  api, ApiError, cancelGuestTurn, steerGuestTurn, optimizeGuestPrompt, optimizePrompt, fetchAttachmentObjectUrl,
+  fetchGuestAttachmentObjectUrl, getGuestSession, getGuestEventsAfter,
   sendGuestTurn, uploadGuestAttachment, getGuestTurns, retryGuestTurnTranslation, sendGuestTurnAsWritten,
 } = await import('../api');
-const { GUEST_NOT_SHARED, GuestLinkRedirect, GuestSessionView } = await import('./GuestSessionPage');
+const { GUEST_NOT_SHARED, GuestLinkRedirect, GuestSessionView, guestLimitsLine } = await import('./GuestSessionPage');
 const { encodeId } = await import('../lib/idCodec');
 
 const SESSION = '0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d0e';
@@ -68,6 +72,7 @@ const head = (run: Run, over: Partial<GuestSession> = {}): GuestSession => ({
   hasMore: false,
   ownerName: 'Lin Wei',
   waitingOnOwner: false,
+  permissionMode: 'auto',
   ...over,
 });
 const now = (run: Run, events: SharedEvent[], over: Partial<GuestSessionNow> = {}): GuestSessionNow => {
@@ -107,29 +112,58 @@ async function visit(): Promise<void> {
 
 const page = () => container.textContent ?? '';
 const q = <T extends Element = HTMLElement>(sel: string) => container.querySelector<T>(sel);
-const hint = () => q('.guest-composer-hint')?.textContent;
+const limitsLine = () => q('.composer-guest-limits')?.textContent;
+const sendErrorText = () => q('.guest-composer-error')?.textContent;
+const restartNote = () => q('.guest-composer-note')?.textContent;
+const composerBox = () => q<HTMLTextAreaElement>('.composer-box textarea')!;
+const sendButton = () => q<HTMLButtonElement>('.composer-box button.composer-send')!;
 
-async function typeAndSend(text: string): Promise<void> {
-  const box = q<HTMLTextAreaElement>('textarea.guest-composer-input')!;
+async function typeIntoComposer(text: string): Promise<void> {
+  const box = composerBox();
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text);
     box.dispatchEvent(new Event('input', { bubbles: true }));
   });
+}
+
+async function typeAndSend(text: string): Promise<void> {
+  await typeIntoComposer(text);
   await act(async () => {
-    q('button.guest-composer-send')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    sendButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
   await settle();
 }
 
+let mePreferences: Record<string, unknown> = {};
+let mePromptOptimizerAvailable = true;
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  mePreferences = {};
+  mePromptOptimizerAvailable = true;
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false, media: query, onchange: null,
+    addListener: () => {}, removeListener: () => {},
+    addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+  }));
   vi.mocked(api).mockReset();
   vi.mocked(api).mockImplementation(async (path: string) => {
-    if (path === '/users/me') return { id: 'u-alice', name: 'Alice Chen', email: 'alice@example.com' };
+    if (path === '/users/me') {
+      return {
+        id: 'u-alice',
+        name: 'Alice Chen',
+        email: 'alice@example.com',
+        preferences: mePreferences,
+        promptOptimizerAvailable: mePromptOptimizerAvailable,
+      };
+    }
     throw new Error(`unexpected ${path}`);
   });
   for (const fn of [
-    getGuestSession, getGuestEventsAfter, sendGuestTurn, cancelGuestTurn, uploadGuestAttachment, getGuestTurns,
+    getGuestSession, getGuestEventsAfter, sendGuestTurn, cancelGuestTurn, steerGuestTurn,
+    optimizeGuestPrompt, optimizePrompt, uploadGuestAttachment, getGuestTurns,
     retryGuestTurnTranslation, sendGuestTurnAsWritten,
   ]) {
     vi.mocked(fn).mockReset();
@@ -141,6 +175,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
@@ -159,13 +194,19 @@ describe('the guest page', { timeout: 30_000 }, () => {
     expect(heads).toEqual(['You', 'From Ravi Kumar']);
     expect(page()).toContain('Can we give pg specs a retry budget');
     expect(page()).toContain('at most twice');
-    // Words, an image picker and Send, nothing else: no mode, model or effort chips, no other files.
-    const form = q('form.guest-composer')!;
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.placeholder).toBe('Message Lin Wei’s agent…');
-    expect([...form.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Attach image', 'Send']);
-    const inputs = [...form.querySelectorAll('input')];
+    // SessionComposer in guest role: text, image picker, limits line, ✦ Optimize, Send — no owner limit controls.
+    const box = q('.composer-box')!;
+    expect(box).not.toBeNull();
+    expect(q('form.guest-composer')).toBeNull();
+    expect(composerBox().placeholder).toBe('Message Lin Wei’s agent…');
+    expect([...box.querySelectorAll('.composer-toolbar button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Attach image',
+      'Optimize this draft',
+      'Add to current work',
+    ]);
+    const inputs = [...box.querySelectorAll('input')];
     expect(inputs.map((i) => [i.type, i.accept])).toEqual([['file', 'image/png,image/jpeg,image/webp,image/gif']]);
-    expect(hint()).toBe('Runs on Lin Wei’s machine');
+    expect(limitsLine()).toBe('Lin Wei’s agent · Auto · Lin Wei approves risky steps');
     expect(q('.guest-waiting')).toBeNull();
   });
 
@@ -203,7 +244,7 @@ describe('the guest page', { timeout: 30_000 }, () => {
     expect(vi.mocked(getGuestEventsAfter)).toHaveBeenCalledWith(encodeId(SESSION), { after: 4, limit: 200 });
     expect(page()).toContain('That reads as a message, not a command.');
     expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['You', 'From Ravi Kumar', 'You']);
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe('');
+    expect(composerBox().value).toBe('');
   });
 
   it('an image picked, previewed and removable, goes out through the guest door with the words', async () => {
@@ -245,13 +286,13 @@ describe('the guest page', { timeout: 30_000 }, () => {
     URL.createObjectURL = vi.fn((f: Blob) => `blob:${(f as File).name}`);
     URL.revokeObjectURL = vi.fn();
     await visit();
-    const send = q<HTMLButtonElement>('button.guest-composer-send')!;
+    const send = sendButton();
     expect(send.disabled).toBe(true);
     const pasted = new File([new Uint8Array([1])], 'pasted.png', { type: 'image/png' });
     const paste = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => pasted }] } });
     await act(async () => {
-      q('textarea.guest-composer-input')!.dispatchEvent(paste);
+      composerBox().dispatchEvent(paste);
     });
     await settle();
     const drop = new Event('drop', { bubbles: true, cancelable: true });
@@ -259,7 +300,7 @@ describe('the guest page', { timeout: 30_000 }, () => {
     const notImage = new File([new Uint8Array([3])], 'notes.pdf', { type: 'application/pdf' });
     Object.defineProperty(drop, 'dataTransfer', { value: { files: [dropped, notImage], types: ['Files'] } });
     await act(async () => {
-      q('form.guest-composer')!.dispatchEvent(drop);
+      q('.composer-box')!.dispatchEvent(drop);
     });
     await settle();
     expect(vi.mocked(uploadGuestAttachment).mock.calls.map(([, f]) => f.name)).toEqual(['pasted.png', 'dropped.webp']);
@@ -279,7 +320,7 @@ describe('the guest page', { timeout: 30_000 }, () => {
     await typeAndSend('Ship it on Friday');
     expect(page()).toContain('Ship it on Friday');
     expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['You', 'From Ravi Kumar', 'You']);
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe('');
+    expect(composerBox().value).toBe('');
     // The runner's echo replaces it: one bubble, not two.
     vi.mocked(getGuestEventsAfter).mockImplementation(async (_id, { after }) =>
       now('RUNNING', [{ ...user(5, 'Ship it on Friday', 'Alice Chen'), turnId: 't9' }].filter((e) => e.seq > after)),
@@ -304,7 +345,7 @@ describe('the guest page', { timeout: 30_000 }, () => {
     const paste = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => pasted }] } });
     await act(async () => {
-      q('textarea.guest-composer-input')!.dispatchEvent(paste);
+      composerBox().dispatchEvent(paste);
     });
     await settle();
     const sentImages = () => [...container.querySelectorAll('.chat-images img')].map((img) => img.getAttribute('src'));
@@ -338,16 +379,16 @@ describe('the guest page', { timeout: 30_000 }, () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10);
       });
-      expect(q('textarea.guest-composer-input')).not.toBeNull();
+      expect(q('.composer-box textarea')).not.toBeNull();
       // The read right after the send comes back before the runner has written the message (production 11-16).
       vi.mocked(getGuestEventsAfter).mockImplementation(async () => now('RUNNING', []));
-      const box = q<HTMLTextAreaElement>('textarea.guest-composer-input')!;
+      const box = composerBox();
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Ship it on Friday');
         box.dispatchEvent(new Event('input', { bubbles: true }));
       });
       await act(async () => {
-        q('button.guest-composer-send')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        sendButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await vi.advanceTimersByTimeAsync(10);
       });
       await act(async () => {
@@ -388,7 +429,7 @@ describe('the guest page', { timeout: 30_000 }, () => {
     expect(vi.mocked(cancelGuestTurn)).toHaveBeenCalledWith(encodeId(SESSION), 't9');
     expect(page()).not.toContain('Queued for next turn');
     expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['You', 'From Ravi Kumar']);
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe('Is it deployed yet?');
+    expect(composerBox().value).toBe('Is it deployed yet?');
   });
 
   it('the queued line leaves once the runner echoes the message', async () => {
@@ -414,9 +455,9 @@ describe('the guest page', { timeout: 30_000 }, () => {
     vi.mocked(sendGuestTurn).mockRejectedValue(new ApiError('The runner is offline.', 409));
     await visit();
     await typeAndSend('Ship it on Friday');
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe('Ship it on Friday');
+    expect(composerBox().value).toBe('Ship it on Friday');
     expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['You', 'From Ravi Kumar']);
-    expect(hint()).toBe('The runner is offline.');
+    expect(sendErrorText()).toBe('The runner is offline.');
   });
 
   it('a sent image leaves the composer at the press, so it cannot be removed from under its bubble, and comes back if the send fails', async () => {
@@ -469,22 +510,23 @@ describe('the guest page', { timeout: 30_000 }, () => {
     vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT', { waitingOnOwner: true }));
     await visit();
     expect(q('.guest-waiting')?.textContent).toBe('Waiting for Lin Wei to approve');
-    expect(hint()).toBe('Your message waits its turn');
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.disabled).toBe(false);
+    expect(limitsLine()).toBe('Lin Wei’s agent · Auto · Lin Wei approves risky steps');
+    expect(composerBox().disabled).toBe(false);
   });
 
   it('idle and waiting for its next message is not waiting on an approval', async () => {
     vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT'));
     await visit();
     expect(q('.guest-waiting')).toBeNull();
-    expect(hint()).toBe('Runs on Lin Wei’s machine');
+    expect(limitsLine()).toBe('Lin Wei’s agent · Auto · Lin Wei approves risky steps');
   });
 
   it('ended: sending restarts the session on the owner’s machine', async () => {
     vi.mocked(getGuestSession).mockResolvedValue(head('ENDED'));
     vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: true });
     await visit();
-    expect(hint()).toBe('Send to continue — this restarts the session on Lin Wei’s machine.');
+    expect(restartNote()).toBe('Send to continue — this restarts the session on Lin Wei’s machine.');
+    expect(limitsLine()).toBe('Lin Wei’s agent · Auto · Lin Wei approves risky steps');
     expect(q('.guest-waiting')).toBeNull();
     // Over: nothing is followed until the guest sends.
     expect(vi.mocked(getGuestEventsAfter)).not.toHaveBeenCalled();
@@ -492,7 +534,7 @@ describe('the guest page', { timeout: 30_000 }, () => {
     await typeAndSend('One more: log the retry count');
     expect(vi.mocked(getGuestEventsAfter)).toHaveBeenCalled();
     expect(q('.share-right .status-pill')?.textContent).toBe('Running');
-    expect(hint()).toBe('Runs on Lin Wei’s machine');
+    expect(restartNote()).toBeUndefined();
   });
 
   it('removed, left, Trash or deleted: the one page that says it is no longer shared', async () => {
@@ -500,7 +542,7 @@ describe('the guest page', { timeout: 30_000 }, () => {
     await visit();
     expect(q('.share-state-title')?.textContent).toBe('This conversation is no longer shared with you.');
     expect(page()).toContain('Ask the person who shared it if you need it again.');
-    expect(q('form.guest-composer')).toBeNull();
+    expect(q('.composer-box')).toBeNull();
   });
 
   it('removed while open: the next read turns the page into the same answer', async () => {
@@ -577,7 +619,7 @@ describe('the guest page over the guest stream', { timeout: 30_000 }, () => {
     vi.stubGlobal('EventSource', FakeEventSource);
   });
   afterEach(() => {
-    vi.unstubAllGlobals();
+    vi.stubGlobal('EventSource', undefined);
     delete (document as { hidden?: boolean }).hidden;
     delete (document as { visibilityState?: string }).visibilityState;
   });
@@ -647,13 +689,13 @@ describe('the guest page over the guest stream', { timeout: 30_000 }, () => {
     es.frame({ seq: 0, type: 'head', payload: { ...running, waitingOnOwner: true } });
     await settle();
     expect(q('.guest-waiting')?.textContent).toBe('Waiting for Lin Wei to approve');
-    expect(hint()).toBe('Your message waits its turn');
+    expect(limitsLine()).toBe('Lin Wei’s agent · Auto · Lin Wei approves risky steps');
     const { events: _e2, after: _a2, ...ended } = now('ENDED', []);
     es.frame({ seq: 0, type: 'head', payload: { ...ended, waitingOnOwner: false } });
     await settle();
     expect(q('.guest-waiting')).toBeNull();
     expect(pill()).not.toBe('Running');
-    expect(hint()).toBe('Send to continue — this restarts the session on Lin Wei’s machine.');
+    expect(restartNote()).toBe('Send to continue — this restarts the session on Lin Wei’s machine.');
     expect(vi.mocked(getGuestEventsAfter)).not.toHaveBeenCalled();
   });
 
@@ -714,7 +756,7 @@ describe('the guest page over the guest stream', { timeout: 30_000 }, () => {
     await settle();
     expect(es.closed).toBe(true);
     expect(q('.share-state-title')?.textContent).toBe(GUEST_NOT_SHARED);
-    expect(q('form.guest-composer')).toBeNull();
+    expect(q('.composer-box')).toBeNull();
   });
 
   it('a stream refused with 429 falls back to polling on the working clock', async () => {
@@ -748,13 +790,13 @@ describe('the guest page over the guest stream', { timeout: 30_000 }, () => {
       lastStream().fail(404);
       await tick(10);
       vi.mocked(getGuestEventsAfter).mockImplementation(async () => now('RUNNING', []));
-      const box = q<HTMLTextAreaElement>('textarea.guest-composer-input')!;
+      const box = composerBox();
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Ship it on Friday');
         box.dispatchEvent(new Event('input', { bubbles: true }));
       });
       await act(async () => {
-        q('button.guest-composer-send')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        sendButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await vi.advanceTimersByTimeAsync(10);
       });
       await tick(10);
@@ -813,7 +855,7 @@ describe('the guest’s held message (board docs/mocks/guest-held-message, web f
     vi.stubGlobal('EventSource', FakeEventSource);
   });
   afterEach(() => {
-    vi.unstubAllGlobals();
+    vi.stubGlobal('EventSource', undefined);
   });
 
   it('translating: the guest’s words with the Translating… chip, no queue line and nothing to press', async () => {
@@ -831,7 +873,7 @@ describe('the guest’s held message (board docs/mocks/guest-held-message, web f
     expect(foot()).toBe('Couldn\'t translate, so it wasn\'t sent·Retry·Send as written·Cancel');
     await changed(es, [row({ state: 'FAILED', failureReason: 'TIMEOUT' })]);
     expect(foot()).toContain('The translator didn\'t answer in time, so it wasn\'t sent');
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.disabled).toBe(false);
+    expect(composerBox().disabled).toBe(false);
   });
 
   it('Retry posts to the guest door and the message is translating again', async () => {
@@ -869,7 +911,7 @@ describe('the guest’s held message (board docs/mocks/guest-held-message, web f
       throw new ApiError('This message is not waiting on a translation.', 409);
     });
     await press('Retry');
-    expect(hint()).toBe('Couldn’t retry the translation: This message is not waiting on a translation.');
+    expect(sendErrorText()).toBe('Couldn’t retry the translation: This message is not waiting on a translation.');
     expect(page()).not.toContain(WORDS);
   });
 
@@ -882,7 +924,7 @@ describe('the guest’s held message (board docs/mocks/guest-held-message, web f
     await press('Cancel');
     expect(vi.mocked(cancelGuestTurn)).toHaveBeenCalledWith(encodeId(SESSION), 't9');
     expect(q('.chat-translate-foot')).toBeNull();
-    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe(WORDS);
+    expect(composerBox().value).toBe(WORDS);
   });
 
   it('a message sent here is drawn once, even when the list carries it before the send is answered', async () => {
@@ -900,7 +942,7 @@ describe('the guest’s held message (board docs/mocks/guest-held-message, web f
   });
 
   it('without a stream the list is read by polling, an ended session’s translating message included', async () => {
-    vi.unstubAllGlobals();
+    vi.stubGlobal('EventSource', undefined);
     vi.useFakeTimers();
     try {
       vi.mocked(getGuestSession).mockResolvedValue(head('ENDED'));
@@ -934,5 +976,309 @@ describe('the guest page’s first address', () => {
       );
     });
     expect(container.querySelector('#landed')).not.toBeNull();
+  });
+});
+
+describe('guest role of SessionComposer (project 3504qZwKVUy7ccEQYo3HR, D1–D5)', { timeout: 30_000 }, () => {
+  it('D1: draws no mode, model, effort, account, usage, context, Stop, + menu, non-image file input, translation tag, shell, slash or @/# menus', async () => {
+    // Even if the guest has their own Translation enabled, the guest composer must not show the guest's own tag.
+    mePreferences = { translationEnabled: true, translationLanguage: 'zh-Hans', translationAgentLanguage: 'en' };
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING', { permissionMode: 'acceptEdits' }));
+    await visit();
+
+    const box = q('.composer-box')!;
+    expect(box).not.toBeNull();
+    expect(box.querySelector('.orbit-select')).toBeNull();
+    expect(box.querySelector('.composer-model-chip')).toBeNull();
+    expect(box.querySelector('.composer-account')).toBeNull();
+    expect(box.querySelector('.composer-usage')).toBeNull();
+    expect(box.querySelector('.composer-context')).toBeNull();
+    expect(box.querySelector('.composer-translation-tag')).toBeNull();
+    expect(box.querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(box.querySelector('[aria-label="Add attachment"]')).toBeNull();
+    expect([...box.querySelectorAll('input[type="file"]')]).toHaveLength(1);
+    expect(limitsLine()).toBe('Lin Wei’s agent · Accept edits · Lin Wei approves risky steps');
+
+    // Leading ! does not enter shell mode.
+    await typeIntoComposer('!rm -rf /');
+    expect(q('.composer-box-shell')).toBeNull();
+    expect(q('.composer-shell-btn')).toBeNull();
+
+    // Leading / does not open a slash menu.
+    await typeIntoComposer('/compact');
+    expect(q('.composer-slash-menu')).toBeNull();
+
+    // @ and # do not open reference menus or fire owner search/project/workspace API calls.
+    await typeIntoComposer('@orbit');
+    await settle();
+    expect(q('.composer-ref-menu')).toBeNull();
+    await typeIntoComposer('#project');
+    await settle();
+    expect(q('.composer-ref-menu')).toBeNull();
+    const calledPaths = vi.mocked(api).mock.calls.map(([p]) => p);
+    expect(calledPaths.every((p) => p === '/users/me')).toBe(true);
+  });
+
+  it('D3: read-only limits line formats each permission mode and omits the mode segment when absent', () => {
+    expect(guestLimitsLine('Lin Wei', 'auto')).toBe('Lin Wei’s agent · Auto · Lin Wei approves risky steps');
+    expect(guestLimitsLine('Lin Wei', 'default')).toBe('Lin Wei’s agent · Default · Lin Wei approves risky steps');
+    expect(guestLimitsLine('Lin Wei', 'plan')).toBe('Lin Wei’s agent · Plan · Lin Wei approves risky steps');
+    expect(guestLimitsLine('Lin Wei', 'acceptEdits')).toBe('Lin Wei’s agent · Accept edits · Lin Wei approves risky steps');
+    expect(guestLimitsLine('Lin Wei', 'dontAsk')).toBe("Lin Wei’s agent · Don't ask · Lin Wei approves risky steps");
+    expect(guestLimitsLine('Lin Wei', 'bypassPermissions')).toBe('Lin Wei’s agent · Bypass · Lin Wei approves risky steps');
+    expect(guestLimitsLine('Lin Wei', null)).toBe('Lin Wei’s agent · Lin Wei approves risky steps');
+    expect(guestLimitsLine('Lin Wei', undefined)).toBe('Lin Wei’s agent · Lin Wei approves risky steps');
+  });
+
+  it('✦ Optimize calls the guest route, shows the card, and unedited Use sends skipTranslation / optimizedTranslation', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false });
+    vi.mocked(optimizeGuestPrompt).mockResolvedValue({
+      text: 'Please retry only tests tagged @flaky, at most twice.',
+      segments: [{ text: 'Please retry only tests tagged @flaky, at most twice.', added: true }],
+      language: 'en',
+      contextUsed: [{ kind: 'TURNS', count: 2 }],
+    });
+    await visit();
+
+    const optBtn = q<HTMLButtonElement>('.composer-optimize')!;
+    expect(optBtn.disabled).toBe(true);
+    await typeIntoComposer('retry the flaky ones');
+    expect(optBtn.disabled).toBe(false);
+
+    await act(async () => {
+      optBtn.click();
+    });
+    await settle();
+    expect(vi.mocked(optimizeGuestPrompt)).toHaveBeenCalledWith(
+      encodeId(SESSION),
+      { draft: 'retry the flaky ones' },
+      expect.any(AbortSignal),
+    );
+    expect(vi.mocked(optimizePrompt)).not.toHaveBeenCalled();
+    expect(q('.composer-optimized')?.textContent).toContain('Please retry only tests tagged @flaky, at most twice.');
+    expect(q('.composer-optimized')?.textContent).toContain("this session's last 2 turns");
+
+    // Press Use -> inserts text -> unedited send carries skipTranslation: true.
+    await act(async () => {
+      q<HTMLButtonElement>('.composer-optimized-use')!.click();
+    });
+    await settle();
+    expect(composerBox().value).toBe('Please retry only tests tagged @flaky, at most twice.');
+    await act(async () => {
+      sendButton().click();
+    });
+    await settle();
+    expect(vi.mocked(sendGuestTurn).mock.calls[0]![1]).toMatchObject({
+      content: 'Please retry only tests tagged @flaky, at most twice.',
+      skipTranslation: true,
+    });
+
+    // With a gloss (owner Translation on): card opens in guest's language, Use inserts gloss, unedited send carries optimizedTranslation.
+    vi.mocked(optimizeGuestPrompt).mockResolvedValue({
+      text: 'Show me the diff before applying.',
+      gloss: 'Show diff first (gloss)',
+      segments: [{ text: 'Show me the diff before applying.', added: false }],
+      language: 'en',
+      contextUsed: [{ kind: 'TURNS', count: 2 }],
+    });
+    await typeIntoComposer('diff first');
+    await act(async () => {
+      q<HTMLButtonElement>('.composer-optimize')!.click();
+    });
+    await settle();
+    expect(q('.composer-optimized-text')?.textContent).toBe('Show diff first (gloss)');
+    await act(async () => {
+      q<HTMLButtonElement>('.composer-optimized-use')!.click();
+    });
+    await settle();
+    expect(composerBox().value).toBe('Show diff first (gloss)');
+    await act(async () => {
+      sendButton().click();
+    });
+    await settle();
+    expect(vi.mocked(sendGuestTurn).mock.calls[1]![1]).toMatchObject({
+      content: 'Show diff first (gloss)',
+      optimizedTranslation: 'Show me the diff before applying.',
+    });
+    expect(vi.mocked(sendGuestTurn).mock.calls[1]![1].skipTranslation).toBeUndefined();
+  });
+
+  it('✦ Optimize hides when the guest turned their switch off or the server has no key', async () => {
+    mePreferences = { promptOptimizer: false };
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT'));
+    await visit();
+    expect(q('.composer-optimize')).toBeNull();
+  });
+
+  it('✦ Optimize 429 daily-limit refusal shows on the card without Try again, and 404 closes the card and flips the page to not shared', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT'));
+    vi.mocked(optimizeGuestPrompt).mockRejectedValueOnce(
+      new ApiError(
+        'You’ve optimized 100 drafts in this conversation today, the most a guest can. Try again after midnight UTC.',
+        429,
+        'PROMPT_OPTIMIZER_DAILY_LIMIT',
+      ),
+    );
+    await visit();
+    await typeIntoComposer('retry the flaky ones');
+    await act(async () => {
+      q<HTMLButtonElement>('.composer-optimize')!.click();
+    });
+    await settle();
+    const alert = q('.composer-optimize-failed')!;
+    expect(alert).not.toBeNull();
+    expect(alert.textContent).toContain('100 drafts in this conversation today');
+    expect(alert.textContent).not.toContain('Try again.');
+    expect(alert.querySelector('.composer-optimize-link')).toBeNull();
+    // Dismiss closes the refusal card.
+    await act(async () => {
+      alert.querySelector<HTMLButtonElement>('.composer-optimized-close')!.click();
+    });
+    expect(q('.composer-optimize-failed')).toBeNull();
+
+    // Now a 404 closes the card and flips the page to 'no longer shared'.
+    vi.mocked(optimizeGuestPrompt).mockRejectedValueOnce(new ApiError(GUEST_NOT_SHARED, 404));
+    await act(async () => {
+      q<HTMLButtonElement>('.composer-optimize')!.click();
+    });
+    await settle();
+    expect(q('.composer-optimize-failed')).toBeNull();
+    expect(q('.share-state-title')?.textContent).toBe(GUEST_NOT_SHARED);
+  });
+
+  it('reply-to quote: clicking Reply arms the banner, Esc or × cancels it, and sending prepends the blockquote', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false });
+    await visit();
+
+    const replyBtns = [...container.querySelectorAll<HTMLButtonElement>('.chat-reply-btn')];
+    expect(replyBtns.length).toBeGreaterThanOrEqual(2);
+    // Click Reply on the assistant message ("I’d retry only tests tagged @flaky, at most twice.").
+    const assistantReplyBtn = q<HTMLButtonElement>('.chat-assistant-meta .chat-reply-btn')!;
+    await act(async () => {
+      assistantReplyBtn.click();
+    });
+    expect(q('.composer-replyto-text')?.textContent).toBe(
+      'Replying to: "I’d retry only tests tagged @flaky, at most twice."',
+    );
+
+    // Cancel clears the banner.
+    await act(async () => {
+      q<HTMLButtonElement>('.composer-replyto-cancel')!.click();
+    });
+    expect(q('.composer-replyto')).toBeNull();
+
+    // Arm again and send a reply: sends a Markdown blockquote followed by the guest's words.
+    await act(async () => {
+      assistantReplyBtn.click();
+    });
+    await typeAndSend('Make the cap configurable.');
+    expect(q('.composer-replyto')).toBeNull();
+    expect(vi.mocked(sendGuestTurn).mock.calls[0]![1].content).toBe(
+      '> I’d retry only tests tagged @flaky, at most twice.\n\nMake the cap configurable.',
+    );
+  });
+
+  it('↑/↓ recalls ONLY the guest’s own earlier messages, never the owner’s, another guest’s, or owner localStorage history', async () => {
+    // Seed the owner's localStorage history key for the same session id: guest must NEVER see it.
+    localStorage.setItem(`orbit.composerHistory:${encodeId(SESSION)}`, JSON.stringify(['Owner secret draft']));
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false });
+    await visit();
+
+    // Send one new message from this guest so there are two own messages: Event #3 (Alice Chen) + this new one.
+    await typeAndSend('Also print which seed failed.');
+    const box = composerBox();
+    await typeIntoComposer('working draft');
+    box.selectionStart = box.selectionEnd = 0;
+
+    // First ArrowUp -> newest own message.
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    });
+    expect(box.value).toBe('Also print which seed failed.');
+
+    // Second ArrowUp -> Alice's earlier message from the transcript (Event #3).
+    box.selectionStart = box.selectionEnd = 0;
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    });
+    expect(box.value).toBe('Twice is fine, but CI should fail if the same test needed a retry three runs in a row.');
+
+    // Third ArrowUp -> stays at Alice's oldest message; never steps into Lin Wei's (#1), Ravi's (#4), or Owner secret draft.
+    box.selectionStart = box.selectionEnd = 0;
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    });
+    expect(box.value).toBe('Twice is fine, but CI should fail if the same test needed a retry three runs in a row.');
+    expect(box.value).not.toContain('Owner secret draft');
+    expect(box.value).not.toContain('Can we give pg specs');
+    expect(box.value).not.toContain('And list them in the summary.');
+
+    // ArrowDown twice restores the draft in progress.
+    box.selectionStart = box.selectionEnd = box.value.length;
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    });
+    expect(box.value).toBe('Also print which seed failed.');
+    box.selectionStart = box.selectionEnd = box.value.length;
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    });
+    expect(box.value).toBe('working draft');
+  });
+
+  it('queue/steer/cancel: Alt+Enter queues for next turn, Steer posts to the guest door steer route', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false, placement: 'queued' });
+    vi.mocked(steerGuestTurn).mockResolvedValue({ turnId: 't9', seq: 5, kind: 'steer', placement: 'steer' });
+    await visit();
+
+    await typeIntoComposer('Check the timeout value too');
+    await act(async () => {
+      composerBox().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(vi.mocked(sendGuestTurn).mock.calls[0]![1]).toMatchObject({
+      content: 'Check the timeout value too',
+      intent: 'NEXT_TURN',
+    });
+    expect(q('.chat-queued-tag')?.textContent).toBe('Queued for next turn');
+
+    // Steer button sits beside Cancel and posts to POST /guest-sessions/:id/turns/:turnId/steer.
+    const steerLink = [...container.querySelectorAll('.chat-queued-meta a')].find((a) => a.textContent === 'Steer')!;
+    expect(steerLink).toBeDefined();
+    await act(async () => {
+      steerLink.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await settle();
+    expect(vi.mocked(steerGuestTurn)).toHaveBeenCalledWith(encodeId(SESSION), 't9');
+    expect(q('.chat-queued-tag')?.textContent).toBe('Sending…');
+  });
+
+  it('steer refusal: 409 CURRENT_WORK_UNAVAILABLE keeps the message queued with an explanation; 404 flips to not shared', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false, placement: 'queued' });
+    vi.mocked(steerGuestTurn).mockRejectedValueOnce(
+      new ApiError('No running turn', 409, 'CURRENT_WORK_UNAVAILABLE', { reason: 'TURN_ENDED' }),
+    );
+    await visit();
+
+    await typeAndSend('Hold on');
+    const clickSteer = async () => {
+      const steerLink = [...container.querySelectorAll('.chat-queued-meta a')].find((a) => a.textContent === 'Steer')!;
+      await act(async () => {
+        steerLink.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      await settle();
+    };
+    await clickSteer();
+    expect(sendErrorText()).toBe('The turn is over or being stopped. It stays queued for the next turn.');
+    expect(q('.chat-queued-tag')?.textContent).toBe('Queued for next turn');
+
+    vi.mocked(steerGuestTurn).mockRejectedValueOnce(new ApiError(GUEST_NOT_SHARED, 404));
+    await clickSteer();
+    expect(q('.share-state-title')?.textContent).toBe(GUEST_NOT_SHARED);
   });
 });

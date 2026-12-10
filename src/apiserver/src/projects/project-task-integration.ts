@@ -68,6 +68,8 @@ export interface QueueBlockingFacts {
   baselineHeldCount?: number | null;
   /** The project of the job a claimed job waits behind on its runner's local lock. */
   blockingProjectTitle?: string | null;
+  /** Backoff instant for an automatic retry (e.g. CHECK_KILLED), when still in the future. */
+  notBeforeAt?: Date | null;
 }
 
 /** The reason codes a QUEUED job can read, and the one a claimed job waiting on this runner's own
@@ -101,6 +103,7 @@ interface TaskIntegrationRow {
   jobClaimedAt: Date | null;
   jobHeartbeatAt: Date | null;
   jobCreatedAt: Date | null;
+  jobNotBeforeAt?: Date | null;
   jobFinishedAt: Date | null;
   jobErrorCode: string | null;
   jobConflictCount: number | null;
@@ -207,6 +210,9 @@ export function queueBlockingSummary(code: QueueBlockingCode, facts: QueueBlocki
     case 'WAITING_AUTOMATIC_RUNNER':
       return `Waiting for ${runner}: it cannot land a merge the platform approved, which needs promotion-automatic-land/v1`;
     case 'WAITING_DISPATCH':
+      if (facts.notBeforeAt && facts.notBeforeAt.getTime() > Date.now()) {
+        return `Waiting to land: retrying after a killed check on ${runner} (waiting for backoff)`;
+      }
       return `Waiting to land: next for ${runner}, which claims it on its next heartbeat`;
     case 'WAITING_LOCAL_LOCK': {
       if (!facts.blockingJobKind) {
@@ -251,6 +257,7 @@ function reasonSummary(code: LandTaskBlockingReasonCode, row: TaskIntegrationRow
         syncHandlingGeneration: row.syncHandlingGeneration,
         baselineItemId: row.blockingOpenItemId,
         baselineHeldCount: row.baselineHeldCount,
+        notBeforeAt: row.jobNotBeforeAt ?? null,
       });
     case 'CONFLICT': {
       const files = row.jobConflictCount
@@ -273,6 +280,9 @@ function reasonSummary(code: LandTaskBlockingReasonCode, row: TaskIntegrationRow
       if (row.jobErrorCode === GIT_IDENTITY_MISSING_CODE) {
         return 'Paused: git on the runner has no name or email for this repository, so nothing was landed yet. '
           + 'Answer the request for a git name and email, and the landing runs again.';
+      }
+      if (row.jobErrorCode === 'CHECK_KILLED') {
+        return 'Landing check was killed (likely out of memory) after automatic retries were exhausted';
       }
       return `Landing failed${row.jobPhase ? ` at ${row.jobPhase}` : ''}${row.jobErrorCode ? `: ${row.jobErrorCode}` : ''}`;
     case 'WAITING_FOR_CHECKS':
@@ -478,7 +488,7 @@ export async function readTaskIntegrationViews(
              j."serial_key", j."session_id", j."landing_id", j."error_code", j."cancel_requested_at",
              j."pull_request_id",
              cardinality(j."conflicts") AS "conflict_count", j."checks",
-             j."created_at", j."started_at", j."claimed_at", j."heartbeat_at", j."finished_at"
+             j."created_at", j."not_before_at", j."started_at", j."claimed_at", j."heartbeat_at", j."finished_at"
         FROM "project_integration_job" j
        WHERE j."task_id" IN (${ids})
          AND j."owner_id" = ${ownerId}::uuid
@@ -518,6 +528,7 @@ export async function readTaskIntegrationViews(
            newest_job."target_ref" AS "jobTargetRef",
            newest_job."started_at" AS "jobStartedAt", newest_job."claimed_at" AS "jobClaimedAt",
            newest_job."heartbeat_at" AS "jobHeartbeatAt", newest_job."created_at" AS "jobCreatedAt",
+           newest_job."not_before_at" AS "jobNotBeforeAt",
            newest_job."finished_at" AS "jobFinishedAt",
            newest_job."error_code" AS "jobErrorCode", newest_job."conflict_count" AS "jobConflictCount",
            -- §2.9: the LANDING session of this attempt's subject. Its id is pre-generated when the

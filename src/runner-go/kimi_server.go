@@ -35,9 +35,12 @@ const (
 	kimiServerStartTimeout   = 30 * time.Second
 	kimiServerRequestTimeout = 30 * time.Second
 	kimiServerSteerTimeout   = 10 * time.Minute
-	kimiServerInterruptGrace = 15 * time.Second
 	kimiServerWSReadLimit    = 16 * 1024 * 1024
 )
+
+// kimiServerInterruptGrace is how long a stopped turn waits for Kimi's turn.ended before it is
+// closed anyway (a var so tests can shorten it).
+var kimiServerInterruptGrace = 15 * time.Second
 
 var (
 	errKimiSteerTargetExpired   = errors.New("steer target turn is no longer active")
@@ -617,10 +620,20 @@ type kimiServerTurnEnd struct {
 	err          *kimiTurnError
 }
 
+// kimiServerPromptPost is one POST .../prompts of an Orbit turn's prompt. done closes once that
+// POST has answered, or once it is known never to be made; accepted (read after done) says
+// whether Kimi took the prompt, running or queued.
+type kimiServerPromptPost struct {
+	id       string
+	done     chan struct{}
+	accepted bool
+}
+
 type kimiServerActiveTurn struct {
 	orbitTurnID string
 	promptID    string
 	promptBody  map[string]interface{}
+	post        *kimiServerPromptPost // the latest prompt sent for this turn
 	wirePath    string
 	wireFrom    int64
 	attempts    int
@@ -1192,9 +1205,18 @@ func (d *kimiServerDriver) sendPromptAsync(turn *kimiServerActiveTurn, orbitTurn
 	sessionID := d.sessionID
 	client := d.client
 	turns := d.turns
+	promptID, _ := body["prompt_id"].(string)
+	post := &kimiServerPromptPost{id: promptID, done: make(chan struct{})}
+	turn.post = post
 	d.client.wg.Add(1)
 	go func() {
 		defer d.client.wg.Done()
+		posted := false
+		defer func() {
+			if !posted {
+				close(post.done)
+			}
+		}()
 		waited, ownErr := waitKimiOwnTurn(d.ctx, client.done, unsent, turns)
 		if ownErr != nil {
 			res := kimiServerPromptErr{orbitTurnID: orbitTurnID, err: ownErr}
@@ -1220,7 +1242,11 @@ func (d *kimiServerDriver) sendPromptAsync(turn *kimiServerActiveTurn, orbitTurn
 		default:
 		}
 		path := "/api/v1/sessions/" + url.PathEscape(sessionID) + "/prompts"
-		if _, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerRequestTimeout); err != nil {
+		_, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerRequestTimeout)
+		post.accepted = err == nil
+		posted = true
+		close(post.done)
+		if err != nil {
 			select {
 			case d.promptErrCh <- kimiServerPromptErr{orbitTurnID: orbitTurnID, err: err}:
 			case <-d.ctx.Done():
@@ -2039,7 +2065,9 @@ func (d *kimiServerDriver) interrupt(resp *RunInboxResponse) {
 		return
 	}
 	d.emit(evInterrupt, map[string]interface{}{})
+	var post *kimiServerPromptPost
 	if d.turn != nil && !d.turn.interrupted {
+		post = d.turn.post
 		d.cut = listTurnCommands(d.client.cmd, d.shellCalls.openSince())
 		d.turn.interrupted = true
 		d.turn.closeUnsent()
@@ -2054,6 +2082,25 @@ func (d *kimiServerDriver) interrupt(resp *RunInboxResponse) {
 		client.wg.Add(1)
 		go func() {
 			defer client.wg.Done()
+			// A prompt Kimi queued behind a turn of its own is not what :cancel ends: Kimi's
+			// cancelActiveTurn aborts its loop with continue: hasUserContinuation, so the queued
+			// prompt would run next and answer into the stopped turn. Withdraw it first with
+			// kap-server's POST .../prompts/{prompt_id}:abort (abortPromptAction: a queued prompt
+			// leaves the queue, the running one is cancelled), once its own POST has answered so
+			// the abort cannot overtake it; then :cancel whatever turn is still active.
+			if post != nil {
+				select {
+				case <-post.done:
+				case <-d.ctx.Done():
+					return
+				}
+				if post.accepted && post.id != "" {
+					path := "/api/v1/sessions/" + url.PathEscape(sessionID) + "/prompts/" + url.PathEscape(post.id) + ":abort"
+					if _, err := client.doJSON(d.ctx, http.MethodPost, path, map[string]interface{}{}, kimiCancelWriteTimeout); err != nil {
+						logln("kimi server prompt :abort failed for", d.job.SessionID+":", err)
+					}
+				}
+			}
 			path := "/api/v1/sessions/" + url.PathEscape(sessionID) + ":cancel"
 			if _, err := client.doJSON(d.ctx, http.MethodPost, path, map[string]interface{}{}, kimiCancelWriteTimeout); err != nil {
 				logln("kimi server :cancel failed for", d.job.SessionID+":", err)

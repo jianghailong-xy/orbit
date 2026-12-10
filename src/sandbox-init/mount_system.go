@@ -179,7 +179,7 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 		if err = unix.Unlinkat(int(dir.Fd()), r.ID+".json", 0); err != nil {
 			return nil, err
 		}
-		_ = unix.Unlinkat(int(dir.Fd()), r.ID+".lost.json", 0)
+		removeLostRecords(dir, r.ID)
 	}
 	record, err := recordFile(dir, id, unix.O_RDWR|unix.O_EXCL|unix.O_CREAT)
 	if err != nil {
@@ -189,7 +189,7 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 	defer func() {
 		if err != nil {
 			_ = unix.Unlinkat(int(dir.Fd()), id+".json", 0)
-			_ = unix.Unlinkat(int(dir.Fd()), id+".lost.json", 0)
+			removeLostRecords(dir, id)
 		}
 	}()
 	lost, err := lostRecordFile(dir, id, unix.O_RDWR|unix.O_CREAT|unix.O_TRUNC)
@@ -197,9 +197,14 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 		return nil, err
 	}
 	defer lost.Close()
+	ledger, err := ledgerFile(dir, id, unix.O_RDWR|unix.O_CREAT|unix.O_TRUNC)
+	if err != nil {
+		return nil, err
+	}
+	defer ledger.Close()
 	cmd := exec.Command("/.orbit/init", "__mount-launch", id)
 	cmd.Env = []string{"ORBIT_MOUNT_MEMORY_LIMIT=" + strconv.FormatInt(limit, 10)}
-	cmd.ExtraFiles = []*os.File{child, record, notify, lost}
+	cmd.ExtraFiles = []*os.File{child, record, notify, lost, ledger}
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	kill, err := startMountDaemon(cmd, ready, notify, 30*time.Second)
 	if err != nil {
@@ -340,13 +345,13 @@ func (systemMountCtl) unmount(id string) ([]unappliedEntry, bool, error) {
 		if err = unix.Unlinkat(int(dir.Fd()), r.ID+".json", 0); err != nil {
 			return nil, false, err
 		}
-		_ = unix.Unlinkat(int(dir.Fd()), r.ID+".lost.json", 0)
+		removeLostRecords(dir, r.ID)
 		return unapplied, known, nil
 	}
 	if id != "" {
 		// The mount is already gone; the list its daemon left may still be here.
 		unapplied, known := readLostRecord(dir, id)
-		_ = unix.Unlinkat(int(dir.Fd()), id+".lost.json", 0)
+		removeLostRecords(dir, id)
 		return unapplied, known, nil
 	}
 	return nil, false, nil // idempotent; a late unmount of an old id never touches the new mount

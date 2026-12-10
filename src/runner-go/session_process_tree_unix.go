@@ -29,6 +29,22 @@ func configureSessionProcessTree(cmd *exec.Cmd) {
 	cmd.WaitDelay = 5 * time.Second
 }
 
+// detachControllingTerminal starts cmd in its own session without a controlling terminal so
+// headless CLIs (such as agy 1.5.20+ in --print mode) cannot open /dev/tty and block waiting
+// for interactive sign-in when the runner itself was started from a terminal. Setsid already
+// makes cmd leader of a new process group (pgid == pid), so Setpgid is cleared (setsid rejects
+// combining both) and group signaling/teardown work unchanged.
+func detachControllingTerminal(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setpgid = false
+	cmd.SysProcAttr.Setsid = true
+}
+
 // interruptSessionProcessGroup sends SIGINT to the whole process group the engine leads, not just
 // the engine: an engine that exits on it can leave its own children behind, which a PID-only signal
 // orphans. Measured with agy 1.2.16 — a PreToolUse hook's child survived a SIGINT to agy's PID and

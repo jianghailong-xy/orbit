@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -242,4 +245,82 @@ func TestMountW4NotWithAW3Runner(t *testing.T) {
 	writeSmall(t, r, 1, "a", "1")
 	r.req(t, opCreate)
 	r.req(t, opWrite)
+}
+
+// The ledger follows batches: each file of a batch is dispatched under the batch's id and leaves it
+// with the batch's reply.
+func TestMountW4LedgerFollowsBatches(t *testing.T) {
+	r := newRig(t, testOpen())
+	f, err := os.Create(filepath.Join(t.TempDir(), "x.lost.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r.d.mu.Lock()
+	r.d.ledger = newMountLedger(f)
+	r.d.mu.Unlock()
+	enableBatches(t, r)
+	read := func() string {
+		t.Helper()
+		b, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, known := parseLedger(strings.NewReader(string(b)))
+		if !known {
+			t.Fatalf("the ledger is not a list: %q", b)
+		}
+		var s []string
+		for _, e := range got {
+			s = append(s, fmt.Sprintf("%s@%d", e.Path, e.ID))
+		}
+		return strings.Join(s, ",")
+	}
+
+	writeSmall(t, r, 1, "a", "1")
+	q1 := r.req(t, opBulkwrite)
+	writeSmall(t, r, 1, "b", "2")
+	writeSmall(t, r, 1, "c", "3") // held: a partial batch waits for the one in flight
+	if got, want := read(), fmt.Sprintf("a@%d,b@0,c@0", q1.ID); got != want {
+		t.Fatalf("ledger %s, want %s", got, want)
+	}
+	r.reply(t, q1, putResults(1, func(int) (uint32, *pathEntry) { pe := fixture("a", 59, unix.S_IFREG|0o644, 1); return 0, &pe }))
+	q2 := r.req(t, opBulkwrite)
+	if got, want := read(), fmt.Sprintf("b@%d,c@%d", q2.ID, q2.ID); got != want {
+		t.Fatalf("after the first reply the ledger is %s, want %s", got, want)
+	}
+	r.reply(t, q2, putResults(2, func(i int) (uint32, *pathEntry) {
+		pe := fixture([]string{"b", "c"}[i], uint64(60+i), unix.S_IFREG|0o644, 1)
+		return 0, &pe
+	}))
+	r.until(t, func() bool { return len(r.d.journal) == 0 })
+	if got := read(); got != "" {
+		t.Fatalf("with the journal empty the ledger is %s", got)
+	}
+}
+
+// A put dropped with its unlink leaves the ledger at once: only what may still reach the runner is named.
+func TestMountW4LedgerForgetsADroppedPut(t *testing.T) {
+	r := newRig(t, testOpen())
+	f, err := os.Create(filepath.Join(t.TempDir(), "x.lost.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r.d.mu.Lock()
+	r.d.ledger = newMountLedger(f)
+	r.d.mu.Unlock()
+	enableBatches(t, r)
+	writeSmall(t, r, 1, "keep", "k")
+	inFlight := r.req(t, opBulkwrite)
+	writeSmall(t, r, 1, "tmp", "scratch")
+	r.call(t, fUnlink, 1, []byte("tmp\x00"), 0)
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, known := parseLedger(strings.NewReader(string(b)))
+	if want := []unappliedEntry{{ID: inFlight.ID, Path: "keep"}}; !known || !reflect.DeepEqual(got, want) {
+		t.Fatalf("ledger %+v (%v), want %+v", got, known, want)
+	}
 }

@@ -218,6 +218,7 @@ type mountDaemon struct {
 	pendingDrains     []pendingDrain
 	excludes          []daemonExclude
 	lostFile          *os.File
+	ledger            *mountLedger // mount_ledger.go
 	unapplied         []unappliedEntry
 
 	// W4 batches (mount_batch.go)

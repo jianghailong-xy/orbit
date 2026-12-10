@@ -36,6 +36,7 @@ import {
   LinkOutlined,
   OrderedListOutlined,
   PlusOutlined,
+  RightOutlined,
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
@@ -49,9 +50,10 @@ import { machineName } from '../../lib/machineSetup';
 import { MachineOsIcon } from '../../lib/machineOs';
 import { MANAGED_UPDATE_ROW_LABEL, MANAGED_UPDATE_ROW_TITLE } from '../../lib/runnerCopy';
 import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
+import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
-import { meQuery, publishedRunnerVersionQuery, runnersQuery, workspacesQuery } from '../../lib/queries';
+import { avatarQuery, meQuery, publishedRunnerVersionQuery, runnersQuery, workspacesQuery } from '../../lib/queries';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
 import { providerPoolsQuery } from '../../lib/providerPools';
 import {
@@ -65,7 +67,13 @@ import { useToast } from '../../lib/toast';
 import { getWebPushConfig } from '../../lib/webPush';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { useDriveEnabled } from '../../lib/driveSwitch';
-import { INTEGRATION_PAGES, MODEL_ROUTING_PAGE, PERSONAL_PAGES } from '../../pages/settings/settingsIndex';
+import {
+  INTEGRATION_PAGES,
+  MODEL_ROUTING_PAGE,
+  PERSONAL_PAGES,
+  PROFILE_PAGE,
+  RESOURCE_PAGES,
+} from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
@@ -81,12 +89,15 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
   '/settings/general': <SettingOutlined />,
   '/settings/notifications': <BellOutlined />,
   '/settings/appearance': <SunOutlined />,
-  '/settings/storage': <PieChartOutlined />,
-  '/settings/sandboxes': <CloudServerOutlined />,
-  '/settings/profile': <UserOutlined />,
   '/settings/shared-links': <LinkOutlined />,
   '/settings/access-tokens': <KeyOutlined />,
   '/settings/secrets': <LockOutlined />,
+};
+
+/** Resources' rows' icons: account-level storage and Orbit Cloud sandboxes. */
+const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
+  '/settings/storage': <PieChartOutlined />,
+  '/settings/sandboxes': <CloudServerOutlined />,
 };
 
 /** Integrations' rows' icons, one per connected service. */
@@ -244,8 +255,15 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const managedRunnerId = useManagedRunnerId();
   const nowMs = Date.now();
   const drive = useDriveEnabled().enabled;
+  const me = useQuery(meQuery()).data;
+  const avatar = useQuery(avatarQuery(me?.avatarUpdatedAt)).data;
   // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
-  const sandboxes = useQuery(meQuery()).data?.sandboxesAvailable === true;
+  const sandboxes = me?.sandboxesAvailable === true;
+  const resourcePages = RESOURCE_PAGES.filter(
+    (page) => (drive || page.path !== '/settings/storage') && (sandboxes || page.path !== '/settings/sandboxes'),
+  );
+  const profileName = me?.name?.trim() || me?.email || PROFILE_PAGE.label;
+  const profileInitial = (me?.name || me?.email || '').trim().charAt(0).toUpperCase();
   // The keys page is every key, or one vendor's (/settings/providers/:vendor); not a key's own pages.
   const { pathname } = useLocation();
   const keysPage = /^\/settings\/providers(\/(?!(new|keys|pools|routing)(\/|$))[^/]+)?\/?$/.test(pathname);
@@ -306,11 +324,37 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
       <div className="settings-nav-groups" hidden={query.trim() !== ''}>
+        <NavGroup title="Profile">
+          <NavLink
+            to={PROFILE_PAGE.path}
+            className={({ isActive }) => `settings-nav-profile${isActive ? ' active' : ''}`}
+          >
+            <Avatar
+              size={24}
+              src={avatar}
+              icon={profileInitial ? undefined : <UserOutlined />}
+              style={{ background: 'var(--brand)', flex: 'none', fontSize: 12 }}
+            >
+              {profileInitial}
+            </Avatar>
+            <span className="settings-nav-label">{profileName}</span>
+            <RightOutlined className="settings-nav-profile-arrow" aria-hidden />
+          </NavLink>
+        </NavGroup>
+
         <NavGroup title="Personal">
-          {PERSONAL_PAGES.filter((page) => (drive || page.path !== '/settings/storage') && (sandboxes || page.path !== '/settings/sandboxes')).map((page) => (
+          {PERSONAL_PAGES.map((page) => (
             <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={page.label} />
           ))}
         </NavGroup>
+
+        {resourcePages.length > 0 && (
+          <NavGroup title="Resources">
+            {resourcePages.map((page) => (
+              <NavRow key={page.path} to={page.path} icon={RESOURCE_ICONS[page.path]} label={page.label} />
+            ))}
+          </NavGroup>
+        )}
 
         <NavGroup title="Integrations">
           {INTEGRATION_PAGES.map((page) => (
@@ -560,7 +604,6 @@ function MachineRows({
             label={machineName(cloud, cloud.id)}
             trailing={<MachineRowState state={stateOf(cloud)} managedRow={managedRowOf(cloud)} update={cloudUpdate} />}
           />
-          {runners.length > 0 && <div className="settings-nav-divider" role="separator" />}
         </div>
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
