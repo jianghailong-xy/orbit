@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // The shared type ramp for both clients. Views reference these semantic tokens instead of bare
 // `.system(size:)` / raw text styles, so one table owns every font decision and the two platforms
@@ -244,6 +247,61 @@ extension Font {
     }
     #endif
 }
+
+#if os(macOS)
+/// Concrete AppKit font twins of the macOS prose and Wiki reading tokens above, used by
+/// `SelectableText` / `MacAttributedSelectableText` (`NSTextView`) so multi-line selectable prose
+/// uses the exact same type ramp as SwiftUI `Text`.
+extension NSFont {
+    static let orbitProse: NSFont = .systemFont(ofSize: 14)
+    static let orbitProseStrong: NSFont = .systemFont(ofSize: 14, weight: .semibold)
+    static let orbitProseAside: NSFont = .systemFont(ofSize: 13)
+    static let orbitProseAsideStrong: NSFont = .systemFont(ofSize: 13, weight: .semibold)
+    static let orbitLabel: NSFont = .systemFont(ofSize: 12)
+    static let orbitLabelStrong: NSFont = .systemFont(ofSize: 12, weight: .semibold)
+    static let orbitBilingual: NSFont = .systemFont(ofSize: 12.5)
+    static let orbitBilingualStrong: NSFont = .systemFont(ofSize: 12.5, weight: .medium)
+    static let orbitInlineCode: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .regular)
+    static let orbitInlineCodeMedium: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .medium)
+    static let orbitBilingualInlineCode: NSFont = .monospacedSystemFont(ofSize: 11, weight: .regular)
+    static let orbitFileChip: NSFont = .systemFont(ofSize: 12)
+    static let orbitBilingualFileChip: NSFont = .systemFont(ofSize: 11.5)
+    static let orbitMeta: NSFont = .systemFont(ofSize: OrbitTokens.TypeSize.meta)
+    static let orbitBadge: NSFont = .systemFont(ofSize: 11)
+    static let orbitBadgeSemibold: NSFont = .systemFont(ofSize: 11, weight: .semibold)
+    static let orbitWikiProse: NSFont = .systemFont(ofSize: 15.5)
+    static let orbitWikiProseStrong: NSFont = .systemFont(ofSize: 15.5, weight: .semibold)
+    static let orbitWikiSubHeading: NSFont = .systemFont(ofSize: 16, weight: .semibold)
+    static let orbitWikiSectionHeading: NSFont = .systemFont(ofSize: 20, weight: .semibold)
+    static let orbitWikiCode: NSFont = .monospacedSystemFont(ofSize: 13, weight: .regular)
+
+    static func orbitHeading(_ level: Int, weight: NSFont.Weight = .medium) -> NSFont {
+        switch level {
+        case 1:  return .systemFont(ofSize: 18, weight: weight)
+        case 2:  return .systemFont(ofSize: 16.5, weight: weight)
+        case 3:  return .systemFont(ofSize: 15, weight: weight)
+        default: return .systemFont(ofSize: 14, weight: weight)
+        }
+    }
+
+    static func orbitHeadingInlineCode(_ level: Int) -> NSFont {
+        switch level {
+        case 1:  return .monospacedSystemFont(ofSize: 16, weight: .regular)
+        case 2:  return .monospacedSystemFont(ofSize: 14.5, weight: .regular)
+        case 3:  return .monospacedSystemFont(ofSize: 13, weight: .regular)
+        default: return .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .regular)
+        }
+    }
+
+    func withItalic() -> NSFont {
+        NSFontManager.shared.convert(self, toHaveTrait: .italicFontMask)
+    }
+
+    func withMonospacedDigits() -> NSFont {
+        NSFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .regular)
+    }
+}
+#endif
 
 extension Font {
     /// A tag a step smaller than the `orbitMeta` line it sits on (a turn's "N over limit"). The view
