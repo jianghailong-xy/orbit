@@ -188,7 +188,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // landing session — which SessionDestination never sends here — is never subscribed to (§2.9 LS6). A reader leaving
     // clears the selection; a reader replacing another (a link to a second session) sets its own after the old one's.
     LaunchedEffect(handle, route.id) { app.realtime.selectSession(route.id) }
-    DisposableEffect(handle, route.id) { onDispose { app.realtime.selectSession(null) } }
+    DisposableEffect(handle, route.id) { onDispose { app.realtime.deselectSession(route.id) } }
     var recordOpened by rememberSaveable { mutableStateOf(false) }
     val model = remember(handle, route.id, route.recordId) { SessionReaderModel(app.session, handle,
         app.realtime, route.id!!, app.processScope, route.recordId, recordOpened) }
