@@ -62,7 +62,7 @@ enum OrbitTokens {
         static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
         /// `--dot-idle`: an idle project or status dot.
         static let dotIdle = Color(light: OrbitTokens.hex(0xC0C4CC), dark: OrbitTokens.hex(0x4A4E56))
-        /// `.chat-tone-exec`'s `--tone`: a shell or job card's rail, icon and kind chip.
+        /// `--tone`: of `.chat-tone-exec`: a shell or job card's rail, icon and kind chip.
         static let toneExec = Color(light: OrbitTokens.hex(0x0D9488), dark: OrbitTokens.hex(0x2DD4BF))
         /// `--canvas`: the window behind the panel, which the sidebar sits on.
         static let canvas = Color(light: OrbitTokens.hex(0xF4F4F4), dark: OrbitTokens.hex(0x17171A))
