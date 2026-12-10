@@ -104,7 +104,9 @@ var worktreeMountGuide = []string{
 	"`/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. " +
 		"Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.",
 	"What this exposes. " + mountDisclosure,
-	mountSpeed,
+	mountSpeed + " " + mountDirect,
+	mountWriteBehind,
+	mountGit,
 	"Send bulk file generation and large writes to `/work`, `$HOME`, `$TMPDIR` or a worktree-relative directory backed by the sandbox's disk " +
 		"(`mountLocal` on create, wake or bg_run, `local` on sandbox_mount). Use local directories for `node_modules/`, `.venv/`, `target/` or `dist/`. " +
 		mountLocalAdvice + " Each local directory hides the runner's copy and is kept per worktree. Copy out what the session needs through the mount or with `orbit sandbox cp`.",
@@ -117,7 +119,7 @@ var worktreeMountGuide = []string{
 	"Locks stay on the side that took them. Run a package manager on only one side at a time. " +
 		"Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. " +
 		"`RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. " +
-		"Engine configuration, git hooks, hook managers' files and CI files are read-only. The mount hides `.git` and nested repositories.",
+		"Engine configuration, git hooks, hook managers' files and CI files are read-only. The worktree's own `.git` is read-only; nested repositories are hidden.",
 }
 
 // guideTopics is every topic, in the order the index lists them.

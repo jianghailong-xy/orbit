@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -333,6 +334,9 @@ func newFakeKimiEngine(t *testing.T, updates ...map[string]interface{}) *fakeKim
 	shim := "#!/bin/sh\n" + fakeKimiACPDirEnv + "='" + rec + "' exec '" + self + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(binDir, "kimi"), []byte(shim), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		placeFakeExe(t, binDir, "kimi", rec)
 	}
 	return &fakeKimiEngine{t: t, Dir: binDir, rec: rec}
 }

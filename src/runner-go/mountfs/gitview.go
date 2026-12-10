@@ -1060,8 +1060,7 @@ func allowedSandboxGitConfigKey(section, subsection, variable string) bool {
 		case "repositoryformatversion", "filemode", "ignorecase", "precomposeunicode",
 			"symlinks", "autocrlf", "eol", "safecrlf", "quotepath", "longpaths",
 			"sparsecheckout", "sparsecheckoutcone", "abbrev", "logallrefupdates",
-			"trustctime", "checkstat", "hidedotfiles", "protecthfs", "protectntfs",
-			"splitindex":
+			"hidedotfiles", "protecthfs", "protectntfs", "splitindex":
 			return true
 		}
 	case "extensions":
@@ -1122,9 +1121,16 @@ func allowedSandboxGitConfigKey(section, subsection, variable string) bool {
 	return false
 }
 
+// renderFilteredGitConfig always sets core.checkStat=minimal and core.trustctime=false (the
+// repository's own values are dropped by the allowlist). The index's stat data was recorded on the
+// runner, with the runner's owner; the mount presents every file as owned by root (the protocol
+// carries no owner), and the sandbox cannot rewrite the index. Under a runner that is not root
+// (Orbit Cloud runs as uid 10001), the default checks see every tracked file as changed and re-hash
+// it through the mount: 110-230 s and about 1 GB a `git status` there (2026-12-10). Minimal
+// compares only whole-second mtime and size, which the mount reports exactly.
 func renderFilteredGitConfig(entries []gitCfgEntry) []byte {
 	var b strings.Builder
-	b.WriteString("[core]\n\tbare = false\n")
+	b.WriteString("[core]\n\tbare = false\n\tcheckstat = minimal\n\ttrustctime = false\n")
 	curSection := "core"
 	curSub := ""
 	for _, e := range entries {

@@ -13,6 +13,7 @@
  *      with 1009 and nothing of it reaches the sandbox.
  *   3. The supervisor's `end` is told and the socket closes 1000; a `pods/exec` lost under a mount closes 1011 with
  *      the word to reattach; a mount that never reached the sandbox closes 1000, and a reattach that did not, 1011.
+ *      A reattach's `attached` reaches the client with the daemon's features, and `direct: true` when offered.
  *   4. A `ctl` without the subcommand (status 2, not a word): the older image's refusal, 409 SANDBOX_MOUNT_UNSUPPORTED
  *      in a control message, and 1000; for mount, mount-attach and unmount alike. A `ctl mount` or `ctl unmount` that
  *      refused in its own words is told in them.
@@ -29,7 +30,7 @@ import type { Duplex } from 'node:stream';
 import { test } from 'node:test';
 
 import type { KubeExec, KubeExecOptions } from './kube-client';
-import { EXEC_WS_OPTIONS, ExecRelay, MAX_CLIENT_MESSAGE, type SandboxExecDeps } from './sandbox-exec';
+import { EXEC_WS_OPTIONS, ExecRelay, MAX_CLIENT_MESSAGE, type RelayDirect, type SandboxExecDeps } from './sandbox-exec';
 import { encodeFrame, KIND_CONTROL, KIND_MOUNT, KIND_STDERR, KIND_STDOUT, MAX_FRAME, type ExecRequest } from './sandbox-exec-protocol';
 import { SANDBOX_MOUNT_UNSUPPORTED, SANDBOX_MOUNT_UNSUPPORTED_MESSAGE } from './sandbox-mount-records';
 
@@ -74,7 +75,7 @@ interface Rig {
   until(pred: () => boolean, what: string): Promise<void>;
 }
 
-async function rig(t: { after(fn: () => unknown): void }, request: ExecRequest, kube?: { fails: string }, stdin?: { held: Promise<void> }): Promise<Rig> {
+async function rig(t: { after(fn: () => unknown): void }, request: ExecRequest, kube?: { fails: string }, stdin?: { held: Promise<void> }, direct?: RelayDirect): Promise<Rig> {
   let play!: (exec: PlayedExec) => void;
   const exec = new Promise<PlayedExec>((resolve) => (play = resolve));
   const logs: string[] = [];
@@ -122,7 +123,7 @@ async function rig(t: { after(fn: () => unknown): void }, request: ExecRequest, 
   const server = http.createServer();
   const wss = new WS.WebSocketServer(EXEC_WS_OPTIONS);
   server.on('upgrade', (req, socket, head) => {
-    const relay = new ExecRelay(deps, sandbox, request, null, () => undefined, request.op === 'unmount' ? { execId: 'row-1', mountId: MOUNT } : null);
+    const relay = new ExecRelay(deps, sandbox, request, null, () => undefined, request.op === 'unmount' ? { execId: 'row-1', mountId: MOUNT } : null, null, direct);
     wss.handleUpgrade(req, socket as Duplex, head, (ws) => void relay.start(ws));
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -299,6 +300,18 @@ test("3b. a write-behind daemon's list of the changes it had not applied reaches
     assert.equal((await r.closed).code, 1000);
     assert.deepEqual(r.controls(), [{ type: 'unmounted', id: MOUNT }, { type: 'exit', code: 0 }]);
   });
+});
+
+test("3c. a reattach's `attached` reaches the runner with the daemon's features, and the direct offer when there is one", async (t) => {
+  for (const offer of [true, false]) {
+    await t.test(offer ? 'offered' : 'not offered', async (t) => {
+      const r = await rig(t, { op: 'mount-attach', mountId: MOUNT }, undefined, undefined, { offer });
+      const exec = await r.exec;
+      exec.out(control({ attached: { id: MOUNT, features: ['mkdir-generation', 'write-behind'] } }));
+      await r.until(() => r.controls().length > 0, 'attached');
+      assert.deepEqual(r.controls(), [{ id: MOUNT, features: ['mkdir-generation', 'write-behind'], type: 'attached', ...(offer ? { direct: true } : {}) }]);
+    });
+  }
 });
 
 test("4. an older image's ctl (status 2 and not a word) is refused in the plan's words; a refusal in ctl's own words is told in them", async (t) => {
