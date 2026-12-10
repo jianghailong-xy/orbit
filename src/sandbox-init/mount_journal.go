@@ -47,6 +47,7 @@ type journalEntry struct {
 	done       bool
 	rpc        *mountRPC
 	onReply    func(*replyBody)
+	put        *bulkPutState // W4: a new file's CREATE with what folded into it (mount_batch.go)
 }
 
 type pendingDrain struct {
@@ -103,6 +104,9 @@ func (d *mountDaemon) drainJournal(k *fuseCall, watermark uint64) unix.Errno {
 			k.runner += time.Since(start)
 		}
 	}()
+	d.journalWaiters++
+	defer func() { d.journalWaiters-- }()
+	d.pumpJournal() // nothing is held back or left to grow while someone waits on it (W4)
 	for !d.journalDrainedThrough(watermark) {
 		if d.ended {
 			return unix.EIO
@@ -183,6 +187,9 @@ func (d *mountDaemon) waitJournalRoom(k *fuseCall, charge int64) unix.Errno {
 		}
 		if waiting.IsZero() {
 			waiting = time.Now()
+			d.journalWaiters++
+			defer func() { d.journalWaiters-- }()
+			d.pumpJournal()
 		}
 		d.cond.Wait()
 	}
@@ -190,6 +197,9 @@ func (d *mountDaemon) waitJournalRoom(k *fuseCall, charge int64) unix.Errno {
 
 // pushJournal appends e to the bounded journal and dispatches onto the wire if room permits.
 func (d *mountDaemon) pushJournal(e *journalEntry) {
+	if e.put == nil {
+		d.sealPuts() // the runner applies the journal in order from here (W4)
+	}
 	d.journalSeq++
 	e.jseq = d.journalSeq
 	if e.node != nil {
@@ -213,10 +223,10 @@ func (d *mountDaemon) canDispatchJournal(e *journalEntry) bool {
 	if len(d.reqs) >= d.maxInFlight() || len(d.window) >= d.idWindow() {
 		return false
 	}
-	if e.msg.Op == opWrite {
+	if e.msg.Op == opWrite || e.msg.Op == opBulkwrite {
 		writes := 0
 		for _, pending := range d.reqs {
-			if pending.msg.Op == opWrite {
+			if pending.msg.Op == opWrite || pending.msg.Op == opBulkwrite {
 				writes++
 			}
 		}
@@ -232,6 +242,12 @@ func (d *mountDaemon) canDispatchJournal(e *journalEntry) bool {
 func (d *mountDaemon) pumpJournal() {
 	for d.stream != nil && !d.ended && d.journalNext < len(d.journal) {
 		e := d.journal[d.journalNext]
+		if kind := d.batchKindOf(e); kind != batchNone {
+			if !d.pumpBatch(kind) {
+				break
+			}
+			continue
+		}
 		if !d.canDispatchJournal(e) {
 			break
 		}
@@ -254,15 +270,34 @@ func (d *mountDaemon) dispatchJournalEntry(e *journalEntry) {
 	d.reqs[id] = r
 	d.window = append(d.window, id)
 	d.unanswered[id] = true
+	d.journalInFlight++
 	d.send(r.msg)
 }
 
 // finishJournalEntry runs under d.mu when the runner's REPLY arrives for a journalled mutation.
 func (d *mountDaemon) finishJournalEntry(e *journalEntry, reply *replyBody) {
-	e.done = true
 	if e.rpc != nil {
 		d.retire(e.rpc.msg.ID)
 	}
+	d.journalInFlight--
+	d.finishEntryLocked(e, reply)
+	d.afterJournalReply()
+}
+
+// finishEntryLocked settles one journal entry with its reply: its accounting, then its onReply.
+func (d *mountDaemon) finishEntryLocked(e *journalEntry, reply *replyBody) {
+	e.done = true
+	d.unaccount(e)
+	if e.onReply != nil {
+		e.onReply(reply)
+	}
+	if e.node != nil {
+		d.cache.collect(e.node)
+	}
+}
+
+// unaccount takes an entry's counts out of the journal's, when it is answered or dropped (W4).
+func (d *mountDaemon) unaccount(e *journalEntry) {
 	if e.node != nil {
 		e.node.journalPending--
 	}
@@ -279,14 +314,11 @@ func (d *mountDaemon) finishJournalEntry(e *journalEntry, reply *replyBody) {
 	d.journalBytes -= e.bytes
 	d.journalGrowBytes -= e.growBytes
 	d.journalNewEntries -= e.newEntries
+}
 
-	if e.onReply != nil {
-		e.onReply(reply)
-	}
-	if e.node != nil {
-		d.cache.collect(e.node)
-	}
-
+// afterJournalReply compacts answered entries from the journal's front, answers the drains they
+// complete and sends what may go next.
+func (d *mountDaemon) afterJournalReply() {
 	// Compact completed entries from the front of the journal.
 	popped := 0
 	for popped < len(d.journal) && d.journal[popped].done {
@@ -347,8 +379,11 @@ func (d *mountDaemon) takeHandleError(fh uint64) unix.Errno {
 }
 
 // handleDrainMessage processes a runner-sent MsgTypeDrain under d.mu.
-func (d *mountDaemon) handleDrainMessage(st *mountStream, id uint64) {
+func (d *mountDaemon) handleDrainMessage(st *mountStream, id, seq uint64) {
 	if id == 0 {
+		if seq >= 2 {
+			d.batchOps = true // the runner takes BULKWRITE and BULKUNLINK (W4)
+		}
 		d.enableWriteBehind()
 		return
 	}
@@ -358,6 +393,7 @@ func (d *mountDaemon) handleDrainMessage(st *mountStream, id uint64) {
 		return
 	}
 	d.pendingDrains = append(d.pendingDrains, pendingDrain{id: id, watermark: watermark, st: st})
+	d.pumpJournal()
 }
 
 func (d *mountDaemon) checkDrains() {
@@ -741,6 +777,11 @@ func (d *mountDaemon) writeBehindWrite(k *fuseCall, h *mountHandle, b *requestBo
 	n.Gen.Size, n.Gen.Mtime, n.Gen.Ctime, n.Gen.Settled = n.Attrs.Size, nowNs, nowNs, false
 	d.cache.changed(n)
 
+	out := make([]byte, 8)
+	native.PutUint32(out, uint32(len(reqBody.Data)))
+	if d.foldWrite(n, &reqBody, charge, grow) {
+		return out, 0
+	}
 	pathStr := strings.Join(reqBody.Path, "/")
 	entry := &journalEntry{
 		msg:       mountMessage{Type: msgTypeRequest, Op: opWrite, Body: &reqBody},
@@ -782,9 +823,6 @@ func (d *mountDaemon) writeBehindWrite(k *fuseCall, h *mountHandle, b *requestBo
 		},
 	}
 	d.pushJournal(entry)
-
-	out := make([]byte, 8)
-	native.PutUint32(out, uint32(len(reqBody.Data)))
 	return out, 0
 }
 
@@ -830,6 +868,10 @@ func (d *mountDaemon) writeBehindOpenTruncate(k *fuseCall, n *mountNode, b *requ
 	n.own = true
 	d.cache.changed(n)
 
+	if d.foldSetattr(n, &requestBody{Valid: setattrSize}, 0) {
+		_, out := d.newHandle(n, flags)
+		return out, 0
+	}
 	pathStr := strings.Join(reqBody.Path, "/")
 	entry := &journalEntry{
 		msg:     mountMessage{Type: msgTypeRequest, Op: opOpen, Body: &reqBody},
@@ -942,6 +984,9 @@ func (d *mountDaemon) writeBehindSetattr(k *fuseCall, n *mountNode, b *requestBo
 	n.Attrs.Ctime, n.Gen.Ctime, n.Gen.Settled = nowNs, nowNs, false
 	d.cache.changed(n)
 
+	if d.foldSetattr(n, &reqBody, grow) {
+		return d.attributes(n, false), 0
+	}
 	pathStr := strings.Join(reqBody.Path, "/")
 	entry := &journalEntry{
 		msg:       mountMessage{Type: msgTypeRequest, Op: opSetattr, Body: &reqBody},
@@ -1104,6 +1149,7 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 			}
 		}
 
+		absent := created && d.dirComplete(parent) // the runner cannot hold the name: dropPut may be exact
 		pathStr := strings.Join(curPath, "/")
 		entry := &journalEntry{
 			msg:        mountMessage{Type: msgTypeRequest, Op: op, Body: &reqBody},
@@ -1144,12 +1190,16 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 				}
 			},
 		}
-		d.pushJournal(entry)
+		if op == opCreate && created && d.batchOps {
+			entry.onReply = d.putReply(child)
+			d.newPut(entry, &reqBody, absent)
+		}
 		out := d.attributes(child, true)
-		if k.op == fCreate {
+		if k.op == fCreate { // the handle first: a put whose file is open is held for its writes (W4)
 			_, opened := d.newHandle(child, flags)
 			out = append(out, opened...)
 		}
+		d.pushJournal(entry)
 		return out, 0
 
 	case opUnlink, opRmdir:
@@ -1179,6 +1229,12 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 		reqBody.Parent = parent.path()
 		reqBody.ID = child.Gen.ID
 		curPath := append(slices.Clone(reqBody.Parent), reqBody.Name)
+		if op == opUnlink && d.dropPut(child) {
+			// The file was made and unlinked while still in the journal: neither crosses (W4).
+			d.cache.remove(child)
+			d.cache.forgetTrust(curPath)
+			return nil, 0
+		}
 		d.cache.remove(child)
 		d.cache.forgetTrust(curPath)
 

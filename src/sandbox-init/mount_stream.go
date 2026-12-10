@@ -150,13 +150,14 @@ type mountRPC struct {
 	rpcOptions
 	sent, canceled, done bool
 	reply                *replyBody
-	at                   time.Time     // queued for the stream (mount_stats.go)
-	journal              *journalEntry // non-nil for W3 write-behind journalled mutations
+	at                   time.Time       // queued for the stream (mount_stats.go)
+	journal              *journalEntry   // non-nil for W3 write-behind journalled mutations
+	batch                []*journalEntry // W4: the journal entries a BULKWRITE or BULKUNLINK carries
 }
 
 func (r *mountRPC) mutating() bool {
 	switch r.msg.Op {
-	case opCreate, opMkdir, opSymlink, opUnlink, opRmdir, opRename, opSetattr, opWrite:
+	case opCreate, opMkdir, opSymlink, opUnlink, opRmdir, opRename, opSetattr, opWrite, opBulkwrite, opBulkunlink:
 		return true
 	case opOpen:
 		return r.msg.Body.(*requestBody).OpenTruncate
@@ -218,6 +219,13 @@ type mountDaemon struct {
 	excludes          []daemonExclude
 	lostFile          *os.File
 	unapplied         []unappliedEntry
+
+	// W4 batches (mount_batch.go)
+	batchOps        bool            // the runner's DRAIN(0) said it takes BULKWRITE and BULKUNLINK
+	openPuts        []*journalEntry // puts still foldable
+	journalInFlight int             // journal requests sent and not answered
+	journalWaiters  int             // callers waiting on the journal: a drain, or room in it
+	holdTimer       *time.Timer     // runs the pump when a held put's time is up
 }
 
 func newMountDaemon(id [16]byte, o openBody, limit int64) *mountDaemon {
@@ -309,6 +317,7 @@ func (d *mountDaemon) terminate() {
 	if len(d.reqs) == 0 && len(d.journal) == 0 {
 		d.endLocked(1, "The mount was unmounted.")
 	}
+	d.pumpJournal() // a drain to the end: nothing is held back any more (W4)
 	d.cond.Broadcast()
 }
 
@@ -673,7 +682,7 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 			})
 		}
 	case msgTypeDrain:
-		d.handleDrainMessage(st, m.ID)
+		d.handleDrainMessage(st, m.ID, m.Seq)
 	case msgTypeReply:
 		r := d.reqs[m.ID]
 		if r == nil {
@@ -708,6 +717,9 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 			if r.journal != nil {
 				d.finishJournalEntry(r.journal, b)
 			}
+			if r.batch != nil {
+				d.finishJournalBatch(r, b)
+			}
 		}
 	case msgTypeEnd:
 		b := m.Body.(*endBody)
@@ -732,6 +744,15 @@ func (d *mountDaemon) invalidateCreateReply(r *mountRPC, reply *replyBody) {
 	case opLookup, opCreate, opMkdir, opSymlink, opUnlink, opRmdir, opRename:
 		if p := d.cache.find(b.Parent); p != nil {
 			clearNode(p.children[b.Name])
+		}
+	case opBulkwrite, opBulkunlink:
+		if p := d.cache.find(b.Path); p != nil {
+			for _, x := range b.Puts {
+				clearNode(p.children[x.Name])
+			}
+			for _, x := range b.Unlinks {
+				clearNode(p.children[x.Name])
+			}
 		}
 	case opBulkread:
 		if p := d.cache.find(b.Path); p != nil {

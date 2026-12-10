@@ -29,9 +29,10 @@ type mountNode struct {
 	// journalled writes not yet acknowledged under W3. They stand for the file under its
 	// unsettled generation; the settled CHANGE of that same generation makes them ordinary cached contents.
 	own            bool
-	journalPending int        // unacknowledged W3 journal entries touching this node
-	pinIno         bool       // keep n.ino as st_ino even after runner assigns Gen.ID.Ino
-	pendingErr     unix.Errno // runner refusal errno to surface at next fsync/close
+	journalPending int           // unacknowledged W3 journal entries touching this node
+	pinIno         bool          // keep n.ino as st_ino even after runner assigns Gen.ID.Ino
+	pendingErr     unix.Errno    // runner refusal errno to surface at next fsync/close
+	put            *journalEntry // W4: this new file's open put in the journal (mount_batch.go)
 }
 
 // sameContents reports whether two generations describe the same contents: everything but the
