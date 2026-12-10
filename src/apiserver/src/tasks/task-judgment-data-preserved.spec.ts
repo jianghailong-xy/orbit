@@ -3944,7 +3944,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2271_owner_request_secret_keys',
       // 2272 adds nullable `not_before_at` (TIMESTAMPTZ(3)) to `project_integration_job` for automatic CHECK_KILLED
       // retry backoff; catalog-only, no row is written, no function, trigger or preserved relation is named.
-      '2272_integration_job_not_before'],
+      '2272_integration_job_not_before',
+      // 2273 adds the nullable `managed_runner.volume_initialized_at` TIMESTAMPTZ(3) column only
+      // (catalog-only, IF NOT EXISTS). No row is written, and no preserved relation, trigger,
+      // function, or DONE fence is named. Renumbered from 2267 above origin/main's 2267-2272.
+      '2273_managed_runner_volume_initialized_at'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
