@@ -157,6 +157,9 @@ type mountStatsJSON struct {
 	BulkNames        uint64                `json:"bulkNames"`
 	BytesUp          uint64                `json:"bytesUp"`
 	BytesDown        uint64                `json:"bytesDown"`
+	// The write-behind journal's entries not yet applied or refused on the runner, and their bytes.
+	JournalOps   int   `json:"journalOps"`
+	JournalBytes int64 `json:"journalBytes"`
 }
 
 // statsJSON takes the daemon's totals. Called under mu.
@@ -169,7 +172,8 @@ func (d *mountDaemon) statsJSON() mountStatsJSON {
 		PongCount: s.pings, PongLapses: s.pingLapses, PongNs: int64(s.pingTime), PongMaxNs: int64(s.pingMax), PongHist: s.pingHist,
 		CacheHits: s.cacheHits, CacheMisses: s.cacheMisses, ReadsNotKept: s.notKept, ReadsDropped: s.dropped,
 		HandleHits: s.handleHits, WritesKept: s.writesKept, DownRateBps: int64(d.down.bps),
-		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BytesUp: s.bytesUp, BytesDown: s.bytesDown}
+		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BytesUp: s.bytesUp, BytesDown: s.bytesDown,
+		JournalOps: len(d.journal), JournalBytes: d.journalBytes}
 	for op, t := range s.fuse {
 		if t.Count != 0 {
 			name := fuseOpNames[uint32(op)]

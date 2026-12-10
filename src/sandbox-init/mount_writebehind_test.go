@@ -158,6 +158,15 @@ func TestMountW3BoundedJournalBackpressure(t *testing.T) {
 	// 4th write blocks waiting for journal room.
 	blocked := r.issue(t, fWrite, ino, rwBody(fh, 3, 1, []byte("b")))
 	r.held(t)
+	journal := func() (int, int64) {
+		r.d.mu.Lock()
+		defer r.d.mu.Unlock()
+		st := r.d.statsJSON()
+		return st.JournalOps, st.JournalBytes
+	}
+	if ops, bytes := journal(); ops != 3 || bytes <= 0 {
+		t.Fatalf("stats journal = %d ops, %d bytes; want 3 ops and their bytes", ops, bytes)
+	}
 
 	// Acknowledge the first write on the runner -> 4th unblocks and completes.
 	q1 := r.req(t, opWrite)
@@ -173,6 +182,9 @@ func TestMountW3BoundedJournalBackpressure(t *testing.T) {
 		r.reply(t, q, &replyBody{Count: 1, GenAfter: pe.Gen})
 	}
 	r.call(t, fRelease, ino, words64(fh), 0)
+	if ops, bytes := journal(); ops != 0 || bytes != 0 {
+		t.Fatalf("stats journal = %d ops, %d bytes after every reply; want empty", ops, bytes)
+	}
 }
 
 func TestMountW3RunnerRefusalSurfacedAtFsyncAndClose(t *testing.T) {

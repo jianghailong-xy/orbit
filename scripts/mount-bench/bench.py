@@ -86,7 +86,21 @@ def await_fsync(before, limit=600):
     return False
 
 
-FUSE_FIELDS =["count", "totalNs", "localNs", "freshNs", "roomNs", "runnerNs"]
+def await_journal(limit=600):
+    """Wait until the daemon's write-behind journal is empty, as a command's end does before its exit is
+    reported. False when it already was, or when this daemon keeps no journal."""
+    end = time.monotonic() + limit
+    waited = False
+    while time.monotonic() < end:
+        s = daemon_stats()
+        if not s or not s.get("journalOps"):
+            return waited
+        waited = True
+        time.sleep(0.005)
+    return waited
+
+
+FUSE_FIELDS = ["count", "totalNs", "localNs", "freshNs", "roomNs", "runnerNs"]
 RPC_FIELDS = ["count", "prefetch", "rttNs"]
 COUNTERS = ["pongCount", "pongLapses", "pongNs", "cacheHits", "cacheMisses", "readsNotKept", "readsDropped",
             "bulkRequests", "bulkNames", "bytesUp", "bytesDown"]
@@ -173,9 +187,17 @@ class Bench:
         except Exception as ex:  # a failed workload is a result, not the end of the run
             rc, extra = -1, f"{type(ex).__name__}: {ex}"
         seconds = time.monotonic() - start
+        exited = None
+        if side == "mount" and await_journal():
+            exited, seconds = seconds, time.monotonic() - start
+            self.notes["write-behind"] = ("A mount row ends when the daemon's write-behind journal is empty, as a "
+                                          "command's end waits for before its exit is reported; a sample's exited "
+                                          "is when its workload returned.")
         after = daemon_stats() if side == "mount" else None
         sample = {"row": name, "side": side, "rep": rep, "seconds": round(seconds, 4), "rc": rc,
                   "stats": stats_delta(before, after)}
+        if exited is not None:
+            sample["exited"] = round(exited, 4)
         if extra:
             sample["note"] = str(extra)[-600:]
         if note:
@@ -183,7 +205,8 @@ class Bench:
         self.samples.append(sample)
         self.order.append(f"{name} [{side}]")
         status = "" if rc == 0 else f"  (exit {rc})"
-        print(f"{name:<44} {side:<5} {seconds:10.3f}s{status}", flush=True)
+        drained = "" if exited is None else f"  (exited {exited:.3f}s)"
+        print(f"{name:<44} {side:<5} {seconds:10.3f}s{status}{drained}", flush=True)
         return sample
 
     def both(self, name, fn, rep=0, sides=("mount", "local")):
