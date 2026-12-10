@@ -2,19 +2,28 @@ import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'rea
 import { WIKI_DOC_DIAGRAM } from '../lib/wikiDocs';
 
 type Theme = 'light' | 'dark';
+type BeautifulMermaid = typeof import('beautiful-mermaid');
+type BeautifulOptions = Parameters<BeautifulMermaid['renderMermaidSVG']>[1];
 type Mermaid = (typeof import('mermaid'))['default'];
 type MermaidConfig = Parameters<Mermaid['initialize']>[0];
 
-let loading: Promise<Mermaid> | null = null;
+let loadingBeautiful: Promise<BeautifulMermaid> | null = null;
+let loadingMermaid: Promise<Mermaid> | null = null;
 let renderQueue: Promise<unknown> = Promise.resolve();
 
-/** Mermaid, loaded the first time a page has a diagram to draw: its own chunk, which no other page pays for. */
-function mermaid(): Promise<Mermaid> {
-  loading ??= import('mermaid').then((module) => module.default);
-  return loading;
+/** beautiful-mermaid, loaded the first time a page has a diagram to draw: its own chunk, which no other page pays for. */
+function beautifulMermaid(): Promise<BeautifulMermaid> {
+  loadingBeautiful ??= import('beautiful-mermaid');
+  return loadingBeautiful;
 }
 
-/** Mermaid shares global config across `initialize` and `render`, so serialize concurrent diagrams. */
+/** Mermaid fallback, loaded only for diagram types beautiful-mermaid does not support (gantt, pie, mindmap, etc.). */
+function mermaid(): Promise<Mermaid> {
+  loadingMermaid ??= import('mermaid').then((module) => module.default);
+  return loadingMermaid;
+}
+
+/** Mermaid shares global config across `initialize` and `render`, so serialize concurrent fallback renders. */
 function enqueueRender<T>(job: () => Promise<T>): Promise<T> {
   const next = renderQueue.then(job, job);
   renderQueue = next.then(() => undefined, () => undefined);
@@ -34,94 +43,153 @@ function usePageTheme(): Theme {
 }
 
 /**
- * A diagram's colours in the page's two themes (docs/mocks/wiki-diagram-look, look A): white cards with a grey hairline
- * on the figure's fill; in the dark, cards and their edges a white veil over whatever fill the figure has, so they stand
- * off it as much on every page. The apps carry these two lines as they are (WikiDiagram.swift, WikiDiagram.kt).
+ * A diagram's colours in the page's two themes: white cards with a grey hairline on the figure's inset fill in light
+ * mode, and raised dark cards with a soft border in dark mode. The apps carry these two lines as they are
+ * (WikiDiagram.swift, WikiDiagram.kt).
  */
 export const WIKI_DIAGRAM_COLORS = {
-  light: { fill: '#ffffff', border: '#d5d8dd', text: '#1f2329', label: '#646a73', line: '#9aa0a8', group: 'rgba(0, 0, 0, 0.035)', groupBorder: 'rgba(0, 0, 0, 0.06)' },
-  dark: { fill: 'rgba(255, 255, 255, 0.07)', border: 'rgba(255, 255, 255, 0.18)', text: '#c9ced5', label: '#a7adb6', line: '#6e737b', group: 'rgba(255, 255, 255, 0.035)', groupBorder: 'rgba(255, 255, 255, 0.06)' },
+  light: { bg: '#f7f8fa', fg: '#1f2329', line: '#9aa0a8', accent: '#646a73', muted: '#646a73', surface: '#ffffff', border: '#d5d8dd' },
+  dark: { bg: '#17171a', fg: '#c9ced5', line: '#6e737b', accent: '#a7adb6', muted: '#a7adb6', surface: '#25262b', border: '#3e4047' },
 } as const;
 
-/**
- * Mermaid's options for a diagram: strict, its classic look (no shadows, no gradients) over its base theme in the
- * diagram's colours, a size smaller than the text and closer together, a label kept on one line up to 200 px, and a few
- * rules no theme variable reaches — rounded cards, a group's title and a link's label a size smaller again, and no box
- * behind a link's label (wikiDiagramFinish cuts the link out under it instead).
- */
-export function wikiDiagramOptions(dark: boolean, fontFamily: string): MermaidConfig {
+/** Options for beautiful-mermaid: Orbit's light/dark palette, transparent over the figure's fill, and compact spacing. */
+export function wikiDiagramOptions(dark: boolean): BeautifulOptions {
+  const c = dark ? WIKI_DIAGRAM_COLORS.dark : WIKI_DIAGRAM_COLORS.light;
+  return { ...c, transparent: true, padding: 16, nodeSpacing: 24, layerSpacing: 32 };
+}
+
+/** Fallback Mermaid options for diagram kinds beautiful-mermaid does not cover (gantt, pie, mindmap, gitGraph, etc.). */
+function fallbackMermaidOptions(dark: boolean, fontFamily: string): MermaidConfig {
   const c = dark ? WIKI_DIAGRAM_COLORS.dark : WIKI_DIAGRAM_COLORS.light;
   return {
-    startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base', fontFamily,
+    startOnLoad: false,
+    securityLevel: 'strict',
+    look: 'classic',
+    theme: 'base',
+    fontFamily,
     suppressErrorRendering: true,
-    themeVariables: { darkMode: dark, fontSize: '13px', primaryColor: c.fill, mainBkg: c.fill, primaryBorderColor: c.border, nodeBorder: c.border,
-      primaryTextColor: c.text, nodeTextColor: c.text, textColor: c.text, lineColor: c.line, clusterBkg: c.group, clusterBorder: c.groupBorder, titleColor: c.label },
+    themeVariables: {
+      darkMode: dark,
+      fontSize: '13px',
+      primaryColor: c.surface,
+      mainBkg: c.surface,
+      primaryBorderColor: c.border,
+      nodeBorder: c.border,
+      primaryTextColor: c.fg,
+      nodeTextColor: c.fg,
+      textColor: c.fg,
+      lineColor: c.line,
+      clusterBkg: c.bg,
+      clusterBorder: c.border,
+      titleColor: c.muted,
+    },
     flowchart: { useMaxWidth: false, curve: 'basis', nodeSpacing: 28, rankSpacing: 34, padding: 10, wrappingWidth: 200, minNodeWidth: 0, diagramPadding: 4 },
-    themeCSS: '.node rect { rx: 6px; ry: 6px; } .cluster rect { rx: 8px; ry: 8px; } .cluster-label span { font-size: 12px; font-weight: 600; }'
-      + ' .edgeLabel, .edgeLabel p, .labelBkg { background-color: transparent; font-size: 12px; color: ' + c.label + '; } .edgeLabel rect { fill: none; } .flowchart-link { stroke-width: 1.2px; }',
   };
 }
 
-/** An element's `translate(x, y)`, or null. */
-function translation(element: Element | null | undefined): [number, number] | null {
-  const at = /translate\(\s*([-\d.e]+)[\s,]+([-\d.e]+)\s*\)/u.exec(element?.getAttribute('transform') ?? '');
-  return at ? [Number(at[1]), Number(at[2])] : null;
+const CJK_CHAR = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/u;
+
+function visualLength(text: string): number {
+  let len = 0;
+  for (const ch of text) len += CJK_CHAR.test(ch) ? 2 : 1;
+  return len;
 }
 
-/** An element's children of a class. */
-function childrenOf(element: Element, name: string): Element[] {
-  return Array.from(element.children).filter((child) => child.classList.contains(name));
+function wrapLabel(text: string, max: number): string {
+  if (visualLength(text) <= max || /<br\s*\/?>/iu.test(text)) return text;
+  const lines: string[] = [];
+  let current = '';
+  let currentLen = 0;
+  for (const token of text.split(/(\s+)/u)) {
+    if (!token) continue;
+    if (/^\s+$/u.test(token)) {
+      if (current) {
+        current += ' ';
+        currentLen += 1;
+      }
+      continue;
+    }
+    const tokenLen = visualLength(token);
+    if (currentLen > 0 && currentLen + tokenLen > max) {
+      lines.push(current.trimEnd());
+      current = '';
+      currentLen = 0;
+    }
+    if (tokenLen > max && CJK_CHAR.test(token)) {
+      for (const ch of token) {
+        const w = CJK_CHAR.test(ch) ? 2 : 1;
+        if (currentLen + w > max && current) {
+          lines.push(current);
+          current = ch;
+          currentLen = w;
+        } else {
+          current += ch;
+          currentLen += w;
+        }
+      }
+    } else {
+      current += token;
+      currentLen += tokenLen;
+    }
+  }
+  if (current.trimEnd()) lines.push(current.trimEnd());
+  return lines.join('<br/>');
 }
 
 /**
- * What Mermaid drew, finished: each group's title at its top left, where the links that come in at its top middle do
- * not run through it; and the links cut out under each label and title, so they read on whatever is behind them with no
- * box of a colour that has to match. The cut is a mask on each layer of links, of its own layer's labels and titles.
+ * Wrap long quoted flowchart node labels so beautiful-mermaid keeps boxes and diamonds compact
+ * (subgraphs stay single-line headers, and labels that already carry `<br/>` are left as written).
  */
-export function wikiDiagramFinish(svg: Element): void {
-  for (const cluster of svg.querySelectorAll('g.cluster')) {
-    const box = Array.from(cluster.children).find((child) => child.tagName.toLowerCase() === 'rect');
-    const title = childrenOf(cluster, 'cluster-label')[0];
-    const at = translation(title);
-    if (box && title && at) title.setAttribute('transform', 'translate(' + (Number(box.getAttribute('x')) + 10) + ', ' + (at[1] + 4) + ')');
+export function wikiDiagramWrap(source: string): string {
+  if (!/^\s*(?:flowchart|graph)\s+/iu.test(source)) return source;
+  return source
+    .split('\n')
+    .map((line) =>
+      /^\s*subgraph\b/iu.test(line)
+        ? line
+        : line.replace(/([\[({])"([^"\n]+)"([\])}])/gu, (_match, open: string, label: string, close: string) =>
+            `${open}"${wrapLabel(label, open === '{' ? 22 : 34)}"${close}`,
+          ),
+    )
+    .join('\n');
+}
+
+const MERMAID_ENTITIES: Readonly<Record<string, string>> = {
+  '#quot;': '"',
+  '#35;': '#',
+  '#lt;': '<',
+  '#gt;': '>',
+  '#amp;': '&',
+};
+
+/**
+ * What beautiful-mermaid drew, finished: remove its Google Fonts `@import` (CSP-safe, zero network),
+ * apply the page's font family, scope its `<style>` rules to `#id` when present so inline SVGs never
+ * leak CSS across the page, and decode Mermaid's label entity codes safely via text nodes.
+ */
+export function wikiDiagramFinish(svg: Element, fontFamily?: string): void {
+  const style = svg.querySelector('style');
+  if (style && style.textContent) {
+    let css = style.textContent.replace(/^\s*@import\s+url\([^)]*\);\s*$/gmu, '');
+    if (fontFamily) {
+      css = css.replace(/text\s*\{\s*font-family:[^}]*\}/u, `text { font-family: ${fontFamily}; }`);
+    }
+    const prefix = svg.id ? `#${svg.id}` : '';
+    if (prefix) {
+      css = css
+        .replace(/(^|\n)(\s*)text\s*\{/gu, `$1$2${prefix} text {`)
+        .replace(/(^|\n)(\s*)\.mono\s*\{/gu, `$1$2${prefix} .mono {`)
+        .replace(/(^|\n)(\s*)svg\s*\{/gu, `$1$2${prefix} {`);
+    }
+    style.textContent = css;
   }
-  svg.querySelectorAll('g.root').forEach((root, n) => {
-    const holes: Array<[number, number, number, number]> = [];
-    const hole = (x: number, y: number, text: Element | null): void => {
-      const width = Number(text?.getAttribute('width'));
-      const height = Number(text?.getAttribute('height'));
-      if (width > 0 && height > 0) holes.push([x - 3, y - 1, width + 6, height + 2]);
-    };
-    for (const labels of childrenOf(root, 'edgeLabels')) {
-      for (const label of childrenOf(labels, 'edgeLabel')) {
-        const outer = translation(label);
-        const inner = translation(label.firstElementChild);
-        if (outer && inner) hole(outer[0] + inner[0], outer[1] + inner[1], label.querySelector('foreignObject'));
+  for (const node of svg.querySelectorAll('text, tspan')) {
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3 && child.nodeValue && child.nodeValue.includes('#')) {
+        child.nodeValue = child.nodeValue.replace(/#(?:quot|35|lt|gt|amp);/gu, (m) => MERMAID_ENTITIES[m] ?? m);
       }
     }
-    for (const clusters of childrenOf(root, 'clusters')) {
-      for (const cluster of childrenOf(clusters, 'cluster')) {
-        const title = childrenOf(cluster, 'cluster-label')[0];
-        const at = translation(title);
-        if (title && at) hole(at[0], at[1], title.querySelector('foreignObject'));
-      }
-    }
-    if (holes.length === 0) return;
-    const ns = svg.namespaceURI;
-    const rect = (x: number, y: number, width: number, height: number, fill: string): Element => {
-      const shape = document.createElementNS(ns, 'rect');
-      for (const [name, value] of [['x', x], ['y', y], ['width', width], ['height', height], ['fill', fill]] as const) shape.setAttribute(name, String(value));
-      return shape;
-    };
-    const mask = document.createElementNS(ns, 'mask');
-    const id = svg.id + '-links-' + n;
-    for (const [name, value] of [['id', id], ['maskUnits', 'userSpaceOnUse'], ['x', '-100000'], ['y', '-100000'], ['width', '200000'], ['height', '200000']]) {
-      mask.setAttribute(name, value);
-    }
-    mask.append(rect(-100000, -100000, 200000, 200000, 'white'), ...holes.map(([x, y, width, height]) => rect(x, y, width, height, 'black')));
-    root.prepend(mask);
-    for (const links of childrenOf(root, 'edgePaths')) links.setAttribute('mask', 'url(#' + id + ')');
-  });
+  }
 }
 
 /** A left-to-right flowchart as the server spells one, turned top to bottom; null for any other. */
@@ -135,13 +203,16 @@ interface Picture {
   width: number;
 }
 
-/** Mermaid's SVG, finished (in a template, where nothing in it loads or runs), with its width. */
-function picture(svg: string): Picture {
+/** An SVG, finished in a template (where nothing in it loads or runs), with its width. */
+function picture(svg: string, id?: string, fontFamily?: string, finish = true): Picture {
   const template = document.createElement('template');
   template.innerHTML = svg;
   const drawing = template.content.firstElementChild;
   if (!drawing) return { svg, width: 0 };
-  wikiDiagramFinish(drawing);
+  if (finish) {
+    if (id && !drawing.id) drawing.setAttribute('id', id);
+    wikiDiagramFinish(drawing, fontFamily);
+  }
   const width = Number(drawing.getAttribute('viewBox')?.trim().split(/\s+/u)[2] ?? drawing.getAttribute('width'));
   return { svg: template.innerHTML, width: Number.isFinite(width) ? width : 0 };
 }
@@ -166,10 +237,10 @@ function useRoom(element: HTMLElement | null): number | null {
 }
 
 /**
- * A section's diagram (contract `docs.diagram`): the Mermaid flowchart the server wrote out again, drawn strict, in the
- * page's theme and the diagram look's colours, at its own size. A left-to-right one wider than the figure is drawn top
- * to bottom when that is narrower; one still wider scrolls rather than shrinking its words. Its source shows as code
- * when it does not draw.
+ * A diagram (wiki `docs.diagram` and session Markdown `mermaid` blocks): drawn with beautiful-mermaid in the
+ * page's theme and Orbit's colours, falling back to Mermaid for diagram types beautiful-mermaid does not cover
+ * (e.g. gantt, pie, mindmap). A left-to-right flowchart wider than the figure is drawn top to bottom when that is
+ * narrower; one still wider scrolls rather than shrinking its words. Its source shows as code when it does not draw.
  */
 export function WikiDiagram({
   source,
@@ -187,16 +258,38 @@ export function WikiDiagram({
   const [drawn, setDrawn] = useState<{ written: Picture; turned: Picture | null } | 'failed' | null>(null);
   useEffect(() => {
     let live = true;
-    void enqueueRender(async () => {
-      if (!live) return null;
-      const draw = await mermaid();
-      if (!live) return null;
-      draw.initialize(wikiDiagramOptions(theme === 'dark', getComputedStyle(document.body).fontFamily));
-      const written = picture((await draw.render(id, source)).svg);
+    void (async () => {
+      const dark = theme === 'dark';
+      const fontFamily = getComputedStyle(document.body).fontFamily;
       const turnedSource = wikiDiagramTurned(source);
-      const turned = turnedSource === null ? null : await draw.render(`${id}-tb`, turnedSource).then(({ svg }) => picture(svg), () => null);
-      return { written, turned };
-    }).then(
+      try {
+        const bm = await beautifulMermaid();
+        if (!live) return null;
+        const options = wikiDiagramOptions(dark);
+        const written = picture(bm.renderMermaidSVG(wikiDiagramWrap(source), options), id, fontFamily);
+        let turned: Picture | null = null;
+        if (turnedSource !== null) {
+          try {
+            turned = picture(bm.renderMermaidSVG(wikiDiagramWrap(turnedSource), options), `${id}-tb`, fontFamily);
+          } catch {
+            turned = null;
+          }
+        }
+        return { written, turned };
+      } catch {
+        return enqueueRender(async () => {
+          if (!live) return null;
+          const draw = await mermaid();
+          if (!live) return null;
+          draw.initialize(fallbackMermaidOptions(dark, fontFamily));
+          const written = picture((await draw.render(id, source)).svg, undefined, undefined, false);
+          const turned = turnedSource === null
+            ? null
+            : await draw.render(`${id}-tb`, turnedSource).then(({ svg }) => picture(svg, undefined, undefined, false), () => null);
+          return { written, turned };
+        });
+      }
+    })().then(
       (pictures) => live && pictures && setDrawn(pictures),
       () => live && setDrawn('failed'),
     );

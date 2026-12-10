@@ -57,22 +57,14 @@ class WikiDiagramTest {
         assertTrue(WikiDiagramPage.DRAW.startsWith(start) && WikiDiagramPage.DRAW.endsWith(end))
         assertEquals(swift.substring(swift.indexOf(start), swift.indexOf(end) + end.length).lines().map { it.trim() },
             WikiDiagramPage.DRAW.lines().map { it.trim() })
-        // Its look is the web's (docs/mocks/wiki-diagram-look), line by line: the colours, Mermaid's options, the finish, the turn.
+        // Its look is the web's, line by line: the colours, beautiful-mermaid options, finish, and turn.
         val web = wikiShared("src/web/src/components/WikiDiagram.tsx").readText()
         listOf(
-            """light: { fill: '#ffffff', border: '#d5d8dd', text: '#1f2329', label: '#646a73', line: '#9aa0a8', group: 'rgba(0, 0, 0, 0.035)', groupBorder: 'rgba(0, 0, 0, 0.06)' },""",
-            """dark: { fill: 'rgba(255, 255, 255, 0.07)', border: 'rgba(255, 255, 255, 0.18)', text: '#c9ced5', label: '#a7adb6', line: '#6e737b', group: 'rgba(255, 255, 255, 0.035)', groupBorder: 'rgba(255, 255, 255, 0.06)' },""",
-            "startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base', fontFamily,",
-            "themeVariables: { darkMode: dark, fontSize: '13px', primaryColor: c.fill, mainBkg: c.fill, primaryBorderColor: c.border, nodeBorder: c.border,",
-            "primaryTextColor: c.text, nodeTextColor: c.text, textColor: c.text, lineColor: c.line, clusterBkg: c.group, clusterBorder: c.groupBorder, titleColor: c.label },",
-            "flowchart: { useMaxWidth: false, curve: 'basis', nodeSpacing: 28, rankSpacing: 34, padding: 10, wrappingWidth: 200, minNodeWidth: 0, diagramPadding: 4 },",
-            "'.node rect { rx: 6px; ry: 6px; } .cluster rect { rx: 8px; ry: 8px; } .cluster-label span { font-size: 12px; font-weight: 600; }'",
-            "' .edgeLabel, .edgeLabel p, .labelBkg { background-color: transparent; font-size: 12px; color: ' + c.label + '; } .edgeLabel rect { fill: none; } .flowchart-link { stroke-width: 1.2px; }'",
-            "title.setAttribute('transform', 'translate(' + (Number(box.getAttribute('x')) + 10) + ', ' + (at[1] + 4) + ')');",
-            "if (width > 0 && height > 0) holes.push([x - 3, y - 1, width + 6, height + 2]);",
-            "if (outer && inner) hole(outer[0] + inner[0], outer[1] + inner[1], label.querySelector('foreignObject'));",
-            "if (title && at) hole(at[0], at[1], title.querySelector('foreignObject'));",
-            "for (const links of childrenOf(root, 'edgePaths')) links.setAttribute('mask', 'url(#' + id + ')');",
+            """light: { bg: '#f7f8fa', fg: '#1f2329', line: '#9aa0a8', accent: '#646a73', muted: '#646a73', surface: '#ffffff', border: '#d5d8dd' },""",
+            """dark: { bg: '#17171a', fg: '#c9ced5', line: '#6e737b', accent: '#a7adb6', muted: '#a7adb6', surface: '#25262b', border: '#3e4047' },""",
+            "{ ...c, transparent: true, padding: 16, nodeSpacing: 24, layerSpacing: 32 };",
+            """style.textContent.replace(/^\s*@import\s+url\([^)]*\);\s*$/gmu, '')""",
+            """child.nodeValue.replace(/#(?:quot|35|lt|gt|amp);/gu,""",
             """/^flowchart LR\n/u.test(source) ? source.replace(/^flowchart LR/u, 'flowchart TB') : null;""",
         ).forEach {
             assertTrue("WikiDiagram.tsx no longer says $it", web.contains(it))
@@ -86,12 +78,12 @@ class WikiDiagramTest {
     }
 
     @Test fun theBundledMermaidIsTheOneTheWebsLockfilePins() {
-        val pinned = requireNotNull(wikiJson("package-lock.json").obj("packages").obj("node_modules/mermaid").str("version"))
-        assertTrue(wikiJson("src/web/package.json").obj("dependencies").containsKey("mermaid"))
+        val pinned = requireNotNull(wikiJson("package-lock.json").obj("packages").obj("node_modules/beautiful-mermaid").str("version"))
+        assertTrue(wikiJson("src/web/package.json").obj("dependencies").containsKey("beautiful-mermaid"))
         val text = bundled.readText()
-        assertTrue("the bundled Mermaid is not $pinned, the version the web's lockfile pins", text.contains("{version:\"$pinned\"}"))
+        assertTrue("the bundled beautiful-mermaid is not $pinned, the version the web's lockfile pins", text.contains("/* beautiful-mermaid $pinned */"))
         // The single-file browser build, which defines the global the page calls.
-        assertTrue(text.trimEnd().endsWith("globalThis[\"mermaid\"] = globalThis.__esbuild_esm_mermaid_nm[\"mermaid\"].default;"))
+        assertTrue(text.contains("beautifulMermaid"))
         // The app ships that file, byte for byte.
         assertArrayEquals(bundled.readBytes(), compose.activity.assets.open(WikiDiagramPage.ASSET).use { it.readBytes() })
     }
