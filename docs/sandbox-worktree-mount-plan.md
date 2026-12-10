@@ -764,10 +764,10 @@ daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, 
    (`sandbox-exec-protocol.ts:54-57`). A new kind, **4 (mount)**, carries one mount message each way. The apiserver
    takes client messages of up to `MAX_FRAME + 1` bytes (`sandbox-exec.ts:95`, `:555`); the runner reads up to 4 MiB
    (`sandbox_cli.go:518`).
-2. **Apiserver ↔ `ctl`: the supervisor's frames**: a kind byte, a big-endian u32 length and at most `MAX_FRAME` = 1
-   MiB of payload (`sandbox-exec-protocol.ts:62`, `protocol.go:37`). Kind 4 passes through both ways, one fragment
-   (below) per frame. Kind 3 (control) stays `ctl`'s own: `mounted` (a reattach's `attached`), and the end with its
-   reason. The relay never logs a kind-4 payload, since OPEN carries K.
+2. **Apiserver ↔ `ctl`: the supervisor's frames**: a kind byte, a big-endian u32 length and at most `MAX_FRAME` = 1 MiB
+   of payload (`sandbox-exec-protocol.ts:62`, `protocol.go:37`). Kind 4 passes through both ways, one fragment (below)
+   per frame. Kind 3 (control) stays `ctl`'s own: `mounted` (a reattach's `attached`), and the end with its reason.
+   The relay never logs a kind-4 payload, since OPEN carries K.
 3. **`ctl` ↔ the daemon**, over fd 3 for the first stream and over the rendezvous socket for each reattach (§6.5): a
    u32 length, then the message. `ctl` reads each message whole and writes it as kind-4 frames of its own, never
    copying raw bytes, so the daemon can neither forge a control frame nor send another kind.
@@ -1131,8 +1131,7 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   CHANGE, with the mark, for every entry whose generation differs from the one it sent. What the sweep costs a Mac
   for a large tree is measured by RUN-MAC (§6.11).
 - **Freshness.** Every 250 ms the daemon sends PING with its own clock, and keeps at most 4 unanswered, unless a
-  message from the runner arrived since its last PING: then it goes on, up to the 16 the runner accepts (§4), and
-  past them sends a BARRIER with id 0, which answers nothing (contract amendment 2026-12-10). Its
+  message from the runner arrived since its last PING: then it goes on, up to the 16 the runner accepts (§4). Its
   PINGs are the runner's only sign of life (§6.5), and behind a long TREE on a slow relay the PONGs queue on the
   ordered stream: a daemon that stopped at 4 fell silent, and the runner dropped the mount in setup at 10 s (task
   REMOUNT-AFTER-UNMOUNT, live on .3: a 4.4 MB TREE at about 0.4 MB/s). For each, the
@@ -1500,10 +1499,10 @@ in the command's result, and coalesced, batched operations (§7 C11). It is buil
   observations, all of graceful handovers during deploys, in one ten-minute window. An outage longer than 60 s
   (an apiserver that does not come back, a network cut) ends every mount, and §6.4.5 says what follows.
 - **Liveness.** The daemon's PING every 250 ms (§6.3.8) is also the runner's sign of life: 10 s without one, and the
-  runner reattaches (above). The daemon pings on while the runner's messages arrive, and past 16 unanswered PINGs
-  sends a BARRIER with id 0 instead, so a slow relay does not silence it; each single message from the runner still
-  has to cross within 10 s, which a TREE chunk of 1 MiB does above about 105 KB/s. The WebSocket carries the client's
-  ping as the CLI's does, so the relay beats the row every 30 s (§6.6.3).
+  runner reattaches (above). The daemon pings on while the runner's messages arrive, so a slow relay does not silence
+  it; each single message from the runner still has to cross within 10 s, which a TREE chunk of 1 MiB does above
+  about 105 KB/s. The WebSocket carries the client's ping as the CLI's does, so the relay beats the row
+  every 30 s (§6.6.3).
 - **A dead daemon** (killed, crashed): `ctl mount-attach` finds no listener and ends with "the mount is gone"; the
   apiserver closes the relay with 1000, the row ends `LOST`, and the runner stops. A standing mount is then made
   again by §6.4.5's rule, and `ctl mount` detaches the dead mount first (§6.2.2). B1b.8 showed that this works:
@@ -2392,9 +2391,8 @@ lost its claim, or whose control connection is lost later, changes nothing for t
   connection dead: TCP keepalive probes after 2 s idle, every 1 s, 3 unanswered; and data left unacknowledged for 5 s
   (`TCP_USER_TIMEOUT`). So a path that drops everything is given up within about 5 s. §6.5's 10 s without a message
   from the daemon applies as on any stream. A silence of the daemon is not taken as a loss sooner: the daemon stops
-  pinging while 4 of its PINGs (16 while the runner's messages arrive, and then sends BARRIER 0) wait for PONGs,
-  which a busy runner delays, and the kernel's probes are answered by the sandbox's TCP stack whatever the two
-  programs are doing.
+  pinging while 4 of its PINGs (16 while the runner's messages arrive) wait for PONGs, which a busy runner delays, and
+  the kernel's probes are answered by the sandbox's TCP stack whatever the two programs are doing.
 - **Fall back at once**: the runner reattaches through the relay (`op=mount-attach`) on §6.5's schedule: at once,
   then 100 ms doubling to 1 s, until L. That attach takes the row over from the control socket, which the apiserver
   closes as superseded. A command sees a pause, never an error while it is under L: a reattach's few tenths of a
