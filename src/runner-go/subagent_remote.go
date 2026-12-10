@@ -1118,15 +1118,35 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 }
 
 // addRemoteSubagentTree makes the temporary detached worktree of workDir at its own HEAD, leaving out what the
-// repository's checkout-exclude declares, as a session checkout does. Refuses a workDir that is not a git repository.
+// repository's checkout-exclude declares, as a session checkout does, and populating via copy-on-write clones when the
+// filesystem supports them. Refuses a workDir that is not a git repository.
 func addRemoteSubagentTree(runID, workDir, tree string) error {
 	head, err := git(workDir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil || head == "" {
 		return fmt.Errorf("the work directory %s of the workspace it was handed to is not a git repository with a commit, so it cannot run there in a worktree of its own (SUBAGENT_WORKSPACE_NOT_GIT).", workDir)
 	}
-	declared, _ := sessionCheckoutExclusions(workDir, head)
-	if _, _, err := makeSessionCheckout("subagent "+runID, workDir, tree, head, declared, false, []string{"--detach", tree, head}); err != nil {
-		removeRemoteSubagentTree(workDir, tree)
+	repoRoot, err := gitPathOut(git(workDir, "rev-parse", "--show-toplevel"))
+	if err != nil || repoRoot == "" {
+		repoRoot = workDir
+	}
+	declared, _ := sessionCheckoutExclusions(repoRoot, head)
+	parentDir := filepath.Dir(tree)
+	_ = os.MkdirAll(parentDir, 0o700)
+	args := []string{"--detach", tree, head}
+	if why := whyNotClonedAt(parentDir, repoRoot); why == "" {
+		cloned, added, err := makeSessionCheckout("subagent "+runID, repoRoot, tree, head, declared, true, args)
+		if err == nil {
+			logln(fmt.Sprintf("remote SubAgent %s — checkout cloned %d file(s) from %s", runID, cloned, repoRoot))
+			return nil
+		}
+		if !added {
+			removeRemoteSubagentTree(repoRoot, tree)
+			return fmt.Errorf("could not make a worktree of %s at %s: %s", workDir, shortSha(head), gitStderr(err))
+		}
+		logln(fmt.Sprintf("remote SubAgent %s — checkout plain: %s", runID, whyCloneFailed(repoRoot, err)))
+	}
+	if _, _, err := makeSessionCheckout("subagent "+runID, repoRoot, tree, head, declared, false, args); err != nil {
+		removeRemoteSubagentTree(repoRoot, tree)
 		return fmt.Errorf("could not make a worktree of %s at %s: %s", workDir, shortSha(head), gitStderr(err))
 	}
 	return nil

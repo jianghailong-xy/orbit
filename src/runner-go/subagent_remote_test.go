@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1053,5 +1054,72 @@ func TestGCRemoteSubagentConversationsCapsIdleGroupsAtMaxRetained(t *testing.T) 
 		if exists != wantExists {
 			t.Fatalf("%s exists=%v, want %v", id, exists, wantExists)
 		}
+	}
+}
+
+// addRemoteSubagentTree populates via copy-on-write clones when the filesystem supports them, discards uncommitted
+// edits in the template workDir, leaves sessionCheckoutRoom untouched, and falls back cleanly on midway clone failure.
+func TestRemoteSubagentTreeClonesWhenFilesystemSupportsIt(t *testing.T) {
+	r := newRemoteRig(t)
+	writeTestFile(t, filepath.Join(r.workDir, "a.txt"), "alpha\n")
+	writeTestFile(t, filepath.Join(r.workDir, "b.txt"), "beta\n")
+	for _, args := range [][]string{{"add", "a.txt", "b.txt"}, {"commit", "-q", "-m", "add files"}} {
+		cmd := exec.Command("git", append([]string{"-C", r.workDir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	// Dirty the template workDir; the cloned detached tree must reflect HEAD cleanly.
+	writeTestFile(t, filepath.Join(r.workDir, "a.txt"), "dirty local edit\n")
+
+	storage := budgetStorage(budgetMeasured(10*oneGiB, time.Now().Add(-time.Minute)))
+	sessionCheckoutRoom.Store(&checkoutRoom{storage: storage})
+	defer sessionCheckoutRoom.Store(nil)
+
+	rec := useFakeClones(t)
+	tree1 := filepath.Join(remoteSubagentDir("clone-1"), "tree")
+	if err := addRemoteSubagentTree("clone-1", r.workDir, tree1); err != nil {
+		t.Fatalf("addRemoteSubagentTree: %v", err)
+	}
+	defer removeRemoteSubagentTree(r.workDir, tree1)
+
+	if len(rec.made) == 0 {
+		t.Fatal("expected addRemoteSubagentTree to clone tracked files")
+	}
+	if got, _ := os.ReadFile(filepath.Join(tree1, "a.txt")); string(got) != "alpha\n" {
+		t.Fatalf("cloned tree leaked dirty workDir edit: got %q, want %q", got, "alpha\n")
+	}
+	if status := gitLines(t, tree1, "status", "--porcelain"); len(status) != 0 {
+		t.Fatalf("cloned tree is not clean: %v", status)
+	}
+	if got, _ := os.ReadFile(filepath.Join(r.workDir, "a.txt")); string(got) != "dirty local edit\n" {
+		t.Fatalf("workDir dirty edit was altered: got %q", got)
+	}
+	if added := storage.addedSince(time.Now().Add(-time.Hour)); added != 0 {
+		t.Fatalf("addRemoteSubagentTree must not credit sessionCheckoutRoom, got added=%d", added)
+	}
+
+	// Midway clone failure must fall back cleanly to a plain detached checkout.
+	rec.mu.Lock()
+	rec.failure = func(made int) error {
+		if made >= 1 {
+			return errors.New("simulated midway clone failure")
+		}
+		return nil
+	}
+	rec.made = map[string]*os.File{}
+	rec.mu.Unlock()
+
+	tree2 := filepath.Join(remoteSubagentDir("clone-2"), "tree")
+	if err := addRemoteSubagentTree("clone-2", r.workDir, tree2); err != nil {
+		t.Fatalf("addRemoteSubagentTree fallback failed: %v", err)
+	}
+	defer removeRemoteSubagentTree(r.workDir, tree2)
+	if got, _ := os.ReadFile(filepath.Join(tree2, "b.txt")); string(got) != "beta\n" {
+		t.Fatalf("fallback tree b.txt = %q, want %q", got, "beta\n")
+	}
+	if status := gitLines(t, tree2, "status", "--porcelain"); len(status) != 0 {
+		t.Fatalf("fallback tree is not clean: %v", status)
 	}
 }
