@@ -55,7 +55,8 @@ func (s *testMountSystem) start(id string, o *openBody, _ []byte) (*ctlMountStre
 func (s *testMountSystem) attach(string) (net.Conn, error) {
 	return net.Dial("unix", s.ln.Addr().String())
 }
-func (s *testMountSystem) unmount(string) error { s.d.terminate(); return nil }
+func (s *testMountSystem) unmount(string) error       { s.d.terminate(); return nil }
+func (s *testMountSystem) direct(string) (int, error) { return s.d.openDirect() }
 
 type testPeer struct {
 	net.Conn
@@ -66,6 +67,7 @@ type testPeer struct {
 	pings    atomic.Uint64
 	stopped  chan struct{}
 	exit     chan int
+	direct   bool // the direct path's framing: whole length-prefixed messages, no supervisor frames
 }
 
 func newTestPeer(s *testMountSystem, op string, ro bool) *testPeer {
@@ -85,6 +87,17 @@ func (p *testPeer) read() {
 	defer close(p.stopped)
 	var wire []byte
 	for {
+		if p.direct {
+			b, err := readMountWire(p.Conn)
+			if err != nil {
+				return
+			}
+			m, err := decodeMountMessage(b)
+			if err != nil || !p.deliver(m) {
+				return
+			}
+			continue
+		}
 		kind, f, err := readFrame(p.Conn)
 		if err != nil {
 			return
@@ -106,20 +119,23 @@ func (p *testPeer) read() {
 		}
 		m, err := decodeMountMessage(wire)
 		wire = nil
-		if err != nil {
+		if err != nil || !p.deliver(m) {
 			return
 		}
-		if m.Type == msgTypePing {
-			p.pings.Add(1)
-			if p.autoPong.Load() {
-				if p.write(&mountMessage{Type: msgTypePong, Body: m.Body}) != nil {
-					return
-				}
-			}
-			continue
-		}
-		p.events <- m
 	}
+}
+
+// deliver answers a PING (when autoPong) or queues the message; false once the peer cannot write.
+func (p *testPeer) deliver(m *mountMessage) bool {
+	if m.Type == msgTypePing {
+		p.pings.Add(1)
+		if p.autoPong.Load() {
+			return p.write(&mountMessage{Type: msgTypePong, Body: m.Body}) == nil
+		}
+		return true
+	}
+	p.events <- m
+	return true
 }
 func (p *testPeer) write(m *mountMessage) error {
 	p.mu.Lock()
@@ -127,6 +143,9 @@ func (p *testPeer) write(m *mountMessage) error {
 	b, e := encodeMountMessage(m)
 	if e != nil {
 		return e
+	}
+	if p.direct {
+		return writeMountWire(p.Conn, b)
 	}
 	for _, f := range splitMessage(b) {
 		if err := writeFrame(p.Conn, kindMount, f); err != nil {

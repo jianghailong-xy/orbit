@@ -35,6 +35,14 @@ func readSizedWire(r io.Reader, limit uint32) ([]byte, error) {
 }
 
 func writeMountWire(w io.Writer, b []byte) error {
+	if len(b) <= 64<<10 {
+		// One write, so a TLS stream (the direct path) sends one record, not a 4-byte one and then the rest.
+		out := make([]byte, 4+len(b))
+		binary.BigEndian.PutUint32(out, uint32(len(b)))
+		copy(out[4:], b)
+		_, err := w.Write(out)
+		return err
+	}
 	var h [4]byte
 	binary.BigEndian.PutUint32(h[:], uint32(len(b)))
 	if _, err := w.Write(h[:]); err != nil {
@@ -190,6 +198,8 @@ type mountDaemon struct {
 	stats                                  mountStats
 	down                                   downRate
 	heldBytes                              int64 // in handles' read buffers
+	directMu                               sync.Mutex
+	directLn                               net.Listener // the direct path's listener, once a grant opened it (§6.13)
 }
 
 func newMountDaemon(id [16]byte, o openBody, limit int64) *mountDaemon {

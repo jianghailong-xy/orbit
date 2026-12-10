@@ -130,6 +130,13 @@ func mountDaemonMain(args []string) error {
 	save()
 	d.start(c, received)
 	go d.listen(ln)
+	// The direct path's control socket (§6.13): a name already taken leaves the mount on the relay.
+	if direct, err := net.Listen("unix", mountDirectSocket(args[0])); err == nil {
+		defer direct.Close()
+		go d.serveDirectControl(direct)
+	} else {
+		fmt.Fprintln(os.Stderr, "orbit-sandbox-init: mount direct control:", err)
+	}
 	if stats := listenStats(); stats != nil {
 		defer stats.Close()
 		go d.serveStats(stats)

@@ -20,8 +20,18 @@ func (systemMountCtl) attach(id string) (net.Conn, error) {
 	return dialMountDaemon(volRoot, id)
 }
 
+func (systemMountCtl) direct(id string) (int, error) {
+	return askDirect(volRoot, id)
+}
+
 func dialMountDaemon(vol, id string) (net.Conn, error) {
-	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Net: "unix", Name: "@orbit-mount/" + id})
+	return dialRecordedDaemon(vol, "@orbit-mount/"+id, id)
+}
+
+// dialRecordedDaemon connects to one of the daemon's abstract sockets, and keeps the connection only
+// when the process at the other end is the daemon the mount's record names.
+func dialRecordedDaemon(vol, name, id string) (net.Conn, error) {
+	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Net: "unix", Name: name})
 	if errors.Is(err, unix.ECONNREFUSED) || errors.Is(err, unix.ENOENT) {
 		return nil, errMountGone
 	}
