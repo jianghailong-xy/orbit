@@ -18,7 +18,9 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @EnvironmentObject private var updater: UpdaterModel   // Sparkle; iOS updates via the App Store
 
-    @State private var theme = "system"
+    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`).
+    let macPage: SettingsMacPage
+
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
@@ -46,16 +48,12 @@ struct SettingsView: View {
     /// What the last photo or name write went wrong with, under the account's rows.
     @State private var accountMessage: String?
 
-    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`); nil shows every section.
-    var macPage: SettingsMacPage? = nil
-
     var body: some View {
         form
         // The photo is cut to its middle square and scaled down here, then sent at once — a form
         // takes effect as it is used, as the web Profile page's photo does.
         .fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)
         .task { await model.accessTokens?.load() }
-        .task { await model.runners?.load() }
         .onAppear(perform: loadPreferences)
         .onChange(of: name) { accountMessage = nil }
     }
@@ -78,7 +76,6 @@ struct SettingsView: View {
         guard !loaded else { return }
         loaded = true
         let p = model.user?.preferences
-        theme = p?.theme ?? "system"
         // An unset preference is the server's floor (Auto), not Default — showing Default here
         // would name a mode the account isn't actually running.
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "")
@@ -100,7 +97,6 @@ struct SettingsView: View {
     private var form: some View {
         Form {
             accountSection.macPage(.profile, shown: macPage)
-            machinesSection.macPage(.machines, shown: macPage)
             // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
             GithubSettingsSections().macPage(.github, shown: macPage)
             preferencesSection.macPage(.general, shown: macPage)
@@ -166,48 +162,8 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var machinesSection: some View {
-    // Where agents run and whose quota they spend (docs/mocks/machines-and-models, 02): the page left
-    // the sidebar for this row, as the phone reaches it from Settings, and the row says what the
-    // phone's says — what needs a person there, or how many machines are online.
-    Section {
-        Button {
-            model.selectedSection = .runners
-        } label: {
-            LabeledContent {
-                HStack(spacing: 6) {
-                    if let value = machinesValue {
-                        Text(value.text).foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)
-                    }
-                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                }
-            } label: {
-                Label(AppSection.runners.title, systemImage: AppSection.runners.systemImage)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    } footer: {
-        Text(MachinesAndModels.subtitle)
-    }
-    }
-
-    @ViewBuilder
     private var preferencesSection: some View {
     Section("Preferences") {
-        Group {
-            // Appearance is a page of its own in the main window's Settings, as on the web; keep the inline picker only
-            // when every section is rendered together (`macPage == nil`).
-            if macPage == nil {
-                Picker("Theme", selection: $theme) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-                .settingRow("theme")
-                SettingChangedLineView(key: "theme")
-            }
-        }
         Group {
             Picker("Default permission", selection: $permMode) {
                 ForEach(AgentDefaults.permissionModes, id: \.self) { Text(AgentDefaults.label($0)).tag($0) }
@@ -362,14 +318,6 @@ struct SettingsView: View {
     }
 
 
-    /// What the Machines & models row says, as the phone's does (`SettingsSheet`): how many lines the page's
-    /// Needs you holds, or with none how many machines are online — only once the server has answered.
-    private var machinesValue: (text: String, needsYou: Bool)? {
-        guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
-        let needsYou = MachinesAndModelsLists(model).needsYouCount
-        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
-    }
-
     private func saveName() {
         guard ProfileEdit.canSave(name, saved: model.user?.name) else { return }
         Task {
@@ -381,10 +329,7 @@ struct SettingsView: View {
     /// Every preference this form owns, as one partial patch — the server shallow-merges, so the
     /// keys not named here keep their value.
     private var preferencesPatch: UpdatePreferencesRequest {
-        // The main window's General has no theme picker (Appearance writes it): sending the value read on appear would
-        // undo a pick made there since.
-        UpdatePreferencesRequest(theme: macPage == nil ? theme : nil, defaultPermissionMode: permMode.rawValue,
-                                 enableOrchestration: orchestration)
+        UpdatePreferencesRequest(defaultPermissionMode: permMode.rawValue, enableOrchestration: orchestration)
     }
 
     /// Write just this one key — the server shallow-merges, so a half-edited theme picker sitting
@@ -730,9 +675,9 @@ extension View {
             .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
     }
 
-    /// Draws this section only while its page is the one showing (`shown` nil shows every page).
-    @ViewBuilder func macPage(_ own: SettingsMacPage, shown: SettingsMacPage?) -> some View {
-        if shown == nil || shown == own { self }
+    /// Draws this section only while its page is the one showing.
+    @ViewBuilder func macPage(_ own: SettingsMacPage, shown: SettingsMacPage) -> some View {
+        if shown == own { self }
     }
 }
 

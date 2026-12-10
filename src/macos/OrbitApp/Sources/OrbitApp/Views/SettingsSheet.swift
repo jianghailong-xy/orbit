@@ -8,8 +8,8 @@ import OrbitKit
 // Settings on iOS: a sheet over whatever is on screen, in the ChatGPT-style shape the owner picked
 // from the mockups — the account at the top, then grouped rows that each name a thing and where it
 // stands, and every explanation one page in. What the list holds, in what order and with which
-// words, is `SettingsHome` in OrbitKit, where it is tested; this file draws it. macOS keeps its
-// Settings window and the whole form in `SettingsView`.
+// words, is `SettingsHome` in OrbitKit, where it is tested; this file draws it. macOS uses the
+// in-window `SettingsMacShell` instead.
 
 extension View {
     /// Hosts Settings. The drawer's gear — on iPhone, and in the iPad's sidebar, which is the same

@@ -2336,29 +2336,11 @@ struct SectionContent: View {
         case .skills:
             SkillsView()
         case .runners:
-            #if os(macOS)
-            // Settings' page (docs/mocks/machines-and-models, 02): the sidebar has no row for it, so the way
-            // back to Settings is in the column's own toolbar.
             RunnersListView()
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Button { model.selectedSection = .settings } label: {
-                            Label("Settings", systemImage: "chevron.left").labelStyle(.titleAndIcon)
-                        }
-                    }
-                }
-            #else
-            RunnersListView()
-            #endif
         case .settings:
-            #if os(iOS)
-            // Never the section on iOS: choosing Settings presents it as a sheet over the section
-            // that is showing (the sidebar's selection, `AppModel.settingsPresented`), so there is
-            // no column to fill.
+            // Never rendered in SectionContent: iOS presents Settings as a sheet (`AppModel.settingsPresented`),
+            // and macOS switches the main panel to `SettingsMacContent`.
             EmptyView()
-            #else
-            SettingsView()
-            #endif
         case .admin:
             AdminUsersView()
         }
