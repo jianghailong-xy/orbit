@@ -21,6 +21,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -124,7 +125,8 @@ class WindowsSandboxShotsDeviceTest {
         val name = if (dark) "dark" else "light"
         settle()
         for ((scene, label) in listOf("runningAndQueued" to "running-queued", "resettingAndStopping" to "resetting-stopping")) {
-            show(dark) { Column { SandboxesTray(FakeDoor(session(scene)), sessionId) } }
+            // A key per scene, so the row's saved open state does not carry over from the scene before.
+            show(dark) { androidx.compose.runtime.key(scene) { Column { SandboxesTray(FakeDoor(session(scene)), sessionId) } } }
             capture("panel-$label-folded-$name", "sandboxes-tray:row")
             compose.onNodeWithTag("sandboxes-tray:row").performSemanticsAction(SemanticsActions.OnClick)
             capture("panel-$label-$name", "sandboxes-tray:list")
@@ -141,13 +143,14 @@ class WindowsSandboxShotsDeviceTest {
         settle()
         for ((scene, label) in listOf("runningAndQueued" to "running-queued", "resettingAndStopping" to "resetting-stopping")) {
             val api = ManagementApi(CapturedApi(scene(scene)), handle())
-            show(dark) {
+            show(dark) { androidx.compose.runtime.key(scene) {
                 SettingsScreen(api, OrbitRoute(Destination.SETTINGS, "sandboxes"), 0, open = {}, back = {}, logout = {},
                     changed = {}, workspaceDeleted = {}, deviceAlerts = { true }, notifications = {}, about = {})
-            }
+            } }
             val active = scene(scene)["active"]!!.jsonObject["items"]!!.jsonArray.map { it.jsonObject }
-            val first = active.first()["id"]!!.jsonPrimitive.content
-            capture("settings-$label-top-$name", "sandbox-active:$first")
+            // Running and pending lists what runs or is on its way and has a share this month: the running one is there.
+            val first = active.first { it["state"]!!.jsonPrimitive.content != "QUEUED" }["id"]!!.jsonPrimitive.content
+            capture("settings-$label-top-$name", null, text = "Running and pending")
             compose.onNodeWithTag("sandbox-active:$first").performScrollTo()
             capture("settings-$label-running-$name", "sandbox-active:$first")
             compose.onAllNodesWithText("All sandboxes").onFirst().performScrollTo().performClick()
@@ -195,6 +198,9 @@ class WindowsSandboxShotsDeviceTest {
             }
         }
         capture("transcript-card-$name", "transcript-cards")
+        // Its facts, opened: the last card's Status line.
+        compose.onAllNodesWithText("Details").onLast().performClick()
+        capture("transcript-card-open-$name", null, text = "Status")
     }
 
     /** Waits until the frame holds what it is meant to show ([tag] or [text]), then takes the whole screen, dialogs included. */
