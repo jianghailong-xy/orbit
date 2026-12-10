@@ -682,9 +682,16 @@ describe('the folder tree and the list', () => {
       await key(document.body, 'ArrowLeft');
       await key(document.body, 'ArrowLeft');
       await key(document.body, 'ArrowLeft');
-      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toMatch(/^blob:file-/));
-      const pdf = made[Number(viewer()!.querySelector('iframe.files-doc-pdf')!.getAttribute('src')!.slice('blob:file-'.length)) - 1];
+      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toMatch(/^blob:file-\d+#navpanes=0$/));
+      const pdfSrc = viewer()!.querySelector('iframe.files-doc-pdf')!.getAttribute('src')!;
+      const pdf = made[Number(pdfSrc.slice('blob:file-'.length, pdfSrc.indexOf('#'))) - 1];
       expect(pdf.type).toBe('application/pdf');
+      // Paging away and back keeps the cached PDF blob URL without re-fetching it.
+      const pdfReadsBefore = reads().filter((u) => u === '/api/drive/entries/pdf/content').length;
+      await key(document.body, 'ArrowRight');
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toBe(pdfSrc));
+      expect(reads().filter((u) => u === '/api/drive/entries/pdf/content').length).toBe(pdfReadsBefore);
 
       await key(document.body, 'ArrowLeft');
       await until(() => expect(viewer()!.querySelector('.files-doc-html iframe')).toBeTruthy());

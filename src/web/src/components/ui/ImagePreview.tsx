@@ -13,7 +13,8 @@ import {
   ZoomOutOutlined,
 } from '@ant-design/icons';
 import { registerFeedbackLayer } from './feedbackPortal';
-import { useOverlayChild } from './Overlay';
+import { OverlayScope, useOverlayChild } from './Overlay';
+import { Tooltip } from './Tooltip';
 import './ImagePreview.css';
 
 export interface ImagePreviewItem {
@@ -296,12 +297,20 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   });
 
   // ←/→ page a group wherever focus is in the viewer — on the window, as the replaced preview listened, and ahead of
-  // the popup, which keeps arrow keys from bubbling out of it.
+  // the popup, which keeps arrow keys from bubbling out of it. Ignore modifier combos and text fields inside an aside.
   useEffect(() => {
     if (!open || !switches) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowLeft') go(-1);
-      else if (event.key === 'ArrowRight') go(1);
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.key === 'ArrowLeft') {
+        if (current > 0) event.preventDefault();
+        go(-1);
+      } else if (event.key === 'ArrowRight') {
+        if (current < count - 1) event.preventDefault();
+        go(1);
+      }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -446,7 +455,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
       <BaseDialog.Portal container={typeof document === 'undefined' ? undefined : layer.getContainer()}>
         <BaseDialog.Popup
           ref={setPopup}
-          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${aside != null ? ' orbit-image-preview-asided' : ''}`}
+          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${aside != null ? ' orbit-image-preview-asided' : ''}`}
           style={{ zIndex: layer.zIndex + 80 }}
           aria-label={item?.alt || 'Image preview'}
           // Focus starts on the close button, as it did in the replaced preview; Base UI would move it a frame later.
@@ -488,34 +497,40 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
             />
             )}
           </div>
-          <button ref={closeButton} type="button" className="orbit-image-preview-close" aria-label="Close" onClick={onClose}>
-            <CloseOutlined aria-hidden />
-          </button>
-          {/* A button that can't act is greyed with aria-disabled, never disabled: a disabled button drops the focus it
-              holds onto the page behind the viewer, whose keys then act under it (↑/↓ switched the session). This one
-              keeps focus, so keys and Tab stay in the viewer and Esc hands focus back; a press on it does nothing. */}
-          {switches && (
-            <>
-              <button
-                type="button"
-                className="orbit-image-preview-switch orbit-image-preview-switch-prev"
-                aria-label="Previous image"
-                aria-disabled={current === 0 || undefined}
-                onClick={() => go(-1)}
-              >
-                <LeftOutlined aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="orbit-image-preview-switch orbit-image-preview-switch-next"
-                aria-label="Next image"
-                aria-disabled={current === count - 1 || undefined}
-                onClick={() => go(1)}
-              >
-                <RightOutlined aria-hidden />
-              </button>
-            </>
-          )}
+          <OverlayScope>
+            <button ref={closeButton} type="button" className="orbit-image-preview-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+              <CloseOutlined aria-hidden />
+            </button>
+            {/* A button that can't act is greyed with aria-disabled, never disabled: a disabled button drops the focus it
+                holds onto the page behind the viewer, whose keys then act under it (↑/↓ switched the session). This one
+                keeps focus, so keys and Tab stay in the viewer and Esc hands focus back; a press on it does nothing. */}
+            {switches && (
+              <>
+                <Tooltip side="right" content="Previous (←)" disabled={current === 0}>
+                  <button
+                    type="button"
+                    className="orbit-image-preview-switch orbit-image-preview-switch-prev"
+                    aria-label="Previous image"
+                    aria-disabled={current === 0 || undefined}
+                    onClick={() => go(-1)}
+                  >
+                    <LeftOutlined aria-hidden />
+                  </button>
+                </Tooltip>
+                <Tooltip side="left" content="Next (→)" disabled={current === count - 1}>
+                  <button
+                    type="button"
+                    className="orbit-image-preview-switch orbit-image-preview-switch-next"
+                    aria-label="Next image"
+                    aria-disabled={current === count - 1 || undefined}
+                    onClick={() => go(1)}
+                  >
+                    <RightOutlined aria-hidden />
+                  </button>
+                </Tooltip>
+              </>
+            )}
+          </OverlayScope>
           <div ref={footer} className="orbit-image-preview-footer">
             {group && (
               <div className="orbit-image-preview-progress">
@@ -523,22 +538,25 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
               </div>
             )}
             {caption != null && <div className="orbit-image-preview-caption">{caption}</div>}
-            <div className="orbit-image-preview-actions">
-              {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
-              {actions.map((action) => (
-                <button
-                  key={action.key}
-                  type="button"
-                  className="orbit-image-preview-action"
-                  aria-label={action.label}
-                  aria-disabled={action.disabled || undefined}
-                  aria-pressed={action.pressed}
-                  onClick={action.disabled ? undefined : action.onClick}
-                >
-                  {action.icon}
-                </button>
-              ))}
-            </div>
+            <OverlayScope>
+              <div className="orbit-image-preview-actions">
+                {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
+                {actions.map((action) => (
+                  <Tooltip key={action.key} side="top" content={action.label} disabled={action.disabled}>
+                    <button
+                      type="button"
+                      className="orbit-image-preview-action"
+                      aria-label={action.label}
+                      aria-disabled={action.disabled || undefined}
+                      aria-pressed={action.pressed}
+                      onClick={action.disabled ? undefined : action.onClick}
+                    >
+                      {action.icon}
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+            </OverlayScope>
           </div>
           {aside != null && (
             <div ref={asideRef} className="orbit-image-preview-aside">

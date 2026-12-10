@@ -68,39 +68,20 @@ export async function downloadDriveEntry(
   }
 }
 
-/**
- * A URL for a file's whole bytes labelled as `type` (the content route is login-only, so no `<img src>` or frame can
- * point at it): null while it loads, 'failed' when it could not be read.
- */
-function useFileUrl(file: DriveEntry, type: string): string | null | 'failed' {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let made: string | null = null;
-    let stale = false;
-    setUrl(null);
-    setFailed(false);
-    void driveBlob('entries', file.id)
-      .then((blob) => userFileUrl(new Blob([blob], { type })))
-      .then((next) => {
-        made = next;
-        if (stale) URL.revokeObjectURL(next);
-        else setUrl(next);
-      })
-      .catch(() => !stale && setFailed(true));
-    return () => {
-      stale = true;
-      if (made?.startsWith('blob:')) URL.revokeObjectURL(made);
-    };
-  }, [file.id, type, file.currentVersionId, file.seq]);
-  return failed ? 'failed' : url;
+/** MIME type for a file previewed from a blob URL (pictures and PDFs up to their preview cap), or null otherwise. */
+function previewBlobType(file: DriveEntry): string | null {
+  const picture = pictureType(file.name);
+  if (picture) return file.sizeBytes <= PICTURE_PREVIEW_BYTES ? picture : null;
+  if (isPdf(file.name)) return file.sizeBytes <= PDF_PREVIEW_BYTES ? 'application/pdf' : null;
+  return null;
 }
 
 /**
- * URLs for the viewer's pictures, read as each is shown and one either side ahead of it, so paging does not stop on an
- * empty frame; those that could not be read are in `failed`. All are let go when the viewer closes.
+ * Blob URLs for the viewer's pictures and PDFs, read as each is shown and one either side ahead of it, so paging back
+ * and forth between images or PDFs does not re-fetch or flash an empty frame; those that could not be read are in
+ * `failed`. All are let go when the viewer closes.
  */
-function usePictureUrls(files: readonly DriveEntry[], current: number) {
+function usePreviewBlobUrls(files: readonly DriveEntry[], current: number) {
   const [read, setRead] = useState<{ urls: ReadonlyMap<string, string>; failed: ReadonlySet<string> }>({
     urls: new Map(),
     failed: new Set(),
@@ -118,8 +99,8 @@ function usePictureUrls(files: readonly DriveEntry[], current: number) {
   useEffect(() => {
     for (const file of files.slice(Math.max(0, current - 1), current + 2)) {
       const key = pictureKey(file);
-      const type = pictureType(file.name);
-      if (!type || asked.current.has(key) || file.sizeBytes > PICTURE_PREVIEW_BYTES) continue;
+      const type = previewBlobType(file);
+      if (!type || asked.current.has(key)) continue;
       asked.current.add(key);
       void driveBlob('entries', file.id)
         .then((blob) => userFileUrl(new Blob([blob], { type })))
@@ -166,7 +147,7 @@ export function DriveViewer({
   const toast = useToast();
   const client = useQueryClient();
   const current = Math.max(0, files.indexOf(file));
-  const { urls, failed } = usePictureUrls(files, current);
+  const { urls, failed } = usePreviewBlobUrls(files, current);
   const [showDetails, setShowDetails] = useState(false);
   const picture = pictureType(file.name) != null;
   const tooLarge = picture && file.sizeBytes > PICTURE_PREVIEW_BYTES;
@@ -216,11 +197,20 @@ export function DriveViewer({
       onCurrentChange={onView ? (index) => onView(files[index]!) : undefined}
       onClose={onClose}
       origin={origin}
-      stage={picture ? undefined : <DocumentPage key={pictureKey(file)} file={file} />}
+      stage={
+        picture ? undefined : (
+          <DocumentPage
+            key={pictureKey(file)}
+            file={file}
+            pdfUrl={urls.get(pictureKey(file))}
+            pdfFailed={failed.has(pictureKey(file))}
+          />
+        )
+      }
       aside={details && showDetails ? <OverlayScope>{details(file)}</OverlayScope> : undefined}
       caption={
         <div className="files-viewer-caption">
-          <div className="files-viewer-name">{file.name}</div>
+          <div className="files-viewer-name" title={file.name}>{file.name}</div>
           <div>
             {formatSize(file.sizeBytes)}
             {file.lastWriter ? (
@@ -248,14 +238,14 @@ export function DriveViewer({
  * A file other than a picture, in the viewer's stage: a video, rendered Markdown, the browser's PDF viewer, a web page,
  * or text.
  */
-function DocumentPage({ file }: { file: DriveEntry }) {
+function DocumentPage({ file, pdfUrl, pdfFailed }: { file: DriveEntry; pdfUrl?: string; pdfFailed: boolean }) {
   if (isVideo(file.name)) return <VideoPage file={file} />;
   if (isMarkdown(file.name)) return <MarkdownPage file={file} />;
   if (isPdf(file.name)) {
     if (file.sizeBytes > PDF_PREVIEW_BYTES) {
       return <DocumentMessage>Too large to preview ({formatSize(file.sizeBytes)}). Download it to open.</DocumentMessage>;
     }
-    return <PdfPage file={file} />;
+    return <PdfPage file={file} url={pdfUrl} failed={pdfFailed} />;
   }
   if (isHtml(file.name)) return <HtmlPage file={file} />;
   return <TextPage file={file} />;
@@ -353,12 +343,15 @@ function VideoPage({ file }: { file: DriveEntry }) {
   );
 }
 
-/** A PDF in the browser's own viewer, in a frame (nginx.conf's frame-src admits the blob: URL). */
-function PdfPage({ file }: { file: DriveEntry }) {
-  const url = useFileUrl(file, 'application/pdf');
-  if (url === 'failed') return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
+/**
+ * A PDF in the browser's own viewer, in a frame (nginx.conf's frame-src admits the blob: URL).
+ * `#navpanes=0` starts with the browser's thumbnail sidebar collapsed so the page uses the full frame width
+ * (still toggleable from the PDF viewer's own menu).
+ */
+function PdfPage({ file, url, failed }: { file: DriveEntry; url: string | undefined; failed: boolean }) {
+  if (failed) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
   if (!url) return <DocumentMessage>Loading preview…</DocumentMessage>;
-  return <iframe className="files-doc files-doc-pdf" src={url} title={file.name} />;
+  return <iframe className="files-doc files-doc-pdf" src={`${url}#navpanes=0`} title={file.name} />;
 }
 
 /** What a page cut at `TEXT_PREVIEW_BYTES` says at its foot. */

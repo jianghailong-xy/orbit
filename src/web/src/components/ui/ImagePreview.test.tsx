@@ -489,4 +489,32 @@ describe('what a caller adds to the viewer', () => {
     // An img with alt text and no src draws as a broken image, so it stays hidden until a picture has loaded.
     expect(img.style.visibility).toBe('hidden');
   });
+
+  it('marks staged previews and ignores modified or field-focused arrow keys', async () => {
+    const onChange = vi.fn();
+    await render(
+      <ImagePreview
+        group
+        open
+        onClose={() => {}}
+        items={ITEMS}
+        current={1}
+        onCurrentChange={onChange}
+        stage={<div className="doc">Document</div>}
+        aside={<input className="aside-input" />}
+      />,
+    );
+    const popup = document.querySelector('.orbit-image-preview')!;
+    expect(popup.classList.contains('orbit-image-preview-staged')).toBe(true);
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', metaKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    const input = popup.querySelector<HTMLInputElement>('.aside-input')!;
+    input.focus();
+    await key(input, 'ArrowRight');
+    expect(onChange).not.toHaveBeenCalled();
+    await key(button('Close')!, 'ArrowRight');
+    expect(onChange).toHaveBeenCalledWith(2);
+  });
 });

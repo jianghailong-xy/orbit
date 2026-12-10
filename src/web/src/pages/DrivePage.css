@@ -449,8 +449,13 @@ span.files-title-parent {
 }
 /* The viewer's caption: the name in white, the facts as the viewer's footer writes them, the writer's link in kind. */
 .files-viewer-name {
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 13.5px;
   font-weight: 600;
+  line-height: 19px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .files-viewer-caption .files-writer-agent {
   color: inherit;
@@ -522,8 +527,9 @@ span.files-title-parent {
 }
 .files-doc-pdf {
   display: block;
-  width: 1000px;
+  width: 1200px;
   max-width: 100%;
+  background: #2b2b2e;
 }
 /* A page that sets no background of its own is white in a browser tab, so it is white here in dark mode too. */
 .files-doc-html {
@@ -1657,6 +1663,10 @@ span.files-title-parent {
   justify-content: center;
   width: 100%;
   height: 100%;
+  pointer-events: none;
+}
+.files-doc-video > * {
+  pointer-events: auto;
 }
 .files-video {
   display: block;
