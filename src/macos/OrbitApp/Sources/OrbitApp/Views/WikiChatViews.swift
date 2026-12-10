@@ -433,8 +433,8 @@ struct WikiChatPanel: View {
     #if os(macOS)
     // The web's `.wk-chat-title`: 14 semibold, its caret 10 in `--text-3`, 7 apart.
     private var titleGap: CGFloat { 7 }
-    private var titleFont: Font { .system(size: 14, weight: .semibold) }
-    private var caretFont: Font { .system(size: 10, weight: .semibold) }
+    private var titleFont: Font { .orbitProse.weight(.semibold) }
+    private var caretFont: Font { .orbitMicroLabel.weight(.semibold) }
     private var caretColor: Color { OrbitTokens.Palette.text3 }
     #else
     private var titleGap: CGFloat { 4 }
@@ -492,7 +492,7 @@ struct WikiChatPanel: View {
             #if os(macOS)
             // The web's `.wk-chat-ib`: 28 square, `--text-2`, no fill until the pointer is over it.
             MacMenuIconTrigger(systemImage: symbol, isOpen: false, size: 28, cornerRadius: 6,
-                               font: .system(size: 14, weight: .regular),
+                               font: .orbitProse,
                                foreground: disabled ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text2)
             #else
             Image(systemName: symbol)
@@ -798,7 +798,7 @@ private struct WikiChatNewBody: View {
                 }
                 #if os(macOS)
                 // The web's `.wk-chat-empty` inside `.wk-chat-body`: 13.5 in `--text-2` at a 1.7 line, 46 from the top.
-                .font(.system(size: 13.5))
+                .font(.orbitStepLive)
                 .lineSpacing(6)
                 .padding(.horizontal, 30)
                 .padding(.vertical, 46)
@@ -835,7 +835,7 @@ private struct WikiChatNewBody: View {
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
                         #if os(macOS)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.orbitMicro.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         #else
                         .font(.orbitMeta.weight(.semibold))

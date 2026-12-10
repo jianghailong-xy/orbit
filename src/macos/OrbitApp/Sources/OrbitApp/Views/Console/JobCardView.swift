@@ -233,7 +233,7 @@ struct JobCardView: View {
     /// Web `.chat-tool-tag`: 11.5 semibold prose in the card's tone, not a mono meta pill.
     private func kindChip(_ look: BgJobCard.Look) -> some View {
         Text(look.kind)
-            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(ToolTone.exec.color)
+            .font(.orbitChipLabel.weight(.semibold)).foregroundStyle(ToolTone.exec.color)
             .lineLimit(1).fixedSize()
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(ToolTone.exec.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))

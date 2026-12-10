@@ -137,8 +137,8 @@ struct OrbitTooltipTextContent: View {
     var body: some View {
         Text(text)
             .font(mono
-                  ? .system(size: OrbitTooltipMetrics.monoFontSize, design: .monospaced)
-                  : .system(size: OrbitTooltipMetrics.fontSize))
+                  ? .orbitTooltipTextMono
+                  : .orbitTooltipText)
             .lineSpacing(OrbitTooltipMetrics.lineSpacing)
             .foregroundStyle(Color.white)
             .multilineTextAlignment(.leading)

@@ -235,7 +235,7 @@ struct FileKindIcon: View {
                 UnevenRoundedRectangle(bottomLeadingRadius: 4).fill(.white.opacity(0.45)).frame(width: 11, height: 11)
             }
             .overlay(alignment: .bottom) {
-                Text(kind.badge).font(.system(size: 9.5, weight: .bold)).tracking(0.3)
+                Text(kind.badge).font(.orbitMicroBadge.weight(.bold)).tracking(0.3)
                     .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
                     .padding(.horizontal, 2).padding(.bottom, 6)
             }

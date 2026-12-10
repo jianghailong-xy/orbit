@@ -355,7 +355,7 @@ struct ConsoleView: View {
             HStack(spacing: 3) {
                 Text(TaskRunCardCopy.kicker)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.orbitMicro.weight(.semibold))
             }
             .font(.caption2.weight(.semibold))
             .foregroundStyle(isOpen ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
@@ -1117,7 +1117,7 @@ struct ConsoleView: View {
             HStack(spacing: 3) {
                 Text(TaskRunCardCopy.kicker)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.orbitMicroLabel.weight(.semibold))
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(isOpen ? Color.accentColor : Color.secondary)

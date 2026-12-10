@@ -2791,7 +2791,7 @@ private struct ComposerImageChip: View {
                     if hovering {
                         RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.30))
                         Image(systemName: "eye")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.orbitSubtext.weight(.semibold))
                             .foregroundStyle(.white)
                     }
                     #endif
