@@ -91,7 +91,10 @@ spec_sha() { python3 -I -c 'import hashlib, json, sys; print(hashlib.sha256(json
 
 # W1's capacity rule (W1b's gate): the bake takes a KVM slot only while no other Pod holds one, so one stays free for an
 # Android sandbox; CPU, memory and ephemeral storage left after it still fit one Android Pod (2 CPU, 8Gi, 2Gi); all four
-# Cloud runners are Ready; the node is healthy. It waits, saying why once per reason.
+# Cloud runners are Ready; no Pod of orbit-cloud or orbit-cloud-sandboxes waits to be scheduled; the node is healthy. All
+# of it has to hold for two minutes, because production Pods start in bursts: on 2026-12-10 the managed runners came up
+# one by one over 90 s, and a gate that opened early in the burst left no room for Android. It waits, saying why once
+# per reason.
 gate() {
   python3 -I - "$ns" "${ORBIT_WINDOWS_GATE_WAIT:-10800}" <<'PY'
 import json, re, subprocess, sys, time
@@ -124,16 +127,28 @@ def refusal():
                 any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in pods)
     if ready < 4:
         return f"{ready} of the four Cloud runners are Ready"
+    for space in ("orbit-cloud", "orbit-cloud-sandboxes"):
+        items = pods if space == "orbit-cloud" else json.loads(get("-n", space, "get", "pods", "-o", "json"))["items"]
+        if any(p["status"].get("phase") == "Pending" and not p["spec"].get("nodeName") for p in items):
+            return f"a Pod of {space} waits to be scheduled"
     if json.loads(get("-n", ns, "get", "resourcequota", "kvm-slot", "-o", "json"))["spec"]["hard"].get(
             "requests.devices.kubevirt.io/kvm") != "1":
         return "the scratch quota does not cap the bake at one KVM slot"
     return None
-deadline, said = time.monotonic() + wait, None
-while (why := refusal()) is not None:
+deadline, said, clear = time.monotonic() + wait, None, None
+while True:
+    why, now = refusal(), time.monotonic()
+    if why is not None:
+        clear = None
+    else:
+        clear = now if clear is None else clear
+        if now - clear >= 120:
+            break
+        why = "the room has to hold for two minutes"
     if why != said:
         print(time.strftime("%FT%TZ", time.gmtime()), "gate waits:", why, flush=True)
         said = why
-    if time.monotonic() > deadline:
+    if now > deadline:
         sys.exit("bake: the gate did not open: " + why)
     time.sleep(20)
 print(time.strftime("%FT%TZ", time.gmtime()), "gate open", flush=True)
