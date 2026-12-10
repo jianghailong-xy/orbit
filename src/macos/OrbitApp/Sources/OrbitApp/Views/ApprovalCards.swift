@@ -858,9 +858,18 @@ struct QuestionCard: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // Drawn whole in the conversation and answered there, as web's desktop card is: no preview
+        // and no sheet (board docs/mocks/macos-question-card, ④). The phone keeps the review sheet.
+        if inReview { reviewLayout } else { inlineCard }
+        #else
+        reviewLayout
+        #endif
+    }
+
+    private var reviewLayout: some View {
         ApprovalReviewLayout(title: "A question for you", symbol: "questionmark.circle.fill", tone: .blue,
-                             summary: "\(questions.count) question\(questions.count == 1 ? "" : "s")\n\(questions.first?.question ?? "")",
-                             emphasized: Self.solidEdge) {
+                             summary: "\(questions.count) question\(questions.count == 1 ? "" : "s")\n\(questions.first?.question ?? "")") {
             #if os(macOS)
             // Whole, never in a scroll box of its own: web's `.approval-body.is-questions` lifts the
             // 360px cap so every line stays visible and the transcript does the scrolling.
@@ -869,33 +878,39 @@ struct QuestionCard: View {
             ForEach(questions) { q in questionBlock(q) }
             #endif
         } actions: {
-            #if os(macOS)
-            // In the conversation, a line above the buttons as web's `.approval-actions` has; the
-            // review sheet's footer draws its own.
-            if !inReview { Divider() }
-            #endif
             ApprovalActions {
                 submitButton
                 chatButton
             }
         }
-        #if os(macOS)
-        // Drawn whole in the conversation and answered there, as web's desktop card is: no preview
-        // and no sheet (board docs/mocks/macos-question-card, ④). The phone keeps the review sheet.
-        .transformEnvironment(\.approvalReviewTarget) { target in
-            if !inReview { target = nil }
-        }
-        #endif
     }
 
-    /// The card's edge drawn solid in its tone on macOS, as web's `.approval-card` border is.
     #if os(macOS)
-    private static let solidEdge = true
-    #else
-    private static let solidEdge = false
-    #endif
+    /// Web's desktop `.approval-card`, part for part: a solid edge in the tone; a head strip with a
+    /// line under it from edge to edge; the questions; and the buttons under another such line.
+    private var inlineCard: some View {
+        let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius)
+        let rule = Rectangle().fill(Color.blue.opacity(0.28)).frame(height: 1)
+        return VStack(alignment: .leading, spacing: 0) {
+            ApprovalHeader(symbol: "questionmark.circle.fill", title: "A question for you", tone: .blue)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+            rule
+            questionList
+                .padding(.horizontal, 14).padding(.vertical, 6)
+            rule
+            ApprovalActions {
+                submitButton
+                chatButton
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.blue.opacity(0.07), in: shape)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.blue) }
+    }
 
-    #if os(macOS)
+
     /// One box per question, web's `.chat-q`, so two questions on one card read as two.
     private var questionList: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -905,8 +920,9 @@ struct QuestionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     // White on the card's tint (web's `--bg-raised`), dark in dark mode.
                     .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+                    // Web's `--border-subtle`: there, but barely.
                     .overlay {
-                        RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.10))
+                        RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.05))
                     }
             }
         }
@@ -994,15 +1010,20 @@ struct QuestionCard: View {
             .font(.orbitControl)
     }
 
-    private var submitButton: some View {
-        Button {
+    @ViewBuilder private var submitButton: some View {
+        let button = Button {
             decide(console, approval, .allow,
                    answers: Approvals.buildAnswers(questions, selections: draft.selections, custom: draft.custom))
         } label: {
             Text("Submit").approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
         .disabled(!allAnswered)
+        #if os(macOS)
+        // Until every question is answered it is pale, as web's disabled Submit is, not a faded blue.
+        if allAnswered { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+        #else
+        button.buttonStyle(.borderedProminent)
+        #endif
     }
     // Reply conversationally in the main composer instead of picking an option; the text rides back
     // as a deny+message (handled by ConsoleModel.send).
