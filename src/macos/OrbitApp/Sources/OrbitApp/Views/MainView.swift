@@ -103,9 +103,9 @@ struct MainView: View {
             // the page mounted under a task opened over it).
             //
             // When collapsed, the left drawer glides smoothly to 0pt while `MacPagePanel` stays an invariant
-            // 8pt-framed, 12pt-rounded card (gliding only its leading margin 0 -> 8pt). A single stationary
-            // `[◧]` toggle stays pinned beside the traffic lights (or at x=20pt in fullscreen with no close
-            // button) on the universal center_y = 30pt horizon across Expanded, Collapsed, and Hover-Peek.
+            // 8pt-framed, 12pt-rounded card (gliding only its leading margin 0 -> 8pt). When open (or peeking),
+            // `[◧]` sits at the sidebar's top-right edge beside `[🔍]`; when collapsed and not peeking, `[◧]`
+            // anchors beside the traffic lights (or at x=20pt in fullscreen) on the universal center_y = 30pt horizon.
             let sidebarOpen = columnVisibility == .all
             let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0
             ZStack(alignment: .topLeading) {
@@ -164,14 +164,17 @@ struct MainView: View {
                     }
                 }
 
-                // Stationary sidebar toggle (`[◧]`): anchored at one fixed position across Expanded, Collapsed,
-                // and Hover-Peek so clicking never moves the button under the cursor.
+                // Reopen toggle (`[◧]`): shown at the leading edge only while collapsed and not peeking;
+                // when expanded or peeking, `[◧]` lives at the sidebar's top-right edge beside `[🔍]`.
                 // Windowed: x = 78..106pt beside the traffic lights (center_y = 30pt).
                 // Fullscreen (no traffic lights): x = 20..48pt at the leading edge (center_y = 30pt).
-                SidebarToggleButton(collapsed: !sidebarOpen) { toggleMacSidebar() }
-                    .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen))
-                    .padding(.top, MacChromeLayout.toggleTopY)
-                    .ignoresSafeArea(.container, edges: .top)
+                if !sidebarOpen && !macSidebarPeek {
+                    SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
+                        .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen))
+                        .padding(.top, MacChromeLayout.toggleTopY)
+                        .ignoresSafeArea(.container, edges: .top)
+                        .transition(.opacity)
+                }
             }
             .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
             .environment(\.macWindowFullScreen, macWindowFullScreen)
@@ -281,7 +284,7 @@ struct MainView: View {
     @ViewBuilder
     private var macSidebarContent: some View {
         if inSettings {
-            SettingsMacSidebar(nav: settingsNav)
+            SettingsMacSidebar(nav: settingsNav, onToggleSidebar: toggleMacSidebar)
         } else {
             sidebar
         }
@@ -437,7 +440,7 @@ struct MainView: View {
         #if os(iOS)
         NavigationDrawer(close: {}, live: true, inSidebarColumn: true)
         #else
-        SectionSidebar(isAdmin: model.user?.role == "ADMIN")
+        SectionSidebar(isAdmin: model.user?.role == "ADMIN", onToggleSidebar: toggleMacSidebar)
         #endif
     }
 }
@@ -495,6 +498,7 @@ private struct TaskSidebarSyncObserver: View {
 struct SectionSidebar: View {
     @Environment(AppModel.self) private var model
     let isAdmin: Bool
+    var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @AppStorage("sidebar.workspacesExpanded") private var workspacesExpanded = true
     @AppStorage("sidebar.projectsExpanded") private var projectsExpanded = true
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
@@ -566,7 +570,7 @@ struct SectionSidebar: View {
             projects: projectsExpanded ? projects.map(\.id) : [],
             sharedWithMe: sharedWithMeExpanded && SharedWithMe.showsGroup(model.sharedWithMe) ? model.sharedWithMe.map(\.id) : [])
         return VStack(spacing: 0) {
-            SidebarBrandRow()
+            SidebarBrandRow(onToggleSidebar: onToggleSidebar)
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -906,7 +910,7 @@ struct SectionSidebar: View {
 }
 
 /// Shared geometry constants for macOS's unified single-horizon header inside the invariant 8pt framed card.
-/// Every top-bar control (`● ● ●`, stationary `[◧]`, `[🔍]`) and every column header sits on `horizonCenterY`
+/// Every top-bar control (`● ● ●`, `[🔍]`, `[◧]`) and every column header sits on `horizonCenterY`
 /// (30pt from the window top = 22pt inside the 8pt card), and every column body starts at y = 52pt.
 enum MacChromeLayout {
     /// Window top-down Y of the unified header centerline (8pt panel top inset + 22pt half of 44pt header band).
@@ -915,7 +919,11 @@ enum MacChromeLayout {
     static let sidebarTopBarHeight: CGFloat = 52
     /// Height of the unified header band inside `MacPagePanel` (y_card = 0..44pt -> y_window = 8..52pt).
     static let panelHeaderHeight: CGFloat = 44
-    /// Size and stationary origin of the `[◧]` sidebar toggle button.
+    /// Horizontal gap between `[🔍]` and `[◧]` at the trailing edge of the open sidebar's top bar.
+    static let sidebarTopBarActionGap: CGFloat = 4
+    /// Trailing inset of the open sidebar's top-bar controls (`[🔍] [◧]`).
+    static let sidebarTopBarTrailingInset: CGFloat = 10
+    /// Size and collapsed leading origin of the `[◧]` sidebar toggle button.
     static let toggleSize: CGFloat = 28
     static let toggleLeadingWindowed: CGFloat = 78
     static let toggleLeadingFullScreen: CGFloat = 20
@@ -971,16 +979,14 @@ enum MacChromeLayout {
 
 /// Top 52pt chrome band of the macOS sidebar (`8pt` top offset + `44pt` row -> `center_y = 30pt`), aligned with
 /// `MacPagePanel`'s `8pt` inset + `44pt` header band so all three column bodies begin on one `y = 52pt` horizon.
-/// - Windowed: reserves leading space for `● ● ●` + the stationary `[◧]` overlay and places `[🔍]` at trailing.
-/// - Fullscreen (no traffic lights): places `OrbitBrandMark` + "Orbit" beside the stationary `[◧]` at `x = 56pt`
-///   and `[🔍]` at trailing.
+/// - Windowed: leaves leading space clear for `● ● ●` and places `[🔍] [◧]` together at trailing.
+/// - Fullscreen (no traffic lights): places `OrbitBrandMark` + "Orbit" at the natural `16pt` leading inset
+///   (matching web) and `[🔍] [◧]` together at trailing.
 private struct SidebarBrandRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macWindowFullScreen) private var isFullScreen
-
-    /// Leading offset past the stationary `[◧]` button in fullscreen (`20 + 28 + 8 = 56pt`).
-    private static let fullScreenBrandLeading: CGFloat =
-        MacChromeLayout.toggleLeadingFullScreen + MacChromeLayout.toggleSize + 8
+    @Environment(\.macSidebarCollapsed) private var isSidebarCollapsed
+    let onToggleSidebar: () -> Void
 
     var body: some View {
         HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
@@ -992,17 +998,20 @@ private struct SidebarBrandRow: View {
                     .foregroundStyle(OrbitTokens.Palette.text1)
             }
             Spacer(minLength: 0)
-            SidebarSearchButton { model.searchOpen = true }
+            HStack(spacing: MacChromeLayout.sidebarTopBarActionGap) {
+                SidebarSearchButton { model.searchOpen = true }
+                SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
+            }
         }
-        .padding(.leading, isFullScreen ? Self.fullScreenBrandLeading : 16)
-        .padding(.trailing, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.top, OrbitTokens.Space.panelGap)
     }
 }
 
 /// Quiet sidebar toggle button matching the web's collapse icon at the rail's top-right edge (no Liquid Glass pill).
-private struct SidebarToggleButton: View {
+struct SidebarToggleButton: View {
     let collapsed: Bool
     let action: () -> Void
     @State private var hovering = false

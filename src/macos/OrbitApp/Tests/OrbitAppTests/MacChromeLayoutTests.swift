@@ -11,9 +11,12 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.panelHeaderHeight, MacChromeLayout.sidebarTopBarHeight)
         XCTAssertEqual(MacChromeLayout.toggleTopY + MacChromeLayout.toggleSize / 2, MacChromeLayout.horizonCenterY)
 
-        // Windowed vs fullscreen stationary toggle x-origin (no traffic lights in fullscreen).
+        // Windowed vs fullscreen collapsed reopen toggle x-origin (no traffic lights in fullscreen)
+        // and open sidebar trailing action spacing (`[🔍] 4pt [◧] · 10pt trailing`).
         XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: false), 78)
         XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: true), 20)
+        XCTAssertEqual(MacChromeLayout.sidebarTopBarActionGap, 4)
+        XCTAssertEqual(MacChromeLayout.sidebarTopBarTrailingInset, 10)
 
         // Leftmost column Row 1 leading clearance inside the 8pt card:
         // Expanded always uses natural padding; collapsed clears toggle + 8pt gap in both windowed & fullscreen.
