@@ -182,13 +182,13 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
 private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, stopWaiting: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val facts = listOfNotNull(
-        if (sandbox.purposeLine != null) sandbox.imageLine else null,
+        if (sandbox.purposeLine != null) sandbox.machineLine else null,
         sandbox.diskLine,
         sandbox.timeLine(now),
     ).joinToString(" · ")
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).testTag("sandbox-row:${sandbox.id}")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(sandbox.purposeLine ?: sandbox.imageLine, Modifier.weight(1f),
+            Text(sandbox.purposeLine ?: sandbox.machineLine, Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sandbox.stateLine(now), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
@@ -214,7 +214,7 @@ private fun StopQuestion(sandbox: SessionSandbox, door: SandboxDoor, refresh: ()
     var pending by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!pending) done() }, modifier = Modifier.testTag("sandbox-stop-dialog"),
         title = { Text(SandboxesCopy.STOP_TITLE) },
-        text = { Text(SandboxesCopy.STOP_BODY) },
+        text = { Text(sandbox.stopMessage ?: SandboxesCopy.STOP_BODY) },
         confirmButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("sandbox-stop-confirm"), onClick = {
             pending = true
             scope.launch {

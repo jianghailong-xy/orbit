@@ -83,7 +83,7 @@ struct SandboxListCard: View {
             .composerBandCard().padding(.bottom, .composerBandGap)
             .alert(item: $question) { row in
                 Alert(title: Text("Stop this sandbox?"),
-                      message: Text("Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."),
+                      message: Text(row.stopMessage),
                       primaryButton: .destructive(Text("Stop")) { Task { await stop(row) } },
                       secondaryButton: .cancel())
             }
@@ -96,7 +96,7 @@ struct SandboxListCard: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.purposeLine ?? row.imageLine).font(.orbitLabel.weight(.semibold))
+                        Text(row.purposeLine ?? row.machineLine).font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 0)
                         if let detail = row.deletionDetail {
                             Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1).help(detail)
@@ -106,7 +106,7 @@ struct SandboxListCard: View {
                         if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
                         if row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
                     }
-                    Text([row.purposeLine == nil ? nil : row.imageLine, row.diskLine, row.timeLine(now: now)]
+                    Text([row.purposeLine == nil ? nil : row.machineLine, row.diskLine, row.timeLine(now: now)]
                         .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
                 }
                 .foregroundStyle(row.deleted ? Color.secondary : Color.primary)

@@ -43,8 +43,37 @@ data class SessionSandbox(
     val queuedAt: String? = null,
     val kind: String? = null,
     val failure: String? = null,
+    /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
+    val profile: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
+
+    /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
+    val isEphemeral: Boolean get() = kind == "ANDROID" || kind == "WINDOWS"
+
+    /** "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
+     *  (web `machineLabel`). Null for Linux, and for a payload from before kinds, which is Linux. */
+    val machineLabel: String?
+        get() {
+            val name = when (kind) {
+                "WINDOWS" -> "Windows"
+                "ANDROID" -> "Android"
+                else -> return null
+            }
+            return profile?.takeIf { it.isNotEmpty() }?.let { "$name · $it" } ?: name
+        }
+
+    /** The machine said once: its label for Android and Windows, else the image with its digest. */
+    val machineLine: String get() = machineLabel ?: imageLine
+
+    /** What Stop's question says for an Android or Windows machine (web `ephemeralStopCopy`); null for Linux, whose words
+     *  are the panel's own. */
+    val stopMessage: String?
+        get() = when (kind) {
+            "WINDOWS" -> AccountSandboxes.WINDOWS_STOP_COPY
+            "ANDROID" -> AccountSandboxes.ANDROID_STOP_COPY
+            else -> null
+        }
 
     /** Running first (those still coming up with them), then stopped and failed, then deleted. */
     internal val rank: Int
@@ -74,9 +103,11 @@ data class SessionSandbox(
     /** The image said once: "orbit-sandbox @5653ad480628", just the short name while there is no digest. */
     val imageLine: String get() = digest?.let { "$image @$it" } ?: image
 
-    /** "1.2 GB of 10 GB", or just the size until the supervisor has measured it; its size alone once it is deleted. */
-    val diskLine: String
+    /** "1.2 GB of 10 GB", or just the size until the supervisor has measured it; its size alone once it is deleted. Null
+     *  for an Android or Windows machine, which keeps no disk (web `accountDiskLine`). */
+    val diskLine: String?
         get() {
+            if (isEphemeral) return null
             if (deleted) return "$diskGiB GB disk"
             val bytes = diskUsedBytes?.toDoubleOrNull() ?: return "$diskGiB GB disk"
             val gib = bytes / GIB
@@ -104,7 +135,7 @@ data class SessionSandbox(
             val h = minutes / 60
             return (if (h > 0) "${h}h " else "") + "${minutes % 60}m left"
         }
-        if (state == "STOPPED" && purgeAt != null) {
+        if (!isEphemeral && state == "STOPPED" && purgeAt != null) {
             val at = parse(purgeAt) ?: return null
             return "Disk kept until " + DAY.format(at.atZone(ZoneId.systemDefault()))
         }
@@ -113,6 +144,18 @@ data class SessionSandbox(
 
     /** The state beside the head: "Running", "Stopped: idle for 15 minutes", "Deleted 1m ago". */
     fun stateLine(now: Instant): String {
+        if (deleted && isEphemeral) {
+            // A discarded Android or Windows machine keeps why it stopped (web `stateLine`), then when.
+            val gone = if (kind == "WINDOWS") "Files deleted" else "Device discarded"
+            val what = stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · $gone" }
+                ?: if (kind == "WINDOWS") "Stopped · Files deleted" else gone
+            val at = purgedAt?.let(::parse) ?: return what
+            val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
+            return if (seconds < 10) "$what just now" else "$what ${span(seconds)} ago"
+        }
+        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // (docs/windows-sandbox-design.md §D2).
+        if (isEphemeral && state == "STOPPING" && stopReason == null) return "Resetting"
         if (deleted) {
             val at = purgedAt?.let(::parse)
             if (at != null) {
@@ -145,6 +188,7 @@ data class SessionSandbox(
             queuedAt = row.text("queuedAt"),
             kind = row.text("kind"),
             failure = row.text("failure"),
+            profile = row.text("profile"),
         )
 
         /** The session's own rows (an apiserver from before the query answers the whole account's), in the panel's order:
@@ -163,7 +207,7 @@ data class SessionSandbox(
             val inputs = rows.map { row ->
                 BackgroundRow.Input(
                     shellId = row.id,
-                    command = row.image,
+                    command = row.machineLabel ?: row.image,
                     description = row.purposeLine,
                     startedSeq = parse(row.createdAt)?.toEpochMilli() ?: 0L,
                     status = if (row.rank == 0) "running" else if (row.state == "FAILED") "failed" else "killed",
