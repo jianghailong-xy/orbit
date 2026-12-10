@@ -53,8 +53,9 @@ func FormatDrainNotes(r DrainResult) []string {
 		} else {
 			notes = append(notes, fmt.Sprintf("%d changes to the worktree were not applied: %s", len(r.Lost), strings.Join(r.Lost, ", ")))
 		}
-	} else if !r.Drained && r.LostUnknown {
-		notes = append(notes, "The worktree mount ended before its write-behind journal could be drained; changes made by this command may not have been applied on the runner.")
+	}
+	if !r.Drained && r.LostUnknown {
+		notes = append(notes, "The worktree mount ended before its journal was drained, and the sandbox could not say which changes were not applied: some may be missing from the worktree.")
 	}
 	return notes
 }

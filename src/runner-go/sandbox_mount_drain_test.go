@@ -202,7 +202,7 @@ func TestMountW3UnmountAndTurnEndCommitDrain(t *testing.T) {
 	}
 	last.mu.Unlock()
 	m.mu.Lock()
-	_, err = m.unmountLocked(false)
+	_, _, err = m.unmountLocked(false)
 	m.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

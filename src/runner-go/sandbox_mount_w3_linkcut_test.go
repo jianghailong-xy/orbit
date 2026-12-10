@@ -542,14 +542,24 @@ func (h *w3Harness) cutPermanent(expireAfter time.Duration) {
 	h.mu.Unlock()
 }
 
-func (h *w3Harness) readLost() []mountfs.UnappliedEntry {
+// readLost reads the list the daemon left as ctl does (sandbox-init's readLostRecord): only a final
+// record is a list, and an empty final one says nothing was lost.
+func (h *w3Harness) readLost() ([]mountfs.UnappliedEntry, bool) {
 	raw, err := os.ReadFile(h.lostPath)
 	if err != nil || len(raw) == 0 {
-		return nil
+		return nil, false
 	}
-	var out []mountfs.UnappliedEntry
-	_ = json.Unmarshal(raw, &out)
-	return out
+	var r struct {
+		Final     bool                     `json:"final"`
+		Unapplied []mountfs.UnappliedEntry `json:"unapplied"`
+	}
+	if json.Unmarshal(raw, &r) != nil || !r.Final {
+		return nil, false
+	}
+	if r.Unapplied == nil {
+		r.Unapplied = []mountfs.UnappliedEntry{}
+	}
+	return r.Unapplied, true
 }
 
 func (h *w3Harness) handleRelay(w http.ResponseWriter, r *http.Request, daemonBin, initSock, readyPath string, rateMBps, rttMs float64) {
@@ -587,9 +597,9 @@ func (h *w3Harness) handleRelay(w http.ResponseWriter, r *http.Request, daemonBi
 				time.Sleep(25 * time.Millisecond)
 			}
 		}
-		unapplied := h.readLost()
+		unapplied, known := h.readLost()
 		msg := map[string]any{"type": "unmounted", "id": id}
-		if len(unapplied) > 0 {
+		if known {
 			msg["unapplied"] = unapplied
 		}
 		relayControl(conn, msg)
@@ -656,9 +666,9 @@ func (h *w3Harness) handleRelay(w http.ResponseWriter, r *http.Request, daemonBi
 		uc, err := net.DialTimeout("unix", h.reattachSock, 2*time.Second)
 		if err != nil {
 			// Daemon is gone: read lost.json and report end with unapplied entries, just like ctl mount-attach!
-			unapplied := h.readLost()
+			unapplied, known := h.readLost()
 			msg := map[string]any{"type": "end", "reason": "lost", "message": "the mount is gone"}
-			if len(unapplied) > 0 {
+			if known {
 				msg["unapplied"] = unapplied
 			}
 			relayControl(conn, msg)
@@ -728,9 +738,9 @@ func (h *w3Harness) handleRelay(w http.ResponseWriter, r *http.Request, daemonBi
 				}
 			}
 			if len(wire) > 0 && wire[0] == mountfs.MsgTypeEnd {
-				unapplied := h.readLost()
+				unapplied, known := h.readLost()
 				endMsg := map[string]any{"type": "end", "reason": "lost", "message": "the mount ended"}
-				if len(unapplied) > 0 {
+				if known {
 					endMsg["unapplied"] = unapplied
 				}
 				relayControl(conn, endMsg)

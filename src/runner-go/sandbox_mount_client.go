@@ -20,7 +20,9 @@ import (
 
 const sandboxKindMount = 4
 
-// A control message ending a mount is different from the loss of its relay.
+// A control message ending a mount is different from the loss of its relay. unapplied is the list a
+// write-behind daemon left of the changes it had not applied (plan W3): nil when none came with the
+// end, empty when it applied them all.
 type mountEnd struct {
 	reason, message string
 	unapplied       []mountfs.UnappliedEntry
@@ -237,10 +239,23 @@ func (c *mountClient) run(ctx context.Context) error {
 				return ctx.Err()
 			case <-c.server.Done():
 				reason, why := c.server.Ended()
+				end := &mountEnd{reason: "ended", message: why}
 				if reason == mountfs.EndUnmount {
-					return &mountEnd{reason: "unmounted", message: why}
+					end.reason = "unmounted"
 				}
-				return &mountEnd{reason: "ended", message: why}
+				if c.server.WriteBehind() {
+					// ctl's `end`, after the daemon's END, carries the list of the changes the daemon had
+					// not applied: the stream goes once the reader has it, or after 2 s (Server.end).
+					select {
+					case <-lost:
+					case <-ctx.Done():
+					}
+					var said *mountEnd
+					if errors.As(cur.lostError(), &said) {
+						end.unapplied = said.unapplied
+					}
+				}
+				return end
 			case <-tree:
 				tree = nil
 			case <-reports.C:
@@ -334,7 +349,8 @@ func newMountClient(c *sandboxExecClient, s *mountfs.Server, cfg mountfs.Config)
 }
 
 // Any session or the owner can unmount. Cleanup and recovery always name their
-// own mount id so a late teardown cannot end its replacement.
+// own mount id so a late teardown cannot end its replacement. The entries are the list a
+// write-behind daemon left of the changes it had not applied: nil when ctl had none to give.
 func unmountSandbox(ctx context.Context, c *sandboxExecClient, id string) (string, []mountfs.UnappliedEntry, error) {
 	q := url.Values{"v": {sandboxExecProtocol}, "op": {"unmount"}}
 	if id != "" {

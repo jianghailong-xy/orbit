@@ -181,8 +181,8 @@ type Server struct {
 
 	ready, resume, kickCh chan struct{}
 
-	mutateMu sync.Mutex   // the namespace and growth checks belong to the mutation they authorize
-	mutMu    sync.Mutex   // protects mutQ for strict FIFO mutation execution
+	mutateMu sync.Mutex // the namespace and growth checks belong to the mutation they authorize
+	mutMu    sync.Mutex // protects mutQ for strict FIFO mutation execution
 	mutCond  *sync.Cond
 	mutQ     []mutJob
 	mutDone  chan struct{}
@@ -202,6 +202,7 @@ type Server struct {
 	accepted  uint64 // the last attach epoch accepted
 	badProofs int
 	ended     bool
+	endHeard  bool // the daemon sent END: the stream may still carry the relay's word on it
 	endReason uint8
 	endText   string
 	offset    time.Duration // the sandbox's clock minus the runner's (§6.7.8)
@@ -429,7 +430,7 @@ func (s *Server) Close() {
 func (s *Server) end(reason uint8, text string, tell bool) {
 	s.endOnce.Do(func() {
 		s.mu.Lock()
-		s.ended, s.endReason, s.endText = true, reason, text
+		s.ended, s.endHeard, s.endReason, s.endText = true, !tell, reason, text
 		st := s.cur
 		if st != nil && tell {
 			if wire, err := EncodeMessage(&Message{Type: MsgTypeEnd, Body: &EndBody{Reason: reason, Text: text}}); err == nil {
@@ -805,7 +806,14 @@ func (s *Server) writer(st *stream) {
 			return
 		}
 		if len(s.out) == 0 && (len(s.data) == 0 || s.ended) { // ended, and END is written; data is dropped
+			heard := s.endHeard
 			s.mu.Unlock()
+			if heard {
+				// The daemon ended the mount. What the relay sends after its END, such as the list of
+				// changes a write-behind daemon had not applied, is the reader's to take: it detaches
+				// when the link ends, and end() does after 2 s.
+				return
+			}
 			s.detach(st)
 			return
 		}

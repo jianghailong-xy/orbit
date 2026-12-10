@@ -112,8 +112,15 @@ func (s *bgJobService) mountOperation(op string, args map[string]any) (any, erro
 	case "sandbox_unmount":
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		id, err := m.unmountLocked(true)
-		return map[string]string{"unmounted": id}, err
+		id, notes, err := m.unmountLocked(true)
+		if err != nil {
+			return nil, err
+		}
+		result := map[string]any{"unmounted": id}
+		if len(notes) > 0 {
+			result["notes"] = notes
+		}
+		return result, nil
 	}
 	return nil, errors.New("Unknown mount operation.")
 }
@@ -125,7 +132,8 @@ type mountDrainResponse struct {
 
 // A per-call mount's holder, the pre-command barrier, and the post-command write-behind drain
 // share this one exchange. EOF without a drain line releases only this caller (e.g. if the CLI
-// was killed).
+// was killed). A command on a standing mount is held whenever the slot exists, even while no
+// mount serves it: a remount during the command is drained at its end too.
 func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 	_ = conn.SetDeadline(time.Time{})
 	stop := context.AfterFunc(s.mountCtx, func() { conn.Close() })
@@ -142,9 +150,8 @@ func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 	if opts.Mode == "" {
 		if v, ok := s.mounts.Load(id); ok {
 			m = v.(*sessionMount)
-			live = m.serving.Load()
 		}
-		if live == nil {
+		if m == nil {
 			writeBgResponse(conn, bgSocketResponse{OK: true})
 			return
 		}
@@ -161,9 +168,15 @@ func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 		}
 		defer m.release(live)
 	}
-	cursor := live.server.RefusalCursor()
-	if !live.server.Barrier(s.mountCtx) {
-		result.Notes = append(result.Notes, mountfs.BarrierNote)
+	cmd, done := m.beginCommand(live)
+	defer done()
+	cursor := 0
+	if len(cmd.lives) > 0 {
+		live = cmd.lives[0]
+		cursor = live.server.RefusalCursor()
+		if !live.server.Barrier(s.mountCtx) {
+			result.Notes = append(result.Notes, mountfs.BarrierNote)
+		}
 	}
 	result.Holding = true
 	writeBgResponse(conn, bgSocketResponse{OK: true, Result: result})
@@ -172,7 +185,7 @@ func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 	if err != nil || strings.TrimSpace(line) != "drain" {
 		return
 	}
-	dr := m.drainMount(s.mountCtx, live, cursor)
+	dr := m.drainCommand(s.mountCtx, cmd, cursor)
 	writeBgResponse(conn, bgSocketResponse{
 		OK:     true,
 		Result: mountDrainResponse{DrainResult: dr, Notes: mountfs.FormatDrainNotes(dr)},
