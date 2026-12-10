@@ -1486,14 +1486,21 @@ describe('wiki contract', () => {
     expect(challenge.answeredBy).toEqual([...WIKI_ANSWERED_BY]);
     expect(challenge.answersChallenge).toMatch(/refused WIKI_SCHEMA/u);
     expect(challenge.answer).toMatch(/an amend that names none leaves it pending/u);
-    // The field is an amend's alone, and it answers one challenge rather than any op.
-    expect(keysOf(CONTRACT.ops.amend.keys)).toContain('answersChallenge');
-    for (const op of WIKI_OPS.filter((one) => one !== 'amend')) {
+    // The field belongs to amend, retire, and supersede (2274), and answers one pending challenge of the same entry.
+    for (const op of ['amend', 'retire', 'supersede'] as const) {
+      expect(keysOf(CONTRACT.ops[op].keys), `${op} carries answersChallenge`).toContain('answersChallenge');
+    }
+    for (const op of WIKI_OPS.filter((one) => one !== 'amend' && one !== 'retire' && one !== 'supersede')) {
       expect(keysOf(CONTRACT.ops[op].keys), `${op} carries answersChallenge`).not.toContain('answersChallenge');
     }
     // And it is part of the op's row, with the same no-foreign-key rule as a verdict's trail.
     expect(CONTRACT.storage.answersChallenge).toMatch(/no foreign key/u);
     expect(existsSync(path.join(ROOT, CONTRACT.storage.answersChallengeMigration))).toBe(true);
+    expect(existsSync(path.join(ROOT, CONTRACT.storage.reversibleLifecycleMigration))).toBe(true);
+    const reversibleSql = readFileSync(path.join(ROOT, CONTRACT.storage.reversibleLifecycleMigration), 'utf8');
+    expect(reversibleSql).toContain('wiki_changeset_op_applied_by_mode_op_chk');
+    expect(reversibleSql).toContain('wiki_changeset_op_verification_op_chk');
+    expect(reversibleSql).toContain('wiki_changeset_op_answers_challenge_op_chk');
     // Tiered's pitfall reads what a check writes.
     expect(CONTRACT.reviewModes.tiered.auto.machineVerified.pitfall).toMatch(/anchor_state verified/u);
     expect(verify.tiered).toMatch(/pitfallMinSessions/u);

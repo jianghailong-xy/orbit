@@ -1914,6 +1914,10 @@ export interface WikiRevertPlan {
   adds: number;
   /** Entries an amend changed and nobody has changed since: each goes back to its previous revision. */
   amends: number;
+  /** Retired entries this run retired that are still retired: each is atomically restored as unreviewed. Omitted when 0. */
+  retires?: number;
+  /** Superseded entries this run superseded that are still superseded: each is restored and its active successor retired. Omitted when 0. */
+  supersedes?: number;
 }
 
 /**

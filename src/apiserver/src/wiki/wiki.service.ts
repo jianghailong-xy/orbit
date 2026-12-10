@@ -32,6 +32,7 @@ import {
   type WikiAnchorOutcome,
   type WikiAnchorReportResult,
   type WikiAnchorState,
+  type WikiAnsweredBy,
   type WikiRepoSnapshotSource,
   type WikiBreakerReading,
   type WikiChallengeAnswer,
@@ -437,7 +438,7 @@ interface PreparedOp {
  * neither: it is the close of a history backfill (`downgradeNoteEntries`), which moves an entry's trust alone.
  */
 interface WikiApplyInstruction {
-  op: WikiOp | 'promote' | 'confirm' | 'reject' | 'reopen' | 'anchor_check' | 'downgrade';
+  op: WikiOp | 'promote' | 'confirm' | 'reject' | 'reopen' | 'unretire' | 'anchor_check' | 'downgrade';
   entryId: string | null;
   draft: PreparedDraft | null;
   changes: WikiEntryChanges | null;
@@ -508,7 +509,7 @@ export interface WikiNoteDowngradeReport {
  * `unreviewed` for what a review mode applied (`trust.onApply.undoneByRevertOrSpotCheck`), and for a chat's Apply the
  * trust the entry had before the press (`chat.presses.undo`).
  */
-type Restorations = ReadonlyMap<string, { sources: readonly ResolvedSource[]; trust: WikiTrust; topicsOnly?: true }>;
+type Restorations = ReadonlyMap<string, { sources: readonly ResolvedSource[]; trust: WikiTrust; topicsOnly?: true; restoration?: true }>;
 
 /** One op of a chat's card, as `draftChatOps` checked it: drafted, or the conflict or refusal it met. */
 export interface CheckedChatOp {
@@ -1858,16 +1859,23 @@ export class WikiService {
     const targetKind = target ? (target.kind as WikiEntryKind) : null;
 
     // 1. The shape: the op, the draft, the anchors, the sources, and the revision the op names.
-    // The CLI can refile even an immutable decision while preserving its claim, sources and trust.
-    const topicsOnly = target != null && restorations?.get(target.id)?.topicsOnly === true;
+    // The CLI can refile even an immutable decision while preserving its claim, sources and trust,
+    // and revertIn writes an owner restoration amend after unretiring a retired/superseded entry.
+    const restorationEntry = target != null ? restorations?.get(target.id) : undefined;
+    const allowUnamendable: false | 'topicsOnly' | 'restoration' = restorationEntry?.restoration
+      ? 'restoration'
+      : restorationEntry?.topicsOnly
+        ? 'topicsOnly'
+        : false;
     const shape = shapeErrors(raw, seq);
-    const errors = shape.length > 0 ? shape : amendErrors(targetKind, opName, op, topicsOnly);
+    const errors = shape.length > 0 ? shape : amendErrors(targetKind, opName, op, allowUnamendable);
     if (errors.length > 0) {
       return refuse('WIKI_SCHEMA', 'the op does not have the shape this contract gives it', errors);
     }
-    // And the challenge an amend names must be one it can answer (contract `reviewModes.challenge`): a
-    // pending challenge of the very entry it changes, named by an id that decodes to it.
-    const answersChallenge = opName === 'amend'
+    // And the challenge an amend, retire, or supersede names must be one it can answer (contract
+    // `reviewModes.challenge`): a pending challenge of the very entry it targets, named by an id
+    // that decodes to it.
+    const answersChallenge = opName === 'amend' || opName === 'retire' || opName === 'supersede'
       ? await this.answeredChallenge(tx, principal.ownerId, seq, op, target?.id ?? null)
       : null;
     const writtenKind = opName === 'add' || opName === 'supersede' ? draftKind(op.entry) : targetKind;
@@ -1908,7 +1916,7 @@ export class WikiService {
     if (redacted.changed) {
       // The same checks, over what will actually be stored: `[redacted]` is longer than what it replaces,
       // so a field that only just fitted can be refused here rather than failing the schema's CHECK later.
-      const after = [...shapeErrors(redacted.value, seq), ...amendErrors(targetKind, opName, redacted.value, topicsOnly)];
+      const after = [...shapeErrors(redacted.value, seq), ...amendErrors(targetKind, opName, redacted.value, allowUnamendable)];
       if (after.length > 0) {
         return refuse('WIKI_SCHEMA', 'redaction pushed a field past its limit: shorten it and propose again', after);
       }
@@ -2563,7 +2571,66 @@ export class WikiService {
         to: Math.max(seen?.to ?? 0, op.resultRevision ?? 0),
       });
     }
-    const restorations = new Map<string, { sources: ResolvedSource[]; trust: WikiTrust }>();
+    const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, changesetOpId: null };
+    const restorations = new Map<string, { sources: ResolvedSource[]; trust: WikiTrust; restoration?: true }>();
+    // Machine-retired and machine-superseded entries are atomically unretired/unsuperseded (clearing
+    // retired_at, valid_to, superseded_by_id, restoring active/unreviewed, and retiring an active
+    // successor on supersede), then recorded as an origin='owner' restoration amend via recordChangeset
+    // so Timeline shows the undo without a new WikiOp enum and ownerRevisions > 0 prevents immediate
+    // re-retirement.
+    const unretired = new Set<string>();
+    for (const op of undone.filter((row) => (row.op === 'retire' || row.op === 'supersede') && row.entryId)) {
+      const entryId = op.entryId!;
+      if (unretired.has(entryId)) continue;
+      const entry = await this.ownEntryById(tx, ownerId, entryId);
+      if (!entry) {
+        skipped.push({ entryId, reason: op.op === 'retire' ? 'no longer retired' : 'no longer superseded' });
+        continue;
+      }
+      if (op.op === 'retire' && entry.status !== 'retired') {
+        skipped.push({ entryId, reason: 'no longer retired' });
+        continue;
+      }
+      if (op.op === 'supersede' && (entry.status !== 'superseded' || (op.resultEntryId && entry.supersededById !== op.resultEntryId))) {
+        skipped.push({ entryId, reason: 'no longer superseded' });
+        continue;
+      }
+      await this.applyOp(tx, ownerId, changeset.spaceId, {
+        op: 'unretire',
+        entryId: entry.id,
+        draft: null,
+        changes: null,
+        payload: {},
+        sources: [],
+        tainted: false,
+        trustAfter: 'unreviewed',
+      }, owner);
+      unretired.add(entryId);
+      if (!amended.has(entryId)) {
+        const current = await tx.wikiEntryRevision.findFirstOrThrow({
+          where: { entryId, ownerId, revision: entry.currentRevision },
+          select: { id: true, title: true, summary: true, fields: true, topics: true, aliases: true, anchors: true },
+        });
+        restorations.set(entryId, {
+          sources: await this.sourcesOfRevision(tx, ownerId, current.id),
+          trust: 'unreviewed',
+          restoration: true,
+        });
+        ops.push({
+          op: 'amend',
+          entryId,
+          baseRevision: entry.currentRevision,
+          changes: {
+            title: current.title,
+            summary: current.summary,
+            fields: current.fields,
+            topics: current.topics,
+            aliases: current.aliases,
+            anchors: current.anchors,
+          },
+        });
+      }
+    }
     for (const [entryId, span] of amended) {
       const entry = await this.ownEntryById(tx, ownerId, entryId);
       if (entry?.status !== 'active' || entry.currentRevision !== span.to) {
@@ -2578,6 +2645,7 @@ export class WikiService {
         sources: await this.sourcesOfRevision(tx, ownerId, before.id),
         // What a review mode applied comes back unreviewed; what a chat's press changed, with the trust it had before it.
         trust: chat ? (chat.trustBefore[entryId] ?? 'unreviewed') : 'unreviewed',
+        ...(unretired.has(entryId) ? { restoration: true as const } : {}),
       });
       ops.push({
         op: 'amend',
@@ -2599,11 +2667,10 @@ export class WikiService {
       data: { decision: 'withdrawn', decidedAt: new Date() },
     });
     // And so does what of it still waits for a verdict, so that no verdict can apply it later
-    // (`reviewModes.revert`): the op withdrawn, and an add's proposed lineage rejected with it
-    // (`states.entry`: proposed -> rejected when its op is withdrawn).
-    const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, changesetOpId: null };
+    // (`reviewModes.revert`): the op withdrawn, and an add's or supersede's proposed lineage rejected
+    // with it (`states.entry`: proposed -> rejected when its op is withdrawn).
     for (const op of changeset.ops.filter((row) => row.decision === 'verifying')) {
-      if (op.op === 'add' && op.resultEntryId) {
+      if ((op.op === 'add' || op.op === 'supersede') && op.resultEntryId) {
         await this.applyOp(tx, ownerId, changeset.spaceId, {
           op: 'reject', entryId: op.resultEntryId, draft: null, changes: null, payload: {}, sources: [], tainted: op.tainted,
         }, { ...owner, changesetOpId: op.id });
@@ -4646,22 +4713,35 @@ export class WikiService {
      * includes the spot check of the add that made it, which names the entry as its result rather
      * than as its target, and an amend of it still waiting for its verdict.
      */
-    const withdrawPendingOps = (entryId: string) =>
-      tx.wikiChangesetOp.updateMany({
-        where: {
-          ownerId,
-          OR: [
-            { decision: { in: ['pending', 'verifying'] }, entryId },
-            { decision: 'pending', resultEntryId: entryId, spotCheck: true },
-          ],
-        },
+    const withdrawPendingOps = async (entryId: string) => {
+      const where: Prisma.WikiChangesetOpWhereInput = {
+        ownerId,
+        ...(author.changesetOpId ? { id: { not: author.changesetOpId } } : {}),
+        OR: [
+          { decision: { in: ['pending', 'verifying'] }, entryId },
+          { decision: 'pending', resultEntryId: entryId, spotCheck: true },
+        ],
+      };
+      const affected = await tx.wikiChangesetOp.findMany({
+        where,
+        select: { changesetId: true },
+        distinct: ['changesetId'],
+      });
+      if (affected.length === 0) return;
+      await tx.wikiChangesetOp.updateMany({
+        where,
         data: { decision: 'withdrawn', decidedAt: new Date() },
       });
+      for (const { changesetId } of affected) {
+        await this.settleChangeset(tx, ownerId, changesetId);
+      }
+    };
     const supersedeTarget = async (targetId: string, successorId: string) => {
       await tx.wikiEntry.updateMany({
         where: { id: targetId, ownerId },
         data: { status: 'superseded', supersededById: successorId, retiredAt: now, validTo: now },
       });
+      await this.closeAnsweredChallenge(tx, ownerId, targetId, author);
       await withdrawPendingOps(targetId);
       await this.recomputeFlags(tx, ownerId, targetId);
     };
@@ -4788,6 +4868,7 @@ export class WikiService {
           where: { id: instruction.entryId!, ownerId },
           data: { status: 'retired', retiredAt: now, validTo: now },
         });
+        await this.closeAnsweredChallenge(tx, ownerId, instruction.entryId!, author);
         await withdrawPendingOps(instruction.entryId!);
         await this.recomputeFlags(tx, ownerId, instruction.entryId!);
         return { entryId: instruction.entryId!, revision: null };
@@ -4833,6 +4914,48 @@ export class WikiService {
         });
         await this.recomputeFlags(tx, ownerId, instruction.entryId!);
         return { entryId: instruction.entryId!, revision: null };
+      }
+      case 'unretire': {
+        // Atomically restore a retired or superseded entry back to active/unreviewed so
+        // wiki_entry_trust_status_chk, wiki_entry_superseded_chk, and wiki_entry_retired_at_chk all
+        // hold in a single UPDATE; when unsuperseding, also retire the active successor.
+        const target = await tx.wikiEntry.findFirst({
+          where: { id: instruction.entryId!, ownerId },
+          select: { id: true, status: true, supersededById: true, currentRevision: true },
+        });
+        if (!target || (target.status !== 'retired' && target.status !== 'superseded')) {
+          return { entryId: instruction.entryId!, revision: null };
+        }
+        const restored = await tx.wikiEntry.updateMany({
+          where: { id: target.id, ownerId, status: { in: ['retired', 'superseded'] } },
+          data: {
+            status: 'active',
+            trust: instruction.trustAfter ?? 'unreviewed',
+            retiredAt: null,
+            validTo: null,
+            supersededById: null,
+          },
+        });
+        if (restored.count !== 1) return { entryId: target.id, revision: null };
+        if (target.status === 'superseded' && target.supersededById) {
+          const successor = await tx.wikiEntry.findFirst({
+            where: { id: target.supersededById, ownerId },
+            select: { id: true, status: true },
+          });
+          if (successor?.status === 'active') {
+            await this.applyOp(tx, ownerId, spaceId, {
+              op: 'retire',
+              entryId: successor.id,
+              draft: null,
+              changes: null,
+              payload: {},
+              sources: [],
+              tainted: false,
+            }, author);
+          }
+        }
+        await this.recomputeFlags(tx, ownerId, target.id);
+        return { entryId: target.id, revision: target.currentRevision };
       }
       case 'anchor_check': {
         // What a re-verification found (contract `anchorRules.verify`): the anchors with their last
@@ -4893,24 +5016,30 @@ export class WikiService {
       where: { id: author.changesetOpId, ownerId },
       select: { op: true, answersChallenge: true },
     });
-    if (!op || op.op !== 'amend' || !op.answersChallenge) return;
+    if (!op || (op.op !== 'amend' && op.op !== 'retire' && op.op !== 'supersede') || !op.answersChallenge) return;
+    const expectedStatus = op.op === 'retire' ? 'retired' : op.op === 'supersede' ? 'superseded' : 'active';
     const entry = await tx.wikiEntry.findFirst({ where: { id: entryId, ownerId }, select: { status: true } });
-    if (entry?.status !== 'active') return;
+    if (entry?.status !== expectedStatus) return;
     const challenge = await tx.wikiChangesetOp.findFirst({
       where: { id: op.answersChallenge, ownerId, entryId, op: 'challenge' },
       select: { changesetId: true },
     });
     if (!challenge) return;
+    const answeredBy: WikiAnsweredBy = author.authorKind === 'owner'
+      ? 'owner'
+      : author.authorKind === 'system' && !author.authorSessionId
+        ? 'research'
+        : 'agent';
     const closed = await tx.wikiChangesetOp.updateMany({
       where: { id: op.answersChallenge, ownerId, entryId, op: 'challenge', decision: 'pending' },
       data: {
         decision: 'edited',
-        answeredBy: author.authorKind === 'owner' ? 'owner' : 'agent',
+        answeredBy,
         decidedAt: new Date(),
       },
     });
     // The challenge's own changeset is settled by the answer as any changeset's last decision settles it,
-    // even though the decision came from another changeset's amend.
+    // even though the decision came from another changeset's amend, retire, or supersede.
     if (closed.count === 1) await this.settleChangeset(tx, ownerId, challenge.changesetId);
   }
 
@@ -6136,8 +6265,8 @@ const OP_KEYS: Readonly<Record<WikiOp, readonly string[]>> = {
   add: ['op', 'entry', 'sources'],
   reinforce: ['op', 'entryId', 'sources'],
   amend: ['op', 'entryId', 'baseRevision', 'changes', 'sources', 'answersChallenge'],
-  supersede: ['op', 'entryId', 'baseRevision', 'entry', 'sources'],
-  retire: ['op', 'entryId', 'baseRevision', 'reason', 'sources'],
+  supersede: ['op', 'entryId', 'baseRevision', 'entry', 'sources', 'answersChallenge'],
+  retire: ['op', 'entryId', 'baseRevision', 'reason', 'sources', 'answersChallenge'],
   challenge: ['op', 'entryId', 'reason', 'sources'],
 };
 
@@ -6225,12 +6354,19 @@ export function shapeErrors(raw: unknown, seq: number): WikiFieldError[] {
 }
 
 /** The checks that need the entry's kind: what an amend may change, and whether it may change it at all. */
-function amendErrors(kind: WikiEntryKind | null, op: WikiOp, raw: Record<string, unknown>, topicsOnly = false): WikiFieldError[] {
+function amendErrors(
+  kind: WikiEntryKind | null,
+  op: WikiOp,
+  raw: Record<string, unknown>,
+  allowUnamendable: false | 'topicsOnly' | 'restoration' = false,
+): WikiFieldError[] {
   if (op !== 'amend') return [];
   if (kind === null) return [];
   if (!(kind in KIND_SPECS)) return [{ path: 'ops.entryId', message: 'this entry is not one a phase-1 door writes' }];
   const spec = KIND_SPECS[kind as WikiKind];
-  if (!spec.amendable && !(topicsOnly && Object.keys(raw.changes as object).every((key) => key === 'topics'))) return [{ path: 'ops.amend', message: `a ${kind} is only ever superseded, never rewritten` }];
+  const allowed = allowUnamendable === 'restoration'
+    || (allowUnamendable === 'topicsOnly' && Object.keys(raw.changes as object).every((key) => key === 'topics'));
+  if (!spec.amendable && !allowed) return [{ path: 'ops.amend', message: `a ${kind} is only ever superseded, never rewritten` }];
   return validateWikiEntryChanges(raw.changes, kind as WikiKind, 'ops.changes');
 }
 
