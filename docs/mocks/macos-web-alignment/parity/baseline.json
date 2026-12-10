@@ -57,23 +57,87 @@
         18
       ]
     ],
-    "shell-1600x1000-web": [
+    "shell-*-mac": [
       [
-        466,
+        440,
         194,
-        36,
+        66,
+        18
+      ],
+      [
+        440,
+        248,
+        66,
+        18
+      ],
+      [
+        440,
+        302,
+        66,
         18
       ]
     ],
-    "session-1600x1000-web": [
+    "shell-*-web": [
       [
-        466,
+        440,
         194,
-        36,
+        66,
+        18
+      ],
+      [
+        440,
+        248,
+        66,
+        18
+      ],
+      [
+        440,
+        302,
+        66,
         18
       ]
     ],
-    "task-panel-run-card-1800x1000-web": [
+    "session-*-mac": [
+      [
+        440,
+        194,
+        66,
+        18
+      ],
+      [
+        440,
+        248,
+        66,
+        18
+      ],
+      [
+        440,
+        302,
+        66,
+        18
+      ]
+    ],
+    "session-*-web": [
+      [
+        440,
+        194,
+        66,
+        18
+      ],
+      [
+        440,
+        248,
+        66,
+        18
+      ],
+      [
+        440,
+        302,
+        66,
+        18
+      ]
+    ],
+        "task-panel-run-card-1800x1000-web": [
       [
         1215,
         30,
@@ -160,7 +224,7 @@
       ]
     ]
   },
-  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time. Task panel pages (task 358ZIbjt, measured on parity run 48250536099): the session list's and the run card head's loading spinners, caught at a different frame each run; the transcript line naming the seed's watch, whose id is new every seed (the web's x 518–544 y 389–399, the Mac's x 486–545 y 376–404, measured again on run 48259417844); the conversation head's spinner on the Mac at 1800 (x 1227–1243 y 45–60); the sidebar's spinner beside storefront-web while its run works (x 235–245 y 327–340); task-panel-project-1100x720-mac: the watch card's line the window cuts at its bottom edge (\"Then notify you · 0 met · checked 52s ago\"), too little of it for ocr.swift to read as a time. Re-measured for main’s 44pt band and the 54pt session rows on parity run 48499033717 (task 35BppJGi): the web’s watch line is the whole preview of “Upgrade React Router to 7.9” (x 337–573 y 361–379); on the Mac the Working row’s spinner (x 305–325 y 204–224), the session times the window’s age changes (x 490–560, y 186–208 and 270–344), the watch line (x 320–565 y 352–374) and the sidebar’s spinner beside storefront-web (x 236–256 y 298–318). Widened on parity run 48518483392 (task 35BppJGi), where each of these moved between runs with nothing changed: the Working row’s spinner also draws at x 300–304, so that mask starts at x 298; at 1800 the conversation head’s spinner now sits at y 32–39 under main’s band, so its mask spans y 26–65; on task-panel-project-1100x720-mac the session row’s age (“1m” against “<1m”) moves the storefront-web chip beside it (x 590–850 y 94–118); on the web at 1600 the session row’s “11m ago” against “12m ago” cuts its title one letter earlier or later (shell and session, x 466–502 y 194–212).",
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time. Task panel pages (task 358ZIbjt, measured on parity run 48250536099): the session list's and the run card head's loading spinners, caught at a different frame each run; the transcript line naming the seed's watch, whose id is new every seed (the web's x 518–544 y 389–399, the Mac's x 486–545 y 376–404, measured again on run 48259417844); the conversation head's spinner on the Mac at 1800 (x 1227–1243 y 45–60); the sidebar's spinner beside storefront-web while its run works (x 235–245 y 327–340); task-panel-project-1100x720-mac: the watch card's line the window cuts at its bottom edge (\"Then notify you · 0 met · checked 52s ago\"), too little of it for ocr.swift to read as a time. Re-measured for main’s 44pt band and the 54pt session rows on parity run 48499033717 (task 35BppJGi): the web’s watch line is the whole preview of “Upgrade React Router to 7.9” (x 337–573 y 361–379); on the Mac the Working row’s spinner (x 305–325 y 204–224), the session times the window’s age changes (x 490–560, y 186–208 and 270–344), the watch line (x 320–565 y 352–374) and the sidebar’s spinner beside storefront-web (x 236–256 y 298–318). Widened on parity run 48518483392 (task 35BppJGi), where each of these moved between runs with nothing changed: the Working row’s spinner also draws at x 300–304, so that mask starts at x 298; at 1800 the conversation head’s spinner now sits at y 32–39 under main’s band, so its mask spans y 26–65; on task-panel-project-1100x720-mac the session row’s age (“1m” against “<1m”) moves the storefront-web chip beside it (x 590–850 y 94–118); on both clients the session rows’ ages (“11m ago” against “12m ago”, “2m” against “3m”) cut each title one letter earlier or later, so the end of the three rows’ titles is masked on shell and session (x 440–506, y 194–212, 248–266, 302–320; seen on the web at 1600 in run 48518483392 and on the Mac at 1100 and 1600 in run 48536619341).",
   "accepted": [
     {
       "page": "shell",
