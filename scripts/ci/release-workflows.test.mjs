@@ -326,6 +326,8 @@ test('only a v* tag push publishes, and only after the supply chain has verified
   assert.match(r2Clients, /AWS_RESPONSE_CHECKSUM_VALIDATION: when_required/);
   assert.match(r2Clients, /application\/vnd\.android\.package-archive/);
   assert.match(r2Clients, /--cache-control "public, max-age=31536000, immutable"/);
+  assert.match(r2Clients, /node scripts\/android-feed\.mjs merge/);
+  assert.match(r2Clients, /--key android\/feed\.json --body "\$android_feed_merged"/);
   assert.match(r2Clients, /node scripts\/clients-manifest\.mjs merge/);
   assert.match(r2Clients, /--key clients\.json --body "\$merged"/);
   assert.match(r2Clients, /--cache-control "public, max-age=60"/);

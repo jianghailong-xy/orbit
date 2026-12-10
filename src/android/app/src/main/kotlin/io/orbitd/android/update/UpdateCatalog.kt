@@ -1,26 +1,18 @@
 package io.orbitd.android.update
 
-import kotlinx.serialization.SerialName
+import java.net.URI
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** One GitHub release as the list API returns it, reduced to what selection reads. */
+/** Published Cloudflare R2 feed (`https://dl.orbitd.io/android/feed.json`). */
 @Serializable
-internal data class GitHubRelease(
-    @SerialName("tag_name") val tag: String = "",
-    val draft: Boolean = false,
-    val prerelease: Boolean = false,
-    val assets: List<GitHubAsset> = emptyList(),
+internal data class AndroidUpdateFeed(
+    val schemaVersion: Int = 1,
+    val updatedAt: String = "",
+    val releases: List<UpdateManifest> = emptyList(),
 )
 
-@Serializable
-internal data class GitHubAsset(
-    val name: String = "",
-    @SerialName("browser_download_url") val url: String = "",
-    val size: Long = 0,
-)
-
-/** android-update.json, which release.yml attaches with the APK to the v* release it publishes. */
+/** One Android release entry in `dl.orbitd.io/android/feed.json`. */
 @Serializable
 data class UpdateManifest(
     val schemaVersion: Int,
@@ -37,6 +29,7 @@ data class UpdateManifest(
     val sourceSha: String = "",
     val publishedAt: String = "",
     val notes: String = "",
+    val prerelease: Boolean = false,
 )
 
 @Serializable
@@ -49,45 +42,55 @@ internal data class Installed(val applicationId: String, val versionCode: Long, 
 
 internal object UpdateCatalog {
     const val TAG_PREFIX = "v"
-    const val MANIFEST = "android-update.json"
+    const val FEED_PATH = "/android/feed.json"
     const val MAX_APK_BYTES = 200L * 1024 * 1024
-    /** One page of the list. Android shares v* releases with macOS and iOS, and a macOS-only one has no manifest. */
-    const val PAGE_SIZE = 30
-    // Never read releases/latest: it names one release, which need not carry Android at all.
     const val CANDIDATE_LIMIT = 10
     private val sha256 = Regex("[0-9a-f]{64}")
     val json = Json { ignoreUnknownKeys = true }
 
-    /** Whether a GitHub release is on the beta/prerelease channel. */
-    fun isPrerelease(release: GitHubRelease): Boolean = release.prerelease || isPrereleaseTag(release.tag)
-
-    /** Whether a release tag or version name carries a SemVer prerelease suffix (e.g. `v0.1.261-beta.1`). */
+    /** Whether a release tag or version name carries a SemVer prerelease suffix (e.g. `v0.2.2-beta.1`). */
     fun isPrereleaseTag(tag: String): Boolean = '-' in tag
 
-    /** Published v* releases that carry a manifest, in GitHub's newest-first order. Drafts never count; pre-releases count only with [includeBeta]. */
-    fun candidates(releases: List<GitHubRelease>, includeBeta: Boolean = false): List<Pair<GitHubRelease, GitHubAsset>> = releases.asSequence()
-        .filter { !it.draft && it.tag.startsWith(TAG_PREFIX) && (includeBeta || !isPrerelease(it)) }
-        .mapNotNull { release -> release.assets.firstOrNull { it.name == MANIFEST }?.let { release to it } }
-        .take(CANDIDATE_LIMIT).toList()
+    /** Whether a manifest entry is on the beta/prerelease channel. */
+    fun isPrerelease(manifest: UpdateManifest): Boolean = manifest.prerelease || isPrereleaseTag(manifest.tag)
 
-    /** Null when [manifest] is an installable update for [installed]; otherwise the first failed rule. */
-    fun rejection(release: GitHubRelease, manifest: UpdateManifest, installed: Installed): String? = when {
+    /** Extracts `scheme://host[:port]` from a URL for strict same-origin APK checks. */
+    fun originOf(url: String): String? = runCatching {
+        val uri = URI(url)
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        val defaultPort = (scheme == "https" && uri.port == 443) || (scheme == "http" && uri.port == 80)
+        if (uri.port > 0 && !defaultPort) "$scheme://$host:${uri.port}" else "$scheme://$host"
+    }.getOrNull()
+
+    /** Eligible v* releases from the R2 feed; pre-releases count only with [includeBeta]. */
+    fun candidates(feed: AndroidUpdateFeed, includeBeta: Boolean = false): List<UpdateManifest> {
+        if (feed.schemaVersion != 1) return emptyList()
+        return feed.releases.asSequence()
+            .filter { it.tag.startsWith(TAG_PREFIX) && (includeBeta || !isPrerelease(it)) }
+            .take(CANDIDATE_LIMIT)
+            .toList()
+    }
+
+    /** Null when [manifest] is an installable update for [installed] hosted on [allowedOrigin]; otherwise the first failed rule. */
+    fun rejection(manifest: UpdateManifest, installed: Installed, allowedOrigin: String?): String? = when {
         manifest.schemaVersion != 1 -> "schema"
-        manifest.tag != TAG_PREFIX + manifest.versionName || release.tag != manifest.tag -> "tag"
+        manifest.tag != TAG_PREFIX + manifest.versionName -> "tag"
         manifest.applicationId != installed.applicationId -> "applicationId"
         installed.signers != setOf(digest(manifest.certSha256)) -> "certificate"
         manifest.minSdk > installed.sdk -> "minSdk"
         manifest.versionCode <= installed.versionCode -> "versionCode"
         !digest(manifest.sha256).matches(sha256) -> "sha256"
         manifest.apkSize !in 1..MAX_APK_BYTES -> "size"
-        release.assets.none { it.name == manifest.apkName && it.url == manifest.apkUrl && it.size == manifest.apkSize } -> "asset"
+        allowedOrigin == null || originOf(manifest.apkUrl) != allowedOrigin -> "origin"
+        !manifest.apkUrl.endsWith("/" + manifest.apkName) -> "asset"
         else -> null
     }
 
     /** Normalizes apksigner/keytool fingerprints ("AB:CD…") to lowercase hex. */
     fun digest(value: String) = value.replace(":", "").lowercase()
 
-    /** GitHub reports an exhausted limit as 403/429; retry-after or x-ratelimit-reset says when to try again. */
+    /** Honors HTTP 429 / Retry-After rate limiting headers. */
     fun rateLimitedUntil(code: Int, header: (String) -> String?, now: Long): Long? {
         if (code != 403 && code != 429) return null
         header("retry-after")?.trim()?.toLongOrNull()?.let { return now + it * 1000 }

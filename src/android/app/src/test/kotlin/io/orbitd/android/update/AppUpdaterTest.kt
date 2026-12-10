@@ -32,15 +32,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** A fake GitHub: the releases list API plus release-download URLs for manifests and APKs. */
-internal class GitHubFixture(val server: MockWebServer) {
-    val releases = mutableListOf<String>()
+/** A fake dl.orbitd.io R2 host: serves `/android/feed.json` and `/android/<tag>/<apk>`. */
+internal class R2FeedFixture(val server: MockWebServer) {
+    val releases = mutableListOf<UpdateManifest>()
     val files = ConcurrentHashMap<String, ByteArray>()
     val hits = ConcurrentHashMap<String, AtomicInteger>()
-    /** Every request target as sent, query included. */
     val targets = java.util.concurrent.CopyOnWriteArrayList<String>()
-    @Volatile var list: (() -> MockResponse)? = null
-    val listUrl get() = server.url("/repos/o/r/releases?per_page=${UpdateCatalog.PAGE_SIZE}").toString()
+    @Volatile var feedResponse: (() -> MockResponse)? = null
+    val feedUrl get() = server.url(UpdateCatalog.FEED_PATH).toString()
 
     init {
         server.dispatcher = object : Dispatcher() {
@@ -48,8 +47,12 @@ internal class GitHubFixture(val server: MockWebServer) {
                 val path = request.requestUrl!!.encodedPath
                 hits.getOrPut(path) { AtomicInteger() }.incrementAndGet()
                 targets += request.path!!
-                if (path == "/repos/o/r/releases") return list?.invoke()
-                    ?: MockResponse().setBody(releases.joinToString(",", "[", "]"))
+                if (path == UpdateCatalog.FEED_PATH) {
+                    return feedResponse?.invoke()
+                        ?: MockResponse().setBody(
+                            Json.encodeToString(AndroidUpdateFeed(schemaVersion = 1, releases = releases.toList())),
+                        )
+                }
                 return files[path]?.let { MockResponse().setBody(Buffer().write(it)) } ?: MockResponse().setResponseCode(404)
             }
         }
@@ -57,33 +60,40 @@ internal class GitHubFixture(val server: MockWebServer) {
 
     fun count(path: String) = hits[path]?.get() ?: 0
 
-    /**
-     * Publishes the Android side of a release as release.yml does: the APK, its .sha256 and android-update.json on
-     * the [tag] release (v + versionName unless a test says otherwise), beside the DMG the macOS job put there.
-     */
-    fun publish(name: String, code: Long, apk: ByteArray, cert: String, applicationId: String = "io.orbitd.android",
-                draft: Boolean = false, sha: String = sha256(apk), tag: String = "v$name", prerelease: Boolean = '-' in tag,
-                notes: String = "Notes for $name"): UpdateManifest {
+    fun publish(
+        name: String,
+        code: Long,
+        apk: ByteArray,
+        cert: String,
+        applicationId: String = "io.orbitd.android",
+        sha: String = sha256(apk),
+        tag: String = "v$name",
+        prerelease: Boolean = '-' in tag,
+        notes: String = "Notes for $name",
+        apkUrlOverride: String? = null,
+    ): UpdateManifest {
         val apkName = "orbit-android-$name.apk"
-        val apkUrl = server.url("/download/$tag/$apkName").toString()
-        val manifest = UpdateManifest(1, tag, applicationId, name, code, 29, apkName, apkUrl, apk.size.toLong(), sha, cert,
-            sourceSha = "0".repeat(40), publishedAt = "2026-10-07T00:00:00Z", notes = notes)
-        val manifestBytes = Json.encodeToString(manifest).encodeToByteArray()
-        files["/download/$tag/$apkName"] = apk
-        files["/download/$tag/android-update.json"] = manifestBytes
-        releases += """{"tag_name":"$tag","draft":$draft,"prerelease":$prerelease,"assets":[
-            {"name":"Orbit-$tag-arm64.dmg","browser_download_url":"${server.url("/download/$tag/Orbit-$tag-arm64.dmg")}","size":15000000},
-            {"name":"$apkName","browser_download_url":"$apkUrl","size":${apk.size}},
-            {"name":"$apkName.sha256","browser_download_url":"${apkUrl}.sha256","size":80},
-            {"name":"android-update.json","browser_download_url":"${server.url("/download/$tag/android-update.json")}","size":${manifestBytes.size}}]}"""
+        val apkUrl = apkUrlOverride ?: server.url("/android/$tag/$apkName").toString()
+        val manifest = UpdateManifest(
+            schemaVersion = 1,
+            tag = tag,
+            applicationId = applicationId,
+            versionName = name,
+            versionCode = code,
+            minSdk = 29,
+            apkName = apkName,
+            apkUrl = apkUrl,
+            apkSize = apk.size.toLong(),
+            sha256 = sha,
+            certSha256 = cert,
+            sourceSha = "0".repeat(40),
+            publishedAt = "2026-12-10T00:00:00Z",
+            notes = notes,
+            prerelease = prerelease,
+        )
+        files["/android/$tag/$apkName"] = apk
+        releases.add(0, manifest)
         return manifest
-    }
-
-    /** A v* release from before Android joined, or one whose Android jobs did not publish: DMG and zip, no manifest. */
-    fun appleOnly(tag: String) {
-        releases += """{"tag_name":"$tag","draft":false,"prerelease":true,"assets":[
-            {"name":"Orbit-$tag-arm64.dmg","browser_download_url":"${server.url("/download/$tag/Orbit-$tag-arm64.dmg")}","size":15000000},
-            {"name":"Orbit-$tag-arm64.zip","browser_download_url":"${server.url("/download/$tag/Orbit-$tag-arm64.zip")}","size":15000000}]}"""
     }
 
     companion object {
@@ -107,7 +117,7 @@ class Rotating : Activity() {
 @Config(sdk = [29], application = Application::class)
 class AppUpdaterTest {
     private val server = MockWebServer()
-    private val github = GitHubFixture(server)
+    private val r2 = R2FeedFixture(server)
     private val signer = "1535cc478f09a4209585518569428c9a0f12bd14add7309fba3547609ca82310"
     private val inspector = FakeInspector(setOf(signer))
     private val installed = mutableListOf<File>()
@@ -118,9 +128,16 @@ class AppUpdaterTest {
     @Before fun start() { server.start() }
     @After fun stop() { server.shutdown() }
 
-    private fun updater(enabled: Boolean = true, defaultIncludeBeta: Boolean = false) = AppUpdater(app, CoroutineScope(Dispatchers.Unconfined),
-        UpdateConfig(enabled, github.listUrl, "io.orbitd.android", 5, 29, "Orbit-Android/test", defaultIncludeBeta = defaultIncludeBeta),
-        inspector, { installed += it }, OkHttpClient(), { now }, Dispatchers.Unconfined)
+    private fun updater(enabled: Boolean = true, defaultIncludeBeta: Boolean = false) = AppUpdater(
+        app,
+        CoroutineScope(Dispatchers.Unconfined),
+        UpdateConfig(enabled, r2.feedUrl, "io.orbitd.android", 5, 29, "Orbit-Android/test", defaultIncludeBeta = defaultIncludeBeta),
+        inspector,
+        { installed += it },
+        OkHttpClient(),
+        { now },
+        Dispatchers.Unconfined,
+    )
 
     private fun foreground(updater: AppUpdater) {
         val activity = Robolectric.buildActivity(Activity::class.java).get()
@@ -135,13 +152,12 @@ class AppUpdaterTest {
     }
 
     @Test fun picksTheHighestCompatibleAndroidReleaseAndPromptsOnce() {
-        github.appleOnly("v1.9.0")
-        github.publish("0.9.0", 9, apk(1), signer, draft = true)
-        github.publish("0.8.5", 9, apk(12), signer, tag = "android-v0.8.5")
-        github.publish("0.8.0", 8, apk(2), signer, applicationId = "io.orbitd.android.upgradetest")
-        github.publish("0.7.0", 7, apk(3), "00".repeat(32))
-        github.publish("0.6.0", 6, apk(4), signer.uppercase())
-        github.publish("0.4.0", 4, apk(5), signer)
+        r2.publish("0.8.5", 9, apk(12), signer, tag = "android-v0.8.5")
+        r2.publish("0.8.0", 8, apk(2), signer, applicationId = "io.orbitd.android.upgradetest")
+        r2.publish("0.7.5", 8, apk(13), signer, apkUrlOverride = "https://github.com/o/r/releases/download/v0.7.5/orbit-android-0.7.5.apk")
+        r2.publish("0.7.0", 7, apk(3), "00".repeat(32))
+        r2.publish("0.6.0", 6, apk(4), signer.uppercase())
+        r2.publish("0.4.0", 4, apk(5), signer)
         val updater = updater()
 
         foreground(updater)
@@ -150,67 +166,49 @@ class AppUpdaterTest {
         assertEquals(6L, found.manifest.versionCode)
         assertEquals("v0.6.0", found.tag)
         assertSame(found, updater.prompt.value)
-        assertEquals("Draft releases are never read", 0, github.count("/download/v0.9.0/android-update.json"))
-        assertEquals("Only v* tags carry Android releases", 0, github.count("/download/android-v0.8.5/android-update.json"))
-        assertEquals("One page of the list, never releases/latest",
-            listOf("/repos/o/r/releases?per_page=30"), github.targets.filter { it.startsWith("/repos/") })
+        assertEquals(listOf(UpdateCatalog.FEED_PATH), r2.targets.toList())
         updater.dismissPrompt()
         assertNull(updater.prompt.value)
 
         now += 7 * hour
         foreground(updater)
         assertNull("A dismissed version is not prompted again", updater.prompt.value)
-        github.publish("0.6.1", 10, apk(6), signer)
+        r2.publish("0.6.1", 10, apk(6), signer)
         now += 7 * hour
         foreground(updater)
         assertEquals(10L, updater.prompt.value!!.manifest.versionCode)
     }
 
-    @Test fun releasesWithoutAnAndroidManifestAndDraftsAreNoUpdate() {
-        github.publish("0.4.0", 4, apk(13), signer)
-        github.publish("0.6.0", 6, apk(14), signer, draft = true)
-        github.appleOnly("v0.7.0")
-        val updater = updater()
-
-        foreground(updater)
-        assertEquals(UpdateState.Current, updater.state.value)
-        assertNull(updater.prompt.value)
-        updater.checkNow()
-        assertEquals("A newer macOS-only release and a draft are not updates", UpdateState.Current, updater.state.value)
-        assertEquals(0, github.count("/download/v0.6.0/android-update.json"))
-    }
-
     @Test fun automaticChecksRunOnStartAndForegroundAtMostEverySixHours() {
         val updater = updater()
         foreground(updater)
-        assertEquals(1, github.count("/repos/o/r/releases"))
+        assertEquals(1, r2.count(UpdateCatalog.FEED_PATH))
         assertEquals(UpdateState.Current, updater.state.value)
 
         now += 5 * hour
         val activity = Robolectric.buildActivity(Activity::class.java).get()
         updater.onActivityStarted(activity)
-        assertEquals("Within six hours nothing is requested", 1, github.count("/repos/o/r/releases"))
-        // Rotation stops the old instance for a configuration change: not a return to the foreground.
+        assertEquals("Within six hours nothing is requested", 1, r2.count(UpdateCatalog.FEED_PATH))
         updater.onActivityStopped(Robolectric.buildActivity(Rotating::class.java).get())
         now += hour
         updater.onActivityStarted(activity)
-        assertEquals(1, github.count("/repos/o/r/releases"))
+        assertEquals(1, r2.count(UpdateCatalog.FEED_PATH))
 
         updater.onActivityStopped(activity)
         foreground(updater)
-        assertEquals(2, github.count("/repos/o/r/releases"))
+        assertEquals(2, r2.count(UpdateCatalog.FEED_PATH))
 
-        now -= 24 * hour // A clock moved back does not postpone checks for a day.
+        now -= 24 * hour
         foreground(updater)
-        assertEquals(3, github.count("/repos/o/r/releases"))
+        assertEquals(3, r2.count(UpdateCatalog.FEED_PATH))
 
         updater.checkNow()
-        assertEquals("Manual checks are not throttled", 4, github.count("/repos/o/r/releases"))
+        assertEquals("Manual checks are not throttled", 4, r2.count(UpdateCatalog.FEED_PATH))
     }
 
     @Test fun rateLimitsAndOutagesAreQuietForAutomaticChecks() {
         val reset = (now + 2 * hour) / 1000
-        github.list = { MockResponse().setResponseCode(403).addHeader("x-ratelimit-remaining", "0").addHeader("x-ratelimit-reset", reset) }
+        r2.feedResponse = { MockResponse().setResponseCode(429).addHeader("retry-after", "7200") }
         val updater = updater()
 
         foreground(updater)
@@ -221,24 +219,27 @@ class AppUpdaterTest {
         val limited = updater.state.value as UpdateState.Failed
         assertEquals(UpdateFailure.RATE_LIMITED, limited.reason)
         assertEquals(reset * 1000, limited.retryAt)
-        assertEquals("Waiting for the reset sends nothing", 1, github.count("/repos/o/r/releases"))
+        assertEquals("Waiting for the reset sends nothing", 1, r2.count(UpdateCatalog.FEED_PATH))
 
         now = reset * 1000 + 1
-        github.list = { MockResponse().setResponseCode(502) }
+        r2.feedResponse = { MockResponse().setResponseCode(502) }
         updater.checkNow()
         assertEquals(UpdateFailure.CHECK_FAILED, (updater.state.value as UpdateState.Failed).reason)
 
         server.shutdown()
         now += 7 * hour
         foreground(updater)
-        assertEquals("An automatic check while offline changes nothing", UpdateFailure.CHECK_FAILED,
-            (updater.state.value as UpdateState.Failed).reason)
+        assertEquals(
+            "An automatic check while offline changes nothing",
+            UpdateFailure.CHECK_FAILED,
+            (updater.state.value as UpdateState.Failed).reason,
+        )
         updater.checkNow()
         assertEquals(UpdateFailure.OFFLINE, (updater.state.value as UpdateState.Failed).reason)
     }
 
-    @Test fun debugBuildsNeverAskGitHub() {
-        github.publish("0.6.0", 6, apk(1), signer)
+    @Test fun debugBuildsNeverCheckForUpdates() {
+        r2.publish("0.6.0", 6, apk(1), signer)
         val updater = updater(enabled = false)
         foreground(updater)
         updater.checkNow()
@@ -248,7 +249,7 @@ class AppUpdaterTest {
 
     @Test fun verifiedDownloadIsHandedToPackageInstaller() {
         val bytes = apk(7)
-        github.publish("0.6.0", 6, bytes, signer)
+        r2.publish("0.6.0", 6, bytes, signer)
         acceptArchive(6)
         val updater = updater()
         updater.checkNow()
@@ -269,13 +270,13 @@ class AppUpdaterTest {
         updater.onInstallStatus(PackageInstaller.STATUS_FAILURE_ABORTED, null)
         assertEquals(UpdateState.Failed(UpdateFailure.INSTALL_CANCELLED, release), updater.state.value)
 
-        updater.install(release) // Try again reuses the verified file.
-        assertEquals(1, github.count("/download/v0.6.0/orbit-android-0.6.0.apk"))
+        updater.install(release)
+        assertEquals(1, r2.count("/android/v0.6.0/orbit-android-0.6.0.apk"))
         assertEquals(2, installed.size)
     }
 
     @Test fun checksumMismatchDeletesTheDownload() {
-        github.publish("0.6.0", 6, apk(8), signer, sha = "ab".repeat(32))
+        r2.publish("0.6.0", 6, apk(8), signer, sha = "ab".repeat(32))
         acceptArchive(6)
         val updater = updater()
         updater.checkNow()
@@ -287,7 +288,7 @@ class AppUpdaterTest {
     }
 
     @Test fun anApkSignedWithAnotherCertificateIsRejected() {
-        github.publish("0.6.0", 6, apk(9), signer)
+        r2.publish("0.6.0", 6, apk(9), signer)
         inspector.archive = { ArchiveIdentity("io.orbitd.android", 6, setOf("00".repeat(32))) }
         val updater = updater()
         updater.checkNow()
@@ -299,11 +300,15 @@ class AppUpdaterTest {
 
         inspector.archive = { ArchiveIdentity("io.orbitd.android", 7, setOf(signer)) }
         updater.install(release)
-        assertEquals("The archive must be the version the manifest names", UpdateState.Failed(UpdateFailure.SIGNATURE, release), updater.state.value)
+        assertEquals(
+            "The archive must be the version the manifest names",
+            UpdateState.Failed(UpdateFailure.SIGNATURE, release),
+            updater.state.value,
+        )
     }
 
     @Test fun installPermissionIsRequestedAndTheUpdateResumesOnReturn() {
-        github.publish("0.6.0", 6, apk(10), signer)
+        r2.publish("0.6.0", 6, apk(10), signer)
         acceptArchive(6)
         inspector.canInstall = false
         val updater = updater()
@@ -314,7 +319,7 @@ class AppUpdaterTest {
         assertEquals(UpdateState.PermissionRequired(release), updater.state.value)
         assertTrue(installed.isEmpty())
 
-        foreground(updater) // Back from Settings without allowing it: still waiting.
+        foreground(updater)
         assertEquals(UpdateState.PermissionRequired(release), updater.state.value)
         inspector.canInstall = true
         foreground(updater)
@@ -323,7 +328,7 @@ class AppUpdaterTest {
     }
 
     @Test fun aStartedUpdateIsOfferedAgainAfterProcessDeath() {
-        github.publish("0.6.0", 6, apk(11), signer)
+        r2.publish("0.6.0", 6, apk(11), signer)
         acceptArchive(6)
         inspector.canInstall = false
         val first = updater()
@@ -332,17 +337,15 @@ class AppUpdaterTest {
         first.install(release)
         assertEquals(UpdateState.PermissionRequired(release), first.state.value)
 
-        // Android ends the process while the user is in Settings; the next process offers it again.
         inspector.canInstall = true
         val second = updater().also { it.start() }
         assertEquals(UpdateState.Available(release), second.state.value)
         assertEquals(release, second.prompt.value)
         second.install(release)
         assertEquals(UpdateState.Installing(release), second.state.value)
-        assertEquals("The verified file is reused", 1, github.count("/download/v0.6.0/orbit-android-0.6.0.apk"))
+        assertEquals("The verified file is reused", 1, r2.count("/android/v0.6.0/orbit-android-0.6.0.apk"))
         assertEquals(1, installed.size)
 
-        // Later, or any final installer result, forgets it.
         updater().also { it.start() }.dismissPrompt()
         assertNull(updater().also { it.start() }.prompt.value)
     }
@@ -355,13 +358,12 @@ class AppUpdaterTest {
     }
 
     @Test fun betaUpdatesAreOfferedOnlyWhenOptedInAndChoicePersists() {
-        github.publish("0.7.0-beta.1", 7, apk(20), signer)
+        r2.publish("0.7.0-beta.1", 7, apk(20), signer)
         val stable = updater(defaultIncludeBeta = false)
         assertFalse(stable.includeBeta.value)
 
         stable.checkNow()
         assertEquals(UpdateState.Current, stable.state.value)
-        assertEquals("Beta manifest is skipped when opted out", 0, github.count("/download/v0.7.0-beta.1/android-update.json"))
 
         stable.setIncludeBeta(true)
         assertTrue(stable.includeBeta.value)
@@ -371,10 +373,8 @@ class AppUpdaterTest {
         assertEquals("v0.7.0-beta.1", beta.tag)
         assertTrue(beta.isPrerelease)
 
-        // Preference persists across process restarts.
         assertTrue(updater(defaultIncludeBeta = false).includeBeta.value)
 
-        // Turning beta off clears an already-offered beta release and ignores betas on the next check.
         stable.setIncludeBeta(false)
         assertFalse(stable.includeBeta.value)
         assertEquals(UpdateState.Idle, stable.state.value)
@@ -382,14 +382,13 @@ class AppUpdaterTest {
         stable.checkNow()
         assertEquals(UpdateState.Current, stable.state.value)
 
-        // A newer stable release is still offered with beta off.
-        github.publish("0.6.0", 6, apk(21), signer)
+        r2.publish("0.6.0", 6, apk(21), signer)
         stable.checkNow()
         assertEquals("v0.6.0", (stable.state.value as UpdateState.Available).release.tag)
     }
 
     @Test fun installedBetaBuildDefaultsToBetaChannelUntilTurnedOff() {
-        github.publish("0.7.0-beta.2", 8, apk(22), signer)
+        r2.publish("0.7.0-beta.2", 8, apk(22), signer)
         val betaInstall = updater(defaultIncludeBeta = true)
         assertTrue(betaInstall.includeBeta.value)
 
