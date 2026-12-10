@@ -1,10 +1,14 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -19,11 +23,20 @@ func logWikiGitCommands(t *testing.T) (commands, batch func() string) {
 	}
 	dir := t.TempDir()
 	argv, stdin := filepath.Join(dir, "argv"), filepath.Join(dir, "batch")
-	script := "#!/bin/sh\necho \"$@\" >> '" + argv + "'\n" +
-		"case \"$*\" in *'cat-file --batch'*) tee -a '" + stdin + "' | '" + real + "' \"$@\"; exit ;; esac\n" +
-		"exec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "windows" {
+		// Windows runs no #! script, and a .cmd would hand git's arguments to cmd.exe, which eats the ^ of a
+		// rev^{commit}: the recording git is this test binary as git.exe (runRecordingGit).
+		if err := os.WriteFile(filepath.Join(dir, "real-git"), []byte(real), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		placeFakeExe(t, dir, "git", dir)
+	} else {
+		script := "#!/bin/sh\necho \"$@\" >> '" + argv + "'\n" +
+			"case \"$*\" in *'cat-file --batch'*) tee -a '" + stdin + "' | '" + real + "' \"$@\"; exit ;; esac\n" +
+			"exec '" + real + "' \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	read := func(file string) func() string {
@@ -36,6 +49,54 @@ func logWikiGitCommands(t *testing.T) (commands, batch func() string) {
 		}
 	}
 	return read(argv), read(stdin)
+}
+
+// runRecordingGit is the recording git of logWikiGitCommands on Windows, this test binary as git.exe in dir: what the
+// shell script does elsewhere, appending its arguments to dir/argv and what `cat-file --batch` reads to dir/batch,
+// and running the real git that dir/real-git names.
+func runRecordingGit(dir string) int {
+	real, err := os.ReadFile(filepath.Join(dir, "real-git"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	args := strings.Join(os.Args[1:], " ")
+	if err := appendFile(filepath.Join(dir, "argv"), args+"\n"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	cmd := exec.Command(string(real), os.Args[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if strings.Contains(args, "cat-file --batch") {
+		batch, err := os.OpenFile(filepath.Join(dir, "batch"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer batch.Close()
+		cmd.Stdin = io.TeeReader(os.Stdin, batch)
+	}
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return exit.ExitCode()
+		}
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func appendFile(path, text string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // capTree is a source file just over the cap, one of exactly the cap, and a small one — and an over-cap source

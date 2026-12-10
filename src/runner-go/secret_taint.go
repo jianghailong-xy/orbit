@@ -507,9 +507,10 @@ func taintDeadCheckout(dir string, r *integrationOutputRedactor) error {
 		if err != nil {
 			return fmt.Errorf("%s holds the value and its blob id could not be computed: %v", path, err)
 		}
+		// Slash-separated, as git names the paths of every other entry.
 		name, _ := filepath.Rel(dir, path)
 		for _, id := range ids {
-			hits = append(hits, secretTaintObject{ID: id, Path: name})
+			hits = append(hits, secretTaintObject{ID: id, Path: filepath.ToSlash(name)})
 		}
 		return nil
 	})

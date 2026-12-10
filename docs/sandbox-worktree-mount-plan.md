@@ -17,6 +17,11 @@ session's worktree". Build tasks are filed from this version (§6.11).
   items that needed their word (ruling `358rpNTTgA9GOMle4u9f6`): the limit sentence in S22 (§1.1), the hook
   managers' files and the auto-commit's hooks (§1.2), and the decision's number (§1).
 
+**Amended 2026-12-10** for project "Sandbox worktree mount performance" (decisions of 2026-12-09 and 2026-12-10,
+§7 C11–C17): write-behind is adopted (§6.4.7, §6.8.4), a Cloud runner can reach the sandbox directly with the relay as
+fallback (§6.13), §4's operation limits are relaxed, and the worktree's own `.git` is shown read-only (§3.4). S22's
+text (§1.1), the tool descriptions and the agent guide (§6.12) say so, with the figures of §6.8.6.
+
 Section numbers like §8 without a file name refer to this document; "design §8" is `docs/sandbox-design.md` on `main`
 (built v1). Code citations are at this branch's base.
 
@@ -52,15 +57,21 @@ additions to it on 2026-12-04T13:33Z (ruling `358rpNTTgA9GOMle4u9f6`): the hook 
 change", and the last two sentences of "What this exposes", which state the mount's speed. Any later change to its
 substance goes back to the owner.
 
+**Amended by the owner's decisions of 2026-12-09** (project "Sandbox worktree mount performance"; §7 C11, C14), which
+asked for S22's wording to follow what was built: "What it shows" names the read-only `.git` view (§3.4), "What this
+exposes" states the speed with write-behind (§6.4.7, §6.8.6), and "Ruled out" names git writes instead of `.git`.
+
 > **S22 — Getting code in, with a mount (amends S3).** As S3 (`seed: checkout` at create, `orbit sandbox cp` both
 > ways), and also a **mount**: a session can mount its own worktree into a sandbox, at `/mnt/worktree`. Commands in
 > the sandbox then read and write the worktree's files directly, on the session's runner, over the sandbox's exec
 > connection. It is not a copy and not a sync.
 >
 > - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only.
-> - **What it shows (f).** Every file and directory in the worktree, ignored files included, except `.git` at any depth
->   and any repository inside the worktree, which it does not show at all. A per-mount exclude list can hide more.
->   Nothing outside the worktree can be reached through it.
+> - **What it shows (f).** Every file and directory in the worktree, ignored files included. The worktree's own `.git`
+>   is a read-only, filtered view: its `HEAD`, index, refs and objects, and a configuration without credentials,
+>   includes or program-running keys, with no hooks. `git status`, `git diff` and `git log` work; a git command that
+>   changes the repository fails. Every other `.git`, at any depth, and any repository inside the worktree are not
+>   shown at all. A per-mount exclude list can hide more. Nothing outside the worktree can be reached through it.
 > - **What it cannot change (b).** Engine and agent configuration is read-only through the mount: `.claude/`,
 >   `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `.agents/`,
 >   `.codex/`, `.cursor/`, `.cursorrules`, `.gemini/`, `.kimi/`, `.kimi-code/`, `.opencode/`, `opencode.json`,
@@ -84,14 +95,15 @@ substance goes back to the owner.
 >   turn-end auto-commit and land. It may run on the user's machine. Secrets in the worktree, such as `.env`, are
 >   readable by it, and since the sandbox reaches the public internet, it can send them anywhere. What it writes is
 >   also read by the session's agent, so it can carry instructions meant to steer the agent. The mount is slower than
->   the sandbox's own disk: every created file and every MiB written waits for the runner (5,000 small files take
->   minutes; a 500 MB write takes 25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file
+>   the sandbox's own disk: a change is answered once the sandbox has queued it and reaches the runner behind it, a
+>   command's exit waits until its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes
+>   about twice as long as on the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file
 >   generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
 > - **Where.** From a Cloud session and other Linux runners. By the owner's decision, mounts from a Mac are not
 >   supported for now. A registered Windows machine refuses the mount until the Windows runner is released.
 > - **When it ends.** When the session unmounts it, when the sandbox stops, or when the session ends.
 > - **Ruled out.** A mount of any directory other than the session's own worktree; a mount with no session (the
->   owner's own shell, S17); a mount of `.git`.
+>   owner's own shell, S17); a writable `.git`, and any git write passed on to the runner.
 
 The tool descriptions (`sandbox_create`, the mount call) carry the "What this exposes" paragraph word for word, the
 two sentences about speed included. §6.12 holds the figures behind those sentences and the further text for the tool
@@ -317,11 +329,17 @@ same branch may be checked out on a Mac or on Windows.
     `reftable/`, `packed-refs`, `shallow`, and safe `info/` files (`exclude`, `attributes`, `refs`, `grafts`), all opened
     read-only without following symlinks or crossing mounts (`openRoot` / `RESOLVE_NO_SYMLINKS` / `RESOLVE_NO_XDEV`,
     regular files and directories only, lock files omitted). The virtual `.git` subtree is marked untrusted
-    (`TRUST {.git, false}`) with zero added unwatched count so reads always see live runner state without spending
-    inotify watches on the object store.
+    (`TRUST {.git, false}`) with zero added unwatched count, so listings and opens always ask the runner
+    without spending inotify watches on the object store. File contents under `.git` are read **close to open**
+    (§6.3.7): every OPEN asks the runner for the file's generation, and bytes the daemon holds under that generation
+    answer reads with no freshness bound. Lookups and attributes there are answered from the runner's replies for
+    the freshness bound (§6.3.7).
   - **Filtered `config`.** `.git/config` is synthesized on the runner from the repository's `config` and (for a linked
     worktree) `config.worktree` alone, with `--no-includes` and without reading `/etc/gitconfig` or `~/.gitconfig`. Only
     an explicit allowlist of safe read-only keys is emitted (`core.*` structural/behavior keys with `core.bare = false`,
+    and always `core.checkStat = minimal` and `core.trustctime = false`: the index records the runner's file owner, the
+    mount presents every file as root's, and under Orbit Cloud's uid 10001 the default checks re-hashed every tracked
+    file, 110-230 s and about 1 GB a `git status`, against 5.7 s with minimal (2026-12-10);
     safe `extensions.*` omitting `worktreeConfig`, `branch.<name>.{remote,merge,description,rebase}`,
     `remote.<name>.fetch`, and non-program display keys under `diff.*`, `status.*`, `log.*`, `format.pretty`, `i18n.*`,
     and `submodule.<name>.ignore`). Every credential key (`credential.*`, `http.*`, `https.*`, `url.*`, `remote.*.url`,
@@ -338,6 +356,11 @@ same branch may be checked out on a Mac or on Windows.
   - **gVisor `mmap`.** gVisor answers `mmap` on FUSE files with `ENOSYS` (§6.8.5), and stock `git` maps `.git/index`,
     packfiles and working-tree files. The default `orbit-sandbox` image ships `git` compiled with `NO_MMAP=YesPlease` so
     read-only `git` commands read over FUSE without `mmap`.
+  - **What a user meets.** `git status`, `git diff` and `git log` in `/mnt/worktree` answer as they do on the runner;
+    `git commit`, `git add`, `git checkout` and every other command that writes the repository fail with "Read-only
+    file system" (on `index.lock` or wherever git writes first). Commits are made on the runner. S22 (§1.1), the tool
+    descriptions and the agent guide (§6.12) say so; by the owner's decision of 2026-12-09 (§7 C14) git in the
+    sandbox stays read-only, with no forwarding of git writes to the runner.
   - **Every other `.git` stays hidden.** When the root is not a real git checkout/worktree, or for any `.git` alias at
     any depth (`.GIT`, `.git.`, `GIT~1`, etc.), or for `.git` at depth ≥ 2 (`a/b/.git`, nested repos, submodules), `.git`
     is **hidden**: left out of every listing, `ENOENT` on lookup and on any path through it, and making one (create,
@@ -447,8 +470,10 @@ what runner-go's Windows CI proves meanwhile.
 
 ## 4. Runner bounds (F7)
 
-Set by this plan. B1c's stand-in ran with the operation and byte rates as written here (B1c §1), so the measured
-figures of §6.8.3 include them. Counted and enforced by the runner per mount, except the floor and the per-runner
+Set by this plan. B1c's stand-in ran with the operation and byte rates as first written here (B1c §1), so the
+measured figures of §6.8.3 include them. **Relaxed by the owner on 2026-12-09** (§7 C13): write-behind (W3) raised the
+in-flight bound from 32 to 256, and W4 raised the operation rate from 1,000/s to 10,000/s and added the batch rows;
+the figures of §6.8.6 run with the new values (`src/runner-go/mountfs/bounds.go`). Counted and enforced by the runner per mount, except the floor and the per-runner
 rates. The daemon is untrusted (§2.2), so every request it can make has a row: the rows from "Walks" down bound the
 work that changes nothing (review finding 3).
 
@@ -460,7 +485,8 @@ work that changes nothing (review finding 3).
 | **Name length** | **255 bytes** per component (UTF-8) | `ENAMETOOLONG` | Linux `NAME_MAX`; 255 bytes is never more than NTFS's or APFS's 255 units |
 | **Path length** | Full path on the runner: **4,095 bytes** on Linux; **1,023 bytes** on macOS; **259 UTF-16 units** on Windows, **4,095** when the repository sets `core.longpaths` | `ENAMETOOLONG` | Each OS's own `PATH_MAX`, so the runner's git and the engine, which use full paths, can still reach every file the sandbox makes; git for Windows without `core.longpaths` stops at `MAX_PATH` |
 | **Depth** | **64** components | `ENAMETOOLONG` | Deeper than any real tree; bounds the walk's cost per request |
-| **Operations per second** | **1,000/s** per mount sustained, bursts of **2,000** (token bucket), for every request a process in the sandbox waits on; at most **32** requests in flight, prefetch included | Delayed, never refused | gVisor overlaps at most 3 requests however many processes ask (B1c §9.6), so at B1a's round trips a sandbox's own requests stay under about 150/s, and 32 in flight is reached only with prefetch beside them. 1,000/s is what binds with no latency at all (B1c §5: 15,000 operations in 13 s); it keeps one sandbox from taking a runner's disk from its sessions |
+| **Operations per second** | **10,000/s** per mount sustained, bursts of **20,000** (token bucket), for every change and every request a process in the sandbox waits on; a BULKWRITE or BULKUNLINK draws one per file it names. At most **256** requests in flight, prefetch included (32 with a daemon that does not write behind) | Delayed, never refused | Was 1,000/s, bursts of 2,000, and 32 in flight. With write-behind the daemon pipelines changes instead of waiting for each (§6.4.7), and 1,000/s held 5,000 small files to 13 s (B1c §8, W2); at 10,000/s the same took 2.2 s. 10,000/s still keeps one sandbox from taking a runner's disk from its sessions: the runner applies a batch file by file, each with every check (§6.7.2) |
+| **Batches** (W4) | BULKWRITE: at most **256** new files of one directory, each at most **256 KiB**; BULKUNLINK: at most **256** names of one directory. Sent only to a runner that said it accepts them | A batch over either is `MALFORMED`, a protocol error | Folding a new file's create, writes and attributes into one entry, and a directory's run of them into one message, took 5,000 small files from 10,000 requests to 27–34 messages (§6.8.6) |
 | **Prefetch files per second** | **1,000/s** per mount, bursts of **2,000**, in a bucket of its own: every file a BULKREAD or a read-ahead READ brings that no process is waiting on | Left out of the reply and named; never a delay for a waited request | B1c §7: charged to the operations bucket, one read in a directory of 10,000 files put it in debt for seconds, and unrelated requests waited up to 7.0 s (review finding 7) |
 | **Bytes per second** | Writes **64 MiB/s** and reads **128 MiB/s** per mount; per runner across all its mounts, **128 MiB/s** and **256 MiB/s** | Delayed, never refused | Above what the relay carries (B1a.3: at most 49.6 MB/s either way), so they bind only without a link (B1c §5); a runner's disk is Ceph RBD on HDD (design §1) |
 | **`fsync` per second** | FSYNC and FSYNCDIR: **20/s** per mount, bursts of **40**, in a bucket of their own | Delayed, never refused | `F_FULLFSYNC` on a Mac takes tens of milliseconds and holds up every other writer on that disk; a single caller reaches about 27/s at the Mac's round trip, so it is slowed by a quarter at most (review finding 20) |
@@ -740,8 +766,8 @@ daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, 
    (`sandbox_cli.go:518`).
 2. **Apiserver ↔ `ctl`: the supervisor's frames**: a kind byte, a big-endian u32 length and at most `MAX_FRAME` = 1 MiB
    of payload (`sandbox-exec-protocol.ts:62`, `protocol.go:37`). Kind 4 passes through both ways, one fragment (below)
-   per frame. Kind 3 (control) stays `ctl`'s own: `mounted`, and the end with its reason. The relay never logs a kind-4
-   payload, since OPEN carries K.
+   per frame. Kind 3 (control) stays `ctl`'s own: `mounted` (a reattach's `attached`), and the end with its reason.
+   The relay never logs a kind-4 payload, since OPEN carries K.
 3. **`ctl` ↔ the daemon**, over fd 3 for the first stream and over the rendezvous socket for each reattach (§6.5): a
    u32 length, then the message. `ctl` reads each message whole and writes it as kind-4 frames of its own, never
    copying raw bytes, so the daemon can neither forge a control frame nor send another kind.
@@ -1019,6 +1045,24 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
 - **Kept only when certain.** Contents are kept for a node only when they came under a **settled** generation
   (§6.3.3). The daemon drops them when a CHANGE brings another generation or says the contents may have changed
   (§6.3.8), and after any WRITE of its own (§6.3.6).
+- **An untrusted file is read through its handle.** What the cache may not keep (an unsettled generation, or a file
+  under TRUST off) the reading handle holds for a sequential reader, for at most the freshness bound (750 ms) **from
+  the reply's arrival**. Timed from the request, a 1 MiB chunk over a link slower than the bound was stale before it
+  was read, and asked for again: `cat .git/index` (6 MB) took 164 s and 37.6 MB over the relay (2026-12-10).
+- **The `.git` view is cached close to open** (2026-12-10, the coordinator's approval on task 35CIBPHhRFRi8KN5GNxxo).
+  The runner does not watch `.git` (§3.4), so no CHANGE would drop its contents; every OPEN there asks the runner
+  instead, and the generation it confirms (or a new one, which drops what was held) governs. Bytes kept under that
+  generation answer reads with no freshness bound and are kept like any other contents; a miss asks for a whole
+  1 MiB chunk. This is safe because the sandbox cannot write `.git`, git replaces the index, `HEAD` and refs by
+  rename (a new file id), pack and object files never change once named, and a write in place moves ctime. The
+  freshness a reader gets is therefore as of its OPEN, which is what git relies on. Lookups and GETATTRs in the view
+  are answered from the runner's last reply about the node (LOOKUP, GETATTR, OPEN) or a whole LISTDIR of its
+  parent, for the freshness bound from that reply's arrival, misses included; a refused request, or a child dropped
+  for any other reason, ends that. Git lists `objects/pack` and then looks up each pack's `.idx`, `.pack`, `.keep`,
+  `.promisor` and `.mtimes` and stats two, which on this repository's 61 packs was 488 of a warm status's 676
+  round trips. Elsewhere TRUST off still means every read asks the runner. Measured before it, a repeated
+  `git status` on this repository took 224 s and 25 MB over the relay and 14 s and 15.4 MB in the lab, nearly all in
+  reading `.git`; with contents close to open alone, 12.2 s and 0.14 MB in the lab, and with lookups too, 5.6 s.
 - **Budgets** (review finding 9). Bytes are the one limit for each:
   - **the tree: 1/16 of the Pod's memory limit, at most 256 MiB.** The target is **at most 512 bytes an entry**,
     so that the budget holds 500,000 entries at v1's default 4 GiB and 250,000 at 2 GiB; SUP's spec loads this
@@ -1199,8 +1243,14 @@ design gives "never stale, sometimes late" (review finding 4), so the two are st
 
 #### 6.4.1 What an answer means
 
-- **No write-behind.** The daemon answers the sandbox's kernel only after the runner's REPLY, for every request that
-  goes to the runner, and the kernel's writeback cache is never negotiated (§6.3.6).
+**Amended 2026-12-09** (§7 C11): a read-write mount now writes behind (§6.4.7). What follows held for every mutating
+request until then, and still holds for a read-only mount, for a daemon or runner that does not announce write-behind,
+and for every request that is not a change. With write-behind, "the sandbox process saw success" means "the change is
+in the daemon's journal"; what the runner promises about an id (§6.4.2) is unchanged, and the command's result
+(§6.4.7) is where a change the runner did not apply is named.
+
+- **No write-behind** (as built first; see above). The daemon answers the sandbox's kernel only after the runner's
+  REPLY, for every request that goes to the runner, and the kernel's writeback cache is never negotiated (§6.3.6).
 - **Applied** means the runner's OS call returned: the change is in the runner's file system, visible to every process
   there. It is on disk only after an FSYNC, which the runner turns into the OS's sync (§6.3.4); nothing else syncs. A
   crash of the runner's OS can lose acknowledged writes that were never synced, as it can for any program there.
@@ -1222,7 +1272,8 @@ applied at most once: perhaps once, never twice.
   waits on, or its next id when it waits on none. Every mutating id below it was answered and handed to the kernel,
   or given up (§6.4.4), so the runner may forget it. A slow read, or a TREE still streaming, therefore does not hold
   the floor (review finding 17).
-- **Window.** The table never holds more than **128** entries: the daemon does not send a mutating request while
+- **Window.** The table never holds more than **128** entries (**2,048** once write-behind is on, §6.4.7, so a
+  journal can be in flight without waiting on the window): the daemon does not send a mutating request while
   128 mutating ids at or above its floor are in the runner's hands or done, and the runner treats a 129th as a
   protocol error. One mutating request held for long (at a rate limit, in an `fsync`) lets 127 others pass and then
   holds further mutations until it ends; reads go on.
@@ -1243,7 +1294,8 @@ applied at most once: perhaps once, never twice.
 #### 6.4.3 The bounded queue
 
 - The daemon keeps at most **32** requests in the runner's hands (§4), at most 16 of them prefetch (§6.3.7), and at
-  most **32** more waiting; at most 8 of those in the runner's hands and 8 of those waiting carry WRITE data. Past that
+  most **32** more waiting (with write-behind: **256** in the runner's hands, 16 of them carrying WRITE data, and a
+  stream queue of 4,096 messages; the journal's own bound is §6.4.7's); at most 8 of those in the runner's hands and 8 of those waiting carry WRITE data. Past that
   it stops reading `/dev/fuse`, and further requests wait in the sandbox's kernel, where a signal still ends them,
   since they never reached the daemon. Its memory for requests is then at most 16 × (1 MiB + 17 KiB) of data and 48
   small requests: about 17 MiB.
@@ -1337,6 +1389,56 @@ requests are resent in id order after a reattach; and the SIGTERM and L paths. B
 applied" at four cut links (B1c §8.2) and did not build the resend, so "applied once after a resend" rests on this
 spec and on the walk. The .3 walk
 (§6.11, WALK) repeats the append case across a real deploy.
+
+#### 6.4.7 Write-behind (W3, W4; adopted 2026-12-09)
+
+The owner reopened ruling `358rUFQDvUtO6xHSnM8Zt` on 2026-12-09 and asked for write-behind as the optimization
+plan's W3 and W4: a bounded journal, every change drained before a command is reported finished, refused changes named
+in the command's result, and coalesced, batched operations (§7 C11). It is built as follows
+(`src/sandbox-init/mount_journal.go`, `mount_batch.go`, `mount_ledger.go`; `src/runner-go/mountfs/drain.go`,
+`sandbox_mount_service.go`; contract amendments W3 and W4 in `contracts/sandbox-mount/v1/README.md`).
+
+- **When it is on.** A daemon that can announces `write-behind` in its `mounted` message (and a reattach's
+  `attached`); a runner that can answers with DRAIN `id = 0` (again after each reattach), and says with `seq = 2`
+  that it takes batches. A read-only mount never writes behind. Either side older: §6.4.1 as first built.
+- **The answer.** CREATE, MKDIR, SYMLINK, WRITE, SETATTR, UNLINK, RMDIR, RENAME and an `O_TRUNC` OPEN are checked
+  against the daemon's tree first: a name the runner would refuse, `.git` and the `.git` view (§3.4), an excluded
+  name, a symlink target out of the root, an existing name, a non-empty directory, a read-only mount, and room past the
+  runner's last STATFS are refused at once, at the call. What passes is applied to the daemon's cache, written to the
+  journal and the ledger, and answered. A process reads its own changes at once. The runner's rules (§3, the denied
+  paths, §4's caps and floor, the session's mode) are still the runner's and still enforced there: a change they refuse
+  is refused **after** the call returned.
+- **The journal.** At most **2,000** changes or **64 MiB** of data. Past either, the next change waits until there is
+  room; it is never refused for it. The journal goes to the runner in order, pipelined with request ids (window 2,048,
+  §6.4.2); the runner applies it in that order and each id at most once, as before. Across a reattach (§6.5), and a
+  fallback from the direct path (§6.13.5), the unanswered entries are resent and the id table answers the ones applied.
+- **W4: folding and batches.** A new file's CREATE, the WRITEs and SETATTRs after it and its truncate fold into one
+  entry while it is still in the journal; a file created and deleted before it was sent is dropped with its UNLINK;
+  runs of new files, or of UNLINKs, in one directory go as one BULKWRITE or BULKUNLINK of at most 256 (§4). The runner
+  applies a batch entry by entry through the same checks and answers an errno per entry.
+- **Drains.** A drain waits until every change journalled before it has the runner's REPLY:
+  - at the end of every command the mounting session runs with `bg_run {sandbox}` or `orbit sandbox exec`, over every
+    mount that served it, **before the command's exit is reported**;
+  - at `sandbox_unmount` (up to 15 s), before the daemon stops;
+  - before the turn-end auto-commit (up to 30 s; its notes go to the runner's log);
+  - at FSYNC and FSYNCDIR in the daemon. gVisor sends FUSE_FSYNC without waiting for the answer, so in an Orbit
+    sandbox `fsync(2)` returns before the drain; the command's end is the drain a program can count on.
+- **Where its errors appear.** A change refused at the call fails at the call. For the rest, the command's output
+  (stderr) gets one line per kind: "N changes to the worktree were refused: path (reason), …" for what the runner
+  refused (its exit code stays the command's), and "N changes to the worktree were not applied: path, …" for what was
+  answered but never applied because the mount ended first (the daemon's list, filtered by the ids the runner
+  applied); then a command that exited 0 exits **255**. When the sandbox cannot give the list in time (the runner waits
+  30 s for it after the mount ends), the output says "some may be missing", the command exits 255, and, by the owner's
+  decision of 2026-12-10 ("Name them later", §7 C15), the runner keeps asking and posts a session notice (subtype
+  `sandbox_mount_unapplied`) naming the command and the paths once the sandbox answers. `sandbox_unmount` answers the
+  paths it could not apply (`unapplied`), and its notes when its drain did not finish.
+- **The ledger.** The daemon writes each journalled change to `<mount id>.lost.log` beside its records before it
+  answers it, so the list survives the daemon's own death (OOM, SIGKILL): `ctl` rebuilds it from the ledger. Past
+  64 MiB while the journal never empties, or after a failed write, the ledger marks itself unknown, and a killed
+  daemon's commands fall back to "some may be missing".
+- **What is still not named.** No notice comes when the session's mounts end first, when the runner process restarts
+  (the owed list is in its memory), or when the apiserver has already ended the mount's row. The notice is a session
+  event: it does not open a turn.
 
 ### 6.5 Reattach (task section 4, F8)
 
@@ -1681,6 +1783,9 @@ and `post-commit`. When a read-write mount of the worktree was attached during t
 
 ### 6.8 Round trips, figures, write-behind and `mmap`
 
+§6.8.1–§6.8.3 are B1c's design-time measurements, kept as the record of the decision they led to. What the mount does
+now, and the figures the tool descriptions and the guide quote, are §6.8.4's adopted write-behind and §6.8.6.
+
 #### 6.8.1 What B1b changed
 
 B1b's prototype sent every request across the link, and gVisor makes each wait for the one before: about 2,800
@@ -1775,7 +1880,7 @@ files, are **recorded as missed and accepted by the owner, not as met**.
   lower (B1a.1: 11.37 and 21.15 ms). The stand-in is not the product's file server.
 - **Nothing was measured on .3.** WALK times the same kinds of work there once, from each side (§6.11).
 
-#### 6.8.4 Write-behind: declined by the owner
+#### 6.8.4 Write-behind: declined on 2026-12-04, adopted on 2026-12-09
 
 Under F6 the kernel's reply follows the runner's acknowledgement. This plan put two relaxations to the owner, each
 keeping "at most once" (the id table is unchanged) and every check on the runner, and B1c measured both (B1c §8):
@@ -1800,6 +1905,25 @@ made it. Under F6, at the same cuts, no call had returned success for a change t
 limits"): **F6 stays as adopted. W1 and W2 are declined.** Inside F6, the daemon answers the SETATTR that repeats a
 CREATE's truncate (§6.3.6). The misses are stated limits (§6.12), in S22's text (§1.1), the tool descriptions and
 the agent guide. Nothing in the build queues a change ahead of the runner's reply.
+
+**Reopened and adopted** (2026-12-09, project "Sandbox worktree mount performance"; §7 C11). Production measured what
+F6 cost on 2026-12-09 (5,000 small files 697 s against 36 s on the sandbox's disk), and the owner reopened the ruling:
+build W2's idea with the guarantees W2 lacked, as the optimization plan's W3 and W4. What W2 left open is closed this
+way (§6.4.7):
+
+- "A refused create or rename cannot reach the call that made it": what the daemon can tell from its tree is refused
+  at the call; what only the runner can refuse is **named in the command's result**, path and reason.
+- "Told done but not on the runner when the link was cut": the command's exit is reported only after a drain, and
+  what the drain could not get applied is named as not applied, with exit 255 (or, when the sandbox cannot be reached,
+  "some may be missing", exit 255, and a later notice naming them).
+- §4's 1,000 operations a second, which held W2 to 13 s, is raised to 10,000 (§7 C13), and W4 folds and batches
+  changes so the runner sees one message per directory's run of new files.
+
+The tests that hold it: `TestMountW3LinkCut` (29 cases: the link cut during a 5,000-file create and a 100 MiB write,
+standing and per call, transient, daemon gives up, both give up, never back, daemon killed, sandbox back later; every
+change the command reported is on the runner or named), `TestMountW3CommandDrainRefusalsAndLoss`,
+`TestMountW3UnmountAndTurnEndCommitDrain`, and the daemon's fold, batch and per-entry refusal tests. They run the real
+daemon on the host's FUSE with a stand-in relay, not under gVisor. Figures: §6.8.6.
 
 #### 6.8.5 The `mmap` limit and its workaround
 
@@ -1846,6 +1970,40 @@ the agent guide. Nothing in the build queues a change ahead of the runner's repl
 - **The guide says**, beside answer f's advice: run nothing built into the mount; keep caches and build outputs on the
   volume or in a local directory. Make `node_modules/`, `.venv/` and `target/` local.
   §6.12 holds the text.
+
+#### 6.8.6 Figures as built (W4 and T1 labs, 2026-12-10)
+
+The latest measurements, which S22's sentence (§1.1), the tool descriptions and the guide (§6.12) quote. Neither is
+production: the release that carries W3, W4 and T1 is measured on the cluster by the project's idle and loaded
+benchmark tasks, and the guide's figures move to theirs if they differ by more than half.
+
+**Through the relay, with write-behind (W4).** Phase 0's kit (`scripts/mount-bench/bench.py`) in the gVisor lab
+(`scripts/mount-bench/lab`: runsc, a 1-CPU sandbox, the real daemon and file server, the relay modelled at 30 MB/s and
+6 ms each way), idle host, 2026-12-10, W4 at `4624d2e145`, 3 repeats, median. A mount row ends when the daemon's
+journal is empty, that is, when the runner has every change, as a command's exit does.
+
+| Row | Mount | Sandbox's disk | Ratio | W3 alone (`fd16fd7acc`) |
+| --- | ---: | ---: | ---: | ---: |
+| Create 5,000 x 4 KiB, a process per file | 24.66 s | 21.48 s | 1.1× | |
+| Create 5,000 x 4 KiB, one process | 2.29 s | 0.41 s | 5.5× | 8.03 s |
+| `rm -r` 5,000 files | 0.72 s | 0.11 s | 6.3× | 3.04 s |
+| `ls -l` 5,000 files | 1.01 s | 0.18 s | 5.5× | |
+| Read 5,000 files just created | 2.91 s | 0.67 s | 4.4× | |
+| Write 100 MiB random, `dd bs=1M`, `fsync` | 3.79 s | 1.89 s | 2.0× | 4.0 s |
+| Write 500 MiB random, `dd bs=1M`, `fsync` | 17.90 s | 12.73 s | 1.4× | |
+| Re-read 100 MiB just written, `dd bs=1M` | 2.54 s (41 MB/s) | 0.02 s | | |
+
+Before the project, under F6 on production (2026-12-09), 5,000 small files took 697 s against 36 s on the sandbox's
+disk, and re-reading a just-written 100 MiB file took 261 s.
+
+The runner received 27–34 BULKWRITE messages for 5,000 files instead of 10,000 requests. What is left in the one-process
+rows is the sandbox's own FUSE requests, about 60 µs each inside gVisor and six per file created, none of which waits
+for the runner; only a daemon outside gVisor (plan N1, not chosen) moves it. On those figures the owner changed the
+project's criterion for one-process create and `rm -r` to 8× and 3 s (2026-12-10, §7 C16).
+
+**Direct (T1).** §6.13.10's lab, before write-behind: a request 0.12–0.43 ms instead of about 13 ms on the relay;
+500 files created by one process in 0.31 s instead of 13.90 s; 100 MiB written with `fsync` in 0.58 s instead of
+6.67 s; 100 MiB re-read in 0.38 s instead of 5.97 s. The two have not been measured together.
 
 ### 6.9 Spike B1c: the design in the lab
 
@@ -2020,33 +2178,37 @@ are made inside the sandbox by `ctl`, which already holds `CAP_SYS_ADMIN` from `
 
 ### 6.12 Known limits, and the text for the tool descriptions and the agent guide
 
-The owner's decision after B1c (ruling `358rUFQDvUtO6xHSnM8Zt`): F6 stays, and what it costs is stated, not hidden.
-**The mount is for reading code, editing a modest number of files, and building with caches and outputs on the
-sandbox's volume. Bulk file generation and large writes go to the sandbox's local directories, whose contents never
-reach the worktree.** This section is where the plan states every limit; S22 carries the two sentences the owner
-confirmed (§1.1), and the tool descriptions and the agent guide carry the text at the end of this section.
+The owner's decision after B1c (ruling `358rUFQDvUtO6xHSnM8Zt`) was that what F6 costs is stated, not hidden. The
+decisions of 2026-12-09 (§7 C11–C14) replaced F6 for changes with write-behind, relaxed §4 and added the direct path
+and read-only git; the rule that every limit is stated stands. **The mount is for reading code, editing a modest
+number of files, and building with caches and outputs on the sandbox's volume. Bulk file generation and large writes
+go to the sandbox's local directories, whose contents never reach the worktree.** This section is where the plan
+states every limit; S22 carries the sentence about speed (§1.1), and the tool descriptions and the agent guide carry
+the text at the end of this section.
 
-**Speed: the four thresholds missed, and accepted by the owner as stated limits.** Measured by B1c in the lab
-(§6.8.3 has the tables and what stands behind them); nothing here is measured on .3.
+**Speed, as built** (§6.8.6: the W4 lab through the relay and the T1 lab direct; not yet measured on production).
 
-| Limit | Measured | Its threshold | Why it cannot be designed away under F6 |
-| --- | --- | --- | --- |
-| **Cloud: a first read of a directory** | Cold `grep -r` over one package: 0.41 s, **13×** the volume (5.4× of B1b's baseline). A second run: 0.12 s | 5×: missed | The bytes cross the relay at its rate: 6.8 MB at 33.8 MB/s is 0.20 s before any round trip |
-| **Cloud: creating many small files** | 5,000 files: **364 s**. With the daemon's answer to the repeated truncate (§6.3.6), which the build has: 238 s, about 48 ms a file | 5× (1.3 s): missed | Every created file waits for the runner, twice (CREATE, WRITE), and gVisor sends a program's requests one after another |
-| **Cloud: a large write** | 500 MB: 25.3 s, **7.8×**; about 47 ms per MiB | 5× (16.2 s): missed | Every MiB written waits for the runner: one round trip and the MiB at the relay's rate |
-| **Mac: creating many small files** | 5,000 files: **570 s**. With the daemon's answer to the repeated truncate: 383 s, about 77 ms a file | 20× (5.3 s): missed | As for Cloud, at the Mac's round trip |
+| Limit | Measured | Why it remains |
+| --- | --- | --- |
+| **Many small files from one process** | Creating 5,000: 2.29 s, **5.5×** the sandbox's disk; `rm -r` of them: 0.72 s, **6.3×**. A process per file: 1.1× | About 60 µs for each FUSE request inside gVisor, six per file created; no daemon inside gVisor removes it (plan N1, not chosen) |
+| **A large write** | 100 MiB with `fsync`: 3.79 s, **2.0×** through the relay (0.58 s direct, before write-behind); 500 MiB: 1.4× | The bytes cross the link at its rate before the command's exit is reported |
+| **A first read** | Re-reading 100 MiB just written: 41 MB/s through the relay, 0.38 s direct | A miss waits for its bytes at the link's rate; later reads are from the daemon's cache |
+| **Changes are behind** | A command's exit is reported after its changes are on the runner, and a runner refusal is reported in the command's output, not to the call | Write-behind (§6.4.7) |
 
-Met, for comparison: `go build` with cache and binary on the volume (1.3× from a Cloud session, 1.0× from the Mac);
-from the Mac, the cold `grep -r` (12.2×) and the 500 MB write (38.6 s, 11.9×, about 75 ms per MiB).
+B1c's figures under F6 (§6.8.3), which these replace: 364 s for 5,000 small files and 25.3 s for 500 MB from a Cloud
+session, 570 s and 38.6 s from the Mac.
 
 **The other limits**, each stated where the design gives it:
 
 | Limit | What a user meets | Where |
 | --- | --- | --- |
-| No `mmap` | A binary or shared library on the mount cannot run or load ("Function not implemented"); tools that map the files they read fail or fall back. Scripts run. `go build` is at the volume's speed only with its cache and its binary off the mount; with `GOCACHE` in the tree it fails | §6.8.5; B1b.5 |
+| Write-behind's errors | A change the runner refuses after the call returned (a denied path such as `.claude/`, the floor, a cap, a mode that became read-only) does not fail the call: the command's output names it, path and reason, and the exit code stays the command's. Changes never applied because the mount ended are named and a command that exited 0 exits 255; if the sandbox cannot say which, the output says some may be missing, exit 255, and a session notice names them later. `fsync` in the sandbox does not wait for the runner | §6.4.7 |
+| Git is read-only | `git status`, `git diff` and `git log` work; any git command that writes the repository fails with "Read-only file system". The view has no hooks and a configuration without credentials, includes or program-running keys. Commit on the runner. Every other `.git` and nested repositories are hidden | §3.4 |
+| The direct path | Only for Orbit Cloud runners, where the deployment's switch is on. A dropped direct connection falls back to the relay within about 5 s with no error to the command; runners on users' machines always use the relay | §6.13 |
+| No `mmap` | A binary or shared library on the mount cannot run or load ("Function not implemented"); tools that map the files they read fail or fall back. Scripts run. `go build` is at the volume's speed only with its cache and its binary off the mount; with `GOCACHE` in the tree it fails. The image's `git` is built without `mmap` | §6.8.5; B1b.5 |
 | A directory off the mount is not the worktree | What a command writes to a local directory, `/work`, `$HOME` or `$TMPDIR` never reaches the runner: the engine does not see it, the turn-end commit does not include it, and it goes with the sandbox. Copy out what the session needs | §6.8.5 |
 | Staleness | An answer can show the worktree up to 2 s behind the runner. A change made through another hard link outside the mount, or through a shared mapping, can take 2 minutes, and a mapped store that does not move the file's times is not seen until the file changes again. A command the mounting session starts sees what finished before it | §6.3.8 |
-| Answers can wait | Up to 2 s while the runner's side changes in a burst (a target); up to 60 s while the relay is down, then `EIO` | §6.3.8, §6.5 |
+| Answers can wait | Up to 2 s while the runner's side changes in a burst (a target); a change while the journal is full (2,000 changes or 64 MiB); up to 60 s while the link is down, then `EIO` | §6.3.8, §6.4.7, §6.5 |
 | What ends a mount | A runner update or restart; an apiserver or network outage longer than 60 s; the daemon's death; the run's stop; the session's end. Programs with files open get `EIO` or `ENOTCONN`. A standing mount is made again, up to 3 times in 10 minutes; a per-call mount is not | §6.4.5, §6.6.4 |
 | The mount's start | The tree loads before the mount reports ready: 0.2 to 3.6 s for 107,510 entries in the lab. Past 500,000 entries, or past the tree's memory, directories load on first use | §6.3.7 |
 | Memory | The daemon may take up to an eighth of the sandbox's memory, plus about 20 MiB; it counts against the Pod's limit | §6.6.6 |
@@ -2061,28 +2223,42 @@ from the Mac, the cold `grep -r` (12.2×) and the 500 MB write (38.6 s, 11.9×, 
 | No undo, and what the mount exposes | S22's own text | §1.1 |
 
 **The text for the tool descriptions** (`sandbox_create`'s and `sandbox_wake`'s `mount`, `sandbox_mount`, `bg_run`'s
-`mount`, `orbit sandbox mount --help`). RUN writes it and pins it with a spec; DOCS reviews it. First S22's "What
-this exposes" paragraph, word for word (§1.1). Then:
+`mount`, `orbit sandbox mount --help`; `src/runner-go/sandbox_tools.go`, pinned against this file by
+`TestMountDescriptionsAndInputs`). First S22's "What this exposes" paragraph, word for word (§1.1). Then:
 
 > Use the mount to read code, to edit a modest number of files, and to build with caches and outputs on the sandbox's
 > volume. Send bulk file generation and large writes to the sandbox's local directories (`/work`, `$HOME`, `$TMPDIR`,
 > or a directory named in `mountLocal`): nothing written there reaches the worktree, so copy out what the session
 > needs. A binary on the mount cannot run.
 
-**The text for the agent guide** (DOCS; `docs/agent-tools-guide.md` and the guide the catalog serves). In the guide's
-own layout, saying this:
+Then, in this order: the figures of §6.8.6 (`mountSpeed`); the direct path and its fallback (`mountDirect`); local
+directories (`mountLocalAdvice`); write-behind and where its errors appear (`mountWriteBehind`); read-only git
+(`mountGit`); ignored files and freshness. `sandbox_unmount`'s description says it waits up to 15 s for queued changes
+and names any it could not apply, and `orbit sandbox exec --help` says a command's exit waits for its changes and is
+255 when some did not reach the worktree.
+
+**The text for the agent guide** (the `guide` tool's sandboxes topic, `src/runner-go/agent_guide.go`, which reuses the
+same constants, and `docs/agent-tools-guide.md`). In the guide's own layout, saying this:
 
 > **What the mount is for.** `/mnt/worktree` is the session's worktree on its runner, read and written over the
 > sandbox's connection. Use it to read code, to edit a modest number of files, and to build and test with caches and
 > outputs on the sandbox's volume.
 >
-> **What it is slow at.** Every created file and every MiB written waits for the runner.
+> **How fast it is.** In the lab, through the relay, 5,000 small files from one process took about 2.3 s against
+> 0.4 s on the sandbox's disk, deleting them 0.7 s, and 100 MiB written with `fsync` about 3.8 s against 1.9 s. On the
+> direct path a Cloud runner can use, a request takes under 0.5 ms instead of about 13 ms. A first read waits for its
+> bytes at the link's rate; later reads are served from memory.
 >
-> - Creating a file costs about 50 ms from a Cloud session and about 80 ms from a Mac: 5,000 small files take 4 to 10
->   minutes.
-> - Writing costs about 47 ms per MiB from a Cloud session and 75 ms from a Mac: a 500 MB write takes 25 to 40 s.
-> - The first read of a directory waits for its files at the connection's rate, a few tenths of a second for a
->   package of source files. Later reads are served from memory.
+> **Changes are written behind.** A create, write, rename or delete is answered once the sandbox has queued it, and
+> reaches the runner behind it. The sandbox refuses at once what it can tell the runner would refuse. The mounting
+> session's `bg_run` and `orbit sandbox exec` report a command's exit only once its changes are on the runner. A
+> change the runner refused afterwards (a read-only path such as `.claude/`, no space left, a cap) is named in the
+> command's output; changes that never reached the worktree are named and the command exits 255; if the sandbox
+> could not say which, a notice in the session names them later. `fsync` in the sandbox does not wait for the runner.
+>
+> **Git is read-only.** `git status`, `git diff` and `git log` work in `/mnt/worktree`; `git commit`, `git add`,
+> `git checkout` and every other command that writes the repository fail with "Read-only file system". Commit on the
+> runner.
 >
 > **Where bulk work goes.** Bulk file generation and large writes go to the sandbox's local directories: `/work`,
 > `$HOME`, `$TMPDIR`, or a directory of the worktree you name in `mountLocal` (for example `node_modules/`,
@@ -2102,17 +2278,17 @@ own layout, saying this:
 >
 > **What ends it.** A runner update or restart, or the service being unreachable for more than a minute, ends the
 > mount: programs with files open get an I/O error and must open them again. A mount made with the sandbox comes
-> back by itself; a mount made for one call does not.
+> back by itself; a mount made for one call does not. Losing the direct path is not an end: the mount moves to the
+> relay.
 >
 > **Other differences from a local disk.** File locks do not cross between the sandbox and the runner, so do not
 > run a package manager on both sides at once. Extended attributes, hard links, `fallocate` and `O_TMPFILE` are
-> refused. The engine's configuration, git hooks, hook managers' files and CI files are read-only, and `.git` is not
-> shown.
+> refused. The engine's configuration, git hooks, hook managers' files and CI files are read-only, and nested
+> repositories are not shown.
 
-The figures in the guide are the lab's, rounded: about 48 and 77 ms a file (238 s and 383 s for 5,000 with the
-daemon's answer to the repeated truncate; 364 s and 570 s without it, which is the "10 minutes"), and B1c's 47 and
-75 ms per MiB. If WALK's timings on .3 differ by more than half, DOCS changes the guide's figures to WALK's and says
-so in its evidence; S22's sentence gives ranges wide enough to stand.
+The figures are §6.8.6's, rounded. If the project's benchmarks on the cluster (idle and loaded) differ from them by
+more than half, the guide's figures change to the cluster's; S22's sentence ("seconds", "about twice") is worded to
+stand either way.
 
 ### 6.13 The direct path: a Cloud runner straight to the sandbox (T1)
 
@@ -2157,7 +2333,8 @@ Runners on users' machines are not in the cluster: for them the relay is the onl
 1. `op=mount` makes the mount through the relay (§6.2.2, §6.2.3). The apiserver's `mounted` control says
    `direct: true` when the deployment's switch is on (§6.13.7) and the caller is a Cloud runner the path reaches: its
    authenticated instance's mapping is on the Kubernetes backend, in this deployment's cluster and runners' namespace.
-   Otherwise the runner never asks.
+   Otherwise the runner never asks. A reattach's `attached` says it too, so a mount whose first relay was lost before
+   `mounted` still goes direct (contract amendment 2026-12-10).
 2. Once the tree is loaded (§6.3.8), the runner opens a second exec WebSocket, `op=mount-direct&id=<mount id>`. It is
    a control socket: kind 3 both ways, never kind 4.
 3. The apiserver checks that the caller is the mounting session (403 `SANDBOX_MOUNT_NOT_YOURS`), that the mount's row
@@ -2277,6 +2454,10 @@ lost its claim, or whose control connection is lost later, changes nothing for t
   asks (409 `SANDBOX_MOUNT_DIRECT_UNAVAILABLE`).
 - A command that binds port 7420 in the sandbox before the daemon does leaves that mount without a direct path: the
   grant says so and the relay goes on.
+- **The owner's decision** (2026-12-10, ruling `35C6PGN02feHu6yZqFiHd`, "Turn it on with the final release"; §7 C12):
+  the switch ships off, as every upgrade does, and the project's final release turns it on in production: it sets
+  `sandbox.mountDirect` in the Cloud runner profile and applies the direct path's kit and its admission webhook to the
+  cluster. It changes only Orbit Cloud runners; runners on users' machines stay on the relay.
 
 #### 6.13.8 What it changes in the threat model
 
@@ -2379,7 +2560,7 @@ Each is answered in §6; the pointer follows the question.
    means applied to the runner's OS, `fsync` only on `FSYNC`; after a runner restart or past the reattach limit the
    mount answers `EIO` and no mutating request is replayed, unless part 2 persists the id table, with reasons. The
    fault-injection spec that drops the acknowledgement after apply, per opcode. **Answered:** §6.4. What relaxing it
-   would buy was measured and declined by the owner: §6.8.4.
+   would buy was measured and declined by the owner: §6.8.4; adopted on 2026-12-09 as write-behind (C11, §6.4.7).
 3. **Reattach (F8).** The challenge-response in which the daemon proves it knows the per-mount secret and the runner
    never sends it first; the attach epoch; its own immediate-retry reattach rather than the CLI's 1–15 s backoff
    (`sandbox_cli.go`), sized by B1a's restart stall. **Answered:** §6.5; L = 60 s, from B1a.4's measured stall.
@@ -2413,7 +2594,7 @@ Each is answered in §6; the pointer follows the question.
 
 ### For the coordinator, to put to the owner
 
-Every question below is answered; none is open.
+Every question below is answered; none is open. C11–C17 record the decisions of 2026-12-09 and 2026-12-10.
 
 C1–C5 were answered by the owner on 2026-12-04 (ruling `358cUgJGlWXqhSAHfLmWE`, "as written"):
 
@@ -2432,7 +2613,7 @@ as known limits"):
 
 - **C6. Write-behind** (§6.8.4). Keep F6 and state the misses, or relax it as W1 or W2. **Answer:** F6 stays; W1 and
   W2 are declined; the daemon answers the SETATTR that repeats a CREATE's truncate, inside F6 (§6.3.6); the four
-  misses are stated limits (§6.12).
+  misses are stated limits (§6.12). **Superseded on 2026-12-09 by C11.**
 - **C7. Local directories** (§6.8.5) show the sandbox's own directory at a worktree path and hide the runner's, as an
   exclude does. **Answer:** the same ruling sends bulk file generation and large writes "to the sandbox's local
   directories", so they are within S22 as confirmed (review finding 16). They are kept per worktree (§6.2.3).
@@ -2448,6 +2629,35 @@ recommended"):
   §6.7.10).
 - **C10. The decision's number** (review finding 13). **Answer:** the next free number when DOCS lands (S36),
   not S26 (§1).
+
+The owner's decisions of 2026-12-09 for project "Sandbox worktree mount performance" (its instructions, "which
+supersede earlier ones"), and the rulings that project recorded on 2026-12-10:
+
+- **C11. Write-behind, reopened.** Ruling `358rUFQDvUtO6xHSnM8Zt` is reopened. **Answer:** build write-behind as W3 and
+  W4: a bounded journal, every change drained before a command is reported finished, refused changes named in the
+  command's result, coalesced and batched operations; update §6.4, §6.8.4, S22's wording and the tool descriptions
+  (§6.4.7, §6.8.4, §1.1, §6.12).
+- **C12. The direct path.** **Answer** (2026-12-09): acceptable only if the architecture is elegant and robust: the
+  relay stays the fallback, the existing mount proof authenticates it, and losing it mid-run must not fail a command
+  (§6.13). On 2026-12-10 (ruling `35C6PGN02feHu6yZqFiHd`): turn it on in production with the project's final
+  release (§6.13.7).
+- **C13. §4's limits.** **Answer:** 1,000 operations a second and 32 in flight may be relaxed. Now 10,000 a second,
+  bursts of 20,000, counted per file, and 256 in flight (§4).
+- **C14. Git in the sandbox.** **Answer:** read-only only: a read-only, filtered `.git` view (this worktree's `HEAD`
+  and index, the shared objects and refs read-only, the configuration without credentials and program-running keys,
+  no hooks) so that `git status`, `git diff` and `git log` work, with a `git` built with `NO_MMAP`; no git command that
+  changes the repository, and no forwarding of git writes to the runner (§3.4).
+- **C15. A sandbox out of reach past the runner's wait** (2026-12-10, ruling `35CCyQzdPbIRJjFC16AsB`). When the
+  daemon's list of unapplied changes cannot be read in time, what should the command's result do? **Answer:** "Name
+  them later": the result says some may be missing and exits non-zero, and a session notice names the paths once the
+  sandbox can be reached (§6.4.7).
+- **C16. Small files from one process** (2026-12-10, ruling `35CFKYfDgr1WByv4RRAAZ`). W4 met 2× for a process per file
+  but not for one-process create (5.5×) or `rm -r` (6.3×), whose floor is gVisor's FUSE cost. **Answer:** change the
+  project's criterion to the measured result: at most 8× and under 3 s (§6.8.6).
+- **C17. Accepted inside the design** (2026-12-09): git's configuration read at most once per 50 ms (A4c, §6.7.7), the
+  sandbox's own written bytes kept in the daemon's cache (A7, §6.3.7), and CPU, IO and memory priority for the runner
+  over batch work on hosts Orbit manages (A5). **Not chosen:** a local replica with two-way sync (N2), a daemon on the
+  node (N1), a change to gVisor (N5).
 
 ## 8. Where the review findings land
 

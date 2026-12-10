@@ -40,12 +40,13 @@ func requestedMountEnd(err error) bool {
 }
 
 type mountLink struct {
-	ctx     context.Context
-	conn    *websocket.Conn
-	mounted func(features []string)
-	offered func() // the apiserver's `mounted` offered the direct path (plan §6.13)
-	mu      sync.Mutex
-	failure error
+	ctx      context.Context
+	conn     *websocket.Conn
+	features func(features []string) // the daemon's additions to contract v1, from `mounted` or `attached`
+	mounted  func()
+	offered  func() // the apiserver offered the direct path (plan §6.13), in `mounted` or `attached`
+	mu       sync.Mutex
+	failure  error
 }
 
 func (l *mountLink) ReadFragment() ([]byte, error) {
@@ -75,11 +76,16 @@ func (l *mountLink) ReadFragment() ([]byte, error) {
 				return nil, l.remember(&mountEnd{reason: "protocol", message: "The mount relay sent an invalid control message."})
 			}
 			switch c.Type {
-			case "mounted":
+			case "mounted", "attached":
+				// `attached` is a reattach's (ctl mount-attach): what `mounted` says, which a mount whose
+				// first relay was lost during the tree load never heard. The handshake, not it, is ready.
 				if c.Direct && l.offered != nil {
 					l.offered()
 				}
-				l.mounted(c.Features)
+				l.features(c.Features)
+				if c.Type == "mounted" {
+					l.mounted()
+				}
 			case "end":
 				return nil, l.remember(&mountEnd{reason: c.Reason, message: c.Message, unapplied: c.Unapplied})
 			case "error":
@@ -193,8 +199,7 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 		return nil, nil, err
 	}
 	ws.SetReadLimit(mountfs.MaxFragmentData + 2)
-	l := &mountLink{ctx: ctx, conn: ws, mounted: func(features []string) {
-		c.server.PeerFeatures(features)
+	l := &mountLink{ctx: ctx, conn: ws, features: c.server.PeerFeatures, mounted: func() {
 		c.readyOnce.Do(func() { close(c.ready) })
 	}, offered: func() { c.offered.Store(true) }}
 	stop := context.AfterFunc(attempt, func() { l.Close() })
@@ -212,7 +217,7 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 	} else if reattach {
 		// ctl mount-attach sends no `mounted`, and ctl mount's can be lost with its relay. The handshake
 		// reached the daemon that holds K, which ctl leaves running only once its mount and binds are in place.
-		l.mounted(nil)
+		l.mounted()
 	}
 	return l, lost, err
 }
@@ -316,6 +321,7 @@ func (c *mountClient) run(ctx context.Context) error {
 		if !mountRetryable(err) {
 			return err
 		}
+		why, since := err, time.Now()
 		err = retryMount(ctx, time.Now, waitMount, func(d time.Duration) time.Duration {
 			return min(time.Second, time.Duration(float64(d)*(0.8+rand.Float64()*0.4)))
 		}, func(attempt context.Context) error {
@@ -339,6 +345,8 @@ func (c *mountClient) run(ctx context.Context) error {
 			}
 			return err
 		}
+		logln(fmt.Sprintf("[mount] %s: the stream was lost (%v); attached again through the relay after %s", c.id, why,
+			time.Since(since).Round(time.Millisecond)))
 		cur = link
 	}
 }

@@ -394,7 +394,7 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		if k.op == fAccess && d.accessEnosys {
 			return nil, disableFuseOpcode
 		}
-		if !trusted && !rootGetattrCached {
+		if !trusted && !rootGetattrCached && !(closeToOpen(n, trusted) && d.recent(n.seenAt)) {
 			_, e := d.attrsRequest(k, opGetattr, b, n)
 			if e != 0 {
 				return nil, e
@@ -575,9 +575,19 @@ func (d *mountDaemon) attrsRequest(k *fuseCall, op uint16, b *requestBody, n *mo
 		if !n.gone {
 			entry := n.mountProtoEntry
 			entry.Attrs, entry.Gen = *r.Attrs, *r.Gen
-			d.cache.put(b.Path, entry, op == opOpen && b.OpenTruncate, false)
+			if c := d.cache.put(b.Path, entry, op == opOpen && b.OpenTruncate, false); c != nil {
+				c.seenAt = d.now()
+			}
 		}
 	}})
+	if e != 0 {
+		// The runner no longer knows the file as the cache does: neither the node nor a listing of
+		// its parent may answer the next lookup (gitSeen).
+		n.seenAt = time.Time{}
+		if n.parent != nil {
+			n.parent.listedAt = time.Time{}
+		}
+	}
 	return r, e
 }
 
@@ -589,7 +599,9 @@ func (d *mountDaemon) remoteLookup(k *fuseCall, p mountPath) (*mountNode, unix.E
 	}
 	var n *mountNode
 	_, e := d.request(k, opLookup, &requestBody{Parent: p[:len(p)-1], Name: p[len(p)-1]}, rpcOptions{chunk: func(r *replyBody) {
-		n = d.cache.put(p, *r.Entry, false, false)
+		if n = d.cache.put(p, *r.Entry, false, false); n != nil {
+			n.seenAt = d.now()
+		}
 	}, finish: func(r *replyBody) {
 		if r.Errno == uint32(unix.ENOENT) {
 			d.cache.remove(d.cache.find(p))
@@ -617,6 +629,7 @@ func (d *mountDaemon) lookup(k *fuseCall, parent *mountNode, cp mountPath) (*mou
 	case parent.local:
 		return nil, unix.ENOENT
 	case child != nil && (child.local || child.localParent && child.Gen.ID == (mountFileID{})):
+	case d.gitSeen(parent, child, cp):
 	case !d.cache.trusted(cp) || d.cache.unseen[child]:
 		var e unix.Errno
 		child, e = d.remoteLookup(k, cp)
@@ -721,6 +734,9 @@ func (d *mountDaemon) loadDir(k *fuseCall, n *mountNode, listing *mountHandle) u
 			}
 			delete(missing, n.children[entry.Name])
 			child := d.cache.put(cp, entry, false, false)
+			if child != nil {
+				child.seenAt = d.now()
+			}
 			if listing != nil {
 				ino := entry.Gen.ID.Ino
 				if child != nil {
@@ -751,6 +767,9 @@ func (d *mountDaemon) loadDir(k *fuseCall, n *mountNode, listing *mountHandle) u
 		}
 		n.partial = n.evictions != evictions
 		n.listed = true
+		if !n.partial {
+			n.listedAt = d.now()
+		}
 	}})
 	if e != 0 {
 		return e

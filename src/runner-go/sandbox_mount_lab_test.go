@@ -327,9 +327,10 @@ func (l *labRelay) relay(w http.ResponseWriter, r *http.Request, op, id string) 
 			continue
 		}
 		var c struct {
-			Mounted json.RawMessage `json:"mounted"`
-			End     json.RawMessage `json:"end"`
-			Error   *string         `json:"error"`
+			Mounted  json.RawMessage `json:"mounted"`
+			Attached json.RawMessage `json:"attached"`
+			End      json.RawMessage `json:"end"`
+			Error    *string         `json:"error"`
 		}
 		if json.Unmarshal(p, &c) != nil {
 			continue
@@ -352,6 +353,15 @@ func (l *labRelay) relay(w http.ResponseWriter, r *http.Request, op, id string) 
 				m["direct"] = true
 			}
 			l.event("ctl mounted")
+			s.say(m, 0)
+		case c.Attached != nil: // a reattach's, which the apiserver passes on as it passes `mounted`
+			m := map[string]any{}
+			_ = json.Unmarshal(c.Attached, &m)
+			m["type"] = "attached"
+			if l.direct != "" {
+				m["direct"] = true
+			}
+			l.event("ctl attached")
 			s.say(m, 0)
 		case c.End != nil:
 			var e struct{ Reason, Message string }

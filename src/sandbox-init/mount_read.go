@@ -56,8 +56,44 @@ func (d *mountDaemon) wrote(n *mountNode, b *requestBody, r *replyBody, at time.
 	}
 }
 
+// underDotGit reports whether n is in the read-only `.git` view at the worktree root.
+func underDotGit(n *mountNode) bool {
+	for ; n.parent != nil && n.parent.parent != nil; n = n.parent {
+	}
+	return n.parent != nil && n.Name == ".git"
+}
+
+// closeToOpen reports whether reads of n may be answered from the shared cache with no freshness
+// bound: an untrusted file in the `.git` view. The runner does not watch it, so no CHANGE would
+// tell the cache it moved on; instead every OPEN of it asks the runner for its generation, and a
+// different generation discards what the cache held (applyGeneration, cache.update). Bytes kept
+// under the generation an OPEN confirmed are then the file's contents for that open. The sandbox
+// cannot write `.git`; git replaces the index, HEAD and refs by rename (a new file id), pack and
+// object files never change once named, and a write in place moves ctime: each is a new generation.
+func closeToOpen(n *mountNode, trusted bool) bool {
+	return !trusted && !n.local && underDotGit(n)
+}
+
+// gitSeen reports whether a lookup of cp in the `.git` view may be answered from the cache with no
+// request: the runner described the child, or listed the whole parent, within the freshness bound
+// (§6.3.8), timed from the reply's arrival. A GETATTR of such a node is answered the same way. Git
+// lists objects/pack and then looks up each pack five times (.idx, .pack, .keep, .promisor,
+// .mtimes) and stats two, a round trip each without this. It is no looser than the kernel's own
+// entry cache, which may keep any lookup for t_k, and an OPEN still asks the runner (closeToOpen).
+func (d *mountDaemon) gitSeen(parent, child *mountNode, cp mountPath) bool {
+	if cp[0] != ".git" || d.cache.trusted(cp) || d.cache.unseen[child] {
+		return false
+	}
+	if child != nil {
+		return !child.local && d.recent(child.seenAt)
+	}
+	return parent.loading == 0 && !parent.partial && d.recent(parent.listedAt)
+}
+
 // readChunk takes one READ reply in stream order. What the shared cache cannot keep (an unsettled
-// or untrusted file) the handle keeps for its next reads, for at most the freshness bound (A2).
+// or untrusted file) the handle keeps for its next reads, for at most the freshness bound (A2),
+// counted from the reply's arrival: over a link slower than the bound, a chunk timed from its
+// request would be stale before the reader got to it, and asked for again.
 func (d *mountDaemon) readChunk(h *mountHandle, n *mountNode, revision, off uint64, asked uint32, r *replyBody, shared bool, at time.Time) {
 	if n.gone || n.revision != revision || r.Gen.ID != n.Gen.ID {
 		d.stats.dropped++
@@ -71,7 +107,7 @@ func (d *mountDaemon) readChunk(h *mountHandle, n *mountNode, revision, off uint
 		d.stats.notKept++
 	}
 	if h != nil {
-		d.hold(h, off, r.Data, len(r.Data) < int(asked), at)
+		d.hold(h, off, r.Data, len(r.Data) < int(asked), d.now())
 	}
 }
 
@@ -181,15 +217,18 @@ func (d *mountDaemon) bulk(k *fuseCall, n *mountNode, off uint64, size uint32) (
 // read answers a kernel READ. Only an answer from what the daemon holds needs a fresh view: the
 // runner's own answer is current by construction, and bytes asked for less than the freshness
 // bound ago hold every runner change older than that bound, so neither waits for a PONG (A1).
+// A file in the `.git` view is the exception: what the cache holds is current as of its OPEN
+// (closeToOpen), and needs no fresh view.
 func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted bool) ([]byte, unix.Errno) {
 	n := h.n
 	seq := b.Offset == h.nextRead
 	h.nextRead = b.Offset + uint64(b.Size)
-	shared := trusted || n.gone // whether the shared cache may answer
+	c2o := closeToOpen(n, trusted)
+	shared := trusted || n.gone || c2o // whether the shared cache may answer
 	for {
 		if shared && (n.Gen.Settled || n.own) {
 			if data, ok, at := d.cache.cached(n, b.Offset, b.Size); ok {
-				if d.recent(at) || d.viewFresh() {
+				if c2o || d.recent(at) || d.viewFresh() {
 					d.stats.cacheHits++
 					if seq {
 						d.readAhead(h, b.Offset)
@@ -232,7 +271,7 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 		b.Path, b.ID = n.path(), n.Gen.ID
 	}
 	d.stats.cacheMisses++
-	if shared && n.Attrs.Size <= smallFile {
+	if shared && !c2o && n.Attrs.Size <= smallFile {
 		data, ok, e := d.bulk(k, n, b.Offset, b.Size)
 		if e != 0 || ok {
 			return data, e
@@ -241,7 +280,7 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 	want := b.Size
 	// Ask for a whole chunk when what is not wanted now can be kept: in the shared cache, or in
 	// the handle for a reader that goes on in order (A2). Otherwise only what the kernel asked.
-	if seq || trusted && (n.Gen.Settled || n.own) {
+	if seq || (trusted || c2o) && (n.Gen.Settled || n.own) {
 		b.Size = maxReadSize
 	}
 	revision, off, asked, at := n.revision, b.Offset, b.Size, d.now()
@@ -283,7 +322,7 @@ func (d *mountDaemon) readAhead(h *mountHandle, from uint64) {
 		h.aheadNext = from + maxReadSize // the reader went past it, or jumped
 	}
 	trusted := d.cache.trusted(n.path()) && !d.cache.unseen[n] || n.local
-	shared := trusted || n.gone
+	shared := trusted || n.gone || closeToOpen(n, trusted)
 	for ; h.aheadNext < limit; h.aheadNext += maxReadSize {
 		off := h.aheadNext
 		if h.ahead[aheadSlot(off)] != nil {

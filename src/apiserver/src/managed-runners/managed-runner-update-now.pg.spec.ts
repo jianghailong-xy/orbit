@@ -780,9 +780,11 @@ test('an owner\'s Update Now moves an idle Orbit Cloud runner onto the current i
     assert.equal(k.cluster.count('create', 'pods'), podsMade + 1, 'one Pod made, after the report');
     const next = pod()!;
     assert.equal(next.metadata.uid, awake.podUid);
+    // A fresh start (attempt 0) on a volume a READY generation already initialized omits init-volume
+    // (shouldOmitVolumeInit), so the runner container is the Pod's one image.
     assert.deepEqual(
       podImages(next),
-      [profile.runner.image, profile.runner.image],
+      [profile.runner.image],
       'the next Pod is made from the image the profile names now',
     );
     assert.deepEqual(

@@ -163,6 +163,9 @@ no client reattached to in that time. When it cannot say how the command ended, 
   "the command was killed after 10 minutes without a client"
   "connection to the sandbox lost; the command's state is unknown"
   "the sandbox ran out of memory and stopped; wake it with more cpu (memory follows cpu)"
+With a read-write worktree mount, exec reports the command's exit only once every change it made through the mount
+is on the runner. It names any change the runner refused, and exits 255 instead of 0 when some changes did not reach
+the worktree.
 
 Flags:
   -t       A terminal (pty) for the command.
