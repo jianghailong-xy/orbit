@@ -100,7 +100,7 @@ type harness struct {
 func newHarness(t *testing.T, tune func(a *Agent)) *harness {
 	t.Helper()
 	root := t.TempDir()
-	a := New("win2025-dev", "test", filepath.Join(root, "exec"))
+	a := New("win11-dev", "test", filepath.Join(root, "exec"))
 	a.Root = root
 	if runtime.GOOS != "windows" {
 		if err := os.MkdirAll(filepath.Join(root, "c"), 0o755); err != nil {
@@ -122,7 +122,7 @@ func newHarness(t *testing.T, tune func(a *Agent)) *harness {
 		h.endCommands()
 		a.Close()
 	})
-	if m := h.control(); m.Hello == nil || m.Hello.Proto != wire.Proto || m.Hello.Profile != "win2025-dev" {
+	if m := h.control(); m.Hello == nil || m.Hello.Proto != wire.Proto || m.Hello.Profile != "win11-dev" {
 		t.Fatalf("the first message is %+v, not the agent's hello", m)
 	}
 	return h

@@ -2,7 +2,7 @@
 # elevated, after the first logon: the O5 toolchain from this cfg ISO, each installer checked against tools.sha256
 # (image.lock's tool lines); the evaluation activated; BitLocker off; a record of what was installed in
 # C:\orbit\toolchain.json; and C: compacted and shrunk to about 12 GiB free. Every step can run again on the same disk.
-param([Parameter(Mandatory)][ValidateSet('win2025-dev', 'win11-dev')][string]$Profile)
+param([Parameter(Mandatory)][ValidateSet('win11-dev')][string]$Profile)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $tools = Join-Path $PSScriptRoot 'tools'
@@ -36,7 +36,7 @@ function Install-Msi([string]$name) {
 }
 
 $os = Get-CimInstance Win32_OperatingSystem
-$edition = @{ 'win2025-dev' = 'Windows Server 2025 Datacenter Evaluation'; 'win11-dev' = 'Windows 11 Enterprise Evaluation' }[$Profile]
+$edition = @{ 'win11-dev' = 'Windows 11 Enterprise Evaluation' }[$Profile]
 if ($os.Caption -notlike "*$edition*") { throw "This is $($os.Caption), not $edition." }
 "$($os.Caption) $($os.Version), for $Profile"
 
@@ -114,8 +114,7 @@ Step 'activation' {
     "$($license.Name): activated, $([math]::Round($days, 1)) days left"
 }
 
-# Only client editions have System Restore: Server's Disable-ComputerRestore exists, and says it is not supported.
-if ($os.ProductType -eq 1) {
+if (Get-Command Disable-ComputerRestore -ErrorAction SilentlyContinue) {
     Step 'System Restore off' {
         Disable-ComputerRestore -Drive 'C:\'
         vssadmin.exe delete shadows /all /quiet | Out-Null

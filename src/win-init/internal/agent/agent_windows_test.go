@@ -50,7 +50,7 @@ func TestPortOverANamedPipe(t *testing.T) {
 	defer host.Close()
 
 	root := t.TempDir()
-	a := New("win2025-dev", "test", filepath.Join(root, "exec"))
+	a := New("win11-dev", "test", filepath.Join(root, "exec"))
 	if err := a.Start(); err != nil {
 		t.Fatal(err)
 	}

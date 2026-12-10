@@ -17,7 +17,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 lock=$here/image.lock
 [[ $# == 3 ]] || die "Expected PROFILE BAKER COMMIT."
 profile=$1 baker=$2 commit=$3
-case "$profile" in win2025-dev|win11-dev) ;; *) die "Unknown profile $profile." ;; esac
+case "$profile" in win11-dev) ;; *) die "Unknown profile $profile." ;; esac
 [[ "$baker" =~ ^[A-Za-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ]] || die "Name the baker image by digest."
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Name the commit by its full hash."
 [[ $(id -u) == 0 ]] || die "Run as root on the node."
