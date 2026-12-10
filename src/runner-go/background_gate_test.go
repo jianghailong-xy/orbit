@@ -76,6 +76,10 @@ type gateFixture struct {
 	mu    sync.Mutex
 	mode  string
 	wakes []bgWake
+	// kinds is each sandbox's kind as the job service reads it (sandboxKindFor); a sandbox not named is Linux, and
+	// lookups counts the reads.
+	kinds   map[string]string
+	lookups int
 }
 
 // recordingHolds remembers which door each hold came through.
@@ -127,6 +131,15 @@ func newGateFixture(t *testing.T, mode string) *gateFixture {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			return f.mode
+		},
+		sandboxKind: func(id string) (string, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.lookups++
+			if kind, ok := f.kinds[id]; ok {
+				return kind, nil
+			}
+			return sandboxKindLinux, nil
 		}}
 	stop, err := startBgJobService(ctx, f.svc, f.socket, filepath.Join(dir, "bg.token"))
 	if err != nil {

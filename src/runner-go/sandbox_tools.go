@@ -96,6 +96,15 @@ const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that l
 // CLI's refusal: the owner reads it as the sandbox's title (docs/sandbox-design.md §5, §9).
 const sandboxPurposeAdvice = "say what you will do in the sandbox, in one short sentence, for example \"Run the apiserver pg specs for the canary fix\""
 
+// sandboxWindowsAdvice is how a Windows sandbox is used (docs/windows-sandbox-design.md §8), in sandbox_create's
+// description and the guide's sandbox topic.
+const sandboxWindowsAdvice = "For Windows, create with kind windows (profile " + windowsProfile + ", the default and only one; its size is fixed). " +
+	"bg_run {sandbox} runs the command as a PowerShell 7 script (pwsh -NoLogo -NoProfile -NonInteractive -Command) in C:\\work when it exists, " +
+	"and the job exits with $LASTEXITCODE when a native command set one, else 1 when the command threw or its last statement failed; use cmd /c for batch files. Windows paths are C:/work/…: " +
+	"orbit sandbox cp ID:C:/work/out.txt ./out and orbit sandbox exec ID -w C:/work. seed checkout clones the checkout into C:\\work. " +
+	"orbit sandbox screenshot ID --out PATH captures the screen as a PNG, and orbit sandbox reset ID restores the clean machine, removing the checkout and installed programs. " +
+	"Windows takes no mount, wake or adb, and stopping it discards it."
+
 // sandboxPurposeMax is the longest purpose the server keeps, in characters.
 const sandboxPurposeMax = 200
 
@@ -223,7 +232,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
 		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, and its position."},
 	}
-	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID"}}
+	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID", "WINDOWS"}}
 	view["profile"] = map[string]any{"type": []string{"string", "null"}}
 	view["mount"] = map[string]any{"type": "object", "description": "The current mount or the last mount that ended unexpectedly: mountId, sessionId, mode, since, state, attached, unwatched, memory (budgetBytes and heldBytes), endedAt and endReason."}
 	sandboxOut := obj(view, "id", "state")
@@ -232,30 +241,31 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	return []map[string]interface{}{
 		{
 			"name": "sandbox_create",
-			"description": "Create an Android emulator for APK testing, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
+			"description": "Create an Android emulator for APK testing, a Windows 11 machine for Windows tests, native builds and desktop apps, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
 				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
-				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux, run commands with bg_run {sandbox: id}, which records " +
-				"the job you cite as evidence. purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
+				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux and Windows, run commands with bg_run {sandbox: id}, which records " +
+				"the job you cite as evidence. " + sandboxWindowsAdvice + " purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
 				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
 				"Stop it when you are done. " + sandboxQueueAdvice + " " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes. " + mountDescription,
 			"inputSchema": obj(map[string]interface{}{
-				"kind":    map[string]any{"type": "string", "enum": []string{"linux", "android"}, "default": "linux"},
-				"profile": map[string]any{"type": "string", "enum": []string{"api36-phone", "api36-tablet"}},
+				"kind":    map[string]any{"type": "string", "enum": []string{"linux", "android", "windows"}, "default": "linux"},
+				"profile": map[string]any{"type": "string", "enum": []string{"api36-phone", "api36-tablet", windowsProfile}, "description": "Android: api36-phone (default) or api36-tablet. Windows: " + windowsProfile + ", the default and only profile. Not for Linux."},
 				"mount":   mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
-				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
-				"cpu":        num("Cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 10 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
+				"image":      map[string]interface{}{"type": "string", "description": "Linux only: the image to start from. Default orbit-sandbox."},
+				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 10 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
-				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work (read the warning above); none, the default, copies nothing."},
+				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, or C:\\work on Windows (read the warning above); none, the default, copies nothing. Not for Android."},
 			}, "purpose"),
 			"outputSchema": sandboxOut,
 		},
 		{
 			"name": "sandbox_wake",
 			"description": "Wake a stopped Linux sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
+				"Android and Windows sandboxes are discarded on stop and never wake: create a new one. " +
 				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
 				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
 				"The sandbox then runs for this session. " + sandboxQueueAdvice + " cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
@@ -314,7 +324,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"annotations": map[string]interface{}{"readOnlyHint": true},
 		},
 		{
-			"name": "sandbox_mount", "description": "Mount this session's worktree in a running sandbox at /mnt/worktree. Ask for readOnly to keep it read-only. Plan, Default and Don't Ask refuse writes while in that mode. " + mountDescription,
+			"name": "sandbox_mount", "description": "Mount this session's worktree in a running Linux sandbox at /mnt/worktree; Android and Windows take no mount. Ask for readOnly to keep it read-only. Plan, Default and Don't Ask refuse writes while in that mode. " + mountDescription,
 			"inputSchema": obj(map[string]any{"id": idProp, "readOnly": map[string]any{"type": "boolean"}, "exclude": excludes, "local": locals}, "id"),
 		},
 		{
@@ -332,7 +342,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		{
 			"name": "sandbox_stop",
-			"description": "Stopping Android discards its apps and data. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
+			"description": "Stopping Android discards its apps and data, and stopping Windows its files and installed programs. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
 				"(30 days). sandbox_wake brings it back. Stop a sandbox when you are done with it.",
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": sandboxOut,
@@ -407,21 +417,43 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 		kind := "linux"
 		if _, ok := args["kind"]; ok {
 			kind = getString(args, "kind")
-			if kind != "linux" && kind != "android" {
-				return "", "", nil, errors.New("kind must be linux or android")
+			if kind != "linux" && kind != "android" && kind != "windows" {
+				return "", "", nil, errors.New("kind must be linux, android or windows")
 			}
 			body["kind"] = strings.ToUpper(kind)
 		}
 		if _, ok := args["profile"]; ok {
 			profile := getString(args, "profile")
-			if kind != "android" || (profile != "api36-phone" && profile != "api36-tablet") {
-				return "", "", nil, errors.New("profile requires kind android and must be api36-phone or api36-tablet")
+			switch kind {
+			case "android":
+				if profile != "api36-phone" && profile != "api36-tablet" {
+					return "", "", nil, errors.New("an Android profile is api36-phone or api36-tablet")
+				}
+			case "windows":
+				if profile != windowsProfile {
+					return "", "", nil, errors.New("The Windows profile is " + windowsProfile + ".")
+				}
+			default:
+				return "", "", nil, errors.New("profile requires kind android (api36-phone or api36-tablet) or kind windows (" + windowsProfile + ")")
 			}
 		}
 		if kind == "android" {
 			for _, key := range []string{"image", "cpu", "seed", "mount", "mountExclude", "mountLocal"} {
 				if _, ok := args[key]; ok {
 					return "", "", nil, fmt.Errorf("%s is a Linux sandbox option", key)
+				}
+			}
+		}
+		if kind == "windows" {
+			// Refused here, before any mount check reads the checkout (docs/windows-sandbox-design.md §8).
+			for _, key := range []string{"mount", "mountExclude", "mountLocal"} {
+				if _, ok := args[key]; ok {
+					return "", "", nil, errors.New(sandboxWindowsMountMessage)
+				}
+			}
+			for _, key := range []string{"image", "cpu"} {
+				if _, ok := args[key]; ok {
+					return "", "", nil, errors.New(sandboxWindowsFixedMessage)
 				}
 			}
 		}
@@ -454,6 +486,12 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 		id := strings.TrimSpace(getString(args, "id"))
 		if !sandboxIDPattern.MatchString(id) {
 			return nil, fmt.Errorf("%s needs the sandbox's id", name)
+		}
+		if name == "sandbox_mount" {
+			// A mount is local work on this runner: a sandbox that takes none says so before it starts.
+			if _, err := sandboxKindCheck(t, sessionID, id, "mount"); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
 		}
 		if name == "sandbox_unmount" && (sessionID == "" || os.Getenv(envBgSocket) == "") {
 			c := newSandboxExecClientFor(t, id, sessionID, nil, nil, nil)
@@ -494,6 +532,12 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 		if len(config) > 0 {
 			if sessionID == "" {
 				return nil, errors.New("Mount options require a session with its own worktree.")
+			}
+			if name == "sandbox_wake" {
+				// The mount check reads this session's checkout: a Windows sandbox, which never wakes, says so first.
+				if _, err := sandboxKindCheck(t, sessionID, getString(args, "id"), "wake"); err != nil {
+					return nil, fmt.Errorf("%s: %w", name, err)
+				}
 			}
 			if _, err := mountSocketCall(mountCheckOp, config); err != nil {
 				return nil, err

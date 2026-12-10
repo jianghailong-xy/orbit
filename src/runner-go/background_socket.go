@@ -84,6 +84,11 @@ type bgJobService struct {
 	mode     func() string
 	engine   string
 	t        *Transport
+
+	// sandboxKinds is each sandbox's kind, as sandboxKindFor read it; sandboxKind, when set, reads one (the tests').
+	sandboxKinds sync.Map
+	sandboxKind  func(id string) (string, error)
+
 	// Who is asking, for the hosted job of a call that waits for the owner (startOwnerWait).
 	agentID            string
 	taskID             string
@@ -305,6 +310,23 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 		if err := validateBgJobSpec(spec); err != nil {
 			return bgSocketResponse{Error: err.Error()}
 		}
+		if sandbox != "" {
+			// The sandbox's kind decides the shell, before the gate's card and before anything runs here
+			// (docs/windows-sandbox-design.md §8): read, never guessed.
+			kind, err := s.sandboxKindFor(sandbox)
+			if err != nil {
+				return bgSocketResponse{Error: err.Error()}
+			}
+			if refusal := sandboxKindRefusal(kind, "run"); refusal != "" {
+				return bgSocketResponse{Error: refusal}
+			}
+			if mount != "" {
+				if refusal := sandboxKindRefusal(kind, "mount"); refusal != "" {
+					return bgSocketResponse{Error: refusal}
+				}
+			}
+			spec.SandboxKind = kind
+		}
 		// The gate on every job, whoever asks (background_gate.go).
 		verdict := s.admit(spec)
 		if verdict.refusal != "" {
@@ -397,6 +419,27 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 
 // sandboxJobRefusal refuses what a bg_run {sandbox} call may not carry: a cwd (its command runs in /work) and env (no
 // variable of this machine's reaches the sandbox, and the card shows the command alone).
+// sandboxKindFor is a bg_run {sandbox} job's sandbox kind: one GET through this session's runner credential, kept for
+// the service's life, since a sandbox's kind never changes.
+func (s *bgJobService) sandboxKindFor(id string) (string, error) {
+	if kind, ok := s.sandboxKinds.Load(id); ok {
+		return kind.(string), nil
+	}
+	lookup := s.sandboxKind
+	if lookup == nil {
+		if s.t == nil {
+			return "", fmt.Errorf("this runner has no control plane to read sandbox %s's kind through", id)
+		}
+		lookup = func(id string) (string, error) { return sandboxKindOf(s.t, publicID(s.sessionID), id) }
+	}
+	kind, err := lookup(id)
+	if err != nil {
+		return "", fmt.Errorf("reading sandbox %s's kind: %w", id, err)
+	}
+	s.sandboxKinds.Store(id, kind)
+	return kind, nil
+}
+
 func sandboxJobRefusal(args map[string]interface{}) error {
 	if strings.TrimSpace(getString(args, "cwd")) != "" {
 		return errors.New("cwd is not taken with sandbox: the command runs in /work in the sandbox; put a cd in the command to run elsewhere")
