@@ -17,6 +17,8 @@ func configureSessionProcessTree(cmd *exec.Cmd) {
 	}
 }
 
+func detachControllingTerminal(*exec.Cmd) {}
+
 func terminateSessionProcessTree(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return os.ErrProcessDone

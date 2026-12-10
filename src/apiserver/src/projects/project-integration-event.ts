@@ -280,6 +280,7 @@ export function checkFinishedText(check: {
   exitCode: number | null;
   expectedExitCode: number;
   timedOut: boolean;
+  killed?: boolean;
   durationMs: number;
 }): string {
   const label = check.scope === 'BASELINE'
@@ -288,6 +289,12 @@ export function checkFinishedText(check: {
   if (check.skipped === 'PATHS_EXEMPT') return `${label} skipped · only exempt paths changed`;
   if (check.skipped === 'TASK_EXEMPT') return `${label} skipped · this task is exempt: ${check.reason ?? ''}`;
   if (check.timedOut) return `${label} timed out after ${durationText(check.durationMs)}`;
+  if (check.killed) {
+    const code = check.exitCode == null ? 'SIGKILL' : `exit ${check.exitCode}`;
+    return check.scope === 'BASELINE'
+      ? `${label} · killed (${code}) · ${durationText(check.durationMs)}`
+      : `${label} killed · ${code} · ${durationText(check.durationMs)}`;
+  }
   if (check.scope === 'BASELINE' && check.exitCode != null) {
     return `${label} · ${check.exitCode === check.expectedExitCode ? 'passes' : 'also fails'}`;
   }
@@ -366,6 +373,9 @@ export function resultText(input: {
     case 'CHECK_FAILED':
       return 'Check failed · nothing was pushed';
     case 'ERROR':
+      if (input.errorCode === 'CHECK_KILLED') {
+        return 'Check was killed (likely out of memory) · CHECK_KILLED';
+      }
       return `Stopped with an error${input.errorCode ? ` · ${input.errorCode}` : ''}`;
     case 'CANCELLED':
       return 'Stopped · not landed';

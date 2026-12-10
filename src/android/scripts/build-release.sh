@@ -14,9 +14,9 @@ done
 [[ $ORBIT_ANDROID_SIGNING_PURPOSE != test || $ORBIT_ANDROID_APPLICATION_ID == *.upgradetest ]] || {
   echo 'Temporary test signing requires an isolated *.upgradetest application ID' >&2; exit 2;
 }
-# Update rehearsals only: the updater reads a stand-in for GitHub on the device loopback (adb reverse).
-update_api=${ORBIT_ANDROID_UPDATE_API:-https://api.github.com}
-[[ $update_api == https://api.github.com || ( $ORBIT_ANDROID_SIGNING_PURPOSE == test && $update_api =~ ^http://127\.0\.0\.1:[1-9][0-9]{0,4}$ ) ]] || {
+# Update rehearsals only: the updater reads a stand-in on the device loopback (adb reverse).
+update_api=${ORBIT_ANDROID_UPDATE_API:-https://dl.orbitd.io}
+[[ $update_api == https://dl.orbitd.io || ( $ORBIT_ANDROID_SIGNING_PURPOSE == test && $update_api =~ ^http://127\.0\.0\.1:[1-9][0-9]{0,4}$ ) ]] || {
   echo 'ORBIT_ANDROID_UPDATE_API is only for a test-signed rehearsal: http://127.0.0.1:<port>' >&2; exit 2;
 }
 [[ $ORBIT_ANDROID_VERSION_NAME =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ && ${#ORBIT_ANDROID_VERSION_NAME} -le 32 ]] || {
@@ -93,8 +93,8 @@ config = (p / 'BuildConfig.java').read_text()
 assert f'SOURCE_SHA = "{source}"' in config and 'SOURCE_DIRTY = false' in config
 assert f'VERSION_NAME = "{version}"' in config and f'VERSION_CODE = {code};' in config
 update_api = re.search(r'UPDATE_API = "([^"]*)"', config)[1]
-assert update_api == os.environ.get('ORBIT_ANDROID_UPDATE_API', 'https://api.github.com'), 'BuildConfig.UPDATE_API differs'
-assert update_api == 'https://api.github.com' or os.environ['ORBIT_ANDROID_SIGNING_PURPOSE'] == 'test'
+assert update_api == os.environ.get('ORBIT_ANDROID_UPDATE_API', 'https://dl.orbitd.io'), 'BuildConfig.UPDATE_API differs'
+assert update_api == 'https://dl.orbitd.io' or os.environ['ORBIT_ANDROID_SIGNING_PURPOSE'] == 'test'
 firebase = {name: os.environ.get(f'ORBIT_ANDROID_FIREBASE_{name}', '') for name in
             ('APP_ID', 'API_KEY', 'PROJECT_ID', 'SENDER_ID', 'ANDROID_PACKAGE')}
 for name, value in firebase.items():

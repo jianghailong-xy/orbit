@@ -311,6 +311,10 @@ export function LoginPage() {
         </div>
       </form>
       <footer className="login-footer">
+        <a href="/download">Download apps</a>
+        <span className="login-footer-sep" aria-hidden="true">
+          ·
+        </span>
         <a href="/privacy">Privacy</a>
       </footer>
     </div>

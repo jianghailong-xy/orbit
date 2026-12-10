@@ -5318,6 +5318,8 @@ export interface IntegrationCheckResult extends Omit<IntegrationCheckSpec, 'time
   reason?: string;
   exitCode: number | null;
   timedOut: boolean;
+  /** True when the check (or a process in its tree) ended by SIGKILL / exit 137 or an observed OOM kill. */
+  killed?: boolean;
   durationMs: number;
   /** The last 16 KB of combined output — what a person reads to know why it is red. */
   outputTail: string;

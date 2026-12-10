@@ -839,12 +839,36 @@ public final class APIClient: @unchecked Sendable {
     /// A guest's message — text, images uploaded through `uploadGuestAttachment`, or both — a turn of
     /// the owner's session, which restarts it when it has ended. No images omits `attachmentIds`.
     /// Web parity: `sendGuestTurn`.
+    /// `nextTurn` queues it behind a running turn (`intent: NEXT_TURN`, the guest's Queue); left out,
+    /// the server puts it into the running turn when it can. `skipTranslation` / `optimizedTranslation`
+    /// carry an unedited ✦ result (D2), as on the owner's send.
     @discardableResult
     public func sendGuestTurn(_ sessionID: String, clientTurnId: String, content: String,
-                              attachmentIds: [String] = []) async throws -> GuestTurnAccepted {
+                              attachmentIds: [String] = [], nextTurn: Bool = false,
+                              skipTranslation: Bool = false,
+                              optimizedTranslation: String? = nil) async throws -> GuestTurnAccepted {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
-                                              attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+                                              attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds,
+                                              intent: nextTurn ? "NEXT_TURN" : nil,
+                                              skipTranslation: skipTranslation ? true : nil,
+                                              optimizedTranslation: optimizedTranslation))
+    }
+
+    /// Send one of the guest's own queued messages into the turn running now. With no turn left to
+    /// join it is refused 409 `CURRENT_WORK_UNAVAILABLE` (with its `reason`) and stays queued; a 404
+    /// is "no longer shared". Web parity: `steerGuestTurn`.
+    @discardableResult
+    public func steerGuestTurn(_ sessionID: String, turnId: String) async throws -> GuestTurnAccepted {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/steer")
+    }
+
+    /// A guest's ✦ Optimize: the draft improved from the shared transcript's turns only. Refused 404
+    /// (no live invitation), 409 `PROMPT_OPTIMIZER_OFF`, 400, 429 `PROMPT_OPTIMIZER_DAILY_LIMIT` and 422.
+    /// Web parity: `optimizeGuestPrompt`.
+    public func optimizeGuestPrompt(_ sessionID: String, draft: String) async throws -> PromptOptimization {
+        try await post("guest-sessions/\(sessionID)/prompt-optimizations",
+                       body: GuestPromptOptimizationRequest(draft: draft))
     }
 
     /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner

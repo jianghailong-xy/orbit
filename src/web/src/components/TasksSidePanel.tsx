@@ -7,6 +7,7 @@ import {
   DeleteOutlined,
   DesktopOutlined,
   DisconnectOutlined,
+  DownloadOutlined,
   ExclamationCircleFilled,
   FolderAddOutlined,
   FolderOutlined,
@@ -1420,6 +1421,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                 </span>
               ),
               onSelect: () => navigate(MODEL_ROUTING_PAGE.path),
+            },
+            // Native client downloads (Mac, iPhone/iPad, Android), one click from the account menu.
+            {
+              key: 'download-apps',
+              icon: <DownloadOutlined />,
+              label: 'Download apps',
+              onSelect: () => navigate('/download'),
             },
             // The full help center (board help-center 01 ⓪②), where a reader who looks in the account menu finds it.
             {
