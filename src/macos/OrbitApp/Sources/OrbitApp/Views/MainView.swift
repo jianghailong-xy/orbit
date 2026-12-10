@@ -41,7 +41,7 @@ struct MainView: View {
     /// Whether `MacPagePanel` currently has room to dock the task right sidebar beside the conversation.
     @State private var macTaskSidebarRoomy = false
     /// The sidebar's width as dragged on the Mac, starting at the web's 280pt rail.
-    @State private var macSidebarWidth: CGFloat = OrbitTokens.Sidebar.width
+    @State private var macSidebarWidth: CGFloat = MacChromeLayout.webSidebarWidth
     /// Whether the main window is currently in native macOS fullscreen (traffic lights hidden).
     @State private var macWindowFullScreen = false
     /// True during a sidebar collapse/expand animation so `MacPagePanel` defers intermediate
@@ -936,6 +936,12 @@ enum MacChromeLayout {
     static func bandOverhang(onRow rowHeight: CGFloat) -> CGFloat {
         (panelHeaderHeight - rowHeight) / 2
     }
+
+    /// The web's sidebar as it opens: `DEFAULT_SIDEBAR_WIDTH` (src/web/src/lib/sidebarWidth.ts), which the app's rail
+    /// and the Settings nav take at run time over `.app-nav`'s 264 (`OrbitTokens.Sidebar.width`). With it the panel
+    /// starts where the web's does, 280 across the window, so the session list's day head and titles are on the
+    /// web's columns (task 35CVXGwW: 284 / 318 against the web's 301 / 337 at 264).
+    static let webSidebarWidth: CGFloat = 280
 
     /// Horizontal gap between `[🔍]` and `[◧]` at the trailing edge of the open sidebar's top bar.
     static let sidebarTopBarActionGap: CGFloat = 4
