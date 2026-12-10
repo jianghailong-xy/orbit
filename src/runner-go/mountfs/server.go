@@ -144,18 +144,18 @@ type flight struct {
 
 // A Server serves one mount of one worktree.
 type Server struct {
-	cfg    Config
-	clk    *clock
-	root   *root
+	cfg     Config
+	clk     *clock
+	root    *root
 	pol     *policy
 	git     *gitConfig
 	gitView *gitView
 	lim     *limits
-	tune   tuning
-	ids    *idTable
-	w      *watcher
-	seed   maphash.Seed
-	locals []Path
+	tune    tuning
+	ids     *idTable
+	w       *watcher
+	seed    maphash.Seed
+	locals  []Path
 
 	ctx      context.Context // the mount's life
 	cancel   context.CancelFunc
