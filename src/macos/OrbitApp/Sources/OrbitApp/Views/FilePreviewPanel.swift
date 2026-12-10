@@ -33,8 +33,28 @@ struct FilePreviewPanel: View {
     @State private var data: Data?
     @State private var failed = false
     @State private var attempt = 0
-    @State private var zoom: FilePreviewZoom = .fit
+    @State private var zoom: FilePreviewZoom
     @State private var bodyWidth: CGFloat = 0
+
+    init(
+        file: FilePreviewRequest,
+        back: FilePreviewBackTarget? = nil,
+        expanded: Bool = false,
+        onExpandedChange: ((Bool) -> Void)? = nil,
+        onClose: @escaping () -> Void,
+        isDialog: Bool = false,
+        preloadedData: Data? = nil,
+        initialZoom: FilePreviewZoom = .fit
+    ) {
+        self.file = file
+        self.back = back
+        self.expanded = expanded
+        self.onExpandedChange = onExpandedChange
+        self.onClose = onClose
+        self.isDialog = isDialog
+        self.preloadedData = preloadedData
+        _zoom = State(initialValue: initialZoom)
+    }
 
     private var subtitle: String {
         FilePreviewLogic.subtitle(name: file.name, path: file.path, mime: file.mime)
