@@ -1,26 +1,15 @@
 import Foundation
 import OrbitKit
 
-/// Manages the local runner this Mac may host — the native-only half. Reads ~/.orbit/config.json
-/// and runner.log, drives `launchctl` via `Process`, and can enroll + start this Mac in one click
-/// (using the Mac's default name, checking for account name conflicts first, writing `0600` config
-/// with `autoInstallEngines: true`, then downloading and starting the LaunchAgent). All parsing and
-/// path logic lives in OrbitKit and is unit-tested; this is the macOS IO/Process glue.
+/// Manages this Mac's background Orbit connection — the native-only half. Reads ~/.orbit/config.json
+/// and runner.log, drives `launchctl` via `Process`, and connects this Mac in one click (using this
+/// Mac's default name, automatically suffixing on any name conflict so existing machines are never
+/// silently replaced, writing `0600` config with `autoInstallEngines: true`, then downloading and
+/// starting the LaunchAgent). All parsing and path logic lives in OrbitKit and is unit-tested; this
+/// is the macOS IO/Process glue.
 @MainActor
 @Observable
 final class RunnerControl {
-    /// A pending enrollment whose requested name already exists on the signed-in account.
-    /// Kept open so the owner can either confirm re-registration or switch to a safe name.
-    struct NameConflict: Equatable {
-        let requestedName: String
-        let suggestedName: String
-        let deviceInfo: DeviceInfo
-        let userCode: String
-        let deviceCode: String
-        let interval: Int
-        let expiresIn: Int
-    }
-
     private(set) var config: RunnerConfig?
     private(set) var status: ServiceStatus = .notLoaded
     private(set) var serverRunner: Runner?
@@ -29,18 +18,16 @@ final class RunnerControl {
     private(set) var logLines: [String] = []
 
     var enrolling = false
-    /// Human-readable progress while enrolling or installing, shown in both the menu bar and manager.
+    /// Human-readable progress while connecting or starting, shown in both the menu bar and window.
     private(set) var enrollStage: String?
-    /// Non-nil when the chosen name is already on the account and awaits an explicit decision.
-    private(set) var nameConflict: NameConflict?
     private(set) var unregistering = false
     var message: String?
     /// An install (download → verify → unpack → LaunchAgent) is under way.
     private(set) var installing = false
-    /// Why the last install put nothing in place, said for the runner manager's Try Again row.
+    /// Why the last install put nothing in place, said for the window's Try Again row.
     private(set) var installError: String?
 
-    /// Fired after enrollment, install, or unregister so the main app's runner list stays fresh.
+    /// Fired after connect, install, or disconnect so the main app's machine list stays fresh.
     var onRunnerChanged: (() -> Void)?
 
     let defaultRunnerName: String
@@ -63,8 +50,8 @@ final class RunnerControl {
         self.hostName = rawHost.isEmpty ? self.defaultRunnerName : rawHost
         self.processorCount = max(1, ProcessInfo.processInfo.processorCount)
         // Read the local config up front (a tiny file read) so `hasLocalRunner` is correct on the
-        // first render — the tray shows the runner's name immediately and the manager doesn't flash
-        // its setup screen before the async `refresh()` lands.
+        // first render — the tray shows this Mac's name immediately and the window doesn't flash
+        // its connect screen before the async `refresh()` lands.
         self.config = RunnerEnvironment.readConfig(at: paths)
     }
 
@@ -87,7 +74,7 @@ final class RunnerControl {
         LaunchdPlist.domain(installed: try? String(contentsOf: paths.plistFile, encoding: .utf8), uid: uid)
     }
 
-    /// Re-read config + log, query the service state, and (if enrolled for this server) the server record.
+    /// Re-read config + log, query the service state, and (if connected to this server) the server record.
     func refresh() async {
         config = RunnerEnvironment.readConfig(at: paths)
         logLines = RunnerEnvironment.readLogTail(at: paths, lines: 200)
@@ -110,12 +97,13 @@ final class RunnerControl {
         }
     }
 
-    /// One-click start: if this Mac isn't enrolled yet, enroll with the default name (pausing only
-    /// on a name conflict); if the service isn't installed yet, download + install it; otherwise
-    /// enable and bootstrap the LaunchAgent.
+    /// One-click connect / start: if this Mac isn't connected yet, connect with its default name
+    /// (automatically adding a numeric suffix if that name is already taken on the account); if the
+    /// background service isn't installed yet, download + install it; otherwise enable and bootstrap
+    /// the LaunchAgent.
     func start() async {
         if !hasLocalRunner {
-            await enroll(name: defaultRunnerName, allowReplace: false)
+            await enroll(name: defaultRunnerName)
             return
         }
         if !serviceInstalled {
@@ -127,28 +115,28 @@ final class RunnerControl {
         await refresh()
     }
 
-    // bootout and kickstart wait for the runner to leave, and with work in flight it first finishes
+    // bootout and kickstart wait for the service to leave, and with work in flight it first finishes
     // what it can: up to a minute (`LaunchdPlist.exitTimeOut`).
     func stop() async {
-        message = "Stopping. A runner with work in flight can take up to a minute."
+        message = "Stopping. Active sessions can take up to a minute to finish."
         _ = await Self.launchctl(Launchctl.bootout(domain: domain, plistPath: paths.plistFile.path))
         message = nil
         await refresh()
     }
 
     func restart() async {
-        message = "Restarting. A runner with work in flight can take up to a minute."
+        message = "Restarting. Active sessions can take up to a minute to finish."
         _ = await Self.launchctl(Launchctl.kickstartRestart(domain: domain))
         message = nil
         await refresh()
     }
 
-    /// Remove this Mac's local runner: stop and delete the LaunchAgent, best-effort delete the
-    /// server record (when pointing at this server), and remove `~/.orbit/config.json`.
+    /// Disconnect this Mac: stop and delete the LaunchAgent, best-effort remove the server record
+    /// (when pointing at this server), and remove `~/.orbit/config.json`.
     func unregister() async {
         guard let cfg = config, !unregistering else { return }
         unregistering = true
-        message = "Unregistering runner…"
+        message = "Disconnecting this Mac…"
         defer { unregistering = false }
 
         let targetDomain = domain
@@ -166,24 +154,22 @@ final class RunnerControl {
         status = .notLoaded
         logLines = []
         installError = nil
-        nameConflict = nil
         message = nil
         onRunnerChanged?()
     }
 
-    /// Install + start the background runner service entirely from the app — no Terminal. Downloads
-    /// the runner from this server's /dl (`APIClient.downloadRunner`: version.json, then this Mac's
+    /// Install + start the background service entirely from the app — no Terminal. Downloads the
+    /// binary from this server's /dl (`APIClient.downloadRunner`: version.json, then this Mac's
     /// `orbit-darwin-<arch>.gz`, checked against the manifest's sha256), unpacks it to the
-    /// user-writable `~/.orbit/bin/orbit` that the runner then updates itself, writes the LaunchAgent
-    /// plist (the Swift port of `orbit register`'s `installLaunchd`), then enables + bootstraps it
-    /// (RunAtLoad starts it). A failed download or check installs nothing and leaves `installError`,
-    /// which the runner manager shows beside Try Again.
+    /// user-writable `~/.orbit/bin/orbit` that updates itself afterwards, writes the LaunchAgent
+    /// plist, then enables + bootstraps it (RunAtLoad starts it). A failed download or check
+    /// installs nothing and leaves `installError`, which the window shows beside Try Again.
     func installService() async {
         guard !installing else { return }
         installing = true
         installError = nil
         message = nil
-        enrollStage = "Downloading and verifying runner…"
+        enrollStage = "Setting up background service…"
         defer {
             installing = false
             if !enrolling { enrollStage = nil }
@@ -198,7 +184,7 @@ final class RunnerControl {
             let binFile = paths.binFile
             try await Task.detached { try RunnerDownload.unpack(gzip, to: binFile) }.value
 
-            enrollStage = "Installing background service…"
+            enrollStage = "Starting background service…"
             let path = LoginPath.assemble(loginPath: await Self.loginShellPath(), home: NSHomeDirectory())
             let plist = LaunchdPlist.make(label: RunnerPaths.launchdLabel, programPath: paths.binFile.path,
                                           orbitHome: paths.home.path, home: NSHomeDirectory(),
@@ -210,7 +196,7 @@ final class RunnerControl {
             installError = error.errorDescription
             return
         } catch {
-            installError = "Install failed — \(error.localizedDescription)"
+            installError = "Setup failed — \(error.localizedDescription)"
             return
         }
         // bootout any stale instance first so a reinstall replaces it cleanly; enable clears any
@@ -232,12 +218,12 @@ final class RunnerControl {
         }
         await refresh()
         if status.running {
-            message = "Runner service installed and started."
+            message = "Connected and running."
         } else {
             let detail = lastBootstrap.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            message = detail.isEmpty ? "Runner service installed." : "Service installed; launchctl: \(detail)"
+            message = detail.isEmpty ? "Background service installed." : "Service installed; launchctl: \(detail)"
         }
-        enrollStage = "Waiting for runner heartbeat…"
+        enrollStage = "Waiting for connection…"
         await refreshUntilOnline()
         onRunnerChanged?()
     }
@@ -303,20 +289,19 @@ final class RunnerControl {
         }.value
     }
 
-    /// One-app enrollment: verify `~/.orbit` is writable, open a device session, check for a name
-    /// conflict (pausing for explicit confirmation unless `allowReplace` is true), self-approve as
-    /// the signed-in user, poll immediately for the credential, write `0600` config with
-    /// `autoInstallEngines: true`, then download, install, and start the LaunchAgent.
-    func enroll(name: String, allowReplace: Bool = false) async {
+    /// One-click connect: verify `~/.orbit` is writable, pick an unused name (automatically adding
+    /// a numeric suffix on conflict without interrupting the user or replacing another machine),
+    /// self-approve as the signed-in user, poll immediately for the credential, write `0600` config
+    /// with `autoInstallEngines: true`, then download and start the background service.
+    func enroll(name: String) async {
         guard !enrolling, !installing else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            message = "Runner name can't be empty."
+            message = "Name can't be empty."
             return
         }
 
         enrolling = true
-        nameConflict = nil
         message = nil
         installError = nil
         enrollStage = "Checking local storage…"
@@ -327,86 +312,37 @@ final class RunnerControl {
 
         do {
             try RunnerEnvironment.checkConfigStorageWritable(at: paths)
-            enrollStage = "Authorizing this Mac…"
-            let start = try await api.deviceStart(
-                DeviceStartRequest(name: trimmed, hostname: hostName,
-                                   maxConcurrent: processorCount, version: "macos-client"))
+            enrollStage = "Connecting this Mac…"
+            var knownNames = (try? await api.runners().map(\.name)) ?? []
 
-            if !allowReplace {
+            for _ in 0..<5 {
+                let candidate = LocalRunnerName.nextAvailable(base: trimmed, existingNames: knownNames)
+                let start = try await api.deviceStart(
+                    DeviceStartRequest(name: candidate, hostname: hostName,
+                                       maxConcurrent: processorCount, version: "macos-client"))
+
+                // Double-check against the server in case another machine registered concurrently.
                 let info = try await api.deviceEnrollment(userCode: start.userCode)
                 if info.nameConflict == true {
-                    let existingNames = (try? await api.runners().map(\.name)) ?? [trimmed]
-                    let suggested = LocalRunnerName.nextAvailable(base: trimmed, existingNames: existingNames)
-                    nameConflict = NameConflict(
-                        requestedName: trimmed,
-                        suggestedName: suggested,
-                        deviceInfo: info,
-                        userCode: start.userCode,
-                        deviceCode: start.deviceCode,
-                        interval: start.interval,
-                        expiresIn: start.expiresIn
-                    )
-                    return
+                    try? await api.denyDevice(userCode: start.userCode)
+                    knownNames.append(candidate)
+                    continue
                 }
+
+                try await approveAndFinish(
+                    userCode: start.userCode,
+                    deviceCode: start.deviceCode,
+                    interval: start.interval,
+                    expiresIn: start.expiresIn,
+                    requestedName: candidate
+                )
+                return
             }
 
-            try await approveAndFinish(
-                userCode: start.userCode,
-                deviceCode: start.deviceCode,
-                interval: start.interval,
-                expiresIn: start.expiresIn,
-                requestedName: trimmed
-            )
+            message = "Couldn't pick an unused name — try renaming this Mac."
         } catch {
-            message = "Setup failed — \(APIClient.failureReason(error))"
+            message = "Couldn't connect — \(APIClient.failureReason(error))"
         }
-    }
-
-    /// Confirm replacing the existing runner credential when `nameConflict` was surfaced.
-    func confirmReRegister() async {
-        guard let conflict = nameConflict, !enrolling, !installing else { return }
-        nameConflict = nil
-        enrolling = true
-        message = nil
-        installError = nil
-        enrollStage = "Re-registering this Mac…"
-        var retryFresh = false
-        do {
-            try await approveAndFinish(
-                userCode: conflict.userCode,
-                deviceCode: conflict.deviceCode,
-                interval: conflict.interval,
-                expiresIn: conflict.expiresIn,
-                requestedName: conflict.requestedName
-            )
-        } catch APIError.http(404, _) {
-            // The pending code expired while waiting for confirmation; start a fresh replace.
-            retryFresh = true
-        } catch {
-            message = "Re-registration failed — \(APIClient.failureReason(error))"
-        }
-        enrolling = false
-        enrollStage = nil
-        if retryFresh {
-            await enroll(name: conflict.requestedName, allowReplace: true)
-        }
-    }
-
-    /// Resolve a name conflict by picking a different name (either the suggested suffix or custom).
-    func enrollAfterConflict(name: String) async {
-        await dismissPendingConflict()
-        await enroll(name: name, allowReplace: false)
-    }
-
-    /// Abandon a pending name-conflict prompt and deny its open device code on the server.
-    func cancelNameConflict() async {
-        await dismissPendingConflict()
-    }
-
-    private func dismissPendingConflict() async {
-        guard let pending = nameConflict else { return }
-        nameConflict = nil
-        try? await api.denyDevice(userCode: pending.userCode)
     }
 
     private func approveAndFinish(userCode: String, deviceCode: String, interval: Int,
@@ -437,19 +373,19 @@ final class RunnerControl {
                 try RunnerEnvironment.writePrivateConfig(cfg, to: paths)
                 config = cfg
                 serverRunnerMissing = false
-                await installService()   // download + verify the runner, write + load the LaunchAgent
+                await installService()   // download + verify the binary, write + load the LaunchAgent
                 return
             case .denied:
-                message = "Enrollment was denied."
+                message = "Connection was denied."
                 return
             case .expired:
-                message = "Enrollment expired — try again."
+                message = "Connection timed out — try again."
                 return
             case .pending, .none:
                 continue
             }
         }
-        message = "Enrollment timed out."
+        message = "Connection timed out."
     }
 
     /// The user's login-shell PATH (`$SHELL -lc 'printf %s "$PATH"'`), so the launchd service can

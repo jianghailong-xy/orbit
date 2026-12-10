@@ -142,7 +142,7 @@ struct OrbitApp: App {
 
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —
         // so the menu-bar tray's "Manage…" can open it whether or not the main window is around.
-        Window("Local runner", id: Self.runnerWindowID) {
+        Window("This Mac", id: Self.runnerWindowID) {
             RunnerManagerWindow().environment(model)
         }
 

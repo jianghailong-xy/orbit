@@ -1,8 +1,8 @@
 import SwiftUI
 import OrbitKit
 
-/// Content of the runner-manager `Window` (opened from the menu-bar tray). Binds to the app's
-/// shared `RunnerControl`; before sign-in there's no instance, so it prompts to sign in.
+/// Content of the "This Mac" `Window` (opened from the menu-bar tray). Binds to the app's shared
+/// `RunnerControl`; before sign-in there's no instance, so it prompts to sign in.
 struct RunnerManagerWindow: View {
     @Environment(AppModel.self) private var model
 
@@ -10,26 +10,24 @@ struct RunnerManagerWindow: View {
         if let control = model.runnerControl {
             RunnerControlPane(control: control, accountEmail: model.user?.email)
         } else {
-            ContentUnavailableView("Sign in to manage the runner",
+            ContentUnavailableView("Sign in to manage this Mac",
                                    systemImage: "desktopcomputer")
                 .frame(minWidth: 540, minHeight: 480)
         }
     }
 }
 
-/// The local-runner pane: detect → status + Start/Stop/Restart/Unregister + live log, or one-click
-/// Start Runner with this Mac's default name (pausing only when that name already exists on the
-/// account). Shown in the runner-manager window, opened from the menu-bar tray; drives the shared
-/// `RunnerControl` so its state stays in sync with the tray.
+/// The "This Mac" pane: detect → status + Start/Stop/Restart/Disconnect + live log, or one-click
+/// Connect this Mac using this Mac's default name (automatically adding a numeric suffix if that
+/// name already exists on the account). Shown in the window opened from the menu-bar tray; drives
+/// the shared `RunnerControl` so its state stays in sync with the tray.
 struct RunnerControlPane: View {
     let control: RunnerControl
     let accountEmail: String?
 
     @State private var enrollName: String
     @State private var editingName = false
-    @State private var customConflictName = ""
-    @State private var editingConflictName = false
-    @State private var confirmingUnregister = false
+    @State private var confirmingDisconnect = false
     @Environment(\.dismiss) private var dismiss
 
     init(control: RunnerControl, accountEmail: String? = nil) {
@@ -43,31 +41,23 @@ struct RunnerControlPane: View {
             Group {
                 if control.hasLocalRunner {
                     detected(control)
-                } else if let conflict = control.nameConflict {
-                    nameConflictView(control, conflict: conflict)
                 } else {
                     notDetected(control)
                 }
             }
-            .navigationTitle("Local runner")
+            .navigationTitle("This Mac")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .frame(minWidth: 540, minHeight: 480)
         .task { await control.refresh() }
-        .onChange(of: control.nameConflict) { _, conflict in
-            if let conflict {
-                customConflictName = conflict.suggestedName
-                editingConflictName = false
-            }
-        }
         .orbitConfirmation(
-            "Unregister “\(control.config?.name ?? "this runner")”?",
-            isPresented: $confirmingUnregister
+            "Disconnect “\(control.config?.name ?? "this Mac")”?",
+            isPresented: $confirmingDisconnect
         ) {
-            Button("Unregister", role: .destructive) { Task { await control.unregister() } }
+            Button("Disconnect", role: .destructive) { Task { await control.unregister() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Stops the background service, removes ~/.orbit/config.json, and removes this runner from your Orbit account.")
+            Text("Stops the background service, removes ~/.orbit/config.json, and removes this Mac from your Orbit account.")
         }
     }
 
@@ -78,7 +68,7 @@ struct RunnerControlPane: View {
                 HStack(spacing: 10) {
                     Circle().fill(c.status.running ? .green : .secondary).frame(width: 10, height: 10)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(c.config?.name ?? "runner").font(.headline)
+                        Text(c.config?.name ?? c.defaultRunnerName).font(.headline)
                         Text(c.config?.serverUrl ?? "").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -93,7 +83,7 @@ struct RunnerControlPane: View {
                         if let v = r.version { Text("v\(v)").foregroundStyle(.secondary) }
                         if let mc = r.maxConcurrent { Text("\(mc) slots").foregroundStyle(.secondary) }
                         if c.config?.autoInstallEngines == true {
-                            Text("Auto-install engines: On").foregroundStyle(.secondary)
+                            Text("Auto-install CLIs: On").foregroundStyle(.secondary)
                         }
                     }
                     .font(.caption)
@@ -101,20 +91,20 @@ struct RunnerControlPane: View {
 
                 if !c.matchesCurrentServer {
                     warningBanner(
-                        title: "Configured for a different Orbit server",
-                        detail: "This Mac's runner points at \(c.config?.serverUrl ?? "another server"), not \(c.serverURLString). Unregister it first to connect it here."
+                        title: "Connected to a different Orbit server",
+                        detail: "This Mac is configured for \(c.config?.serverUrl ?? "another server"), not \(c.serverURLString). Disconnect it first to connect here."
                     )
                 } else if c.serverRunnerMissing {
                     warningBanner(
-                        title: "Runner removed from your account",
-                        detail: "Your Orbit server no longer has a record for this runner. Unregister to start fresh."
+                        title: "Removed from your account",
+                        detail: "Your Orbit server no longer has a record for this Mac. Disconnect to connect fresh."
                     )
                 }
 
                 if c.installing {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(c.enrollStage ?? "Downloading and installing the runner…")
+                        Text(c.enrollStage ?? "Setting up background service…")
                     }
                     .font(.callout).foregroundStyle(.secondary)
                 } else if let failure = c.installError {
@@ -138,7 +128,7 @@ struct RunnerControlPane: View {
                     Button { Task { await c.refresh() } } label: { Image(systemName: "arrow.clockwise.circle") }
                         .help("Refresh")
                         .disabled(c.unregistering)
-                    Button("Unregister…", role: .destructive) { confirmingUnregister = true }
+                    Button("Disconnect…", role: .destructive) { confirmingDisconnect = true }
                         .disabled(c.installing || c.unregistering)
                 }
 
@@ -165,18 +155,18 @@ struct RunnerControlPane: View {
         let trimmedName = enrollName.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(spacing: 14) {
             Image(systemName: "desktopcomputer").font(.orbitHeroGlyph).foregroundStyle(.secondary)
-            Text("Start runner on this Mac").font(.headline)
-            Text("Runs agents for your workspaces using the coding CLIs signed in here. Downloads the "
-                 + "verified runner from your Orbit server and starts it as a background service.")
+            Text("Connect this Mac").font(.headline)
+            Text("Let Orbit run coding agents on this Mac using the CLIs signed in here. "
+                 + "Runs quietly in the background.")
                 .font(.callout).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 420)
 
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    Text("Runner name").foregroundStyle(.secondary)
+                    Text("Name").foregroundStyle(.secondary)
                     Spacer(minLength: 12)
                     if editingName {
-                        TextField("Runner name", text: $enrollName)
+                        TextField("Name", text: $enrollName)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 210)
                             .disabled(c.isStarting)
@@ -210,9 +200,9 @@ struct RunnerControlPane: View {
                 HStack(spacing: 6) {
                     if c.isStarting {
                         ProgressView().controlSize(.small)
-                        Text(c.enrollStage ?? "Starting…")
+                        Text(c.enrollStage ?? "Connecting…")
                     } else {
-                        Label("Start Runner", systemImage: "play.fill")
+                        Label("Connect this Mac", systemImage: "power")
                     }
                 }
                 .frame(minWidth: 180)
@@ -220,78 +210,9 @@ struct RunnerControlPane: View {
             .buttonStyle(.borderedProminent)
             .disabled(c.isStarting || trimmedName.isEmpty)
 
-            Text("You can rename or remove this runner any time in Settings → Machines & models.")
+            Text("Rename or disconnect any time in Settings → Machines & models.")
                 .font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 420)
-
-            if let m = c.message {
-                Text(m).font(.caption).foregroundStyle(.red)
-                    .multilineTextAlignment(.center).frame(maxWidth: 420)
-            }
-        }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    @ViewBuilder
-    private func nameConflictView(_ c: RunnerControl, conflict: RunnerControl.NameConflict) -> some View {
-        let trimmedCustom = customConflictName.trimmingCharacters(in: .whitespacesAndNewlines)
-        VStack(spacing: 14) {
-            Image(systemName: "desktopcomputer").font(.orbitHeroGlyph).foregroundStyle(.secondary)
-            Text(RunnerPageCopy.runnerDeviceNameTaken(name: conflict.requestedName))
-                .font(.headline)
-                .multilineTextAlignment(.center)
-            Text("Another runner on your account already uses this name. Start with a new name or replace the existing credential.")
-                .font(.callout).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).frame(maxWidth: 420)
-
-            warningBanner(
-                title: "Existing runner: \(conflict.requestedName)",
-                detail: RunnerPageFormat.deviceNameTakenDetail(conflict.deviceInfo, now: Date())
-            )
-            .frame(maxWidth: 420)
-
-            if editingConflictName {
-                HStack(spacing: 8) {
-                    TextField("Runner name", text: $customConflictName)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 220)
-                        .disabled(c.isStarting)
-                    Button("Start") {
-                        Task { await c.enrollAfterConflict(name: trimmedCustom) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(c.isStarting || trimmedCustom.isEmpty)
-                }
-            } else {
-                Button {
-                    Task { await c.enrollAfterConflict(name: conflict.suggestedName) }
-                } label: {
-                    Label("Start as “\(conflict.suggestedName)”", systemImage: "play.fill")
-                        .frame(minWidth: 230)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(c.isStarting)
-            }
-
-            HStack(spacing: 10) {
-                Button(editingConflictName ? "Use suggested name" : "Custom name…") {
-                    editingConflictName.toggle()
-                    if !editingConflictName { customConflictName = conflict.suggestedName }
-                }
-                .disabled(c.isStarting)
-
-                Button("Re-register existing", role: .destructive) {
-                    Task { await c.confirmReRegister() }
-                }
-                .disabled(c.isStarting)
-
-                Button("Cancel") {
-                    Task { await c.cancelNameConflict() }
-                }
-                .buttonStyle(.borderless)
-                .disabled(c.isStarting)
-            }
 
             if let m = c.message {
                 Text(m).font(.caption).foregroundStyle(.red)
