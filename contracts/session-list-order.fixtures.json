@@ -7,7 +7,7 @@
     "Needs you: needsOwner, which is pendingApprovals > 0 (a permission card, a question, an owner decision waiting on this row) OR status FAILED with no retryAt armed.",
     "Working: phase RUNNING or PENDING when the row carries phase (RUNNING covers work outside a turn: a background job or a SubAgent still running), otherwise status RUNNING or PENDING; or status FAILED with retryAt armed (the server is retrying it).",
     "Every other row goes to a date section by the calendar day of listedAt (createdAt when listedAt is null), counted back from today in the reader's time zone: 0 or a future instant 'Today', 1 'Yesterday', 2–7 '2–7 days ago', 8–30 '8–30 days ago', more 'Older'.",
-    "Within every section: listedAt descending (createdAt when null), then createdAt descending, then id ascending. pinnedAt counts only where the Pinned section is drawn: in every other section and view a pinned row is ordered like any other. lastTurnAt is never an order key: it is the liveness clock and moves with every streamed event.",
+    "Within every section: listedAt descending (createdAt when null), then createdAt descending, then id ascending. Within Working, running rows (phase RUNNING, or status RUNNING without phase) come before queued and retrying rows, each ordered the same way. pinnedAt counts only where the Pinned section is drawn: in every other section and view a pinned row is ordered like any other. lastTurnAt is never an order key: it is the liveness clock and moves with every streamed event.",
     "Empty sections are not drawn.",
     "With a tag filter on (expectedTagFilter: the same Open rows, as if every one carried the tag), the Pinned section is not drawn: a pinned row goes to Needs you, Working or its date section like any other. Needs you and Working stay.",
     "listedAt moves only when the session changes for its owner: it is created; a person sends it a message; a turn ends on the owner (any turn answered with nothing queued behind it, a wake-up's or another session's included; a card or question raised; an owner request filed); it ends (SUCCEEDED, FAILED, CANCELLED) or is completed. Streamed text, tool calls, background-job output, a wake-up turn's arrival, queue claims and runner reconnects do not move it.",
@@ -145,7 +145,7 @@
       "listedAt": "2026-11-20T09:05:00.000Z",
       "lastTurnAt": "2026-11-20T11:59:57.000Z",
       "createdAt": "2026-09-01T00:00:00.000Z",
-      "note": "Queued counts as Working"
+      "note": "Queued counts as Working, below running rows"
     },
     {
       "id": "work-retrying",
@@ -175,7 +175,7 @@
       "listedAt": "2026-11-20T08:31:00.000Z",
       "lastTurnAt": "2026-11-20T12:00:00.000Z",
       "createdAt": "2026-09-01T00:00:00.000Z",
-      "note": "The most recent activity of all, still last in Working: activity never reorders"
+      "note": "The most recent activity of all, still below work-ui-copy: activity never reorders"
     },
     {
       "status": "AWAITING_INPUT",
@@ -464,10 +464,10 @@
       "section": "Working",
       "ids": [
         "work-ui-copy",
-        "work-queued",
-        "work-retrying",
         "work-ci",
-        "work-bg-job"
+        "work-bg-job",
+        "work-queued",
+        "work-retrying"
       ]
     },
     {
@@ -523,11 +523,11 @@
       "section": "Working",
       "ids": [
         "work-ui-copy",
-        "work-queued",
-        "work-retrying",
         "work-ci",
         "pin-running",
-        "work-bg-job"
+        "work-bg-job",
+        "work-queued",
+        "work-retrying"
       ]
     },
     {

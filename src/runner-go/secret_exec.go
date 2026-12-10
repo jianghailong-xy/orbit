@@ -28,13 +28,15 @@ import (
 const secretHelp = `orbit secret — use a secret the account owner delivered to this runner
 
 Usage:
-  orbit secret exec NAME -- COMMAND [ARGS...]
+  orbit secret exec NAME [NAME...] -- COMMAND [ARGS...]
 
 Runs COMMAND with the environment variable NAME set to the secret the owner delivered for this
-session or its task (request_owner_action, kind SECRET, envVar NAME). Only COMMAND gets it: not
-this shell, not the coding engine. What COMMAND prints is scrubbed of the value, raw or encoded,
-before it is written out. If the owner revokes the secret, or it is removed when its task or
-session ends, COMMAND is stopped (SIGTERM, then SIGKILL 10 s later).
+session or its task (request_owner_action, kind SECRET, envVar NAME). Name every key a command
+needs, such as an access key ID and its secret: orbit secret exec R2_ACCESS_KEY_ID
+R2_SECRET_ACCESS_KEY -- rclone sync … Only COMMAND gets them: not this shell, not the coding
+engine. What COMMAND prints is scrubbed of the values, raw or encoded, before it is written out.
+If the owner revokes a secret, or it is removed when its task or session ends, COMMAND is
+stopped (SIGTERM, then SIGKILL 10 s later).
 
 Run it inside an Orbit session: it reaches the runner through the session's socket
 (ORBIT_SESSION_ID). If the engine's sandbox forbids that connection, run the same command line
@@ -69,24 +71,56 @@ func cmdSecret(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "orbit secret exec: NAME is required\n\n%s", secretHelp)
 		return 2
 	}
-	name, command := rest[0], rest[1:]
-	if len(command) > 0 && command[0] == "--" {
-		command = command[1:]
-	}
+	names, command := secretExecNames(rest)
 	if len(command) == 0 {
 		fmt.Fprintf(stderr, "orbit secret exec: a command is required after NAME --\n\n%s", secretHelp)
 		return 2
 	}
-	if !secretEnvVarPattern.MatchString(name) {
-		fmt.Fprintf(stderr, "orbit secret exec: NAME %q must match ^[A-Z][A-Z0-9_]{0,63}$\n", name)
-		return 2
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !secretEnvVarPattern.MatchString(name) {
+			fmt.Fprintf(stderr, "orbit secret exec: NAME %q must match ^[A-Z][A-Z0-9_]{0,63}$\n", name)
+			return 2
+		}
+		if seen[name] {
+			fmt.Fprintf(stderr, "orbit secret exec: NAME %s is given twice\n", name)
+			return 2
+		}
+		seen[name] = true
 	}
 	socket, err := secretLeaseSocket()
 	if err != nil {
 		fmt.Fprintln(stderr, "orbit secret exec:", err)
 		return 1
 	}
-	return runSecretExec(socket, name, command, stdin, stdout, stderr)
+	return runSecretExec(socket, names, command, stdin, stdout, stderr)
+}
+
+// secretExecNames splits `exec`'s arguments into the secrets' names and the command. Every word before the first `--`
+// is a name when each of them looks like one (`A B -- cmd`); otherwise the first word is the one name and the rest the
+// command, with a leading `--` dropped, as `exec NAME cmd -- file` has always read.
+func secretExecNames(rest []string) ([]string, []string) {
+	for at, word := range rest {
+		if word != "--" {
+			continue
+		}
+		names := rest[:at]
+		all := len(names) > 0
+		for _, name := range names {
+			if !secretEnvVarPattern.MatchString(name) {
+				all = false
+			}
+		}
+		if all && len(names) > 1 {
+			return names, rest[at+1:]
+		}
+		break
+	}
+	command := rest[1:]
+	if len(command) > 0 && command[0] == "--" {
+		command = command[1:]
+	}
+	return rest[:1], command
 }
 
 // secretLeaseSocket is the session's socket: the one the engine was handed, or the one its session id names.
@@ -167,41 +201,73 @@ type leaseMessage struct {
 	Reason  string `json:"reason"`
 }
 
-func runSecretExec(socket, name string, command []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	conn, dec, lease, err := dialSecretLease(socket, name)
-	if err != nil {
-		var refused *errLeaseRefused
-		if errors.As(err, &refused) {
-			fmt.Fprintln(stderr, "orbit secret exec:", refused.msg)
+// heldLease is one secret's lease while its command runs.
+type heldLease struct {
+	name    string
+	conn    net.Conn
+	dec     *json.Decoder
+	lease   *secretLease
+	expires time.Time
+}
+
+func runSecretExec(socket string, names []string, command []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	// Every lease before the command starts: a command that needs several keys gets all of them or does not run.
+	leases := make([]heldLease, 0, len(names))
+	closeAll := func() {
+		for _, held := range leases {
+			held.conn.Close()
+		}
+	}
+	for _, name := range names {
+		conn, dec, lease, err := dialSecretLease(socket, name)
+		if err != nil {
+			closeAll()
+			var refused *errLeaseRefused
+			if errors.As(err, &refused) {
+				fmt.Fprintln(stderr, "orbit secret exec:", refused.msg)
+				return 1
+			}
+			fmt.Fprintf(stderr, "orbit secret exec: cannot reach the runner on this session's socket %s (%v)."+
+				" If this shell runs in the coding engine's sandbox, which may forbid that connection, run the same"+
+				" command line with bg_run instead.\n", socket, err)
 			return 1
 		}
-		fmt.Fprintf(stderr, "orbit secret exec: cannot reach the runner on this session's socket %s (%v)."+
-			" If this shell runs in the coding engine's sandbox, which may forbid that connection, run the same"+
-			" command line with bg_run instead.\n", socket, err)
-		return 1
+		expires, err := time.Parse(time.RFC3339Nano, lease.ExpiresAt)
+		if err != nil {
+			conn.Close()
+			closeAll()
+			fmt.Fprintln(stderr, "orbit secret exec: the runner's lease has an unreadable expiry")
+			return 1
+		}
+		leases = append(leases, heldLease{name: name, conn: conn, dec: dec, lease: lease, expires: expires})
 	}
-	expires, err := time.Parse(time.RFC3339Nano, lease.ExpiresAt)
-	if err != nil {
-		conn.Close()
-		fmt.Fprintln(stderr, "orbit secret exec: the runner's lease has an unreadable expiry")
-		return 1
+	values := make([]string, 0, len(leases))
+	for _, held := range leases {
+		values = append(values, held.lease.Value)
 	}
-	scrub := newSecretRedactor([]string{lease.Value})
+	scrub := newSecretRedactor(values)
 	outW, errW := newSecretScrubWriter(stdout, scrub), newSecretScrubWriter(stderr, scrub)
 
+	named := map[string]bool{}
+	for _, name := range names {
+		named[name] = true
+	}
 	cmd := exec.Command(command[0], command[1:]...)
-	env := make([]string, 0, len(os.Environ())+1)
+	env := make([]string, 0, len(os.Environ())+len(leases))
 	for _, entry := range os.Environ() {
-		if key, _, _ := strings.Cut(entry, "="); key != name {
+		if key, _, _ := strings.Cut(entry, "="); !named[key] {
 			env = append(env, entry)
 		}
 	}
-	cmd.Env = append(env, name+"="+lease.Value)
-	lease.Value = ""
+	for _, held := range leases {
+		env = append(env, held.name+"="+held.lease.Value)
+		held.lease.Value = ""
+	}
+	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, outW, errW
 	secretExecPrepare(cmd)
 	if err := cmd.Start(); err != nil {
-		conn.Close()
+		closeAll()
 		fmt.Fprintln(stderr, "orbit secret exec:", err)
 		return 127
 	}
@@ -241,7 +307,9 @@ func runSecretExec(socket, name string, command []string, stdin io.Reader, stdou
 			}
 		}
 	}()
-	go holdSecretLease(socket, name, lease.GrantID, conn, dec, expires, retryEvery, exited, stop)
+	for _, held := range leases {
+		go holdSecretLease(socket, held.name, held.lease.GrantID, held.conn, held.dec, held.expires, retryEvery, exited, stop)
+	}
 
 	waitErr := cmd.Wait()
 	close(exited)

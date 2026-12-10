@@ -135,6 +135,10 @@ object OwnerCardTranslation {
             steps = request.steps?.mapIndexed { i, step ->
                 ((t["steps"] as? JsonArray)?.getOrNull(i) as? JsonObject)?.let { words(it, "text") }?.let { step.copy(text = it) } ?: step
             },
+            // A multi-key SECRET's key labels; a press still sends the names the agent filed.
+            secretSpecs = request.secretSpecs?.mapIndexed { i, key ->
+                ((t["secretKeys"] as? JsonArray)?.getOrNull(i) as? JsonObject)?.let { words(it, "name") }?.let { key.copy(name = it) } ?: key
+            },
         )
         return shown.takeIf { it != request }
     }

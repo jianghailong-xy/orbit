@@ -588,6 +588,11 @@ func (s *secretStore) ack(held *heldSecret) {
 		s.remove(held.id, false)
 		return
 	}
+	if isSecretGrantWaiting(err) {
+		// One key of a request asking for several: held, and not usable until the control plane has every key's
+		// acknowledgement, so that a failure of another delivers none. Acknowledged again on the next reconcile.
+		return
+	}
 	if err != nil {
 		logln("secret grants: acknowledging grant", held.id, "failed; it is acknowledged on the next heartbeat:", secretErrorLine(err))
 		return
@@ -829,6 +834,14 @@ func (s *secretStore) lease(name, sessionID, taskID string) (*heldSecret, error)
 func isHTTPNotFound(err error) bool {
 	var httpErr *transportHTTPError
 	return errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound
+}
+
+// isSecretGrantWaiting is the control plane's 409 SECRET_GRANT_WAITING to a DELIVERED ack: this key's request asks for
+// several, and not every one of them is acknowledged yet.
+func isSecretGrantWaiting(err error) bool {
+	var httpErr *transportHTTPError
+	return errors.As(err, &httpErr) && httpErr.statusCode == http.StatusConflict &&
+		strings.Contains(httpErr.body, "SECRET_GRANT_WAITING")
 }
 
 // secretErrorLine is an error as one log line. A control-plane refusal's body never carries a value; the line is
