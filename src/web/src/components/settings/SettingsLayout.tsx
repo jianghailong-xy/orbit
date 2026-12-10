@@ -35,7 +35,6 @@ import {
   LinkOutlined,
   OrderedListOutlined,
   PlusOutlined,
-  RightOutlined,
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
@@ -262,6 +261,12 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
     (page) => (drive || page.path !== '/settings/storage') && (sandboxes || page.path !== '/settings/sandboxes'),
   );
   const profileName = me?.name?.trim() || me?.email || PROFILE_PAGE.label;
+  const profileSub =
+    me?.name?.trim() && me?.email && me.name.trim() !== me.email
+      ? me.email
+      : me?.email
+        ? PROFILE_PAGE.label
+        : null;
   const profileInitial = (me?.name || me?.email || '').trim().charAt(0).toUpperCase();
   // The keys page is every key, or one vendor's (/settings/providers/:vendor); not a key's own pages.
   const { pathname } = useLocation();
@@ -320,23 +325,23 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
       <div className="settings-nav-groups" hidden={query.trim() !== ''}>
-        <NavGroup title="Profile">
-          <NavLink
-            to={PROFILE_PAGE.path}
-            className={({ isActive }) => `settings-nav-profile${isActive ? ' active' : ''}`}
+        <NavLink
+          to={PROFILE_PAGE.path}
+          className={({ isActive }) => `settings-nav-profile${isActive ? ' active' : ''}`}
+        >
+          <Avatar
+            size={28}
+            src={avatar}
+            icon={profileInitial ? undefined : <UserOutlined />}
+            style={{ ...(avatar ? {} : { background: 'var(--brand)' }), flex: 'none', fontSize: 13 }}
           >
-            <Avatar
-              size={24}
-              src={avatar}
-              icon={profileInitial ? undefined : <UserOutlined />}
-              style={{ background: 'var(--brand)', flex: 'none', fontSize: 12 }}
-            >
-              {profileInitial}
-            </Avatar>
+            {profileInitial}
+          </Avatar>
+          <span className="settings-nav-profile-text">
             <span className="settings-nav-label">{profileName}</span>
-            <RightOutlined className="settings-nav-profile-arrow" aria-hidden />
-          </NavLink>
-        </NavGroup>
+            {profileSub && <span className="settings-nav-profile-email">{profileSub}</span>}
+          </span>
+        </NavLink>
 
         <NavGroup title="Personal">
           {PERSONAL_PAGES.map((page) => (

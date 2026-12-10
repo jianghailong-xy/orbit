@@ -118,9 +118,79 @@ public enum RunnerEnvironment {
         }
     }
 
-    public static func readLogTail(at paths: RunnerPaths, lines: Int = 200) -> [String] {
-        guard let data = try? Data(contentsOf: paths.logFile),
-              let text = String(data: data, encoding: .utf8) else { return [] }
+    /// Reads only the trailing slice of `runner.log` needed for the last `lines` lines.
+    /// Launchd appends stdout/stderr to `runner.log` without rotation, so reading the entire file
+    /// into memory scales with runner uptime and stalls the UI on long-lived machines.
+    public static func readLogTail(at paths: RunnerPaths, lines: Int = 200, maxBytes: Int = 512 * 1024) -> [String] {
+        guard lines > 0, maxBytes > 0,
+              let handle = try? FileHandle(forReadingFrom: paths.logFile) else { return [] }
+        defer { try? handle.close() }
+        guard let fileSize = try? handle.seekToEnd(), fileSize > 0 else { return [] }
+
+        let chunkSize: UInt64 = 64 * 1024
+        let byteCap = UInt64(maxBytes)
+        var offset = fileSize
+        var totalRead: UInt64 = 0
+        var chunks: [Data] = []
+        var lineBreaks = 0
+        var checkedTrailingBreak = false
+        var prevByteWasLF = false
+
+        while offset > 0 && totalRead < byteCap {
+            let step = min(chunkSize, offset, byteCap - totalRead)
+            offset -= step
+            guard (try? handle.seek(toOffset: offset)) != nil,
+                  let chunk = try? handle.read(upToCount: Int(step)),
+                  !chunk.isEmpty else { break }
+
+            chunks.append(chunk)
+            totalRead += UInt64(chunk.count)
+
+            var idx = chunk.count
+            if !checkedTrailingBreak {
+                checkedTrailingBreak = true
+                if chunk[idx - 1] == 0x0A {
+                    idx -= 1
+                    prevByteWasLF = true
+                } else if chunk[idx - 1] == 0x0D {
+                    idx -= 1
+                }
+            }
+
+            while idx > 0 {
+                idx -= 1
+                let b = chunk[idx]
+                if b == 0x0A {
+                    lineBreaks += 1
+                    prevByteWasLF = true
+                } else if b == 0x0D {
+                    if !prevByteWasLF {
+                        lineBreaks += 1
+                    }
+                    prevByteWasLF = false
+                } else {
+                    prevByteWasLF = false
+                }
+            }
+            if lineBreaks >= lines {
+                break
+            }
+        }
+
+        guard !chunks.isEmpty else { return [] }
+        var tail = Data()
+        tail.reserveCapacity(Int(totalRead))
+        for chunk in chunks.reversed() {
+            tail.append(chunk)
+        }
+
+        var start = tail.startIndex
+        if offset > 0 {
+            while start < tail.endIndex && (tail[start] & 0xC0) == 0x80 {
+                start = tail.index(after: start)
+            }
+        }
+        let text = String(decoding: tail[start...], as: UTF8.self)
         return LogTail.lastLines(text, lines)
     }
 }

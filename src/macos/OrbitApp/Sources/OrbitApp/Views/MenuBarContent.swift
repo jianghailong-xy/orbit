@@ -416,7 +416,8 @@ struct MenuBarRunnerSnapshot {
 /// The local-Mac card in the Mission Control popover: status + context-aware controls (Restart and
 /// Stop while connected; one-click Connect this Mac / Start when off or stopped — using this Mac's
 /// default name and automatically suffixing on any name conflict) plus Manage › for logs and
-/// settings. Refreshes its launchd/server state each time the menu opens.
+/// settings. Refreshes its local config and launchd state off-main each time the menu opens without
+/// reading `runner.log` or hitting the server.
 private struct RunnerTraySection: View {
     let control: RunnerControl
     @Environment(AppModel.self) private var model
@@ -450,7 +451,7 @@ private struct RunnerTraySection: View {
             onRestart: { runAction { await control.restart() } },
             onManage: openManager
         )
-        .task { await control.refresh() }
+        .task { await control.refreshTrayStatus() }
     }
 
     private func runAction(_ work: @escaping () async -> Void) {

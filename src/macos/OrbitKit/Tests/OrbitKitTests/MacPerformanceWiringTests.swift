@@ -270,4 +270,27 @@ final class MacPerformanceWiringTests: XCTestCase {
                       && translation.contains("cachedBilingualPairs(translated, text)"),
                       "SessionTranslation.replyPairs and replyEnglish must share a bounded two-generation cache")
     }
+
+    func testMenuBarRunnerRefreshUsesBoundedTailAndOffMainDiskIO() throws {
+        let kitRunner = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RunnerControl.swift")
+        XCTAssertTrue(kitRunner.contains("handle.seekToEnd()")
+                      && kitRunner.contains("handle.seek(toOffset: offset)"),
+                      "RunnerEnvironment.readLogTail must seek from EOF instead of reading the full unrotated runner.log")
+        XCTAssertFalse(kitRunner.contains("Data(contentsOf: paths.logFile)"),
+                       "RunnerEnvironment.readLogTail must not load the entire runner.log into memory")
+
+        let appRunner = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/RunnerControl.swift")
+        XCTAssertTrue(appRunner.contains("private(set) var serviceInstalled: Bool"),
+                      "RunnerControl.serviceInstalled must be cached rather than calling FileManager.fileExists in SwiftUI body")
+        XCTAssertTrue(appRunner.contains("func refreshTrayStatus() async")
+                      && appRunner.contains("includeLogsAndProxy: false")
+                      && appRunner.contains("readLocalSnapshot("),
+                      "RunnerControl must offer a lightweight off-main refreshTrayStatus that skips runner.log and server calls")
+
+        let menuBar = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MenuBarContent.swift")
+        XCTAssertTrue(menuBar.contains(".task { await control.refreshTrayStatus() }"),
+                      "MenuBarContent must call refreshTrayStatus() instead of full refresh() when opening the popover")
+        XCTAssertFalse(menuBar.contains(".task { await control.refresh() }"),
+                       "MenuBarContent must not trigger full log/server refresh on popover open")
+    }
 }
