@@ -152,6 +152,10 @@ func TestHostSetupInstallsTheUnitsSystemdWillRead(t *testing.T) {
 		"TimeoutStopSec=180",
 		// An OOM kill inside the unit leaves the runner up (TestARunnerUnitSurvivesAnOOMKillInsideIt).
 		"OOMPolicy=continue",
+		// Priority over the host's batch work (TestARunnerUnitHasPriorityOverBatchWork).
+		"CPUWeight=1000",
+		"IOWeight=1000",
+		"MemoryLow=10%",
 		"[Install]",
 		"WantedBy=multi-user.target",
 	})

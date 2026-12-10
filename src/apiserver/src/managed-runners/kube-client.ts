@@ -103,6 +103,8 @@ export interface Pod {
   status?: {
     phase?: string;
     startTime?: string;
+    /** The Pod's address on the cluster's pod network, once it has one. */
+    podIP?: string;
     reason?: string;
     /** The kubelet's sentence beside `reason`, as for an eviction: which resource ran out. */
     message?: string;
@@ -128,6 +130,31 @@ export interface ConfigMap {
   data?: Record<string, string>;
 }
 
+/** A label selector as a NetworkPolicy states one: exact labels only. */
+export interface KubeLabelSelector {
+  matchLabels?: Record<string, string>;
+}
+
+/** One peer of a NetworkPolicy rule (networking.k8s.io/v1). */
+export interface NetworkPolicyPeer {
+  namespaceSelector?: KubeLabelSelector;
+  podSelector?: KubeLabelSelector;
+  ipBlock?: { cidr: string; except?: string[] };
+}
+
+/** A NetworkPolicy (networking.k8s.io/v1), as far as the sandbox manager writes one: the mount's peer (sandbox-mount-direct.ts). */
+export interface NetworkPolicy {
+  apiVersion: 'networking.k8s.io/v1';
+  kind: 'NetworkPolicy';
+  metadata: KubeObjectMeta;
+  spec: {
+    podSelector: KubeLabelSelector;
+    policyTypes: Array<'Ingress' | 'Egress'>;
+    ingress?: Array<{ from?: NetworkPolicyPeer[]; ports?: Array<{ protocol?: string; port?: number }> }>;
+    egress?: Array<{ to?: NetworkPolicyPeer[]; ports?: Array<{ protocol?: string; port?: number }> }>;
+  };
+}
+
 /**
  * One event of the core group (`v1` Event), as `events: list` answers it: what a volume's attach or mount failure, a
  * pull and a scheduling attempt are told in (docs/sandbox-design.md §16.12). Only what a stuck Pod's failure reads.
@@ -151,7 +178,7 @@ export interface KubeEvent {
   series?: { count?: number; lastObservedTime?: string };
 }
 
-export type KubeObject = PersistentVolumeClaim | PersistentVolume | Secret | Pod | ConfigMap;
+export type KubeObject = PersistentVolumeClaim | PersistentVolume | Secret | Pod | ConfigMap | NetworkPolicy;
 
 export interface KubeWatchEvent<T> {
   type: 'ADDED' | 'MODIFIED' | 'DELETED' | 'BOOKMARK' | 'ERROR';
@@ -266,7 +293,8 @@ export interface KubeExec {
  * VolumeAttachments, which a wake waits on until the volume's previous attachment is gone (§4.2), and
  * the profile's RuntimeClass and StorageClass by name, which the readiness check reads every minute (§3). And the
  * namespace's events, listed by a field selector (`events: list` and nothing else, §4.1, §16.12): a stuck Pod's
- * failure quotes its latest one.
+ * failure quotes its latest one. And, for a mount's direct path, its peer NetworkPolicy (get, list, create, delete),
+ * which the admission webhook bounds to that one policy (docs/sandbox-worktree-mount-plan.md §6.13.6).
  */
 export interface SandboxNode {
   metadata: KubeObjectMeta;
@@ -288,6 +316,11 @@ export interface SandboxKubeClient {
   storageClassExists(name: string): Promise<boolean>;
   /** The sandbox namespace's events that `fieldSelector` selects, e.g. `involvedObject.uid=<a Pod's uid>`. */
   listEvents(fieldSelector: string): Promise<KubeEvent[]>;
+  /**
+   * The mounts' peer policies (`mount-peer-<sandbox id>`, sandbox-mount-direct.ts), the only NetworkPolicies the
+   * manager writes; the admission webhook refuses it any other (docs/sandbox-worktree-mount-plan.md §6.13.6).
+   */
+  readonly networkPolicies: Pick<KubeResource<NetworkPolicy>, 'get' | 'create' | 'list' | 'delete'>;
 }
 
 /**

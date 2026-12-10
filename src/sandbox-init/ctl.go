@@ -40,6 +40,7 @@ const ctlUsage = `usage:
   init ctl df
   init ctl mount ID [--read-only]
   init ctl mount-attach ID
+  init ctl mount-direct ID (open the mount daemon's direct listener and print its port)
   init ctl unmount [ID]
   init ctl mount-stats     (the mount daemon's latency totals, as JSON)`
 
@@ -50,7 +51,7 @@ func ctlMain(args []string) int {
 	}
 	op, args := args[0], args[1:]
 	switch {
-	case op == "mount" || op == "mount-attach" || op == "unmount":
+	case op == "mount" || op == "mount-attach" || op == "mount-direct" || op == "unmount":
 		// OPEN carries the attach key. Protect ctl before reading any of its input.
 		if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
 			if op == "unmount" {

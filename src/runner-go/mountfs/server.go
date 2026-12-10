@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,7 +35,10 @@ const (
 	openTimeoutMs = 1000    // t_k: how long gVisor may serve an entry the daemon gave it
 	openMaxWrite  = 1 << 20 // max_write (§6.3.6)
 
-	outHighWater = 4 << 20 // bytes queued for the stream before those who fill it wait
+	// outHighWater is how much of the control lane may be queued for the stream before those who
+	// fill it wait. Only READ and BULKREAD replies use the data lane, which the daemon's own
+	// reservations bound (§6.3.7); they neither count here nor hold a PONG back.
+	outHighWater = 4 << 20
 	gateEvery    = 200 * time.Millisecond
 	skewNoteOver = 2 * time.Second
 )
@@ -139,19 +143,33 @@ type flight struct {
 	started atomic.Bool
 }
 
+// A mutJob is one mutating request queued for the ordered mutation worker so pipelined write-behind
+// operations (e.g. CREATE followed by WRITE) always apply in strict arrival order.
+type mutJob struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	m       *Message
+	arrived time.Time
+	release func()
+}
+
 // A Server serves one mount of one worktree.
 type Server struct {
-	cfg    Config
-	clk    *clock
-	root   *root
-	pol    *policy
-	git    *gitConfig
-	lim    *limits
-	tune   tuning
-	ids    *idTable
-	w      *watcher
-	seed   maphash.Seed
-	locals []Path
+	mkdirGen    atomic.Bool // the daemon named FeatureMkdirGeneration (PeerFeatures)
+	writeBehind atomic.Bool // the daemon named FeatureWriteBehind (PeerFeatures) on a rw mount
+
+	cfg     Config
+	clk     *clock
+	root    *root
+	pol     *policy
+	git     *gitConfig
+	gitView *gitView
+	lim     *limits
+	tune    tuning
+	ids     *idTable
+	w       *watcher
+	seed    maphash.Seed
+	locals  []Path
 
 	ctx      context.Context // the mount's life
 	cancel   context.CancelFunc
@@ -163,10 +181,17 @@ type Server struct {
 
 	ready, resume, kickCh chan struct{}
 
-	mutateMu sync.Mutex   // the namespace and growth checks belong to the mutation they authorize
+	mutateMu sync.Mutex // the namespace and growth checks belong to the mutation they authorize
+	mutMu    sync.Mutex // protects mutQ for strict FIFO mutation execution
+	mutCond  *sync.Cond
+	mutQ     []mutJob
+	mutDone  chan struct{}
 	intakeMu sync.Mutex   // finish admitting an old frame before installing its replacement stream
 	viewMu   sync.RWMutex // see changes.go: held from looking at an object until its message is queued
-	listMu   sync.Mutex   // one listing is put together at a time
+	// viewWaiting counts requests waiting for viewMu's read side; the change loop's exclusive holds
+	// let them in between two paths (yieldView) rather than at the end of a chunk.
+	viewWaiting atomic.Int32
+	listMu      sync.Mutex // one listing is put together at a time
 
 	walkAt time.Time // the change loop's own: when its walk debt is paid
 
@@ -177,20 +202,34 @@ type Server struct {
 	accepted  uint64 // the last attach epoch accepted
 	badProofs int
 	ended     bool
+	endHeard  bool // the daemon sent END: the stream may still carry the relay's word on it
 	endReason uint8
 	endText   string
 	offset    time.Duration // the sandbox's clock minus the runner's (§6.7.8)
 
-	out      [][]byte
-	outAt    []time.Time // when each of out was queued (stats.go)
-	outBytes int
-	stats    serverStats
+	// Two lanes onto the one ordered stream. The writer takes the control lane first, at message
+	// boundaries: CHANGE, TRUST, MODE, PONG, BARRIER, END and every reply but READ's and
+	// BULKREAD's keep their order among themselves, so a PONG still follows the CHANGEs of its
+	// drain. A data reply may be overtaken by them: the daemon drops a READ or BULKREAD answer
+	// whose file changed after it was asked for (its revision), so reading it later than a newer
+	// message is the same as the runner having read it later.
+	out       [][]byte
+	outAt     []time.Time // when each of out was queued (stats.go)
+	data      [][]byte    // the data lane
+	dataAt    []time.Time
+	outBytes  int // both lanes
+	dataBytes int // the data lane's share of outBytes
+	stats     serverStats
 
 	pings        []ping
 	pingsWaiting int
 	barriers     map[uint64]chan struct{}
 	barrierAsk   []uint64
 	barrierNext  uint64
+	drains       map[uint64]chan struct{}
+	drainNext    uint64
+	refusals     []RefusedChange
+	refusedIDs   map[uint64]bool
 	flying       map[uint64]*flight
 	treeAsked    bool
 	treeEpoch    uint64
@@ -253,13 +292,16 @@ func New(cfg Config) (*Server, error) {
 		r.close()
 		return nil, err
 	}
+	pol := newPolicy(excludes, locals)
 	git := newGitConfig(r.final, cfg.GitEnv)
 	if _, err := git.current(); err != nil {
 		r.close()
 		return nil, fmt.Errorf("The worktree's git configuration could not be read: %v.", err)
 	}
+	gv := openGitView(r, pol, clk.now)
 	w, err := newWatcher()
 	if err != nil {
+		gv.close()
 		r.close()
 		return nil, fmt.Errorf("The worktree's watcher could not be started: %v.", err)
 	}
@@ -269,21 +311,28 @@ func New(cfg Config) (*Server, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		cfg: cfg, clk: clk, root: r, git: git, w: w,
-		pol:    newPolicy(excludes, locals),
+		cfg: cfg, clk: clk, root: r, git: git, gitView: gv, w: w,
+		pol:    pol,
 		lim:    newLimits(clk, cfg.Runner, r.dev, space),
 		tune:   cfg.tune.withDefaults(),
 		ids:    newIDTable(),
 		seed:   maphash.MakeSeed(),
 		locals: locals,
 		ctx:    ctx, cancel: cancel,
-		done: make(chan struct{}), closed: make(chan struct{}), loopDone: make(chan struct{}),
+		done: make(chan struct{}), closed: make(chan struct{}), loopDone: make(chan struct{}), mutDone: make(chan struct{}),
 		ready: make(chan struct{}), resume: make(chan struct{}), kickCh: make(chan struct{}, 1),
-		barriers: map[uint64]chan struct{}{}, flying: map[uint64]*flight{}, treeCh: make(chan struct{}),
+		barriers: map[uint64]chan struct{}{}, drains: map[uint64]chan struct{}{}, refusedIDs: map[uint64]bool{},
+		flying: map[uint64]*flight{}, treeCh: make(chan struct{}),
 		dirs: map[string]*dirState{}, wds: map[int32]string{}, untrusted: map[string]int{},
 		pending: map[string]bool{}, dirty: map[string]int{}, settleDue: map[string]int64{},
 	}
+	if gv != nil {
+		// The virtual `.git` view is served live from the runner without burning inotify watches
+		// or counting against Unwatched (0 directories added to s.unwatched).
+		s.untrusted[".git"] = 0
+	}
 	s.outCond = sync.NewCond(&s.mu)
+	s.mutCond = sync.NewCond(&s.mutMu)
 	s.stats.started = time.Now()
 	// §4: a mount takes at most 65,536 watches and at most a quarter of the user's limit, read at
 	// mount; the runner's mounts together take at most half (RunnerLimits).
@@ -292,6 +341,7 @@ func New(cfg Config) (*Server, error) {
 	if s.watchCap == 0 {
 		s.watchCap = min(watchesPerCap, s.watchLimit/4)
 	}
+	go s.mutWorker()
 	go s.loop()
 	go s.pollWatcher()
 	return s, nil
@@ -313,7 +363,7 @@ func newGitConfig(root string, env []string) *gitConfig {
 		cmd.Env = env
 		return cmd.Output()
 	}
-	g := &gitConfig{root: root, list: func() ([]byte, error) { return run("config", "--list", "--show-origin", "-z") }}
+	g := &gitConfig{root: root, now: time.Now, list: func() ([]byte, error) { return run("config", "--list", "--show-origin", "-z") }}
 	for _, kv := range env {
 		key, value, _ := strings.Cut(kv, "=")
 		switch key {
@@ -340,6 +390,26 @@ func newGitConfig(root string, env []string) *gitConfig {
 
 // ---- the mount's life ----
 
+// FeatureMkdirGeneration is the daemon's word that it reads a MKDIR or SYMLINK reply carrying the new
+// object's generation after its attributes, and so asks no LOOKUP for its id (contract v1, amendment
+// 2026-12-10). A daemon from before it announces nothing and gets attributes only.
+const FeatureMkdirGeneration = "mkdir-generation"
+
+// PeerFeatures takes the additions to contract v1 the daemon announced in its `mounted` control
+// message. A reattach announces nothing, so what a mount learned holds for its life.
+func (s *Server) PeerFeatures(features []string) {
+	for _, f := range features {
+		switch f {
+		case FeatureMkdirGeneration:
+			s.mkdirGen.Store(true)
+		case FeatureWriteBehind:
+			if !s.cfg.ReadOnly {
+				s.enableWriteBehind()
+			}
+		}
+	}
+}
+
 // Done is closed when the mount has ended.
 func (s *Server) Done() <-chan struct{} { return s.done }
 
@@ -360,7 +430,7 @@ func (s *Server) Close() {
 func (s *Server) end(reason uint8, text string, tell bool) {
 	s.endOnce.Do(func() {
 		s.mu.Lock()
-		s.ended, s.endReason, s.endText = true, reason, text
+		s.ended, s.endHeard, s.endReason, s.endText = true, !tell, reason, text
 		st := s.cur
 		if st != nil && tell {
 			if wire, err := EncodeMessage(&Message{Type: MsgTypeEnd, Body: &EndBody{Reason: reason, Text: text}}); err == nil {
@@ -371,6 +441,7 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 		close(s.done)
 		s.cancel()
 		s.outCond.Broadcast()
+		s.mutCond.Broadcast()
 		go func() {
 			if st != nil {
 				// The writer closes the stream once END is written; a stream that takes nothing ends anyway.
@@ -381,6 +452,7 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 				}
 			}
 			<-s.loopDone
+			<-s.mutDone
 			s.wg.Wait()
 			s.logStats()
 			s.mu.Lock()
@@ -389,6 +461,7 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 			s.mu.Unlock()
 			s.cfg.Runner.releaseWatches(held)
 			s.w.close()
+			s.gitView.close()
 			s.root.close()
 			close(s.closed)
 		}()
@@ -558,6 +631,7 @@ func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan 
 	st := &stream{link: link, epoch: epoch, ctx: ctx, cancel: cancel, lost: make(chan struct{})}
 	s.cur, s.accepted, s.badProofs = st, epoch, 0
 	s.out, s.outAt, s.outBytes, s.pings, s.pingsWaiting = nil, nil, 0, nil, 0
+	s.data, s.dataAt, s.dataBytes = nil, nil, 0
 	s.stats.queued(0, time.Now())
 	if again && daemonSeq < s.seq {
 		if len(s.log) == 0 || s.log[0].seq > daemonSeq+1 {
@@ -585,6 +659,21 @@ func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan 
 	if wire, err := EncodeMessage(&Message{Type: MsgTypeMode, Body: &ModeBody{Refused: s.modeSent}}); err == nil {
 		s.enqueueLocked(wire)
 	}
+	if s.writeBehind.Load() {
+		if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: 0, Seq: batchLevel, Body: &struct{}{}}); err == nil {
+			s.enqueueLocked(wire)
+		}
+		var drainIDs []uint64
+		for id := range s.drains {
+			drainIDs = append(drainIDs, id)
+		}
+		slices.Sort(drainIDs)
+		for _, id := range drainIDs {
+			if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: id, Body: &struct{}{}}); err == nil {
+				s.enqueueLocked(wire)
+			}
+		}
+	}
 	s.mu.Unlock()
 	go s.writer(st)
 	go s.reader(st)
@@ -601,6 +690,7 @@ func (s *Server) detach(st *stream) {
 		return
 	}
 	s.cur, s.out, s.outAt, s.outBytes, s.pings, s.pingsWaiting = nil, nil, nil, 0, nil, 0
+	s.data, s.dataAt, s.dataBytes = nil, nil, 0
 	s.mu.Unlock()
 	s.stats.queued(0, time.Now())
 	st.cancel()
@@ -617,7 +707,7 @@ func (s *Server) kick() {
 	}
 }
 
-// enqueueLocked queues one message for the stream; with no stream up it is dropped.
+// enqueueLocked queues one message on the control lane; with no stream up it is dropped.
 func (s *Server) enqueueLocked(wire []byte) {
 	if s.cur == nil {
 		return
@@ -630,6 +720,23 @@ func (s *Server) enqueueLocked(wire []byte) {
 	s.outCond.Broadcast()
 }
 
+// enqueueDataLocked queues a READ or BULKREAD reply on the data lane.
+func (s *Server) enqueueDataLocked(wire []byte) {
+	if s.cur == nil {
+		return
+	}
+	now := time.Now()
+	s.data = append(s.data, wire)
+	s.dataAt = append(s.dataAt, now)
+	s.outBytes += len(wire)
+	s.dataBytes += len(wire)
+	s.stats.queued(s.outBytes, now)
+	s.outCond.Broadcast()
+}
+
+// controlRoomLocked says whether the control lane is under its high-water mark.
+func (s *Server) controlRoomLocked() bool { return s.outBytes-s.dataBytes < outHighWater }
+
 // send queues a message for the stream of one epoch, and drops it if that stream is gone.
 func (s *Server) send(epoch uint64, wire []byte) {
 	s.mu.Lock()
@@ -640,6 +747,11 @@ func (s *Server) send(epoch uint64, wire []byte) {
 }
 
 func (s *Server) encodeReply(req *Message, body *ReplyBody, more bool) []byte {
+	if (req.Op == OpMkdir || req.Op == OpSymlink) && body.Gen != nil && !s.mkdirGen.Load() {
+		b := *body // a daemon that has not named FeatureMkdirGeneration reads attributes only
+		b.Gen = nil
+		body = &b
+	}
 	m := &Message{Type: MsgTypeReply, Op: req.Op, ID: req.ID, Body: body}
 	if more {
 		m.Flags = FlagMore
@@ -657,10 +769,18 @@ func (s *Server) reply(epoch uint64, req *Message, body *ReplyBody, more bool) {
 	if (req.Op == OpListdir || req.Op == OpTree) && s.lim.read(s.ctx, len(wire)) != nil {
 		return
 	}
-	s.send(epoch, wire)
+	if req.Op != OpRead && req.Op != OpBulkread {
+		s.send(epoch, wire)
+		return
+	}
+	s.mu.Lock()
+	if s.cur != nil && s.cur.epoch == epoch {
+		s.enqueueDataLocked(wire)
+	}
+	s.mu.Unlock()
 }
 
-// waitRoom holds a listing back while the stream has over 4 MiB queued.
+// waitRoom holds a listing back while the control lane has over 4 MiB queued.
 func (s *Server) waitRoom(ctx context.Context, epoch uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -668,7 +788,7 @@ func (s *Server) waitRoom(ctx context.Context, epoch uint64) error {
 		if s.cur == nil || s.cur.epoch != epoch || ctx.Err() != nil {
 			return errDetached
 		}
-		if s.outBytes < outHighWater {
+		if s.controlRoomLocked() {
 			return nil
 		}
 		s.outCond.Wait()
@@ -678,24 +798,42 @@ func (s *Server) waitRoom(ctx context.Context, epoch uint64) error {
 func (s *Server) writer(st *stream) {
 	for {
 		s.mu.Lock()
-		for s.cur == st && len(s.out) == 0 && !s.ended {
+		for s.cur == st && len(s.out) == 0 && len(s.data) == 0 && !s.ended {
 			s.outCond.Wait()
 		}
 		if s.cur != st {
 			s.mu.Unlock()
 			return
 		}
-		if len(s.out) == 0 { // ended, and END is written
+		if len(s.out) == 0 && (len(s.data) == 0 || s.ended) { // ended, and END is written; data is dropped
+			heard := s.endHeard
 			s.mu.Unlock()
+			if heard {
+				// The daemon ended the mount. What the relay sends after its END, such as the list of
+				// changes a write-behind daemon had not applied, is the reader's to take: it detaches
+				// when the link ends, and end() does after 2 s.
+				return
+			}
 			s.detach(st)
 			return
 		}
-		wire, at := s.out[0], s.outAt[0]
-		s.out[0] = nil
-		s.out, s.outAt = s.out[1:], s.outAt[1:]
-		before := s.outBytes
-		s.outBytes -= len(wire)
-		crossed := before >= outHighWater && s.outBytes < outHighWater
+		var wire []byte
+		var at time.Time
+		crossed := false
+		if len(s.out) > 0 {
+			wire, at = s.out[0], s.outAt[0]
+			s.out[0] = nil
+			s.out, s.outAt = s.out[1:], s.outAt[1:]
+			before := s.outBytes - s.dataBytes
+			s.outBytes -= len(wire)
+			crossed = before >= outHighWater && before-len(wire) < outHighWater
+		} else {
+			wire, at = s.data[0], s.dataAt[0]
+			s.data[0] = nil
+			s.data, s.dataAt = s.data[1:], s.dataAt[1:]
+			s.outBytes -= len(wire)
+			s.dataBytes -= len(wire)
+		}
 		now := time.Now()
 		s.stats.queued(s.outBytes, now)
 		s.mu.Unlock()
@@ -748,7 +886,7 @@ func (s *Server) reader(st *stream) {
 
 func mutating(m *Message) bool {
 	switch m.Op {
-	case OpWrite, OpCreate, OpMkdir, OpSymlink, OpUnlink, OpRmdir, OpRename, OpSetattr:
+	case OpWrite, OpCreate, OpMkdir, OpSymlink, OpUnlink, OpRmdir, OpRename, OpSetattr, OpBulkwrite, OpBulkunlink:
 		return true
 	case OpOpen:
 		return m.Body.(*RequestBody).OpenTruncate
@@ -781,6 +919,18 @@ func checkNames(m *Message) error {
 	case OpBulkread:
 		for _, n := range b.Names {
 			if err := bad(n.Name); err != nil {
+				return err
+			}
+		}
+	case OpBulkwrite:
+		for _, p := range b.Puts {
+			if err := bad(p.Name); err != nil {
+				return err
+			}
+		}
+	case OpBulkunlink:
+		for _, u := range b.Unlinks {
+			if err := bad(u.Name); err != nil {
 				return err
 			}
 		}
@@ -820,6 +970,14 @@ func (s *Server) dispatch(st *stream, m *Message, wire []byte) error {
 			close(ch)
 		}
 		s.mu.Unlock()
+	case MsgTypeDrain:
+		s.ids.noteFloor(m.Floor)
+		s.mu.Lock()
+		if ch := s.drains[m.ID]; ch != nil {
+			delete(s.drains, m.ID)
+			close(ch)
+		}
+		s.mu.Unlock()
 	case MsgTypeEnd:
 		end := m.Body.(*EndBody)
 		s.end(end.Reason, end.Text, false)
@@ -836,6 +994,10 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 	s.ids.noteFloor(m.Floor)
 	if err := checkNames(m); err != nil {
 		return err
+	}
+	if bulkOp(m.Op) && !s.writeBehind.Load() {
+		// A batch is the write-behind journal's (W4): the runner never said it takes one here.
+		return newProtocolError(ProtoUnknownOp, "a batch of op %d on a mount without write-behind", m.Op)
 	}
 	select {
 	case s.lim.slots <- struct{}{}:
@@ -859,12 +1021,10 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 			release()
 			return nil
 		}
-		go func() {
-			defer s.wg.Done()
-			defer release()
-			defer cancel()
-			s.runMutating(ctx, m, arrived)
-		}()
+		s.mutMu.Lock()
+		s.mutQ = append(s.mutQ, mutJob{ctx: ctx, cancel: cancel, m: m, arrived: arrived, release: release})
+		s.mutCond.Signal()
+		s.mutMu.Unlock()
 		return nil
 	}
 	s.mu.Lock()
@@ -944,6 +1104,11 @@ func (s *Server) tokens(ctx context.Context, m *Message) error {
 			return err
 		}
 		return s.lim.wrote(ctx, len(b.Data))
+	case OpBulkwrite, OpBulkunlink: // the ops bucket counts per file (§4, as amended for W4)
+		if err := s.lim.ops.take(ctx, float64(bulkEntries(m))); err != nil {
+			return err
+		}
+		return s.lim.wrote(ctx, bulkBytes(b))
 	}
 	return s.lim.ops.take(ctx, 1)
 }
@@ -969,16 +1134,43 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 	case OpBulkread:
 		s.opBulkread(ctx, m, func(body *ReplyBody, more bool) { s.reply(epoch, m, body, more) })
 	case OpRead:
-		body := s.perform(ctx, m, nil)
+		buf := readBufs.Get().(*[MaxReadSize]byte)
+		body := s.opRead(m.Body.(*RequestBody), buf[:])
 		s.lim.unread(int(m.Body.(*RequestBody).Size) - len(body.Data))
-		s.reply(epoch, m, body, false)
+		s.reply(epoch, m, body, false) // encodes a copy: buf is free after it
+		readBufs.Put(buf)
 	case OpFsync, OpFsyncdir, OpStatfs:
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 	default: // LOOKUP, GETATTR, READLINK, OPEN: an answer the daemon keeps, so under the view
-		s.viewMu.RLock()
-		locked = time.Since(started)
+		locked = s.viewRLock()
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 		s.viewMu.RUnlock()
+	}
+}
+
+// mutWorker runs admitted mutating requests one at a time in arrival order.
+func (s *Server) mutWorker() {
+	defer close(s.mutDone)
+	for {
+		s.mutMu.Lock()
+		for len(s.mutQ) == 0 && s.ctx.Err() == nil {
+			s.mutCond.Wait()
+		}
+		if len(s.mutQ) == 0 {
+			s.mutMu.Unlock()
+			return
+		}
+		job := s.mutQ[0]
+		s.mutQ[0] = mutJob{}
+		s.mutQ = s.mutQ[1:]
+		if len(s.mutQ) == 0 {
+			s.mutQ = nil
+		}
+		s.mutMu.Unlock()
+		s.runMutating(job.ctx, job.m, job.arrived)
+		job.cancel()
+		job.release()
+		s.wg.Done()
 	}
 }
 
@@ -986,8 +1178,14 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 // in the id table before it is sent, and goes to the stream that last asked for it.
 func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time) {
 	finish := func(body *ReplyBody) {
+		errno := Errno(body.Errno)
+		if bulkOp(m.Op) {
+			s.recordBulkRefusals(m, body)
+		} else if errno != OK {
+			s.recordRefusal(m, errno)
+		}
 		wire := s.encodeReply(m, body, false)
-		if asked, ok := s.ids.finish(m.ID, wire); ok {
+		if asked, ok := s.ids.finish(m.ID, wire, errno); ok {
 			s.send(asked, wire)
 		}
 	}
@@ -1019,15 +1217,24 @@ func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time)
 		return
 	}
 	switch m.Op {
+	case OpBulkwrite, OpBulkunlink: // entry by entry, each under the view as it would be alone
+		finish(s.applyBulk(m, computed))
 	case OpUnlink, OpRmdir, OpRename: // their replies carry nothing the daemon keeps
 		finish(s.perform(ctx, m, computed))
 	default:
-		t := time.Now()
-		s.viewMu.RLock()
-		locked = time.Since(t)
+		locked = s.viewRLock()
 		finish(s.perform(ctx, m, computed))
 		s.viewMu.RUnlock()
 	}
+}
+
+// viewRLock takes the view's read side for a request and returns how long that waited.
+func (s *Server) viewRLock() time.Duration {
+	t := time.Now()
+	s.viewWaiting.Add(1)
+	s.viewMu.RLock()
+	s.viewWaiting.Add(-1)
+	return time.Since(t)
 }
 
 // sendMode tells the daemon when the gate's answer has changed (§6.7.4), or in any case.
@@ -1127,7 +1334,7 @@ func (s *Server) loop() {
 		now := s.clk.now()
 		s.mu.Lock()
 		attached := s.cur != nil
-		produce := attached && s.outBytes < outHighWater
+		produce := attached && s.controlRoomLocked()
 		asked := len(s.pings) > 0 || len(s.barrierAsk) > 0
 		s.mu.Unlock()
 
@@ -1217,7 +1424,7 @@ func (s *Server) loop() {
 		}
 		s.mu.Lock()
 		attached = s.cur != nil
-		produce = attached && s.outBytes < outHighWater
+		produce = attached && s.controlRoomLocked()
 		asked = len(s.pings) > 0 || len(s.barrierAsk) > 0
 		walkWork := len(s.expandQ) > 0 || s.scan != nil
 		more := len(s.dirty) > 0 || s.wantRescan

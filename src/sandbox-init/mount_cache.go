@@ -25,6 +25,31 @@ type mountNode struct {
 	extents                                                            map[uint64]*list.Element
 	kernelUntil                                                        time.Time
 	listed, partial, gone, local, localParent, createTrunc, createEcho bool
+	// own: the extents are bytes the sandbox wrote and the runner acknowledged (plan A7), or
+	// journalled writes not yet acknowledged under W3. They stand for the file under its
+	// unsettled generation; the settled CHANGE of that same generation makes them ordinary cached contents.
+	own            bool
+	journalPending int           // unacknowledged W3 journal entries touching this node
+	pinIno         bool          // keep n.ino as st_ino even after runner assigns Gen.ID.Ino
+	pendingErr     unix.Errno    // runner refusal errno to surface at next fsync/close
+	put            *journalEntry // W4: this new file's open put in the journal (mount_batch.go)
+}
+
+// sameContents reports whether two generations describe the same contents: everything but the
+// settled mark.
+func sameContents(a, b mountGeneration) bool {
+	return a.ID == b.ID && a.Size == b.Size && a.Mtime == b.Mtime && a.Ctime == b.Ctime
+}
+
+// keeps reports whether n's cached bytes still describe the file under generation g. Contents
+// are kept only under a settled generation (review finding 2: a change in the same clock tick
+// leaves an unsettled generation unchanged), except the sandbox's own written bytes, which the
+// owner accepted keeping across their own echo (mark) and the settle.
+func (n *mountNode) keeps(g mountGeneration, mark bool) bool {
+	if !sameContents(n.Gen, g) {
+		return false
+	}
+	return n.own || g.Settled && !mark
 }
 
 func (n *mountNode) path() mountPath {
@@ -40,6 +65,7 @@ type extent struct {
 	n      *mountNode
 	offset uint64
 	data   []byte
+	at     time.Time // when the bytes were asked for: they hold every runner change before it
 }
 
 type mountCache struct {
@@ -210,11 +236,30 @@ func (c *mountCache) discard(n *mountNode) {
 	for _, e := range n.extents {
 		c.dropExtent(e)
 	}
+	n.own = false
 }
 
-func (c *mountCache) keep(n *mountNode, offset uint64, data []byte) {
-	if !n.Gen.Settled || n.gone || len(data) == 0 {
-		return
+// fileWindow is how much of one file the cache holds: half the contents budget (plan A9), so a
+// file just written or read whole can be read again without the link, and other files keep the
+// other half.
+func (c *mountCache) fileWindow() int {
+	return int(max(prefetchBytes, c.dataBudget/2))
+}
+
+// keep caches bytes of n read or written under its current generation, and reports whether it
+// did. at is when they were asked for.
+func (c *mountCache) keep(n *mountNode, offset uint64, data []byte, at time.Time) bool {
+	if !n.Gen.Settled && !n.own || n.gone || len(data) == 0 {
+		return false
+	}
+	end := offset + uint64(len(data))
+	for base, el := range n.extents {
+		old := el.Value.(*extent)
+		if base <= offset && end <= base+uint64(len(old.data)) { // inside one extent: write it in place
+			copy(old.data[offset-base:], data)
+			c.contents.MoveToFront(el)
+			return true
+		}
 	}
 	for base, el := range n.extents {
 		old := el.Value.(*extent)
@@ -222,7 +267,17 @@ func (c *mountCache) keep(n *mountNode, offset uint64, data []byte) {
 			c.dropExtent(el)
 		}
 	}
-	for n.dataHeld+len(data) > prefetchBytes {
+	// Small writes in a row become one extent, up to a kernel READ's size.
+	for base, el := range n.extents {
+		old := el.Value.(*extent)
+		if base+uint64(len(old.data)) == offset && len(old.data)+len(data) <= maxReadSize {
+			data = append(slices.Clip(old.data), data...)
+			offset, at = base, earlier(at, old.at)
+			c.dropExtent(el)
+			break
+		}
+	}
+	for n.dataHeld+len(data) > c.fileWindow() && len(n.extents) > 0 {
 		var far *list.Element
 		var distance uint64
 		for base, el := range n.extents {
@@ -235,7 +290,7 @@ func (c *mountCache) keep(n *mountNode, offset uint64, data []byte) {
 	}
 	charge := int64(len(data)) + 160
 	if charge > c.dataBudget {
-		return
+		return false
 	}
 	for c.dataBytes+charge > c.dataBudget {
 		c.dropExtent(c.contents.Back())
@@ -243,30 +298,65 @@ func (c *mountCache) keep(n *mountNode, offset uint64, data []byte) {
 	if n.extents == nil {
 		n.extents = make(map[uint64]*list.Element)
 	}
-	n.extents[offset] = c.contents.PushFront(&extent{n, offset, slices.Clone(data)})
+	n.extents[offset] = c.contents.PushFront(&extent{n, offset, slices.Clone(data), at})
 	c.dataBytes += charge
 	n.dataHeld += len(data)
+	return true
 }
 
-func (c *mountCache) cached(n *mountNode, off uint64, count uint32) ([]byte, bool) {
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// cached answers a read from the extents: the bytes, and when the oldest of them was asked for
+// (zero for an end-of-file answer, which rests on the cached size alone). Never turn a cache
+// boundary into a short kernel read: a short read can be interpreted as EOF.
+func (c *mountCache) cached(n *mountNode, off uint64, count uint32) ([]byte, bool, time.Time) {
 	if off >= n.Attrs.Size {
-		return nil, true
+		return nil, true, time.Time{}
 	}
-	// At most a window of large-file extents. Never turn a cache boundary into a short
-	// kernel read: a short read can be interpreted as EOF.
 	need := min(uint64(count), n.Attrs.Size-off)
-	for base, el := range n.extents {
-		data := el.Value.(*extent).data
-		if off >= base && off-base <= uint64(len(data)) && need <= uint64(len(data))-(off-base) {
-			c.contents.MoveToFront(el)
-			return data[off-base : off-base+need], true
+	find := func(pos uint64) *list.Element {
+		if el := n.extents[pos]; el != nil {
+			return el
 		}
+		for base, el := range n.extents {
+			if pos >= base && pos-base < uint64(len(el.Value.(*extent).data)) {
+				return el
+			}
+		}
+		return nil
 	}
-	return nil, false
+	el := find(off)
+	if el == nil {
+		return nil, false, time.Time{}
+	}
+	e := el.Value.(*extent)
+	if need <= uint64(len(e.data))-(off-e.offset) {
+		c.contents.MoveToFront(el)
+		return e.data[off-e.offset : off-e.offset+need], true, e.at
+	}
+	// Across extents that follow one another.
+	out := make([]byte, 0, need)
+	at := e.at
+	for pos := off; uint64(len(out)) < need; pos = off + uint64(len(out)) {
+		if el = find(pos); el == nil {
+			return nil, false, time.Time{}
+		}
+		e = el.Value.(*extent)
+		at = earlier(at, e.at)
+		chunk := e.data[pos-e.offset:]
+		out = append(out, chunk[:min(uint64(len(chunk)), need-uint64(len(out)))]...)
+		c.contents.MoveToFront(el)
+	}
+	return out, true, at
 }
 
 func (c *mountCache) collect(n *mountNode) {
-	if n.refs != 0 || n.open != 0 || n == c.root {
+	if n.refs != 0 || n.open != 0 || n.journalPending != 0 || n == c.root {
 		return
 	}
 	delete(c.nodes, n.ino)
@@ -316,7 +406,7 @@ func (c *mountCache) evict(n, protect *mountNode) {
 	for _, child := range n.children {
 		c.evict(child, protect)
 	}
-	if len(n.children) != 0 || n.refs != 0 || n.open != 0 {
+	if len(n.children) != 0 || n.refs != 0 || n.open != 0 || n.journalPending != 0 {
 		return
 	}
 	n.parent.partial = true
@@ -348,8 +438,10 @@ func (c *mountCache) update(n *mountNode, e mountProtoEntry, mark, echo bool) {
 	changed := n.Gen != e.Gen
 	n.revision++
 	delete(c.unseen, n)
-	if changed || mark || !e.Gen.Settled {
+	if !n.keeps(e.Gen, mark) {
 		c.discard(n)
+	} else if e.Gen.Settled {
+		n.own = false
 	}
 	if !echo || !mark || n.createEcho || changed || n.Attrs != e.Attrs || n.Kind != e.Kind {
 		n.createTrunc = false
@@ -469,13 +561,13 @@ func (c *mountCache) resetTree() {
 	reset = func(n *mountNode) {
 		c.changed(n)
 		n.revision++
-		n.createTrunc, n.listed, n.partial = false, false, false
+		n.createTrunc, n.listed, n.partial, n.own = false, false, false, false
 		for _, ch := range n.children {
 			reset(ch)
 			if ch.local || ch.localParent {
 				continue
 			}
-			if ch.refs == 0 && ch.open == 0 && len(ch.children) == 0 {
+			if ch.refs == 0 && ch.open == 0 && ch.journalPending == 0 && len(ch.children) == 0 {
 				c.remove(ch)
 			} else {
 				c.unseen[ch] = true
