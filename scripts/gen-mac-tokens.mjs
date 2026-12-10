@@ -87,6 +87,8 @@ const COLORS = [
   ['brandBorder', '--brand-border', 'the edge of a brand-tinted strip'],
   ['brandTintHover', '--brand-tint-hover', ''],
   ['warningSolid', '--warning-solid', 'the sidebar\'s waiting counts'],
+  ['warningBg', '--warning-bg', 'a warning note\'s fill (the wiki chat\'s offline note)'],
+  ['warningBorder', '--warning-border', 'a warning note\'s edge'],
   ['errorSolid', '--error-solid', 'a failed count, a cancelled prerequisite\'s lock'],
   ['successSolid', '--success-solid', 'an online dot'],
   ['dotIdle', '--dot-idle', 'an idle project or status dot'],

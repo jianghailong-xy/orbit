@@ -56,6 +56,10 @@ enum OrbitTokens {
         static let brandTintHover = Color(light: OrbitTokens.hex(0xE1EBFF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.24))
         /// `--warning-solid`: the sidebar's waiting counts.
         static let warningSolid = Color(light: OrbitTokens.hex(0xFA8C16), dark: OrbitTokens.hex(0xE0902B))
+        /// `--warning-bg`: a warning note's fill (the wiki chat's offline note).
+        static let warningBg = Color(light: OrbitTokens.hex(0xFFF4E6), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.15))
+        /// `--warning-border`: a warning note's edge.
+        static let warningBorder = Color(light: OrbitTokens.hex(0xFFD591), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.38))
         /// `--error-solid`: a failed count, a cancelled prerequisite's lock.
         static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
         /// `--success-solid`: an online dot.

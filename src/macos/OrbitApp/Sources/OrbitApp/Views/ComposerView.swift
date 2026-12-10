@@ -35,12 +35,15 @@ private final class ComposerPasteState {
 /// subview would still collect stack spacing on both sides. The composer itself is always visible
 /// and is the last member, so it adds no bottom gap; the band's own bottom padding closes the stack.
 struct ComposerBand<Content: View>: View {
+    /// The band's side and foot room: the session page's, or the wiki chat panel's tighter 12 (`.wk-chat-composer`).
+    var side: CGFloat = 16
+    var foot: CGFloat = .composerBandFoot
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .padding(.horizontal, 16)
-            .padding(.bottom, .composerBandFoot)
+            .padding(.horizontal, side)
+            .padding(.bottom, foot)
             // NO surface of its own (web parity: `.workspace-composer` has none). A `.bar` fill here
             // reads as a grey panel behind the tray and the git bar, which web has nowhere; the two
             // cards and the composer box each already carry their own fill + border, so they stand on
