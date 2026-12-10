@@ -544,18 +544,22 @@ final class SubagentBlockTests: XCTestCase {
         XCTAssertEqual(SubagentSessionSummary.sheetModelLabel(run(modelLabel: "Qwen 235")), "Qwen 235")
     }
 
-    func testMacOSAgentCardMatchesWebDurationBehavior() throws {
+    private func consoleSource(_ file: String) throws -> String {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         var found: String?
         for _ in 0..<12 {
-            let candidate = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AgentBlockViews.swift")
+            let candidate = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/\(file)")
             if FileManager.default.fileExists(atPath: candidate.path) {
                 found = try String(contentsOf: candidate, encoding: .utf8)
                 break
             }
             dir.deleteLastPathComponent()
         }
-        let source = try XCTUnwrap(found, "AgentBlockViews.swift not found above test file")
+        return try XCTUnwrap(found, "\(file) not found above test file")
+    }
+
+    func testMacOSAgentCardMatchesWebDurationBehavior() throws {
+        let source = try consoleSource("AgentBlockViews.swift")
         let start = try XCTUnwrap(source.range(of: "struct AgentBlockLines: View {"))
         let end = try XCTUnwrap(source.range(of: "private func outcomeRow(", range: start.upperBound..<source.endIndex))
         let blockLines = String(source[start.lowerBound..<end.lowerBound])
@@ -616,5 +620,27 @@ final class SubagentBlockTests: XCTestCase {
             endedAt: "2026-11-11T08:01:40.000Z"
         )
         XCTAssertEqual(SubagentBlock.duration(finished), "40s")
+    }
+
+    func testAgentAndWorkflowCardsUseWebAlignedSpinnerGlyph() throws {
+        let toolCards = try consoleSource("ToolCards.swift")
+        let toolGlyphStart = try XCTUnwrap(toolCards.range(of: "struct ToolStatusGlyph: View {"))
+        let toolGlyphEnd = try XCTUnwrap(toolCards.range(of: "\n}\n", range: toolGlyphStart.upperBound..<toolCards.endIndex))
+        let toolGlyph = String(toolCards[toolGlyphStart.lowerBound..<toolGlyphEnd.upperBound])
+        XCTAssertTrue(toolGlyph.contains("SpinnerGlyph(color: .toolSpinner)"))
+        XCTAssertFalse(toolGlyph.contains("ProgressView("))
+
+        let workflow = try consoleSource("WorkflowBlockViews.swift")
+        XCTAssertFalse(workflow.contains("ProgressView("),
+                       "Workflow card and call rows must use SpinnerGlyph(color: .toolSpinner), not ProgressView")
+        XCTAssertEqual(workflow.components(separatedBy: "SpinnerGlyph(color: .toolSpinner)").count - 1, 2)
+
+        let bg = try consoleSource("BackgroundTaskViews.swift")
+        let bgGlyphStart = try XCTUnwrap(bg.range(of: "@ViewBuilder private var glyph: some View {"))
+        let bgGlyphEnd = try XCTUnwrap(bg.range(of: "\n    }\n", range: bgGlyphStart.upperBound..<bg.endIndex))
+        let bgGlyph = String(bg[bgGlyphStart.lowerBound..<bgGlyphEnd.upperBound])
+        XCTAssertFalse(bgGlyph.contains("ProgressView("),
+                       "Background task agent rows must use SpinnerGlyph(color: .toolSpinner), not ProgressView")
+        XCTAssertTrue(bgGlyph.contains("SpinnerGlyph(color: .toolSpinner)"))
     }
 }
