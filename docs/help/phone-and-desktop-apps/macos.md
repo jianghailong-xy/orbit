@@ -2,18 +2,18 @@
 title: Orbit for Mac
 summary: The native Mac app, how to install and update it, and how it relates to the runner.
 category: phone-and-desktop-apps
-routes: []
+routes: [/download]
 errors: []
 platforms: [macos]
 common: false
-updated: 2026-11-14
+updated: 2026-12-10
 ---
 
 The Mac app is a native window onto your Orbit account: projects, tasks, workspaces and sessions, the wiki, machines and models, and Settings. It is a client: it does not run agents by itself.
 
 ## Install it
 
-Each Orbit release attaches a signed, notarized disk image, `Orbit-v<version>-arm64.dmg`, to its GitHub Release. Open it and drag Orbit to Applications. The app needs an Apple silicon Mac.
+Open [Download Orbit](orbit:/download) to download the latest stable disk image (`Orbitd-v<version>-arm64.dmg`), which is signed and notarized. Open it and drag Orbit to Applications. The app needs an Apple silicon Mac (M1 or later). Older versions and beta builds are listed on GitHub Releases.
 
 ## Update it
 

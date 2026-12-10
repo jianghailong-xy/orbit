@@ -7,7 +7,7 @@ Android 应用显示与 Web 相同的账户：工作区和会话、项目和任�
 
 ## 安装
 
-每个 Orbit 版本都会在 GitHub Release 上附带一个已签名的 APK：`orbit-android-<version>.apk`。在手机上下载并打开；Android 会要求你允许一次来自该来源的应用安装。之后，应用会自己提供新版本。
+在手机上打开 [Download Orbit](orbit:/download)（或在电脑上打开该页面扫码）下载最新稳定版已签名 APK（`orbit-android-<version>.apk`）。打开并安装；Android 会要求你允许一次来自该来源的应用安装。之后，应用会自己提供新版本。历史版本与 Beta 构建可在 GitHub Releases 获取。
 
 ## 登录
 
