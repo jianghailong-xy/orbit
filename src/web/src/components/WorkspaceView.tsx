@@ -124,6 +124,7 @@ import {
   type DragEvent as ReactDragEvent,
   Fragment,
   type MouseEvent as ReactMouseEvent,
+  type ReactElement,
   type ReactNode,
   type RefObject,
   type SetStateAction,
@@ -324,6 +325,7 @@ import { orderWorkspaces, workspaceRunnerId } from '../lib/workspaceOrder';
 import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
+import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { FreeModelCard } from './FreeModelCard';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
@@ -505,7 +507,6 @@ import { Glyph } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
 import { LandingFixAgainLine } from './LandingFixCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
-import { TerminalsNeedsYouRow } from './TerminalRequests';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
   CHAT_FACTS_AS_ARMED,
@@ -3177,6 +3178,8 @@ export function QueuedTurnMeta({
   wake,
   translationHeld,
   held,
+  onSteer,
+  steering,
   onCancel,
   onPutBack,
 }: {
@@ -3191,6 +3194,10 @@ export function QueuedTurnMeta({
   /** What holds a turn waiting for its own turn, said in place of its label: `Queued · runner updating`
    *  (RunnerUpdatingTag) while its runner's update holds the session (board queued-card-runner-updating ②). */
   held?: ReactNode;
+  /** Send this queued message into the turn running now (the guest page's Steer). */
+  onSteer?: () => void;
+  /** Steer was pressed and the server has not answered yet. */
+  steering?: boolean;
   onCancel: () => void;
   onPutBack?: () => void;
 }) {
@@ -3199,7 +3206,7 @@ export function QueuedTurnMeta({
     ? 'Not delivered'
     : delivery === 'unconfirmed'
       ? steerDeliveryState('unconfirmed').label
-    : placement === 'steer'
+    : placement === 'steer' || steering
       ? steerDeliveryState(undefined).label
       : 'Queued for next turn';
   const why = delivery != null ? deliveryFailureExplanation(deliveryCode, deliveryReason) : undefined;
@@ -3213,7 +3220,12 @@ export function QueuedTurnMeta({
         )}
         {why && <span className="chat-queued-why">{why}</span>}
         {delivery == null
-          ? placement === 'queued' && <a onClick={onCancel}>{wake ? 'Withdraw wake' : 'Cancel'}</a>
+          ? placement === 'queued' && !steering && (
+              <>
+                {onSteer && <a onClick={onSteer}>Steer</a>}
+                <a onClick={onCancel}>{wake ? 'Withdraw wake' : 'Cancel'}</a>
+              </>
+            )
           : onPutBack && <a onClick={onPutBack}>Put back in the composer</a>}
       </span>
     </Tooltip>
@@ -3385,8 +3397,11 @@ export function WorkspaceView({
   const workspaceMatch = workspacesMatch ?? agentsMatch;
   const lockedWorkspaceId = routeId(workspaceMatch?.params.id);
   // A machine's own new session page (lib/machineSetup `machineDraftPath`): no workspace to name, so
-  // none is locked, picked or sent, and what the page asks for instead is the setup card's.
+  // none is locked, picked or sent, and what the page asks for instead is the setup card's. With
+  // `?add=1` (from the sidebar Workspaces `+`), the same page adds another workspace on a machine
+  // that already has one, keeping the sidebar visible (matching macOS `openNewWorkspace`).
   const machineDraft = !!useMatch('/runners/:id/new');
+  const addsWorkspace = machineDraft && searchParams.get('add') === '1';
   const composingRoute = (workspaceMatch?.params['*'] ?? '') === 'new' || machineDraft;
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
@@ -5356,17 +5371,17 @@ export function WorkspaceView({
     () => (workspacesQ.data ?? []).filter((a) => a.runnerId === runner.id),
     [workspacesQ.data, runner.id],
   );
-  // The setup card's page: this machine has no workspace, so its first one comes from the first
-  // message (board rule 1). Only while the list says so; a machine with one is sent on to it
-  // (WorkspaceConsole).
+  // The setup card's page: either this machine has no workspace yet (`bareMachine`) or the user
+  // clicked Workspaces `+` to add another workspace on it (`addsWorkspace`).
   const bareMachine = machineDraft && workspacesQ.isSuccess && workspacesForRunner.length === 0;
+  const setupCardPage = bareMachine || addsWorkspace;
   const managedSetup = managedSetupState(runner.id, managed?.status);
   // While the card is up its machine is read every few seconds, and more often while it is still connecting:
   // its first heartbeat is what opens the folder step (lib/machineSetup SETUP_POLL_MS).
-  const machineConnecting = bareMachine && isConnecting(runner);
+  const machineConnecting = setupCardPage && isConnecting(runner);
   useQuery({
     ...runnersQuery(),
-    enabled: bareMachine,
+    enabled: setupCardPage,
     refetchInterval: machineConnecting ? SETUP_CONNECTING_POLL_MS : SETUP_POLL_MS,
   });
   const lockedWorkspace = useMemo(
@@ -5641,8 +5656,8 @@ export function WorkspaceView({
   // Nothing on this machine can run the draft and nobody picked anything else: sending would only be
   // refused, so the send waits while the hero says why (board frame ④).
   const draftCantRun = !selected && !machineDraft && !draftHere && !fallback && !!rememberedDraftEngine.unavailable;
-  const newAccount = useNewAccount(composing && bareMachine);
-  const machineWelcome = newAccount && bareMachine;
+  const newAccount = useNewAccount(composing && bareMachine && !addsWorkspace);
+  const machineWelcome = newAccount && bareMachine && !addsWorkspace;
   // The credentials the composer's engine runs on here — the Provider menu's rows — and how any one
   // provider of it reads, listed or not (a key since removed, the legacy built-in `dsh`).
   const shownEngineProviders = useMemo(
@@ -6201,7 +6216,8 @@ export function WorkspaceView({
     setOffTop(top > 0);
     // Near the top with older history still on the server → pull in the next page.
     if (top < LOAD_OLDER_AT) loadOlder();
-    const topY = el.getBoundingClientRect().top;
+    const topInset = parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
+    const topY = el.getBoundingClientRect().top + topInset;
     setOpenItemsAbove(
       Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
@@ -7361,7 +7377,10 @@ export function WorkspaceView({
     setWaitingReveal(null);
     atBottomRef.current = false;
     setAtBottom(false);
-    holdLanding(card, (view, box) => box.top - view.top - WAITING_CARD_GAP);
+    holdLanding(
+      card,
+      (view, box, scroller) => box.top - view.top - (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0) - WAITING_CARD_GAP,
+    );
     keepLanding();
   }, [waitingReveal, selectedId, seeding, eventsSessionId, transcriptEvents, transcriptInserts, approvals, holdLanding, keepLanding]);
   // A request to open at a waiting card that never found one lapses rather than standing.
@@ -7830,6 +7849,11 @@ export function WorkspaceView({
       if (managed && managed.display.kind !== 'available') {
         qc.invalidateQueries({ queryKey: managedRunnerStatusQuery().queryKey });
       }
+      // Accepting the free-model trial records account consent on the server; refresh eligibility so a
+      // subsequent draft while the runner is still preparing goes straight onto the trial without re-prompting.
+      if (vars.freeTrial?.consent) {
+        void qc.invalidateQueries({ queryKey: ['free-model-trial', runner.id] });
+      }
       pushHistory(id, vars.shell ? `!${vars.content}` : vars.content); // record under the resolved session id, new sessions included
       // Delivered, to the run that has this task rather than to the one it was typed in. Nothing
       // about this row changed, so none of the optimistic painting below applies — the bubble is
@@ -7858,6 +7882,14 @@ export function WorkspaceView({
           id,
           assignedRunnerId: runner.id,
           workspace: workspaceId ? { id: workspaceId } : null,
+          ...(vars.freeTrial
+            ? {
+                engine: AgentProvider.OPENCODE,
+                provider: AgentProvider.OPENCODE,
+                model: vars.freeTrial.model,
+                freeTrial: true,
+              }
+            : {}),
         });
       }
       // The provider pick is deliberately not written back — see DRAFT_PROVIDER_PREFIX. The session
@@ -9313,8 +9345,15 @@ export function WorkspaceView({
       if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
       if (draftHere) setDraftPick({ ...draftHere, workspaceId: made.id });
       await qc.invalidateQueries({ queryKey: ['workspaces'] });
+      // For a bare machine, WorkspaceConsole moves on to the first workspace once the list updates;
+      // when adding another workspace (`?add=1`), navigate straight to the new workspace's draft.
+      if (addsWorkspace) navigate(`/workspaces/${encodeId(made.id)}/new`);
     },
   });
+  const resetCreateWorkspace = createWorkspace.reset;
+  useEffect(() => {
+    resetCreateWorkspace();
+  }, [runner.id, resetCreateWorkspace]);
 
   // The free-model trial (board free-model-trial/01): whether a new session's first message here is offered an
   // OpenCode free model, because the owner has no model connected. Asked on the new-session page only; with a
@@ -9327,14 +9366,25 @@ export function WorkspaceView({
     // While the card shows the connect options, a key added in another tab or a sign-in is seen without a reload.
     refetchInterval: heldForTrial?.connecting ? 5_000 : false,
   });
-  const openCodeReportedInstalled = !!runner.engines?.some((e) => e.engine === AgentProvider.OPENCODE && e.installed);
-  const prevOpenCodeReported = useRef(openCodeReportedInstalled);
+  // Refresh trial eligibility whenever the runner's reported engines change (including the first heartbeat on a
+  // Preparing managed runner, whether or not OpenCode is installed) or its managed lifecycle state transitions.
+  const trialRefreshKey = `${
+    runner.engines == null
+      ? 'unreported'
+      : runner.engines
+          .map(
+            (e) =>
+              `${e.engine}:${e.installed ? 1 : 0}:${e.auth ?? ''}:${e.installationError ?? ''}:${(e.accounts ?? []).map((a) => a.auth ?? '').join('/')}`,
+          )
+          .join('|')
+  }#${managed?.status.managementState ?? ''}#${managed?.status.reason?.code ?? ''}`;
+  const prevTrialRefreshKey = useRef(trialRefreshKey);
   useEffect(() => {
-    if (prevOpenCodeReported.current !== openCodeReportedInstalled) {
-      prevOpenCodeReported.current = openCodeReportedInstalled;
+    if (prevTrialRefreshKey.current !== trialRefreshKey) {
+      prevTrialRefreshKey.current = trialRefreshKey;
       void qc.invalidateQueries({ queryKey: ['free-model-trial', runner.id] });
     }
-  }, [openCodeReportedInstalled, qc, runner.id]);
+  }, [trialRefreshKey, qc, runner.id]);
   const trialOffer = !selectedId && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
   // No model of the owner's, and this machine cannot run OpenCode's free ones either (Orbit Cloud while the trial is
   // off, or no working OpenCode): the menu offers none of them, and the chip says No model (board free-model-trial/04 ②).
@@ -12636,8 +12686,8 @@ export function WorkspaceView({
 
   return (
     <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
-      {/* A machine with no workspace has no sessions to list: its setup page is the card alone. */}
-      {!bareMachine && <>
+      {/* A machine's setup / add-workspace page has no sessions to list: it is the card alone. */}
+      {!setupCardPage && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
         {listProjectId ? projectPageHead(
           isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? openMobileNav : leaveProjectSessions,
@@ -12833,7 +12883,6 @@ export function WorkspaceView({
             onScrolled={onSessionListScroll}
             renderItem={(item) => columnItem(item, listProjectId, () => (
               <>
-                {!listProjectId && <TerminalsNeedsYouRow />}
                 {listProjectId && projectPageTop(listProjectId)}
                 {listProjectId
                   ? projectPageEmpty
@@ -12897,9 +12946,9 @@ export function WorkspaceView({
             <PaperClipOutlined /> Drop files to upload
           </div>
         )}
-        {/* A machine with no workspace: the card says whose it is, so no session title above it. A phone keeps the
+        {/* A machine's setup / add-workspace card says whose it is, so no session title above it. A phone keeps the
             header for its way back. */}
-        {(!bareMachine || isMobile) && !draftHeaderless && <div className={`workspace-header${headerJumpShown ? ' has-jump' : ''}`}>
+        {(!setupCardPage || isMobile) && !draftHeaderless && <div className={`workspace-header${headerJumpShown ? ' has-jump' : ''}`}>
           {isMobile && (storedProjectPage?.drawer ? (
             <button
               type="button"
@@ -12957,9 +13006,11 @@ export function WorkspaceView({
                 </button>
               ) : (
                 <div className="workspace-name">
-                  {composing
-                    ? 'New session'
-                    : (selected?.title ?? (selectedMissing ? 'Session not found' : selectedId ? 'Starting…' : headWorkspaceName))}
+                  {addsWorkspace
+                    ? NEW_WORKSPACE
+                    : composing
+                      ? 'New session'
+                      : (selected?.title ?? (selectedMissing ? 'Session not found' : selectedId ? 'Starting…' : headWorkspaceName))}
                 </div>
               )}
               {/* docs/mocks/session-header-project-link (C): a coordinator session is named after its project, so the
@@ -13823,18 +13874,20 @@ export function WorkspaceView({
               </QuestionTranslationsCtx.Provider>
               </TranslationCtx.Provider>
             </div>
-          ) : bareMachine ? (
+          ) : setupCardPage ? (
             // A scroller of its own, not `scrollRef`: this is no conversation, and the card is read from
             // its top, where the tail pin would take a pane shorter than the card away from it.
-            <div key="machine-setup" className="workspace-sessions workspace-draft">
+            <div key={`machine-setup:${runner.id}`} className="workspace-sessions workspace-draft">
               <div className="msc-draft">
                 <MachineSetupCard
+                  key={runner.id}
                   runner={runner}
                   managed={managed}
                   onCreate={(folder, name, history) => createWorkspace.mutate({ folder, name, history })}
                   creating={createWorkspace.isPending}
                   createError={createWorkspace.error?.message ?? null}
                   welcome={machineWelcome}
+                  fullPathHint={addsWorkspace}
                 />
                 {localStatusCards.map((card) => (
                   <RevealedOnArrival key={card.id}>
@@ -13919,8 +13972,8 @@ export function WorkspaceView({
           )}
         </div>
 
-      {/* A machine with no workspace has nothing to send to: its setup card makes the workspace. */}
-      {!bareMachine && !(scheduleRunCard && !selectedTrashed) && <div className="workspace-composer">
+      {/* A machine setup / add-workspace page has nothing to send to: its setup card makes the workspace. */}
+      {!setupCardPage && !(scheduleRunCard && !selectedTrashed) && <div className="workspace-composer">
         {/* The reader's messages nothing has read yet: the conversation's next lines, so the band's
             first member, right under the conversation and above the parking strip below
             (docs/mocks/pending-tray-above-parking, decided 2026-10-28). */}
@@ -14411,6 +14464,8 @@ export function WorkspaceView({
  * PromptSuggestionTests — and the session page's tests do not change with the move (C18).
  */
 export interface SessionComposerProps {
+  /** Role of the composer: defaults to `'owner'`. Pass `role="guest"` (GuestSessionComposerProps) for a guest view. */
+  role?: 'owner';
   text: string;
   setText: Dispatch<SetStateAction<string>>;
   /** The session's project, whose folder under Files the picker opens on (D22). */
@@ -14423,6 +14478,8 @@ export interface SessionComposerProps {
   setHistDraft: Dispatch<SetStateAction<string>>;
   /** Whose sent messages Up and Down recall (`loadHistory`): a session's, or null for a new one. */
   selectedId: string | null;
+  /** Optional override for Up/Down message history recall; defaults to `loadHistory(selectedId)`. */
+  recallHistory?: () => readonly string[];
   images: ComposerImage[];
   readyImages: ComposerImage[];
   addImage: (file: File) => Promise<void>;
@@ -14511,6 +14568,55 @@ export interface SessionComposerProps {
   promptOptimizer?: PromptOptimizerTarget;
 }
 
+/**
+ * The guest role of `SessionComposer` (project 3504qZwKVUy7ccEQYo3HR, D1 & D3): intent tools on (text, images,
+ * ✦ Optimize, reply-to, ↑ recall of the guest's own messages, queue/steer send), limit-setting controls off (no
+ * permission mode, model, effort, fast, provider, account, `!` shell, `/` commands, context actions, Stop, plan-usage
+ * or context meters, non-image files, or `@`/`#` references), and one read-only limits line in the toolbar.
+ */
+export interface GuestSessionComposerProps {
+  role: 'guest';
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
+  histIdx: number;
+  setHistIdx: Dispatch<SetStateAction<number>>;
+  histDraft: string;
+  setHistDraft: Dispatch<SetStateAction<string>>;
+  selectedId: string | null;
+  /** Returns the guest's OWN earlier messages, oldest first, for Up/Down recall. */
+  recallHistory: () => readonly string[];
+  images: ComposerImage[];
+  readyImages: ComposerImage[];
+  addImage: (file: File) => Promise<void>;
+  removeImage: (uid: string) => void;
+  taRef: RefObject<HTMLTextAreaElement | null>;
+  composerPlaceholder: string;
+  composerDisabled: boolean;
+  /** An armed reply-to quote: Enter is this box's, Esc cancels it when no optimizer card is open. */
+  replyTo?: unknown;
+  onCancelReply?: () => void;
+  /** The one read-only limits line (D3), e.g. "Lin Wei’s agent · Auto · Lin Wei approves risky steps". */
+  guestLimitsLine: string;
+  canSend: boolean;
+  sending: boolean;
+  onSend: (intentOverride?: SessionTurnIntent) => void;
+  queueOffered: boolean;
+  defaultSendIntent: SessionTurnIntent;
+  promptOptimizer?: PromptOptimizerTarget;
+}
+
+const EMPTY_COMPOSER_REFS: ReferenceMap = {};
+const EMPTY_SLASH_ITEMS: ComposerSlashItem[] = [];
+const EMPTY_WORKSPACES: ReadonlyArray<{ id: string; name: string }> = [];
+const EMPTY_CURSOR_SETTINGS: Parameters<typeof cursorChipSettings>[0] = [];
+const GUEST_RUNNER_STUB: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'> = {
+  online: false,
+  runsAsRoot: false,
+  modelCatalog: undefined,
+};
+const NOOP = () => {};
+const NOOP_CONFIG_MUT = { mutate: NOOP };
+
 /** The title a link preview answers with, or null when the object cannot be shown. */
 function previewTitle(preview: LinkPreview | undefined): string | null {
   if (!preview || preview.state !== 'ok') return null;
@@ -14520,84 +14626,90 @@ function previewTitle(preview: LinkPreview | undefined): string | null {
   return null;
 }
 
-export function SessionComposer({
-  text,
-  setText,
-  projectFolder,
-  composerRefs,
-  setComposerRefs,
-  histIdx,
-  setHistIdx,
-  histDraft,
-  setHistDraft,
-  selectedId,
-  images,
-  readyImages,
-  addImage,
-  removeImage,
-  canAttach,
-  taRef,
-  attachmentsBefore,
-  composerPlaceholder,
-  composerDisabled,
-  offeredSuggestion,
-  acceptSuggestion,
-  replyTo,
-  slashItems,
-  runner,
-  workspacesForRunner,
-  shellOffered = true,
-  measureOnPlaceholder = false,
-  shellUnavailable,
-  workspaceReadOnly,
-  shownWorkspaceId,
-  setWorkspaceId,
-  lockedWorkspaceId,
-  live,
-  shownMode,
-  modeCapsule: shownCapsule,
-  autoModeNote = null,
-  configMut,
-  onDraftMode,
-  permissionSemanticsFor,
-  shownEngine,
-  configEditable,
-  modelMenuOpen,
-  setModelMenuOpen,
-  setProviderMenuOpen,
-  modelMenuItems,
-  noModel = false,
-  onConnectModel,
-  smartRoute,
-  shownModelLabel,
-  freeTrialLabel,
-  shownEffortLabel,
-  cursorAuto,
-  fastModeUsable,
-  shownFastMode,
-  cursorSettings,
-  shownPool,
-  shownPoolAccount,
-  shownPlanUsage,
-  shownModel,
-  planUsageAccount,
-  planUsageOthers,
-  planUsageReset,
-  contextTokens,
-  reportedContextWindow,
-  shownProvider,
-  configuredProviders,
-  showStop,
-  onStop,
-  stopping = false,
-  canSend,
-  sending,
-  onSend,
-  queueOffered,
-  defaultSendIntent,
-  contextActions,
-  promptOptimizer,
-}: SessionComposerProps) {
+export function SessionComposer(props: GuestSessionComposerProps): ReactElement;
+export function SessionComposer(props: SessionComposerProps): ReactElement;
+export function SessionComposer(props: SessionComposerProps | GuestSessionComposerProps): ReactElement {
+  const isGuest = props.role === 'guest';
+  const owner = isGuest ? null : props;
+  const {
+    text,
+    setText,
+    histIdx,
+    setHistIdx,
+    histDraft,
+    setHistDraft,
+    selectedId,
+    recallHistory,
+    images,
+    readyImages,
+    addImage,
+    removeImage,
+    taRef,
+    composerPlaceholder,
+    composerDisabled,
+    replyTo,
+    canSend,
+    sending,
+    onSend,
+    queueOffered,
+    defaultSendIntent,
+    promptOptimizer,
+  } = props;
+  const projectFolder = owner?.projectFolder;
+  const composerRefs = owner?.composerRefs ?? EMPTY_COMPOSER_REFS;
+  const setComposerRefs = owner?.setComposerRefs ?? NOOP;
+  const attachmentsBefore = owner?.attachmentsBefore;
+  const offeredSuggestion = owner?.offeredSuggestion ?? null;
+  const acceptSuggestion = owner?.acceptSuggestion ?? NOOP;
+  const slashItems = owner?.slashItems ?? EMPTY_SLASH_ITEMS;
+  const runner = owner?.runner ?? GUEST_RUNNER_STUB;
+  const workspacesForRunner = owner?.workspacesForRunner ?? EMPTY_WORKSPACES;
+  const shellOffered = isGuest ? false : (owner?.shellOffered ?? true);
+  const measureOnPlaceholder = owner?.measureOnPlaceholder ?? false;
+  const shellUnavailable = owner?.shellUnavailable ?? true;
+  const workspaceReadOnly = owner?.workspaceReadOnly ?? true;
+  const shownWorkspaceId = owner?.shownWorkspaceId;
+  const setWorkspaceId = owner?.setWorkspaceId ?? NOOP;
+  const lockedWorkspaceId = owner?.lockedWorkspaceId;
+  const live = owner?.live ?? false;
+  const shownMode = owner?.shownMode ?? 'Default';
+  const shownCapsule = owner?.modeCapsule;
+  const autoModeNote = owner?.autoModeNote ?? null;
+  const configMut = owner?.configMut ?? NOOP_CONFIG_MUT;
+  const onDraftMode = owner?.onDraftMode ?? NOOP;
+  const permissionSemanticsFor = owner?.permissionSemanticsFor;
+  const shownEngine = owner?.shownEngine ?? AgentProvider.CLAUDE;
+  const configEditable = owner?.configEditable;
+  const modelMenuOpen = owner?.modelMenuOpen ?? false;
+  const setModelMenuOpen = owner?.setModelMenuOpen ?? NOOP;
+  const setProviderMenuOpen = owner?.setProviderMenuOpen ?? NOOP;
+  const modelMenuItems = owner?.modelMenuItems ?? [];
+  const noModel = owner?.noModel ?? false;
+  const onConnectModel = owner?.onConnectModel;
+  const smartRoute = owner?.smartRoute ?? null;
+  const shownModelLabel = owner?.shownModelLabel ?? '';
+  const freeTrialLabel = owner?.freeTrialLabel;
+  const shownEffortLabel = owner?.shownEffortLabel ?? '';
+  const cursorAuto = owner?.cursorAuto ?? false;
+  const fastModeUsable = owner?.fastModeUsable ?? false;
+  const shownFastMode = owner?.shownFastMode ?? false;
+  const cursorSettings = owner?.cursorSettings ?? EMPTY_CURSOR_SETTINGS;
+  const shownPool = owner?.shownPool ?? null;
+  const shownPoolAccount = owner?.shownPoolAccount ?? null;
+  const shownPlanUsage = owner?.shownPlanUsage ?? null;
+  const shownModel = owner?.shownModel ?? '';
+  const planUsageAccount = owner?.planUsageAccount;
+  const planUsageOthers = owner?.planUsageOthers;
+  const planUsageReset = owner?.planUsageReset;
+  const contextTokens = owner?.contextTokens ?? 0;
+  const reportedContextWindow = owner?.reportedContextWindow;
+  const shownProvider = owner?.shownProvider ?? '';
+  const configuredProviders = owner?.configuredProviders ?? [];
+  const showStop = isGuest ? false : (owner?.showStop ?? false);
+  const onStop = owner?.onStop ?? NOOP;
+  const stopping = owner?.stopping ?? false;
+  const contextActions = owner?.contextActions;
+  const onCancelReply = isGuest ? props.onCancelReply : undefined;
   const capsule: ModeCapsule = shownCapsule ?? {
     mode: MODE_TO_PERMISSION[shownMode] ?? shownMode,
     gap: 'none',
@@ -14607,11 +14719,12 @@ export function SessionComposer({
     switchingUntil: null,
   };
   // Settings › Translation (6A): the account's switch and language, for the composer's tag.
+  // In the guest role, translation follows the OWNER's settings, not the guest's, so never draw the guest's own tag.
   const navigate = useNavigate();
   const me = useQuery(meQuery());
-  const translationIsOn = translationOn(me.data);
+  const translationIsOn = isGuest ? false : translationOn(me.data);
   // A failing translator being skipped (policy board frame 6): warned here, before the send.
-  const translationUnavailable = useTranslationUnavailable(me.data);
+  const translationUnavailable = useTranslationUnavailable(isGuest ? undefined : me.data);
   // Settings › Translation (6A), drawn the way the Apple clients draw it: the "<Language> → <agent
   // language>" capsule sits at the composer's top-right on the empty box's first line, and gives that
   // line up to a suggestion — the tag is about the words being typed, and a guess needs the width
@@ -14682,8 +14795,8 @@ export function SessionComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The `+` menu's Drive picker (board docs/mocks/drive, 02-web frame 8).
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
-  // No Drive item on a server without Drive (ORBIT_DRIVE_ENABLED), nor until that is read.
-  const driveEnabled = useDriveEnabled().enabled;
+  // No Drive item on a server without Drive (ORBIT_DRIVE_ENABLED), nor until that is read, nor in the guest role.
+  const driveEnabled = useDriveEnabled(!isGuest).enabled && !isGuest;
   // Manual composer height (px). null = autoSize auto-grow (up to maxRows); once the user
   // drags the top handle, that height wins over autoSize until they double-click to reset.
   const [composerHeight, setComposerHeight] = useState<number | null>(null);
@@ -14730,7 +14843,7 @@ export function SessionComposer({
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
   // The `+` menu opens the picker scoped to one asset kind; null (manual `/` typing) shows both.
   const [slashScope, setSlashScope] = useState<'command' | 'skill' | null>(null);
-  const slashToken = getSlashToken(text);
+  const slashToken = isGuest ? null : getSlashToken(text);
   const slashMatches = useMemo(() => {
     const items = runner.online ? slashItems : slashItems.filter((it) => it.type === 'local');
     return getSlashMatches(items, slashToken, slashScope);
@@ -14762,7 +14875,7 @@ export function SessionComposer({
   // session at itself.
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionToken = referenceToken(text, '@', composerRefs);
+  const mentionToken = isGuest ? null : referenceToken(text, '@', composerRefs);
   const mentionSearchQ = useQuery({
     ...sessionSearchQuery(mentionToken?.trim() ?? ''),
     enabled: mentionToken !== null && !composerDisabled,
@@ -14821,7 +14934,7 @@ export function SessionComposer({
   // caret aligned with it.
   const [refIndex, setRefIndex] = useState(0);
   const [refDismissed, setRefDismissed] = useState<string | null>(null);
-  const refToken = referenceToken(text, '#', composerRefs);
+  const refToken = isGuest ? null : referenceToken(text, '#', composerRefs);
   const refProjectsQ = useQuery({
     ...openProjectsQuery(),
     // Only once the user reaches for the menu: most drafts never contain a reference.
@@ -15171,7 +15284,9 @@ export function SessionComposer({
         }}
       />
       {/* Hidden picker for the `File` menu item — any type (the runner routes by
-          MIME: images/PDFs inline, everything else into the worktree). Same upload path. */}
+          MIME: images/PDFs inline, everything else into the worktree). Same upload path.
+          Not drawn in the guest role (D1: images only). */}
+      {!isGuest && (
       <input
         ref={fileInputRef}
         type="file"
@@ -15182,6 +15297,7 @@ export function SessionComposer({
           e.target.value = '';
         }}
       />
+      )}
       {/* Staged attachments sit inside the card, above the text they go out with, so a
           screenshot reads as part of the message you're about to send — not as one more strip
           of the band above, separated from the text by the watch, tray and branch bars. */}
@@ -15250,8 +15366,8 @@ export function SessionComposer({
         className="composer-field"
         style={{ '--composer-tag-reserve': `${translationTagWidth}px` } as CSSProperties}
       >
-      {/* Behind the input, drawing its chips. Same characters, same metrics — see the
-          `.composer-field` block in index.css for why that is not negotiable. */}
+      {/* Behind the input, drawing its text and chips. Same characters, same metrics — see the
+          `.composer-field` block in index.css for why that is not negotiable (the textarea text is transparent). */}
       <ComposerMirror text={text} refs={composerRefs} scrollTop={composerScroll} anchorAt={menuAnchorAt} />
       <Textarea
         ref={taRef}
@@ -15281,9 +15397,9 @@ export function SessionComposer({
         // OS file manager (best-effort: only where the browser exposes it as a clipboard
         // file). Only swallow the paste when it carries files, so pasting text is untouched.
         onPaste={(e) => {
-          // A pasted session, project or task link becomes its chip once its title is read.
+          // A pasted session, project or task link becomes its chip once its title is read (owner role only).
           const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
-          if (pastedText) chipPastedUrl(pastedText);
+          if (!isGuest && pastedText) chipPastedUrl(pastedText);
           const files = Array.from(e.clipboardData?.items ?? [])
             .filter((it) => it.kind === 'file')
             .map((it) => it.getAsFile())
@@ -15382,6 +15498,11 @@ export function SessionComposer({
             }
           }
           if (optimizer.onKeyDown(e)) return;
+          if (isGuest && e.key === 'Escape' && replyTo && onCancelReply && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            onCancelReply();
+            return;
+          }
           // Tab takes the offered suggestion. An open menu above has already had the key, and
           // with no suggestion on offer Tab moves focus as it always has.
           if (
@@ -15420,7 +15541,7 @@ export function SessionComposer({
               }, 0);
             };
             if (e.key === 'ArrowUp' && noSelection && onFirstLine) {
-              const list = loadHistory(selectedId);
+              const list = recallHistory ? recallHistory() : loadHistory(selectedId);
               if (list.length) {
                 e.preventDefault();
                 if (histIdx === -1) setHistDraft(text);
@@ -15433,7 +15554,7 @@ export function SessionComposer({
             }
             if (e.key === 'ArrowDown' && noSelection && onLastLine && histIdx !== -1) {
               e.preventDefault();
-              const list = loadHistory(selectedId);
+              const list = recallHistory ? recallHistory() : loadHistory(selectedId);
               if (histIdx < list.length - 1) {
                 const idx = histIdx + 1;
                 setHistIdx(idx);
@@ -15560,6 +15681,24 @@ export function SessionComposer({
       )}
       </div>
       <div className="composer-toolbar">
+        {isGuest ? (
+          <>
+            <Tooltip content="Attach image">
+              <Button
+                className="composer-attach-btn"
+                variant="text"
+                icon={<PictureOutlined />}
+                onClick={() => imageInputRef.current?.click()}
+                disabled={composerDisabled}
+                aria-label="Attach image"
+              />
+            </Tooltip>
+            <Tooltip content={props.guestLimitsLine} truncatedOnly align="start">
+              <span className="composer-guest-limits">{props.guestLimitsLine}</span>
+            </Tooltip>
+          </>
+        ) : (
+        <>
         {/* In shell mode this stops being a menu: the `❯` below is a button on its own that leaves
             shell mode, instead of opening the attachment menu. Nothing in that menu applies to a
             raw command anyway — and a mode you can enter needs a visible way out. */}
@@ -15734,7 +15873,7 @@ export function SessionComposer({
               // A mode the RUNTIME refuses outright (DeepSeek Harness outside Default, Auto and
               // Don't Ask) is disabled for the same reason: the server rejects the session rather
               // than run it as something else, so it is not an intent that can wait.
-              const semantics = permissionSemanticsFor(m);
+              const semantics = permissionSemanticsFor?.(m);
               const runnable =
                 permissionModeAvailableOnRunner(MODE_TO_PERMISSION[m], runner.runsAsRoot) &&
                 permissionModeSupported(MODE_TO_PERMISSION[m], shownEngine);
@@ -15840,6 +15979,8 @@ export function SessionComposer({
             unavailable={shownEngine === AgentProvider.CURSOR ? CURSOR_CONTEXT_UNAVAILABLE : undefined}
             actions={contextActions}
           />
+        )}
+        </>
         )}
         {/* A 32px icon like `+` and Send, there whenever the optimizer is on and only disabled with
             nothing to optimize: a button that came and went with the draft moved every control to

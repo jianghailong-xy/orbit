@@ -106,3 +106,76 @@ func TestAntigravityGoogleUsageReportWhitelist(t *testing.T) {
 		t.Fatalf("public quota wire fields missing: %s", body)
 	}
 }
+
+func TestExtractAntigravityGoogleError(t *testing.T) {
+	const code = "4/0AfrIepC_SECRET_CODE_NEVER_LEAK"
+	const callbackURL = "https://antigravity.google/oauth-callback?state=abc&code=" + code + "&scope=email"
+
+	t.Run("network error from agy 1.5.27", func(t *testing.T) {
+		raw := "\r\x1b[7d\x1b[11M\x1b[K\n \x1b[31mGot an error:\x1b[m token exchange failed: Post \"https://oauth2.googleapis.com/token\": dial tcp: lookup oauth2.googleapis.com on 8.8.8.8:53: connect: network is unreachable\r\n\x1b[K\n Press any key to go back."
+		got := extractAntigravityGoogleError(stripANSI(raw), code)
+		want := `token exchange failed: Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com on 8.8.8.8:53: connect: network is unreachable`
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("wrapped lines and ESC control sequence", func(t *testing.T) {
+		raw := "\x1bM Got an error: token exchange failed:\r\n  proxyconnect tcp: Bad Gateway\r\n\n Press any key to go back."
+		got := extractAntigravityGoogleError(stripANSI(raw), code)
+		want := "token exchange failed: proxyconnect tcp: Bad Gateway"
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("refuses to echo submitted code or fragment", func(t *testing.T) {
+		for _, leaked := range []string{
+			"Got an error: bad code " + code + "\r\n\n Press any key to go back.",
+			"Got an error: bad prefix " + code[:8] + "\r\n\n Press any key to go back.",
+			"Got an error: bad suffix " + code[len(code)-8:] + "\r\n\n Press any key to go back.",
+		} {
+			if got := extractAntigravityGoogleError(leaked, code); got != "" {
+				t.Fatalf("secret leaked in error extraction: %q", got)
+			}
+			if got := extractAntigravityGoogleError(leaked, callbackURL); got != "" {
+				t.Fatalf("callback URL code param leaked in error extraction: %q", got)
+			}
+		}
+	})
+
+	t.Run("truncates overly long errors", func(t *testing.T) {
+		long := "Got an error: " + strings.Repeat("x", antigravityGoogleErrorMaxLen+50) + "\r\n\n Press any key to go back."
+		got := extractAntigravityGoogleError(long, code)
+		if !strings.HasSuffix(got, "…") || len([]rune(got)) != antigravityGoogleErrorMaxLen+1 {
+			t.Fatalf("unexpected truncation: len=%d got=%q", len([]rune(got)), got)
+		}
+	})
+
+	t.Run("missing prefix returns empty", func(t *testing.T) {
+		if got := extractAntigravityGoogleError("Something went wrong\r\n\n Press any key to go back.", code); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("chunked write captures full line once error page appears", func(t *testing.T) {
+		o := &antigravityGoogleLoginOutput{url: "https://accounts.google.com/o/oauth2/auth?state=x"}
+		if !o.protect(code) {
+			t.Fatal("protect failed")
+		}
+		for _, chunk := range []string{
+			"\r\n \x1b[31mGot an error:\x1b[m token exchange failed: ",
+			`Post "https://oauth2.googleapis.com/token": Bad Gateway`,
+			"\r\n\n Press any key to go back.",
+		} {
+			_, _ = o.Write([]byte(chunk))
+		}
+		if !o.left || o.refused {
+			t.Fatalf("left=%v refused=%v, want left=true refused=false", o.left, o.refused)
+		}
+		want := `token exchange failed: Post "https://oauth2.googleapis.com/token": Bad Gateway`
+		if o.errorText != want {
+			t.Fatalf("errorText = %q, want %q", o.errorText, want)
+		}
+	})
+}

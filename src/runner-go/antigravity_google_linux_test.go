@@ -46,6 +46,9 @@ func TestAntigravityGooglePrivateCommand(t *testing.T) {
 	if got := cmd.Args; len(got) != 4 || got[1] != "--gemini_dir="+antigravityGoogleDir() || got[2] != "--log-file=/dev/null" || got[3] != "models" {
 		t.Fatalf("wrong Google argv: %v", got)
 	}
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid || cmd.SysProcAttr.Setpgid {
+		t.Fatalf("headless Google command must detach controlling terminal with Setsid: %+v", cmd.SysProcAttr)
+	}
 	for _, key := range []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_OAUTH_ACCESS_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS", "AGY_CLI_CDE_AUTH_ACTION", "GOOGLE_GEMINI_BASE_URL"} {
 		if envValue(cmd.Env, key) != "" {
 			t.Fatalf("Google command inherited %s", key)

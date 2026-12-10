@@ -70,7 +70,11 @@ struct ProjectGlyphMark: View {
             case .hourglass:
                 Image(systemName: "hourglass").resizable().scaledToFit().foregroundStyle(color)
             case .spinner:
-                ProjectSpinnerRing(size: size, color: color)
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .foregroundStyle(color)
             case .branch:
                 Image(systemName: "arrow.triangle.branch").resizable().scaledToFit().foregroundStyle(color)
             }
@@ -571,21 +575,6 @@ struct ProjectDetailView: View {
                             }
                         }
                     }
-                case .landingJobs:
-                    // The page's own integration read, which its refreshes keep current; a task
-                    // opens over the page, as its rows' tasks do, once the sheet is down.
-                    ProjectLandingJobsSheet(
-                        lines: { now in
-                            store.integration.map {
-                                ProjectPage.landingJobLines($0, now: now, updatedAt: store.integrationReadAt,
-                                                            refreshFailed: store.integrationReadFailed)
-                            } ?? []
-                        },
-                        retry: { jobID in try await store.retryIntegrationJob(jobID) },
-                        openTask: { taskID in
-                            pageSheet = nil
-                            openTask(taskID)
-                        })
                 case .coordinatorChange:
                     CoordinatorChangeSheet(projectTitle: document.title,
                                            sessionID: CoordinatorChangeLogic.conversationID(store.coordinator),
@@ -1466,41 +1455,6 @@ struct ProjectDetailView: View {
 
     // MARK: work overview
 
-    /// The card's one moving part, drawn only while the platform is landing work — exactly the
-    /// minutes its counts stand still and the page reads as stopped. It is the same card the
-    /// project's sessions page draws (docs/mocks/project-landing-card, owner decision 2026-10-11):
-    /// one read, one shape, one set of words wherever the landing is shown.
-    ///
-    /// `TimelineView`, not a timer of our own: the clock counts in SECONDS while the read behind it
-    /// is as slow as it is, because a number that stepped a whole poll at a time would read as the
-    /// stalled page this card exists to disprove.
-    ///
-    /// On a server that lists its jobs, a press opens them (docs/mocks/landing-jobs-sheet) — hosted
-    /// by the page's list, not by this card, so the card's clock cannot take the sheet down. On the
-    /// project's own page there is no second door: a server that lists no jobs draws the card as a
-    /// read, and its Retry goes through the page's store, which reads the landing again.
-    @ViewBuilder
-    private func landingRow(_ store: ProjectDetailModel) -> some View {
-        if let integration = store.integration, integration.inFlight != nil, !ProjectPage.noLineYet(integration) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                // The Work overview draws every job in flight, a merge job included: the merge
-                // card lives on the project's sessions page, which this page does not have, and
-                // hiding the job here showed a project "stopped" through its own merge (owner
-                // 2026-10-19: iOS draws it as web and Android do).
-                if let card = ProjectPage.landingCard(integration, now: context.date,
-                                                      updatedAt: store.integrationReadAt,
-                                                      refreshFailed: store.integrationReadFailed) {
-                    ProjectLandingCardView(
-                        card: card,
-                        onOpenJobs: integration.inFlightJobs == nil ? nil : { pageSheet = .landingJobs },
-                        onOpenProject: nil,
-                        retry: { jobID in try await store.retryIntegrationJob(jobID) },
-                        skipCheck: { taskID in try await store.skipLandingCheck(taskID) })
-                }
-            }
-        }
-    }
-
     @ViewBuilder
     private func overviewSection(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         if let panorama = store.panorama {
@@ -1517,7 +1471,6 @@ struct ProjectDetailView: View {
                                                   manualReadyCount: manual?.count ?? 0,
                                                   main: RunSettings.mainBranchName(store.integration?.upstreamRef))
             pageSection {
-                landingRow(store)
                 #if os(iOS)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
                                          count: compact ? 2 : 3),
@@ -3081,8 +3034,6 @@ private enum ProjectPageSheet: String, Identifiable {
     case done
     /// How it runs' main branch: the branches to pick from, and a name typed.
     case mainBranch
-    /// The jobs the Work overview's landing row counts, from a press on that row.
-    case landingJobs
     /// Change workspace: where the project is coordinated from.
     case coordinatorChange
 

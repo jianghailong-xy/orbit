@@ -1850,11 +1850,6 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'the session is read by (id, the runner\'s owner), and the attempt it settles by (its task, that owner); another account\'s session finds nothing and answers 404 (projects/project-criterion-confirmation.service.ts:197)',
   'POST /runner/criterion-checks/report body attachmentIds[]':
     'counted among the runner owner\'s own uploads before anything is written; one that is not answers 404 (projects/project-criterion-confirmation.service.ts:281)',
-  // ── terminal sign-in (0660) ───────────────────────────────────────────────────────────────────────
-  'POST /runner/terminal-login/start header x-orbit-session-id':
-    'never looked up: any non-blank value refuses the request 403 before anything is read or written (terminals/runner-terminal-login.controller.ts:41), since a terminal signs in as a person, not on behalf of a session; terminal-credential.pg.spec.ts (a) sends one',
-  'POST /runner/terminal-login/poll header x-orbit-session-id':
-    'never looked up: any non-blank value refuses the request 403 before anything is read (terminals/runner-terminal-login.controller.ts:41)',
   // ── owner requests (0503) ─────────────────────────────────────────────────────────────────────────
   'POST /runner/owner-requests body blocksTaskIds[]':
     'counted among the runner owner\'s own tasks before anything is written; one that is not answers 404 (owner-requests/owner-requests.service.ts:128); owner-requests.pg.spec.ts (f) sends another account\'s',
@@ -2375,6 +2370,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'drive.controller.ts:279'])),
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
+  'GET /clients/latest':
+    'the public client download metadata the signed-out /download page reads: release feeds fetched from GitHub and '
+    + 'the App Store link, with no account in the request and no table read — clients/clients.controller.ts:15, '
+    + 'clients.service.ts:202',
   'ALL /gw/codex':
     'the Codex pools\' gateway: its one credential is a gateway session token, found by its hash and bound to the '
     + '(pool, person, session) it was issued for, so a token reaches only the session it belongs to; the path is '

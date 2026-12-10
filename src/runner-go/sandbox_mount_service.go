@@ -57,7 +57,55 @@ type liveMount struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	err    error // published by closing done
+	// fate is closed once what became of a write-behind daemon's journal is known (plan W3):
+	// unapplied is the list the daemon left of the changes it had not applied, and unappliedKnown
+	// says whether it left one. A mount written through has nothing to list.
+	fate           chan struct{}
+	fateOnce       sync.Once
+	unapplied      []mountfs.UnappliedEntry
+	unappliedKnown bool
+	// told are the sandbox commands whose result could only say that changes may be missing,
+	// because the list was not in yet (over). When it comes after all, late names its paths to
+	// them (settle). lateMu orders the two.
+	lateMu sync.Mutex
+	told   []string
+	late   func(commands, lost []string)
 }
+
+// settle records the daemon's list once its mount is over, or that none can be had. The first
+// call counts.
+func (l *liveMount) settle(entries []mountfs.UnappliedEntry, known bool) {
+	l.fateOnce.Do(func() {
+		l.lateMu.Lock()
+		l.unapplied, l.unappliedKnown = slices.Clone(entries), known
+		close(l.fate)
+		told := l.told
+		l.told = nil
+		l.lateMu.Unlock()
+		if known && len(told) > 0 && l.late != nil {
+			l.late(told, l.server.FilterUnapplied(l.unapplied))
+		}
+	})
+}
+
+func (l *liveMount) settled() bool {
+	select {
+	case <-l.fate:
+		return true
+	default:
+		return false
+	}
+}
+
+// unappliedListWait bounds how long a drain waits, once its mount is over, for the daemon's list of
+// the changes it had not applied: the list comes with the mount's end, or from the sandbox once it
+// can be reached again. Tests that cut a link shorten it.
+var unappliedListWait = 30 * time.Second
+
+// unappliedFetchEvery caps the interval at which the runner keeps asking a sandbox that was out of
+// reach for the list, once a command's drain has stopped waiting for it. Tests shorten it.
+var unappliedFetchEvery = 30 * time.Second
+
 type sessionMount struct {
 	mu         sync.Mutex
 	svc        *bgJobService
@@ -66,6 +114,20 @@ type sessionMount struct {
 	live       *liveMount
 	serving    atomic.Pointer[liveMount] // a barrier must not wait for mount setup or recovery
 	generation uint64                    // invalidates pending starts and recovery on explicit unmount
+	// commands are the sandbox commands holding this slot now, each with the mounts that served
+	// it so far: a remount during a command is drained at its end too (plan W3).
+	commandsMu sync.Mutex
+	commands   map[*mountCommand]struct{}
+	// owed is the last mount that ended without its list while the sandbox was out of reach. A new
+	// mount in the sandbox clears that list, so it is taken first (startLocked).
+	owed *liveMount
+}
+
+// mountCommand is one sandbox command's share of a slot's mounts. label is the command as its
+// result would be read by a person, for a later notice.
+type mountCommand struct {
+	lives []*liveMount
+	label string
 }
 
 func (s *bgJobService) mountSlot(id string) (*sessionMount, error) {
@@ -94,7 +156,7 @@ func (s *bgJobService) mountRoot() (string, error) {
 func (m *sessionMount) exec() *sandboxExecClient {
 	return newSandboxExecClientFor(m.svc.t, m.sandbox, publicID(m.svc.sessionID), nil, io.Discard, io.Discard)
 }
-func (m *sessionMount) stopRemote(ctx context.Context, id string) (string, error) {
+func (m *sessionMount) stopRemote(ctx context.Context, id string) (string, []mountfs.UnappliedEntry, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return unmountSandbox(ctx, m.exec(), id)
@@ -105,6 +167,7 @@ type mountResult struct {
 	Mode      string   `json:"mode"`
 	Unwatched int      `json:"unwatched"`
 	Notes     []string `json:"notes,omitempty"`
+	Holding   bool     `json:"holding,omitempty"`
 }
 
 func (s *bgJobService) mountRefusal() string {
@@ -139,6 +202,14 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 	if err = m.svc.mountCtx.Err(); err != nil {
 		return err
 	}
+	if o := m.owed; o != nil {
+		m.owed = nil
+		if !o.settled() {
+			if _, unapplied, err := m.stopRemote(m.svc.mountCtx, o.id); err == nil {
+				o.settle(unapplied, unapplied != nil)
+			}
+		}
+	}
 	registration, err := readRunnerConfig()
 	if err != nil {
 		return err
@@ -157,10 +228,16 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 		Refuses: func() bool { return m.svc.mountRefusal() != "" },
 		Logf:    func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }}
 	var endWrites func()
+	var liveRef atomic.Pointer[liveMount]
 	if !cfg.ReadOnly {
 		cfg.BeforeServe = func() error {
 			var err error
-			endWrites, err = beginWorktreeMount(m.svc.sessionID, root)
+			endWrites, err = beginWorktreeMountWithDrain(m.svc.sessionID, root, func(ctx context.Context) mountfs.DrainResult {
+				if l := liveRef.Load(); l != nil {
+					return m.drainMount(ctx, l, 0, "")
+				}
+				return mountfs.DrainResult{Drained: true}
+			})
 			return err
 		}
 	}
@@ -177,11 +254,24 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(m.svc.mountCtx)
-	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{})}
+	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{}), fate: make(chan struct{}),
+		late: func(commands, lost []string) { m.lateNotice(commands, lost) }}
+	liveRef.Store(live)
 	m.live = live
+	m.commandsMu.Lock()
+	for cmd := range m.commands {
+		cmd.lives = append(cmd.lives, live)
+	}
 	m.serving.Store(live)
+	m.commandsMu.Unlock()
 	go func() {
 		live.err = c.run(ctx)
+		var end *mountEnd
+		if errors.As(live.err, &end) && end.unapplied != nil {
+			live.settle(end.unapplied, true)
+		} else if !server.WriteBehind() {
+			live.settle(nil, true) // written through: no change was answered before it was applied
+		}
 		cancel()
 		server.Close()
 		m.serving.CompareAndSwap(live, nil)
@@ -189,7 +279,9 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 			endWrites()
 		}
 		close(live.done)
-		m.afterEnd(live)
+		if !m.afterEnd(live) {
+			live.settle(nil, false) // unless an unmount already did
+		}
 	}()
 	select {
 	case <-live.ready:
@@ -255,9 +347,12 @@ func (m *sessionMount) release(live *liveMount) {
 	}
 	m.record.Calls--
 	if m.record.Calls == 0 && !m.record.Standing {
-		_, err := m.unmountLocked(false)
+		_, notes, err := m.unmountLocked(false)
 		if err != nil {
 			logln("ending the per-call mount:", err)
+		}
+		for _, note := range notes {
+			logln("ending the per-call mount:", note)
 		}
 		return
 	}
@@ -265,45 +360,184 @@ func (m *sessionMount) release(live *liveMount) {
 		logln("saving the mount holders:", err)
 	}
 }
-func (m *sessionMount) unmountLocked(anyMount bool) (string, error) {
+
+// unmountDrainWait bounds the drain before an unmount stops the daemon. Tests shorten it.
+var unmountDrainWait = 15 * time.Second
+
+// unmountLocked ends this slot's mount. Its notes name the changes a write-behind daemon had not
+// applied when it was stopped (plan W3).
+func (m *sessionMount) unmountLocked(anyMount bool) (string, []string, error) {
 	m.generation++
 	pending := m.record.Pending
 	m.record.Standing, m.record.Pending, m.record.Calls = false, false, 0
 	if err := m.save(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	old := m.record.ID
-	if m.live != nil {
-		m.live.cancel()
-		<-m.live.done
+	live := m.live
+	var dr mountfs.DrainResult
+	if live != nil {
+		if live.server.WriteBehind() {
+			// The journal reaches the runner before the daemon is stopped; what still does not is
+			// on the list the daemon leaves.
+			drainCtx, cancel := context.WithTimeout(context.Background(), unmountDrainWait)
+			dr = live.server.Drain(drainCtx, 0)
+			cancel()
+			dr.Refused = nil // each refusal was told to the command that made the change
+		}
+		live.cancel()
+		<-live.done
 		m.live = nil
 	}
 	if old == "" && (!anyMount || pending) {
-		return "", nil
+		return "", nil, nil
 	}
 	target := old
 	if anyMount {
 		target = "" // the account's explicit unmount also ends another session's mount
 	}
-	id, err := m.stopRemote(context.Background(), target)
+	id, unapplied, err := m.stopRemote(context.Background(), target)
 	if err != nil && !(old != "" && mountAlreadyGone(err)) {
-		return "", err
+		return "", nil, err
 	}
-	m.record.ID, m.record.EndReason = "", ""
 	if id == "" {
 		id = old
 	}
-	return id, m.save()
+	var notes []string
+	if live != nil && live.server.WriteBehind() {
+		if err == nil && id == live.id {
+			live.settle(unapplied, unapplied != nil)
+		}
+		live.settle(nil, false)
+		if !dr.Drained {
+			notes = mountfs.FormatDrainNotes(live.over(dr, ""))
+		}
+	}
+	m.record.ID, m.record.EndReason = "", ""
+	return id, notes, m.save()
+}
+
+// drainMount drains live's write-behind journal. When the mount ended first, it names the changes
+// that were not applied: the daemon's list, checked against the runner's id table. command is the
+// sandbox command it drains for, if any.
+func (m *sessionMount) drainMount(ctx context.Context, live *liveMount, cursor int, command string) mountfs.DrainResult {
+	dr := live.server.Drain(ctx, cursor)
+	if dr.Drained || !live.server.WriteBehind() {
+		return dr
+	}
+	wait, cancel := context.WithTimeout(ctx, unappliedListWait)
+	defer cancel()
+	select {
+	case <-live.fate:
+	case <-wait.Done():
+	}
+	return live.over(dr, command)
+}
+
+// over completes dr, a drain that did not finish, with what the daemon's list says, or with an
+// unknown loss while there is no list. While the list may still come, the command is told that a
+// later notice will name the paths, and is remembered for it.
+func (l *liveMount) over(dr mountfs.DrainResult, command string) mountfs.DrainResult {
+	l.lateMu.Lock()
+	defer l.lateMu.Unlock()
+	if !l.settled() {
+		dr.LostUnknown = true
+		if command != "" {
+			dr.LostLater = true
+			l.told = append(l.told, command)
+		}
+		return dr
+	}
+	if !l.unappliedKnown {
+		dr.LostUnknown = true
+		return dr
+	}
+	dr.Lost = l.server.FilterUnapplied(l.unapplied)
+	return dr
+}
+
+// lateNotice tells the session which changes were not applied, now that the sandbox has given the
+// list its result could not: to the commands whose result said some may be missing.
+func (m *sessionMount) lateNotice(commands, lost []string) {
+	quoted := make([]string, len(commands))
+	for i, c := range commands {
+		if len(c) > 200 {
+			c = c[:200] + "…"
+		}
+		quoted[i] = "`" + c + "`"
+	}
+	what := "The sandbox command " + quoted[0] + " ended"
+	if len(quoted) > 1 {
+		what = fmt.Sprintf("The sandbox commands %s ended", strings.Join(quoted, ", "))
+	}
+	text := what + " saying some changes may be missing from the worktree. The sandbox can be reached again"
+	if len(lost) == 0 {
+		text += ", and every change reached the worktree."
+	} else {
+		text += ". " + strings.Join(mountfs.FormatDrainNotes(mountfs.DrainResult{Drained: true, Lost: lost}), " ")
+	}
+	logln("sandbox", m.sandbox, "late list:", text)
+	if !emitSessionNotice(m.svc.sessionID, map[string]interface{}{"subtype": "sandbox_mount_unapplied", "notice": text}) {
+		logln("the late list for sandbox", m.sandbox, "has no session emitter here; dropped")
+	}
+}
+
+// drainCommand drains, at the end of a sandbox command, every mount that served it: from the one
+// it started on, whose refusals before cursor belong to earlier commands, to the newest.
+func (m *sessionMount) drainCommand(ctx context.Context, cmd *mountCommand, cursor int) mountfs.DrainResult {
+	m.commandsMu.Lock()
+	lives := slices.Clone(cmd.lives)
+	m.commandsMu.Unlock()
+	out := mountfs.DrainResult{Drained: true}
+	for i, live := range lives {
+		from := 0
+		if i == 0 {
+			from = cursor
+		}
+		dr := m.drainMount(ctx, live, from, cmd.label)
+		out.Drained = out.Drained && dr.Drained
+		out.Refused = append(out.Refused, dr.Refused...)
+		out.Lost = append(out.Lost, dr.Lost...)
+		out.LostUnknown = out.LostUnknown || dr.LostUnknown
+		out.LostLater = out.LostLater || dr.LostLater
+	}
+	return out
+}
+
+// beginCommand enters a sandbox command among the slot's holders, starting from live, the mount
+// serving it now (none when nil).
+func (m *sessionMount) beginCommand(live *liveMount, label string) (*mountCommand, func()) {
+	m.commandsMu.Lock()
+	defer m.commandsMu.Unlock()
+	if live == nil {
+		live = m.serving.Load()
+	}
+	cmd := &mountCommand{label: label}
+	if live != nil {
+		cmd.lives = append(cmd.lives, live)
+	}
+	if m.commands == nil {
+		m.commands = map[*mountCommand]struct{}{}
+	}
+	m.commands[cmd] = struct{}{}
+	return cmd, func() {
+		m.commandsMu.Lock()
+		delete(m.commands, cmd)
+		m.commandsMu.Unlock()
+	}
 }
 func mountAlreadyGone(err error) bool {
 	var e *sandboxDialError
 	return errors.As(err, &e) && (e.status == 404 || e.code == "SANDBOX_MOUNT_ENDED" || e.code == "SANDBOX_NOT_RUNNING" || e.code == "SANDBOX_NOT_MOUNTED")
 }
-func (m *sessionMount) afterEnd(live *liveMount) {
+
+// afterEnd takes a mount that ended by itself out of the slot. It reports whether the daemon's list
+// of the changes it had not applied is still being fetched for live.
+func (m *sessionMount) afterEnd(live *liveMount) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.live != live || m.svc.mountCtx.Err() != nil {
-		return
+		return false
 	}
 	m.live = nil
 	m.record.Calls = 0
@@ -312,18 +546,49 @@ func (m *sessionMount) afterEnd(live *liveMount) {
 	m.record.Standing = recover
 	if err := m.save(); err != nil {
 		logln("saving ended mount:", err)
-		return
+		return false
 	}
 	if recover {
-		go m.recover(m.generation, false)
-		return
+		go m.recover(m.generation, false, live)
+		return true
 	}
+	fetching := false
 	if !requestedMountEnd(live.err) {
-		_, _ = m.stopRemote(m.svc.mountCtx, live.id)
+		_, unapplied, err := m.stopRemote(m.svc.mountCtx, live.id)
+		switch {
+		case err == nil:
+			live.settle(unapplied, unapplied != nil)
+		case !live.settled() && !mountAlreadyGone(err) && mountRetryable(err):
+			// The sandbox is out of reach: keep asking it for the list, for a drain that waits or,
+			// after that, for a later notice.
+			fetching = true
+			m.owed = live
+			go m.fetchUnapplied(live)
+		}
 	}
 	m.record.ID = ""
 	if err := m.save(); err != nil {
 		logln("saving mount end:", err)
+	}
+	return fetching
+}
+
+// fetchUnapplied asks the sandbox again, until it answers or the session's mounts end, for the list
+// the daemon of live's ended mount left: within unappliedListWait for the drain of the command that
+// waits, later for the notice to the commands that could not wait (settle). The unmount names its
+// own id, so it cannot end a newer mount.
+func (m *sessionMount) fetchUnapplied(live *liveMount) {
+	defer live.settle(nil, false)
+	ctx := m.svc.mountCtx
+	for wait := time.Second; waitMount(ctx, wait) == nil && !live.settled(); wait = min(2*wait, unappliedFetchEvery) {
+		_, unapplied, err := m.stopRemote(ctx, live.id)
+		if err == nil {
+			live.settle(unapplied, unapplied != nil)
+			return
+		}
+		if mountAlreadyGone(err) || !mountRetryable(err) {
+			return
+		}
 	}
 }
 
@@ -348,7 +613,12 @@ func (m *sessionMount) remote(ctx context.Context) (remoteMountState, error) {
 
 // The list distinguishes a mount lost during an outage from one explicitly
 // unmounted, stopped, or replaced while disconnected. Only the former restarts.
-func (m *sessionMount) recover(generation uint64, restart bool) {
+// ended is the mount that was lost, if this process served it: the list its daemon left of the
+// changes it had not applied is taken before a remount clears it from the sandbox.
+func (m *sessionMount) recover(generation uint64, restart bool, ended *liveMount) {
+	if ended != nil {
+		defer ended.settle(nil, false)
+	}
 	ctx := m.svc.mountCtx
 	for ctx.Err() == nil {
 		row, err := m.remote(ctx)
@@ -378,14 +648,21 @@ func (m *sessionMount) recover(generation uint64, restart bool) {
 				makeAgain = false
 			}
 			if same && row.Mount.State == "RUNNING" {
-				if _, err := m.stopRemote(ctx, old); err != nil && !mountAlreadyGone(err) {
+				_, unapplied, err := m.stopRemote(ctx, old)
+				if err != nil && !mountAlreadyGone(err) {
 					m.mu.Unlock()
 					if waitMount(ctx, time.Second) != nil {
 						return
 					}
 					continue
 				}
+				if err == nil && ended != nil && ended.id == old {
+					ended.settle(unapplied, unapplied != nil)
+				}
 			}
+		}
+		if ended != nil {
+			ended.settle(nil, false) // a new mount clears what the old daemon left in the sandbox
 		}
 		if restart {
 			m.record.Calls = 0
@@ -420,7 +697,7 @@ func (m *sessionMount) recover(generation uint64, restart bool) {
 			m.live = nil
 		}
 		if m.record.ID != "" {
-			_, _ = m.stopRemote(ctx, m.record.ID)
+			_, _, _ = m.stopRemote(ctx, m.record.ID)
 		}
 		m.record.ID = ""
 		m.record.EndReason = err.Error()
@@ -470,7 +747,7 @@ func (s *bgJobService) restoreMounts() {
 			continue
 		}
 		if slot.record.ID != "" || slot.record.Standing {
-			go slot.recover(slot.generation, true)
+			go slot.recover(slot.generation, true, nil)
 		}
 	}
 }
@@ -489,7 +766,7 @@ func (m *sessionMount) configure(opts mountOptions) error {
 		return err
 	}
 	if m.record.Pending {
-		go m.recover(m.generation, false)
+		go m.recover(m.generation, false, nil)
 	}
 	return nil
 }
@@ -509,8 +786,12 @@ func (s *bgJobService) stopSessionMounts() {
 		defer m.mu.Unlock()
 		if ended {
 			if m.live != nil || m.record.Standing || m.record.ID != "" {
-				if _, err := m.unmountLocked(false); err != nil {
+				_, notes, err := m.unmountLocked(false)
+				if err != nil {
 					logln("ending session mount:", err)
+				}
+				for _, note := range notes {
+					logln("ending session mount:", note)
 				}
 			}
 		} else if m.live != nil {

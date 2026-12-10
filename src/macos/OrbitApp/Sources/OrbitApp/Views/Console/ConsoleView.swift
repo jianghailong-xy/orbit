@@ -2,6 +2,8 @@ import SwiftUI
 import OrbitKit
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 // The console page and its transcript list + scroll machinery. The row content lives beside this
@@ -234,25 +236,17 @@ struct ConsoleView: View {
         }
         #else
         VStack(spacing: 0) {
-            // Opaque and above the transcript: under MainView's top safe-area escape, a scrolled List drew its rows
-            // up through the title row (parity run 48482277262, shell and session).
-            macHeader
-                .background(OrbitTokens.Palette.bgBase)
-                .zIndex(1)
             transcript
-                // The web's wide header has no rule: the conversation fades out as it scrolls up to
-                // the title row, the way it fades into the composer, and keeps the fade's room clear
-                // at its top (docs/mocks/session-header-compact).
+                // The web's wide header has no rule: the conversation scrolls under a frosted glass
+                // title row (`macHeader`'s backdrop) and fades softly out below it, keeping the
+                // fade's room clear at its top (docs/mocks/session-header-compact). Mounting
+                // `macHeader` as a top safe-area inset keeps the transcript's scroll content and
+                // scrollbar inset cleanly below the 44pt header while layering the frosted header
+                // above scrolled rows instead of letting unclipped rows bleed behind the title.
                 .contentMargins(.top, Self.headerFade, for: .scrollContent)
-                .overlay(alignment: .top) {
-                    LinearGradient(colors: [OrbitTokens.Palette.bgBase, OrbitTokens.Palette.bgBase.opacity(0)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.headerFade)
-                        .padding(.trailing, 16)   // the scrollbar knob stays clear, as under the composer fade
-                        .allowsHitTesting(false)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    macHeader
                 }
-                // The transcript draws inside its own frame only, never over the header above it.
-                .clipped()
             composerBand(console)
         }
         #endif
@@ -331,6 +325,15 @@ struct ConsoleView: View {
         .animation(.easeOut(duration: 0.15), value: pillShown)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
+        .background {
+            MacFrostedHeaderBackdrop(
+                fadeHeight: Self.headerFade,
+                tint: OrbitTokens.Palette.bgBase
+            )
+            .padding(.bottom, -Self.headerFade)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+        }
     }
 
     /// The fade under the header row (web `.workspace-sessions { padding-top: 16px }` and its mask).
@@ -364,7 +367,7 @@ struct ConsoleView: View {
             HStack(spacing: 3) {
                 Text(TaskRunCardCopy.kicker)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.orbitMicro.weight(.semibold))
             }
             .font(.caption2.weight(.semibold))
             .foregroundStyle(isOpen ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
@@ -664,12 +667,9 @@ struct ConsoleView: View {
                 }
             }
             .modifier(TypingFold(folded: foldsChrome(console)))
-            // The landing this conversation's work fed, at the session's own bottom (owner
-            // 2026-10-19, board v4 06 e): absent from a session that produced no landing work.
             // A fix this task's session committed, queued to land again (revision 42; board
             // landing-fix-own-session 02 b ③): the one line the session gains.
             LandingFixAgainLine(console: console)
-            SourceLandingChip(console: console)
             // A coordinator handing itself over (board 02): the note being written, the handover, or
             // its failure above the composer; the composer locked while it runs; and once it is done,
             // the way to the successor in the composer's place.
@@ -716,16 +716,7 @@ struct ConsoleView: View {
 
     private func consoleBody(navTitleWidth: CGFloat) -> some View {
         Group {
-            // A LANDING session is platform work, not a conversation (§2.9 LS6): the same frame
-            // (`.console`, so every push, `orbit-session:` and `/sessions/<id>` link still lands
-            // here) draws its project's Landings window focused on it (revision 28, owner
-            // 2026-10-27) instead of a transcript, and nothing ever creates a console model for it.
-            if let landing = appModel.session(id: sessionID), landing.isLanding {
-                ProjectLandingsWindowView(
-                    projectID: landing.landing.flatMap { $0.projectId.isEmpty ? nil : $0.projectId }
-                        ?? landing.projectMembership?.projectId,
-                    focusID: sessionID)
-            } else if let console = registry.peek(sessionID) {
+            if let console = registry.peek(sessionID) {
                 // Erased on purpose: the two dozen modifiers below each wrapped the transcript and the
                 // whole band's view type, and resolving and sizing that nested type at launch ran the
                 // iPhone's 1 MB main-thread stack out (TestFlight 0.1.261 (13668), 2026-11-21).
@@ -837,9 +828,6 @@ struct ConsoleView: View {
         // view's lifecycle) — so backing out to the list reliably drops the connection even if SwiftUI
         // keeps this off-screen view cached, and at most one session ever streams.
         .task(id: sessionID) {
-            // Platform work has no transcript to hydrate, and a console model for one would write
-            // an empty store beside a page that never shows it.
-            guard appModel.session(id: sessionID)?.isLanding != true else { return }
             await registry.preloadOffMain(sessionID)
             guard !Task.isCancelled else { return }
             _ = registry.model(for: sessionID, agentID: agentID)
@@ -896,17 +884,12 @@ struct ConsoleView: View {
                     ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    // A landing session is platform work (LS6): its page carries the ⋯ menu the design
-                    // gives it, and none of the conversation's own actions — no rename, share, pin,
-                    // move or complete. The frame still shows Back, which is how a reader leaves.
-                    if appModel.session(id: sessionID)?.isLanding != true {
-                        if let session = appModel.session(id: sessionID) {
-                            sessionMenu(session)
-                        } else {
-                            Button {} label: { Image(systemName: "ellipsis") }
-                                .disabled(true)
-                                .accessibilityLabel("Session actions")
-                        }
+                    if let session = appModel.session(id: sessionID) {
+                        sessionMenu(session)
+                    } else {
+                        Button {} label: { Image(systemName: "ellipsis") }
+                            .disabled(true)
+                            .accessibilityLabel("Session actions")
                     }
                 }
             }
@@ -1118,17 +1101,15 @@ struct ConsoleView: View {
                     iPadTaskBadge(session)
                 }
                 Spacer(minLength: 8)
-                if session?.isLanding != true {
-                    if let session {
-                        sessionMenu(session)
-                            .tint(.primary)
-                            .frame(width: 32, height: 32)
-                    } else {
-                        Button {} label: { Image(systemName: "ellipsis") }
-                            .disabled(true)
-                            .frame(width: 32, height: 32)
-                            .accessibilityLabel("Session actions")
-                    }
+                if let session {
+                    sessionMenu(session)
+                        .tint(.primary)
+                        .frame(width: 32, height: 32)
+                } else {
+                    Button {} label: { Image(systemName: "ellipsis") }
+                        .disabled(true)
+                        .frame(width: 32, height: 32)
+                        .accessibilityLabel("Session actions")
                 }
             }
             .padding(.leading, 16)
@@ -1148,7 +1129,7 @@ struct ConsoleView: View {
             HStack(spacing: 3) {
                 Text(TaskRunCardCopy.kicker)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.orbitMicroLabel.weight(.semibold))
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(isOpen ? Color.accentColor : Color.secondary)
@@ -1460,12 +1441,15 @@ struct TranscriptView: View {
     /// The bar was tapped open; the reader's next drag folds the band again.
     var bandOpened: Binding<Bool> = .constant(false)
     /// macOS: the "state · lifecycle · when" band over the transcript. A session's console heads itself
-    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off; a wiki chat keeps it.
+    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off, as does a wiki chat's
+    /// panel, whose head is the web's (`WikiChatPanel`).
     var showsStatusBar = true
     #if os(macOS)
     /// Where the jump-up pill's state goes: the console's header draws it, as the web's header row does.
     var jumpUp: MacJumpUp? = nil
     #endif
+    /// The wiki chat panel's gutters, the web's `.wk-chat-body` (14 a side), not the session page's 32 and 20.
+    var panelGutters = false
     @State private var reviewSessionID: String?
     /// The settled-items folds the reader opened, by their first card's row id (D1 = A).
     @State private var settledFoldsOpen: Set<String> = []
@@ -2282,7 +2266,8 @@ struct TranscriptView: View {
 
     /// Only the load-earlier spinner and the tail row differ from the chat-flow insets.
     private func rowInsets(_ row: TranscriptRow) -> EdgeInsets {
-        let leading = Self.rowLeading, trailing = Self.rowTrailing
+        let leading = panelGutters ? Self.panelGutter : Self.rowLeading
+        let trailing = panelGutters ? Self.panelGutter : Self.rowTrailing
         switch row {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
         case .bottom:    return EdgeInsets()
@@ -2297,9 +2282,11 @@ struct TranscriptView: View {
     /// (`OrbitTokens.Space.listInset`) already gives 8 of each.
     private static let rowLeading = OrbitTokens.Space.paneGutter + 12 - OrbitTokens.Space.listInset
     private static let rowTrailing = OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset
+    private static let panelGutter = 14 - OrbitTokens.Space.listInset
     #else
     private static let rowLeading: CGFloat = 16
     private static let rowTrailing: CGFloat = 16
+    private static let panelGutter: CGFloat = 16
     #endif
 
     /// Where a transfer card's "Show in Drive" goes: the file in its folder on the Mac's Drive page. The phone
@@ -2837,7 +2824,7 @@ private extension View {
         #if os(iOS)
         if #available(iOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
         #else
-        self
+        if #available(macOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
         #endif
     }
 
@@ -3605,6 +3592,9 @@ extension TranscriptView {
     init(wikiChat console: ConsoleModel) {
         self.console = console
         self.hidesStickyQuestion = true
+        // The web's chat panel has no state band: its head is the title and its buttons alone.
+        self.showsStatusBar = false
+        self.panelGutters = true
     }
 }
 
@@ -3770,6 +3760,111 @@ private extension View {
             .clipShape(Capsule())
             .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }
             .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    }
+}
+
+/// Within-window frosted glass backdrop for the macOS session header: an `NSVisualEffectView`
+/// using `.withinWindow` blending (so it blurs the scrolling transcript inside the panel rather
+/// than the desktop behind the window) masked smoothly over `fadeHeight`, topped with a
+/// high-opacity page-colour wash that keeps the title, badges and actions crisp while letting
+/// scrolled messages soften and dissolve below the row with no seam.
+private struct MacFrostedHeaderBackdrop: View {
+    let fadeHeight: CGFloat
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let total = geo.size.height
+            let solidEnd = total > 0 ? max(0, (total - fadeHeight) / total) : 1
+            ZStack {
+                MacWithinWindowBlurView(fadeHeight: fadeHeight)
+                LinearGradient(stops: [
+                    .init(color: tint.opacity(0.92), location: 0),
+                    .init(color: tint.opacity(0.84), location: solidEnd),
+                    .init(color: tint.opacity(0), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+        }
+    }
+}
+
+private struct MacWithinWindowBlurView: NSViewRepresentable {
+    let fadeHeight: CGFloat
+
+    func makeNSView(context: Context) -> FrostedFadeVisualEffectView {
+        let view = FrostedFadeVisualEffectView()
+        view.blendingMode = .withinWindow
+        view.material = .headerView
+        view.state = .active
+        view.isEmphasized = false
+        view.fadeHeight = fadeHeight
+        return view
+    }
+
+    func updateNSView(_ view: FrostedFadeVisualEffectView, context: Context) {
+        if view.blendingMode != .withinWindow { view.blendingMode = .withinWindow }
+        if view.material != .headerView { view.material = .headerView }
+        if view.state != .active { view.state = .active }
+        view.fadeHeight = fadeHeight
+    }
+}
+
+private final class FrostedFadeVisualEffectView: NSVisualEffectView {
+    var fadeHeight: CGFloat = 16 {
+        didSet {
+            if abs(oldValue - fadeHeight) > 0.25 { refreshMaskIfNeeded() }
+        }
+    }
+    private var maskedHeight: CGFloat = -1
+    private var maskedFade: CGFloat = -1
+
+    override func layout() {
+        super.layout()
+        refreshMaskIfNeeded()
+    }
+
+    private func refreshMaskIfNeeded() {
+        let height = bounds.height.rounded(.up)
+        guard height > 0 else { return }
+        guard abs(height - maskedHeight) > 0.25 || abs(fadeHeight - maskedFade) > 0.25 else { return }
+        maskedHeight = height
+        maskedFade = fadeHeight
+        maskImage = Self.makeFadeMask(totalHeight: height, fadeHeight: min(fadeHeight, height))
+    }
+
+    /// Vertical alpha mask: opaque from the top edge down to `totalHeight - fadeHeight`, then
+    /// ramping smoothly to transparent over `fadeHeight` so the blur feathers into the transcript
+    /// without a hard edge regardless of top safe-area inset height.
+    private static func makeFadeMask(totalHeight: CGFloat, fadeHeight: CGFloat) -> NSImage? {
+        guard totalHeight > 0 else { return nil }
+        let solidHeight = max(0, totalHeight - fadeHeight)
+        let image = NSImage(size: NSSize(width: 1, height: totalHeight), flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext,
+                  let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
+            let opaque = CGColor(colorSpace: space, components: [0, 0, 0, 1]) ?? NSColor.black.cgColor
+            let clear = CGColor(colorSpace: space, components: [0, 0, 0, 0]) ?? NSColor.clear.cgColor
+            if solidHeight > 0 {
+                ctx.setFillColor(opaque)
+                ctx.fill(CGRect(x: 0, y: 0, width: 1, height: solidHeight))
+            }
+            if fadeHeight > 0,
+               let gradient = CGGradient(
+                   colorsSpace: space,
+                   colors: [opaque, clear] as CFArray,
+                   locations: [0, 1]
+               ) {
+                ctx.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: solidHeight),
+                    end: CGPoint(x: 0, y: totalHeight),
+                    options: []
+                )
+            }
+            return true
+        }
+        image.isTemplate = false
+        image.resizingMode = .stretch
+        return image
     }
 }
 #endif

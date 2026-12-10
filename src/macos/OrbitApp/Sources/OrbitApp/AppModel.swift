@@ -449,12 +449,6 @@ final class AppModel {
         UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []
     static let needsYouAnnouncedKey = "orbit.needsYouAnnounced"
     static let needsYouAnnouncedLimit = 500
-    /// The terminal requests already announced, by id (iOS): one toast per request, and the first
-    /// look after launch or a return to the foreground only takes stock. Nil until that look.
-    private var terminalsSeen: Set<String>?
-    /// The terminal request a push or the needs-you line opened, lit on Machines & models' Needs you
-    /// section for two seconds (board `docs/mocks/waiting-on-you-removal/02` ③④).
-    private(set) var terminalRequestToLight: String?
     /// The machine code an `/enroll?code=…` link of this deployment carried, while the approve sheet for it
     /// is up (`enrollSheet`): the app approves the machine itself instead of sending the owner to the
     /// browser's /enroll page. Nil when no such sheet is showing.
@@ -552,8 +546,9 @@ final class AppModel {
     private var trashingSessions: Set<String> = []
     /// The last badge string written to the OS (dock tile / app icon). Both writes cross a process
     /// boundary, so an unchanged snapshot skips them — `didWriteBadge` keeps the FIRST snapshot after
-    /// launch/sign-in writing even when it matches the initial value, since a badge set by a silent
-    /// push while the app was backgrounded has to be reconciled down. See docs/cross-platform-badge-sync.md.
+    /// launch, sign-in, or returning to the foreground (`invalidateOSBadge`) writing even when it
+    /// matches the previous value, since an APNs push while backgrounded can move the OS icon badge
+    /// behind `lastBadge`. See docs/cross-platform-badge-sync.md.
     private var lastBadge: String?
     private var didWriteBadge = false
     /// iOS: the "needs you" id set the delivered-notification reconcile last ran for. nil until the
@@ -711,8 +706,6 @@ final class AppModel {
     func installSandboxesForTests(_ store: SandboxesModel) {
         sandboxes = store
     }
-    /// The terminals approved on this account: each machine page's Terminals section, with Revoke.
-    private(set) var terminals: TerminalsModel?
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
     private(set) var sharedPools: SharedPoolsModel?
     /// The account's watches: Following, the console's Watching card, and every session's row and header.
@@ -826,7 +819,6 @@ final class AppModel {
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
-        terminals = TerminalsModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
         // A managed runner set up from Machines & models brings its runner and default workspace with it.
@@ -853,11 +845,6 @@ final class AppModel {
         ownerRequestsModel.runnerRow = { [weak self] id in
             self?.agents?.runnerRows.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) }
         }
-        #if os(iOS)
-        // A terminal that has just started waiting is announced once, as a toast (the owner,
-        // 2026-11-16). The Mac's session list keeps its resident "Needs you" line instead.
-        ownerRequestsModel.onTerminalRequestsRead = { [weak self] in self?.noticeNewlyWaitingTerminals() }
-        #endif
         ownerRequests = ownerRequestsModel
         projects = ProjectsModel(baseURL: url, tokenStore: tokenStore)
         wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
@@ -1547,43 +1534,6 @@ final class AppModel {
         route(to: .session(sessionID))
     }
 
-    /// `orbit://terminal-login/<id>`, a terminal's push, and the needs-you line: Settings › Machines
-    /// & models, on its Needs you section, with `requestID`'s card lit for a moment — or the oldest
-    /// waiting one when the door names none. The requests are read first when the account's lists do
-    /// not hold any yet, so a cold tap still finds the card.
-    func openTerminalRequests(_ requestID: String?) {
-        terminalRequestToLight = requestID
-        Task { @MainActor [weak self] in
-            guard let self, let ownerRequests else { return }
-            await ownerRequests.loadTerminalRequests()
-            if terminalRequestToLight == nil {
-                terminalRequestToLight = Terminals.liveRequests(ownerRequests.terminalRequests).first?.id
-            }
-            let lit = terminalRequestToLight
-            try? await Task.sleep(for: .seconds(2))
-            if terminalRequestToLight == lit { terminalRequestToLight = nil }
-        }
-        #if os(iOS)
-        // Settings is a sheet on the phone: raise it on its own list, where the pending terminals sit
-        // above the Machines group.
-        settingsPresented = true
-        nav.settingsPath = []
-        #else
-        selectedSection = .runners
-        #endif
-    }
-
-    /// The needs-you notice for waiting terminals (docs/mocks/waiting-on-you-removal/02 ③), said once
-    /// per request id: the owner's one-time toast replaced the resident bar (2026-11-15).
-    func terminalNeedsYou(now: Date = Date()) -> TerminalNeedsYou? {
-        TerminalNeedsYou.banner(ownerRequests?.terminalRequests ?? [], now: now)
-    }
-
-    /// The needs-you line's press: the oldest waiting terminal's card, in Machines & models.
-    func openTerminalNeedsYou(_ line: TerminalNeedsYou) {
-        openTerminalRequests(line.oldest.id)
-    }
-
     /// `orbit://owner-request/<id>`, a push's "Provide key"/"Answer", a reminder's tap: the
     /// conversation that asked, landed on that request's row. The doors carry only the request's
     /// id, so a request the account's lists do not hold yet is read first.
@@ -1870,15 +1820,6 @@ final class AppModel {
                 $0.wiki?.nudge()
                 // A card made, replaced or pressed, or its rewrite moving (contract `chat.realtime`).
                 $0.wikiChat?.nudge()
-            }
-        // A terminal asked to be approved, a request was decided, or a terminal was revoked: the approve card's
-        // requests and each machine page's Terminals are read again, and nothing else.
-        case .terminals:
-            whenSeen("terminals") { app in
-                Task {
-                    await app.ownerRequests?.loadTerminalRequests()
-                    await app.terminals?.load()
-                }
             }
         // A folder was created, renamed or deleted, here or on another device: re-read the library
         // the Move panel lists (docs/session-folders-move-design.md §5.6). The event names the folder
@@ -2316,8 +2257,10 @@ final class AppModel {
         do {
             guard case .list(let list) = try await reader.read() else {
                 // Unchanged: `sessions` is still the list the server has, so there is nothing to
-                // adopt or announce. The review-due timer re-arms against it, as an adopted snapshot does.
+                // adopt or announce. The review-due timer re-arms against it, as an adopted snapshot does,
+                // and a foreground return still reconciles the OS badge against what we hold.
                 scheduleReviewDueRefresh(sessions)
+                syncOSBadge(menuSummary.badge)
                 return true
             }
             openListFromLaunchSnapshot = false
@@ -2331,6 +2274,7 @@ final class AppModel {
                 for change in poll.changes { applySessionRow(.replace(index: change.index, row: change.row)) }
                 if poll.reordered { adoptOpenOrder(list) }
                 scheduleReviewDueRefresh(sessions)
+                syncOSBadge(menuSummary.badge)
             } else {
                 applySessionSnapshot(list)
             }
@@ -2390,13 +2334,10 @@ final class AppModel {
         let summary = MenuBar.summary(from: list)
         if summary != menuSummary { menuSummary = summary }
         if menuBarBadge != summary.badge { menuBarBadge = summary.badge }
-        if !didWriteBadge || lastBadge != summary.badge {
-            didWriteBadge = true
-            lastBadge = summary.badge
-            updateDockBadge(summary.badge)
-        }
         #if os(iOS)
-        reconcileDeliveredApprovals(Set(SessionGrouping.group(list).needsYou.map(\.id)))
+        syncOSBadge(summary.badge, needsYou: Set(SessionGrouping.group(list).needsYou.map(\.id)))
+        #else
+        syncOSBadge(summary.badge)
         #endif
         // Share to Orbit: the picker's snapshot follows the list, and a share waiting for the list
         // (to know whether its session is still there) is staged now (ShareHandoff.swift).
@@ -2492,12 +2433,11 @@ final class AppModel {
         }
         if derived.menu != menuSummary { menuSummary = derived.menu }
         if menuBarBadge != derived.menu.badge { menuBarBadge = derived.menu.badge }
-        if lastBadge != derived.menu.badge {
-            lastBadge = derived.menu.badge
-            updateDockBadge(derived.menu.badge)
-        }
         #if os(iOS)
-        if needsYouIDsMoved { reconcileDeliveredApprovals(Set(derived.needsYou.map(\.id))) }
+        syncOSBadge(derived.menu.badge,
+                    needsYou: needsYouIDsMoved ? Set(derived.needsYou.map(\.id)) : nil)
+        #else
+        syncOSBadge(derived.menu.badge)
         #endif
         return true
     }
@@ -3113,35 +3053,16 @@ final class AppModel {
                 .suffix(Self.needsYouAnnouncedLimit))
             UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)
         }
-        // A notice whose conversation stopped waiting has nothing left to say. A terminal's is the
-        // other look's (`noticeNewlyWaitingTerminals`).
-        needsYouToasts.removeAll { $0.terminal == nil && !keys.contains($0.id) }
+        // A notice whose conversation stopped waiting has nothing left to say.
+        needsYouToasts.removeAll { !keys.contains($0.id) }
         if needsYouToasts.isEmpty { needsYouToastsMore = 0 }
         #endif
     }
 
     #if os(iOS)
-    /// The same look at the terminals asking to be approved (the owner, 2026-11-16: a request is a
-    /// one-time toast too). Called after every read of them: the first look only takes stock, and a
-    /// request is noticed once, by its own id, so a later read that still holds it says nothing.
-    private func noticeNewlyWaitingTerminals() {
-        guard openListAnswered, let ownerRequests else { return }
-        let live = Terminals.liveRequests(ownerRequests.terminalRequests)
-        let ids = Set(live.map(\.id))
-        defer { terminalsSeen = ids }
-        guard let seen = terminalsSeen else { return }
-        for notice in Terminals.newNotices(live, seen: seen) {
-            showNeedsYouToast(notice)
-        }
-        // A request answered, denied or expired has nothing left to say.
-        needsYouToasts.removeAll { $0.terminal != nil && !ids.contains($0.id) }
-        if needsYouToasts.isEmpty { needsYouToastsMore = 0 }
-    }
-
     /// Back in the foreground: what waits now is taken as it stands, not announced.
     func retakeNeedsYouStock() {
         needsYouSeen = nil
-        terminalsSeen = nil
     }
 
     private func showNeedsYouToast(_ notice: NeedsYouToast) {
@@ -3167,9 +3088,6 @@ final class AppModel {
     /// notice opens the conversation that asked at its oldest pending request's card, as its push does.
     func openNeedsYouToast(_ notice: NeedsYouToast, projectInColumn: Bool = false) {
         dismissNeedsYouToast(notice.id)
-        if let request = notice.terminal {
-            return openTerminalRequests(request.id)
-        }
         guard let target = notice.target else { return }
         if let item = notice.ownerItem {
             openNeedsYouItem(target, item, projectInColumn: projectInColumn)
@@ -4175,30 +4093,6 @@ final class AppModel {
         }
     }
 
-    /// Each landing session's job, as the last integration read described it — what a landing page
-    /// opened while the server cannot be reached draws its frozen placeholder from instead of a
-    /// blank page. Filled by every successful integration read, on both shells.
-    private(set) var landingInFlightCache: [String: ProjectIntegrationInFlight] = [:]
-
-    /// Keep each landing job's last description from an integration read, so a landing page opened
-    /// with no server to read draws it, frozen, rather than an empty page. The project page's own
-    /// poll calls it on both shells; a landing page's own read calls it too, so a Mac has the
-    /// snapshot after the first answer.
-    func rememberLandingJobs(_ integration: ProjectIntegrationView) {
-        for job in integration.inFlightJobs ?? [] {
-            guard let landingSessionId = job.landingSessionId, !landingSessionId.isEmpty else { continue }
-            landingInFlightCache[landingSessionId] = ProjectIntegrationInFlight(
-                taskTitle: job.taskTitle, state: job.state, startedAt: job.startedAt,
-                kind: job.kind, phase: job.phase, heartbeatAt: job.heartbeatAt,
-                jobId: job.jobId, landingSessionId: landingSessionId,
-                taskId: job.taskId, promotionId: job.promotionId, runner: job.runnerName,
-                claim: job.claim, round: job.round, check: job.check,
-                stepStartedAt: job.stepStartedAt, outputMovedAt: job.outputMovedAt,
-                typicalMs: job.typicalMs, liveness: job.liveness,
-                blockingReason: job.blockingReason)
-        }
-    }
-
     // MARK: a project's sessions page (iPhone, iPad, and the Mac's session column)
 
     private(set) var projectSessions: [Session] = []
@@ -4397,15 +4291,11 @@ final class AppModel {
         projectSessionsLoading = true
         defer { if projectSessionsAddress == address { projectSessionsLoading = false } }
         do {
-            // `includeLanding=1` is the page's own widening (§2.9 LS6): its Landings row is
-            // summed up from the landing rows the same read carries, and no other list sees them.
             let openRead = Task {
-                try await api.listSessions(view: .open, projectId: address.projectID,
-                                           includeLanding: true)
+                try await api.listSessions(view: .open, projectId: address.projectID)
             }
             let completedRead = Task {
-                try await api.listSessions(view: .completed, projectId: address.projectID,
-                                           includeLanding: true)
+                try await api.listSessions(view: .completed, projectId: address.projectID)
             }
             defer {
                 openRead.cancel()
@@ -4416,12 +4306,9 @@ final class AppModel {
             // An older server may ignore projectId. It must never put unrelated sessions here, nor a
             // row on its way to Trash (`trashingSessions`).
             let kept = SessionFilter.removing(trashingSessions, from: rows)
-            // The page holds its members AND the landing rows its Landings row sums up (§2.9
-            // LS6). A landing has a membership too, so it is kept out of the member list —
-            // otherwise every landing row would be drawn both as a member and as a landing.
             let members = SessionProjectMembers.members(of: address.projectID, in: kept)
                 .filter { !$0.isLanding }
-            projectSessions = members + landedRows(of: address.projectID, in: kept)
+            projectSessions = members
             projectCompletedSessions[key] = members.filter { $0.effectiveLifecycleState != .open }
             projectSessionsReadAt = Date()
             projectSessionsError = nil
@@ -4444,49 +4331,27 @@ final class AppModel {
             return await loadProjectSessions(address)
         }
         let key = PublicID.storageKey(address.projectID)
-        // The landing rows are not members: they are held as they were last read, and the poll of
-        // the member lists neither counts them nor drops them.
-        let held = landedRows(of: address.projectID, in: projectSessions)
         let poll = SessionProjectMembers.poll(
             shown: projectSessions.filter { !$0.isLanding },
             projectID: address.projectID, openList: sessions,
             completed: projectCompletedSessions[key] ?? [])
-        let polled = poll.members + held
-        if polled != projectSessions { projectSessions = polled }
+        if poll.members != projectSessions { projectSessions = poll.members }
         guard poll.moved || Date().timeIntervalSince(readAt) >= SessionProjectMembers.completedRefresh else { return }
         do {
-            let rows = try await api.listSessions(view: .completed, projectId: address.projectID,
-                                                  includeLanding: true)
+            let rows = try await api.listSessions(view: .completed, projectId: address.projectID)
             guard projectSessionsAddress == address, !Task.isCancelled else { return }
             let kept = SessionFilter.removing(trashingSessions, from: rows)
             let completed = SessionProjectMembers.members(of: address.projectID, in: kept)
                 .filter { !$0.isLanding }
-            // The refresh is also what keeps a settled landing's summary current.
-            let landings = landedRows(of: address.projectID, in: kept)
-                + landedRows(of: address.projectID, in: projectSessions)
             projectCompletedSessions[key] = completed
             projectSessionsReadAt = Date()
             let members = SessionProjectMembers.members(of: address.projectID, in: sessions + completed)
-            let next = members + Self.uniqueLandings(landings)
-            if next != projectSessions { projectSessions = next }
+            if members != projectSessions { projectSessions = members }
             for row in completed { sessionDetails.store(row) }
         } catch {
             guard projectSessionsAddress == address, !Task.isCancelled else { return }
             projectSessionsError = APIClient.failureReason(error)
         }
-    }
-
-    /// The LANDING rows a project list carries (`includeLanding=1`), by id, first copy winning.
-    private func landedRows(of projectID: String, in rows: [Session]) -> [Session] {
-        Self.uniqueLandings(rows.filter {
-            $0.isLanding && $0.effectiveLifecycleState != .trash
-                && $0.projectMembership.map { PublicID.storageKey($0.projectId) == PublicID.storageKey(projectID) } != false
-        })
-    }
-
-    private static func uniqueLandings(_ rows: [Session]) -> [Session] {
-        var seen = Set<String>()
-        return rows.filter { seen.insert($0.id).inserted }
     }
 
     /// One poll of the landing line's read, beside the members' reads rather than behind them: it
@@ -4500,9 +4365,6 @@ final class AppModel {
             projectSessionsIntegration = integration
             projectSessionsIntegrationReadAt = Date()
             projectSessionsIntegrationReadFailed = false
-            // Keep each landing job's last description: a landing page opened with no server to
-            // read draws it, frozen, rather than an empty page (§2.9 LS6's read-failure rule).
-            rememberLandingJobs(integration)
         } else {
             projectSessionsIntegrationReadFailed = true
         }
@@ -5407,9 +5269,6 @@ final class AppModel {
     /// needs-you banner, ⌘N, ⌘1…⌘9) call their entry point directly instead: a `Route` carries
     /// neither an origin nor an agent, and a frame pushed for a drawer row has to say both.
     func route(to route: Route) {
-        // A terminal's push or link opens Settings › Machines & models on its Needs you section,
-        // which is neither a section of its own nor a page the stack can reach by being selected.
-        if case .terminalLogin(let id) = route { return openTerminalRequests(id) }
         // A link or a notification goes somewhere, and Settings would cover it — and while Settings
         // is up a push lands on its stack, not on the route's.
         settingsPresented = false
@@ -5444,8 +5303,6 @@ final class AppModel {
             selectedTaskID = nil
         case .runner(let id):  selectedRunnerID = id
         case .watch(let id):   openWatch(id)
-        // Handled above, before Settings is put away: it opens the sheet rather than a section.
-        case .terminalLogin:   break
         }
     }
 
@@ -5951,10 +5808,6 @@ final class AppModel {
             openOwnerRequest(id)
         case .snoozeOwnerRequest(let id):
             ownerRequests?.snooze(id, for: OwnerRequests.laterSeconds)
-        case .openTerminalRequests(let requestID):
-            // Machines & models' Needs you section is where the card lives now (board
-            // docs/mocks/waiting-on-you-removal/02 ④); the push's own id lights that card.
-            openTerminalRequests(requestID)
         case .openProviders:
             // The key's or pool's row is on Providers: Settings' page on iOS, Machines & models on the Mac.
             openProviders()
@@ -5985,6 +5838,31 @@ final class AppModel {
         guard let api else { return }
         _ = try? await api.sendTurn(sessionID: sessionID,
                                     SessionTurnRequest(clientTurnId: UUID().uuidString, content: text))
+    }
+
+    /// Back in the foreground: an APNs alert or silent push while away may have changed the OS
+    /// icon badge or Notification Center behind `lastBadge` / `lastNeedsYou`, so the next
+    /// server-answered Open list reconciles both even when the count matches what we last wrote.
+    func invalidateOSBadge() {
+        didWriteBadge = false
+        lastNeedsYou = nil
+    }
+
+    /// Write the OS badge (dock tile / app icon) and reconcile iOS delivered approval banners when
+    /// the count changed or hasn't been written since launch, sign-in, or returning from background.
+    private func syncOSBadge(_ badge: String?, needsYou: Set<String>? = nil) {
+        if !didWriteBadge || lastBadge != badge {
+            didWriteBadge = true
+            lastBadge = badge
+            updateDockBadge(badge)
+        }
+        #if os(iOS)
+        if let needsYou {
+            reconcileDeliveredApprovals(needsYou)
+        } else if lastNeedsYou == nil {
+            reconcileDeliveredApprovals(Set(needsYouSessions.map(\.id)))
+        }
+        #endif
     }
 
     private func updateDockBadge(_ badge: String?) {

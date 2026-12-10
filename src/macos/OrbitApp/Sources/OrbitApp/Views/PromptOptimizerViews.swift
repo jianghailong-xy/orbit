@@ -395,6 +395,33 @@ struct PromptOptimizationFailureLine: View {
     }
 }
 
+/// A guest's ✦ past the day's cap (project 3504qZwKVUy7ccEQYo3HR, D4): the server's sentence and a ×,
+/// in the failure line's place and shape, with no Try again (web `PromptOptimizerCard`'s `limited`).
+struct PromptOptimizationLimitLine: View {
+    let message: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(message)
+                .foregroundStyle(Color.red)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(PromptOptimizerCopy.dismiss)
+        }
+        .font(.orbitLabel)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.red.opacity(0.25)))
+        .accessibilityIdentifier("guest-optimize-limit")
+    }
+}
+
 /// Frame 5: "Draft replaced with the optimized prompt · Undo", for a few seconds after Use. On a Mac
 /// ⌘Z presses it while it shows.
 struct PromptOptimizationUndoToast: View {

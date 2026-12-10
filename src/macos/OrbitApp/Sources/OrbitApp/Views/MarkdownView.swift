@@ -362,7 +362,9 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
         guard case .markdown(let block) = rendered else { continue }
         switch block {
         case .heading(let level, let text):
-            let gap: CGFloat = pending.isEmpty ? 0 : (blockGap + headingExtraTop)
+            // A heading immediately after another heading (e.g. `##` then `###`) collapses to web's
+            // 12px `margin-top` (`blockGap`) rather than stacking `headingExtraTop` on top of it.
+            let gap: CGFloat = pending.isEmpty ? 0 : (previousWasHeading ? blockGap : blockGap + headingExtraTop)
             pending.append(ProseSegment(text: text, role: .heading(level), markdown: true,
                                         codeBackground: headingCodeBackground, spacingBefore: gap))
             previousWasHeading = true
@@ -457,7 +459,7 @@ private struct MarkdownBlockView: View {
         case .heading(let level, let text):
             #if os(macOS)
             let rendered = inlineMarkdownRendered(text, style: .heading(level))
-            (rendered.text.font(headingFont(level)).fontWeight(.medium) + tailText)
+            (rendered.text.font(headingFont(level)).fontWeight(.semibold) + tailText)
                 .proseChipped(active: rendered.hasChips)
                 .fixedSize(horizontal: false, vertical: true)
             #else
@@ -573,30 +575,31 @@ private struct MarkdownTableView: View {
             Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(table.headers.indices, id: \.self) { c in
-                        cell(table.headers[c], column: c, header: true)
+                        cell(table.headers[c], column: c, header: true, isLastRow: table.rows.isEmpty)
                     }
                 }
                 ForEach(table.rows.indices, id: \.self) { r in
                     GridRow {
                         let row = table.rows[r]
+                        let isLastRow = r == table.rows.count - 1
                         ForEach(table.headers.indices, id: \.self) { c in
-                            cell(c < row.count ? row[c] : "", column: c, header: false)
+                            cell(c < row.count ? row[c] : "", column: c, header: false, isLastRow: isLastRow)
                         }
                     }
                 }
             }
             .fixedSize(horizontal: true, vertical: true)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(border, lineWidth: 1))
-            .padding(1)   // keep the 1pt border off the scroll clip edge
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(border, lineWidth: 1))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func cell(_ text: String, column: Int, header: Bool) -> some View {
+    private func cell(_ text: String, column: Int, header: Bool, isLastRow: Bool) -> some View {
         // A cell may hold an image (a reply listing its screenshots in a table); the inline parser
         // drops those, so the cell is split into its text and image pieces.
         let blocks = tableCellBlocks(text)
+        let isLastColumn = column == table.headers.count - 1
         return VStack(alignment: frameAlignment(column).horizontal, spacing: 4) {
             ForEach(blocks.indices, id: \.self) { i in
                 switch blocks[i] {
@@ -616,17 +619,32 @@ private struct MarkdownTableView: View {
         .frame(maxWidth: .infinity, alignment: frameAlignment(column))
         #if os(iOS)
         .padding(.vertical, 4)
-        #else
-        // Web's 4px padding around a 13px line at line-height 1.6: the half-leading goes into the padding.
-        .lineSpacing(5)
-        .padding(.vertical, 6.5)
-        #endif
         .padding(.horizontal, 8)
-        // Fill the row's height, so a short cell beside a tall one (an image) keeps its border at the
-        // row's bottom instead of drawing it under its own text, like an underline.
-        .frame(maxHeight: .infinity, alignment: .top)
+        #else
+        // Web's `.md th, .md td` (4px 8px padding around 13px text at line-height 1.6 = ~30pt row):
+        // split top/bottom padding slightly toward the bottom to offset SF Pro / PingFang SC's top
+        // internal leading, and add 1pt horizontally so text clears the 1pt inner/outer border cleanly.
+        .lineSpacing(5)
+        .padding(.top, 5.5)
+        .padding(.bottom, 8.5)
+        .padding(.horizontal, 9)
+        #endif
+        // Fill the row's height so borders span full row height (never stopping under short text beside
+        // an image), and vertically center content to match HTML `<td>`/`<th>` `vertical-align: middle`.
+        .frame(maxHeight: .infinity, alignment: .center)
         .background(header ? headerFill : Color.clear)
-        .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+        // Draw only inner 1pt dividers (mirroring web's `border-right` / `border-bottom` with
+        // `:last-child` removed) so the outer rounded border is never double-stroked.
+        .overlay(alignment: .trailing) {
+            if !isLastColumn {
+                Rectangle().fill(border).frame(width: 1)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !isLastRow {
+                Rectangle().fill(border).frame(height: 1)
+            }
+        }
     }
 
     private func frameAlignment(_ column: Int) -> Alignment {

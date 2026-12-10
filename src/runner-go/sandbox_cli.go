@@ -282,6 +282,16 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 			defer hold.Close()
 		}
 		code := runSandboxExec(newSandboxExecClient(t, opts.id, in, out, errW), opts)
+		if hold != nil {
+			if lost, derr := hold.Drain(errW); derr != nil {
+				fmt.Fprintln(errW, "orbit sandbox exec: draining the worktree mount failed:", derr)
+				if code == 0 {
+					code = sandboxExecFailed
+				}
+			} else if lost && code == 0 {
+				code = sandboxExecFailed
+			}
+		}
 		if code == 0 {
 			return nil
 		}

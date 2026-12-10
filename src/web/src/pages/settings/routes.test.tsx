@@ -42,7 +42,6 @@ describe('the Personal pages, each at /settings/<slug>', () => {
 
   it('keeps Secrets right after Access tokens', () => {
     expect(block.indexOf('path="secrets"')).toBeGreaterThan(block.indexOf('path="access-tokens"'));
-    expect(block.indexOf('path="secrets"')).toBeLessThan(block.indexOf('path="terminals"'));
   });
 
   it('has no one-page Settings left', () => {

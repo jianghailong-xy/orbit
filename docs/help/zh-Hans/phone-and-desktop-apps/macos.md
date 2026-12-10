@@ -7,7 +7,7 @@ Mac 应用是你 Orbit 账户的原生窗口：项目、任务、工作区和会
 
 ## 安装
 
-每个 Orbit 版本都会在 GitHub Release 上附带一个已签名并公证的磁盘映像：`Orbit-v<version>-arm64.dmg`。打开它，把 Orbit 拖到 Applications。应用需要 Apple 芯片的 Mac。
+打开 [Download Orbit](orbit:/download) 下载最新稳定版磁盘映像（`Orbitd-v<version>-arm64.dmg`，已签名并公证）。打开它，把 Orbit 拖到 Applications。应用需要 Apple 芯片的 Mac（M1 及更新机型）。
 
 ## 更新
 

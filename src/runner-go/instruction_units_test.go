@@ -164,7 +164,7 @@ func TestUnitsFollowTheServedTools(t *testing.T) {
 // Every engine has a profile, and every profile states each value: measured, or the conservative unknown.
 func TestEveryEngineHasAProfile(t *testing.T) {
 	want := map[string]bool{providerClaude: true, providerCodex: true, providerKimi: true, providerCursor: true,
-		providerAntigravity: true, providerDsh: true, providerOpenCode: true}
+		providerAntigravity: true, providerDsh: true, providerOpenCode: true, providerGrok: true}
 	for _, profile := range engineProfiles {
 		if !want[profile.Engine] {
 			t.Errorf("profile for %q, which is no engine carrier", profile.Engine)

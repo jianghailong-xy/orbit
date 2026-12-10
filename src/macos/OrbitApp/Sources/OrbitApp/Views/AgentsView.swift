@@ -486,8 +486,6 @@ struct AgentPanes: View {
     @AppStorage("sessionList.needsYouCollapsed") private var needsYouCollapsed = false
     /// The last grouping drawn and its inputs (see `body`).
     @State private var listingMemo = SessionListingMemo<SessionListGrouping>()
-    /// The clock the session list's terminal line is filtered against.
-    @State private var terminalNow = Date()
     // Set true when the composer hands ↑/↓ back on Escape, so the session list can be arrow-navigated
     // without a click; the binding also tracks click-to-focus.
     @FocusState private var listFocused: Bool
@@ -512,24 +510,6 @@ struct AgentPanes: View {
         let projectMarks = grouping.projectListing.marks
         ScrollViewReader { scrollProxy in
         List(selection: listSelection) {
-            #if os(macOS)
-            // The Mac has no capsule, so the waiting terminals are a Needs you section at the top
-            // of the list, in the capsule's own words and mark (board ③, choice 6 A).
-            if folder == nil {
-                if let terminal = app.terminalNeedsYou(now: terminalNow) {
-                    TitledListSection {
-                        TerminalNeedsYouRow(line: terminal) { app.openTerminalNeedsYou(terminal) }
-                            .padding(.horizontal, OrbitTokens.Space.paneGutter + OrbitTokens.Space.listRowH)
-                            .padding(.vertical, OrbitTokens.Space.listRowV)
-                            .orbitListRow(selected: false)
-                            .listRowInsets(EdgeInsets())
-                            .listRowSeparator(.hidden)
-                    } title: {
-                        Text(MachinesAndModels.needsYou).textCase(nil)
-                    }
-                }
-            }
-            #endif
             // Recency sections (Pinned / Today / Yesterday / 2–7 days ago / …), as web's list draws
             // them, on every platform. Bucketing is the pure, tested `SessionTimeGrouping`.
             // Optional "By Tag" grouping (one Section per tag + Untagged) or the default recency
@@ -577,7 +557,6 @@ struct AgentPanes: View {
         .onChange(of: listShowsFolders, initial: true) { _, shows in app.sessionListShowsFolders = shows }
         #if os(macOS)
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
-        .modifier(TerminalRequestsCurrent(now: $terminalNow))
         // ↑ / ↓: step through the visible session list from anywhere outside editable text inputs,
         // modals, and other tables — matching web's WorkspaceView.stepSession.
         .onMacSessionListArrowStep(
@@ -893,7 +872,8 @@ struct AgentPanes: View {
         #if os(macOS)
         folderRow(row)
             .environment(\.folderRowShowsDivider, !last)
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.leading, OrbitTokens.Space.listRowPaneLeading)
+            .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
         #else
@@ -1787,7 +1767,8 @@ struct TitledListSection<Rows: View, Title: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 12)
                 .padding(.bottom, 4)
-                .padding(.horizontal, OrbitTokens.Space.paneGutter + 2)
+                .padding(.leading, OrbitTokens.Space.listRowPaneLeading + 2)
+                .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing + 2)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)

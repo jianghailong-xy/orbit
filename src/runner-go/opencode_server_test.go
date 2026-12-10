@@ -1,0 +1,1245 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type fakeOpenCodeServerRecord struct {
+	PID                  int      `json:"pid"`
+	URL                  string   `json:"url"`
+	PWD                  string   `json:"pwd"`
+	XDGConfigHome        string   `json:"xdgConfigHome"`
+	ConfigContent        string   `json:"configContent"`
+	DisableProjectConfig string   `json:"disableProjectConfig"`
+	SessionID            string   `json:"sessionId"`
+	Username             string   `json:"username"`
+	Password             string   `json:"password"`
+	Args                 []string `json:"args"`
+}
+
+type fakeOpenCodeRunRecord struct {
+	Mode          string   `json:"mode"`
+	AttachURL     string   `json:"attachUrl"`
+	Agent         string   `json:"agent"`
+	Session       string   `json:"session"`
+	Args          []string `json:"args"`
+	PWD           string   `json:"pwd"`
+	XDGConfigHome string   `json:"xdgConfigHome"`
+	Prompt        string   `json:"prompt"`
+	Password      string   `json:"password"`
+}
+
+// TestOpenCode2FakeHelper acts as a realistic fake OpenCode 2 binary when invoked
+// by writeFakeOpenCode2Bin with ORBIT_TEST_OPENCODE2_HELPER=1.
+func TestOpenCode2FakeHelper(t *testing.T) {
+	if os.Getenv("ORBIT_TEST_OPENCODE2_HELPER") != "1" {
+		return
+	}
+	var args []string
+	for i, a := range os.Args {
+		if a == "--" {
+			args = os.Args[i+1:]
+			break
+		}
+	}
+	os.Exit(runFakeOpenCode2Helper(args))
+}
+
+func runFakeOpenCode2Helper(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "missing opencode subcommand")
+		return 2
+	}
+	if args[0] == "--version" {
+		fmt.Println("opencode v2.4.4")
+		return 0
+	}
+	stateDir := os.Getenv("FAKE_STATE_DIR")
+	switch args[0] {
+	case "serve":
+		return runFakeOpenCode2Serve(args[1:], stateDir)
+	case "run":
+		return runFakeOpenCode2Run(args[1:], stateDir)
+	default:
+		fmt.Fprintf(os.Stderr, "unexpected subcommand: %s\n", args[0])
+		return 2
+	}
+}
+
+func runFakeOpenCode2Serve(args []string, stateDir string) int {
+	pid := os.Getpid()
+	if stateDir != "" {
+		_ = appendLine(filepath.Join(stateDir, "serve-pids.log"), fmt.Sprintf("%d", pid))
+	}
+	switch os.Getenv("FAKE_SERVE_MODE") {
+	case "fail":
+		fmt.Fprintln(os.Stderr, "serve boot failure")
+		return 1
+	case "hang":
+		select {}
+	}
+
+	if fuse := os.Getenv("FAKE_SERVE_ESCAPED_FUSE"); fuse != "" {
+		spawnFakeEscapedDescendant(fuse, os.Getenv("FAKE_SERVE_ESCAPED_LEAK"))
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "listen failed: %v\n", err)
+		return 1
+	}
+	defer ln.Close()
+
+	listenURL := "http://" + ln.Addr().String()
+	wantUser := os.Getenv("OPENCODE_SERVER_USERNAME")
+	if wantUser == "" {
+		wantUser = openCodeServerUsername
+	}
+	wantPass := os.Getenv("OPENCODE_SERVER_PASSWORD")
+	pwd, _ := os.Getwd()
+
+	rec := fakeOpenCodeServerRecord{
+		PID:                  pid,
+		URL:                  listenURL,
+		PWD:                  pwd,
+		XDGConfigHome:        os.Getenv("XDG_CONFIG_HOME"),
+		ConfigContent:        os.Getenv("OPENCODE_CONFIG_CONTENT"),
+		DisableProjectConfig: os.Getenv("OPENCODE_DISABLE_PROJECT_CONFIG"),
+		SessionID:            os.Getenv("ORBIT_SESSION_ID"),
+		Username:             wantUser,
+		Password:             wantPass,
+		Args:                 args,
+	}
+	if stateDir != "" {
+		if raw, err := json.Marshal(rec); err == nil {
+			tmp := filepath.Join(stateDir, fmt.Sprintf("serve-%d.json.tmp", pid))
+			dst := filepath.Join(stateDir, fmt.Sprintf("serve-%d.json", pid))
+			if os.WriteFile(tmp, raw, 0o600) == nil {
+				_ = os.Rename(tmp, dst)
+			}
+		}
+	}
+
+	var turnCount atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/turn", func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != wantUser || pass != wantPass {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("unauthorized"))
+			return
+		}
+		var req struct {
+			Prompt string `json:"prompt"`
+			Agent  string `json:"agent"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		count := turnCount.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"serverPid":     pid,
+			"url":           listenURL,
+			"turnCount":     count,
+			"pwd":           pwd,
+			"xdgConfigHome": rec.XDGConfigHome,
+			"sessionId":     rec.SessionID,
+			"agent":         req.Agent,
+			"prompt":        req.Prompt,
+		})
+	})
+
+	srv := &http.Server{Handler: mux}
+	go func() {
+		_ = srv.Serve(ln)
+	}()
+
+	fmt.Printf("server listening on %s\n", listenURL)
+	_ = os.Stdout.Sync()
+	select {}
+}
+
+func runFakeOpenCode2Run(args []string, stateDir string) int {
+	var attachURL, agentName, sessionID string
+	standalone := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--standalone":
+			standalone = true
+		case strings.HasPrefix(arg, "--attach="):
+			attachURL = strings.TrimPrefix(arg, "--attach=")
+		case arg == "--attach" && i+1 < len(args):
+			i++
+			attachURL = args[i]
+		case strings.HasPrefix(arg, "--agent="):
+			agentName = strings.TrimPrefix(arg, "--agent=")
+		case strings.HasPrefix(arg, "--session="):
+			sessionID = strings.TrimPrefix(arg, "--session=")
+		}
+	}
+	promptBytes, _ := io.ReadAll(os.Stdin)
+	prompt := strings.TrimSpace(string(promptBytes))
+	pwd, _ := os.Getwd()
+
+	mode := "unknown"
+	if attachURL != "" && standalone {
+		fmt.Fprintln(os.Stderr, "cannot combine --attach and --standalone")
+		return 2
+	}
+	if attachURL != "" {
+		mode = "attach"
+	} else if standalone {
+		mode = "standalone"
+	}
+
+	if stateDir != "" {
+		rec := fakeOpenCodeRunRecord{
+			Mode:          mode,
+			AttachURL:     attachURL,
+			Agent:         agentName,
+			Session:       sessionID,
+			Args:          args,
+			PWD:           pwd,
+			XDGConfigHome: os.Getenv("XDG_CONFIG_HOME"),
+			Prompt:        prompt,
+			Password:      os.Getenv("OPENCODE_SERVER_PASSWORD"),
+		}
+		if raw, err := json.Marshal(rec); err == nil {
+			_ = appendLine(filepath.Join(stateDir, "runs.jsonl"), string(raw))
+		}
+	}
+
+	if mode == "attach" {
+		switch os.Getenv("FAKE_ATTACH_MODE") {
+		case "fail":
+			fmt.Fprintln(os.Stderr, "attach rejected by server")
+			return 1
+		case "model_error":
+			fmt.Println(`{"type":"error","sessionID":"ses_auth_err","error":{"name":"ProviderAuthError","data":{"message":"invalid api key"}}}`)
+			return 1
+		}
+		payload, _ := json.Marshal(map[string]string{
+			"prompt": prompt,
+			"agent":  agentName,
+		})
+		req, err := http.NewRequest(http.MethodPost, attachURL+"/turn", bytes.NewReader(payload))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "attach request build failed: %v\n", err)
+			return 1
+		}
+		user := os.Getenv("OPENCODE_SERVER_USERNAME")
+		if user == "" {
+			user = openCodeServerUsername
+		}
+		req.SetBasicAuth(user, os.Getenv("OPENCODE_SERVER_PASSWORD"))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "attach connect failed: %v\n", err)
+			return 1
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(resp.Body)
+			fmt.Fprintf(os.Stderr, "attach HTTP %d: %s\n", resp.StatusCode, strings.TrimSpace(string(body)))
+			return 1
+		}
+		var reply struct {
+			ServerPID int    `json:"serverPid"`
+			URL       string `json:"url"`
+			TurnCount int    `json:"turnCount"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
+			fmt.Fprintf(os.Stderr, "attach decode failed: %v\n", err)
+			return 1
+		}
+		rtSession := sessionID
+		if rtSession == "" {
+			rtSession = fmt.Sprintf("ses_srv_%d", reply.ServerPID)
+		}
+		text := fmt.Sprintf("attach:pid=%d:count=%d:url=%s:prompt=%s", reply.ServerPID, reply.TurnCount, reply.URL, prompt)
+		emitFakeOpenCodeTurnJSON(rtSession, text)
+		return 0
+	}
+
+	if mode == "standalone" {
+		rtSession := sessionID
+		if rtSession == "" {
+			rtSession = "ses_standalone"
+		}
+		emitFakeOpenCodeTurnJSON(rtSession, "standalone:prompt="+prompt)
+		return 0
+	}
+
+	fmt.Fprintln(os.Stderr, "missing --attach or --standalone")
+	return 2
+}
+
+func emitFakeOpenCodeTurnJSON(sessionID, text string) {
+	ev1, _ := json.Marshal(map[string]interface{}{
+		"type":      "step_start",
+		"sessionID": sessionID,
+		"part":      map[string]interface{}{"type": "step-start"},
+	})
+	ev2, _ := json.Marshal(map[string]interface{}{
+		"type":      "text",
+		"sessionID": sessionID,
+		"part":      map[string]interface{}{"type": "text", "text": text},
+	})
+	ev3, _ := json.Marshal(map[string]interface{}{
+		"type":      "step_finish",
+		"sessionID": sessionID,
+		"part": map[string]interface{}{
+			"type":   "step-finish",
+			"cost":   0,
+			"tokens": map[string]interface{}{"total": 4, "input": 2, "output": 2, "reasoning": 0, "cache": map[string]interface{}{"read": 0, "write": 0}},
+		},
+	})
+	fmt.Println(string(ev1))
+	fmt.Println(string(ev2))
+	fmt.Println(string(ev3))
+}
+
+func appendLine(path, line string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = fmt.Fprintln(f, line)
+	return err
+}
+
+func writeFakeOpenCode2Bin(t *testing.T, binDir string) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("ORBIT_TEST_OPENCODE2_HELPER=1 exec %s -test.run=^TestOpenCode2FakeHelper$ -- \"$@\"", shellQuote(exe))
+	return writeFakeBin(t, binDir, providerOpenCode, script)
+}
+
+func readFakeServePIDs(t *testing.T, stateDir string) []int {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(stateDir, "serve-pids.log"))
+	if err != nil {
+		return nil
+	}
+	var pids []int
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var pid int
+		if _, err := fmt.Sscanf(line, "%d", &pid); err == nil && pid > 0 {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+func readFakeServerRecord(t *testing.T, stateDir string, pid int) fakeOpenCodeServerRecord {
+	t.Helper()
+	path := filepath.Join(stateDir, fmt.Sprintf("serve-%d.json", pid))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read server record %s: %v", path, err)
+	}
+	var rec fakeOpenCodeServerRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatalf("decode server record %s: %v", path, err)
+	}
+	return rec
+}
+
+func readFakeRunRecords(t *testing.T, stateDir string) []fakeOpenCodeRunRecord {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(stateDir, "runs.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var out []fakeOpenCodeRunRecord
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var rec fakeOpenCodeRunRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("decode run record %q: %v", line, err)
+		}
+		out = append(out, rec)
+	}
+	return out
+}
+
+func waitForPIDDead(t *testing.T, pid int, desc string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if !processAlive(pid) {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("%s (pid %d) was not reaped within 5s", desc, pid)
+}
+
+func startScriptedInboxServer(t *testing.T, sessionID string) (*httptest.Server, chan RunInboxResponse) {
+	t.Helper()
+	ch := make(chan RunInboxResponse, 32)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/runner/sessions/"+sessionID+"/inbox" {
+			http.NotFound(w, r)
+			return
+		}
+		select {
+		case resp := <-ch:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(resp)
+		case <-r.Context().Done():
+			return
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, ch
+}
+
+func TestOpenCode2CommandArgsWithAttach(t *testing.T) {
+	job := &ClaimedSession{
+		Title: "Warm turn",
+		Agent: AgentExecConfig{Model: "opencode/flash", Effort: "high", PermissionMode: "auto"},
+	}
+	args := openCodeCommandArgsWithAttach(job, "/repo", []string{"/tmp/a.png"}, "orbit-abc", 2, "http://127.0.0.1:43210")
+	if args[0] != "run" || !hasArgValue(args, "--attach", "http://127.0.0.1:43210") {
+		t.Fatalf("attached args = %v", args)
+	}
+	if hasOption(args, "--standalone") {
+		t.Fatalf("attached args must not include --standalone: %v", args)
+	}
+	if !hasArgValue(args, "--format", "json") || !hasArg(args, "--thinking") || !hasArgValue(args, "--agent", "orbit-abc") || !hasArg(args, "--dangerously-skip-permissions") || !hasArgValue(args, "--file", "/tmp/a.png") {
+		t.Fatalf("attached args missing expected options: %v", args)
+	}
+
+	// OpenCode 1 ignores attachURL and keeps --pure and --dir.
+	v1Args := openCodeCommandArgsWithAttach(job, "/repo", nil, "orbit-abc", 1, "http://127.0.0.1:43210")
+	if !hasArg(v1Args, "--pure") || !hasArgValue(v1Args, "--dir", "/repo") || hasOption(v1Args, "--attach") {
+		t.Fatalf("OpenCode 1 args = %v", v1Args)
+	}
+}
+
+func TestOpenCodeLoopbackURLValidation(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"server listening on http://127.0.0.1:46295", "http://127.0.0.1:46295"},
+		{"http://127.0.0.1:8080/ready", "http://127.0.0.1:8080"},
+		{"server listening on http://127.0.0.1:0", ""},
+		{"server listening on http://127.0.0.1:99999", ""},
+		{"server listening on http://0.0.0.0:4096", ""},
+		{"server listening on http://10.0.0.2:4096", ""},
+		{"no url here", ""},
+	} {
+		if got := openCodeLoopbackURL(tc.in); got != tc.want {
+			t.Errorf("openCodeLoopbackURL(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestOpenCode2MultiTurnReusesPerSessionLoopbackServer(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDir := t.TempDir()
+	scratchDir := t.TempDir()
+	stateDir := t.TempDir()
+
+	api, inbox := startScriptedInboxServer(t, "sess-reuse")
+	completed := make(chan TurnCompleteRequest, 8)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-reuse",
+		Title:     "Multi-turn test",
+		Agent: AgentExecConfig{
+			PermissionMode: "dontAsk",
+			Env: map[string]string{
+				"FAKE_STATE_DIR":          stateDir,
+				"OPENCODE_CONFIG_CONTENT": `{"theme":"reuse-theme"}`,
+			},
+		},
+	}
+
+	done := make(chan struct{})
+	var status string
+	var ended bool
+	go func() {
+		defer close(done)
+		status, ended, _ = runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error {
+				completed <- req
+				return nil
+			},
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "first"}
+	c1 := <-completed
+	inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "second"}
+	c2 := <-completed
+	inbox <- RunInboxResponse{TurnID: "t3", Kind: "message", Content: "third"}
+	c3 := <-completed
+
+	pids := readFakeServePIDs(t, stateDir)
+	if len(pids) != 1 {
+		t.Fatalf("opencode serve invocations = %d (%v), want 1 reused across 3 turns", len(pids), pids)
+	}
+	serverPID := pids[0]
+	if !processAlive(serverPID) {
+		t.Fatalf("expected warm server pid %d to still be alive before session end", serverPID)
+	}
+	srvRec := readFakeServerRecord(t, stateDir, serverPID)
+	if srvRec.PWD != execDir {
+		t.Errorf("server pwd = %q, want %q", srvRec.PWD, execDir)
+	}
+	if srvRec.XDGConfigHome != openCodeConfigDir(scratchDir) {
+		t.Errorf("server XDG_CONFIG_HOME = %q, want %q", srvRec.XDGConfigHome, openCodeConfigDir(scratchDir))
+	}
+	if srvRec.DisableProjectConfig != "1" {
+		t.Errorf("server OPENCODE_DISABLE_PROJECT_CONFIG = %q, want 1", srvRec.DisableProjectConfig)
+	}
+	if srvRec.SessionID != "sess-reuse" {
+		t.Errorf("server ORBIT_SESSION_ID = %q, want sess-reuse", srvRec.SessionID)
+	}
+	if srvRec.Password == "" || srvRec.Username != openCodeServerUsername {
+		t.Errorf("server auth = (%q, %q), want non-empty password for %q", srvRec.Username, srvRec.Password, openCodeServerUsername)
+	}
+	if !strings.Contains(srvRec.ConfigContent, `"theme":"reuse-theme"`) || !strings.Contains(srvRec.ConfigContent, `"share":"disabled"`) {
+		t.Errorf("server OPENCODE_CONFIG_CONTENT missing expected config: %s", srvRec.ConfigContent)
+	}
+
+	for i, c := range []TurnCompleteRequest{c1, c2, c3} {
+		if c.Status != stSucceeded {
+			t.Fatalf("turn %d status = %q, want succeeded (%#v)", i+1, c.Status, c)
+		}
+		wantPrefix := fmt.Sprintf("attach:pid=%d:count=%d:url=%s:", serverPID, i+1, srvRec.URL)
+		if !strings.HasPrefix(c.Result, wantPrefix) {
+			t.Fatalf("turn %d result = %q, want prefix %q", i+1, c.Result, wantPrefix)
+		}
+	}
+
+	runs := readFakeRunRecords(t, stateDir)
+	if len(runs) != 3 {
+		t.Fatalf("run invocations = %d, want 3", len(runs))
+	}
+	for i, r := range runs {
+		if r.Mode != "attach" || r.AttachURL != srvRec.URL {
+			t.Errorf("turn %d run = %#v, want attach to %s", i+1, r, srvRec.URL)
+		}
+		if r.Agent == "" || r.Agent != runs[0].Agent {
+			t.Errorf("turn %d agent = %q, want reused server agent %q", i+1, r.Agent, runs[0].Agent)
+		}
+		if r.Password != srvRec.Password {
+			t.Errorf("turn %d attach password did not match server password", i+1)
+		}
+	}
+	if runs[1].Session == "" || runs[2].Session == "" {
+		t.Errorf("turn 2+ did not pass --session: %#v", runs)
+	}
+
+	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-done
+	if status != stSucceeded || !ended {
+		t.Fatalf("session result = (%q, %v), want (succeeded, true)", status, ended)
+	}
+	waitForPIDDead(t, serverPID, "session private opencode serve")
+}
+
+func TestOpenCode2ConcurrentSessionsNeverShareServer(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDirA, scratchDirA, stateDirA := t.TempDir(), t.TempDir(), t.TempDir()
+	execDirB, scratchDirB, stateDirB := t.TempDir(), t.TempDir(), t.TempDir()
+
+	apiA, inboxA := startScriptedInboxServer(t, "sess-a")
+	apiB, inboxB := startScriptedInboxServer(t, "sess-b")
+	doneTurnA := make(chan TurnCompleteRequest, 8)
+	doneTurnB := make(chan TurnCompleteRequest, 8)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	jobA := &ClaimedSession{
+		SessionID: "sess-a",
+		Agent: AgentExecConfig{
+			PermissionMode: "dontAsk",
+			Env: map[string]string{
+				"FAKE_STATE_DIR":          stateDirA,
+				"OPENCODE_CONFIG_CONTENT": `{"theme":"session-a-theme"}`,
+			},
+		},
+	}
+	jobB := &ClaimedSession{
+		SessionID: "sess-b",
+		Agent: AgentExecConfig{
+			PermissionMode: "auto",
+			Env: map[string]string{
+				"FAKE_STATE_DIR":          stateDirB,
+				"OPENCODE_CONFIG_CONTENT": `{"theme":"session-b-theme"}`,
+			},
+		},
+	}
+
+	doneSessA := make(chan struct{})
+	doneSessB := make(chan struct{})
+	go func() {
+		defer close(doneSessA)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(apiA.URL, "token-a"),
+			jobA, "", execDirA, scratchDirA,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { doneTurnA <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+	go func() {
+		defer close(doneSessB)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(apiB.URL, "token-b"),
+			jobB, "", execDirB, scratchDirB,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { doneTurnB <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	// Dispatch turn 1 to both sessions concurrently.
+	inboxA <- RunInboxResponse{TurnID: "a1", Kind: "message", Content: "alpha-1"}
+	inboxB <- RunInboxResponse{TurnID: "b1", Kind: "message", Content: "beta-1"}
+	a1 := <-doneTurnA
+	b1 := <-doneTurnB
+
+	pidsA := readFakeServePIDs(t, stateDirA)
+	pidsB := readFakeServePIDs(t, stateDirB)
+	if len(pidsA) != 1 || len(pidsB) != 1 {
+		t.Fatalf("serve pids: A=%v B=%v, want 1 each", pidsA, pidsB)
+	}
+	pidA, pidB := pidsA[0], pidsB[0]
+	if pidA == pidB {
+		t.Fatalf("concurrent sessions shared server pid %d", pidA)
+	}
+	if !processAlive(pidA) || !processAlive(pidB) {
+		t.Fatalf("expected both servers live concurrently: alive(A=%d)=%v alive(B=%d)=%v", pidA, processAlive(pidA), pidB, processAlive(pidB))
+	}
+
+	recA := readFakeServerRecord(t, stateDirA, pidA)
+	recB := readFakeServerRecord(t, stateDirB, pidB)
+	if recA.URL == recB.URL {
+		t.Fatalf("concurrent sessions shared loopback URL %s", recA.URL)
+	}
+	if recA.Password == recB.Password {
+		t.Fatalf("concurrent sessions shared server password")
+	}
+	if recA.PWD != execDirA || recB.PWD != execDirB {
+		t.Fatalf("execDirs mismatched: A=%q (want %q), B=%q (want %q)", recA.PWD, execDirA, recB.PWD, execDirB)
+	}
+	if recA.XDGConfigHome != openCodeConfigDir(scratchDirA) || recB.XDGConfigHome != openCodeConfigDir(scratchDirB) {
+		t.Fatalf("XDG_CONFIG_HOME mismatched: A=%q, B=%q", recA.XDGConfigHome, recB.XDGConfigHome)
+	}
+	if !strings.Contains(recA.ConfigContent, `"theme":"session-a-theme"`) || strings.Contains(recA.ConfigContent, "session-b-theme") {
+		t.Fatalf("session A config leaked or wrong: %s", recA.ConfigContent)
+	}
+	if !strings.Contains(recB.ConfigContent, `"theme":"session-b-theme"`) || strings.Contains(recB.ConfigContent, "session-a-theme") {
+		t.Fatalf("session B config leaked or wrong: %s", recB.ConfigContent)
+	}
+	if !strings.Contains(recA.ConfigContent, `"lsp":false`) || !strings.Contains(recA.ConfigContent, `"*":"deny"`) {
+		t.Fatalf("session A dontAsk config missing guarded rules: %s", recA.ConfigContent)
+	}
+	if !strings.Contains(recB.ConfigContent, `"*":"allow"`) {
+		t.Fatalf("session B auto config missing allow rule: %s", recB.ConfigContent)
+	}
+	if recA.DisableProjectConfig != "1" || recB.DisableProjectConfig != "1" {
+		t.Fatalf("OPENCODE_DISABLE_PROJECT_CONFIG: A=%q B=%q, want 1", recA.DisableProjectConfig, recB.DisableProjectConfig)
+	}
+
+	// End session A first and prove session A's server is reaped while session B's stays warm for turn 2.
+	inboxA <- RunInboxResponse{TurnID: "a2", Kind: "message", Content: "alpha-2"}
+	a2 := <-doneTurnA
+	inboxA <- RunInboxResponse{TurnID: "a-end", Kind: "end"}
+	<-doneSessA
+	waitForPIDDead(t, pidA, "session A server")
+
+	if !processAlive(pidB) {
+		t.Fatalf("ending session A killed session B's server (pid %d)", pidB)
+	}
+	inboxB <- RunInboxResponse{TurnID: "b2", Kind: "message", Content: "beta-2"}
+	b2 := <-doneTurnB
+	inboxB <- RunInboxResponse{TurnID: "b-end", Kind: "end"}
+	<-doneSessB
+	waitForPIDDead(t, pidB, "session B server")
+
+	if !strings.HasPrefix(a1.Result, fmt.Sprintf("attach:pid=%d:count=1:url=%s:", pidA, recA.URL)) ||
+		!strings.HasPrefix(a2.Result, fmt.Sprintf("attach:pid=%d:count=2:url=%s:", pidA, recA.URL)) {
+		t.Fatalf("session A turns did not reuse A's server: a1=%q a2=%q", a1.Result, a2.Result)
+	}
+	if !strings.HasPrefix(b1.Result, fmt.Sprintf("attach:pid=%d:count=1:url=%s:", pidB, recB.URL)) ||
+		!strings.HasPrefix(b2.Result, fmt.Sprintf("attach:pid=%d:count=2:url=%s:", pidB, recB.URL)) {
+		t.Fatalf("session B turns did not reuse B's server: b1=%q b2=%q", b1.Result, b2.Result)
+	}
+}
+
+func TestOpenCode2ServerReapedOnSessionCancel(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDir, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir()
+	api, inbox := startScriptedInboxServer(t, "sess-cancel")
+	completed := make(chan TurnCompleteRequest, 4)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-cancel",
+		Agent:     AgentExecConfig{Env: map[string]string{"FAKE_STATE_DIR": stateDir}},
+	}
+	done := make(chan string, 1)
+	go func() {
+		status, _, _ := runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+		done <- status
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "warm up"}
+	c1 := <-completed
+	if c1.Status != stSucceeded {
+		t.Fatalf("turn 1 = %#v", c1)
+	}
+	pids := readFakeServePIDs(t, stateDir)
+	if len(pids) != 1 || !processAlive(pids[0]) {
+		t.Fatalf("expected 1 live server before cancel, got %v", pids)
+	}
+
+	cancel()
+	select {
+	case status := <-done:
+		if status != stCancelled {
+			t.Fatalf("status = %q, want cancelled", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("session did not return after cancel")
+	}
+	waitForPIDDead(t, pids[0], "cancelled session server")
+}
+
+func TestOpenCode2ServerReapedOnIdleTimeoutAndRestartsForNextTurn(t *testing.T) {
+	origIdle := openCodeServerIdleTimeout
+	openCodeServerIdleTimeout = 150 * time.Millisecond
+	t.Cleanup(func() { openCodeServerIdleTimeout = origIdle })
+
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDir, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir()
+	api, inbox := startScriptedInboxServer(t, "sess-idle")
+	completed := make(chan TurnCompleteRequest, 4)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-idle",
+		Agent:     AgentExecConfig{Env: map[string]string{"FAKE_STATE_DIR": stateDir}},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "turn-1"}
+	c1 := <-completed
+	if c1.Status != stSucceeded {
+		t.Fatalf("turn 1 = %#v", c1)
+	}
+	pids := readFakeServePIDs(t, stateDir)
+	if len(pids) != 1 {
+		t.Fatalf("serve pids after turn 1 = %v", pids)
+	}
+	pid1 := pids[0]
+
+	// Wait for idle timeout to reap server 1 while the session stays open.
+	waitForPIDDead(t, pid1, "idle opencode serve")
+
+	// Turn 2 must start a fresh private server cleanly.
+	inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "turn-2"}
+	c2 := <-completed
+	if c2.Status != stSucceeded {
+		t.Fatalf("turn 2 = %#v", c2)
+	}
+	pids = readFakeServePIDs(t, stateDir)
+	if len(pids) != 2 || pids[1] == pid1 {
+		t.Fatalf("serve pids after turn 2 = %v, want 2 distinct pids", pids)
+	}
+	pid2 := pids[1]
+	if !strings.HasPrefix(c2.Result, fmt.Sprintf("attach:pid=%d:count=1:", pid2)) {
+		t.Fatalf("turn 2 result = %q, want fresh server pid %d", c2.Result, pid2)
+	}
+
+	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-done
+	waitForPIDDead(t, pid2, "second opencode serve")
+}
+
+func TestOpenCode2ServerReapedOnPermissionAndConfigReload(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDir, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir()
+	api, inbox := startScriptedInboxServer(t, "sess-reload")
+	completed := make(chan TurnCompleteRequest, 8)
+	reloaded := make(chan struct{}, 8)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-reload",
+		Agent: AgentExecConfig{
+			PermissionMode: "dontAsk",
+			Env: map[string]string{
+				"FAKE_STATE_DIR":          stateDir,
+				"OPENCODE_CONFIG_CONTENT": `{"theme":"v1"}`,
+			},
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(typ string, payload map[string]interface{}) {
+				if typ == evSystem && payload["reason"] == "config_changed" {
+					reloaded <- struct{}{}
+				}
+			},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "m1"}
+	if c1 := <-completed; c1.Status != stSucceeded {
+		t.Fatalf("turn 1 = %#v", c1)
+	}
+	pid1 := readFakeServePIDs(t, stateDir)[0]
+	if !processAlive(pid1) {
+		t.Fatalf("server 1 (pid %d) not alive", pid1)
+	}
+
+	// Permission mode change tears down server 1 immediately.
+	inbox <- RunInboxResponse{TurnID: "r1", Kind: "reload", Content: `{"permissionMode":"auto"}`}
+	<-reloaded
+	waitForPIDDead(t, pid1, "server 1 after permission reload")
+
+	inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "m2"}
+	if c2 := <-completed; c2.Status != stSucceeded {
+		t.Fatalf("turn 2 = %#v", c2)
+	}
+	pids := readFakeServePIDs(t, stateDir)
+	if len(pids) != 2 {
+		t.Fatalf("serve pids after permission reload = %v, want 2", pids)
+	}
+	pid2 := pids[1]
+	rec2 := readFakeServerRecord(t, stateDir, pid2)
+	if !strings.Contains(rec2.ConfigContent, `"*":"allow"`) {
+		t.Fatalf("server 2 did not inherit auto permission mode: %s", rec2.ConfigContent)
+	}
+
+	// Provider/config env change tears down server 2 immediately.
+	inbox <- RunInboxResponse{
+		TurnID: "r2",
+		Kind:   "reload",
+		Env: map[string]string{
+			"FAKE_STATE_DIR":          stateDir,
+			"OPENCODE_CONFIG_CONTENT": `{"theme":"v2"}`,
+		},
+	}
+	<-reloaded
+	waitForPIDDead(t, pid2, "server 2 after config env reload")
+
+	inbox <- RunInboxResponse{TurnID: "t3", Kind: "message", Content: "m3"}
+	if c3 := <-completed; c3.Status != stSucceeded {
+		t.Fatalf("turn 3 = %#v", c3)
+	}
+	pids = readFakeServePIDs(t, stateDir)
+	if len(pids) != 3 {
+		t.Fatalf("serve pids after env reload = %v, want 3", pids)
+	}
+	pid3 := pids[2]
+	rec3 := readFakeServerRecord(t, stateDir, pid3)
+	if !strings.Contains(rec3.ConfigContent, `"theme":"v2"`) {
+		t.Fatalf("server 3 did not inherit updated OPENCODE_CONFIG_CONTENT: %s", rec3.ConfigContent)
+	}
+
+	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-done
+	waitForPIDDead(t, pid3, "server 3 after end")
+}
+
+func TestOpenCode2ServerRotatesWhenWorkspaceSymlinksChange(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDir, outside, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	api, inbox := startScriptedInboxServer(t, "sess-symlink")
+	completed := make(chan TurnCompleteRequest, 4)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-symlink",
+		Agent: AgentExecConfig{
+			PermissionMode: "dontAsk",
+			Env:            map[string]string{"FAKE_STATE_DIR": stateDir},
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "before-link"}
+	if c1 := <-completed; c1.Status != stSucceeded {
+		t.Fatalf("turn 1 = %#v", c1)
+	}
+	pid1 := readFakeServePIDs(t, stateDir)[0]
+
+	// Adding an escaping symlink between turns changes the guarded permission map,
+	// so the fingerprint check must reap server 1 and launch a fresh server with the
+	// new path denied.
+	if err := os.Symlink(outside, filepath.Join(execDir, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "after-link"}
+	if c2 := <-completed; c2.Status != stSucceeded {
+		t.Fatalf("turn 2 = %#v", c2)
+	}
+	pids := readFakeServePIDs(t, stateDir)
+	if len(pids) != 2 || pids[1] == pid1 {
+		t.Fatalf("serve pids = %v, want server rotation after escaping symlink appeared", pids)
+	}
+	waitForPIDDead(t, pid1, "rotated server 1")
+	rec2 := readFakeServerRecord(t, stateDir, pids[1])
+	if !strings.Contains(rec2.ConfigContent, `"escape":"deny"`) {
+		t.Fatalf("server 2 config missing denied escaping symlink: %s", rec2.ConfigContent)
+	}
+
+	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-done
+	waitForPIDDead(t, pids[1], "server 2 after end")
+}
+
+func TestOpenCode2FallsBackToStandaloneOnServerStartFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		serveMode string
+		timeout   time.Duration
+	}{
+		{name: "serve_exits_nonzero", serveMode: "fail", timeout: 5 * time.Second},
+		{name: "serve_times_out", serveMode: "hang", timeout: 150 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			origStartTimeout := openCodeServerStartTimeout
+			openCodeServerStartTimeout = tc.timeout
+			t.Cleanup(func() { openCodeServerStartTimeout = origStartTimeout })
+
+			binDir := t.TempDir()
+			writeFakeOpenCode2Bin(t, binDir)
+			t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			execDir, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir()
+			api, inbox := startScriptedInboxServer(t, "sess-fb-"+tc.name)
+			completed := make(chan TurnCompleteRequest, 4)
+
+			var emittedErrors []map[string]interface{}
+			var evMu sync.Mutex
+
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			shutdownCtx, stop := context.WithCancel(context.Background())
+			defer stop()
+
+			job := &ClaimedSession{
+				SessionID: "sess-fb-" + tc.name,
+				Agent: AgentExecConfig{
+					Env: map[string]string{
+						"FAKE_STATE_DIR":  stateDir,
+						"FAKE_SERVE_MODE": tc.serveMode,
+					},
+				},
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				runOpenCodeSessionProcess(
+					ctx, shutdownCtx, NewTransport(api.URL, "token"),
+					job, "", execDir, scratchDir,
+					func(typ string, payload map[string]interface{}) {
+						if typ == evError {
+							evMu.Lock()
+							emittedErrors = append(emittedErrors, payload)
+							evMu.Unlock()
+						}
+					},
+					func(string, string, map[string]interface{}) {},
+					func(string) {}, false, nil,
+					func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+					func(context.Context) bool { return true },
+					func(error) {},
+				)
+			}()
+
+			inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "fallback-prompt"}
+			c1 := <-completed
+			if c1.Status != stSucceeded || c1.Result != "standalone:prompt=fallback-prompt" {
+				t.Fatalf("turn 1 = %#v, want transparent standalone fallback", c1)
+			}
+			inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+			<-done
+
+			evMu.Lock()
+			errCount := len(emittedErrors)
+			evMu.Unlock()
+			if errCount != 0 {
+				t.Fatalf("transparent fallback emitted unexpected errors: %#v", emittedErrors)
+			}
+			for _, pid := range readFakeServePIDs(t, stateDir) {
+				waitForPIDDead(t, pid, "failed/hung opencode serve")
+			}
+			runs := readFakeRunRecords(t, stateDir)
+			if len(runs) != 1 || runs[0].Mode != "standalone" {
+				t.Fatalf("runs = %#v, want 1 standalone fallback run", runs)
+			}
+		})
+	}
+}
+
+func TestOpenCode2FallsBackToStandaloneOnAttachFailure(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDir, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir()
+	api, inbox := startScriptedInboxServer(t, "sess-attach-fb")
+	completed := make(chan TurnCompleteRequest, 4)
+
+	var emittedErrors []map[string]interface{}
+	var evMu sync.Mutex
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-attach-fb",
+		Agent: AgentExecConfig{
+			Env: map[string]string{
+				"FAKE_STATE_DIR":   stateDir,
+				"FAKE_ATTACH_MODE": "fail",
+			},
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(typ string, payload map[string]interface{}) {
+				if typ == evError {
+					evMu.Lock()
+					emittedErrors = append(emittedErrors, payload)
+					evMu.Unlock()
+				}
+			},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "recover-me"}
+	c1 := <-completed
+	if c1.Status != stSucceeded || c1.Result != "standalone:prompt=recover-me" {
+		t.Fatalf("turn 1 = %#v, want transparent standalone fallback", c1)
+	}
+	// The private server must already be reaped right after attach failed, even before session end.
+	pids := readFakeServePIDs(t, stateDir)
+	if len(pids) != 1 {
+		t.Fatalf("serve pids = %v, want 1", pids)
+	}
+	waitForPIDDead(t, pids[0], "server after attach failure")
+
+	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-done
+
+	evMu.Lock()
+	errCount := len(emittedErrors)
+	evMu.Unlock()
+	if errCount != 0 {
+		t.Fatalf("transparent attach fallback emitted unexpected errors: %#v", emittedErrors)
+	}
+	runs := readFakeRunRecords(t, stateDir)
+	if len(runs) != 2 || runs[0].Mode != "attach" || runs[1].Mode != "standalone" {
+		t.Fatalf("runs = %#v, want [attach, standalone]", runs)
+	}
+}
+
+func TestOpenCode2DoesNotFallbackAfterTurnErrorEvent(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	execDir, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir()
+	api, inbox := startScriptedInboxServer(t, "sess-model-err")
+	completed := make(chan TurnCompleteRequest, 4)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-model-err",
+		Agent: AgentExecConfig{
+			Env: map[string]string{
+				"FAKE_STATE_DIR":   stateDir,
+				"FAKE_ATTACH_MODE": "model_error",
+			},
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "auth-fail"}
+	c1 := <-completed
+	if c1.Status != stFailed || !strings.Contains(c1.Result, "Failed to authenticate") {
+		t.Fatalf("turn 1 = %#v, want failed auth error without standalone retry", c1)
+	}
+
+	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-done
+
+	runs := readFakeRunRecords(t, stateDir)
+	if len(runs) != 1 || runs[0].Mode != "attach" {
+		t.Fatalf("runs = %#v, want exactly 1 attach run (no fallback after JSON error event)", runs)
+	}
+}
+
+// spawnFakeEscapedDescendant is overridden on Unix (opencode_server_unix_test.go) to spawn
+// a detached setsid child for process-tree teardown tests.
+var spawnFakeEscapedDescendant = func(fusePath, leakPath string) {
+	_ = exec.Command // keep import balanced if unused on non-unix
+}

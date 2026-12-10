@@ -338,8 +338,6 @@ model User {
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
-  terminalLogins   TerminalLogin[] // terminal sign-ins asked for on this user's runners (0660)
-  terminalCredentials TerminalCredential[] // the terminals this user approved (0660)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
   clientVersions   ClientVersion[] // which build of each client this user is running
@@ -514,56 +512,6 @@ model PersonalAccessToken {
 ///
 /// `pat_device_login_status_chk` (status from the list below; decided ⇔ `decidedById` and
 /// `decidedAt` set) and `pat_device_login_expires_in_days_chk` live only in the migration.
-/// A terminal on a runner's machine asking the account's owner to approve it (docs/terminal-session-design.md
-/// "The terminal credential", 0660). Started with the machine's runner credential, so it is bound to that runner and
-/// to the runner's owner from the start; the owner approves or denies it in the app (an owner-channel act), and the
-/// CLI, polling with the device code only it holds, collects the TERMINAL credential once. No credential is kept here.
-model TerminalLogin {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  /// sha256 hex of the device code the CLI polls with.
-  deviceCodeHash String    @unique @map("device_code_hash")
-  /// The short code the terminal and the approve card both show (`7KQ-4MZ`). Never looked up: the card is the owner's.
-  userCode       String    @map("user_code")
-  ownerId        String    @map("owner_id") @db.Uuid
-  owner          User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  runnerId       String    @map("runner_id") @db.Uuid
-  runner         Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade)
-  /// The machine as the app names its runner, when the request started.
-  machineName    String    @map("machine_name")
-  /// `PENDING` | `APPROVED` | `DENIED` | `DELIVERED` (a poll collected the credential).
-  status         String    @default("PENDING")
-  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
-  /// The request's own end, ten minutes after it starts.
-  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@index([ownerId, status])
-  @@index([runnerId])
-  @@map("terminal_login")
-}
-
-/// A TERMINAL credential (0660): what `orbit` in a terminal acts with, minted only by the owner's approval of a
-/// TerminalLogin, bound to the account and to one runner, and ending 30 days after that approval. Only its sha256 is kept.
-model TerminalCredential {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  tokenHash   String    @unique @map("token_hash")
-  ownerId     String    @map("owner_id") @db.Uuid
-  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  runnerId    String    @map("runner_id") @db.Uuid
-  runner      Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade)
-  machineName String    @map("machine_name")
-  /// The approval that minted it.
-  approvedAt  DateTime  @map("approved_at") @db.Timestamptz(3)
-  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
-  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
-  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@index([ownerId])
-  @@index([runnerId])
-  @@map("terminal_credential")
-}
-
 model PatDeviceLogin {
   id             String    @id @default(uuid(7)) @db.Uuid
   /// sha256 hex of the device code the CLI polls with.
@@ -1137,10 +1085,6 @@ model Runner {
   /// The owner's Check again (§7): handed to every heartbeat of a process that declares claude-region/v1 until a
   /// check at or after it reaches the route, which clears it. NULL: nobody asked.
   regionCheckRequestedAt DateTime? @map("region_check_requested_at")
-
-  // Terminal sign-ins on this machine, and the TERMINAL credentials bound to it (0660): they go with it.
-  terminalLogins         TerminalLogin[]
-  terminalCredentials    TerminalCredential[]
 
   // Browser-less sign-in relay for this machine's built-in runtime CLI. The runner drives the CLI
   // on its own machine while the user approves in their own browser, so a machine with no
@@ -1840,6 +1784,12 @@ model ManagedRunner {
   pvcUid             String?                      @unique @map("pvc_uid")
   pvUid              String?                      @map("pv_uid")
   volumeHandle       String?                      @unique @map("volume_handle")
+  /// When this mapping's current data volume was confirmed initialized (at least one generation
+  /// reached READY on it). While set and `attempt === 0`, Kubernetes Pods omit the root
+  /// `private-volume-directories` (`init-volume`) initContainer; cleared on `switchVolume`,
+  /// `PVC_RESTORED`, explicit retry, or a startup failure of a Pod created without `init-volume`
+  /// so the next Pod re-runs `init-volume`.
+  volumeInitializedAt DateTime?                   @map("volume_initialized_at") @db.Timestamptz(3)
   /// The one Pod (`mr-<runner uuid>`) of the current generation, as observed.
   podName            String?                      @map("pod_name")
   podUid             String?                      @map("pod_uid")
@@ -3250,9 +3200,6 @@ model Approval {
   /// Settings › Translation (0550, @orbit/shared ApprovalTranslation): what the card shows the owner, in
   /// their language. `input` stays the engine's English. NULL when translation was not involved.
   translation  Json?
-  /// The machine name of the TERMINAL credential that decided it (0663), when `decidedCredentialKind` is `TERMINAL`,
-  /// and only then (approval_decided_via_chk). Copied, so it outlives a revoked or expired credential.
-  decidedTerminalMachineName String? @map("decided_terminal_machine_name")
   createdAt    DateTime  @default(now()) @map("created_at")
   decidedAt    DateTime? @map("decided_at")
 
@@ -4864,6 +4811,9 @@ model ProjectIntegrationJob {
   idempotencyKey String @unique(map: "project_integration_job_idempotency_key") @map("idempotency_key")
 
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Backoff instant for a QUEUED automatic retry (e.g. ERROR / CHECK_KILLED, migration 2272).
+  /// NULL claims immediately; non-null is skipped by claimOne until `not_before_at <= now()`.
+  notBeforeAt DateTime? @map("not_before_at") @db.Timestamptz(3)
   startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -11146,6 +11096,10 @@ model SessionGuest {
   turnDay       DateTime? @map("turn_day") @db.Date
   /// Messages the guest sent on turnDay: the daily cap's count, taken by one conditional UPDATE.
   turnsOnDay    Int       @default(0) @map("turns_on_day")
+  /// The UTC day optimizerUsesOnDay counts (1150); null until the guest's first ✦ Optimize.
+  optimizerDay       DateTime? @map("optimizer_day") @db.Date
+  /// ✦ Optimize uses the guest started on optimizerDay: the 100-a-day cap's count (D4), one conditional UPDATE.
+  optimizerUsesOnDay Int       @default(0) @map("optimizer_uses_on_day")
 
   @@map("session_guest")
 }

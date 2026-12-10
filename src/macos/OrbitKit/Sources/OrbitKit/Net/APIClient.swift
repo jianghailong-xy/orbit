@@ -839,12 +839,36 @@ public final class APIClient: @unchecked Sendable {
     /// A guest's message — text, images uploaded through `uploadGuestAttachment`, or both — a turn of
     /// the owner's session, which restarts it when it has ended. No images omits `attachmentIds`.
     /// Web parity: `sendGuestTurn`.
+    /// `nextTurn` queues it behind a running turn (`intent: NEXT_TURN`, the guest's Queue); left out,
+    /// the server puts it into the running turn when it can. `skipTranslation` / `optimizedTranslation`
+    /// carry an unedited ✦ result (D2), as on the owner's send.
     @discardableResult
     public func sendGuestTurn(_ sessionID: String, clientTurnId: String, content: String,
-                              attachmentIds: [String] = []) async throws -> GuestTurnAccepted {
+                              attachmentIds: [String] = [], nextTurn: Bool = false,
+                              skipTranslation: Bool = false,
+                              optimizedTranslation: String? = nil) async throws -> GuestTurnAccepted {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
-                                              attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+                                              attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds,
+                                              intent: nextTurn ? "NEXT_TURN" : nil,
+                                              skipTranslation: skipTranslation ? true : nil,
+                                              optimizedTranslation: optimizedTranslation))
+    }
+
+    /// Send one of the guest's own queued messages into the turn running now. With no turn left to
+    /// join it is refused 409 `CURRENT_WORK_UNAVAILABLE` (with its `reason`) and stays queued; a 404
+    /// is "no longer shared". Web parity: `steerGuestTurn`.
+    @discardableResult
+    public func steerGuestTurn(_ sessionID: String, turnId: String) async throws -> GuestTurnAccepted {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/steer")
+    }
+
+    /// A guest's ✦ Optimize: the draft improved from the shared transcript's turns only. Refused 404
+    /// (no live invitation), 409 `PROMPT_OPTIMIZER_OFF`, 400, 429 `PROMPT_OPTIMIZER_DAILY_LIMIT` and 422.
+    /// Web parity: `optimizeGuestPrompt`.
+    public func optimizeGuestPrompt(_ sessionID: String, draft: String) async throws -> PromptOptimization {
+        try await post("guest-sessions/\(sessionID)/prompt-optimizations",
+                       body: GuestPromptOptimizationRequest(draft: draft))
     }
 
     /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
@@ -888,35 +912,6 @@ public final class APIClient: @unchecked Sendable {
     @discardableResult
     public func revokeAccessToken(_ id: String) async throws -> RevokedAccessToken {
         try await delete("access-tokens/\(id)")
-    }
-
-    // MARK: terminals — the approve card and the machine page's Terminals (docs/terminal-session-design.md)
-
-    /// The terminal sign-ins waiting for this owner. Web parity: `terminalRequestsQuery`.
-    public func terminalRequests() async throws -> [TerminalRequest] {
-        let list: TerminalRequestList = try await get("terminals/requests")
-        return list.requests
-    }
-
-    /// Approve: the terminal's next poll collects a credential bound to this account and that machine, for 30 days.
-    public func approveTerminalRequest(_ id: String) async throws {
-        _ = try await postRaw("terminals/requests/\(id)/approve", body: Optional<Empty>.none)
-    }
-
-    /// Deny: the terminal is told so, and nothing is minted.
-    public func denyTerminalRequest(_ id: String) async throws {
-        _ = try await postRaw("terminals/requests/\(id)/deny", body: Optional<Empty>.none)
-    }
-
-    /// The live terminals, newest first. Web parity: `terminalsQuery`.
-    public func terminals() async throws -> [Terminal] {
-        let list: TerminalList = try await get("terminals")
-        return list.terminals
-    }
-
-    /// Revoke one terminal at once: its next request is 401.
-    public func revokeTerminal(_ id: String) async throws {
-        try await deleteRaw("terminals/\(id)")
     }
 
     // MARK: approvals

@@ -28,8 +28,8 @@ import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 
 // Routes that render their own loaders and have no first-screen data to wait on. The privacy policy
-// has no data at all, and opens on any deployment — even one still waiting for its first-run setup.
-const BYPASS = ['/login', '/enroll', '/setup', '/privacy'];
+// and client download page open on any deployment — even one still waiting for its first-run setup.
+const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/download'];
 // The public share page (/s/<token>) is signed-out and self-loading — never gate it behind
 // the splash or the setup-status check.
 // The help center reads signed out too, and loads its own pages.

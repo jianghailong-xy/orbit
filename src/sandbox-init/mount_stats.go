@@ -63,7 +63,7 @@ type mountStats struct {
 	started, opened time.Time // the daemon's start, and OPEN's arrival
 	memoryLimit     int64
 	fuse            [fRename2 + 1]fuseTiming
-	rpc             [opStatfs + 1]rpcTiming
+	rpc             [opBulkunlink + 1]rpcTiming
 
 	pings, pingLapses uint64 // PONGs, and those that came after the freshness limit
 	pingTime, pingMax time.Duration
@@ -72,6 +72,9 @@ type mountStats struct {
 	cacheHits, cacheMisses  uint64 // kernel READs answered from the contents cache, or not
 	notKept, dropped        uint64 // READ replies not kept (unsettled), dropped (revision)
 	bulkRequests, bulkNames uint64
+	handleHits, writesKept  uint64 // kernel READs answered from the handle's buffer; WRITEs kept (A7)
+	folds, putsDropped      uint64 // W4: WRITEs and SETATTRs folded into a put; puts dropped with their UNLINK
+	batches                 uint64 // W4: BULKWRITE and BULKUNLINK requests sent
 	bytesUp, bytesDown      uint64 // whole messages to and from the runner
 	treeLoad                time.Duration
 	treeEntries             uint64
@@ -88,7 +91,8 @@ var fuseOpNames = map[uint32]string{fLookup: "LOOKUP", fGetattr: "GETATTR", fSet
 var mountOpNames = [...]string{opTree: "TREE", opLookup: "LOOKUP", opGetattr: "GETATTR", opReadlink: "READLINK",
 	opListdir: "LISTDIR", opOpen: "OPEN", opRead: "READ", opBulkread: "BULKREAD", opWrite: "WRITE",
 	opCreate: "CREATE", opMkdir: "MKDIR", opSymlink: "SYMLINK", opUnlink: "UNLINK", opRmdir: "RMDIR",
-	opRename: "RENAME", opSetattr: "SETATTR", opFsync: "FSYNC", opFsyncdir: "FSYNCDIR", opStatfs: "STATFS"}
+	opRename: "RENAME", opSetattr: "SETATTR", opFsync: "FSYNC", opFsyncdir: "FSYNCDIR", opStatfs: "STATFS",
+	opBulkwrite: "BULKWRITE", opBulkunlink: "BULKUNLINK"}
 
 // called is a FUSE request answered, under mu. A call that never went through serveFuse has no start.
 func (s *mountStats) called(k *fuseCall) {
@@ -149,10 +153,20 @@ type mountStatsJSON struct {
 	CacheMisses      uint64                `json:"cacheMisses"`
 	ReadsNotKept     uint64                `json:"readsNotKept"`
 	ReadsDropped     uint64                `json:"readsDropped"`
+	HandleHits       uint64                `json:"handleHits"`
+	WritesKept       uint64                `json:"writesKept"`
+	DownRateBps      int64                 `json:"downRateBps"`
 	BulkRequests     uint64                `json:"bulkRequests"`
 	BulkNames        uint64                `json:"bulkNames"`
 	BytesUp          uint64                `json:"bytesUp"`
 	BytesDown        uint64                `json:"bytesDown"`
+	// The write-behind journal's entries not yet applied or refused on the runner, and their bytes.
+	JournalOps   int   `json:"journalOps"`
+	JournalBytes int64 `json:"journalBytes"`
+	// W4: changes folded into a new file's put, puts dropped with their UNLINK, batches sent.
+	Folds       uint64 `json:"folds"`
+	PutsDropped uint64 `json:"putsDropped"`
+	Batches     uint64 `json:"batches"`
 }
 
 // statsJSON takes the daemon's totals. Called under mu.
@@ -164,7 +178,9 @@ func (d *mountDaemon) statsJSON() mountStatsJSON {
 		Fuse: map[string]fuseTiming{}, Runner: map[string]rpcTiming{},
 		PongCount: s.pings, PongLapses: s.pingLapses, PongNs: int64(s.pingTime), PongMaxNs: int64(s.pingMax), PongHist: s.pingHist,
 		CacheHits: s.cacheHits, CacheMisses: s.cacheMisses, ReadsNotKept: s.notKept, ReadsDropped: s.dropped,
-		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BytesUp: s.bytesUp, BytesDown: s.bytesDown}
+		HandleHits: s.handleHits, WritesKept: s.writesKept, DownRateBps: int64(d.down.bps),
+		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BytesUp: s.bytesUp, BytesDown: s.bytesDown,
+		JournalOps: len(d.journal), JournalBytes: d.journalBytes, Folds: s.folds, PutsDropped: s.putsDropped, Batches: s.batches}
 	for op, t := range s.fuse {
 		if t.Count != 0 {
 			name := fuseOpNames[uint32(op)]

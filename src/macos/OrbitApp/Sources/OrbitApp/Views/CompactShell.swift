@@ -364,10 +364,6 @@ private struct CompactSections: View {
                                 .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }
                                 .navigationBarBackButtonHidden()
                                 .drawerToggle(open: openDrawer)
-                            // The project's Landings window its sessions page's Landings row pushes over
-                            // it, at its bottom: back returns to the page.
-                            case .landings(let projectID):
-                                ProjectLandingsWindowView(projectID: projectID)
                             // A coordinator conversation opened directly by the drawer's project
                             // row: leads like a drawer destination with the drawer's hamburger and
                             // edge-swipe, while the bar's project button opens its sessions sheet.

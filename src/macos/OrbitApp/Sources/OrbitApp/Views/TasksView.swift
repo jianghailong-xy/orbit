@@ -2009,10 +2009,6 @@ private struct TaskDetailContent: View {
                     }
                     .padding(.top, 2)
                 }
-                if let sessionID = status.landingSessionId, !sessionID.isEmpty {
-                    LandingEntryLink(entry: .link(sessionID), compact: false)
-                        .padding(.top, 2)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

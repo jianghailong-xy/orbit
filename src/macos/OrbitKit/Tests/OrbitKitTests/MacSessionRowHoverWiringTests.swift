@@ -61,7 +61,7 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
 
     func testSessionListRowRevealsLazyKebabMenuOnHover() throws {
         let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
-        let highlight = try slice(row, from: "private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {", to: "#endif")
+        let highlight = try slice(row, from: "private struct MacSessionRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains(".onHover { hovering = $0 }"))
         XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)"))
         XCTAssertTrue(highlight.contains("if activeHover {"),

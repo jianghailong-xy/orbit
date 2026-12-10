@@ -35,12 +35,15 @@ private final class ComposerPasteState {
 /// subview would still collect stack spacing on both sides. The composer itself is always visible
 /// and is the last member, so it adds no bottom gap; the band's own bottom padding closes the stack.
 struct ComposerBand<Content: View>: View {
+    /// The band's side and foot room: the session page's, or the wiki chat panel's tighter 12 (`.wk-chat-composer`).
+    var side: CGFloat = 16
+    var foot: CGFloat = .composerBandFoot
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .padding(.horizontal, 16)
-            .padding(.bottom, .composerBandFoot)
+            .padding(.horizontal, side)
+            .padding(.bottom, foot)
             // NO surface of its own (web parity: `.workspace-composer` has none). A `.bar` fill here
             // reads as a grey panel behind the tray and the git bar, which web has nowhere; the two
             // cards and the composer box each already carry their own fill + border, so they stand on
@@ -1570,16 +1573,8 @@ struct ComposerView: View {
             // what the web draws as the title's border — `→ Codex` appears only while a held pick
             // will carry the next turn to another engine.
             Section {
-                #if os(macOS)
-                Label {
-                    Text(engineTitleLabel).lineLimit(1)
-                } icon: {
-                    ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
-                }
-                #else
                 Text(engineTitleLabel)
                     .lineLimit(1)
-                #endif
             }
             // A task run on smart selection's pick opens on why it is this model, and on where to fix
             // the model for every run (model routing §9; web parity: the `smart-route` group).
@@ -2799,7 +2794,7 @@ private struct ComposerImageChip: View {
                     if hovering {
                         RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.30))
                         Image(systemName: "eye")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.orbitSubtext.weight(.semibold))
                             .foregroundStyle(.white)
                     }
                     #endif

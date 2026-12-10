@@ -27,6 +27,19 @@ func configureSessionProcessTree(cmd *exec.Cmd) {
 	cmd.WaitDelay = 5 * time.Second
 }
 
+// detachControllingTerminal keeps cmd off the runner's console (CONIN$) so headless CLIs
+// (such as agy 1.5.20+ in --print mode) fail fast instead of waiting for interactive sign-in
+// when the runner itself runs inside a console.
+func detachControllingTerminal(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+}
+
 // terminateSessionProcessTree ends cmd's process and every process it started, read from snapshots of the
 // machine's processes, since Windows has no process group to kill at once. Killing the process alone is not
 // enough: Git for Windows' bin\bash.exe is a launcher whose child bash runs the command and holds its output.

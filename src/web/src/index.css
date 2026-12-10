@@ -1183,42 +1183,73 @@ button.toast--pill:focus-visible {
   font-weight: 600;
   color: var(--text-2);
 }
-/* The Workspaces head's one action: Edit, then Done while the rows are arranged. It shows on hover
-   like the caret beside it (opacity, so the keyboard can still reach it), and always in the touch
-   drawer, which has no hover. */
-.tp-group-action {
+/* The Workspaces head's + (matching macOS NewWorkspaceButton): anchored at the trailing edge in
+   brand blue, hidden until the header is hovered (matching .tp-caret) or focused via keyboard,
+   and kept visible while its machine menu is open or on touch screens. */
+.tp-group-add {
   margin-left: auto;
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-3);
-  font: inherit;
+  color: var(--brand);
   font-size: 13px;
-  line-height: 20px;
   cursor: pointer;
+  flex: none;
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.tp-group-head:hover .tp-group-action,
-.tp-group-action:focus-visible,
-.tp-group-action.editing {
+.tp-group-head:hover .tp-group-add,
+.tp-group-add:focus-visible,
+.tp-group-add[data-popup-open] {
   opacity: 1;
 }
-.tp-group-action:hover,
-.tp-group-action:focus-visible {
+.tp-group-add:hover,
+.tp-group-add:focus-visible {
   background: var(--bg-hover-strong);
-  color: var(--text-1);
   outline: none;
 }
-.tp-group-action.editing {
-  color: var(--brand);
-  font-weight: 600;
+.tp-group-add[data-popup-open] {
+  background: var(--brand-tint);
 }
-@media (max-width: 960px) {
-  .tp-group-action {
+@media (hover: none) {
+  .tp-group-add {
     opacity: 1;
   }
+}
+.tp-new-workspace-menu {
+  min-width: 240px;
+}
+.tp-new-workspace-menu .orbit-menu-group-label {
+  font-size: 12px;
+  font-weight: 500;
+}
+.tp-new-workspace-menu .orbit-menu-group-list {
+  margin: 0;
+}
+.tp-new-workspace-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.tp-new-workspace-name {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-1);
+}
+.tp-new-workspace-name.cloud {
+  font-weight: 600;
+}
+.tp-new-workspace-detail {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-3);
 }
 /* A Workspace row's ⋯ (Configure, Delete): it takes the ⌘N's or the needs-you count's place while the
    row is hovered or its menu is open, and always shows in the touch drawer, which has no hover. A
@@ -1255,25 +1286,35 @@ button.toast--pill:focus-visible {
     display: flex;
   }
 }
-/* A Workspace row while the list is arranged: it opens nothing, and a drag handle like a machine
-   card's on Infrastructure stands in the folder's column. */
-.tp-item.editing {
-  cursor: default;
+/* Workspace rows drag directly to reorder; a subtle grip sits in the left gutter on hover/focus
+   so the folder icon and its status badges stay untouched. */
+.tp-workspace-sortable {
+  position: relative;
 }
 .tp-workspace-handle {
+  position: absolute;
+  top: 8px;
+  left: -6px;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 28px;
-  margin: 0 -2px;
+  width: 14px;
+  height: 20px;
   padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
   color: var(--text-4);
-  font-size: 15px;
+  font-size: 12px;
   cursor: grab;
   touch-action: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.tp-workspace-sortable:hover .tp-workspace-handle,
+.tp-workspace-sortable.dragging .tp-workspace-handle,
+.tp-workspace-handle:focus-visible {
+  opacity: 1;
 }
 .tp-workspace-handle:hover,
 .tp-workspace-handle:focus-visible {
@@ -1289,12 +1330,12 @@ button.toast--pill:focus-visible {
   opacity: 0.45;
 }
 .tp-workspace-sortable.dragging {
-  position: relative;
   z-index: 1;
 }
 .tp-workspace-sortable.dragging .tp-item {
   background: var(--bg-raised);
   box-shadow: 0 8px 24px rgba(31, 35, 41, 0.16), 0 0 0 1px var(--brand-border);
+  cursor: grabbing;
 }
 .tp-add {
   color: var(--text-3);
@@ -1507,13 +1548,11 @@ button.toast--pill:focus-visible {
 .tp-account-machine-dot[data-online='true'] {
   background: var(--success-solid);
 }
-/* Orbit Cloud, pinned first in that level (docs/mocks/orbit-cloud-pinned, A): its cloud in the brand colour and
-   its name in semibold. */
+/* Orbit Cloud, pinned first in that level: its cloud in the brand colour, name at the same weight as other machines. */
 .tp-account-machine-cloud {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
 }
 .tp-account-machine-cloud > .anticon {
   color: var(--brand);
@@ -3569,7 +3608,7 @@ button.toast--pill:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 /* View + tag menu. Names the current view rather than showing a bare icon, so the list is
    never silently scoped; tinted once it's off its defaults so a narrowed list is explained. */
@@ -3654,6 +3693,7 @@ button.toast--pill:focus-visible {
 .session-row.active {
   background: var(--brand-tint);
   --session-menu-surface: var(--brand-tint);
+  border-bottom-color: transparent;
 }
 .session-row.active:hover {
   background: var(--brand-tint-hover);
@@ -5232,13 +5272,52 @@ button.toast--pill:focus-visible {
   }
 }
 /* docs/mocks/session-header-compact: a wide window's session header is one short row with no rule
-   under it; the conversation fades out as it scrolls up to it, the way it fades into the composer.
-   The top padding is the fade's room, so at the top of the conversation nothing sits in it. A phone
-   keeps its ruled header (the mobile block further down). */
+   under it. Where the conversation scroller sits directly under it, the transcript passes behind a
+   frosted glass header (blurred + high-opacity page tint so the title stays crisp) that feathers out
+   over a 20px soft fade below the row; the top padding keeps the opening of the conversation clear
+   of it, and the scrollbar track starts beneath it. A phone keeps its ruled header (the mobile block
+   further down). */
 @media (min-width: 961px) {
+  .workspace-view {
+    --session-header-glass-h: 50px;
+    --session-header-glass-fade: 20px;
+  }
   .workspace-header {
     padding-bottom: 4px;
     border-bottom: 0;
+  }
+  .workspace-header:has(+ .workspace-scroll-wrap) {
+    position: relative;
+    z-index: 3;
+  }
+  .workspace-header:has(+ .workspace-scroll-wrap)::before {
+    content: '';
+    position: absolute;
+    inset: -16px calc(-1 * var(--pane-gutter)) calc(-1 * var(--session-header-glass-fade));
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--bg-base) 92%, transparent) 0%,
+      color-mix(in srgb, var(--bg-base) 82%, transparent) calc(100% - var(--session-header-glass-fade)),
+      color-mix(in srgb, var(--bg-base) 0%, transparent) 100%
+    );
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--session-header-glass-fade)), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--session-header-glass-fade)), transparent);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .workspace-header:has(+ .workspace-scroll-wrap)::before {
+      background: linear-gradient(
+        to bottom,
+        var(--bg-base) 0%,
+        var(--bg-base) calc(100% - var(--session-header-glass-fade)),
+        transparent 100%
+      );
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
   }
   /* 17px: a heading above the 14px conversation, not its first line (docs/mocks/session-title-size B). */
   .workspace-name {
@@ -5248,12 +5327,45 @@ button.toast--pill:focus-visible {
     padding-top: 16px;
     mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent);
   }
+  .workspace-header + .workspace-scroll-wrap {
+    margin-top: calc(-1 * var(--session-header-glass-h));
+  }
+  .workspace-header + .workspace-scroll-wrap > .workspace-sessions {
+    padding-top: calc(var(--session-header-glass-h) + 16px);
+    scroll-padding-top: var(--session-header-glass-h);
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      rgba(0, 0, 0, 0.55) 18px,
+      #000 44px,
+      #000 calc(100% - 20px),
+      transparent
+    );
+  }
+  .workspace-header + .workspace-scroll-wrap > .workspace-sessions::-webkit-scrollbar-track {
+    margin-top: var(--session-header-glass-h);
+  }
+  .workspace-header + .workspace-scroll-wrap > .find-bar {
+    top: calc(var(--session-header-glass-h) + 12px);
+  }
 }
 @media (min-width: 961px) and (hover: hover) and (pointer: fine) {
   @supports selector(::-webkit-scrollbar) {
     .workspace-scroll-wrap > .workspace-sessions {
       mask-image:
         linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent),
+        linear-gradient(#000, #000);
+    }
+    .workspace-header + .workspace-scroll-wrap > .workspace-sessions {
+      mask-image:
+        linear-gradient(
+          to bottom,
+          transparent 0,
+          rgba(0, 0, 0, 0.55) 18px,
+          #000 44px,
+          #000 calc(100% - 20px),
+          transparent
+        ),
         linear-gradient(#000, #000);
     }
   }
@@ -5566,7 +5678,7 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
+  min-height: 64px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--bg-hover);
   cursor: pointer;
@@ -6717,8 +6829,8 @@ button.toast--pill:focus-visible {
     opacity: 0;
     pointer-events: none;
   }
-  /* Keyboard focus only (key-focus, set as focus arrives): a click focuses the row it opens, or the ⋯ its menu closes
-     back to, and a key pressed there afterwards must not bring the ⋯ back. */
+  /* Keyboard focus on the ⋯ action itself (key-focus, set as focus arrives): selecting or focusing the row itself
+     must not show ⋯ while unhovered, and a key pressed after a mouse click on ⋯ must not bring it back. */
   .session-row:hover .session-right,
   .session-row.key-focus .session-right,
   .session-row.menu-open .session-right {
@@ -16258,8 +16370,13 @@ button.chat-jump-start:hover {
    rail renders through the same component (`CardAction.tsx`) so there is one set of them. */
 .card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
+}
+.card-action-wrap {
+  display: inline-flex;
+  max-width: 100%;
 }
 .approval-actions {
   padding: 10px 14px;
@@ -16274,11 +16391,20 @@ button.chat-jump-start:hover {
   color: var(--text-2);
 }
 .card-action {
-  padding: 6px 16px;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 7px;
   font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  max-width: 100%;
   cursor: pointer;
   border: 1px solid transparent;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 .card-action--primary {
   background: var(--brand);
@@ -16322,13 +16448,155 @@ button.chat-jump-start:hover {
   background: var(--orbit-control-error-bg);
 }
 .approval-rule {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.approval-rule-more {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  cursor: default;
+}
+.approval-remember-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 0 16px 11px;
+  background: var(--bg-subtle);
   font-size: 12px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--brand-border);
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.approval-remember-scope.is-disabled {
+  opacity: 0.6;
+}
+/* ── Plain tool-call approval card (Bash, Edit, Read, WebFetch, MCP) ───────────────────────────
+   Clean neutral surface with a subtle brand-tinted header and sunken command/code surface, so the
+   card stands out as waiting on you without flooding the transcript in blue, and separates the
+   "Always allow" workspace rule scope onto its own wrapping footer row so action buttons stay
+   single-line and Reject is never clipped. */
+.approval-card.is-tool-call {
+  border: 1px solid var(--brand-border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.approval-card.is-tool-call .approval-subagent {
+  padding: 8px 16px 0;
+  background: color-mix(in srgb, var(--brand-tint) 55%, var(--bg-raised));
+}
+.approval-card.is-tool-call .approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  background: color-mix(in srgb, var(--brand-tint) 55%, var(--bg-raised));
+  border-bottom: 1px solid var(--border-subtle);
+}
+.approval-card.is-tool-call .approval-subagent + .approval-head {
+  padding-top: 4px;
+}
+.approval-head-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--brand);
+}
+.approval-head-title {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  letter-spacing: -0.005em;
+}
+.approval-card.is-tool-call .approval-tool-chip {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--brand-border);
+  background: var(--bg-raised);
   color: var(--brand-strong);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  vertical-align: baseline;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.approval-card.is-tool-call .approval-body {
+  padding: 12px 16px;
+  background: var(--bg-raised);
+}
+.approval-card.is-tool-call .approval-tool {
+  padding: 0;
+  gap: 10px;
+}
+.approval-card.is-tool-call .approval-cmd .chat-pre-wrap.cmd .chat-pre {
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 10px 68px 10px 12px;
+  line-height: 1.6;
+}
+.approval-card.is-tool-call .approval-copy {
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+.approval-card.is-tool-call .approval-copy:hover {
+  border-color: var(--text-4);
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+.approval-card.is-tool-call .approval-path {
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+}
+.approval-card.is-tool-call .approval-stale {
+  padding: 8px 16px 10px;
+  background: var(--bg-raised);
+}
+.approval-card.is-tool-call .approval-actions {
+  padding: 10px 16px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border-subtle);
+  gap: 8px;
+}
+.approval-card.is-tool-call .approval-actions.has-remember-scope {
+  padding-bottom: 8px;
+}
+.approval-card.is-tool-call .approval-actions > :last-child {
+  margin-left: auto;
+}
+.approval-card.is-tool-call .card-action--secondary:hover:not(:disabled) {
+  color: var(--error);
+  border-color: var(--error-border);
+  background: var(--error-bg);
 }
 /* An action that cannot succeed is disabled rather than lit-and-refused, and it says so at a
    glance — in both cards, because there is one button. */
@@ -16346,9 +16614,18 @@ button.chat-jump-start:hover {
   border-color: var(--border);
 }
 .approval-kbd {
-  margin-left: 8px;
-  font-size: 11px;
-  opacity: 0.75;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0.85;
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 /* ── The criteria-decision card ────────────────────────────────────────────────────────────────
    The approval card's shape, in the warning tone, because what it asks about is a ruler getting
@@ -16962,9 +17239,16 @@ button.chat-jump-start:hover {
     flex-direction: column;
     align-items: stretch;
   }
+  .card-action-wrap {
+    width: 100%;
+  }
   .card-action {
     width: 100%;
     padding: 10px 14px; /* ~40px comfortable tap target on touch */
+    white-space: normal;
+  }
+  .approval-card.is-tool-call .approval-actions > :last-child {
+    margin-left: 0;
   }
   /* No hardware Enter/⌘ key on touch — the hints are noise and force extra wrapping. */
   .approval-kbd {
@@ -20164,82 +20448,66 @@ button.chat-jump-start:hover {
   border-radius: 50%;
   background: var(--warning);
 }
-.guest-composer {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-raised);
-  padding: 10px 12px;
+.guest-composer-error {
+  margin-bottom: 8px;
+  padding: 0 4px;
+  color: var(--error);
+  font-size: 12.5px;
 }
-.guest-composer-input {
-  display: block;
-  width: 100%;
-  min-height: 24px;
-  max-height: 200px;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  font-size: 14px;
-}
-.guest-composer-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-.guest-composer-hint {
-  flex: 1;
-  min-width: 0;
+.guest-composer-note {
+  margin-top: 6px;
+  padding: 0 12px;
   color: var(--text-3);
   font-size: 12px;
 }
-.guest-composer-hint.is-error {
-  color: var(--error);
-}
-.guest-composer-send {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--brand);
-  color: #fff;
-  cursor: pointer;
-}
-.guest-composer.is-dragging {
+.guest-composer-wrap.is-dragging .composer-box {
   border-color: var(--brand);
 }
-/* The owner composer's staged-image chips (.composer-attachments), above the guest's words. */
-.guest-composer-attachments {
-  padding: 0 0 8px;
+/* One read-only limits line in SessionComposer's guest role (project 3504qZwKVUy7ccEQYo3HR, D3). */
+.composer-guest-limits {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.guest-composer-attach {
-  flex: none;
+/* Opt-in Reply action on transcript messages when TranscriptReplyCtx is provided (guest view). */
+.chat-assistant-reply-wrap {
+  position: relative;
+}
+.chat-assistant-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  height: 18px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.chat-assistant-reply-wrap:hover .chat-assistant-meta,
+.chat-assistant-meta:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .chat-assistant-meta {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.chat-copy.chat-reply-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-3);
-  font-size: 16px;
-  cursor: pointer;
-}
-.guest-composer-attach:hover {
-  background: var(--bg-sunken);
-  color: var(--text-1);
-}
-.guest-composer-send:disabled {
-  background: var(--bg-sunken);
-  color: var(--text-4);
-  cursor: default;
+  gap: 3px;
+  width: auto;
+  padding: 0 4px;
+  white-space: nowrap;
+  font-size: 12px;
 }
 
 /* ── Share dialog (ShareModal) ─────────────────────────────────────────────────
@@ -30971,11 +31239,15 @@ button.agent-progress-agent:hover {
   text-wrap: balance;
 }
 
-/* The privacy policy's link, at the page's foot, where a signed-out visitor finds it. */
+/* Public links at the login page's foot (Download apps · Privacy), where a signed-out visitor finds them. */
 .login-footer {
   grid-row: 3;
   align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 13px;
+  color: var(--text-3);
 }
 
 .login-footer a {
@@ -33222,6 +33494,7 @@ td > .routing-report-tier + .model-routing-flag {
     border-left: 0;
     border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
     box-shadow: var(--panel-shadow);
+    overflow: clip;
   }
   /* A machine with no workspace shows the conversation pane alone. */
   .app-shell .workspace-split > .workspace-view:first-child {

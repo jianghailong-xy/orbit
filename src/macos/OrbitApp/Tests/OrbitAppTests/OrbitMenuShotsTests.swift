@@ -537,12 +537,9 @@ final class OrbitMenuShotsTests: XCTestCase {
                 .action(OrbitMenuAction(
                     "Orbit Cloud",
                     id: "machine-cloud",
-                    boldTitle: true,
                     icon: .system("cloud", tone: .brand),
                     trailing: .trailingDot(.ok)
                 ) {}),
-            ]),
-            .section(header: nil, items: [
                 .action(OrbitMenuAction(
                     "MacBook Pro",
                     id: "machine-mbp",

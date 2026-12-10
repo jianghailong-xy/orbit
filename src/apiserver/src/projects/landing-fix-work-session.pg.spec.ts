@@ -58,7 +58,8 @@ import { withWord, WORD_SELECT } from '../test-support/session-word';
  *  `end_reason = 'task_done'`), and the runner's finalize writes the finish that queues the landing. That
  *  `cancel_requested_at` is the platform's own end of a done task's idle session, which W4 admits.
  *
- *  W-T6 — to the coordinator exactly as before (delivered, escalation time set, no work-session columns):
+ *  W-T6 — to the coordinator exactly as before (delivered, no escalation time — owner ruling 2026-12-09: a
+ *  coordinator exception item never escalates by itself — and no work-session columns):
  *  one case per W4 condition negated (a session in Trash, an open one a person asked to end, one a person
  *  ended before its task's DONE, one a person ended after, a task whose newest work session is another, a
  *  task no longer DONE, and a segment whose work session already asked for two generations), and one per
@@ -337,7 +338,7 @@ function assertCoordinatorsAsToday(item: ItemRow, what: string): void {
   assert.equal(item.work_session_id, null, `${what}: the item was handed to a work session`);
   assert.equal(item.work_session_offered_at, null);
   assert.equal(item.assignee, 'COORDINATOR');
-  assert.ok(item.escalate_at, `${what}: the coordinator's item has no escalation time`);
+  assert.equal(item.escalate_at, null, `${what}: the coordinator's item was given an escalation time`);
   assert.equal(item.deliveries, 1, `${what}: the item was not delivered to the coordinator`);
 }
 
@@ -683,13 +684,14 @@ test('W-T6: W4 condition 4 — after two generations asked for by the work sessi
     assertHandedToWorkSession(await itemOf(stack, w, second), t.sessionId, 'round 1 of 2 failed again');
     const third = await rerun(second);
     // W8 (W-T4): the rounds are used, so the failure is the coordinator's at once — opened already handed back from
-    // the work session, ROUNDS_EXHAUSTED, with its clock running and delivered (landing-fix-hand-back.pg.spec.ts).
+    // the work session, ROUNDS_EXHAUSTED, with no clock, and delivered (landing-fix-hand-back.pg.spec.ts).
     const exhausted = await itemOf(stack, w, third);
     assert.equal(exhausted.state, 'OPEN');
     assert.equal(exhausted.assignee, 'COORDINATOR');
     assert.equal(exhausted.work_session_id, t.sessionId);
     assert.equal(exhausted.work_session_return_reason, 'ROUNDS_EXHAUSTED', 'round 2 of 2 failed: the rounds are used');
-    assert.ok(exhausted.work_session_returned_at && exhausted.escalate_at);
+    assert.ok(exhausted.work_session_returned_at);
+    assert.equal(exhausted.escalate_at, null);
     assert.equal(exhausted.deliveries, 1, 'the exhausted failure was not delivered to the coordinator');
   } finally {
     await stack.db.$disconnect();

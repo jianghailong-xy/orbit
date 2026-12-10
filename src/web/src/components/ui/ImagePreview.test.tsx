@@ -549,18 +549,21 @@ describe('what a caller adds to the viewer', () => {
 
       const enterBtn = button('Full screen')!;
       expect(enterBtn.getAttribute('aria-pressed')).toBe('false');
+      expect(popup.querySelector('.orbit-image-preview-footer')).not.toBeNull();
       await click(enterBtn);
       expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(true);
+      expect(popup.querySelector('.orbit-image-preview-footer')).toBeNull();
       expect(button('Exit full screen')?.getAttribute('aria-pressed')).toBe('true');
       expect(requestFullscreen).toHaveBeenCalledTimes(1);
 
-      // Browser exiting native fullscreen syncs state without closing the viewer.
+      // Browser exiting native fullscreen syncs state without closing the viewer and restores the footer dock.
       await act(async () => {
         fullscreenEl = null;
         document.dispatchEvent(new Event('fullscreenchange'));
       });
       await settle();
       expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(false);
+      expect(popup.querySelector('.orbit-image-preview-footer')).not.toBeNull();
       expect(onClose).not.toHaveBeenCalled();
 
       // Ctrl+F / Cmd+F and field-focused F do not toggle fullscreen; plain F does.

@@ -257,7 +257,8 @@ private struct MacSessionRowHighlight: ViewModifier {
             .onChange(of: hoverProbeID) { _, id in
                 if let id { hovering = (id == sessionID) } else if hovering { hovering = false }
             }
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.leading, OrbitTokens.Space.listRowPaneLeading)
+            .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
     }
 
     private func hoverMenu(selected: Bool) -> some View {

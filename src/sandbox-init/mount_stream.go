@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,14 @@ func readSizedWire(r io.Reader, limit uint32) ([]byte, error) {
 }
 
 func writeMountWire(w io.Writer, b []byte) error {
+	if len(b) <= 64<<10 {
+		// One write, so a TLS stream (the direct path) sends one record, not a 4-byte one and then the rest.
+		out := make([]byte, 4+len(b))
+		binary.BigEndian.PutUint32(out, uint32(len(b)))
+		copy(out[4:], b)
+		_, err := w.Write(out)
+		return err
+	}
 	var h [4]byte
 	binary.BigEndian.PutUint32(h[:], uint32(len(b)))
 	if _, err := w.Write(h[:]); err != nil {
@@ -77,7 +86,45 @@ const (
 	mountPingPeriod = 250 * time.Millisecond
 	mountDrain      = 5 * time.Second
 	prefetchBytes   = 8 << 20
+
+	// What is asked for in loads is bounded by what the stream brings in loadWindow at its
+	// measured rate, so a PONG behind it in the relay is never that much late (plan A1); between
+	// minLoadBytes and maxLoadBytes. A 1 MiB read and its first read-ahead always fit.
+	loadWindow   = 400 * time.Millisecond
+	minLoadBytes = 2 << 20
+	maxLoadBytes = 32 << 20
 )
+
+// downRate estimates the stream's rate toward the daemon, from the time it spent bringing data
+// while enough was asked for to keep it busy (loading).
+type downRate struct {
+	bps   float64
+	bytes int
+	busy  time.Duration
+	last  time.Time
+}
+
+func (r *downRate) observe(now time.Time, n int, busy bool) {
+	if busy && !r.last.IsZero() {
+		r.busy += min(now.Sub(r.last), time.Second)
+		r.bytes += n
+		if r.busy >= 200*time.Millisecond {
+			r.bps = 0.7*r.bps + 0.3*float64(r.bytes)/r.busy.Seconds()
+			r.bytes, r.busy = 0, 0
+		}
+	}
+	r.last = now
+}
+
+// loadBudget is the bound on the bytes loads may ask for at once.
+func (d *mountDaemon) loadBudget() int {
+	return min(max(int(d.down.bps*loadWindow.Seconds()), minLoadBytes), maxLoadBytes)
+}
+
+// aheadDepth is how many 1 MiB read-ahead chunks a sequential reader keeps on their way.
+func (d *mountDaemon) aheadDepth() int {
+	return max(d.loadBudget()/maxReadSize-1, 1)
+}
 
 type fuseCall struct {
 	unique      uint64
@@ -103,12 +150,14 @@ type mountRPC struct {
 	rpcOptions
 	sent, canceled, done bool
 	reply                *replyBody
-	at                   time.Time // queued for the stream (mount_stats.go)
+	at                   time.Time       // queued for the stream (mount_stats.go)
+	journal              *journalEntry   // non-nil for W3 write-behind journalled mutations
+	batch                []*journalEntry // W4: the journal entries a BULKWRITE or BULKUNLINK carries
 }
 
 func (r *mountRPC) mutating() bool {
 	switch r.msg.Op {
-	case opCreate, opMkdir, opSymlink, opUnlink, opRmdir, opRename, opSetattr, opWrite:
+	case opCreate, opMkdir, opSymlink, opUnlink, opRmdir, opRename, opSetattr, opWrite, opBulkwrite, opBulkunlink:
 		return true
 	case opOpen:
 		return r.msg.Body.(*requestBody).OpenTruncate
@@ -150,13 +199,43 @@ type mountDaemon struct {
 	statfsAt                               time.Time
 	proofs                                 chan struct{}
 	stats                                  mountStats
+	down                                   downRate
+	heldBytes                              int64 // in handles' read buffers
+	directMu                               sync.Mutex
+	directLn                               net.Listener // the direct path's listener, once a grant opened it (§6.13)
+
+	// W3 write-behind state (mount_journal.go)
+	writeBehind       bool
+	journalMaxOps     int
+	journalMaxBytes   int64
+	journal           []*journalEntry
+	journalNext       int
+	journalSeq        uint64
+	journalBytes      int64
+	journalGrowBytes  int64
+	journalNewEntries int64
+	pendingPaths      map[string]int
+	pendingDrains     []pendingDrain
+	excludes          []daemonExclude
+	lostFile          *os.File
+	ledger            *mountLedger // mount_ledger.go
+	unapplied         []unappliedEntry
+
+	// W4 batches (mount_batch.go)
+	batchOps        bool            // the runner's DRAIN(0) said it takes BULKWRITE and BULKUNLINK
+	openPuts        []*journalEntry // puts still foldable
+	journalInFlight int             // journal requests sent and not answered
+	journalWaiters  int             // callers waiting on the journal: a drain, or room in it
+	holdTimer       *time.Timer     // runs the pump when a held put's time is up
 }
 
 func newMountDaemon(id [16]byte, o openBody, limit int64) *mountDaemon {
-	d := &mountDaemon{id: id, open: o, now: time.Now, cache: newMountCache(limit), epoch: 1, nextID: 1,
+	d := &mountDaemon{id: id, open: o, now: time.Now, cache: newMountCache(limit), epoch: 1, nextID: 1, down: downRate{bps: 16e6},
 		reqs: make(map[uint64]*mountRPC), unanswered: make(map[uint64]bool), active: make(map[uint64]*fuseCall),
 		handles: make(map[uint64]*mountHandle), pings: make(map[int64]time.Time), ready: make(chan struct{}),
-		end: make(chan struct{}), proofs: make(chan struct{}, 4)}
+		end: make(chan struct{}), proofs: make(chan struct{}, 4),
+		journalMaxOps: journalMaxOpsDefault, journalMaxBytes: journalMaxBytesDefault,
+		pendingPaths: make(map[string]int), excludes: parseDaemonExcludes(o.Excludes)}
 	d.cond = sync.NewCond(&d.mu)
 	d.cache.addLocals(o.Locals)
 	d.stats.started, d.stats.memoryLimit = time.Now(), limit
@@ -182,7 +261,7 @@ func (d *mountDaemon) send(m mountMessage) {
 	if d.stream == nil {
 		return
 	}
-	if len(d.stream.queue) >= 128 {
+	if len(d.stream.queue) >= d.streamQueueLimit() {
 		d.disconnect(d.stream)
 		return
 	}
@@ -201,6 +280,7 @@ func (d *mountDaemon) disconnect(st *mountStream) {
 	d.lost = d.now()
 	d.confirmed = time.Time{}
 	clear(d.pings)
+	d.pendingDrains = nil
 	d.cond.Broadcast()
 }
 
@@ -209,6 +289,11 @@ func (d *mountDaemon) endLocked(reason uint8, message string) {
 		return
 	}
 	d.ended = true
+	d.unapplied = d.collectUnappliedLocked()
+	d.persistUnappliedLocked()
+	if len(d.unapplied) > 0 {
+		message = formatEndWithUnapplied(message, d.unapplied)
+	}
 	if d.stream != nil {
 		d.stream.queue = nil
 		d.stream.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
@@ -223,10 +308,17 @@ func (d *mountDaemon) terminate() {
 	defer d.mu.Unlock()
 	if d.drainUntil.IsZero() {
 		d.drainUntil = d.now().Add(mountDrain)
+		// From here no change enters the journal, so what it holds is a final upper bound of what
+		// may go unapplied: kept now in case the daemon is killed before it ends by itself.
+		if !d.ended {
+			d.unapplied = d.collectUnappliedLocked()
+			d.persistUnappliedLocked()
+		}
 	}
-	if len(d.reqs) == 0 {
+	if len(d.reqs) == 0 && len(d.journal) == 0 {
 		d.endLocked(1, "The mount was unmounted.")
 	}
+	d.pumpJournal() // a drain to the end: nothing is held back any more (W4)
 	d.cond.Broadcast()
 }
 
@@ -289,6 +381,7 @@ func (d *mountDaemon) attach(c net.Conn, epoch uint64) *mountStream {
 			d.send(mountMessage{Type: msgTypeCancel, Body: &struct{}{}, ID: id})
 		}
 	}
+	d.pumpJournal()
 	go d.writer(st)
 	go d.reader(st)
 	d.cond.Broadcast()
@@ -324,7 +417,7 @@ func (d *mountDaemon) tick() {
 	switch {
 	case d.ended:
 		return
-	case !d.drainUntil.IsZero() && (len(d.reqs) == 0 || !now.Before(d.drainUntil)):
+	case !d.drainUntil.IsZero() && (len(d.reqs) == 0 && len(d.journal) == 0 || !now.Before(d.drainUntil)):
 		d.endLocked(1, "The mount was unmounted.")
 	case d.expired(now):
 		d.endLocked(2, "The runner did not reattach within the mount's time limit.")
@@ -372,7 +465,7 @@ func (d *mountDaemon) fresh(k *fuseCall) unix.Errno {
 }
 
 func (d *mountDaemon) roomFor(r *mountRPC) bool {
-	if len(d.reqs) >= 32 || r.mutating() && len(d.window) >= idTableWindow {
+	if len(d.reqs) >= d.maxInFlight() || r.mutating() && len(d.window) >= d.idWindow() {
 		return false
 	}
 	var writes, loads, bytes int
@@ -385,7 +478,7 @@ func (d *mountDaemon) roomFor(r *mountRPC) bool {
 			bytes += pending.reserve
 		}
 	}
-	return (r.msg.Op != opWrite || writes < 8) && (!r.load() || loads < 16 && bytes+r.reserve <= prefetchBytes)
+	return (r.msg.Op != opWrite || writes < 8) && (!r.load() || loads < 16 && (bytes == 0 || bytes+r.reserve <= d.loadBudget()))
 }
 
 func (d *mountDaemon) begin(k *fuseCall, op uint16, b *requestBody, opt rpcOptions) (*mountRPC, unix.Errno) {
@@ -464,6 +557,18 @@ func (d *mountDaemon) await(k *fuseCall, r *mountRPC) {
 	}
 }
 
+// loading says whether at least 1 MiB the runner was asked for is on its way: the stream's rate,
+// not the round trip, then decides when it arrives.
+func (d *mountDaemon) loading() bool {
+	bytes := 0
+	for _, r := range d.reqs {
+		if r.sent {
+			bytes += r.reserve
+		}
+	}
+	return bytes >= maxReadSize
+}
+
 func runnerErrno(e uint32) unix.Errno {
 	if e == uint32(unix.ENOSYS) || e > 4095 {
 		return unix.EIO
@@ -515,6 +620,7 @@ func (d *mountDaemon) reader(st *mountStream) {
 		d.lastHeard = d.now()
 		d.heardSincePing = true
 		d.stats.bytesDown += uint64(len(b))
+		d.down.observe(time.Now(), len(b), d.loading())
 		if err := d.receive(st, m); err != nil {
 			d.endLocked(3, err.Error())
 		}
@@ -536,6 +642,9 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 		d.seq = m.Seq
 		if m.Type == msgTypeChange {
 			for _, ch := range m.Body.(*changeBody).Changes {
+				if d.hasPendingPath(ch.Path) {
+					continue
+				}
 				c.applyChange(ch)
 			}
 			c.addLocals(d.open.Locals)
@@ -573,6 +682,8 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 				}
 			})
 		}
+	case msgTypeDrain:
+		d.handleDrainMessage(st, m.ID, m.Seq)
 	case msgTypeReply:
 		r := d.reqs[m.ID]
 		if r == nil {
@@ -604,6 +715,12 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 			delete(d.reqs, m.ID)
 			r.done, r.reply = true, b
 			d.stats.answered(r)
+			if r.journal != nil {
+				d.finishJournalEntry(r.journal, b)
+			}
+			if r.batch != nil {
+				d.finishJournalBatch(r, b)
+			}
 		}
 	case msgTypeEnd:
 		b := m.Body.(*endBody)
@@ -628,6 +745,15 @@ func (d *mountDaemon) invalidateCreateReply(r *mountRPC, reply *replyBody) {
 	case opLookup, opCreate, opMkdir, opSymlink, opUnlink, opRmdir, opRename:
 		if p := d.cache.find(b.Parent); p != nil {
 			clearNode(p.children[b.Name])
+		}
+	case opBulkwrite, opBulkunlink:
+		if p := d.cache.find(b.Path); p != nil {
+			for _, x := range b.Puts {
+				clearNode(p.children[x.Name])
+			}
+			for _, x := range b.Unlinks {
+				clearNode(p.children[x.Name])
+			}
 		}
 	case opBulkread:
 		if p := d.cache.find(b.Path); p != nil {

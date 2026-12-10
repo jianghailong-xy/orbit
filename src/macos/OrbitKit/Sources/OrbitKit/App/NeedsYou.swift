@@ -65,8 +65,6 @@ public enum NeedsYouGlyph: Equatable, Sendable {
     case warning
     case pause
     case hand
-    /// A terminal asking to be approved (docs/mocks/waiting-on-you-removal/02 ③).
-    case terminal
 
     init(_ kind: OwnerItemKind) {
         switch kind {
@@ -101,22 +99,18 @@ public struct NeedsYouToast: Equatable, Sendable, Identifiable {
     public let line: String
     /// The owner item it waits on, so a press lands on that card; nil for a blocked tool call.
     public let ownerItem: SessionOwnerItem?
-    /// The terminal request it announces; nil for a conversation.
-    public let terminal: TerminalRequest?
 
     public init(id: String, target: Session?, title: String, line: String,
-                ownerItem: SessionOwnerItem?, terminal: TerminalRequest? = nil) {
+                ownerItem: SessionOwnerItem?) {
         self.id = id
         self.target = target
         self.title = title
         self.line = line
         self.ownerItem = ownerItem
-        self.terminal = terminal
     }
 
     public var glyph: NeedsYouGlyph {
-        if terminal != nil { return .terminal }
-        return ownerItem.map { NeedsYouGlyph($0.kind) } ?? .hand
+        ownerItem.map { NeedsYouGlyph($0.kind) } ?? .hand
     }
 }
 

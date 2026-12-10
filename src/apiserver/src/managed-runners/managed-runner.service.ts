@@ -266,6 +266,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
         attempt: 0,
         nextAttemptAt: null,
         startupDeadlineAt: null,
+        volumeInitializedAt: null,
         lastError: Prisma.DbNull,
         lastRequestKey: idempotencyKey,
         revision: { increment: 1 },

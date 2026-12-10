@@ -22,7 +22,6 @@ class OrbitPageLinkTest {
         assertEquals(route(Destination.RUNNER), page("/runners"))
         assertEquals(route(Destination.RUNNER), page("/infrastructure"))
         assertEquals(route(Destination.RUNNER), page("/runners/register"))
-        assertEquals(route(Destination.RUNNER), page("/settings/terminals"))
         assertEquals(route(Destination.PROJECTS), page("/projects"))
         assertEquals(route(Destination.TASKS), page("/tasks"))
         assertEquals(route(Destination.WIKI), page("/wiki"))

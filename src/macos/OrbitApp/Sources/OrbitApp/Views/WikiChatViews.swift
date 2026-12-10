@@ -433,8 +433,8 @@ struct WikiChatPanel: View {
     #if os(macOS)
     // The web's `.wk-chat-title`: 14 semibold, its caret 10 in `--text-3`, 7 apart.
     private var titleGap: CGFloat { 7 }
-    private var titleFont: Font { .system(size: 14, weight: .semibold) }
-    private var caretFont: Font { .system(size: 10, weight: .semibold) }
+    private var titleFont: Font { .orbitProse.weight(.semibold) }
+    private var caretFont: Font { .orbitMicroLabel.weight(.semibold) }
     private var caretColor: Color { OrbitTokens.Palette.text3 }
     #else
     private var titleGap: CGFloat { 4 }
@@ -492,7 +492,7 @@ struct WikiChatPanel: View {
             #if os(macOS)
             // The web's `.wk-chat-ib`: 28 square, `--text-2`, no fill until the pointer is over it.
             MacMenuIconTrigger(systemImage: symbol, isOpen: false, size: 28, cornerRadius: 6,
-                               font: .system(size: 14, weight: .regular),
+                               font: .orbitProse,
                                foreground: disabled ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text2)
             #else
             Image(systemName: symbol)
@@ -798,7 +798,7 @@ private struct WikiChatNewBody: View {
                 }
                 #if os(macOS)
                 // The web's `.wk-chat-empty` inside `.wk-chat-body`: 13.5 in `--text-2` at a 1.7 line, 46 from the top.
-                .font(.system(size: 13.5))
+                .font(.orbitStepLive)
                 .lineSpacing(6)
                 .padding(.horizontal, 30)
                 .padding(.vertical, 46)
@@ -835,7 +835,7 @@ private struct WikiChatNewBody: View {
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
                         #if os(macOS)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.orbitMicro.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         #else
                         .font(.orbitMeta.weight(.semibold))
@@ -927,12 +927,35 @@ private struct WikiChatNewBody: View {
     }
 
     private func note(_ text: String) -> some View {
+        WikiChatOfflineNote(text: text)
+    }
+}
+
+/// The note that the workspace's machine is offline: on a Mac the web's `.wk-chat-note`, an amber box 14 in from the
+/// panel's sides; elsewhere an orange line.
+private struct WikiChatOfflineNote: View {
+    let text: String
+
+    var body: some View {
+        #if os(macOS)
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(OrbitTokens.Menu.warningFg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(OrbitTokens.Palette.warningBg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.warningBorder))
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+        #else
         Text(text)
             .font(.orbitLabel)
             .foregroundStyle(.orange)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.bottom, 6)
+        #endif
     }
 }
 
@@ -947,12 +970,7 @@ private struct WikiChatRunningBody: View {
         let console = model.consoleRegistry?.peek(sessionID)
         VStack(spacing: 0) {
             if !waking, let machine = offlineMachine {
-                Text(WikiChatCopy.offline(machine))
-                    .font(.orbitLabel)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
+                WikiChatOfflineNote(text: WikiChatCopy.offline(machine))
             }
             if let console {
                 WikiChatConversation(console: console, registry: model.consoleRegistry)
@@ -1039,6 +1057,41 @@ private struct WikiChatEndedLine: View {
     let newChat: () -> Void
 
     var body: some View {
+        #if os(macOS)
+        // The web's `.wk-chat-ended`: a muted box where the composer stood, its New chat a small outlined button.
+        HStack(spacing: 10) {
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: newChat) {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                    Text(WikiChatCopy.newChat)
+                }
+                .font(.system(size: 12.5))
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(OrbitTokens.Palette.bgRaised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .padding(.vertical, 9)
+        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+        .padding(.horizontal, 12)
+        .padding(.top, 2)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("wiki-chat-ended")
+        #else
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(text)
                 .font(.orbitLabel)
@@ -1056,6 +1109,7 @@ private struct WikiChatEndedLine: View {
         .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wiki-chat-ended")
+        #endif
     }
 }
 
@@ -1107,7 +1161,7 @@ struct WikiChatComposer: View {
 
     var body: some View {
         let shown = WikiChatLogic.shown(chat.attachments)
-        ComposerBand {
+        ComposerBand(side: Self.side, foot: Self.foot) {
             if let message = console.statusMessage {
                 HStack {
                     Text(message).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
@@ -1139,6 +1193,15 @@ struct WikiChatComposer: View {
         .onAppear { console.wikiChat = composing }
         .onDisappear { console.wikiChat = nil }
     }
+
+    // The web's `.wk-chat-composer`: 12 in from the panel's sides and foot.
+    #if os(macOS)
+    private static let side: CGFloat = 12
+    private static let foot: CGFloat = 12
+    #else
+    private static let side: CGFloat = 16
+    private static let foot: CGFloat = .composerBandFoot
+    #endif
 
     private var composing: WikiChatComposing {
         let chat = chat

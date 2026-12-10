@@ -552,6 +552,9 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
     }
     const outdatedRunner = outdatedRunnerOf(row.payload);
     if (outdatedRunner) return `Update runner ${outdatedRunner}, then run this check again.`;
+    if (filled((row.payload as IntegrationItemPayload | null | undefined)?.errorCode) === 'CHECK_KILLED') {
+      return `The merge check was killed (likely out of memory) and automatic retries are exhausted — free memory on the runner or re-run it${orFix}.`;
+    }
     return `${subject} cannot reach ${main} until this integration is repaired — re-run it${orFix}.`;
   }
   if (failureClass === 'CONFLICT') {
@@ -561,6 +564,9 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
     return `This task cannot reach the project branch until its landing check passes — re-run it${orAsk('ask the coordinator to fix it')}.`;
   }
   if (failureClass === 'ERROR') {
+    if (filled((row.payload as IntegrationItemPayload | null | undefined)?.errorCode) === 'CHECK_KILLED') {
+      return `The landing check was killed (likely out of memory) and automatic retries are exhausted — free memory on the runner or retry it${orAsk('ask the coordinator to fix it')}.`;
+    }
     return `This task cannot reach the project branch until the integration error is repaired — retry it${orAsk('ask the coordinator to fix it')}.`;
   }
   return `${actor} must use the available door to move this exception forward.`;
@@ -2626,6 +2632,10 @@ function integrationItemFacts(kind: string, payload: IntegrationItemPayload): st
   const outdatedRunner = outdatedRunnerOf(payload);
   return [
     `The integration job ended with an error: ${payload.errorCode ?? 'no error code recorded'}.`,
+    ...(payload.errorCode === 'CHECK_KILLED'
+      ? ['The check process was killed by the operating system (likely out of memory) rather than failing on its own; '
+        + 'automatic retries are exhausted, and this is not a red baseline. The target branch did not move.']
+      : []),
     // §10.5 O-L8: the code alone reads as "this task has nothing to land", which it does not say.
     ...(outdatedRunner
       ? [`Runner ${outdatedRunner} does not declare integration-observe/v1, so it looked for this task's branch on the remote by name. `

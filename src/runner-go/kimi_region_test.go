@@ -77,6 +77,19 @@ func fakeKimi(t *testing.T, help, providerList string) (bin, log string) {
 case "$*" in
   "login --help") echo '`+help+`' ;;
   "provider list --json") cat '`+list+`' ;;
+  acp)
+    while IFS= read -r line; do
+      case "$line" in
+        *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+        *'"method":"authenticate"'*)
+          if grep -q '"managed:kimi-code"' '`+list+`'; then
+            echo '{"jsonrpc":"2.0","id":2,"result":{}}'
+          else
+            echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"login required"}}'
+          fi
+          exit 0 ;;
+      esac
+    done ;;
   login*)
     host=www.kimi.com
     case "$*" in *"--region global"*) host=www.kimi.ai ;; esac

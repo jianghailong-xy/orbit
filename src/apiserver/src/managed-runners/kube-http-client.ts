@@ -18,6 +18,7 @@ import {
   type KubeWatch,
   type KubeWatchEvent,
   type ManagedKubeClient,
+  type NetworkPolicy,
   type PersistentVolume,
   type PersistentVolumeClaim,
   type Pod,
@@ -206,8 +207,9 @@ export class KubeHttpClient implements ManagedKubeClient {
     return this.parse<Pod>(response, `PATCH pods ${name}`);
   }
 
-  private resource<T extends KubeObject>(plural: string, namespace = this.namespace): KubeResource<T> {
-    const base = `/api/v1/namespaces/${namespace}/${plural}`;
+  /** `group`: the API group's path, `/api/v1` for the core group. */
+  resource<T extends KubeObject>(plural: string, namespace = this.namespace, group = '/api/v1'): KubeResource<T> {
+    const base = `${group}/namespaces/${namespace}/${plural}`;
     return {
       get: async (name) => {
         const response = await this.send('GET', `${base}/${objectName(name)}`);
@@ -466,9 +468,11 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
   const base = new KubeHttpClient(options);
   const claims = base.persistentVolumeClaims;
   const pods = base.pods;
+  const policies = base.resource<NetworkPolicy>('networkpolicies', base.namespace, '/apis/networking.k8s.io/v1');
   return {
     namespace: base.namespace,
     persistentVolumeClaims: { create: claims.create, get: claims.get, list: claims.list, delete: claims.delete },
+    networkPolicies: { create: policies.create, get: policies.get, list: policies.list, delete: policies.delete },
     pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
     exec: (pod, execOptions) => openExec(options, pod, execOptions),
     listVolumeAttachments: () => base.listVolumeAttachments(),

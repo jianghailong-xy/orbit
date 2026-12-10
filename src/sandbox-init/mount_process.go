@@ -119,6 +119,18 @@ func mountDaemonMain(args []string) error {
 	}
 	defer ln.Close()
 	d := newMountDaemon(mountID(args[0]), *open, limit)
+	if lost := os.NewFile(6, "mount lost"); lost != nil {
+		if st, err := lost.Stat(); err == nil && st.Mode().IsRegular() {
+			d.lostFile = lost
+			defer lost.Close()
+		}
+	}
+	if ledger := os.NewFile(7, "mount ledger"); ledger != nil {
+		if st, err := ledger.Stat(); err == nil && st.Mode().IsRegular() {
+			d.ledger = newMountLedger(ledger)
+			defer ledger.Close()
+		}
+	}
 	d.accessEnosys = mountAccessEnosys == "true"
 	r.Memory.BudgetBytes = d.cache.treeBudget + d.cache.dataBudget + 20<<20
 	save := func() {
@@ -130,6 +142,13 @@ func mountDaemonMain(args []string) error {
 	save()
 	d.start(c, received)
 	go d.listen(ln)
+	// The direct path's control socket (§6.13): a name already taken leaves the mount on the relay.
+	if direct, err := net.Listen("unix", mountDirectSocket(args[0])); err == nil {
+		defer direct.Close()
+		go d.serveDirectControl(direct)
+	} else {
+		fmt.Fprintln(os.Stderr, "orbit-sandbox-init: mount direct control:", err)
+	}
 	if stats := listenStats(); stats != nil {
 		defer stats.Close()
 		go d.serveStats(stats)

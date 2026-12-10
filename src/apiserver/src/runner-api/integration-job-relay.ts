@@ -42,15 +42,19 @@ import {
   INTEGRATION_JOB_PHASES,
   INTEGRATION_JOB_STEPS,
   INTEGRATION_OBSERVE_CLAIM,
+  CHECK_KILLED_ERROR_CODE,
+  type IntegrationJobKind,
   INTEGRATION_PROGRESS_V2,
   INTEGRATION_PROGRESS_V2_PROTOCOL,
   LandingWorkSessionFacts,
   PROMOTION_AUTOMATIC_LAND,
   REPORTABLE_JOB_PHASES,
   REPORTABLE_JOB_STATES,
+  checkKilledBackoffMs,
   checkSawTheFinishedBranch,
   checkTimeoutSeconds,
   checksFor,
+  countConsecutiveCheckKilled,
   enqueueForDoneTask,
   integrationDedupeKey,
   integrationItemTitle,
@@ -67,6 +71,7 @@ import {
   observationRefusal,
   openItemKindForJobState,
   pushBoundaryPassed,
+  queueCheckKilledRetry,
   queueLandingBehindTheWork,
   queueLandingRetry,
   queueBaselineHeld,
@@ -988,7 +993,9 @@ async function claimOne(
            -- one while the runner dispatch pause is on (queue/dispatch-pause.ts): it waits for the pause
            -- to end. The takeover below is not held — that job is already running, and taking it over
            -- is how it finishes.
-           (c."state" = 'QUEUED' AND c."cancel_requested_at" IS NULL AND NOT ${DISPATCH_PAUSED} AND NOT EXISTS (
+           (c."state" = 'QUEUED' AND c."cancel_requested_at" IS NULL
+            AND (c."not_before_at" IS NULL OR c."not_before_at" <= now())
+            AND NOT ${DISPATCH_PAUSED} AND NOT EXISTS (
               SELECT 1 FROM "project_integration_job" r
                WHERE r."serial_key" = c."serial_key" AND r."state" = 'RUNNING'))
            -- Or one this process may take over: claimed, and silent for longer than the lease.
@@ -1239,7 +1246,9 @@ async function claimObservation(
               OR ${runnerId}::uuid = ANY(COALESCE(sources."runnerIds", '{}'::uuid[]))
               OR NOT sources."runnerAvailable")
          AND (
-           (c."state" = 'QUEUED' AND c."cancel_requested_at" IS NULL AND NOT ${DISPATCH_PAUSED} AND NOT EXISTS (
+           (c."state" = 'QUEUED' AND c."cancel_requested_at" IS NULL
+            AND (c."not_before_at" IS NULL OR c."not_before_at" <= now())
+            AND NOT ${DISPATCH_PAUSED} AND NOT EXISTS (
               SELECT 1 FROM "project_integration_job" r
                WHERE r."serial_key" = c."serial_key" AND r."state" = 'RUNNING'))
            OR (c."state" = 'RUNNING'
@@ -2985,10 +2994,16 @@ export async function applyIntegrationJobResult(
     // is queued here, and a landing that releases the line for tasks still under a legacy MAIN_SYNC item, whose
     // landings it queues again (those tasks are locked with it, in the same id order).
     const mainSyncConflict = isTaskStagingOrLandingKind(job.kind) && state === 'CONFLICT' && body.phase === 'MAIN_SYNC';
+    const checkKilledRetryCandidate = isTaskStagingOrLandingKind(job.kind)
+      && state === 'ERROR'
+      && body.errorCode === CHECK_KILLED_ERROR_CODE
+      && !cancelRequested
+      && platformEnd === undefined
+      && job.taskId != null;
     const legacySyncTaskIds = isTaskStagingOrLandingKind(job.kind) && state === 'LANDED' && !isTaskHoldingRef(job.targetRef)
       ? await legacyMainSyncTaskIds(tx, { projectId: job.projectId, serialKey: job.serialKey, exceptTaskId: job.taskId })
       : [];
-    const queuesHeld = body.baselineRed === true || mainSyncConflict || legacySyncTaskIds.length > 0;
+    const queuesHeld = body.baselineRed === true || mainSyncConflict || legacySyncTaskIds.length > 0 || checkKilledRetryCandidate;
     if (stoppedLanding || queuesHeld) {
       recoveryHeld = await MergeReceiptService.lockLandedRecoveries(
         tx, [job.sessionId, ...repairs.flatMap((repair) => repair.sessionIds)], true);
@@ -3566,6 +3581,32 @@ export async function applyIntegrationJobResult(
       || (job.kind === 'LAND_TASK' && job.taskId !== null && !cancelRequested
         && (await queueLandingRetry(tx, { ownerId: job.ownerId, projectId: job.projectId, taskId: job.taskId, cause: 'RETRY' })) !== null));
 
+    // A check killed by SIGKILL / exit 137 / OOM (`ERROR / CHECK_KILLED`) is a machine error, never a
+    // red baseline. Retry it automatically up to CHECK_KILLED_AUTO_RETRY_LIMIT times with increasing
+    // backoff (`not_before_at`), opening no item and holding no landing line; once the retry limit is
+    // exhausted, fall through to the existing INTEGRATION_ERROR item path telling the owner it was killed.
+    let autoRetriedCheckKilled = false;
+    if (checkKilledRetryCandidate && liveTaskId && job.sessionId) {
+      const consecutiveKills = await countConsecutiveCheckKilled(tx, {
+        taskId: liveTaskId,
+        kind: job.kind as IntegrationJobKind,
+        currentJobId: job.id,
+      });
+      const backoffMs = checkKilledBackoffMs(consecutiveKills);
+      if (backoffMs !== null) {
+        const queued = await queueCheckKilledRetry(tx, {
+          ownerId: job.ownerId,
+          projectId: job.projectId,
+          taskId: liveTaskId,
+          sessionId: job.sessionId,
+          sourceRef: job.sourceRef,
+          runnerId: job.runnerId,
+          notBeforeAt: new Date(Date.now() + backoffMs),
+        });
+        autoRetriedCheckKilled = queued !== null;
+      }
+    }
+
     // §2.6: a failed job is somebody's to look at, and the platform does not retry it by itself.
     let openItemId: string | null = null;
     /** The item or card this result handed to somebody, for the timeline's `HANDED_TO` fact. */
@@ -3682,7 +3723,8 @@ export async function applyIntegrationJobResult(
         });
       }
     }
-    if (itemKind && !identity && !candidateMovedOn && !cancelRequested && promotion?.requeuedUnderConfirmation !== true && !caughtUp) {
+    if (itemKind && !identity && !candidateMovedOn && !cancelRequested && promotion?.requeuedUnderConfirmation !== true
+        && promotion?.requeuedForCheckKilled !== true && !caughtUp && !autoRetriedCheckKilled) {
       // A promotion's item is named after the merge it is about: into the project's main branch.
       const mainBranch = isTaskStagingOrLandingKind(job.kind)
         ? null
@@ -3748,7 +3790,7 @@ export async function applyIntegrationJobResult(
         title: lineSync
           ? lineSyncItemTitle(lineSync.upstreamRef)
           : integrationItemTitle(state, job.kind, task?.title ?? candidateTask?.title ?? 'a task', mainBranch,
-            candidateRow?.sourceKind ?? null),
+            candidateRow?.sourceKind ?? null, body.errorCode ?? null),
         dedupeKey: lineSync
           ? lineSyncDedupeKey(job.serialKey)
           : body.baselineRed === true

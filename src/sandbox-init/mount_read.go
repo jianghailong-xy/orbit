@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -13,11 +14,15 @@ func (d *mountDaemon) applyGeneration(n *mountNode, g mountGeneration) {
 	if g.ID != n.Gen.ID || n.gone {
 		return
 	}
-	if n.Gen != g || !g.Settled {
+	if !n.keeps(g, false) {
 		d.cache.discard(n)
+	} else if g.Settled {
+		n.own = false
+	}
+	if !sameContents(n.Gen, g) {
+		n.revision++ // replies asked for under the old contents are dropped
 	}
 	if n.Gen != g {
-		n.revision++
 		d.cache.changed(n)
 	}
 	n.createTrunc = false
@@ -25,22 +30,49 @@ func (d *mountDaemon) applyGeneration(n *mountNode, g mountGeneration) {
 	n.Attrs.Size, n.Attrs.Mtime, n.Attrs.Ctime = g.Size, g.Mtime, g.Ctime
 }
 
-// Cache at most a window of a large file, even when the overall contents budget is larger.
-func (d *mountDaemon) readChunk(n *mountNode, revision, off uint64, r *replyBody) {
+// wrote applies a WRITE's reply (plan A7). The bytes the runner acknowledged are the file's
+// contents in that range under the reply's generation, settled or not, so they are kept. What
+// was cached before stays only when the file was, right before this write, exactly what the
+// cache held (GenBefore): no other change came between.
+func (d *mountDaemon) wrote(n *mountNode, b *requestBody, r *replyBody, at time.Time) {
+	n.createTrunc = false
+	if n.gone || r.GenAfter.ID != n.Gen.ID {
+		d.cache.discard(n)
+		return
+	}
+	if !sameContents(n.Gen, r.GenBefore) {
+		d.cache.discard(n)
+	}
+	g := r.GenAfter
+	if n.Gen != g {
+		d.cache.changed(n)
+	}
+	n.revision++ // replies asked for before the write describe the file before it
+	n.Gen = g
+	n.Attrs.Size, n.Attrs.Mtime, n.Attrs.Ctime = g.Size, g.Mtime, g.Ctime
+	n.own = !g.Settled
+	if !b.Append && r.Count > 0 && int(r.Count) <= len(b.Data) && d.cache.keep(n, b.Offset, b.Data[:r.Count], at) {
+		d.stats.writesKept++
+	}
+}
+
+// readChunk takes one READ reply in stream order. What the shared cache cannot keep (an unsettled
+// or untrusted file) the handle keeps for its next reads, for at most the freshness bound (A2).
+func (d *mountDaemon) readChunk(h *mountHandle, n *mountNode, revision, off uint64, asked uint32, r *replyBody, shared bool, at time.Time) {
 	if n.gone || n.revision != revision || r.Gen.ID != n.Gen.ID {
 		d.stats.dropped++
 		return
 	}
 	d.applyGeneration(n, *r.Gen)
-	if !n.Gen.Settled {
+	if shared && d.cache.keep(n, off, r.Data, at) {
+		return
+	}
+	if !n.Gen.Settled && !n.own {
 		d.stats.notKept++
 	}
-	for base, el := range n.extents {
-		if n.Gen.Size > prefetchBytes && (base > off && base-off >= prefetchBytes || base < off && off-base >= prefetchBytes) {
-			d.cache.dropExtent(el)
-		}
+	if h != nil {
+		d.hold(h, off, r.Data, len(r.Data) < int(asked), at)
 	}
-	d.cache.keep(n, off, r.Data)
 }
 
 type bulkGroup struct {
@@ -51,7 +83,7 @@ type bulkGroup struct {
 func (d *mountDaemon) bulkGroups(n *mountNode) []bulkGroup {
 	candidates := []*mountNode{n}
 	for name, ch := range n.parent.children {
-		if name <= n.Name || ch.Kind != entryServed || ch.Type != objTypeFile || ch.Attrs.Size > smallFile || !ch.Gen.Settled || len(ch.extents) != 0 || !d.cache.trusted(ch.path()) {
+		if name <= n.Name || ch.Kind != entryServed || ch.Type != objTypeFile || ch.Attrs.Size > smallFile || !ch.Gen.Settled || ch.journalPending > 0 || len(ch.extents) != 0 || !d.cache.trusted(ch.path()) {
 			continue
 		}
 		candidates = append(candidates, ch)
@@ -84,6 +116,7 @@ func (d *mountDaemon) bulk(k *fuseCall, n *mountNode, off uint64, size uint32) (
 	var waited *mountRPC
 	var data []byte
 	var got bool
+	at := d.now()
 	for i, g := range d.bulkGroups(n) {
 		foreground := i == 0
 		revisions := make(map[string]uint64, len(g.names))
@@ -104,7 +137,7 @@ func (d *mountDaemon) bulk(k *fuseCall, n *mountNode, off uint64, size uint32) (
 					continue
 				}
 				d.applyGeneration(ch, item.Gen)
-				d.cache.keep(ch, 0, item.Data)
+				d.cache.keep(ch, 0, item.Data, at)
 				if foreground && ch == n {
 					got = true
 					start := min(off, uint64(len(item.Data)))
@@ -145,65 +178,85 @@ func (d *mountDaemon) bulk(k *fuseCall, n *mountNode, off uint64, size uint32) (
 	return data, got, 0
 }
 
+// read answers a kernel READ. Only an answer from what the daemon holds needs a fresh view: the
+// runner's own answer is current by construction, and bytes asked for less than the freshness
+// bound ago hold every runner change older than that bound, so neither waits for a PONG (A1).
 func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted bool) ([]byte, unix.Errno) {
 	n := h.n
 	seq := b.Offset == h.nextRead
 	h.nextRead = b.Offset + uint64(b.Size)
-	if !trusted && !n.gone {
-		d.stats.cacheMisses++ // an untrusted file is always read from the runner
-	}
-	if trusted || n.gone {
-		if n.Gen.Settled {
-			if data, ok := d.cache.cached(n, b.Offset, b.Size); ok {
-				d.stats.cacheHits++
-				return data, 0
+	shared := trusted || n.gone // whether the shared cache may answer
+	for {
+		if shared && (n.Gen.Settled || n.own) {
+			if data, ok, at := d.cache.cached(n, b.Offset, b.Size); ok {
+				if d.recent(at) || d.viewFresh() {
+					d.stats.cacheHits++
+					if seq {
+						d.readAhead(h, b.Offset)
+					}
+					return data, 0
+				}
+				if e := d.fresh(k); e != 0 {
+					return nil, e
+				}
+				continue
 			}
 		}
-		if n.gone {
-			return nil, unix.ESTALE
+		if !seq {
+			break // the handle's buffer is for a reader that goes on in order
 		}
-		d.stats.cacheMisses++
-		if n.Attrs.Size <= smallFile {
-			data, ok, e := d.bulk(k, n, b.Offset, b.Size)
-			if e != 0 || ok {
-				return data, e
-			}
+		if data, ok := d.held(h, b.Offset, b.Size); ok {
+			d.stats.handleHits++
+			d.readAhead(h, b.Offset)
+			return data, 0
+		}
+		r := h.ahead[aheadSlot(b.Offset)]
+		if r == nil {
+			break
+		}
+		// A read-ahead is bringing this range: wait for it rather than ask again.
+		if e := d.awaitAhead(k, r); e != 0 {
+			return nil, e
 		}
 	}
 	if n.gone {
 		return nil, unix.ESTALE
 	}
+	if target := d.pendingJournalSeqFor(n.path(), false); target > 0 {
+		if e := d.drainJournal(k, target); e != 0 {
+			return nil, e
+		}
+		if n.gone {
+			return nil, unix.ESTALE
+		}
+		b.Path, b.ID = n.path(), n.Gen.ID
+	}
+	d.stats.cacheMisses++
+	if shared && n.Attrs.Size <= smallFile {
+		data, ok, e := d.bulk(k, n, b.Offset, b.Size)
+		if e != 0 || ok {
+			return data, e
+		}
+	}
 	want := b.Size
-	if trusted {
+	// Ask for a whole chunk when what is not wanted now can be kept: in the shared cache, or in
+	// the handle for a reader that goes on in order (A2). Otherwise only what the kernel asked.
+	if seq || trusted && (n.Gen.Settled || n.own) {
 		b.Size = maxReadSize
 	}
-	revision := n.revision
-	opt := rpcOptions{chunk: func(r *replyBody) { d.readChunk(n, revision, b.Offset, r) }}
-	if trusted && seq && n.Attrs.Size > smallFile {
+	revision, off, asked, at := n.revision, b.Offset, b.Size, d.now()
+	opt := rpcOptions{chunk: func(r *replyBody) { d.readChunk(h, n, revision, off, asked, r, shared, at) }}
+	big := seq && n.Attrs.Size > smallFile
+	if big {
 		opt.reserve = int(b.Size)
 	}
 	r, e := d.begin(k, opRead, b, opt)
 	if e != 0 {
 		return nil, e
 	}
-	if opt.reserve != 0 {
-		for i := 1; i <= 3 && h.ahead < 3; i++ {
-			off := b.Offset + uint64(i)*maxReadSize
-			if off <= b.Offset || off >= n.Attrs.Size {
-				break
-			}
-			if n.extents[off] != nil {
-				continue
-			}
-			ahead := *b
-			ahead.Offset = off
-			opt := rpcOptions{prefetch: true, reserve: maxReadSize, finish: func(*replyBody) { h.ahead-- }, chunk: func(r *replyBody) { d.readChunk(n, revision, off, r) }}
-			_, e := d.begin(nil, opRead, &ahead, opt)
-			if e != 0 {
-				break
-			}
-			h.ahead++
-		}
+	if big {
+		h.aheadNext = off + uint64(asked)
+		d.readAhead(h, off)
 	}
 	d.await(k, r)
 	k.rpc = nil
@@ -215,4 +268,143 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 		return nil, e
 	}
 	return reply.Data[:min(len(reply.Data), int(want))], 0
+}
+
+// readAhead keeps a sequential reader's next chunks on their way (A9): 1 MiB each, as deep past
+// the offset being read as the measured rate allows. They are speculative: never waited for room,
+// and left out when there is none.
+func (d *mountDaemon) readAhead(h *mountHandle, from uint64) {
+	n := h.n
+	if n.gone || n.journalPending > 0 || n.Attrs.Size <= smallFile || h.released {
+		return
+	}
+	limit := min(from+uint64(d.aheadDepth()+1)*maxReadSize, n.Attrs.Size)
+	if h.aheadNext <= from || h.aheadNext > limit+maxReadSize {
+		h.aheadNext = from + maxReadSize // the reader went past it, or jumped
+	}
+	trusted := d.cache.trusted(n.path()) && !d.cache.unseen[n] || n.local
+	shared := trusted || n.gone
+	for ; h.aheadNext < limit; h.aheadNext += maxReadSize {
+		off := h.aheadNext
+		if h.ahead[aheadSlot(off)] != nil {
+			continue
+		}
+		if shared && (n.Gen.Settled || n.own) {
+			if _, ok, _ := d.cache.cached(n, off, maxReadSize); ok {
+				continue
+			}
+		}
+		if _, ok := d.held(h, off, maxReadSize); ok {
+			continue
+		}
+		revision, at := n.revision, d.now()
+		var rpc *mountRPC
+		opt := rpcOptions{prefetch: true, reserve: maxReadSize,
+			finish: func(*replyBody) {
+				if h.ahead[aheadSlot(off)] == rpc {
+					delete(h.ahead, aheadSlot(off))
+				}
+			},
+			chunk: func(r *replyBody) { d.readChunk(h, n, revision, off, maxReadSize, r, shared, at) }}
+		r, e := d.begin(nil, opRead, &requestBody{Path: n.path(), ID: n.Gen.ID, Offset: off, Size: maxReadSize}, opt)
+		if e != 0 {
+			return
+		}
+		rpc = r
+		if h.ahead == nil {
+			h.ahead = make(map[uint64]*mountRPC)
+		}
+		h.ahead[aheadSlot(off)] = r
+	}
+}
+
+// aheadSlot names the 1 MiB stretch an offset is in; a reader's read-ahead chunks follow one
+// another, so at most one starts in each.
+func aheadSlot(off uint64) uint64 { return off / maxReadSize }
+
+// awaitAhead waits for a read-ahead that brings the caller's range, as the caller's own wait.
+func (d *mountDaemon) awaitAhead(k *fuseCall, r *mountRPC) unix.Errno {
+	t := time.Now()
+	for !r.done && !d.ended && !k.interrupted {
+		d.cond.Wait()
+	}
+	k.runner += time.Since(t)
+	switch {
+	case k.interrupted:
+		return unix.EINTR
+	case d.ended:
+		return unix.EIO
+	}
+	return 0
+}
+
+// heldChunk is a READ reply the shared cache could not keep, held by the handle that asked (A2)
+// for its next reads: for at most the freshness bound, and only while the file has not changed
+// since (its revision). A file changed on the runner meanwhile may be read up to that bound late,
+// as any cached answer may.
+type heldChunk struct {
+	off      uint64
+	data     []byte
+	at       time.Time
+	revision uint64
+	eof      bool // the reply was short: the file ended there
+}
+
+const heldChunks = 16
+
+func (d *mountDaemon) hold(h *mountHandle, off uint64, data []byte, eof bool, at time.Time) {
+	if h.released {
+		return
+	}
+	d.pruneHeld(h)
+	if len(h.held) >= heldChunks || d.heldBytes+int64(len(data)) > d.cache.dataBudget/4 {
+		return
+	}
+	h.held = append(h.held, heldChunk{off: off, data: slices.Clone(data), at: at, revision: h.n.revision, eof: eof})
+	d.heldBytes += int64(len(data))
+}
+
+func (d *mountDaemon) pruneHeld(h *mountHandle) {
+	h.held = slices.DeleteFunc(h.held, func(c heldChunk) bool {
+		if c.revision == h.n.revision && d.recent(c.at) {
+			return false
+		}
+		d.heldBytes -= int64(len(c.data))
+		return true
+	})
+}
+
+func (d *mountDaemon) dropHeld(h *mountHandle) {
+	for _, c := range h.held {
+		d.heldBytes -= int64(len(c.data))
+	}
+	h.held = nil
+}
+
+func (d *mountDaemon) held(h *mountHandle, off uint64, size uint32) ([]byte, bool) {
+	if len(h.held) == 0 {
+		return nil, false
+	}
+	d.pruneHeld(h)
+	for _, c := range h.held {
+		end := c.off + uint64(len(c.data))
+		if off < c.off || off > end {
+			continue
+		}
+		if off+uint64(size) <= end {
+			return c.data[off-c.off : off-c.off+uint64(size)], true
+		}
+		if c.eof {
+			return c.data[off-c.off:], true
+		}
+	}
+	return nil, false
+}
+
+func (d *mountDaemon) recent(at time.Time) bool {
+	return !at.IsZero() && d.now().Sub(at) < mountFreshness
+}
+
+func (d *mountDaemon) viewFresh() bool {
+	return !d.confirmed.IsZero() && d.now().Sub(d.confirmed) < mountFreshness
 }

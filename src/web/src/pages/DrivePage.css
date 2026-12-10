@@ -572,14 +572,11 @@ span.files-title-parent {
   box-shadow: none;
 }
 .orbit-image-preview-fullscreen .files-doc-markdown {
-  padding: 48px 32px 96px;
+  padding: 48px 32px;
 }
 .orbit-image-preview-fullscreen .files-doc-markdown .markdown-body {
   max-width: 860px;
   margin: 0 auto;
-}
-.orbit-image-preview-fullscreen .files-doc-text .files-doc-code {
-  padding-bottom: 84px;
 }
 .orbit-image-preview-fullscreen .files-video {
   border-radius: 0;

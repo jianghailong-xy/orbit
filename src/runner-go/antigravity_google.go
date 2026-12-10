@@ -146,6 +146,7 @@ func antigravityGoogleCommand(ctx context.Context, binPath string, env []string,
 	cmd.Env = cleanEnv
 	cmd.Dir = filepath.Join(root, "cwd")
 	configureSessionProcessTree(cmd)
+	detachControllingTerminal(cmd)
 	return cmd, cleanup, nil
 }
 

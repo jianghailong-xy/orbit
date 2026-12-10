@@ -57,6 +57,8 @@ type openCodeInboxResult struct {
 // another turn. Runner shutdown stops polling but drains an active turn.
 func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Transport, job *ClaimedSession, leaseGeneration, execDir, scratchDir string, emit emitFn, emitFor emitTurnFn, setTurn func(string), _ bool, bg *bgTailer, completeTurn turnCompleter, waitTurnPermit turnPermitWaiter, onLeaseLost leaseLossHandler) (string, bool, bool) {
 	setTurn("")
+	server := newOpenCodeSessionServer(ctx, job.SessionID)
+	defer server.close()
 	inboxCtx, stopInbox := contextUntilEither(ctx, shutdownCtx)
 	defer stopInbox()
 	// The generation's inbox: what fetches its turns, and the turnIds already taken on, which a
@@ -152,7 +154,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				done <- cancelledOpenCodeTurn(turnCtx, job.RuntimeSessionID)
 				return
 			}
-			done <- runOpenCodeTurn(turnCtx, job, execDir, scratchDir, prepared.Prompt, prepared.FilePaths, emit)
+			done <- runOpenCodeTurnWithServer(turnCtx, job, execDir, scratchDir, prepared.Prompt, prepared.FilePaths, emit, server)
 		}()
 	}
 
@@ -201,11 +203,18 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 		activeDone = nil
 		setTurn("")
 		if len(pendingReloads) > 0 {
+			prevMode := job.Agent.PermissionMode
+			envChanged := false
 			for _, reload := range pendingReloads {
 				applyRuntimeReload(job, reload.Content)
-				applyProviderEnv(job, reload)
+				if applyProviderEnv(job, reload) {
+					envChanged = true
+				}
 			}
 			pendingReloads = nil
+			if prevMode != job.Agent.PermissionMode || envChanged {
+				server.invalidate()
+			}
 			emit(evSystem, map[string]interface{}{"subtype": "resumed", "reason": "config_changed"})
 		}
 	}
@@ -256,10 +265,14 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				emit(evInterrupt, map[string]interface{}{})
 			}
 		case "reload":
+			prevMode := job.Agent.PermissionMode
 			applyRuntimeReload(job, resp.Content)
-			// No re-spawn: OpenCode runs one child per turn, so the next one is already
-			// launched with whatever environment job.Agent holds by then.
-			applyProviderEnv(job, resp)
+			envChanged := applyProviderEnv(job, resp)
+			if prevMode != job.Agent.PermissionMode || envChanged {
+				// Tear down any warm per-session OpenCode 2 loopback server so the
+				// next turn starts a fresh server with the new permission mode / env.
+				server.invalidate()
+			}
 			emit(evSystem, map[string]interface{}{"subtype": "resumed", "reason": "config_changed"})
 		case "diff":
 			reportOpenCodeDiff(inboxCtx, t, job)
@@ -407,6 +420,24 @@ var openCodeVersionCache struct {
 	major int
 }
 
+// seedOpenCodeVersionCache records the major version from a verified version string
+// (such as tool-versions.json) for binPath so the first OpenCode turn does not spawn
+// `opencode --version`.
+func seedOpenCodeVersionCache(binPath, version string) {
+	major, ok := openCodeMajorFromVersion(firstLine(version))
+	if !ok {
+		return
+	}
+	info, err := os.Stat(binPath)
+	if err != nil {
+		return
+	}
+	key := fmt.Sprintf("%s|%d|%d", binPath, info.Size(), info.ModTime().UnixNano())
+	openCodeVersionCache.Lock()
+	openCodeVersionCache.key, openCodeVersionCache.major = key, major
+	openCodeVersionCache.Unlock()
+}
+
 // openCodeMajorVersion reports which OpenCode CLI generation binPath is. OpenCode 2 (GitHub
 // releases from v2.3.0, 2026-11) rewrote the CLI: `--pure`, `--dir`, `--variant` and
 // `models --verbose` are gone, and every command talks to a shared background service unless
@@ -429,6 +460,14 @@ func openCodeMajorVersion(ctx context.Context, binPath string) int {
 		return major
 	}
 	openCodeVersionCache.Unlock()
+	if ver, ok := manifestEngineVersion(providerOpenCode, binPath); ok {
+		if major, ok := openCodeMajorFromVersion(firstLine(ver)); ok {
+			openCodeVersionCache.Lock()
+			openCodeVersionCache.key, openCodeVersionCache.major = key, major
+			openCodeVersionCache.Unlock()
+			return major
+		}
+	}
 	pctx, cancel := context.WithTimeout(ctx, engineVersionTimeout)
 	defer cancel()
 	out, err := engineCommandContext(pctx, binPath, "--version").Output()
@@ -460,15 +499,26 @@ func openCodeMajorFromVersion(version string) (int, bool) {
 }
 
 func openCodeCommandArgs(job *ClaimedSession, execDir string, filePaths []string, agentName string, major int) []string {
+	return openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
+}
+
+func openCodeCommandArgsWithAttach(job *ClaimedSession, execDir string, filePaths []string, agentName string, major int, attachURL string) []string {
 	var args []string
 	if major >= 2 {
-		// OpenCode 2 has no --pure: repository plugins are kept out by OPENCODE_DISABLE_PROJECT_CONFIG
-		// (openCodeProjectConfigFlag). --standalone gives the turn a private server that reads this
-		// process's environment and dies with it; without it the turn runs inside a background
-		// service shared by every caller, which outlives the session's process tree and never sees
-		// the session's own XDG_CONFIG_HOME or OPENCODE_CONFIG_CONTENT. There is no --dir either:
-		// the working directory, which the caller sets to execDir, is the directory it runs in.
-		args = []string{"run", "--standalone", "--format=json", "--thinking", "--agent=" + agentName}
+		if attachURL != "" {
+			// Attach to this session supervisor's private loopback `opencode serve`
+			// so the Bun runtime and MCP connections stay warm across turn 2+ while
+			// preserving strict per-session isolation.
+			args = []string{"run", "--attach=" + attachURL, "--format=json", "--thinking", "--agent=" + agentName}
+		} else {
+			// OpenCode 2 has no --pure: repository plugins are kept out by OPENCODE_DISABLE_PROJECT_CONFIG
+			// (openCodeProjectConfigFlag). --standalone gives the turn a private server that reads this
+			// process's environment and dies with it; without it the turn runs inside a background
+			// service shared by every caller, which outlives the session's process tree and never sees
+			// the session's own XDG_CONFIG_HOME or OPENCODE_CONFIG_CONTENT. There is no --dir either:
+			// the working directory, which the caller sets to execDir, is the directory it runs in.
+			args = []string{"run", "--standalone", "--format=json", "--thinking", "--agent=" + agentName}
+		}
 	} else {
 		// --pure prevents repository plugins from executing outside Orbit's tool policy.
 		args = []string{"--pure", "run", "--format=json", "--thinking", "--agent=" + agentName, "--dir=" + execDir}
@@ -577,54 +627,7 @@ func openCodeBaseConfigModel(job *ClaimedSession) string {
 	return strings.TrimSpace(config.Model)
 }
 
-func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn) openCodeTurnResult {
-	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
-	if ctx.Err() != nil {
-		return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
-	}
-	var escaping []string
-	if openCodeGuardedMode(job.Agent.PermissionMode) {
-		var err error
-		if escaping, err = openCodeEscapingWorkspacePaths(execDir); err != nil {
-			message := "refusing unsafe OpenCode workspace: " + err.Error()
-			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
-			emit(evError, map[string]interface{}{"message": message})
-			return result
-		}
-		if len(escaping) > 0 {
-			// Denied below in the agent's permission map rather than failing the turn: a
-			// checkout may legitimately link a vendor dir (Orbit's own worktrees symlink
-			// node_modules), and refusing outright would make those sessions unusable.
-			emit(evSystem, map[string]interface{}{
-				"subtype": "workspace_symlinks_denied",
-				"paths":   escaping,
-			})
-		}
-	}
-	// The turn runs the binary whose version was read, not whatever PATH names a moment later.
-	binPath, err := exec.LookPath(providerOpenCode)
-	if err != nil {
-		binPath = providerOpenCode
-	}
-	major := openCodeMajorVersion(ctx, binPath)
-	agentName, err := newOpenCodeAgentName()
-	if err != nil {
-		message := "create isolated OpenCode agent name: " + err.Error()
-		result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
-		emit(evError, map[string]interface{}{"message": message})
-		return result
-	}
-	configContent, err := openCodeConfigContent(job, scratchDir, agentName, escaping)
-	if err == nil && major >= 2 && !openCodeGuardedMode(job.Agent.PermissionMode) {
-		configContent, err = openCodeWithProjectInstructions(configContent, execDir)
-	}
-	if err != nil {
-		result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", err.Error(), err.Error()
-		emit(evError, map[string]interface{}{"message": err.Error()})
-		return result
-	}
-	cmd := engineCommandContext(ctx, binPath, openCodeCommandArgs(job, execDir, filePaths, agentName, major)...)
-	cmd.Dir = execDir
+func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent string, major int) []string {
 	// A session's configuration directory is its own. OpenCode always merges the machine's global
 	// configuration (~/.config/opencode/opencode.json…), which can carry mcp servers, plugins
 	// (npm modules — arbitrary code), instructions and agents: capability that belongs to whoever
@@ -634,7 +637,7 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 	// XDG_CONFIG_HOME moves the configuration directory; the data directory, where the sign-in
 	// lives, is a different variable and stays put.
 	_ = os.MkdirAll(openCodeConfigDir(scratchDir), machineHomePerm)
-	cmd.Env = replaceEnv(envWithAgent(job.Agent.Env), map[string]string{
+	env := replaceEnv(envWithAgent(job.Agent.Env), map[string]string{
 		"PWD":                         execDir,
 		"XDG_CONFIG_HOME":             openCodeConfigDir(scratchDir),
 		"OPENCODE_CONFIG_CONTENT":     configContent,
@@ -668,8 +671,8 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 		envSpawnDepth:                     strconv.Itoa(job.SpawnDepth),
 	})
 	if isLandingReadOnlySession(job) {
-		cmd.Env = append(withoutOrbitGitCredential(cmd.Env), envSessionRole+"="+job.OpenedBy)
-		cmd.Env = append(cmd.Env, readOnlySessionGitEnv()...)
+		env = append(withoutOrbitGitCredential(env), envSessionRole+"="+job.OpenedBy)
+		env = append(env, readOnlySessionGitEnv()...)
 	}
 	// Runner-hosted background jobs (mcp__orbit__bg_run), for `orbit mcp` to
 	// inherit; also written into the MCP server's own environment block by
@@ -684,27 +687,225 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 	// An agent's `cmd &` still dies with the engine, and note that OpenCode spawns
 	// its shell tool with detached:true (its own process group), which is the case
 	// terminateSessionProcessTree's ppid walk exists to catch. Stage 4 verdict.
-	cmd.Env = append(cmd.Env, bgJobEnvPairs(job.SessionID)...)
+	env = append(env, bgJobEnvPairs(job.SessionID)...)
 	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
-	cmd.Env = browserOpenerEnv(cmd.Env, job.BrowserEnabled)
+	return browserOpenerEnv(env, job.BrowserEnabled)
+}
+
+func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn) openCodeTurnResult {
+	return runOpenCodeTurnWithServer(ctx, job, execDir, scratchDir, prompt, filePaths, emit, nil)
+}
+
+func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn, server *openCodeSessionServer) openCodeTurnResult {
+	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
+	if ctx.Err() != nil {
+		return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
+	}
+	var escaping []string
+	if openCodeGuardedMode(job.Agent.PermissionMode) {
+		var err error
+		if escaping, err = openCodeEscapingWorkspacePaths(execDir); err != nil {
+			message := "refusing unsafe OpenCode workspace: " + err.Error()
+			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
+			emit(evError, map[string]interface{}{"message": message})
+			return result
+		}
+		if len(escaping) > 0 {
+			// Denied below in the agent's permission map rather than failing the turn: a
+			// checkout may legitimately link a vendor dir (Orbit's own worktrees symlink
+			// node_modules), and refusing outright would make those sessions unusable.
+			emit(evSystem, map[string]interface{}{
+				"subtype": "workspace_symlinks_denied",
+				"paths":   escaping,
+			})
+		}
+	}
+	// The turn runs the binary whose version was read, not whatever PATH names a moment later.
+	binPath, err := exec.LookPath(providerOpenCode)
+	if err != nil {
+		binPath = providerOpenCode
+	}
+	major := openCodeMajorVersion(ctx, binPath)
+	if ctx.Err() != nil {
+		return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
+	}
+
+	buildConfig := func(agentName string) (string, []string, error) {
+		configContent, cfgErr := openCodeConfigContent(job, scratchDir, agentName, escaping)
+		if cfgErr == nil && major >= 2 && !openCodeGuardedMode(job.Agent.PermissionMode) {
+			configContent, cfgErr = openCodeWithProjectInstructions(configContent, execDir)
+		}
+		if cfgErr != nil {
+			return "", nil, cfgErr
+		}
+		return configContent, openCodeBaseEnv(job, execDir, scratchDir, configContent, major), nil
+	}
+
+	var agentName string
+	var baseEnv []string
+
+	if major >= 2 && server != nil {
+		reusedName := server.reuseAgentName()
+		if reusedName != "" {
+			agentName = reusedName
+		} else {
+			agentName, err = newOpenCodeAgentName()
+			if err != nil {
+				message := "create isolated OpenCode agent name: " + err.Error()
+				result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
+				emit(evError, map[string]interface{}{"message": message})
+				return result
+			}
+		}
+		_, baseEnv, err = buildConfig(agentName)
+		if err != nil {
+			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", err.Error(), err.Error()
+			emit(evError, map[string]interface{}{"message": err.Error()})
+			return result
+		}
+		fingerprint := openCodeServerFingerprint(binPath, execDir, scratchDir, job, escaping, baseEnv)
+		running, srvErr := server.acquire(ctx, fingerprint, func(reuseMismatch bool) (openCodeServerSpec, error) {
+			if reuseMismatch && reusedName != "" {
+				freshName, nameErr := newOpenCodeAgentName()
+				if nameErr != nil {
+					return openCodeServerSpec{}, fmt.Errorf("create isolated OpenCode agent name: %w", nameErr)
+				}
+				_, freshEnv, cfgErr := buildConfig(freshName)
+				if cfgErr != nil {
+					return openCodeServerSpec{}, cfgErr
+				}
+				agentName = freshName
+				baseEnv = freshEnv
+				fingerprint = openCodeServerFingerprint(binPath, execDir, scratchDir, job, escaping, baseEnv)
+			}
+			return openCodeServerSpec{
+				BinPath:     binPath,
+				ExecDir:     execDir,
+				AgentName:   agentName,
+				BaseEnv:     baseEnv,
+				Fingerprint: fingerprint,
+			}, nil
+		})
+		if ctx.Err() != nil {
+			if running != nil {
+				server.release(running, false)
+			}
+			return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
+		}
+		if srvErr == nil && running != nil {
+			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
+			attachEnv := replaceEnv(baseEnv, map[string]string{
+				"OPENCODE_SERVER_USERNAME": openCodeServerUsername,
+				"OPENCODE_SERVER_PASSWORD": running.password,
+			})
+			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, true, true)
+			if ctx.Err() != nil {
+				// Interrupt/cancel/end must also reap the private server so no tool
+				// subprocess spawned by the server can outlive the cancelled turn.
+				server.release(running, false)
+				return outcome.result
+			}
+			if outcome.failedBefore {
+				logln("opencode attach failed for", job.SessionID+"; falling back to --standalone:", outcome.failReason)
+				server.release(running, false)
+			} else {
+				keepWarm := running.alive() && outcome.scannerErr == nil && (outcome.waitErr == nil || outcome.result.Subtype == "error")
+				server.release(running, keepWarm)
+				return outcome.result
+			}
+		} else if srvErr != nil {
+			logln("opencode private server startup failed for", job.SessionID+"; falling back to --standalone:", srvErr)
+		}
+	} else {
+		if server != nil {
+			server.invalidate()
+		}
+		agentName, err = newOpenCodeAgentName()
+		if err != nil {
+			message := "create isolated OpenCode agent name: " + err.Error()
+			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
+			emit(evError, map[string]interface{}{"message": message})
+			return result
+		}
+		_, baseEnv, err = buildConfig(agentName)
+		if err != nil {
+			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", err.Error(), err.Error()
+			emit(evError, map[string]interface{}{"message": err.Error()})
+			return result
+		}
+	}
+
+	args := openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
+	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, false, false).result
+}
+
+type openCodeExecOutcome struct {
+	result       openCodeTurnResult
+	sawEvent     bool
+	failedBefore bool
+	failReason   string
+	waitErr      error
+	scannerErr   error
+}
+
+func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attached bool, allowFallback bool) openCodeExecOutcome {
+	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
+	cmd := engineCommandContext(ctx, binPath, args...)
+	cmd.Dir = execDir
+	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)
 	configureSessionProcessTree(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return failedOpenCodeSpawn("stdout", err, emit)
+		if allowFallback {
+			return openCodeExecOutcome{failedBefore: true, failReason: "stdout pipe: " + err.Error()}
+		}
+		return openCodeExecOutcome{result: failedOpenCodeSpawn("stdout", err, emit)}
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return failedOpenCodeSpawn("stderr", err, emit)
-	}
-	if err := startSessionEngine(cmd, job.SessionID); err != nil {
-		if ctx.Err() != nil {
-			return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
+		if allowFallback {
+			return openCodeExecOutcome{failedBefore: true, failReason: "stderr pipe: " + err.Error()}
 		}
-		return failedOpenCodeSpawn("process", err, emit)
+		return openCodeExecOutcome{result: failedOpenCodeSpawn("stderr", err, emit)}
+	}
+	if attached {
+		err = startSessionProcess(cmd)
+		if err == nil {
+			trackMemoryRoots(job.SessionID, false, cmd.Process.Pid)
+		}
+	} else {
+		err = startSessionEngine(cmd, job.SessionID)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return openCodeExecOutcome{result: cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)}
+		}
+		if allowFallback {
+			return openCodeExecOutcome{failedBefore: true, failReason: err.Error()}
+		}
+		return openCodeExecOutcome{result: failedOpenCodeSpawn("process", err, emit)}
 	}
 	if spawned := subagentSpawnedHook(ctx); spawned != nil {
 		spawned(cmd)
+	}
+
+	var stderrMu sync.Mutex
+	stderrLive := !allowFallback
+	var bufferedStderr []string
+	flushBufferedStderr := func() {
+		stderrMu.Lock()
+		if stderrLive {
+			stderrMu.Unlock()
+			return
+		}
+		pending := bufferedStderr
+		bufferedStderr = nil
+		stderrLive = true
+		stderrMu.Unlock()
+		for _, line := range pending {
+			emit(evSystem, map[string]interface{}{"stderr": line})
+		}
 	}
 
 	var stderrWG sync.WaitGroup
@@ -714,7 +915,15 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 		scanner := bufio.NewScanner(stderr)
 		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 		for scanner.Scan() {
-			emit(evSystem, map[string]interface{}{"stderr": stripANSI(scanner.Text()) + "\n"})
+			line := stripANSI(scanner.Text()) + "\n"
+			stderrMu.Lock()
+			if stderrLive {
+				stderrMu.Unlock()
+				emit(evSystem, map[string]interface{}{"stderr": line})
+			} else {
+				bufferedStderr = append(bufferedStderr, line)
+				stderrMu.Unlock()
+			}
 		}
 	}()
 
@@ -723,6 +932,7 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 	// Occupancy accumulates over the turn's steps but only ships with turn_end; report it as it
 	// moves so a long turn's gauge isn't stuck at its pre-turn reading.
 	var ctxPing contextPinger
+	sawEvent := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -733,15 +943,54 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 			logln("opencode emitted invalid JSON:", firstLine(line))
 			continue
 		}
+		if !sawEvent {
+			sawEvent = true
+			if allowFallback {
+				flushBufferedStderr()
+			}
+		}
 		handleOpenCodeEvent(event, emit, &result)
 		ctxPing.ping(emit, result.ContextTokens, job)
 	}
 	waitErr := waitSessionProcessTree(cmd)
 	stderrWG.Wait()
+	scanErr := scanner.Err()
 	if ctx.Err() != nil {
 		applyOpenCodeCancellation(ctx, &result)
-	} else if scanner.Err() != nil && result.Status == stSucceeded {
-		result.Status, result.Subtype, result.Error = stFailed, "stream_error", scanner.Err().Error()
+		return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
+	}
+	if allowFallback && !sawEvent && (scanErr != nil || waitErr != nil) {
+		var reasonParts []string
+		if scanErr != nil {
+			reasonParts = append(reasonParts, scanErr.Error())
+		}
+		if waitErr != nil {
+			reasonParts = append(reasonParts, waitErr.Error())
+		}
+		stderrMu.Lock()
+		if len(bufferedStderr) > 0 {
+			tailStart := 0
+			if len(bufferedStderr) > 5 {
+				tailStart = len(bufferedStderr) - 5
+			}
+			tail := strings.TrimSpace(strings.Join(bufferedStderr[tailStart:], ""))
+			if tail != "" {
+				reasonParts = append(reasonParts, tail)
+			}
+		}
+		stderrMu.Unlock()
+		return openCodeExecOutcome{
+			failedBefore: true,
+			failReason:   strings.Join(reasonParts, ": "),
+			waitErr:      waitErr,
+			scannerErr:   scanErr,
+		}
+	}
+	if allowFallback {
+		flushBufferedStderr()
+	}
+	if scanErr != nil && result.Status == stSucceeded {
+		result.Status, result.Subtype, result.Error = stFailed, "stream_error", scanErr.Error()
 		emit(evError, map[string]interface{}{"message": result.Error})
 	} else if waitErr != nil && result.Status == stSucceeded {
 		result.Status, result.Subtype, result.Error = stFailed, "process_error", waitErr.Error()
@@ -750,7 +999,7 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 	if result.Result == "" {
 		result.Result = result.Error
 	}
-	return result
+	return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
 }
 
 func cancelledOpenCodeTurn(ctx context.Context, runtimeSessionID string) openCodeTurnResult {

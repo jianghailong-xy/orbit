@@ -53,8 +53,10 @@ final class MacSessionListStyleWiringTests: XCTestCase {
                       "macOS section headers match web's 12px semibold weight")
         XCTAssertTrue(mac.contains(".foregroundStyle(OrbitTokens.Palette.text4)"),
                       "macOS section headers use --text-4")
-        XCTAssertTrue(mac.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter + 2)"),
-                      "macOS section headers align with paneGutter + 2pt like web")
+        XCTAssertTrue(mac.contains(".padding(.leading, OrbitTokens.Space.listRowPaneLeading + 2)"),
+                      "macOS section headers compensate for NSTableView's 8pt leading inset to align at paneGutter + 2pt like web")
+        XCTAssertTrue(mac.contains(".padding(.trailing, OrbitTokens.Space.listRowPaneTrailing + 2)"),
+                      "macOS section headers compensate for NSTableView's 9pt trailing inset to align at paneGutter + 2pt like web")
         XCTAssertFalse(mac.contains("Section {"),
                        "macOS TitledListSection must not wrap in Section, which emits an implicit floating AppKit group row in List(.plain)")
         XCTAssertFalse(mac.contains("header:"),
@@ -72,15 +74,17 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(rowBody.contains(".listRowSeparator(.hidden)"))
         XCTAssertTrue(rowBody.contains(".listRowBackground(Color.clear)"))
 
-        let highlight = try slice(shell, from: "private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {", to: "#endif")
+        let highlight = try slice(shell, from: "private struct MacSessionRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains("@State private var hovering = false"),
                       "hover state stays isolated inside MacSessionRowHighlight")
         XCTAssertTrue(highlight.contains("OrbitTokens.Palette.bgHover"),
                       "bottom hairline uses --bg-hover")
         XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)"),
                       "row hover and selection fills draw directly via orbitListRowContentBackground")
-        XCTAssertTrue(highlight.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter)"),
-                      "session rows align to the 20pt pane gutter")
+        XCTAssertTrue(highlight.contains(".padding(.leading, OrbitTokens.Space.listRowPaneLeading)"),
+                      "session rows compensate for NSTableView's 8pt leading inset to align flush with the 20pt pane gutter")
+        XCTAssertTrue(highlight.contains(".padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)"),
+                      "session rows compensate for NSTableView's 9pt trailing inset to align flush with the 20pt pane gutter")
         XCTAssertFalse(highlight.contains(".listRowInsets("),
                        "listRowInsets must live on SessionListRow directly, not inside MacSessionRowHighlight")
         XCTAssertFalse(highlight.contains(".listRowSeparator("),
@@ -202,7 +206,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
                        "macOS folder rows omit the raw session count like web")
         XCTAssertTrue(macRow.contains("OrbitTokens.Palette.text1"), "folder name uses --text-1")
         XCTAssertTrue(macRow.contains("OrbitTokens.Palette.text4"), "folder chevron uses --text-4")
-        XCTAssertTrue(macRow.contains(".font(.system(size: 10, weight: .semibold))"),
+        XCTAssertTrue(macRow.contains(".font(.orbitMicroLabel.weight(.semibold))"),
                       "folder chevron matches web's 10px chevron")
         XCTAssertTrue(macRow.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"),
                       "folder rows carry the same 8pt horizontal inset as session rows")
@@ -219,6 +223,10 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         let listRow = try slice(agents, from: "private func folderListRow(", to: "private func timeSection(")
         XCTAssertTrue(listRow.contains(".environment(\\.folderRowShowsDivider, !last)"),
                       "the last folder row drops its bottom divider above Pinned / Today")
+        XCTAssertTrue(listRow.contains(".padding(.leading, OrbitTokens.Space.listRowPaneLeading)"),
+                      "folder rows compensate for NSTableView's 8pt leading inset to align flush with the 20pt pane gutter")
+        XCTAssertTrue(listRow.contains(".padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)"),
+                      "folder rows compensate for NSTableView's 9pt trailing inset to align flush with the 20pt pane gutter")
         let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
         XCTAssertTrue(macHeader.contains(".padding(.bottom, 8)"),
                       "macListHeader keeps web's 8pt gap under the search field")

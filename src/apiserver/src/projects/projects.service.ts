@@ -2261,6 +2261,7 @@ export class ProjectsService {
     this.realtime?.publishForUser(
       ownerId, RunEventType.PROJECT_CRITERIA_DECISIONS_CHANGED, projectId,
     );
+    this.push?.scheduleBadgeSync(ownerId);
 
     // After the commit, and outside it, for `confirmStandardSet`'s reason: the projection reads
     // committed rows, it decides nothing about whether this decision was allowed, and a projection
@@ -4181,6 +4182,9 @@ export class ProjectsService {
         // And the same applied edit may have reworded or deleted a criterion some task's unanswered
         // evidence is bound to: told to whoever can file it again, after the commit.
         await this.tellUndecidableEvidenceOfProject(ownerId, id);
+      }
+      if (dto.status === ProjectStatus.DONE || dto.status === ProjectStatus.CANCELLED) {
+        this.push?.scheduleBadgeSync(ownerId);
       }
       // Spread rather than nested, and only when there IS one: a caller whose edit was applied
       // sees exactly the response it saw before this existed, and a caller whose edit was held

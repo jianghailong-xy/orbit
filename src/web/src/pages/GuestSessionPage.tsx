@@ -1,4 +1,4 @@
-import { ArrowUpOutlined, CloseOutlined, LoadingOutlined, PictureOutlined } from '@ant-design/icons';
+import { CloseOutlined } from '@ant-design/icons';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
@@ -15,6 +15,7 @@ import {
   retryGuestTurnTranslation,
   sendGuestTurn,
   sendGuestTurnAsWritten,
+  steerGuestTurn,
   uploadGuestAttachment,
   type GuestSessionNow,
   type SharedEvent,
@@ -22,6 +23,7 @@ import {
 import {
   GUEST_TURNS_CHANGED_FRAME,
   type GuestQueuedTurn,
+  type SessionTurnIntent,
   type SessionTurnPlacement,
   type TranslationActionResponse,
 } from '@orbit/shared';
@@ -35,24 +37,33 @@ import {
   StreamingDraftsCtx,
   TaskActivityCtx,
   Transcript,
+  TranscriptReplyCtx,
+  type TranscriptReplyQuote,
   type TurnImage,
 } from '../components/Transcript';
 import { type TranslationActions, TranslationCtx } from '../components/TranslationParts';
-import { Image } from '../components/ui/Image';
+import {
+  optimizedSendOf,
+  type OptimizedInsert,
+  type PromptOptimizerTarget,
+} from '../components/PromptOptimizer';
 import { Tooltip } from '../components/ui/Tooltip';
 import {
-  ALLOWED_IMAGE_TYPES,
   type ComposerImage,
   QueuedTurnMeta,
+  SessionComposer,
   useComposerImages,
 } from '../components/WorkspaceView';
 import { transcriptTaskActivity } from '../lib/backgroundShells';
+import { isCurrentWorkUnavailable } from '../lib/composerSendState';
 import { memoizeEventFull } from '../lib/eventFull';
 import { meQuery } from '../lib/queries';
 import { newRunRequestToken } from '../lib/runRequestToken';
 import { supersedesLiveDrafts } from '../lib/steerDelivery';
 import {
   isSessionLive,
+  isSessionQueued,
+  isSessionWorking,
   sessionLifecycleStateOf,
   type SessionStateSource,
 } from '../lib/sessionState';
@@ -109,14 +120,75 @@ interface SentTurn {
 /** What the guest door answers for every session the caller cannot reply in (§4): removed, left, Trash or deleted. */
 export const GUEST_NOT_SHARED = 'This conversation is no longer shared with you.';
 
-/** The guest page's words for each state of the session (docs/session-guests-design.md §4). */
+/** The guest page's words for each state of the session (docs/session-guests-design.md §4; project 3504qZwKVUy7ccEQYo3HR, D3). */
 export const guestCopy = {
   placeholder: (owner: string) => `Message ${owner}’s agent…`,
-  runsOn: (owner: string) => `Runs on ${owner}’s machine`,
   waiting: (owner: string) => `Waiting for ${owner} to approve`,
-  waitsItsTurn: 'Your message waits its turn',
   restarts: (owner: string) => `Send to continue — this restarts the session on ${owner}’s machine.`,
 };
+
+const GUEST_MODE_WORDS: Record<string, string> = {
+  default: 'Default',
+  plan: 'Plan',
+  acceptEdits: 'Accept edits',
+  auto: 'Auto',
+  dontAsk: "Don't ask",
+  bypassPermissions: 'Bypass',
+};
+
+/** One read-only line about the owner's limits (project 3504qZwKVUy7ccEQYo3HR, D3): whose agent, mode word, who approves. */
+export function guestLimitsLine(owner: string, permissionMode?: string | null): string {
+  const modeWord = permissionMode ? (GUEST_MODE_WORDS[permissionMode] ?? permissionMode) : null;
+  return [
+    `${owner}’s agent`,
+    ...(modeWord ? [modeWord] : []),
+    `${owner} approves risky steps`,
+  ].join(' · ');
+}
+
+const GUEST_HISTORY_PREFIX = 'orbit.guestComposerHistory:';
+const GUEST_HISTORY_MAX = 100;
+const guestHistoryKey = (userId: string, sessionId: string) => `${GUEST_HISTORY_PREFIX}${userId}:${sessionId}`;
+function loadGuestHistory(userId: string | undefined, sessionId: string): string[] {
+  if (!userId) return [];
+  try {
+    const arr = JSON.parse(localStorage.getItem(guestHistoryKey(userId, sessionId)) ?? '[]');
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function pushGuestHistory(userId: string | undefined, sessionId: string, entry: string): void {
+  if (!userId) return;
+  const trimmed = entry.trim();
+  if (!trimmed) return;
+  const list = loadGuestHistory(userId, sessionId);
+  if (list[list.length - 1] === trimmed) return;
+  list.push(trimmed);
+  while (list.length > GUEST_HISTORY_MAX) list.shift();
+  try {
+    localStorage.setItem(guestHistoryKey(userId, sessionId), JSON.stringify(list));
+  } catch {
+    // ignore quota/serialization errors — history is best-effort
+  }
+}
+
+/** Single-line banner text for a quoted transcript message above the composer. */
+function replyQuoteBanner(text: string): string {
+  const compact = text.replace(/\s+/g, ' ').trim();
+  const preview = compact.length > 100 ? `${compact.slice(0, 99)}…` : compact;
+  return `Replying to: "${preview}"`;
+}
+
+/** Prepend the quoted message as a Markdown blockquote ahead of the guest's reply. */
+function formatQuotedMessage(quote: string, body: string): string {
+  const quoted = quote
+    .trim()
+    .split('\n')
+    .map((line) => `> ${line}`)
+    .join('\n');
+  return body ? `${quoted}\n\n${body}` : quoted;
+}
 
 /** A guest page names nothing outside the conversation: every link it holds is drawn as its words. */
 const NOTHING_ELSE_SHARED: PublicLinkResolver = () => null;
@@ -171,15 +243,21 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   const [now, setNow] = useState<GuestSessionNow | null>(null);
   const [gone, setGone] = useState(false);
   const [draft, setDraft] = useState('');
+  const [histIdx, setHistIdx] = useState(-1);
+  const [histDraft, setHistDraft] = useState('');
+  const [replyQuote, setReplyQuote] = useState<TranscriptReplyQuote | null>(null);
+  const [optimizedInsert, setOptimizedInsert] = useState<OptimizedInsert | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [steeringTurns, setSteeringTurns] = useState<ReadonlySet<string>>(() => new Set());
   const [images, setImages] = useState<ComposerImage[]>([]);
   const [dragging, setDragging] = useState(false);
-  const imageInputRef = useRef<HTMLInputElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
   const uploadImage = useCallback((file: File) => uploadGuestAttachment(sessionId, file), [sessionId]);
   // The owner composer's staging, held to its pictures and sent through the guest door.
   const { addImage, removeImage } = useComposerImages(true, sessionId, setImages, { upload: uploadImage, imagesOnly: true });
-  const readyIds = images.flatMap((im) => (im.status === 'done' && im.id ? [im.id] : []));
+  const readyImages = images.filter((im) => im.status === 'done' && im.id);
+  const readyIds = readyImages.map((im) => im.id as string);
   const uploading = images.some((im) => im.status === 'uploading');
   const addFiles = (files: File[]) => files.forEach((f) => void addImage(f));
   // Bumped by a send, so the follow loop asks at once for the echo and the run it started.
@@ -207,6 +285,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   const [draftsAfter, setDraftsAfter] = useState<number | null>(null);
 
   // The guest's own words read `You`, as the owner's read in their own app; anyone else's keep `From <name>`.
+  const myId = me.data?.id;
   const myName = me.data?.name?.trim() || null;
   const events = useMemo(() => {
     const read = [...older, ...(data?.events ?? []), ...newer];
@@ -219,6 +298,38 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       : read;
     return all;
   }, [older, data, newer, myName]);
+  // ↑/↓ recalls only THIS guest's own earlier messages (from the shared transcript plus what they sent here),
+  // never the owner's or another guest's messages, and never the owner's localStorage key.
+  const recallHistory = useCallback((): readonly string[] => {
+    const out: string[] = [];
+    const append = (raw: unknown) => {
+      if (typeof raw !== 'string') return;
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      if (out[out.length - 1] !== trimmed) out.push(trimmed);
+    };
+    for (const ev of events) {
+      if (ev.type === 'user' && ev.payload?.sentByReader === true) {
+        append(ev.payload.translation?.original ?? ev.payload.text);
+      }
+    }
+    for (const item of loadGuestHistory(myId, sessionId)) {
+      append(item);
+    }
+    return out;
+  }, [events, myId, sessionId]);
+  const onReplyMessage = useCallback((quote: TranscriptReplyQuote) => {
+    setReplyQuote(quote);
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, []);
+  const promptOptimizer = useMemo<PromptOptimizerTarget>(
+    () => ({
+      guestSessionId: sessionId,
+      onInserted: setOptimizedInsert,
+      onGone: () => setGone(true),
+    }),
+    [sessionId],
+  );
   // The guest's messages the runner has not echoed yet — what the door lists and what this page just sent — drawn
   // below everything read, headed `You` as the echo will be: a held one with how its translation stands under it, any
   // other with the queue's line (QueuedTurnMeta): a message behind a running turn is echoed only when its own turn
@@ -566,9 +677,18 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   }, [head?.title]);
 
   const canSend = (!!draft.trim() || readyIds.length > 0) && !uploading && !sending;
-  const send = () => {
-    const content = draft.trim();
+  const send = (intentOverride?: SessionTurnIntent) => {
+    const typed = draft.trim();
     if (!canSend) return;
+    const activeQuote = replyQuote;
+    const activeOptimized = optimizedInsert;
+    const content = activeQuote ? formatQuotedMessage(activeQuote.text, typed) : typed;
+    const uneditedOptimized = activeOptimized !== null && typed === activeOptimized.text.trim();
+    const optimized = uneditedOptimized
+      ? activeQuote && activeOptimized.translation !== undefined
+        ? { optimizedTranslation: formatQuotedMessage(activeQuote.text, activeOptimized.translation) }
+        : optimizedSendOf(activeOptimized)
+      : undefined;
     const sentImages = images;
     setSending(true);
     setSendError(null);
@@ -580,13 +700,20 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     if (content || previews.length) {
       setSent((prev) => [...prev, { key, text: content, ts: new Date().toISOString(), images: previews }]);
     }
+    if (typed) pushGuestHistory(myId, sessionId, typed);
+    setHistIdx(-1);
+    setHistDraft('');
     setDraft('');
+    setReplyQuote(null);
+    setOptimizedInsert(null);
     setImages((prev) => prev.filter((im) => !sentImages.includes(im)));
     followRef.current = true;
     sendGuestTurn(sessionId, {
       clientTurnId: key,
       content,
+      ...(intentOverride === 'NEXT_TURN' ? { intent: 'NEXT_TURN' as const } : {}),
       ...(readyIds.length ? { attachmentIds: readyIds } : {}),
+      ...optimized,
     })
       .then(({ turnId, placement }) => {
         awaitingEchoRef.current.set(turnId, Date.now() + ECHO_POLL_FOR_MS);
@@ -596,12 +723,53 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       .catch((e) => {
         setSent((prev) => prev.filter((turn) => turn.key !== key));
         // Not sent: the words go back to the composer, unless something new was typed meanwhile.
-        setDraft((current) => (current.trim() ? current : content));
+        setDraft((current) => (current.trim() ? current : typed));
+        if (activeQuote) setReplyQuote((current) => current ?? activeQuote);
+        if (uneditedOptimized) setOptimizedInsert((current) => current ?? activeOptimized);
         setImages((prev) => [...sentImages, ...prev]);
         if (isGone(e)) setGone(true);
         else setSendError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => setSending(false));
+  };
+  // Send one of the guest's own queued messages into the turn running now (POST /guest-sessions/:id/turns/:turnId/steer).
+  const steerQueued = (turnId: string) => {
+    if (steeringTurns.has(turnId)) return Promise.resolve();
+    setSendError(null);
+    setSteeringTurns((s) => new Set(s).add(turnId));
+    return steerGuestTurn(sessionId, turnId)
+      .then((res) => {
+        setSent((prev) =>
+          prev.map((turn) => (turn.turnId === turnId ? { ...turn, placement: res.placement ?? 'steer' } : turn)),
+        );
+        listReadRef.current += 1;
+        showQueued((current) =>
+          current.map((row) => (row.turnId === turnId ? { ...row, kind: 'steer' } : row)),
+        );
+        awaitingEchoRef.current.set(turnId, Date.now() + ECHO_POLL_FOR_MS);
+        setKick((k) => k + 1);
+      })
+      .catch((e) => {
+        if (isGone(e)) {
+          setGone(true);
+        } else if (isCurrentWorkUnavailable(e)) {
+          const reason = e instanceof ApiError ? e.body?.reason : undefined;
+          setSendError(
+            reason === 'STEER_UNSUPPORTED'
+              ? "This agent can't take a message mid-turn. It stays queued for the next turn."
+              : 'The turn is over or being stopped. It stays queued for the next turn.',
+          );
+        } else {
+          setSendError(e instanceof Error ? e.message : String(e));
+        }
+      })
+      .finally(() => {
+        setSteeringTurns((s) => {
+          const next = new Set(s);
+          next.delete(turnId);
+          return next;
+        });
+      });
   };
   // Take back a message still on the queue: it leaves the conversation and its words go back to the composer, unless
   // something new was typed meanwhile. One the runner took first stays, with the server's word why.
@@ -668,8 +836,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   const owner = data.ownerName;
   const completed = sessionLifecycleStateOf(head) === 'COMPLETED';
   const live = isSessionLive(head) && !completed;
+  const running = live && isSessionWorking(head) && !isSessionQueued(head);
   const waiting = live && head.waitingOnOwner === true;
-  const hint = !live ? guestCopy.restarts(owner) : waiting ? guestCopy.waitsItsTurn : guestCopy.runsOn(owner);
+  const limitsLine = guestLimitsLine(owner, head.permissionMode);
 
   const composer = (
     <div className="guest-dock">
@@ -680,12 +849,27 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
             {guestCopy.waiting(owner)}
           </div>
         )}
-        <form
-          className={`guest-composer${dragging ? ' is-dragging' : ''}`}
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
+        {sendError && (
+          <div className="guest-composer-error" role="alert">
+            {sendError}
+          </div>
+        )}
+        {replyQuote && (
+          <div className="composer-replyto">
+            <span className="composer-replyto-icon">↩</span>
+            <span className="composer-replyto-text">{replyQuoteBanner(replyQuote.text)}</span>
+            <button
+              type="button"
+              className="composer-replyto-cancel"
+              onClick={() => setReplyQuote(null)}
+              aria-label="Cancel reply"
+            >
+              <CloseOutlined />
+            </button>
+          </div>
+        )}
+        <div
+          className={`guest-composer-wrap${dragging ? ' is-dragging' : ''}`}
           onDragOver={(e) => {
             if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
             // preventDefault marks the composer a drop target; without it the browser opens the file.
@@ -704,89 +888,35 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
             addFiles(files);
           }}
         >
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept={ALLOWED_IMAGE_TYPES.join(',')}
-            multiple
-            hidden
-            data-testid="guest-image-input"
-            onChange={(e) => {
-              addFiles(Array.from(e.target.files ?? []));
-              e.target.value = '';
-            }}
+          <SessionComposer
+            role="guest"
+            text={draft}
+            setText={setDraft}
+            histIdx={histIdx}
+            setHistIdx={setHistIdx}
+            histDraft={histDraft}
+            setHistDraft={setHistDraft}
+            selectedId={sessionId}
+            recallHistory={recallHistory}
+            images={images}
+            readyImages={readyImages}
+            addImage={addImage}
+            removeImage={removeImage}
+            taRef={taRef}
+            composerPlaceholder={guestCopy.placeholder(owner)}
+            composerDisabled={false}
+            replyTo={replyQuote}
+            onCancelReply={() => setReplyQuote(null)}
+            guestLimitsLine={limitsLine}
+            canSend={canSend}
+            sending={sending}
+            onSend={send}
+            queueOffered={running}
+            defaultSendIntent={running ? 'CURRENT_WORK' : 'NEXT_TURN'}
+            promptOptimizer={promptOptimizer}
           />
-          {images.length > 0 && (
-            <div className="composer-attachments guest-composer-attachments">
-              {images.map((im) => (
-                <span key={im.uid} className="composer-pill composer-attach">
-                  {im.previewUrl && (
-                    <Image className="composer-attach-thumb" src={im.previewUrl} alt="" label={im.name || 'Preview image'} />
-                  )}
-                  {im.status === 'uploading' && (
-                    <span className="composer-attach-spin">
-                      <LoadingOutlined spin />
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="composer-attach-remove"
-                    onClick={() => removeImage(im.uid)}
-                    aria-label="Remove image"
-                  >
-                    <CloseOutlined />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          <textarea
-            className="guest-composer-input"
-            aria-label="Message"
-            placeholder={guestCopy.placeholder(owner)}
-            rows={1}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            // A screenshot pasted from the clipboard is staged as an image; pasted text is left alone.
-            onPaste={(e) => {
-              const files = Array.from(e.clipboardData?.items ?? [])
-                .filter((it) => it.kind === 'file')
-                .map((it) => it.getAsFile())
-                .filter((f): f is File => !!f);
-              if (files.length) {
-                e.preventDefault();
-                addFiles(files);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
-          />
-          <div className="guest-composer-foot">
-            <Tooltip content="Attach image">
-              <button
-                type="button"
-                className="guest-composer-attach"
-                aria-label="Attach image"
-                onClick={() => imageInputRef.current?.click()}
-              >
-                <PictureOutlined />
-              </button>
-            </Tooltip>
-            <span className={`guest-composer-hint${sendError ? ' is-error' : ''}`}>{sendError ?? hint}</span>
-            <button
-              type="submit"
-              className="guest-composer-send"
-              aria-label="Send"
-              disabled={!canSend}
-            >
-              {sending ? <LoadingOutlined spin /> : <ArrowUpOutlined />}
-            </button>
-          </div>
-        </form>
+        </div>
+        {!live && <div className="guest-composer-note">{guestCopy.restarts(owner)}</div>}
       </div>
     </div>
   );
@@ -821,7 +951,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
                 <EventFullCtx.Provider value={fetchFull}>
                   <StreamingDraftsCtx.Provider value={drafts}>
                     <TaskActivityCtx.Provider value={taskActivity}>
-                      <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                      <TranscriptReplyCtx.Provider value={onReplyMessage}>
+                        <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                      </TranscriptReplyCtx.Provider>
                       <TranslationCtx.Provider value={heldActions}>
                         {waitingTurns.map(({ key, turnId, text, held, placement, event }) => (
                           <QueuedUserTurn
@@ -831,7 +963,12 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
                             // A held message has no queue line: the foot under it says how it stands.
                             queued={
                               !held && turnId && (placement === 'queued' || placement === 'steer') ? (
-                                <QueuedTurnMeta placement={placement} onCancel={() => void cancelQueued(turnId, text)} />
+                                <QueuedTurnMeta
+                                  placement={placement}
+                                  onSteer={placement === 'queued' && running ? () => void steerQueued(turnId) : undefined}
+                                  steering={steeringTurns.has(turnId)}
+                                  onCancel={() => void cancelQueued(turnId, text)}
+                                />
                               ) : null
                             }
                           />

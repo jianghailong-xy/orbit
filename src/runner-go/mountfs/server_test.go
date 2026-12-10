@@ -17,6 +17,7 @@ type testLink struct {
 	done    chan struct{}
 	once    *sync.Once
 	latency time.Duration
+	gate    *sync.Mutex // held by a test to stall the writer
 }
 
 func relayPair() (*testLink, *testLink) {
@@ -35,6 +36,10 @@ func (l *testLink) ReadFragment() ([]byte, error) {
 	}
 }
 func (l *testLink) WriteFragment(p []byte) error {
+	if l.gate != nil {
+		l.gate.Lock()
+		l.gate.Unlock()
+	}
 	if l.latency > 0 {
 		time.Sleep(l.latency)
 	}
@@ -53,6 +58,7 @@ type fakeDaemon struct {
 	t                *testing.T
 	s                *Server
 	link             *testLink
+	host             *testLink // the runner's end of the first stream
 	lost             <-chan struct{}
 	open             *OpenBody
 	next, seq, epoch uint64
@@ -95,7 +101,8 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	d := &fakeDaemon{t: t, s: s, next: 1, epoch: 1}
 	host, peer := relayPair()
 	host.latency, peer.latency = latency, latency
-	d.link = peer
+	host.gate = new(sync.Mutex)
+	d.link, d.host = peer, host
 	done := make(chan error, 1)
 	go func() { var err error; d.lost, err = s.Open(host); done <- err }()
 	d.open = d.receive().Body.(*OpenBody)
@@ -225,4 +232,76 @@ func (d *fakeDaemon) attachWithKey(seq uint64, valid, accepted bool) error {
 	mustOK(d.t, <-done)
 	d.until(MsgTypeMode)
 	return nil
+}
+
+// A PONG neither waits for nor queues behind READ data (plan A1): with the stream stalled and
+// more than the high-water mark of READ replies queued, a PING is still answered, and its PONG
+// overtakes the queued data at a message boundary.
+func TestPongOvertakesQueuedReadData(t *testing.T) {
+	root := t.TempDir()
+	big := make([]byte, 6<<20)
+	rand.Read(big)
+	mustOK(t, os.WriteFile(filepath.Join(root, "big"), big, 0644))
+	d := daemon(t, Config{Root: root})
+	d.host.gate.Lock()
+	var reads []*Message
+	for i := range 6 {
+		m := d.makeRequest(OpRead, RequestBody{Path: Path{"big"}, Offset: uint64(i) << 20, Size: 1 << 20})
+		d.send(m)
+		reads = append(reads, m)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		d.s.mu.Lock()
+		queued := d.s.dataBytes
+		d.s.mu.Unlock()
+		if queued >= outHighWater {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d bytes of READ data queued", queued)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 7}})
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		d.s.mu.Lock()
+		ponged := false
+		for _, w := range d.s.out {
+			if m, err := DecodeMessage(w); err == nil && m.Type == MsgTypePong {
+				ponged = true
+			}
+		}
+		d.s.mu.Unlock()
+		if ponged {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no PONG was produced while READ data filled the stream")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	d.host.gate.Unlock()
+	replies := 0
+	for {
+		m := d.receive()
+		if m.Type == MsgTypePong {
+			break
+		}
+		if m.Type == MsgTypeReply {
+			replies++
+		}
+	}
+	if replies > 1 { // at most the one the writer held when the stream stalled
+		t.Fatalf("the PONG came after %d queued READ replies", replies)
+	}
+	for replies < len(reads) {
+		if m := d.receive(); m.Type == MsgTypeReply {
+			if b := m.Body.(*ReplyBody); b.Errno != 0 || len(b.Data) != 1<<20 {
+				t.Fatalf("READ %d: errno %d, %d bytes", m.ID, b.Errno, len(b.Data))
+			}
+			replies++
+		}
+	}
 }

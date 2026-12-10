@@ -31,16 +31,21 @@ export interface SessionRowSwipe {
   fullSwipe: boolean;
 }
 
-/** Whether focus came into a row from the keyboard (Tab, Escape out of its menu), which keeps the row's ⋯ out (the
- *  row's `key-focus` class). Read as focus arrives: a click leaves focus on the row or its ⋯, and the next key pressed
- *  there makes that :focus-visible too, which would bring the ⋯ back with the pointer elsewhere. */
+/** Whether keyboard focus arrived on the row's own ⋯ action (Tab onto ⋯, Escape out of its menu), which keeps
+ *  `.session-right` visible (`key-focus`). Focusing the row itself (↑/↓ selection stepping, Tab onto the row,
+ *  returning to the window) must not reveal the ⋯ while unhovered; reading `:focus-visible` as focus arrives also
+ *  keeps a mouse click on ⋯ from flipping visible on the next key press. */
 export function useRowKeyFocus() {
   const [on, setOn] = useState(false);
   return {
     className: on ? ' key-focus' : '',
-    // React hands the row focus in its ⋯ menu too (a portal): only the row's own elements count, and moving into the
-    // menu does not end the row's.
-    onFocus: (e: ReactFocusEvent<HTMLElement>) => { if (e.currentTarget.contains(e.target)) setOn(e.target.matches(':focus-visible')); },
+    // React hands the row focus in its ⋯ menu too (a portal): only this row's own `.session-right` counts, and
+    // moving focus back to the row body or outside the row clears `key-focus`.
+    onFocus: (e: ReactFocusEvent<HTMLElement>) => {
+      if (!e.currentTarget.contains(e.target)) return;
+      const actions = e.target.closest('.session-right');
+      setOn(actions !== null && e.currentTarget.contains(actions) && e.target.matches(':focus-visible'));
+    },
     onBlur: (e: ReactFocusEvent<HTMLElement>) => {
       if (e.currentTarget.contains(e.target) && !e.currentTarget.contains(e.relatedTarget)) setOn(false);
     },

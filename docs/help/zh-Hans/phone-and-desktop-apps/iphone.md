@@ -7,7 +7,7 @@ iPhone 和 iPad 应用显示与 Web 相同的账户：你的项目、任务、�
 
 ## 安装
 
-应用通过 TestFlight 分发：从 App Store 安装 TestFlight，在其中打开你的 Orbit 邀请，然后安装 Orbit。每个 Orbit 版本都会在那里发布一个构建。
+从 [App Store](https://apps.apple.com/app/id6787379959) 下载 iPhone 和 iPad 版 Orbit，或在电脑上打开 [Download Orbit](orbit:/download) 扫描二维码。更新通过 App Store 自动推送。
 
 ## 登录
 
@@ -25,7 +25,7 @@ iPhone 和 iPad 应用显示与 Web 相同的账户：你的项目、任务、�
 
 ## 审批和问题
 
-审批卡片和确认与 Web 上一样：它们出现在提出请求的会话里，那一行说明它要什么，例如 **Decision for you**。打开会话并回答。请求登录的终端会显示一次性的 **Approve a terminal** 提示，并在 **Machines & models** 下对应机器的页面中等待。参见 [找到需要你处理的事](orbit:/help/projects-and-tasks/find-what-needs-you)。打开[通知](orbit:/help/phone-and-desktop-apps/notifications)，这样你能及时知道。
+审批卡片和确认与 Web 上一样：它们出现在提出请求的会话里，那一行说明它要什么，例如 **Decision for you**。打开会话并回答。参见 [找到需要你处理的事](orbit:/help/projects-and-tasks/find-what-needs-you)。打开[通知](orbit:/help/phone-and-desktop-apps/notifications)，这样你能及时知道。
 
 ## 在 iPad 上
 

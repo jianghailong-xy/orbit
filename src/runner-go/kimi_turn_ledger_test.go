@@ -246,6 +246,69 @@ func TestKimiMessageBehindAnOwnTurnIsAnswered(t *testing.T) {
 	}
 }
 
+// Under `kimi server`, a prompt POSTed while Kimi runs a turn of its own is queued (status
+// "queued"). Stop then cancels the active turn — Kimi's own — and Kimi's cancelActiveTurn aborts its
+// loop with continue: hasUserContinuation, so the queued prompt would run next and its reply would
+// land in the interrupted Orbit turn. Stop must withdraw the queued prompt
+// (POST .../prompts/{prompt_id}:abort) so it never runs.
+func TestKimiServerStopWithdrawsPromptQueuedBehindOwnTurn(t *testing.T) {
+	defer func(prev time.Duration) { kimiForeignTurnWait = prev }(kimiForeignTurnWait)
+	kimiForeignTurnWait = 0 // send at once, so Kimi queues the prompt behind its own turn
+	defer func(prev time.Duration) { kimiServerInterruptGrace = prev }(kimiServerInterruptGrace)
+	kimiServerInterruptGrace = 1500 * time.Millisecond
+	fake := newFakeKimiEngine(t, map[string]interface{}{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]interface{}{"type": "text", "text": "ok"},
+	}).withOwnTurn(20000)
+	t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	home, err := os.MkdirTemp("", "ors")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Setenv("ORBIT_HOME", home)
+	job := &ClaimedSession{
+		SessionID:        "sess-kimi-queued-stop",
+		SessionUUID:      "11111111-2222-3333-4444-555555555562",
+		Title:            "stop a prompt queued behind Kimi's own turn",
+		Provider:         providerKimi,
+		RuntimeSessionID: fakeKimiACPSession,
+		Agent: AgentExecConfig{
+			Provider: providerKimi,
+			Env: map[string]string{
+				"KIMI_CODE_HOME":     filepath.Join(t.TempDir(), ".kimi-code"),
+				"KIMI_MODEL_NAME":    "test-model",
+				"KIMI_MODEL_API_KEY": "test-key",
+			},
+		},
+	}
+	api := newRunnerStopControlPlane()
+	api.queue(RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "go"})
+	superviseUntilRunnerStop(t, job, true, api)
+	awaitCondition(t, 10*time.Second, "the prompt was never sent", func() bool {
+		return fake.prompts() == "1"
+	})
+	api.queue(RunInboxResponse{TurnID: "turn-1", Kind: "interrupt"})
+	awaitCondition(t, 10*time.Second, "turn-1 was not stopped", func() bool {
+		return api.settled("turn-1")
+	})
+	var done []TurnCompleteRequest
+	for _, c := range api.turnCompletions() {
+		if c.TurnID == "turn-1" {
+			done = append(done, c)
+		}
+	}
+	if len(done) != 1 || done[0].Status != stInterrupted || done[0].Result != "" {
+		t.Fatalf("turn-1 completions = %+v, want one %s with empty result", done, stInterrupted)
+	}
+	if ran := fake.queuedRan(); ran != "" {
+		t.Fatalf("the prompt queued behind Kimi's own turn ran after Stop (prompt_id %q)", ran)
+	}
+	if got := fake.aborted(); got != "turn-1" {
+		t.Fatalf("aborted prompt_id = %q, want %q", got, "turn-1")
+	}
+}
+
 // An active own turn that keeps writing steps to wire.jsonl past kimiForeignTurnWait is waited out
 // until turn.ended instead of timing out on wall clock (session 7FA915ZP2HOvcf2lfJzHHQ ran an
 // active own turn for >10m). A truly silent unclosed turn still hits kimiForeignTurnWait.
@@ -348,7 +411,14 @@ func TestIsKimiAgentBusy(t *testing.T) {
 // the prompt waits the own turn out or hits turn.agent_busy (race / quiet probe), it must retry
 // until the own turn finishes, succeed with the prompt's own reply, and never leak the own turn's
 // streamed text into the Orbit turn — and Stop while retrying must cancel cleanly.
+//
+// This is the ACP session loop's behaviour (runKimiSessionProcess): only Kimi's ACP adapter
+// submits with rejectIfBusy, so only `kimi acp` answers a prompt with turn.agent_busy. `kimi server`
+// (what providerKimi runs now) queues a POST .../prompts behind the running turn instead, which
+// TestKimiMessageBehindAnOwnTurnIsAnswered's "lands behind it" covers. So the supervisor here
+// drives Kimi over ACP.
 func TestKimiAgentBusyRetriesUntilOwnTurnEnds(t *testing.T) {
+	useKimiACPRuntime(t)
 	defer func(prev time.Duration) { kimiAgentBusyPoll = prev }(kimiAgentBusyPoll)
 	kimiAgentBusyPoll = 60 * time.Millisecond
 
@@ -499,4 +569,20 @@ func TestKimiAgentBusyRetriesUntilOwnTurnEnds(t *testing.T) {
 			t.Fatalf("turn-1 completions = %+v, want one %s with empty result", done, stInterrupted)
 		}
 	})
+}
+
+// useKimiACPRuntime has the supervisor drive providerKimi through the ACP session loop
+// (runKimiSessionProcess), as it did before the Kimi Server transport, until the test ends.
+func useKimiACPRuntime(t *testing.T) {
+	t.Helper()
+	prev := providerRuntimes[providerKimi]
+	providerRuntimes[providerKimi] = providerRuntime{
+		transport: transportJSONRPC,
+		run: func(p sessionProcessArgs) (string, bool, bool) {
+			return runKimiSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
+				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
+		},
+	}
+	t.Cleanup(func() { providerRuntimes[providerKimi] = prev })
 }

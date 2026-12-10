@@ -63,7 +63,7 @@ struct SessionFolderRowView: View {
                 NeedsYouCountCapsule(count: count)
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.orbitMicroLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text4)
                 .frame(width: 16)
                 .opacity(folderRowHovered ? 0 : 1)

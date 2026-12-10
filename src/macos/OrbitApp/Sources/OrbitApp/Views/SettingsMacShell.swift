@@ -34,21 +34,32 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var isSidebarCollapsed
     let nav: SettingsMacNav
+    var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @State private var addingRunner = false
 
     var body: some View {
         @Bindable var nav = nav
         VStack(alignment: .leading, spacing: 0) {
+            // Top 52pt chrome band (8pt top offset + 44pt row -> center_y = 30pt): aligns the sidebar
+            // toggle to the same top-right edge as `SidebarBrandRow` and keeps "Back to Orbit" at y = 52pt.
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.top, OrbitTokens.Space.panelGap)
+
             Button { model.selectedSection = nav.back } label: {
                 Label("Back to Orbit", systemImage: "chevron.left")
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text2)
             }
             .buttonStyle(.plain)
-            // Always starts at y = 52pt below the unified chrome band so it never collides with
-            // `● ● ● [◧]` in windowed mode or `[◧]` at x = 20pt in fullscreen mode.
-            .padding(.horizontal, 20).padding(.top, MacChromeLayout.sidebarTopBarHeight)
+            .padding(.horizontal, 20)
             Text("Settings")
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -110,8 +121,10 @@ struct SettingsMacSidebar: View {
     @ViewBuilder private var machinesGroup: some View {
         let runners = model.runners?.runners ?? []
         let shown = runners.filter { matches(RunnerPageFormat.displayName($0)) }
-        let overview = matches(SettingsMacPage.machines.title)
-        if overview || !shown.isEmpty {
+        let thisMacMatches = matches(SettingsMacPage.thisMac.title)
+            || matches("proxy")
+            || matches("local runner")
+        if thisMacMatches || !shown.isEmpty {
             HStack {
                 head("Machines")
                 Spacer()
@@ -122,11 +135,18 @@ struct SettingsMacSidebar: View {
                 .help("Add a machine")
                 .padding(.trailing, 20).padding(.top, 14)
             }
-            if overview {
-                row(icon: SettingsMacPage.machines.symbol, title: SettingsMacPage.machines.title,
-                    selected: model.selectedSection == .runners && model.selectedRunnerID == nil) {
-                    model.selectedRunnerID = nil
-                    model.selectedSection = .runners
+            if thisMacMatches {
+                let running = model.runnerControl?.status.running == true
+                row(icon: SettingsMacPage.thisMac.symbol, title: SettingsMacPage.thisMac.title,
+                    selected: inSettings && nav.workspaceID == nil && nav.page == .thisMac,
+                    trailing: AnyView(
+                        Circle()
+                            .fill(running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.45))
+                            .frame(width: 8, height: 8)
+                    )) {
+                    nav.page = .thisMac
+                    nav.workspaceID = nil
+                    model.selectedSection = .settings
                 }
             }
             ForEach(shown, id: \.id) { runner in
@@ -298,6 +318,7 @@ struct SettingsMacContent: View {
         case .routing: SettingsMacRoutingPage()
         case .storage: SettingsMacStoragePage()
         case .sandboxes: SettingsMacSandboxesPage()
+        case .thisMac: SettingsMacThisMacPage()
         default: SettingsView(macPage: nav.page)
         }
     }

@@ -124,12 +124,16 @@ public struct GuestSessionState: Equatable, Sendable {
     public let activity: String?
     public let pendingApprovals: Int?
     public let runningBgCount: Int?
+    /// The session's permission mode (`auto`, `default`, …) for the guest composer's read-only limits
+    /// line (project 3504qZwKVUy7ccEQYo3HR, D3); nil from a server, or a stream head, that does not say.
+    public let permissionMode: String?
 
     public init(runState: SessionRunState?, runStatus: String?, sessionState: String?,
                 lifecycleState: String?, waitingOnOwner: Bool, phase: SessionPhase? = nil,
                 released: Bool? = nil, lastTurnOutcome: SessionTurnOutcome? = nil,
                 waitingOn: SessionWaitingOn? = nil, endReason: String? = nil, workFinished: Bool? = nil,
-                activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil) {
+                activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil,
+                permissionMode: String? = nil) {
         self.runState = runState
         self.runStatus = runStatus
         self.sessionState = sessionState
@@ -144,13 +148,14 @@ public struct GuestSessionState: Equatable, Sendable {
         self.activity = activity
         self.pendingApprovals = pendingApprovals
         self.runningBgCount = runningBgCount
+        self.permissionMode = permissionMode
     }
 }
 
 private enum GuestHeadKeys: String, CodingKey {
     case title, ownerName, status, runStatus, sessionState, runState, lifecycleState, filingState,
          waitingOnOwner, events, hasMore, after, phase, released, lastTurnOutcome, waitingOn,
-         endReason, workFinished, activity, pendingApprovals, runningBgCount
+         endReason, workFinished, activity, pendingApprovals, runningBgCount, permissionMode
 }
 
 private extension KeyedDecodingContainer where K == GuestHeadKeys {
@@ -172,7 +177,8 @@ private extension KeyedDecodingContainer where K == GuestHeadKeys {
             workFinished: try? decodeIfPresent(Bool.self, forKey: .workFinished),
             activity: try? decodeIfPresent(String.self, forKey: .activity),
             pendingApprovals: try? decodeIfPresent(Int.self, forKey: .pendingApprovals),
-            runningBgCount: try? decodeIfPresent(Int.self, forKey: .runningBgCount))
+            runningBgCount: try? decodeIfPresent(Int.self, forKey: .runningBgCount),
+            permissionMode: (try? decodeIfPresent(String.self, forKey: .permissionMode)) ?? nil)
     }
 }
 
@@ -327,9 +333,20 @@ public struct GuestQueuedTurn: Decodable, Equatable, Sendable, Identifiable {
 }
 
 /// A guest's message: text and images — no mode, model or effort can ride it (§5). `attachmentIds`
-/// names images uploaded through the guest door; nil omits the field (a text-only message).
+/// names images uploaded through the guest door; nil omits the field (a text-only message). `intent`
+/// is only ever `NEXT_TURN` (Queue); `skipTranslation` / `optimizedTranslation` carry an unedited ✦
+/// result as on the owner's send (D2). Nil omits each.
 struct GuestTurnRequest: Encodable {
     let clientTurnId: String
     let content: String
     let attachmentIds: [String]?
+    var intent: String? = nil
+    var skipTranslation: Bool? = nil
+    var optimizedTranslation: String? = nil
+}
+
+/// The body of a guest's ✦ Optimize (`POST /guest-sessions/:id/prompt-optimizations`): the draft alone.
+/// The server reads the shared transcript's turns itself.
+struct GuestPromptOptimizationRequest: Encodable {
+    let draft: String
 }

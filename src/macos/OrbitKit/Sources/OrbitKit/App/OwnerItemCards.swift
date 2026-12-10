@@ -841,6 +841,9 @@ public enum PromotionCards {
     /// The timed-out card's two doors (revision 16 / J-T10). Web's `RERUN_THE_CHECK` / `ABANDON`.
     public static let rerunTheCheck = "Re-run the check"
     public static let abandon = "Abandon"
+    public static let rerunCheckReason = "Re-run the timed-out check from the merge card."
+    public static let rerunFailed = "Re-run failed"
+    public static let abandonFailed = "Abandon failed"
 
     /// What a passing check leads to, said while the check still runs: the reader learns now whether
     /// to wait for a question or walk away (owner decision 2026-10-15, on the 2026-10-06 board
@@ -980,38 +983,12 @@ public enum ProjectMergeCard {
         }
     }
 
-    /// A task landing on the project branch, as the card the sessions page draws under its progress
-    /// card — `ProjectPage.landingCard`, minus a merge job: that one is drawn in the merge card
-    /// (owner decision 2026-10-11, docs/mocks/project-landing-card).
-    public static func taskLandingCard(_ view: ProjectIntegrationView, now: Date = Date(),
-                                       updatedAt: Date? = nil,
-                                       refreshFailed: Bool = false) -> ProjectPage.LandingCard? {
-        guard !isMergeJob(view.inFlight) else { return nil }
-        return ProjectPage.landingCard(view, now: now, updatedAt: updatedAt, refreshFailed: refreshFailed)
-    }
-
     /// The merge job's live line, for the merge card — nil when the job in flight is not one.
     public static func mergeLandingLine(_ view: ProjectIntegrationView, now: Date = Date(),
                                         updatedAt: Date? = nil,
                                         refreshFailed: Bool = false) -> ProjectPage.LandingLine? {
         guard isMergeJob(view.inFlight) else { return nil }
         return ProjectPage.landingLine(view, now: now, updatedAt: updatedAt, refreshFailed: refreshFailed)
-    }
-
-    /// The round's landing session (§2.9 LS6): the candidate's own, or the merge job's while the
-    /// candidate row does not carry one. Web: `promotionLandingSessionId`.
-    public static func roundLandingSessionId(_ promotion: ProjectPromotionView?,
-                                             _ view: ProjectIntegrationView?) -> String? {
-        if let id = promotion?.landingSessionId, !id.isEmpty { return id }
-        return (view?.inFlightJobs ?? [])
-            .first { mergeJobKinds.contains($0.kind) }?
-            .landingSessionId.flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    /// The landing a MERGED round's receipt opens from its foot (§2.9 LS6): the receipt says the
-    /// merge already happened, and its "Open landing ›" is still the round's.
-    public static func receiptLandingSessionId(_ promotion: ProjectPromotionView?) -> String? {
-        promotion?.landingSessionId.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 

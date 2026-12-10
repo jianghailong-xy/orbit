@@ -84,7 +84,6 @@ final class AccountMenuLogicTests: XCTestCase {
         let allOnline = AccountMenuLogic.machines(runners: [mbp, hpc], managedRunnerID: nil, managedStatus: nil, now: now)
         XCTAssertEqual(allOnline.summary, "All online")
         XCTAssertEqual(allOnline.onlineCount, 2)
-        XCTAssertFalse(allOnline.separatesAfterManaged)
         XCTAssertEqual(allOnline.rows.map(\.os), ["darwin", "linux"])
         XCTAssertEqual(allOnline.rows.map(\.offlineLabel), [nil, nil])
 
@@ -120,7 +119,6 @@ final class AccountMenuLogicTests: XCTestCase {
         XCTAssertEqual(withOwn.managedRow?.isManaged, true)
         XCTAssertEqual(withOwn.managedRow?.ready, false)
         XCTAssertEqual(withOwn.managedRow?.offlineLabel, "Asleep")
-        XCTAssertTrue(withOwn.separatesAfterManaged)
         XCTAssertEqual(withOwn.ownRows.map(\.name), ["MacBook Pro"])
         XCTAssertEqual(withOwn.summary, "1 of 2 online")
 
@@ -139,7 +137,6 @@ final class AccountMenuLogicTests: XCTestCase {
         XCTAssertEqual(sole.rows.map(\.name), ["Orbit Cloud"])
         XCTAssertEqual(sole.managedRow?.ready, true)
         XCTAssertNil(sole.managedRow?.offlineLabel)
-        XCTAssertFalse(sole.separatesAfterManaged, "no divider below Orbit Cloud when it is the only machine")
         XCTAssertEqual(sole.summary, "All online")
     }
 

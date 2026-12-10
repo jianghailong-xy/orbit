@@ -1973,6 +1973,7 @@ export class ProjectOpenItemService {
         data: { replyBy: new Date(Date.now() + project.exceptionEscalationSeconds * 1000) } });
       return settled;
     }, loggedRetry(this.logger, 'projectOpenItem.answerOpenItem'));
+    this.push?.scheduleBadgeSync(ownerId);
     return {
       itemId,
       state: 'RESOLVED',
@@ -2076,6 +2077,7 @@ export class ProjectOpenItemService {
       });
       if (written.count === 0) throw doneRequestDeclineNotOpen();
     }, loggedRetry(this.logger, 'projectOpenItem.declineDoneRequest'));
+    this.push?.scheduleBadgeSync(ownerId);
 
     // Delivery is deliberately after commit.  The item is the durable answer even when there is
     // no coordinator, and a coordinator rotation between the write and this read is told at its
@@ -2227,6 +2229,7 @@ export class ProjectOpenItemService {
     // or not this process manages to tell it, and a delivery that fails is re-derived from the
     // committed row at the next drain point rather than costing the owner a 500.
     await this.guarded('returnToCoordinator', () => this.deliver(itemId));
+    this.push?.scheduleBadgeSync(ownerId);
     return { itemId, assignee: 'COORDINATOR', waitingSince: now, escalateAt };
   }
 
@@ -2518,6 +2521,7 @@ export class ProjectOpenItemService {
     await settleTaskSegmentAfterHandledItem(this.prisma, { ownerId, projectId, itemId })
       .catch((error) => this.logger.warn(
         `landing settlement after item ${itemId} closed failed: ${(error as Error)?.message ?? error}`));
+    this.push?.scheduleBadgeSync(ownerId);
     return { itemId, state: 'RESOLVED', resolution };
   }
 
@@ -2576,6 +2580,7 @@ export class ProjectOpenItemService {
          AND ${openItemOwed('item')}
        RETURNING item."id"`);
     if (!accepted) throw notOpen();
+    this.push?.scheduleBadgeSync(ownerId);
     return { itemId, state: 'RESOLVED', resolution: 'ACCEPTED' };
   }
 

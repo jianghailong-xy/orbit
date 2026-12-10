@@ -188,6 +188,7 @@ private struct MonospaceOutputViewer: View {
                     Text("Preview").tag(false)
                     Text("Source").tag(true)
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 168)
             }
@@ -206,7 +207,7 @@ private struct MonospaceOutputViewer: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.turn.down.left")
-                    .font(.system(size: 10.5, weight: wrapLines ? .semibold : .medium))
+                    .font(.orbitPillGlyph.weight(wrapLines ? .semibold : .medium))
                 Text("Wrap")
                     .font(.orbitMeta.weight(wrapLines ? .semibold : .regular))
             }
@@ -236,7 +237,7 @@ private struct MonospaceOutputViewer: View {
             #endif
         } label: {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.orbitChipLabel.weight(.medium))
                 .foregroundStyle(Color.secondary)
                 .frame(width: 28, height: 23)
                 .background(Capsule().fill(Color.secondary.opacity(0.11)))

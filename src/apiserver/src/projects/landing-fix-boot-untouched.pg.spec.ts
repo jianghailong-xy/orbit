@@ -52,7 +52,8 @@ import { ProjectOpenItemService } from './project-open-item.service';
  * (`LandingObservationBackfillAtBoot`), the escalation tick's backstop and sweep
  * (`ProjectOpenItemEscalationService`), and the coordinator delivery backstop (`deliverOwed`). The three
  * rows must read the same, field for field, the item's four new columns NULL; the item is still delivered
- * to the coordinator once and still carries its escalation time.
+ * to the coordinator once and still carries no escalation time (owner ruling 2026-12-09: a coordinator
+ * exception item never escalates by itself).
  *
  * A file of its own because it drops and re-adds columns: no other case may share its database.
  */
@@ -200,7 +201,7 @@ test('a pre-existing OPEN integration item, DONE task and task_done session are 
       const before = await rows();
       assert.equal(before.item.state, 'OPEN', 'CONTROL: the item is open');
       assert.equal(before.item.assignee, 'COORDINATOR', 'CONTROL: the item is the coordinator\'s');
-      assert.ok(before.item.escalate_at, 'CONTROL: the item escalates');
+      assert.equal(before.item.escalate_at, null, 'CONTROL: the item has no escalation clock');
       assert.equal(before.deliveries, 1, 'CONTROL: the item was delivered to the coordinator');
       assert.equal(before.task.status, 'DONE', 'CONTROL: the task is DONE');
       assert.ok(before.task.delivered_sha && before.task.delivered_at, 'CONTROL: the task\'s identity is frozen');

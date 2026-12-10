@@ -67,9 +67,13 @@ const canvas = (theme) => {
   const mix = (x, y) => Math.round(x * p + y * (1 - p));
   return { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: 1 };
 };
+// `.chat-tone-exec --tone`: scoped to the card, not `:root`, so it is read from the card's own rules.
+const toneExec = (theme) => parseColor(
+  customProp(theme === DARK ? `${DARK} .chat-tone-exec` : '.chat-tone-exec', '--tone'), `.chat-tone-exec --tone in ${theme}`);
 const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgRaised', '--bg-raised', 'a raised surface: a card, a popover, the wiki chat\'s panel'],
+  ['bgSubtle', '--bg-subtle', 'a card standing in the composer band (web `.bg-tray`, `.wt-bar`); a table\'s day heading, a quiet tag'],
   ['bgHover', '--bg-hover', 'a row under the pointer'],
   ['bgHoverStrong', '--bg-hover-strong', 'the collapsed rail\'s workspace monogram circle'],
   ['fillMuted', '--fill-muted', 'a quiet pill\'s fill'],
@@ -83,14 +87,14 @@ const COLORS = [
   ['brandBorder', '--brand-border', 'the edge of a brand-tinted strip'],
   ['brandTintHover', '--brand-tint-hover', ''],
   ['warningSolid', '--warning-solid', 'the sidebar\'s waiting counts'],
+  ['warningBg', '--warning-bg', 'a warning note\'s or pill\'s fill (the wiki chat\'s offline note, Drive\'s quota pill)'],
+  ['warningBorder', '--warning-border', 'a warning note\'s or pill\'s edge'],
   ['errorSolid', '--error-solid', 'a failed count, a cancelled prerequisite\'s lock'],
   ['successSolid', '--success-solid', 'an online dot'],
   ['warning', '--warning', 'words that warn: the Drive near its quota'],
-  ['warningBg', '--warning-bg', 'a warning pill\'s fill'],
-  ['warningBorder', '--warning-border', 'a warning pill\'s edge'],
   ['error', '--error', 'words that refuse: the Drive full'],
-  ['bgSubtle', '--bg-subtle', 'a table\'s day heading, a quiet tag'],
   ['dotIdle', '--dot-idle', 'an idle project or status dot'],
+  ['toneExec', '--tone', 'of `.chat-tone-exec`: a shell or job card\'s rail, icon and kind chip', toneExec],
   ['canvas', '--canvas', 'the window behind the panel, which the sidebar sits on', canvas],
 ];
 

@@ -11,9 +11,12 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.panelHeaderHeight, MacChromeLayout.sidebarTopBarHeight)
         XCTAssertEqual(MacChromeLayout.toggleTopY + MacChromeLayout.toggleSize / 2, MacChromeLayout.horizonCenterY)
 
-        // Windowed vs fullscreen stationary toggle x-origin (no traffic lights in fullscreen).
+        // Windowed vs fullscreen collapsed reopen toggle x-origin (no traffic lights in fullscreen)
+        // and open sidebar trailing action spacing (`[🔍] 4pt [◧] · 10pt trailing`).
         XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: false), 78)
         XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: true), 20)
+        XCTAssertEqual(MacChromeLayout.sidebarTopBarActionGap, 4)
+        XCTAssertEqual(MacChromeLayout.sidebarTopBarTrailingInset, 10)
 
         // Leftmost column Row 1 leading clearance inside the 8pt card:
         // Expanded always uses natural padding; collapsed clears toggle + 8pt gap in both windowed & fullscreen.
@@ -115,6 +118,70 @@ final class MacChromeLayoutTests: XCTestCase {
                 ? close.frame.midY
                 : superview.bounds.height - close.frame.midY
             XCTAssertEqual(centerFromTop, MacChromeLayout.horizonCenterY, accuracy: 1.0)
+        }
+    }
+
+    func testWebWindowChromeDetachesUnifiedToolbarForFullScreenAndRestoresOnExit() {
+        let size = NSSize(width: 1100, height: 720)
+        var reportedFullScreen: Bool?
+        let host = NSHostingView(rootView: Color.clear.frame(width: size.width, height: size.height).orbitWebWindowChrome(
+            onFullScreenChange: { reportedFullScreen = $0 }
+        ))
+        host.frame = NSRect(origin: .zero, size: size)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        XCTAssertEqual(window.toolbar?.identifier, NSToolbar.Identifier("orbit.unifiedTitlebar"))
+        let windowedFrame = window.frame
+
+        // Entering fullscreen detaches the empty unified NSToolbar so macOS does not pin an opaque white
+        // NSToolbarFullScreenWindow bar across the top of the fullscreen window.
+        NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: window)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        XCTAssertNil(window.toolbar, "Unified toolbar must be detached while entering or in fullscreen")
+        XCTAssertEqual(reportedFullScreen, true)
+
+        // SwiftUI re-renders while entering fullscreen must not re-attach the toolbar.
+        host.rootView = Color.clear.frame(width: size.width, height: size.height).orbitWebWindowChrome(
+            onFullScreenChange: { reportedFullScreen = $0 }
+        )
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertNil(window.toolbar, "SwiftUI updates during fullscreen must not re-attach the unified toolbar")
+
+        // Exiting fullscreen restores the unified toolbar without shifting window frame and re-anchors traffic lights.
+        NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        XCTAssertEqual(window.toolbar?.identifier, NSToolbar.Identifier("orbit.unifiedTitlebar"))
+        XCTAssertEqual(window.toolbarStyle, .unified)
+        XCTAssertEqual(window.frame, windowedFrame)
+        XCTAssertEqual(reportedFullScreen, false)
+
+        if let close = window.standardWindowButton(.closeButton), let superview = close.superview {
+            XCTAssertGreaterThanOrEqual(superview.bounds.height, 44)
+            XCTAssertEqual(close.frame.minX, 20, accuracy: 0.5)
+            let centerFromTop = superview.isFlipped
+                ? close.frame.midY
+                : superview.bounds.height - close.frame.midY
+            XCTAssertEqual(centerFromTop, MacChromeLayout.horizonCenterY, accuracy: 1.0)
+        } else {
+            XCTFail("Expected close button with titlebar superview after exiting fullscreen")
         }
     }
 }

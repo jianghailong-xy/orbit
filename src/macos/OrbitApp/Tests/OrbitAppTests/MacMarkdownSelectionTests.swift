@@ -299,4 +299,47 @@ final class MacMarkdownSelectionTests: XCTestCase {
         XCTAssertEqual(fileChipTexts, ["release.yml"], "file chip must wrap only the link label, never surrounding prose")
         XCTAssertEqual(codeChipTexts, ["android-build"])
     }
+
+    func testConsecutiveHeadingsUseCompactGapSemiboldWeightAndTableBold() throws {
+        let md = """
+        ## app55 半小时同步（15:32 SGT）
+
+        ### 就绪元数据：两个 mapping 腿前进了
+
+        Body line
+        """
+        let (_, host) = hostView(MarkdownView(source: md))
+        let tv = try XCTUnwrap(findSelectableViews(in: host).first)
+        let storage = try XCTUnwrap(tv.textStorage)
+        let text = storage.string as NSString
+
+        let h2Range = text.range(of: "app55")
+        let h3CjkRange = text.range(of: "就绪元数据")
+        let h3LatinRange = text.range(of: "mapping")
+        XCTAssertNotEqual(h2Range.location, NSNotFound)
+        XCTAssertNotEqual(h3CjkRange.location, NSNotFound)
+        XCTAssertNotEqual(h3LatinRange.location, NSNotFound)
+
+        let h2Font = try XCTUnwrap(storage.attribute(.font, at: h2Range.location, effectiveRange: nil) as? NSFont)
+        let h3CjkFont = try XCTUnwrap(storage.attribute(.font, at: h3CjkRange.location, effectiveRange: nil) as? NSFont)
+        let h3LatinFont = try XCTUnwrap(storage.attribute(.font, at: h3LatinRange.location, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(h2Font, NSFont.orbitHeading(2, weight: .semibold))
+        XCTAssertEqual(h3LatinFont, NSFont.orbitHeading(3, weight: .semibold))
+        XCTAssertEqual(h3CjkFont.pointSize, NSFont.orbitHeading(3).pointSize, accuracy: 0.1)
+        XCTAssertTrue(h3CjkFont.fontName.localizedCaseInsensitiveContains("Semibold") || h3CjkFont.fontName.localizedCaseInsensitiveContains("Demi"),
+                      "CJK heading fallback should resolve to a semibold face, got \(h3CjkFont.fontName)")
+
+        let h2Para = try XCTUnwrap(storage.attribute(.paragraphStyle, at: h2Range.location, effectiveRange: nil) as? NSParagraphStyle)
+        let h3Para = try XCTUnwrap(storage.attribute(.paragraphStyle, at: h3CjkRange.location, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(h2Para.lineSpacing, 2, accuracy: 0.1, "headings should use tight 1.3-style line spacing")
+        XCTAssertEqual(h3Para.paragraphSpacingBefore, 12, accuracy: 0.1, "consecutive headings should collapse to blockGap instead of stacking headingExtraTop")
+
+        // Table cell bold runs use web's 700 bold weight.
+        let cellBuilt = SelectableText.buildAttributedString(
+            segments: [ProseSegment(text: "**user_id_mapping**", role: .tableCell, markdown: true)],
+            defaultInk: .transcript
+        )
+        let cellFont = try XCTUnwrap(cellBuilt.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(cellFont, NSFont.orbitTableCellStrong)
+    }
 }

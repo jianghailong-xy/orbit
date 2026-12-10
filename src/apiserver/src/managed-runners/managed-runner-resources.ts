@@ -201,8 +201,22 @@ export function bootstrapCredentialOf(secret: Secret): string | null {
   return decoded.length > 0 ? decoded : null;
 }
 
+/** Options for `buildManagedPod`. */
+export interface BuildManagedPodOptions {
+  /**
+   * Omit the root `private-volume-directories` (`init-volume`) initContainer when waking on a
+   * volume already confirmed initialized (`volumeInitializedAt != null && attempt === 0`).
+   */
+  omitVolumeInit?: boolean;
+}
+
 /** The fixed-name bare Pod of `identity.generation`, as runner-pod.yaml.example lays it out. */
-export function buildManagedPod(identity: ManagedRunnerIdentity, pvcUid: string, profile: ManagedRunnerProfile): Pod {
+export function buildManagedPod(
+  identity: ManagedRunnerIdentity,
+  pvcUid: string,
+  profile: ManagedRunnerProfile,
+  options: BuildManagedPodOptions = {},
+): Pod {
   const runner = profile.runner;
   const stateMounts = [
     { name: 'user-state', mountPath: '/home/orbit' },
@@ -218,6 +232,9 @@ export function buildManagedPod(identity: ManagedRunnerIdentity, pvcUid: string,
       labels: {
         'app.kubernetes.io/name': 'orbit-cloud-runner',
         'orbit-test-environment': profile.environmentId,
+        // A mount's peer policy lets this Pod alone reach its sandbox by this label (sandbox-mount-direct.ts); the
+        // admission guard keeps it the mapping's runner, and off every other Pod.
+        [RUNNER_ANNOTATION]: identity.runnerId,
       },
       annotations: {
         [OWNER_ANNOTATION]: identity.ownerId,
@@ -236,23 +253,27 @@ export function buildManagedPod(identity: ManagedRunnerIdentity, pvcUid: string,
       ...(runner.hostAliases ? { hostAliases: runner.hostAliases.map(({ ip, hostnames }) => ({ ip, hostnames: [...hostnames] })) } : {}),
       terminationGracePeriodSeconds: MANAGED_POD_TERMINATION_GRACE_SECONDS,
       securityContext: { seccompProfile: { type: 'RuntimeDefault' } },
-      initContainers: [
-        {
-          name: 'private-volume-directories',
-          image: runner.image,
-          args: ['init-volume'],
-          securityContext: {
-            runAsUser: 0,
-            runAsGroup: 0,
-            runAsNonRoot: false,
-            allowPrivilegeEscalation: false,
-            readOnlyRootFilesystem: true,
-            capabilities: { drop: ['ALL'], add: ['CHOWN', 'FOWNER', 'DAC_OVERRIDE'] },
-          },
-          resources: runner.resources.init,
-          volumeMounts: stateMounts,
-        },
-      ],
+      ...(options.omitVolumeInit
+        ? {}
+        : {
+          initContainers: [
+            {
+              name: 'private-volume-directories',
+              image: runner.image,
+              args: ['init-volume'],
+              securityContext: {
+                runAsUser: 0,
+                runAsGroup: 0,
+                runAsNonRoot: false,
+                allowPrivilegeEscalation: false,
+                readOnlyRootFilesystem: true,
+                capabilities: { drop: ['ALL'], add: ['CHOWN', 'FOWNER', 'DAC_OVERRIDE'] },
+              },
+              resources: runner.resources.init,
+              volumeMounts: stateMounts,
+            },
+          ],
+        }),
       containers: [
         {
           name: 'runner',

@@ -423,6 +423,7 @@ class WorktreeBarTest {
         show()
         compose.onNodeWithText("+12 −3 · 4 files", substring = true).performClick()
         compose.onNodeWithText("Worktree changes").assertIsDisplayed()
+        compose.onNodeWithText("Copy branch").assertDoesNotExist()
         compose.onAllNodesWithText("binary").assertCountEquals(3)
         compose.onNodeWithText("Bar.kt", substring = true, useUnmergedTree = true).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("+new line", substring = true).fetchSemanticsNodes().isNotEmpty() }

@@ -32,15 +32,15 @@ val releaseVersionCode = providers.environmentVariable("ORBIT_ANDROID_VERSION_CO
 require(releaseVersionCode in 1..2100000000) { "Version code must be between 1 and 2100000000" }
 val packageId = providers.environmentVariable("ORBIT_ANDROID_APPLICATION_ID").orElse("io.orbitd.android").get()
 require(packageId.matches(Regex("[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+"))) { "Invalid Android application ID" }
-// The in-app updater reads the v* releases of this GitHub repository through api.github.com.
+// The in-app updater reads the Cloudflare R2 update feed at https://dl.orbitd.io/android/feed.json.
 val updateRepository = providers.gradleProperty("orbitUpdateRepository").orElse("jianghailong-xy/orbit").get()
 require(updateRepository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "orbitUpdateRepository must be owner/name" }
-// Only an update rehearsal swaps GitHub for a stand-in on the device's loopback (adb reverse), and only in a
+// Only an update rehearsal swaps dl.orbitd.io for a stand-in on the device's loopback (adb reverse), and only in a
 // disposable *.upgradetest package, which merges src/updateRehearsal.
-val githubApi = "https://api.github.com"
-val updateApi = providers.gradleProperty("orbitUpdateApi").orElse(githubApi).get()
-require(updateApi == githubApi || updateApi.matches(Regex("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}")) && packageId.endsWith(".upgradetest")) {
-    "orbitUpdateApi is $githubApi, or http://127.0.0.1:<port> for a *.upgradetest rehearsal build"
+val defaultUpdateApi = "https://dl.orbitd.io"
+val updateApi = providers.gradleProperty("orbitUpdateApi").orElse(defaultUpdateApi).get()
+require(updateApi == defaultUpdateApi || updateApi.matches(Regex("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}")) && packageId.endsWith(".upgradetest")) {
+    "orbitUpdateApi is $defaultUpdateApi, or http://127.0.0.1:<port> for a *.upgradetest rehearsal build"
 }
 
 // Environment only: no credential files or passwords in Gradle properties or source control.
@@ -99,7 +99,7 @@ android {
         }
     }
 
-    if (updateApi != githubApi) sourceSets.getByName("release") {
+    if (updateApi != defaultUpdateApi) sourceSets.getByName("release") {
         manifest.srcFile("src/updateRehearsal/AndroidManifest.xml")
         res.srcDir("src/updateRehearsal/res")
     }

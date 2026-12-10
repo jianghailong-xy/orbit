@@ -172,7 +172,11 @@ func checkCursor(h *engineHealth) {
 		return
 	}
 	h.installed, h.path, h.onServicePath = true, exe, true
-	h.version, err = cursorProbeVersion(exe)
+	if ver, ok := manifestEngineVersion(providerCursor, exe); ok {
+		h.version = ver
+	} else {
+		h.version, err = cursorProbeVersion(exe)
+	}
 	if err == nil && h.version != cursorSupportedVersion {
 		err = cursorVersionMismatch(h.version)
 	}
