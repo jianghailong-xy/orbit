@@ -23,6 +23,8 @@ struct FilePreviewPanel: View {
     var onExpandedChange: ((Bool) -> Void)? = nil
     let onClose: () -> Void
     var isDialog: Bool = false
+    /// Test-only fixture bytes so screenshot tests render the live panel without hitting the network.
+    var preloadedData: Data? = nil
 
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
@@ -224,6 +226,11 @@ struct FilePreviewPanel: View {
 
     @MainActor
     private func load() async {
+        if let preloadedData {
+            data = preloadedData
+            failed = false
+            return
+        }
         data = nil
         failed = false
         guard let store else {
