@@ -21,6 +21,8 @@ TestMountW3LinkCut | not Windows | not built on Windows: runs the sandbox's moun
 TestOpenCode2ServerOwnsProcessGroupAndReapsEscapedDescendantOnCancel | shells/process | Unix-only file: tests POSIX process-group isolation (Setpgid/Getpgid) and reaping an escaped descendant via kill(pid, 0) [opencode_server_unix_test.go]
 
 # Built on Windows, and not passing there.
+TestIntegrationCheckKilledByDirectSIGKILL | not Windows | Windows has no signals: a check killed with `kill -9` exits with a code, which isSigkillExit (integrate_kill_other.go) never reads as a kill, so the landing reports CHECK_FAILED, not CHECK_KILLED [integrate_kill_test.go]
+TestPromotionCheckKilledReportsCheckKilled | not Windows | Windows has no signals: a check killed with `kill -9` exits with a code, which isSigkillExit (integrate_kill_other.go) never reads as a kill, so the landing reports CHECK_FAILED, not CHECK_KILLED [integrate_kill_test.go]
 TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
 TestCodexResumeOnTheBuiltInProviderForAConfiguredOneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
 TestDefaultSignOutKimiRealCLI | engines | skips itself on Windows: set ORBIT_TEST_REAL_KIMI_CLI=1 to test against the real kimi CLI [default_sign_out_test.go]
