@@ -180,7 +180,7 @@ describe('the account menu', () => {
     serve('ADMIN');
     await visit('/projects');
     await openAccountMenu();
-    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Help center', 'Settings', 'Admin', 'Log out']);
+    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Admin', 'Log out']);
 
     const row = [...document.querySelectorAll<HTMLElement>('[role="menu"].tp-account-menu [role="menuitem"]')].find(
       (item) => item.textContent === 'Help center',
@@ -193,7 +193,20 @@ describe('the account menu', () => {
     serve('MEMBER');
     await visit('/projects');
     await openAccountMenu();
-    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Help center', 'Settings', 'Log out']);
+    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Log out']);
+  });
+
+  it('opens /download from the Download apps row', async () => {
+    serve('MEMBER');
+    await visit('/projects');
+    await openAccountMenu();
+
+    const row = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+      (item) => item.textContent?.trim() === 'Download apps',
+    );
+    expect(row).toBeDefined();
+    await press(row!);
+    expect(pathname).toBe('/download');
   });
 });
 

@@ -190,6 +190,8 @@ public enum PromptOptimizerCopy {
     public static let replaced = "Draft replaced with the optimized prompt"
     public static let undo = "Undo"
     public static let failed = "Couldn't optimize this draft."
+    /// A guest's daily-limit line when the server's 429 carries no sentence (web `PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK`).
+    public static let dailyLimitFallback = "You've reached today's limit for \u{2726} Optimize."
 }
 
 extension TranslationLanguage {
@@ -272,6 +274,9 @@ public struct PromptOptimizerState: Equatable, Sendable {
         case suggestion(PromptOptimization, draft: String)
         /// Frame 6: the draft is untouched; Try again sends `draft` again.
         case failed(draft: String)
+        /// A guest's ✦ past the day's cap (429 `PROMPT_OPTIMIZER_DAILY_LIMIT`, project 3504qZwKVUy7ccEQYo3HR
+        /// D4): the server's sentence and a ×, no Try again. The owner's route never answers it.
+        case limited(draft: String, message: String)
     }
 
     public private(set) var phase: Phase = .idle
@@ -294,7 +299,7 @@ public struct PromptOptimizerState: Equatable, Sendable {
     /// out, and Tab has not had its go at this exact text. Otherwise Tab moves focus as it always has.
     public func tabOptimizes(on: Bool, text: String) -> Bool {
         switch phase {
-        case .idle, .failed: return text != spent && PromptOptimizer.showsButton(on: on, text: text)
+        case .idle, .failed, .limited: return text != spent && PromptOptimizer.showsButton(on: on, text: text)
         case .optimizing, .suggestion: return false
         }
     }
@@ -304,6 +309,10 @@ public struct PromptOptimizerState: Equatable, Sendable {
         if case .suggestion(let s, _) = phase { return s } else { return nil }
     }
     public var failed: Bool { if case .failed = phase { return true } else { return false } }
+    /// The daily-limit line's sentence while it shows (a guest's ✦ only).
+    public var limitMessage: String? {
+        if case .limited(_, let message) = phase { return message } else { return nil }
+    }
 
     /// The press: the draft goes out. Pressing while busy cancels instead (`cancel`).
     public mutating func start(draft: String) {
@@ -326,6 +335,13 @@ public struct PromptOptimizerState: Equatable, Sendable {
         phase = .failed(draft: draft)
     }
 
+    /// The guest door said the day's ✦ are used up: its sentence, or the fallback when it sent none.
+    public mutating func limitedNow(message: String?) {
+        guard case .optimizing(let draft) = phase else { return }
+        let said = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        phase = .limited(draft: draft, message: said.isEmpty ? PromptOptimizerCopy.dailyLimitFallback : said)
+    }
+
     /// Frame 4's "Based on an earlier draft": the box changed while the press was out.
     public func basedOnEarlierDraft(current: String) -> Bool {
         guard case .suggestion(_, let draft) = phase else { return false }
@@ -336,7 +352,7 @@ public struct PromptOptimizerState: Equatable, Sendable {
     /// is then spent for Tab; Try again dismisses without it.
     public mutating func dismiss(current: String? = nil) {
         switch phase {
-        case .suggestion, .failed:
+        case .suggestion, .failed, .limited:
             phase = .idle
             if let current { spent = current }
         default: break

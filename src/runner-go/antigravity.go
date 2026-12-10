@@ -339,6 +339,7 @@ func startAgyProcess(ctx context.Context, job *ClaimedSession, execDir, geminiDi
 	}
 	cmd := exec.CommandContext(procCtx, agyExecutable, args...)
 	configureSessionProcessTree(cmd)
+	detachControllingTerminal(cmd)
 	cmd.Dir = execDir
 	cmd.Env = env
 	p := &agyProcess{

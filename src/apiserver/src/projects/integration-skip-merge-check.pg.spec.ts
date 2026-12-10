@@ -170,10 +170,8 @@ interface World {
 /**
  * One project integrating on a branch of its own (§1.2), with the conversation it is coordinated
  * from parked between turns, and a second conversation of the same account that coordinates nothing.
- * `coordinated: false` leaves the project with no coordinator conversation: the first session is
- * opened all the same, and nothing names it.
  */
-async function world(stack: Stack, label: string, coordinated = true): Promise<World> {
+async function world(stack: Stack, label: string): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -244,7 +242,7 @@ async function world(stack: Stack, label: string, coordinated = true): Promise<W
       title: `${label} project`,
       goal: 'every finished task reaches the line',
       coordinatorWorkspaceId: workspaceId,
-      coordinatorSessionId: coordinated ? coordinatorSessionId : null,
+      coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -824,15 +822,22 @@ test('the account owner needs no card: their own press is the approval, and the 
     const stack = await connect();
     try {
       // The owner's own door answers an item that is THEIRS, and who a failed landing's item belongs
-      // to is the contract's answer, not this file's: with a live coordinator the failure opens a
-      // coordinator item and this door refuses by name ("use the project coordinator's
-      // integration_retry door") — integration-retry.pg.spec's own refusal case. In a project with no
-      // coordinator conversation there is no hand-over to make, so the item is the owner's from
-      // birth, and their press on it is what this case is about. Same for the two refusals below:
-      // each is about a failure that is not a check failure, so each needs no coordinator either to
-      // reach it rather than the ownership refusal in front of it.
-      const w = await world(stack, 'skip-owner', false);
+      // to is the contract's answer, not this file's: the failure opens a coordinator item, with or
+      // without a coordinator conversation (owner ruling 2026-12-09), and this door refuses it by name
+      // ("use the project coordinator's integration_retry door") — integration-retry.pg.spec's own
+      // refusal case. Only the coordinator's open_item_hand_over makes it the owner's, so each world
+      // here is handed its item first, and the owner's press on it is what this case is about. Same
+      // for the two refusals below: each is about a failure that is not a check failure, so each needs
+      // the hand-over too to reach it rather than the ownership refusal in front of it.
+      const handOver = async (of: World, taskId: string) => {
+        const [opened] = await itemsOf(stack.db, taskId);
+        await stack.openItems.handOver(of.ownerId, of.projectId, opened!.id, {
+          note: 'Handed to the owner for their own press',
+        }, { kind: 'SESSION', sessionId: of.coordinatorSessionId });
+      };
+      const w = await world(stack, 'skip-owner');
       const { task } = await failedLanding(stack, w, 'skip-owner');
+      await handOver(w, task.taskId);
       const skipped = await ownerSkip(stack, w, task.taskId, REASON);
 
       const rows = await landings(stack.db, task.taskId);
@@ -854,7 +859,7 @@ test('the account owner needs no card: their own press is the approval, and the 
       // An error is not a check: the machinery stopping is answered by running the landing again,
       // and the next task's landing is where that is said — its own world, so the queue this case
       // reads holds exactly the one job it is about.
-      const other = await world(stack, 'skip-owner-error', false);
+      const other = await world(stack, 'skip-owner-error');
       const errored = await failedLanding(stack, other, 'skip-owner-error', {
         state: 'ERROR',
         phase: 'PUSH',
@@ -863,12 +868,13 @@ test('the account owner needs no card: their own press is the approval, and the 
         errorCode: 'PUSH_REJECTED',
         errorDetail: { reason: 'the remote refused a non-fast-forward push' },
       });
+      await handOver(other, errored.task.taskId);
       const refused = await denied(() => ownerSkip(stack, other, errored.task.taskId, REASON));
       assert.equal(refused.status, 409);
       assert.equal(refused.code, 'INTEGRATION_SKIP_CHECK_NOT_A_CHECK_FAILURE');
       assert.match(refused.message, /integration_retry/);
       // And a conflict, which is the branch's: only a branch that changed answers one.
-      const conflicted = await world(stack, 'skip-owner-conflict', false);
+      const conflicted = await world(stack, 'skip-owner-conflict');
       const clashed = await failedLanding(stack, conflicted, 'skip-owner-conflict', {
         state: 'CONFLICT',
         phase: 'REBASE',
@@ -876,6 +882,7 @@ test('the account owner needs no card: their own press is the approval, and the 
         targetShaBefore: 'c'.repeat(40),
         conflicts: ['src/apiserver/src/projects/project-open-item.ts'],
       });
+      await handOver(conflicted, clashed.task.taskId);
       const conflictRefusal = await denied(() => ownerSkip(stack, conflicted, clashed.task.taskId, REASON));
       assert.equal(conflictRefusal.status, 409);
       assert.equal(conflictRefusal.code, 'INTEGRATION_RETRY_NOT_APPLICABLE');

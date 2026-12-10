@@ -723,10 +723,11 @@ func verifyAntigravityApprovalGate(ctx context.Context, job *ClaimedSession, exe
 		env = envWithValue(env, "GEMINI_API_KEY", antigravityModelCatalogPlaceholderKey)
 	}
 	cmd := exec.CommandContext(cctx, agyExecutable, args...)
+	configureSessionProcessTree(cmd)
+	detachControllingTerminal(cmd)
 	cmd.Dir = execDir
 	cmd.Env = env
 	cmd.Stdin = stdin
-	cmd.WaitDelay = 5 * time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

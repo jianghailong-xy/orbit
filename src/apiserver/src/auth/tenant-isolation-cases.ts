@@ -54,6 +54,8 @@ export interface Tenant {
   approvalId: string;
   /** A queued turn of the session. */
   turnId: string;
+  /** An ended SubAgent run of the session. */
+  subagentRunId: string;
   /** An event of the session's transcript: its id, which a page around it names, and its seq. */
   eventId: string;
   eventSeq: number;
@@ -839,7 +841,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.sessionId, jobId: TENANT_ISOLATION_BG_JOB_ID }, body: {} }),
   },
   'POST /sessions/:id/subagents/:runId/stop': {
-    request: (of) => ({ params: { id: of.sessionId, runId: of.sessionId }, body: {} }),
+    request: (of) => ({ params: { id: of.sessionId, runId: of.subagentRunId }, body: {} }),
   },
   'GET /sessions/:id/events': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/page': { request: (of) => ({ params: { id: of.sessionId } }) },
@@ -1175,6 +1177,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts:407)",
   'POST /guest-sessions/:id/turns/:turnId/steer':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts:407)",
+  'POST /guest-sessions/:id/prompt-optimizations':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:313) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests-optimizer.pg.spec.ts sends a stranger's, a removed guest's, a guest who left and a guest of a session in the Trash; the day's count is then written on that guest's own row only, and the optimizer reads only that session's shared turns (getSharedTurnEvents)",
   'POST /guest-sessions/:id/turns/:turnId/translation/retry':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (3) sends another guest's, the owner's and a removed guest's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts ownTurn)",
   'POST /guest-sessions/:id/turns/:turnId/translation/send-as-written':

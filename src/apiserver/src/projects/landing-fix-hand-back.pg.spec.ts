@@ -61,7 +61,8 @@ import { turnStateFilter } from '../sessions/session-turn-state';
  * A failed landing handed to its task's own work session (W5, W6) comes back to the coordinator when that session cannot
  * land it, with the reason on the item: `work_session_returned_at` and `work_session_return_reason` written, the
  * payload's `workSession { sessionId, rounds, lastMessage }`, and from that moment the item is the coordinator's as any
- * is — delivered by X-D4, `waiting_since` and `escalate_at` counted from the hand-back. One case per reason:
+ * is — delivered by X-D4, `waiting_since` counted from the hand-back, and no escalation clock (owner ruling 2026-12-09:
+ * a coordinator exception item never escalates to the owner by itself). One case per reason:
  *
  *  - NO_NEW_COMMIT: the revived session's work settles on the failed job's source commit (a project branch and a MAIN
  *    line's candidate, whose item names no task);
@@ -482,14 +483,6 @@ async function sweep(stack: Stack, w: World): Promise<void> {
 
 // ─── What every hand-back holds to ───────────────────────────────────────────────────────────────
 
-/** The project's frozen window (§4.1 X-E2), the length `escalate_at` is counted by. */
-async function windowOf(stack: Stack, w: World): Promise<number> {
-  const project = await stack.db.project.findUniqueOrThrow({
-    where: { id: w.projectId }, select: { exceptionEscalationSeconds: true },
-  });
-  return project.exceptionEscalationSeconds * 1_000;
-}
-
 /** The coordinator's ITEM delivery of this item, and the turn it was written on, under its current assignment. */
 async function coordinatorDelivery(stack: Stack, w: World, item: Item) {
   const clientTurnId = openItemTurnId(item.id, item.assignedAt);
@@ -505,7 +498,7 @@ async function coordinatorDelivery(stack: Stack, w: World, item: Item) {
 }
 
 /**
- * The hand-back as W7 writes it: the reason, the moment, `waiting_since` and `escalate_at` counted from it, the payload's
+ * The hand-back as W7 writes it: the reason, the moment, `waiting_since` counted from it and no `escalate_at`, the payload's
  * `workSession`, and — for every reason but TASK_MOVED_ON — the item delivered to the coordinator with the session's
  * last words in it. Returns the item as read.
  */
@@ -535,8 +528,7 @@ async function assertHandedBack(
     return item;
   }
   assert.equal(item.state, 'OPEN');
-  assert.equal(item.escalateAt?.getTime(), returnedAt.getTime() + await windowOf(stack, w),
-    'escalate_at is not counted from the hand-back');
+  assert.equal(item.escalateAt, null, 'a coordinator exception item was given an escalation clock');
   assert.ok(delivery, 'the handed-back item was not delivered to the coordinator');
   assert.ok(turn?.content, 'the coordinator\'s delivery turn was not written');
   assert.match(turn.content, /handed back/, 'the delivery does not say the item was handed back');
@@ -582,7 +574,7 @@ async function identityOf(stack: Stack, taskId: string) {
 // ─── NO_NEW_COMMIT ───────────────────────────────────────────────────────────────────────────────
 
 test('W-T5 NO_NEW_COMMIT: the revived session settles on the failed job\'s source commit — handed back with the reason, '
-  + 'delivered to the coordinator, escalate_at from the hand-back, the payload\'s workSession; W9 refuses resolve until '
+  + 'delivered to the coordinator, no escalation clock, the payload\'s workSession; W9 refuses resolve until '
   + 'then', { skip, timeout: 240_000 }, async () => {
   const stack = await connect();
   try {
@@ -822,7 +814,7 @@ test('W-T5 TASK_MOVED_ON: the task is cancelled — handed back, closed by §4.2
 // ─── W8: ROUNDS_EXHAUSTED ────────────────────────────────────────────────────────────────────────
 
 test('W8 / W-T4: after two rounds by the work session, the third failure opens straight to the coordinator — '
-  + 'ROUNDS_EXHAUSTED, delivered at once, escalate_at from its opening — and the second\'s item is RETRIED',
+  + 'ROUNDS_EXHAUSTED, delivered at once, no escalation clock — and the second\'s item is RETRIED',
   { skip, timeout: 300_000 }, async () => {
     const stack = await connect();
     try {
