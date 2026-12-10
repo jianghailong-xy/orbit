@@ -893,16 +893,26 @@ struct AgentPanes: View {
         // `TitledListSection` with an unconditional `ForEach` — avoiding 3-way `_ConditionalContent`
         // and `Optional<ForEach>` `DynamicViewList` wrappers in `OutlineListCoordinator`.
         let folded = sectionFold(section.title)
+        // A head under rows (a section after the first, or the first under the folders) is the web's full
+        // `.session-section-head` (12 over, a 19 px line, 4 under: 35 tall), where the list's first head takes 2 over
+        // (`:first-child`). The Mac's 12-over head is the first one's height under the list's own top, so one under
+        // rows takes 2 more over and 3 more under: "Today" under the Working group on the web's line, and its rows too
+        // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card).
+        let underRows = index > 0 || !foldersEmpty
         TitledListSection {
             ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
                 listRow(session, projects: projectRows, marks: projectMarks)
             }
         } title: {
-            if let folded {
-                foldSectionHeader(section.title, folded: folded)
-            } else {
-                Text(section.title).textCase(nil)
+            Group {
+                if let folded {
+                    foldSectionHeader(section.title, folded: folded)
+                } else {
+                    Text(section.title).textCase(nil)
+                }
             }
+            .padding(.top, underRows ? 2 : 0)
+            .padding(.bottom, underRows ? 3 : 0)
         }
         #else
         if index == 0, section.title == "Today", !Self.titlesToday {
