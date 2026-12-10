@@ -396,7 +396,7 @@ export class GoogleLoginService {
     const flow = typeof query.state === 'string' && query.state !== ''
       ? await this.prisma.oAuthLoginFlow.findUnique({ where: { stateHash: sha256(query.state) } })
       : null;
-    if (!flow) return { to: UNKNOWN_FLOW, error: 'GOOGLE_FLOW_EXPIRED' };
+    if (!flow || flow.provider !== GOOGLE) return { to: UNKNOWN_FLOW, error: 'GOOGLE_FLOW_EXPIRED' };
     const to: GoogleReturnTo = {
       client: flow.client === 'NATIVE' ? 'native' : 'web',
       intent: flow.intent === 'LINK' ? 'LINK' : 'LOGIN',
@@ -582,7 +582,7 @@ export class GoogleLoginService {
    */
   private async redeem(ticketHash: string): Promise<RedeemedFlow | null> {
     const rows = await this.prisma.$queryRaw<RedeemedFlow[]>`
-      DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ${ticketHash} AND "status" = 'AUTHENTICATED'
+      DELETE FROM "oauth_login_flow" WHERE "ticket_hash" = ${ticketHash} AND "provider" = ${GOOGLE} AND "status" = 'AUTHENTICATED'
       RETURNING "intent", "client_challenge" AS "clientChallenge", "ticket_expires_at" AS "ticketExpiresAt", "claims",
         "link_user_id" AS "linkUserId"`;
     return rows[0] ?? null;

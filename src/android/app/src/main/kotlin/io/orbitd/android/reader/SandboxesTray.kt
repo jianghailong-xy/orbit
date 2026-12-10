@@ -138,15 +138,16 @@ internal fun SandboxesTray(
     }
     stopping?.let { sandbox -> StopQuestion(sandbox, door, refresh = { tick++ }) { stopping = null } }
     val shape = RoundedCornerShape(8.dp)
-    val accent = MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(shape)
-        .background(accent.copy(alpha = 0.04f)).border(1.dp, accent.copy(alpha = 0.10f), shape).testTag("sandboxes-tray")) {
+    // iOS `composerBandCard` (`Color.primary` 4% fill / 10% border) in `ComposerBand`'s 16dp gutter, matching `SessionAgentsCard`, `BackgroundTray`, `SessionTasksCard`, and `WorktreeBar`.
+    val ink = MaterialTheme.colorScheme.onSurface
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).clip(shape)
+        .background(ink.copy(alpha = 0.04f)).border(1.dp, ink.copy(alpha = 0.1f), shape).testTag("sandboxes-tray")) {
         if (open) {
             SandboxesHeader(row.countLine) { open = false }
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            HorizontalDivider(color = ink.copy(alpha = 0.08f))
             Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()).testTag("sandboxes-tray:list")) {
                 rows.forEachIndexed { index, sandbox ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    if (index > 0) HorizontalDivider(color = ink.copy(alpha = 0.06f))
                     SandboxRow(sandbox, now, stop = { stopping = sandbox }, stopWaiting = { stopWaiting(sandbox) })
                 }
             }
@@ -163,7 +164,7 @@ internal fun SandboxesTray(
 private fun SandboxesHeader(count: String?, close: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = SandboxesCopy.HIDE, onClick = close)
-        .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("sandboxes-tray:header"),
+        .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("sandboxes-tray:header"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_cloud), null, Modifier.size(14.dp), tint = secondary)
         Text(SessionSandbox.LABEL, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)

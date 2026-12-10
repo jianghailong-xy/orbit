@@ -137,9 +137,13 @@ class SessionMenuTest {
         item("Settings").performClick()
         await { compose.onAllNodesWithTag("session-settings").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("session-settings").performScrollToNode(hasText("Restart"))
+        // The page takes no second write while one is on its way, and a press on a disabled switch is dropped: the server having
+        // the restart is not the page having its answer, so each press waits for its switch.
+        await { compose.onAllNodes(hasText("Restart") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Restart") and hasClickAction()).performClick()
         await { NavShell.calls.any { it == "POST sessions/${NavShell.PLAIN}/restart" } }
         compose.onNodeWithTag("session-settings").performScrollToNode(hasText("Mute this session"))
+        await { compose.onAllNodes(hasText("Mute this session") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Mute this session").performClick()
         await { NavShell.calls.any { it == "PATCH sessions/${NavShell.PLAIN}/settings" } }
         await { NavShell.muted }
@@ -317,8 +321,14 @@ class SessionMenuTest {
         assertTrue("$name was empty", file.length() > 0)
     }
 
+    /** The ⋯ is offered once the session's read is in, within frames: in frames, not seconds, so a slow machine neither fails nor
+     * passes it. Drawn in the shell's bar, which keeps the content a page first hands it, it once waited for the store's refresh a
+     * minute later (3,750 frames, 40–70 s on a loaded runner) whenever the read landed as the bar first drew it. */
     private fun menu() {
-        await { compose.onAllNodes(hasContentDescription("Session actions") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        val offered = { compose.onAllNodes(hasContentDescription("Session actions") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        var frames = 0
+        while (!offered() && frames < 300) { compose.mainClock.advanceTimeByFrame(); Thread.sleep(10); frames++ }
+        assertTrue("the ⋯ is offered within 300 frames of the page, not after the store's refresh a minute later", offered())
         compose.onNodeWithContentDescription("Session actions").performClick()
         compose.waitForIdle()
     }

@@ -25,7 +25,6 @@ import io.orbitd.android.attachments.clearAttachmentHandoffs
 import io.orbitd.android.attachments.clearAttachmentImports
 import io.orbitd.android.directory.SessionListViews
 import io.orbitd.android.directory.TrashingSessions
-import io.orbitd.android.reader.LandingJobSnapshots
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.text.ReaderImageCache
 import io.orbitd.android.toast.OrbitToasts
@@ -46,9 +45,6 @@ open class OrbitApplication : Application() {
     internal val trashing = TrashingSessions()
     /** Open / Completed / Trash for each workspace's list, which its folders' pages share (iOS `AppModel.sessionListView`). */
     internal val sessionListViews = SessionListViews()
-    /** Each landing job as the last integration read described it: a landing opened while the server cannot be read draws it as a
-     *  card in its project's Landings window, frozen (A11-20 e, iOS `landingInFlightCache`). */
-    internal val landingJobs = LandingJobSnapshots()
     /** What the realtime stream said about GitHub workspaces' clones (docs/github-workspace-design.md §5.4): git's percentage is
      *  heard here and stored nowhere else. */
     val clones = io.orbitd.android.composer.CloneLedger()

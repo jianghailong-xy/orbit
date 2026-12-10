@@ -1,12 +1,12 @@
 import type { SessionPermissionModeChange } from '@orbit/shared';
 import { decisionReceiptAnchor } from '../lib/decisionReceipt';
-import { modeChangeLines, type ModeChangeLine, type ModeCorrectionRefusal, type ModeFacts } from '../lib/sessionPermissionMode';
+import { modeChangeLines, type ModeChangeLine } from '../lib/sessionPermissionMode';
 import type { TranscriptInsert } from './Transcript';
 
 /** The mode-change lines as a conversation's inserts, each drawn where it happened among the events loaded. */
 export function modeChangeInserts(
   changes: readonly SessionPermissionModeChange[],
-  facts: ModeFacts & { actual?: string | null; refusals?: readonly ModeCorrectionRefusal[] },
+  facts: Parameters<typeof modeChangeLines>[1],
   events: Parameters<typeof decisionReceiptAnchor>[0],
 ): TranscriptInsert[] {
   return modeChangeLines(changes, facts).flatMap((line) => {

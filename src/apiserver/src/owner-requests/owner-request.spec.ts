@@ -43,6 +43,67 @@ test('each kind carries only its own fields', () => {
   assert.deepEqual(secret.secretSpec, { name: 'k', runnerId: 'r', filePath: '/etc/key' });
 });
 
+test('a SECRET asks for several keys with secretSpecs: unique, one runner, and one key is the single-key form', () => {
+  const now = new Date();
+  const base = { kind: 'SECRET' as const, title: 'R2 keys', why: 'upload' };
+  const pair = [
+    { name: ' R2 access key ID ', envVar: 'R2_ACCESS_KEY_ID' },
+    { name: 'R2 secret access key', envVar: 'R2_SECRET_ACCESS_KEY' },
+  ];
+  const filed = normalizeOwnerRequest({ ...base, secretSpecs: pair }, now);
+  assert.deepEqual(filed.secretSpecs, [
+    { name: 'R2 access key ID', envVar: 'R2_ACCESS_KEY_ID' },
+    { name: 'R2 secret access key', envVar: 'R2_SECRET_ACCESS_KEY' },
+  ]);
+  assert.deepEqual(filed.secretSpec, { name: 'R2 access key ID', envVar: 'R2_ACCESS_KEY_ID' });
+
+  const one = normalizeOwnerRequest({ ...base, secretSpecs: [pair[1]] }, now);
+  assert.equal(one.secretSpecs, undefined);
+  assert.deepEqual(one.secretSpec, { name: 'R2 secret access key', envVar: 'R2_SECRET_ACCESS_KEY' });
+
+  // A runner only a later key names is the one checked against the session's at filing.
+  const later = normalizeOwnerRequest({ ...base, secretSpecs: [pair[0], { ...pair[1], runnerId: 'r2' }] }, now);
+  assert.equal(later.secretSpec?.runnerId, 'r2');
+
+  const refused = (filing: Record<string, unknown>, message: RegExp) =>
+    assert.throws(() => normalizeOwnerRequest({ ...base, ...filing } as never, now), message);
+  refused({ secretSpec: pair[0], secretSpecs: pair }, /secretSpec for one key or secretSpecs for several, not both/);
+  refused({ secretSpecs: [] }, /at least one key/);
+  refused({ secretSpecs: Array.from({ length: 9 }, (_, i) => ({ name: `k${i}`, envVar: `K_${i}` })) }, /at most 8 keys/);
+  refused({ secretSpecs: [pair[0], { name: 'other', envVar: 'R2_ACCESS_KEY_ID' }] },
+    /names the envVar R2_ACCESS_KEY_ID twice; each key needs its own/);
+  refused({ secretSpecs: [pair[0], { ...pair[0], envVar: 'OTHER' }] }, /names the name R2 access key ID twice/);
+  refused({ secretSpecs: [{ ...pair[0], runnerId: 'r1' }, { ...pair[1], runnerId: 'r2' }] }, /same runner/);
+  refused({ secretSpecs: [pair[0], { name: 'x', envVar: 'lower' }] }, /secretSpecs\[1\]\.envVar must match/);
+  refused({ secretSpecs: [pair[0], { name: 'x' }] }, /secretSpecs\[1\] names exactly one destination/);
+  assert.throws(() => normalizeOwnerRequest({ kind: 'CONFIRM', title: 't', why: 'w', secretSpecs: pair } as never, now),
+    OwnerRequestNotFileable);
+});
+
+test('a multi-key SECRET resolution names every key and how to run with them, never a value', () => {
+  const now = new Date('2026-12-09T00:00:00Z');
+  const keys = [{ name: 'Access key ID', envVar: 'R2_ACCESS_KEY_ID' }, { name: 'Secret', envVar: 'R2_SECRET_ACCESS_KEY' }];
+  const ended = {
+    id: 'req', kind: 'SECRET', title: 'R2 keys', options: null, changeSpec: null, resolvedAt: now, answer: null,
+    resolutionNote: null, secretSpec: { ...keys[0], runnerId: 'runner-1', keys },
+  };
+  const expiresAt = new Date('2026-12-16T00:00:00Z');
+  const done = ownerRequestResolutionPayload({
+    ...ended, state: 'DONE', secretGrants: [{ exposure: 'ENV', expiresAt }, { exposure: 'ENV', expiresAt }],
+  });
+  assert.deepEqual(done.secret, {
+    state: 'ACTIVE', runner: 'runner-1', expiresAt: expiresAt.toISOString(),
+    keys: [
+      { name: 'Access key ID', exposure: 'ENV', envVar: 'R2_ACCESS_KEY_ID' },
+      { name: 'Secret', exposure: 'ENV', envVar: 'R2_SECRET_ACCESS_KEY' },
+    ],
+  });
+  assert.match(String(done.usage), /orbit secret exec R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY -- <command>/);
+  assert.deepEqual(ownerRequestResolutionPayload({ ...ended, state: 'EXPIRED' }).secret, {
+    keys: [{ name: 'Access key ID', envVar: 'R2_ACCESS_KEY_ID' }, { name: 'Secret', envVar: 'R2_SECRET_ACCESS_KEY' }],
+  });
+});
+
 test('the lock-screen alert is the kind over a title cut to one line', () => {
   for (const kind of OWNER_REQUEST_KINDS) {
     const alert = ownerRequestAlert(kind, 'x'.repeat(500));

@@ -55,25 +55,6 @@ data class LandingLine(val word: String, val what: String?, val running: Boolean
  * or, for a job with no clock left that moves, its state — and `detail` the one line under the title: the state, the wait and the
  * freshness, "checking · waited 1m 20s · updated just now". */
 data class LandingHead(val right: String, val isClock: Boolean, val detail: String)
-/** The landing in flight as a card of its own (iOS 749d995c5, docs/mocks/project-landing-card): the landing line's head, then what is
- * landing — one task's title, or a row per job — the branch the lead job lands on, and where a timed-out runner stopped.
- * `mergeJob`: the card holds one job — by the same counts its head is named by — and it is a round of merging into main, read off
- * `inFlight` (so a server that lists no jobs says it too); it lands no task, so the card says no "Nothing to do" (board v4 04 draws no
- * body under that head). */
-data class LandingCard(val word: String, val title: String, val state: String, val running: Boolean, val timedOut: Boolean, val what: String?,
-    val jobs: List<Job>, val target: String?, val clock: String, val clockLabel: String, val wait: String?, val updated: String?,
-    val liveness: LandingLiveness?, val detail: String?, val retryJobId: String?, val mergeJob: Boolean = false,
-    val skipTaskId: String? = null, val skipNote: String? = null,
-    /** The `pullRequest` block of the one job in flight, when the landing waits on GitHub (design §8). */
-    val pullRequest: JsonObject? = null) {
-    /** One job in flight, as the card's body draws it: its task's title (null for a job that lands no task) and its own state.
-     * `landingSessionId` is the landing it belongs to (§2.9), or null where the server named none; `mergeJob` is a round of
-     * merging into main, whose way in is the merge card — its row carries no "Open landing ›". */
-    data class Job(val jobId: String, val taskId: String?, val title: String?, val state: String, val running: Boolean, val timedOut: Boolean,
-        val retryable: Boolean, val detail: String?, val landingSessionId: String? = null, val mergeJob: Boolean = false,
-        val skippable: Boolean = false, val skipCheck: String? = null)
-    val head: LandingHead get() = ProjectPage.landingHead(state, timedOut, clockLabel, clock, wait, updated, liveness)
-}
 /** One job of the list the landing row opens, drawn as the row itself: `taskId` is what a press opens, `detail` what a timed-out or
  * retried job adds under it, and Retry is offered on the server's `retryable`, never inferred from `timedOut`.
  * `landingSessionId` is the landing this job belongs to (§2.9); `mergeJob` is a round of merging into main, whose row's only way in
@@ -265,39 +246,6 @@ object ProjectPage {
         if (state == landingNoReport) return LandingHead(clock, true, updated ?: state)
         return LandingHead(clock, true, listOfNotNull(state, wait?.let { "$landingWaited $it" }, updated?.replaceFirstChar { it.lowercase() }).joinToString(" · "))
     }
-
-    /** The card, or null when nothing is landing (iOS `landingCard`). Its head is the landing line's; what it adds — the several jobs,
-     * the branch the lead job lands on, where a timed-out lead's runner stopped and whether a Retry takes it — is read off the same
-     * integration read, so the card can never say what the line could not. */
-    fun landingCard(view: JsonObject, now: Instant, updatedAt: Instant?, refreshFailed: Boolean, zone: ZoneId = ZoneId.systemDefault()): LandingCard? {
-        val line = landingLine(view, now, updatedAt, refreshFailed) ?: return null
-        val jobs = landingJobLines(view, now, updatedAt, refreshFailed, zone).map { job ->
-            // A merge job lands no single task, so its row is named by its word — "Merge to main", "Merge check" — not left blank.
-            LandingCard.Job(job.jobId, job.taskId, job.line.what ?: job.line.word, job.line.state, job.line.running,
-                job.line.timedOut, job.retryable, job.detail, job.landingSessionId, job.mergeJob, job.skippable, job.skipCheck)
-        }
-        // The line's own rule for the name slot, one row down: several jobs are a count in the head and a row each in the body.
-        val several = view.n("integratingCount") + view.n("queuedCount") > 1
-        val lead = jobs.firstOrNull()
-        val singleJob = jobs.singleOrNull()?.takeUnless { several }
-        val skipTaskId = singleJob?.takeIf { it.skippable }?.taskId?.takeIf { it.isNotEmpty() }
-        val skipNote = when (singleJob?.skipCheck) {
-            "STOPPING" -> landingSkipCheckStopping
-            "SKIPPED" -> landingSkipCheckSkipped
-            else -> null
-        }
-        return LandingCard(line.word, if (several) listOfNotNull(line.word, line.what).joinToString(" ") else line.word, line.state, line.running,
-            line.timedOut, if (several) null else line.what, jobs, lead?.let { landingTarget(view, it.jobId) }, line.clock, line.clockLabel, line.wait,
-            line.updated, line.liveness, if (line.timedOut) lead?.detail else null, lead?.takeIf { it.retryable }?.jobId,
-            !several && ProjectMergeCard.isMergeJob(view.obj("inFlight")), skipTaskId, skipNote,
-            if (several) null else LandingPullRequest.of(view.obj("inFlight")))
-    }
-
-    /** The branch a job lands on, short, off the project's own landings (`landTasks[].integration.landTask`) — the task page's Target
-     * row. Null when the job is not one of them (a merge, a merge check, a server that lists none) or names no branch. */
-    private fun landingTarget(view: JsonObject, jobId: String): String? = view.objects("landTasks")
-        .firstNotNullOfOrNull { landing -> landing.obj("integration")?.obj("landTask")?.takeIf { it.text("jobId") == jobId } }
-        ?.text("targetRef")?.takeIf { it.isNotEmpty() }?.let(PromotionCards::shortRef)
 
     /** Every job in flight, one line each in `inFlightJobs`' order; none from a server that does not list them. Each is the landing row's
      * own rendering of that job, its task's title in the name slot, on the row's terms: this app unable to read the server first, then
@@ -617,9 +565,7 @@ object ProjectPage {
     }
     fun actionLabel(action: String) = when (action) {
         "REVIEW" -> "Review"; "ANSWER" -> "Answer"; "RESUME" -> "Resume"; "OPEN_COORDINATOR" -> "Open coordinator"; "OPEN_TASK_SESSION" -> "Open task session"
-        // §2.9 LS6's two landing doors (board v4 07): the way into the landing an item is about, and the owner's end of a timed-out
-        // attempt (J-T10). The words are `LandingSessionCopy`'s and `ExceptionCards`' own on the cards; these are the project page's.
-        "OPEN_LANDING" -> "Open landing"; "ABANDON" -> "Abandon"
+        "ABANDON" -> "Abandon"
         else -> null
     }
     /** The first action the server listed that this client can carry out. */
@@ -627,9 +573,6 @@ object ProjectPage {
         "REVIEW", "ANSWER", "OPEN_COORDINATOR" -> true
         "RESUME" -> row.text("fuseEpisodeId") != null
         "OPEN_TASK_SESSION" -> row.text("sessionId") != null || row.text("taskId") != null
-        // A reading door onto the landing this item is about, and the one job an Abandon ends; either is drawn only where the row
-        // carries the address it needs.
-        "OPEN_LANDING" -> !row.text("landingSessionId").isNullOrEmpty()
         "ABANDON" -> !row.text("integrationJobId").isNullOrEmpty()
         else -> false
     } }

@@ -651,3 +651,27 @@ describe('managed machine without a workspace', () => {
     });
   }
 });
+
+describe('adding another workspace from the sidebar + (?add=1)', () => {
+  it('stays on the setup card for a machine that already has a workspace, shows the full-path hint, and navigates to the new workspace on create', async () => {
+    const EXISTING = '0196a000-0000-7000-8000-000000000099';
+    workspaces = [{ id: EXISTING, name: 'existing', runnerId: AUSTIN, workDir: '/home/orbit/existing', position: 0 }];
+    vi.mocked(readDirProbe).mockImplementation(async (_runner, path) => ({
+      path,
+      status: 'done',
+      result: { ...FOUND, path, exists: false, isDir: false, isGit: false, branch: null },
+    }));
+    await open(`/runners/${AUSTIN}/new?add=1`);
+    await waitForUi(() => expect(said(card()?.querySelector('.msc-title'))).toBe('New workspace on orbit@austin'));
+    expect(where).toBe(`/runners/${AUSTIN}/new?add=1`);
+    expect(card()!.textContent).toContain('A name in /home/orbit, or a full path.');
+    expect(mounted().querySelector('.session-col')).toBeNull();
+    expect(mounted().querySelector('.workspace-composer')).toBeNull();
+
+    await typeFolder('second');
+    await waitForUi(() => expect(createButton().disabled).toBe(false));
+    await create();
+    expect(made).toEqual([{ name: 'second', runnerId: AUSTIN, newFolder: 'second' }]);
+    await waitForUi(() => expect(where).toBe(`/workspaces/${encodeId(MADE_WORKSPACE)}/new`));
+  });
+});

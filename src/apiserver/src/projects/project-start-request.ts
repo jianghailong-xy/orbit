@@ -231,10 +231,13 @@ export function startReadiness(
   // has none to write. Refused here so the coordinator hears it before the owner's card is filed.
   const checkNamed = mergeCheck !== null || settings.mergeCheckTimeoutSeconds != null
     || settings.landingCheckCommand != null || settings.landingCheckTimeoutSeconds != null;
+  // A landing policy is a ruler for landing into a repository's branch, so it asks for one as a
+  // merge check does.
+  const policyNamed = settings.landingPolicy !== undefined;
   // No line named (P-M2): nothing about the line or the landing check is written, and the merge
   // check waits in the start's own record until the line starts (D8), so no repository is needed.
   const needsRepository = settings.line !== undefined
-    && (settings.line === 'PROJECT_BRANCH' || checkNamed || settings.upstreamRef);
+    && (settings.line === 'PROJECT_BRANCH' || checkNamed || policyNamed || settings.upstreamRef);
   if (!plan.repository && needsRepository) {
     finding('REFUSE', 'START_REPOSITORY_UNKNOWN',
       settings.line === 'PROJECT_BRANCH'
@@ -243,11 +246,14 @@ export function startReadiness(
         : checkNamed
           ? 'a merge check needs a repository to run on, and this project names none: its '
             + 'coordination workspace has no recorded remote'
-          : 'a main branch is a branch of a repository, and this project names none: its '
+          : policyNamed
+            ? 'a landing policy governs landing into a repository, and this project names none: its '
+              + 'coordination workspace has no recorded remote'
+            : 'a main branch is a branch of a repository, and this project names none: its '
             + 'coordination workspace has no recorded remote',
       'Wait for the runner to detect origin, or set Repository URL in the coordination workspace '
         + 'settings. For a project without a repository, suggest line MAIN with no merge check'
-        + `${settings.upstreamRef ? ' and no upstreamRef' : ''}.`);
+        + `${policyNamed ? ', no landingPolicy' : ''}${settings.upstreamRef ? ' and no upstreamRef' : ''}.`);
   }
 
   const byHand = running.filter((task) => !task.autoRunWhenReady);
@@ -259,11 +265,16 @@ export function startReadiness(
         + 'once the project has started.',
       { tasks: taskRefs(byHand) });
   }
-  if (settings.line === 'PROJECT_BRANCH' && !mergeCheck) {
+  // A landing policy is what governs landing now (the Policy Gate lands by it), so a start that
+  // suggests one has no missing check to warn about. One that suggests neither is steered to the
+  // policy; the legacy merge check still silences the warning, as it did.
+  if (settings.line === 'PROJECT_BRANCH' && !mergeCheck && !policyNamed) {
     finding('WARN', 'START_NO_MERGE_CHECK',
-      'tasks land on a project branch with no merge check: the branch would merge into main with '
-        + 'nothing run on the combined tree',
-      'Suggest a mergeCheckCommand — the command that proves the combined tree works.');
+      'tasks land on a project branch with no landing policy and no merge check: the branch would '
+        + 'merge into main with nothing run on the combined tree',
+      'Suggest a landingPolicy on project_request_start — a plain-English policyText saying what has '
+        + 'to be verified before work lands, with its authority and any hardGuardrails — for the owner '
+        + 'to review and seal on the Start card.');
   }
   return [...refusals, ...warnings];
 }
@@ -282,8 +293,19 @@ export function startRequestDetailLine(
   return [
     line,
     `${count(settings.maxConcurrentTasks, 'task', 'tasks')} at a time`,
-    settings.mergeCheckCommand ? 'merge check set' : 'no merge check',
+    startCheckSummary(settings),
   ].join(' · ');
+}
+
+/** How a start's settings check work before it lands, in the card's words: the landing policy
+ *  when one is suggested (it is what the Policy Gate lands by), else the legacy merge check. */
+export function startCheckSummary(settings: ProjectStartSettings): string {
+  if (settings.landingPolicy) {
+    return settings.landingPolicy.authority === 'AUTOMATIC'
+      ? 'landing policy (Automatic)'
+      : 'landing policy (Ask owner)';
+  }
+  return settings.mergeCheckCommand ? 'merge check set' : 'no merge check';
 }
 
 /**

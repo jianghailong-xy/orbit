@@ -89,11 +89,6 @@ export enum ControlEventType {
    *  the Review queue — and only that; a client may not conclude from its arrival what changed, and
    *  nothing depends on it arriving at all (contract `realtime.correctness`). */
   WIKI_CHANGED = 'wiki.changed',
-  /** The owner's terminals changed — a terminal asked to be approved, a request was approved, denied or
-   *  collected, or a terminal credential was revoked. USER-SCOPED (see above). `data` is a
-   *  `ControlResourceChanged` naming the request or credential and NOTHING else: a nudge to re-read
-   *  `GET /terminals/requests` (the approve card) and `GET /terminals` (Settings → Terminals). */
-  TERMINALS_CHANGED = 'terminals.changed',
   /** Owner → agent translation became temporarily unavailable or available again (the translator circuit
    *  breaker opened, opened again or closed; MeTranslation.translationUnavailableUntil). USER-SCOPED (see
    *  above), sent to every user. `data` is a `ControlResourceChanged` whose id is `translation` and nothing
@@ -219,9 +214,10 @@ export interface ControlListChanged {
   scopes?: string[];
 }
 
-/** Project membership derived from coordinator, landing, task, context, judgment or root-session
- *  links. `LANDING` is the platform-driven container of a landing subject (contract §2.9 LS6): it
- *  is listed only by `GET /sessions?projectId=&includeLanding=1`, never by a flat list. */
+/** Project membership derived from direct coordinator, landing, task, context or judgment links.
+ *  `LANDING` is the platform-driven container of a landing subject (contract §2.9 LS6): it is
+ *  listed only by `GET /sessions?projectId=&includeLanding=1`, never by a flat list. `CHILD` is a
+ *  legacy role no longer emitted by the server, kept in the union for older-server compatibility. */
 export interface SessionProjectMembership {
   projectId: string;
   projectTitle: string;

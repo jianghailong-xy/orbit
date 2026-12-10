@@ -276,6 +276,11 @@ export class SandboxLifecycle {
   readonly deadlines: SandboxDeadlines;
   /** The profile's sandbox section: its sizes, deadlines and the rest. */
   readonly sandbox: ManagedRunnerSandboxProfile;
+  /**
+   * Where this deployment's Cloud runners run, as their mappings record it: a mount's direct path is offered only to a
+   * runner mapped there, and lets in one runner Pod of that namespace (sandbox-mount-direct.ts).
+   */
+  readonly runners: { readonly clusterKey: string; readonly namespace: string };
   private readonly now: () => Date;
   private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
   /** What each sandbox last waited on, said in its failure if its deadline passes. In memory: a hint, never a fact. */
@@ -311,6 +316,7 @@ export class SandboxLifecycle {
   ) {
     if (!profile.sandbox) throw new Error('the managed runner profile has no sandbox section');
     this.sandbox = profile.sandbox;
+    this.runners = { clusterKey: profile.clusterKey, namespace: profile.kubernetes.namespace };
     this.deploymentId = sandboxDeploymentId(profile);
     this.deadlines = sandboxDeadlines(profile.sandbox);
     this.now = options.now ?? (() => new Date());

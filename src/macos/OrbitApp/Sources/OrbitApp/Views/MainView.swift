@@ -47,6 +47,11 @@ struct MainView: View {
     /// True during a sidebar collapse/expand animation so `MacPagePanel` defers intermediate
     /// geometry threshold updates until the width glide settles.
     @State private var macSidebarAnimating = false
+    /// True from `willEnter`/`willExitFullScreen` to the matching `did…`: the window resizes live through the
+    /// transition, and a `List` destroyed then (the project column moving between docked and overlay, or the task
+    /// panel undocking) reloads its rows mid-teardown and traps in SwiftUI's environment lookup (beta.200 crash).
+    /// `MacPagePanel` holds those swaps until the transition ends, as it does for the sidebar glide.
+    @State private var macWindowFullScreenTransition = false
     /// Whether the pointer is peeking the collapsed sidebar from the window's leading edge.
     @State private var macSidebarPeek = false
     /// Pending hover open/close task for the edge-peek drawer so brisk cursor passes don't flicker.
@@ -97,9 +102,10 @@ struct MainView: View {
             // card), beside one white rounded panel holding the section's list and detail (`MacPagePanel`, which keeps
             // the page mounted under a task opened over it).
             //
-            // When collapsed, the left drawer glides all the way to 0pt and `MacPagePanel` expands full-bleed
-            // (0pt top/side margins) so there is zero dead space above the right window; hovering the leading edge
-            // peeks the full drawer as an elevated overlay without shifting the workspace.
+            // When collapsed, the left drawer glides smoothly to 0pt while `MacPagePanel` stays an invariant
+            // 8pt-framed, 12pt-rounded card (gliding only its leading margin 0 -> 8pt). When open (or peeking),
+            // `[◧]` sits at the sidebar's top-right edge beside `[🔍]`; when collapsed and not peeking, `[◧]`
+            // anchors beside the traffic lights (or at x=20pt in fullscreen) on the universal center_y = 30pt horizon.
             let sidebarOpen = columnVisibility == .all
             let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0
             ZStack(alignment: .topLeading) {
@@ -121,19 +127,19 @@ struct MainView: View {
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
                                  taskSidebarRoomy: $macTaskSidebarRoomy,
                                  sidebarVisible: sidebarOpen,
-                                 sidebarAnimating: macSidebarAnimating)
+                                 sidebarAnimating: macSidebarAnimating || macWindowFullScreenTransition)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .ignoresSafeArea(.container, edges: .top)
 
                 if !sidebarOpen {
-                    // Hovering the leading edge below the traffic-light band peeks the collapsed drawer
+                    // Hovering the leading edge below the 52pt chrome band peeks the collapsed drawer
                     // as a floating overlay without pushing the workspace.
                     Color.clear
                         .frame(width: 8)
                         .frame(maxHeight: .infinity)
-                        .padding(.top, SidebarBrandRow.windowedChromeBandHeight)
+                        .padding(.top, MacChromeLayout.sidebarTopBarHeight)
                         .contentShape(Rectangle())
                         .onHover { inside in
                             if inside { scheduleMacSidebarPeek(open: true) }
@@ -155,23 +161,22 @@ struct MainView: View {
                             }
                             .onExitCommand { setMacSidebarPeek(false) }
                             .transition(.move(edge: .leading).combined(with: .opacity))
-                    } else {
-                        // Top-left collapsed chrome: sits directly beside the traffic lights (or at the leading
-                        // edge in fullscreen) inside the leftmost column's 38pt chrome band.
-                        let chromeLeading: CGFloat = macWindowFullScreen ? 14 : SidebarBrandRow.trafficLightsWidth
-                        HStack(spacing: 4) {
-                            SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
-                            SidebarSearchButton { model.searchOpen = true }
-                        }
-                        .padding(.leading, chromeLeading)
-                        .frame(height: SidebarBrandRow.windowedChromeBandHeight)
-                        .ignoresSafeArea(.container, edges: .top)
-                        .transition(.opacity)
                     }
                 }
+
+                // Reopen toggle (`[◧]`): shown at the leading edge only while collapsed and not peeking;
+                // when expanded or peeking, `[◧]` lives at the sidebar's top-right edge beside `[🔍]`.
+                // Windowed: x = 78..106pt beside the traffic lights (center_y = 30pt).
+                // Fullscreen (no traffic lights): x = 20..48pt at the leading edge (center_y = 30pt).
+                if !sidebarOpen && !macSidebarPeek {
+                    SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
+                        .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen))
+                        .padding(.top, MacChromeLayout.toggleTopY)
+                        .ignoresSafeArea(.container, edges: .top)
+                        .transition(.opacity)
+                }
             }
-            .background((sidebarOpen ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())
-            .environment(\.toggleMacSidebar, toggleMacSidebar)
+            .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
             .environment(\.macWindowFullScreen, macWindowFullScreen)
             .environment(\.macSidebarCollapsed, !sidebarOpen)
             .onChange(of: model.selectedSection) { old, now in
@@ -183,7 +188,7 @@ struct MainView: View {
             .onChange(of: model.selectedAgentID) { _, _ in
                 if macSidebarPeek { setMacSidebarPeek(false) }
             }
-            .onChange(of: model.settingsPageAsked) { _, page in
+            .onChange(of: model.settingsPageAsked, initial: true) { _, page in
                 guard let page else { return }
                 settingsNav.page = page
                 settingsNav.workspaceID = nil
@@ -194,18 +199,31 @@ struct MainView: View {
             }
             // If the app launches with the sidebar collapsed, `SectionSidebar` is not mounted until opened —
             // kick off the same guarded startup loads here so sections and shortcuts populate immediately.
-            .task { if model.agents?.items.isEmpty ?? true { await model.loadAgentsThenLand() } }
+            // Check `loadState.hasLoaded` rather than `items.isEmpty`: a restored launch snapshot fills `items`
+            // before any server fetch has answered.
+            .task { if model.agents?.loadState.hasLoaded != true { await model.loadAgentsThenLand() } }
             .task { if model.wiki?.spaces.isEmpty ?? true { await model.wiki?.loadSpaces() } }
             .task { if model.projects?.projects.isEmpty ?? true { await model.projects?.load() } }
             .task { if model.drive?.shown != true { await model.drive?.loadCapabilities() } }
             .task { await model.scheduled?.load() }
             .task { await model.followSharedWithMe() }
-            .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 })
+            .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 },
+                                  onFullScreenTransition: { macWindowFullScreenTransition = $0 })
             // ⌘↑ / ⌘↓: step to the workspace above or below the open one in sidebar order, matching
             // web's TasksSidePanel (stays active even when the sidebar rail is collapsed).
             .onMacWorkspaceArrowStep(
                 isEnabled: { !model.searchOpen && !model.settingsPresented },
                 onStep: { model.stepWorkspace($0) }
+            )
+            // Esc in Settings (or one of its machine pages): clears a visible sidebar search first,
+            // then returns to the section Settings was opened from — matching web's SettingsLayout.
+            .onMacEscape(
+                isEnabled: { inSettings && !model.searchOpen },
+                onEscape: { _ in
+                    settingsNav.handleEscape(sidebarVisible: sidebarOpen || macSidebarPeek) { back in
+                        model.selectedSection = back
+                    }
+                }
             )
             // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
             .environment(\.liveRowCues, model.windowVisible)
@@ -266,14 +284,14 @@ struct MainView: View {
     @ViewBuilder
     private var macSidebarContent: some View {
         if inSettings {
-            SettingsMacSidebar(nav: settingsNav)
+            SettingsMacSidebar(nav: settingsNav, onToggleSidebar: toggleMacSidebar)
         } else {
             sidebar
         }
     }
 
     private var macSidebarToggleAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.12) : .snappy(duration: 0.24, extraBounce: 0)
+        reduceMotion ? .easeInOut(duration: 0.12) : .snappy(duration: 0.22, extraBounce: 0)
     }
 
     /// Animate the flat Mac sidebar width between expanded (`macSidebarWidth`) and full-collapse (`0pt`),
@@ -422,7 +440,7 @@ struct MainView: View {
         #if os(iOS)
         NavigationDrawer(close: {}, live: true, inSidebarColumn: true)
         #else
-        SectionSidebar(isAdmin: model.user?.role == "ADMIN")
+        SectionSidebar(isAdmin: model.user?.role == "ADMIN", onToggleSidebar: toggleMacSidebar)
         #endif
     }
 }
@@ -480,6 +498,7 @@ private struct TaskSidebarSyncObserver: View {
 struct SectionSidebar: View {
     @Environment(AppModel.self) private var model
     let isAdmin: Bool
+    var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @AppStorage("sidebar.workspacesExpanded") private var workspacesExpanded = true
     @AppStorage("sidebar.projectsExpanded") private var projectsExpanded = true
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
@@ -551,7 +570,7 @@ struct SectionSidebar: View {
             projects: projectsExpanded ? projects.map(\.id) : [],
             sharedWithMe: sharedWithMeExpanded && SharedWithMe.showsGroup(model.sharedWithMe) ? model.sharedWithMe.map(\.id) : [])
         return VStack(spacing: 0) {
-            SidebarBrandRow()
+            SidebarBrandRow(onToggleSidebar: onToggleSidebar)
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -575,8 +594,8 @@ struct SectionSidebar: View {
                     SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
                                  expanded: $workspacesExpanded) {
                         workspaceRows(shortcutIndex: shortcutIndex)
-                    } trailing: {
-                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { model.openNewWorkspace($0) }
+                    } trailing: { hovering in
+                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
                     }
 
                     if !spaces.isEmpty {
@@ -584,7 +603,7 @@ struct SectionSidebar: View {
                             ForEach(spaces) { space in
                                 wikiSpaceRow(space)
                             }
-                        } trailing: { EmptyView() }
+                        } trailing: { _ in EmptyView() }
                     }
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
@@ -593,7 +612,7 @@ struct SectionSidebar: View {
                             ForEach(projects) { row in
                                 projectRow(row)
                             }
-                        } trailing: { EmptyView() }
+                        } trailing: { _ in EmptyView() }
                     }
 
                     // Shared with me, the rail's last group (docs/session-guests-design.md §4): the sessions
@@ -604,7 +623,7 @@ struct SectionSidebar: View {
                             ForEach(model.sharedWithMe) { session in
                                 sharedWithMeRow(session)
                             }
-                        } trailing: { EmptyView() }
+                        } trailing: { _ in EmptyView() }
                     }
                 }
                 .padding(.bottom, 12)
@@ -890,73 +909,109 @@ struct SectionSidebar: View {
     }
 }
 
-/// The web's brand row at the top of the rail (`.tp-brand`), adapted for macOS windowed vs. fullscreen:
-/// - Windowed: Row 1 reserves the top chrome band for macOS traffic lights (leading) and the quiet search +
-///   collapse buttons (trailing); Row 2 places the crisp unboxed web vector mark (`OrbitBrandMark`) and "Orbit"
-///   below them, left-aligned at 16pt with the nav icons underneath.
-/// - Fullscreen: macOS hides the traffic lights, so the empty top chrome band collapses and the brand lockup
-///   and search/collapse buttons merge onto one 52pt row matching web's `.tp-brand`.
-private struct SidebarBrandRow: View {
-    /// Width from the window's leading edge past the traffic lights (x≈14…68 on macOS 15, 14…72 on macOS 26).
-    static let trafficLightsWidth: CGFloat = 78
-    /// Height of the top titlebar chrome band (traffic lights + trailing controls) in windowed mode.
-    static let windowedChromeBandHeight: CGFloat = 38
-    /// Height of the brand row sitting below the traffic lights in windowed mode.
-    static let windowedBrandRowHeight: CGFloat = 40
-    @Environment(AppModel.self) private var model
-    @Environment(\.toggleMacSidebar) private var toggleSidebar
-    @Environment(\.macWindowFullScreen) private var isFullScreen
-    @Environment(\.macSidebarCollapsed) private var isCollapsed
+/// Shared geometry constants for macOS's unified single-horizon header inside the invariant 8pt framed card.
+/// Every top-bar control (`● ● ●`, `[🔍]`, `[◧]`) and every column header sits on `horizonCenterY`
+/// (30pt from the window top = 22pt inside the 8pt card), and every column body starts at y = 52pt.
+enum MacChromeLayout {
+    /// Window top-down Y of the unified header centerline (8pt panel top inset + 22pt half of 44pt header band).
+    static let horizonCenterY: CGFloat = 30
+    /// Total height of the sidebar's top chrome band (8pt top offset + 44pt row = 52pt, matching body start).
+    static let sidebarTopBarHeight: CGFloat = 52
+    /// Height of the unified header band inside `MacPagePanel` (y_card = 0..44pt -> y_window = 8..52pt).
+    static let panelHeaderHeight: CGFloat = 44
+    /// Horizontal gap between `[🔍]` and `[◧]` at the trailing edge of the open sidebar's top bar.
+    static let sidebarTopBarActionGap: CGFloat = 4
+    /// Trailing inset of the open sidebar's top-bar controls (`[🔍] [◧]`).
+    static let sidebarTopBarTrailingInset: CGFloat = 10
+    /// Size and collapsed leading origin of the `[◧]` sidebar toggle button.
+    static let toggleSize: CGFloat = 28
+    static let toggleLeadingWindowed: CGFloat = 78
+    static let toggleLeadingFullScreen: CGFloat = 20
+    static let toggleTopY: CGFloat = horizonCenterY - toggleSize / 2
+    /// Leading clearance inside `MacPagePanel` (which starts at x_window = 8pt when collapsed) so Row 1 of the
+    /// leftmost column sits 8pt clear of the stationary `[◧]` button:
+    /// - Windowed collapsed: (78 + 28 + 8) - 8 = 106pt inside the card (x_window = 114pt).
+    /// - Fullscreen collapsed (no traffic lights): (20 + 28 + 8) - 8 = 48pt inside the card (x_window = 56pt).
+    static let collapsedHeaderLeadingWindowed: CGFloat = 106
+    static let collapsedHeaderLeadingFullScreen: CGFloat = 48
+    /// Extra width added to the Agents session list column while collapsed in windowed mode so
+    /// `< folderName  Open ⌄  ⋯` has comfortable room beside `● ● ●  [◧]` without truncating.
+    /// Not needed in fullscreen, where no traffic lights exist and collapsed leading clearance is only 48pt.
+    static let collapsedAgentsListExtraWidth: CGFloat = 64
 
-    private var trailingControls: some View {
-        HStack(spacing: 4) {
-            SidebarSearchButton { model.searchOpen = true }
-            SidebarToggleButton(collapsed: isCollapsed) { toggleSidebar?() }
-        }
+    static func toggleLeading(fullScreen: Bool) -> CGFloat {
+        fullScreen ? toggleLeadingFullScreen : toggleLeadingWindowed
     }
 
+    static func headerLeading(
+        collapsed: Bool,
+        fullScreen: Bool,
+        natural: CGFloat = OrbitTokens.Space.paneGutter
+    ) -> CGFloat {
+        guard collapsed else { return natural }
+        let clearance = fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
+        return max(natural, clearance)
+    }
+
+    /// Extra leading padding for Row 1 of a centered max-width page (`MacProjectsPage`, `ProjectDetailPane`,
+    /// `SettingsMacContent`) so it clears `[◧]` (and `● ● ●` when windowed) on narrow windows without shifting
+    /// when the centered column already starts past the chrome on wide displays.
+    static func centeredRowExtraLeading(
+        collapsed: Bool,
+        fullScreen: Bool,
+        containerWidth: CGFloat,
+        maxColumnWidth: CGFloat,
+        horizontalPadding: CGFloat,
+        innerLeading: CGFloat = 0
+    ) -> CGFloat {
+        guard collapsed else { return 0 }
+        let clearance = fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
+        let naturalLeft: CGFloat
+        if containerWidth > 0 {
+            let innerWidth = max(0, containerWidth - 2 * horizontalPadding)
+            naturalLeft = horizontalPadding + max(0, (innerWidth - maxColumnWidth) / 2) + innerLeading
+        } else {
+            naturalLeft = horizontalPadding + innerLeading
+        }
+        return max(0, clearance - naturalLeft)
+    }
+}
+
+/// Top 52pt chrome band of the macOS sidebar (`8pt` top offset + `44pt` row -> `center_y = 30pt`), aligned with
+/// `MacPagePanel`'s `8pt` inset + `44pt` header band so all three column bodies begin on one `y = 52pt` horizon.
+/// - Windowed: leaves leading space clear for `● ● ●` and places `[🔍] [◧]` together at trailing.
+/// - Fullscreen (no traffic lights): places `OrbitBrandMark` + "Orbit" at the natural `16pt` leading inset
+///   (matching web) and `[🔍] [◧]` together at trailing.
+private struct SidebarBrandRow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.macWindowFullScreen) private var isFullScreen
+    @Environment(\.macSidebarCollapsed) private var isSidebarCollapsed
+    let onToggleSidebar: () -> Void
+
     var body: some View {
-        if isFullScreen {
-            HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+        HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+            if isFullScreen {
                 OrbitBrandMark(size: OrbitTokens.TypeSize.brandLogo)
                     .accessibilityHidden(true)
                 Text("Orbit")
                     .font(.orbitBrandName)
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                Spacer(minLength: 0)
-                trailingControls
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 10)
-            .frame(height: OrbitTokens.Sidebar.brandHeight)
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    trailingControls
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 10)
-                .frame(height: Self.windowedChromeBandHeight)
-
-                HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
-                    OrbitBrandMark(size: OrbitTokens.TypeSize.brandLogo)
-                        .accessibilityHidden(true)
-                    Text("Orbit")
-                        .font(.orbitBrandName)
-                        .foregroundStyle(OrbitTokens.Palette.text1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 10)
-                .frame(height: Self.windowedBrandRowHeight)
+            Spacer(minLength: 0)
+            HStack(spacing: MacChromeLayout.sidebarTopBarActionGap) {
+                SidebarSearchButton { model.searchOpen = true }
+                SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
             }
         }
+        .padding(.leading, 16)
+        .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.top, OrbitTokens.Space.panelGap)
     }
 }
 
 /// Quiet sidebar toggle button matching the web's collapse icon at the rail's top-right edge (no Liquid Glass pill).
-private struct SidebarToggleButton: View {
+struct SidebarToggleButton: View {
     let collapsed: Bool
     let action: () -> Void
     @State private var hovering = false
@@ -1030,23 +1085,14 @@ private struct SidebarResizeHandle: View {
     }
 }
 
-private struct ToggleMacSidebarKey: EnvironmentKey {
-    static let defaultValue: (() -> Void)? = nil
-}
-
 private struct MacSidebarCollapsedKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
 extension EnvironmentValues {
-    fileprivate var toggleMacSidebar: (() -> Void)? {
-        get { self[ToggleMacSidebarKey.self] }
-        set { self[ToggleMacSidebarKey.self] = newValue }
-    }
-
-    /// True while the macOS left sidebar is collapsed to 0pt and `MacPagePanel` fills the window full-bleed.
-    /// The leftmost column's top header uses this to clear the 38pt traffic-lights + toggle chrome band while
-    /// keeping the right-hand conversation pane flush at the top of the window.
+    /// True while the macOS left sidebar is collapsed to 0pt while `MacPagePanel` remains an 8pt rounded card.
+    /// Leftmost column headers use this (paired with `macWindowFullScreen`) to slide Row 1 clear of the stationary
+    /// `[◧]` toggle (and `● ● ●` when windowed) on the unified `center_y = 30pt` horizon with 0pt vertical shift.
     var macSidebarCollapsed: Bool {
         get { self[MacSidebarCollapsedKey.self] }
         set { self[MacSidebarCollapsedKey.self] = newValue }
@@ -1232,7 +1278,7 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
     let count: Int?
     @Binding var expanded: Bool
     @ViewBuilder let rows: Rows
-    @ViewBuilder let trailing: Trailing
+    @ViewBuilder let trailing: (Bool) -> Trailing
     @State private var hovering = false
 
     var body: some View {
@@ -1253,7 +1299,7 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
                     .rotationEffect(.degrees(expanded ? 0 : -90))
                     .opacity(hovering ? 1 : 0)
                 Spacer(minLength: 6)
-                trailing
+                trailing(hovering)
             }
             .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
             .frame(height: OrbitTokens.Sidebar.groupHeadHeight)
@@ -1361,34 +1407,138 @@ extension SectionSidebar {
 }
 #endif
 
-/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: a monogram avatar plus the
-/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the account menu,
-/// which holds the places the rail has no row for: Settings (also ⌘,), Admin, Following.
+/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: the account's avatar plus the
+/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the web-aligned
+/// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, Appearance submenu,
+/// Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
+/// Help center, Settings, Admin (role-gated), and Sign out.
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     let isAdmin: Bool
     var collapsed: Bool = false
     @State private var hovering = false
+    @State private var addingRunner = false
 
     var body: some View {
         let display = model.user?.name ?? model.user?.email
         HStack(spacing: 0) {
-            OrbitMenu(side: .top, align: .leading, minWidth: 240) {
-                OrbitMenuSection(model.user?.email) {
-                    OrbitMenuAction(AppSection.settings.title, systemImage: "gearshape") {
-                        model.selectedSection = .settings
+            OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
+                let profile = AccountMenuLogic.profile(user: model.user)
+                let theme = AccountMenuLogic.currentTheme(model.user?.preferences)
+                let runnerRows = model.agents?.runnerRows ?? []
+                let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
+                let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
+                let machines = AccountMenuLogic.machines(
+                    runners: runners,
+                    managedRunnerID: managedID,
+                    managedStatus: model.managedRunner?.status
+                )
+
+                OrbitMenuSection {
+                    OrbitMenuAction(
+                        profile.title,
+                        id: "profile",
+                        boldTitle: true,
+                        subtitle: profile.subtitle,
+                        subtitleTone: .secondary,
+                        icon: .avatar(photo: model.avatarImage, name: profile.title),
+                        minHeight: 64
+                    ) {
+                        model.openSettings(page: .profile)
                     }
+                }
+
+                OrbitMenuSection {
+                    OrbitMenuSubmenu(
+                        AccountMenuLogic.appearanceTitle,
+                        id: "appearance",
+                        systemImage: "paintpalette",
+                        trailing: .text(theme.label, tone: .secondary),
+                        maxWidth: 240
+                    ) {
+                        for option in AccountMenuLogic.ThemeChoice.allCases {
+                            OrbitMenuAction(
+                                option.label,
+                                id: "theme-\(option.rawValue)",
+                                icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
+                                checked: option == theme
+                            ) {
+                                guard option != theme else { return }
+                                Task { await model.savePreferences(UpdatePreferencesRequest(theme: option.rawValue)) }
+                            }
+                        }
+                    }
+
+                    if machines.isEmpty {
+                        OrbitMenuAction(
+                            AccountMenuLogic.machinesTitle,
+                            id: "machines",
+                            systemImage: "desktopcomputer",
+                            trailing: .text(machines.summary, tone: .secondary)
+                        ) {
+                            addingRunner = true
+                        }
+                    } else {
+                        OrbitMenuSubmenu(
+                            AccountMenuLogic.machinesTitle,
+                            id: "machines",
+                            systemImage: "desktopcomputer",
+                            trailing: .text(machines.summary, tone: .secondary),
+                            maxWidth: 280
+                        ) {
+                            OrbitMenuSection {
+                                for row in machines.rows {
+                                    machineMenuAction(row, runners: runners)
+                                }
+                            }
+                            OrbitMenuSection {
+                                OrbitMenuAction(
+                                    AccountMenuLogic.addMachineTitle,
+                                    id: "machines-add",
+                                    icon: .system("plus", tone: .quiet)
+                                ) {
+                                    addingRunner = true
+                                }
+                            }
+                        }
+                    }
+
+                    OrbitMenuAction(
+                        ModelRouting.title,
+                        id: "model-routing",
+                        systemImage: "list.number",
+                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences), tone: .secondary)
+                    ) {
+                        model.openSettings(page: .routing)
+                    }
+
+                    OrbitMenuAction(
+                        AccountMenuLogic.helpCenterTitle,
+                        id: "help",
+                        systemImage: "questionmark.circle"
+                    ) {
+                        if let url = model.helpCenterWebURL { openURL(url) }
+                    }
+
+                    OrbitMenuAction(AppSection.settings.title, id: "settings", systemImage: "gearshape") {
+                        model.openSettings(page: .general)
+                    }
+
                     if isAdmin {
-                        OrbitMenuAction(AppSection.admin.title, systemImage: "shield") {
+                        OrbitMenuAction(AppSection.admin.title, id: "admin", systemImage: "person.2") {
                             model.selectedSection = .admin
                         }
                     }
-                    OrbitMenuAction(AppSection.following.title, systemImage: "eye") {
-                        model.selectedSection = .following
-                    }
                 }
+
                 OrbitMenuSection {
-                    OrbitMenuAction("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    OrbitMenuAction(
+                        SettingsCopy.signOut,
+                        id: "sign-out",
+                        systemImage: "rectangle.portrait.and.arrow.right",
+                        role: .destructive
+                    ) {
                         model.logout()
                     }
                 }
@@ -1417,6 +1567,27 @@ struct AccountFooter: View {
             .orbitTooltip(collapsed ? (display ?? "Account") : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
+        .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
+    }
+
+    private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
+        let icon: OrbitMenuIcon
+        if row.isManaged {
+            icon = .system("cloud", tone: .brand)
+        } else if let path = MachineOSMark.path(row.os) {
+            icon = .vectorPath(path, tone: .quiet)
+        } else {
+            icon = .system("desktopcomputer", tone: .quiet)
+        }
+        return OrbitMenuAction(
+            row.name,
+            id: "machine-\(row.id)",
+            icon: icon,
+            trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel)
+        ) {
+            model.runners?.seedIfEmpty(runners)
+            model.route(to: .runner(row.id))
+        }
     }
 }
 
@@ -1426,13 +1597,14 @@ struct AccountFooter: View {
 /// the panel's whole width, as the web's pages do, instead of a placeholder column.
 struct MacPagePanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let section: AppSection
     /// Set while Settings or a machine is open: the panel is then the web's settings page, with no list and no detail.
     var settingsNav: SettingsMacNav? = nil
     /// Reports whether this panel currently has room to dock a task right sidebar beside the conversation.
     @Binding var taskSidebarRoomy: Bool
-    /// Whether the left sidebar is open; when collapsed, the panel expands full-bleed (0pt inset) so
-    /// there is zero empty space above the right window.
+    /// Whether the left sidebar is open; `MacPagePanel` keeps its 8pt frame and 12pt corners in both states,
+    /// gliding only its leading inset from 0pt (beside the sidebar) to 8pt (when collapsed).
     var sidebarVisible: Bool = true
     /// True while a sidebar collapse/expand animation is in flight so docked-column geometry thresholds
     /// settle once on completion instead of re-evaluating on every interpolated frame.
@@ -1441,15 +1613,43 @@ struct MacPagePanel: View {
     @State private var listWidths: [AppSection: CGFloat] = [:]
     /// Width of the right-hand Project Sessions panel, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
-    /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay is
-    /// visible, so ordinary window resizing does not re-evaluate `MacPagePanel.body`.
+    /// Dragged width of the docked Task right sidebar, persisted across launches (web `orbit.taskDetailWidth`).
+    /// `0` means untouched: use the responsive `TaskRunSidebarLayout.macSidebarWidth` default.
+    @AppStorage("orbit.taskDetailWidth") private var taskDetailWidth: Double = 0
+    /// Dragged width of the Wiki Chat right sidebar (`0` = `WikiChatLogic.Column.ideal`).
+    @AppStorage("orbit.wikiChatWidth") private var wikiChatWidth: Double = 0
+    /// Dragged width of the Scheduled Chat right sidebar (`400...480`).
+    @AppStorage("orbit.scheduledChatWidth") private var scheduledChatWidth: Double = 400
+    /// Dragged width of the Drive Chat right sidebar (`320...half window`, default `400`).
+    @AppStorage("orbit.driveChatWidth") private var driveChatWidth: Double = DriveChatLogic.panelWidth
+    /// Width of the right-hand file preview panel, persisted across launches (web `orbit.htmlColWidth`).
+    @AppStorage(FilePreviewLogic.columnWidthKey) private var filePreviewColWidth: Double = FilePreviewLogic.columnDefaultWidth
+    /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay or
+    /// right-hand file preview is visible, so ordinary window resizing does not re-evaluate `MacPagePanel.body`.
     @State private var overlayDetailWidth: CGFloat?
+    /// Measured outer panel width tracked ONLY while a floating right-sidebar overlay is visible.
+    @State private var overlayContainerWidth: CGFloat?
+    /// Measured outer panel width tracked ONLY on chat-hosted sections (Wiki, Scheduled, Drive)
+    /// to derive drag ranges and responsive defaults without resizing churn on conversations.
+    @State private var chatAvailableWidth: Double = 0
     /// Docked task-sidebar width derived from panel geometry (clamped or `nil`), so resizing across
     /// narrow or wide windows does not re-evaluate `MacPagePanel.body` on every pixel.
     @State private var dockedSidebarWidth: Double? = nil
+    /// Upper bound for dragging the docked task right sidebar without squeezing the conversation.
+    @State private var taskMaxDockedWidth: Double = TaskRunSidebarLayout.macDragMaxWidth
     /// Latest measured widths saved while `sidebarAnimating` is true and applied once the glide finishes.
     @State private var pendingDetailWidth: CGFloat?
-    @State private var pendingDockedSidebarWidth: Double??
+    @State private var pendingTaskGeometry: TaskSidebarGeometry?
+
+    private struct TaskSidebarGeometry: Equatable {
+        let autoWidth: Double?
+        let maxDragWidth: Double
+    }
+
+    private struct ChatSectionGeometry: Equatable {
+        let windowWidth: CGFloat
+        let availableWidth: Double
+    }
 
     private var projectColWidthBinding: Binding<CGFloat> {
         Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
@@ -1461,6 +1661,63 @@ struct MacPagePanel: View {
                 })
     }
 
+    private var taskSidebarRange: ClosedRange<CGFloat> {
+        let upper = max(TaskRunSidebarLayout.minWidth, taskMaxDockedWidth)
+        return CGFloat(TaskRunSidebarLayout.minWidth)...CGFloat(upper)
+    }
+
+    private var taskSidebarWidthBinding: Binding<CGFloat> {
+        Binding(get: {
+                    let range = Double(taskSidebarRange.lowerBound)...Double(taskSidebarRange.upperBound)
+                    let resolved = MacRightSidebarLayout.chatWidth(
+                        stored: taskDetailWidth,
+                        defaultWidth: dockedSidebarWidth ?? 400,
+                        range: range)
+                    return CGFloat(resolved)
+                },
+                set: { next in
+                    taskDetailWidth = Double(next)
+                })
+    }
+
+    private var wikiChatRange: ClosedRange<CGFloat> {
+        let range = MacRightSidebarLayout.chatDragRange(availableWidth: chatAvailableWidth)
+        return CGFloat(range.lowerBound)...CGFloat(range.upperBound)
+    }
+
+    private var wikiChatWidthBinding: Binding<CGFloat> {
+        Binding(get: {
+                    let range = Double(wikiChatRange.lowerBound)...Double(wikiChatRange.upperBound)
+                    let ideal = chatAvailableWidth > 0 ? WikiChatLogic.Column.ideal(chatAvailableWidth) : WikiChatLogic.Column.floor
+                    return CGFloat(MacRightSidebarLayout.chatWidth(stored: wikiChatWidth, defaultWidth: ideal, range: range))
+                },
+                set: { next in
+                    wikiChatWidth = Double(next)
+                })
+    }
+
+    private var scheduledChatWidthBinding: Binding<CGFloat> {
+        Binding(get: { CGFloat(MacRightSidebarLayout.clamped(scheduledChatWidth, in: 400...480)) },
+                set: { next in scheduledChatWidth = Double(next) })
+    }
+
+    private var driveChatRange: ClosedRange<CGFloat> {
+        let range = MacRightSidebarLayout.chatDragRange(availableWidth: chatAvailableWidth)
+        return CGFloat(range.lowerBound)...CGFloat(range.upperBound)
+    }
+
+    private var driveChatWidthBinding: Binding<CGFloat> {
+        Binding(get: {
+                    let range = Double(driveChatRange.lowerBound)...Double(driveChatRange.upperBound)
+                    return CGFloat(MacRightSidebarLayout.chatWidth(stored: driveChatWidth,
+                                                                   defaultWidth: DriveChatLogic.panelWidth,
+                                                                   range: range))
+                },
+                set: { next in
+                    driveChatWidth = Double(next)
+                })
+    }
+
     var body: some View {
         let detail = showsDetail
         // The web's project page, Wiki Settings, Trash and Review are full-panel pages with no directory column.
@@ -1469,19 +1726,67 @@ struct MacPagePanel: View {
             || (section == .wiki && (model.nav.wikiSettingsOnTop || model.nav.wikiTrashOnTop || model.nav.wikiReviewOnTop))
         )
         let range = Self.listWidth(section)
-        let width = listWidths[section] ?? range.ideal
+        let extraListWidth: CGFloat = (!sidebarVisible && !macWindowFullScreen && section == .agents)
+            ? MacChromeLayout.collapsedAgentsListExtraWidth : 0
+        let baseWidth = listWidths[section] ?? range.ideal
+        let width = baseWidth + extraListWidth
         let showsProjectColumnHost = section == .agents
             && !model.composingAgentSession
             && model.guestSessionID == nil
             && model.machineDraftRunnerID == nil
         let activeConversation = showsProjectColumnHost && model.selectedAgentSessionID != nil
+        let openFilePreview: FilePreviewRequest? = model.macFilePreviewPanelAvailable ? model.macFilePreview : nil
+        let filePreviewExpanded = openFilePreview != nil && model.macFilePreviewExpanded
+        let filePreviewLayout: FilePreviewLogic.PanelLayout? = openFilePreview.map { _ in
+            FilePreviewLogic.panelLayout(
+                availableDetailWidth: overlayDetailWidth.map(Double.init) ?? model.macProjectColumnLastDetailWidth,
+                savedWidth: filePreviewColWidth,
+                gap: Double(OrbitTokens.Space.panelGap)
+            )
+        }
+        let dockedFilePreview = openFilePreview != nil && (filePreviewExpanded || filePreviewLayout?.crowds == false)
+        let overlayFilePreview = openFilePreview != nil && !filePreviewExpanded && filePreviewLayout?.crowds == true
         let dockedTask = activeConversation && dockedSidebarWidth != nil && model.taskOverPageID != nil
-        let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !model.macProjectColumnOverlay)
+        let overlayTask = model.taskOverPageID != nil && !dockedTask
+        let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && !model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
-        let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && model.macProjectColumnOverlay)
+        let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
-        let panelInset: CGFloat = sidebarVisible ? OrbitTokens.Space.panelGap : 0
-        let panelRadius: CGFloat = sidebarVisible ? OrbitTokens.Radius.panel : 0
+        let filePreviewBack: FilePreviewBackTarget? = (openFilePreview != nil && model.macProjectColumnAddress != nil)
+            ? FilePreviewBackTarget(label: model.macProjectColumnTitle, onBack: { model.closeMacFilePreview() })
+            : nil
+        let filePreviewOnClose: () -> Void = {
+            if model.macProjectColumnAddress != nil {
+                model.closeMacFilePreviewAndProjectColumn()
+            } else {
+                model.closeMacFilePreview()
+            }
+        }
+        let wikiChatOpen: (chat: WikiChatModel, space: WikiSpace)? = {
+            guard section == .wiki,
+                  let chat = model.wikiChat, chat.presented,
+                  let space = model.wiki?.currentSpace,
+                  WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true) else { return nil }
+            return (chat, space)
+        }()
+        let wikiChatPlacement = wikiChatOpen.map { MacRightSidebarLayout.chatPlacement(windowWidth: Double($0.chat.windowWidth)) }
+        let scheduledChatOpen: WikiChatModel? = (section == .scheduled && model.scheduledChat?.presented == true)
+            ? model.scheduledChat : nil
+        let scheduledChatPlacement: MacRightSidebarLayout.Placement? = scheduledChatOpen.map {
+            ScheduledChatLogic.macLayout(windowWidth: Double($0.windowWidth)) == .column ? .docked : .overlay
+        }
+        let driveRoot = section == .drive && model.drive?.place == .drive
+        let driveChatOpen: WikiChatModel? = (driveRoot && model.driveChat?.presented == true) ? model.driveChat : nil
+        let driveChatPlacement = driveChatOpen.map { MacRightSidebarLayout.chatPlacement(windowWidth: Double($0.windowWidth)) }
+        let hasRightSidebarOverlay = overlayFilePreview
+            || overlayTask
+            || overlayProjectAddress != nil
+            || wikiChatPlacement == .overlay
+            || scheduledChatPlacement == .overlay
+            || driveChatPlacement == .overlay
+        let panelInset: CGFloat = OrbitTokens.Space.panelGap
+        let leadingInset: CGFloat = sidebarVisible ? 0 : OrbitTokens.Space.panelGap
+        let panelRadius: CGFloat = OrbitTokens.Radius.panel
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 if !pageOnly {
@@ -1494,66 +1799,109 @@ struct MacPagePanel: View {
                                 .frame(maxHeight: .infinity)
                         }
                     }
-                    .frame(width: detail && fixedDetail == nil ? width : nil)
-                    .frame(minWidth: detail && fixedDetail == nil ? nil : 0,
-                           maxWidth: detail && fixedDetail == nil ? nil : .infinity)
+                    .frame(width: detail ? width : nil)
+                    .frame(minWidth: detail ? nil : 0,
+                           maxWidth: detail ? nil : .infinity)
                 }
                 if detail {
-                    if let fixedDetail {
-                        if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
-                    } else if !pageOnly {
-                        ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
-                                                         set: { listWidths[section] = $0 }),
-                                          range: range.min...range.max)
+                    if !pageOnly && !filePreviewExpanded {
+                        ListColumnDivider(width: Binding(get: { (listWidths[section] ?? range.ideal) + extraListWidth },
+                                                         set: { listWidths[section] = max(range.min, $0 - extraListWidth) }),
+                                          range: (range.min + extraListWidth)...(range.max + extraListWidth))
                     }
-                    // The page is kept mounted under the task, so the conversation's scroll position and
-                    // its live transcript are exactly what closing returns to. When docked beside a
-                    // conversation, the task renders in the trailing panel instead of covering this pane.
-                    ZStack {
-                        SectionDetail(section: section)
-                            .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
-                        if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
-                    }
-                    .frame(width: fixedDetail, alignment: .leading)
-                    .frame(minWidth: fixedDetail == nil ? 0 : nil,
-                           maxWidth: fixedDetail == nil ? .infinity : nil,
-                           maxHeight: .infinity)
-                    .clipped()
+                    SectionDetail(section: section)
+                        .accessibilityHidden(filePreviewExpanded)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: filePreviewExpanded ? 0 : nil)
+                        .opacity(filePreviewExpanded ? 0 : 1)
+                        .allowsHitTesting(!filePreviewExpanded)
+                        .clipped()
                 }
             }
             // Clamp the panel's minimum width to 0 before clipping/measuring so wide children (or a docked
             // right column while shrinking from fullscreen) never push the outer HStack past the window edge.
-            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            // Content and column dividers clip cleanly inside all four corners of the panel when framed
-            // beside the open sidebar, and sit flush edge-to-edge when the sidebar collapses to 0pt.
+            .frame(width: filePreviewExpanded && !pageOnly ? width : nil, alignment: .leading)
+            .frame(minWidth: filePreviewExpanded && !pageOnly ? nil : 0,
+                   maxWidth: filePreviewExpanded && !pageOnly ? nil : .infinity,
+                   maxHeight: .infinity, alignment: .leading)
+            // Content and column dividers always clip cleanly inside all four 12pt rounded corners of the card.
             .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
-            .background { panelSurface(radius: panelRadius) }
+            .background { MacPanelSurface(radius: panelRadius) }
 
-            if dockedTask, let dockedSidebarWidth {
-                if sidebarVisible {
+            // Shared docked right-sidebar shell: every macOS right sidebar renders as a separate
+            // 12pt rounded card separated by the 8pt canvas gap (fixed spacer or PanelGapDivider).
+            if dockedFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
+                if filePreviewExpanded {
                     Spacer().frame(width: OrbitTokens.Space.panelGap)
-                } else {
-                    Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
-                }
-                TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
-                    .frame(width: CGFloat(dockedSidebarWidth))
-                    .frame(maxHeight: .infinity)
+                    FilePreviewPanel(
+                        file: file,
+                        back: filePreviewBack,
+                        expanded: true,
+                        onExpandedChange: { model.macFilePreviewExpanded = $0 },
+                        onClose: filePreviewOnClose
+                    )
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
-                    .background { panelSurface(radius: panelRadius) }
-            } else if let address = dockedProjectAddress {
-                // Web `.app-shell .session-project-column`: a second white rounded panel separated by
-                // the 8pt canvas gap while framed, or a 1pt draggable hairline while full-bleed.
-                if sidebarVisible {
-                    PanelGapDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                    .background { MacPanelSurface(radius: panelRadius) }
                 } else {
-                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                    let maxDocked = CGFloat(max(FilePreviewLogic.columnMinWidth, layout.maxDockedWidth))
+                    let widthBinding = Binding<CGFloat>(
+                        get: { CGFloat(layout.width) },
+                        set: { next in filePreviewColWidth = Double(next) }
+                    )
+                    MacRightSidebarDocked(
+                        sizing: .resizable(width: widthBinding, range: CGFloat(FilePreviewLogic.columnMinWidth)...maxDocked),
+                        radius: panelRadius
+                    ) {
+                        FilePreviewPanel(
+                            file: file,
+                            back: filePreviewBack,
+                            expanded: false,
+                            onExpandedChange: { model.macFilePreviewExpanded = $0 },
+                            onClose: filePreviewOnClose
+                        )
+                    }
                 }
-                SessionProjectPage(address: address, rowNavigation: .selection,
-                                   onClose: { model.setMacProjectColumnFolded(true) })
-                    .frame(width: projectColWidthBinding.wrappedValue)
-                    .frame(maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
-                    .background { panelSurface(radius: panelRadius) }
+            } else if openFilePreview == nil, dockedTask {
+                MacRightSidebarDocked(sizing: .resizable(width: taskSidebarWidthBinding, range: taskSidebarRange),
+                                      radius: panelRadius) {
+                    TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
+                }
+            } else if openFilePreview == nil, let address = dockedProjectAddress {
+                MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480),
+                                      radius: panelRadius) {
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { model.setMacProjectColumnFolded(true) })
+                }
+            } else if let open = wikiChatOpen, wikiChatPlacement == .docked {
+                MacRightSidebarDocked(sizing: .resizable(width: wikiChatWidthBinding, range: wikiChatRange),
+                                      radius: panelRadius) {
+                    WikiChatPanel(chat: open.chat, scope: open.space.id, compact: false)
+                }
+            } else if let chat = scheduledChatOpen, scheduledChatPlacement == .docked {
+                MacRightSidebarDocked(sizing: .resizable(width: scheduledChatWidthBinding, range: 400...480),
+                                      radius: panelRadius) {
+                    WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
+                        .accessibilityIdentifier("scheduled-chat-panel")
+                }
+            } else if driveRoot, let drive = model.drive {
+                if let chat = driveChatOpen, driveChatPlacement == .docked {
+                    if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)),
+                       drive.selection.count == 1 {
+                        MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
+                            DriveDetailColumn()
+                        }
+                    }
+                    MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),
+                                          radius: panelRadius) {
+                        WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
+                            .accessibilityIdentifier("drive-chat-panel")
+                    }
+                } else if driveChatOpen == nil, drive.selection.count == 1 {
+                    MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
+                        DriveDetailColumn()
+                    }
+                }
             }
         }
         // Keep the panel container bound to the window's proposed width so `onGeometryChange` always
@@ -1561,21 +1909,75 @@ struct MacPagePanel: View {
         // docked columns to auto-fold immediately when shrinking from fullscreen.
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .trailing) {
-            if let address = overlayProjectAddress {
+            // Shared narrow-window floating overlay shell (`MacFloatingPanelSurface`).
+            if overlayFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
+                MacRightSidebarOverlay(width: max(0, CGFloat(layout.width)), radius: panelRadius,
+                                       onDismiss: { model.closeMacFilePreview() }) {
+                    FilePreviewPanel(
+                        file: file,
+                        back: filePreviewBack,
+                        expanded: false,
+                        onExpandedChange: { model.macFilePreviewExpanded = $0 },
+                        onClose: filePreviewOnClose
+                    )
+                }
+            } else if openFilePreview == nil, overlayTask {
+                let desired = taskDetailWidth > 0 ? taskDetailWidth : 420
+                let available = Double(overlayContainerWidth ?? 0)
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: desired,
+                    minWidth: TaskRunSidebarLayout.minWidth,
+                    availableWidth: available))
+                let hereSessionID = activeConversation ? model.selectedAgentSessionID : nil
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { model.closeTaskOverPageFromUser(inSessionID: hereSessionID) }) {
+                    TaskOverPagePanel(docked: true, hereSessionID: hereSessionID)
+                }
+            } else if openFilePreview == nil, let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
-                let overlayWidth = min(projectColWidthBinding.wrappedValue,
-                                       max(240, measuredWidth > 0 ? measuredWidth - 40 : projectColWidthBinding.wrappedValue))
-                SessionProjectPage(address: address, rowNavigation: .selection,
-                                   onClose: { model.setMacProjectColumnFolded(true) })
-                    .frame(width: overlayWidth)
-                    .frame(maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-                    .background { floatingPanelSurface }
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: Double(projectColWidthBinding.wrappedValue),
+                    minWidth: 240,
+                    availableWidth: Double(measuredWidth)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { model.setMacProjectColumnFolded(true) }) {
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { model.setMacProjectColumnFolded(true) })
+                }
+            } else if let open = wikiChatOpen, wikiChatPlacement == .overlay {
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: Double(wikiChatWidthBinding.wrappedValue),
+                    minWidth: WikiChatLogic.Column.min,
+                    availableWidth: Double(overlayContainerWidth ?? 0)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { open.chat.closeByOwner() }) {
+                    WikiChatPanel(chat: open.chat, scope: open.space.id, compact: false)
+                }
+            } else if let chat = scheduledChatOpen, scheduledChatPlacement == .overlay {
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: Double(scheduledChatWidthBinding.wrappedValue),
+                    minWidth: 320,
+                    availableWidth: Double(overlayContainerWidth ?? 0)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { chat.closeByOwner() }) {
+                    WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
+                        .accessibilityIdentifier("scheduled-chat-panel")
+                }
+            } else if let chat = driveChatOpen, driveChatPlacement == .overlay {
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: Double(driveChatWidthBinding.wrappedValue),
+                    minWidth: WikiChatLogic.Column.min,
+                    availableWidth: Double(overlayContainerWidth ?? 0)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { chat.closeByOwner() }) {
+                    WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
+                        .accessibilityIdentifier("drive-chat-panel")
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             section == .agents
-                ? max(0, proxy.size.width - (pageOnly ? 0 : width) - panelInset)
+                ? max(0, proxy.size.width - (pageOnly ? 0 : width) - leadingInset - panelInset)
                 : -1
         } action: { detailWidth in
             guard section == .agents, detailWidth >= 0 else { return }
@@ -1585,27 +1987,79 @@ struct MacPagePanel: View {
             }
             applyDetailWidth(detailWidth)
         }
+        .onGeometryChange(for: CGFloat?.self) { proxy in
+            hasRightSidebarOverlay ? proxy.size.width.rounded() : nil
+        } action: { next in
+            if overlayContainerWidth != next { overlayContainerWidth = next }
+        }
         .onExitCommand {
-            if showsProjectColumnHost, !dockedTask, model.macProjectColumnAddress != nil {
+            if openFilePreview != nil {
+                model.closeMacFilePreview()
+            } else if showsProjectColumnHost, !dockedTask, !overlayTask, model.macProjectColumnAddress != nil {
                 model.setMacProjectColumnFolded(true)
             }
         }
+        .onChange(of: model.selectedAgentSessionID) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.selectedSection) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.composingAgentSession) { _, composing in if composing { model.closeMacFilePreview() } }
+        .onChange(of: model.guestSessionID) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.macFilePreview?.key) { _, key in
+            if key != nil, let last = model.macProjectColumnLastDetailWidth, last > 0 {
+                let measured = CGFloat(last)
+                if overlayDetailWidth != measured { overlayDetailWidth = measured }
+            } else if key == nil && !model.macProjectColumnOverlay && overlayDetailWidth != nil {
+                overlayDetailWidth = nil
+            }
+        }
         .padding(.top, panelInset)
-        .padding(.leading, 0)
+        .padding(.leading, leadingInset)
         .padding(.trailing, panelInset)
         .padding(.bottom, panelInset)
         .ignoresSafeArea(.container, edges: .top)
-        .background((sidebarVisible ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .orbitDetailTopChrome()
-        .onGeometryChange(for: Double?.self) { proxy in
-            let available = Double(proxy.size.width - (pageOnly ? 0 : width) - panelInset)
-            return TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: available)?.rounded()
-        } action: { nextWidth in
+        .onGeometryChange(for: TaskSidebarGeometry.self) { proxy in
+            let available = Double(proxy.size.width - (pageOnly ? 0 : width) - leadingInset - panelInset)
+            let autoWidth = TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: available)?.rounded()
+            let maxDrag = MacRightSidebarLayout.taskDragRange(availableDetailWidth: available).upperBound.rounded()
+            return TaskSidebarGeometry(autoWidth: autoWidth, maxDragWidth: maxDrag)
+        } action: { next in
             if sidebarAnimating {
-                pendingDockedSidebarWidth = nextWidth
+                pendingTaskGeometry = next
                 return
             }
-            applyDockedSidebarWidth(nextWidth)
+            applyTaskGeometry(next)
+        }
+        .onGeometryChange(for: ChatSectionGeometry.self) { proxy in
+            switch section {
+            case .wiki, .scheduled, .drive:
+                let available = max(0, Double(proxy.size.width - leadingInset - panelInset)).rounded()
+                return ChatSectionGeometry(windowWidth: proxy.frame(in: .global).maxX.rounded(),
+                                           availableWidth: available)
+            default:
+                return ChatSectionGeometry(windowWidth: -1, availableWidth: -1)
+            }
+        } action: { geometry in
+            guard geometry.windowWidth >= 0 else { return }
+            if chatAvailableWidth != geometry.availableWidth {
+                chatAvailableWidth = geometry.availableWidth
+            }
+            switch section {
+            case .wiki:
+                if let chat = model.wikiChat, chat.windowWidth != geometry.windowWidth {
+                    chat.windowWidth = geometry.windowWidth
+                }
+            case .scheduled:
+                if let chat = model.scheduledChat, chat.windowWidth != geometry.windowWidth {
+                    chat.windowWidth = geometry.windowWidth
+                }
+            case .drive:
+                if let chat = model.driveChat, chat.windowWidth != geometry.windowWidth {
+                    chat.windowWidth = geometry.windowWidth
+                }
+            default:
+                break
+            }
         }
         .onChange(of: sidebarAnimating) { _, animating in
             guard !animating else { return }
@@ -1613,9 +2067,9 @@ struct MacPagePanel: View {
                 pendingDetailWidth = nil
                 if section == .agents { applyDetailWidth(detailWidth) }
             }
-            if let nextWidth = pendingDockedSidebarWidth {
-                pendingDockedSidebarWidth = nil
-                applyDockedSidebarWidth(nextWidth)
+            if let next = pendingTaskGeometry {
+                pendingTaskGeometry = nil
+                applyTaskGeometry(next)
             }
         }
     }
@@ -1623,65 +2077,32 @@ struct MacPagePanel: View {
     private func applyDetailWidth(_ detailWidth: CGFloat) {
         model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
                                            columnWidth: Double(projectColWidthBinding.wrappedValue))
-        if model.macProjectColumnOverlay {
+        if model.macProjectColumnOverlay || model.macFilePreview != nil {
             if overlayDetailWidth != detailWidth { overlayDetailWidth = detailWidth }
         } else if overlayDetailWidth != nil {
             overlayDetailWidth = nil
         }
     }
 
-    private func applyDockedSidebarWidth(_ nextWidth: Double?) {
-        if dockedSidebarWidth != nextWidth {
-            dockedSidebarWidth = nextWidth
+    private func applyTaskGeometry(_ geometry: TaskSidebarGeometry) {
+        if dockedSidebarWidth != geometry.autoWidth {
+            dockedSidebarWidth = geometry.autoWidth
         }
-        let roomy = nextWidth != nil
+        if taskMaxDockedWidth != geometry.maxDragWidth {
+            taskMaxDockedWidth = geometry.maxDragWidth
+        }
+        let roomy = geometry.autoWidth != nil
         if taskSidebarRoomy != roomy {
             taskSidebarRoomy = roomy
         }
     }
 
-    /// Drive's page beside a flexible list, as the web lays it out: the chat is a fixed 400 column (`fixed` in
-    /// `useChatHost`), a selected file's details 280 while the chat is folded, nothing otherwise. The column stays
-    /// mounted at width 0, since it carries the chat's reads and measures the window that decides whether it opens by
-    /// default. Nil on every other page.
-    private var fixedDetail: CGFloat? {
-        guard section == .drive, model.drive?.place == .drive else { return nil }
-        if model.driveChat?.presented == true { return 400 }
-        return model.drive?.selection.count == 1 ? 280 : 0
-    }
-
-    /// `.app-shell .app-main > .app-view` (and its docked right sidebar sibling): white, a 1pt `--border-subtle` edge,
-    /// 12pt corners, a faint shadow when framed beside the open sidebar; seamless flat surface when full-bleed.
-    private func panelSurface(radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(OrbitTokens.Palette.bgBase)
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: sidebarVisible ? 1 : 0)
-            )
-            .shadow(color: .black.opacity(sidebarVisible ? 0.04 : 0), radius: 1, y: 1)
-    }
-
-    /// `.app-shell .session-project-column-over`: the same rounded panel floating one level up over
-    /// a narrow conversation (`--panel-float`).
-    private var floatingPanelSurface: some View {
-        RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
-            .fill(OrbitTokens.Palette.bgBase)
-            .overlay(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
-                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.08), radius: 3, y: 2)
-            .shadow(color: .black.opacity(0.14), radius: 20, y: 8)
-    }
-
     /// Whether the section has something selected to show beside its list — what its detail view would otherwise
     /// draw a "Select a …" placeholder for. A workspace's session list always keeps its detail pane beside it so
     /// `AgentConsoleDetail` renders the new-session draft when no session is selected, matching web. The Wiki's
-    /// page, Drive's chat, a machine's page and Admin's user always stand beside their lists, as before; Settings
-    /// and Skills have no detail.
+    /// page, Drive's Trash/Storage summary, a machine's page and Admin's user stand beside their lists; Drive's
+    /// main file list uses the unified right sidebar for File Details and Drive Chat. Settings and Skills have no detail.
     private var showsDetail: Bool {
-        if model.taskOverPageID != nil { return true }
         if settingsNav != nil { return false }
         switch section {
         case .agents:
@@ -1701,9 +2122,11 @@ struct MacPagePanel: View {
         case .scheduled:
             guard let scheduled = model.scheduled else { return false }
             return scheduled.changeDraft != nil || scheduled.inspectedID != nil || scheduled.draftPanel != nil
+        case .drive:
+            return model.drive.map { $0.place != .drive } ?? false
         case .settings, .skills:
             return false
-        case .wiki, .drive, .runners, .admin:
+        case .wiki, .runners, .admin:
             return true
         }
     }
@@ -1729,6 +2152,7 @@ struct MacPagePanel: View {
 private struct MacPageHeader: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let section: AppSection
 
     var body: some View {
@@ -1745,9 +2169,10 @@ private struct MacPageHeader: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
-            .padding(.top, macSidebarCollapsed ? 44 : 20)
-            .padding(.bottom, 8)
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
+                                                             fullScreen: macWindowFullScreen))
+            .padding(.trailing, OrbitTokens.Space.paneGutter)
             .accessibilityAddTraits(.isHeader)
         }
     }
@@ -1815,46 +2240,6 @@ struct ListColumnDivider: View {
                     )
             }
             .accessibilityHidden(true)
-    }
-}
-
-/// The 8pt canvas gap between two side-by-side panels that doubles as a column resize handle
-/// (web `.app-shell .session-resizer:has(+ :is(.session-project-column, .ss-column))`): transparent
-/// at rest so the canvas shows cleanly between the rounded panels, drawing a centered 1pt `--brand`
-/// line while hovered or dragged.
-struct PanelGapDivider: View {
-    @Binding var width: CGFloat
-    let range: ClosedRange<CGFloat>
-    var invertDrag: Bool = false
-    @State private var hovering = false
-    @State private var dragStart: CGFloat?
-
-    var body: some View {
-        ZStack {
-            Color.clear
-            if hovering || dragStart != nil {
-                Rectangle()
-                    .fill(OrbitTokens.Palette.brand)
-                    .frame(width: 1)
-            }
-        }
-        .frame(width: OrbitTokens.Space.panelGap)
-        .contentShape(Rectangle())
-        .onHover { inside in
-            hovering = inside
-            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-        }
-        .gesture(
-            DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { value in
-                    let start = dragStart ?? width
-                    if dragStart == nil { dragStart = width }
-                    let delta = invertDrag ? -value.translation.width : value.translation.width
-                    width = min(max(start + delta, range.lowerBound), range.upperBound)
-                }
-                .onEnded { _ in dragStart = nil }
-        )
-        .accessibilityHidden(true)
     }
 }
 #endif
@@ -1939,11 +2324,11 @@ struct SectionContent: View {
             #endif
         case .scheduled:
             // The phone's drawer and the iPad's sidebar open the phone's page; the Mac's source list opens the web
-            // board's timeline, its panel in the detail column.
+            // board's timeline, its panel in the detail column and its chat in the unified right sidebar.
             #if os(iOS)
             ScheduledPage()
             #else
-            ScheduledMacPage()
+            ScheduledMacPage().scheduledChatColumn()
             #endif
         case .following:
             FollowingListView()
@@ -1952,29 +2337,11 @@ struct SectionContent: View {
         case .skills:
             SkillsView()
         case .runners:
-            #if os(macOS)
-            // Settings' page (docs/mocks/machines-and-models, 02): the sidebar has no row for it, so the way
-            // back to Settings is in the column's own toolbar.
             RunnersListView()
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Button { model.selectedSection = .settings } label: {
-                            Label("Settings", systemImage: "chevron.left").labelStyle(.titleAndIcon)
-                        }
-                    }
-                }
-            #else
-            RunnersListView()
-            #endif
         case .settings:
-            #if os(iOS)
-            // Never the section on iOS: choosing Settings presents it as a sheet over the section
-            // that is showing (the sidebar's selection, `AppModel.settingsPresented`), so there is
-            // no column to fill.
+            // Never rendered in SectionContent: iOS presents Settings as a sheet (`AppModel.settingsPresented`),
+            // and macOS switches the main panel to `SettingsMacContent`.
             EmptyView()
-            #else
-            SettingsView()
-            #endif
         case .admin:
             AdminUsersView()
         }
@@ -2005,8 +2372,9 @@ struct SectionDetail: View {
             // 01 part 4: the iPad's third column).
             ScheduledChatDetail()
             #else
-            // The right-hand panel shows a row's detail or a draft, and the chat a third column beside it.
-            ScheduledMacDetail().scheduledChatColumn()
+            // The right-hand panel shows a row's detail or a draft; the chat stands in MacPagePanel's unified right sidebar.
+            ScheduledMacDetail()
+                .frame(minWidth: CGFloat(ScheduledChatLogic.inspectorMin))
             #endif
         case .following:
             WatchDetailView()

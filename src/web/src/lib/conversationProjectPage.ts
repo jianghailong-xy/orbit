@@ -10,6 +10,9 @@ import { useSyncExternalStore } from 'react';
 export interface ConversationProjectPage {
   project: string;
   completed: boolean;
+  /** True when opened from the sidebar's Projects group on a phone: opens the coordinator directly
+   *  as that row's root (☰ menu instead of ← back). */
+  drawer?: boolean;
 }
 
 // Kept for the tab, so a reload keeps the page as `?project=` used to; a link opened in another tab
@@ -19,7 +22,10 @@ const STORAGE_KEY = 'orbit.conversationProjectPage';
 const read = (): ConversationProjectPage | null => {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null') as ConversationProjectPage | null;
-    return typeof parsed?.project === 'string' ? { project: parsed.project, completed: parsed.completed === true } : null;
+    if (typeof parsed?.project !== 'string') return null;
+    return parsed.drawer === true
+      ? { project: parsed.project, completed: parsed.completed === true, drawer: true }
+      : { project: parsed.project, completed: parsed.completed === true };
   } catch {
     return null;
   }
@@ -29,10 +35,16 @@ let current: ConversationProjectPage | null = read();
 const listeners = new Set<() => void>();
 
 export function setConversationProjectPage(next: ConversationProjectPage | null): void {
-  if (current?.project === next?.project && current?.completed === next?.completed) return;
-  current = next;
+  if (
+    current?.project === next?.project &&
+    current?.completed === next?.completed &&
+    Boolean(current?.drawer) === Boolean(next?.drawer)
+  ) return;
+  current = next
+    ? (next.drawer ? { project: next.project, completed: next.completed, drawer: true } : { project: next.project, completed: next.completed })
+    : null;
   try {
-    if (next) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    if (current) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(current));
     else sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     // A browser that refuses storage keeps the page for this load only.

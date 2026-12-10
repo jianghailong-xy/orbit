@@ -148,6 +148,7 @@ public enum OrbitEvent {
     }
 
     private static let runningSandboxStates: Set<String> = ["RUNNING", "SEEDING"]
+    private static let startingSandboxStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING"]
 
     /// Parse sandbox lifecycle notices written by `sandbox-sweep.ts` and `sandbox-queue.ts`.
     public static func parseSandboxNotice(
@@ -241,6 +242,68 @@ public enum OrbitEvent {
 
         // 2. Queued
         if let m = firstMatch(#"^is queued:\s*([\s\S]+)$"#, in: rest) {
+            if let live = sandboxLookup?(id), live.state != "QUEUED" {
+                let stopWord = live.stopReason.map(SessionSandbox.stopReasonWord)
+                let failureReason = (live.failure ?? "")
+                    .replacingOccurrences(of: #"^[A-Z_]+:\s*"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let title: String
+                let summary: String
+                var tone: OrbitEventTone = .neutral
+                let statusFact: String
+
+                if startingSandboxStates.contains(live.state) {
+                    title = "Sandbox starting"
+                    summary = "Left queue · starting"
+                    statusFact = "Starting"
+                } else if live.state == "WAKING" {
+                    title = "Sandbox waking"
+                    summary = "Left queue · waking"
+                    statusFact = "Waking"
+                } else if live.state == "SEEDING" {
+                    title = "Sandbox copying checkout"
+                    summary = "Left queue · copying checkout"
+                    statusFact = "Copying checkout"
+                } else if live.state == "RUNNING" {
+                    title = "Sandbox running"
+                    summary = "Left queue · running"
+                    tone = .ok
+                    statusFact = "Running"
+                } else if live.state == "STOPPING" {
+                    title = "Sandbox stopping"
+                    summary = "Left queue · stopping"
+                    statusFact = "Stopping"
+                } else if live.state == "FAILED" {
+                    title = "Sandbox failed"
+                    summary = failureReason.isEmpty ? "Left queue · failed" : firstSentence(failureReason)
+                    tone = .error
+                    statusFact = failureReason.isEmpty ? "Failed" : "Failed: \(failureReason)"
+                } else if live.state == "PURGED" && live.kind != "ANDROID" {
+                    title = "Sandbox deleted"
+                    summary = "Left queue · deleted"
+                    statusFact = "Deleted"
+                } else if live.state == "PURGED" {
+                    title = "Sandbox stopped"
+                    summary = stopWord.map { "Left queue · \($0)" } ?? "Left queue · device discarded"
+                    statusFact = stopWord.map { "Stopped: \($0) · device discarded" } ?? "Stopped · device discarded"
+                } else {
+                    title = "Sandbox stopped"
+                    summary = stopWord.map { "Left queue · \($0)" } ?? "Left queue · stopped"
+                    statusFact = stopWord.map { "Stopped: \($0)" } ?? "Stopped"
+                }
+
+                return OrbitWrittenNotice(
+                    title: title,
+                    summary: summary,
+                    tone: tone,
+                    kind: .sandbox,
+                    facts: [
+                        OrbitEventFact(label: "Status", value: statusFact),
+                        OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                    ]
+                )
+            }
+
             let detail = m[1].trimmingCharacters(in: .whitespacesAndNewlines)
             let pos = firstMatch(#"Position\s+(\d+)\."#, in: detail)?[1]
             let deadlineIso = firstMatch(#"still no room at\s+(\d{4}-\d{2}-\d{2}T\S+?),"#, in: detail)?[1]

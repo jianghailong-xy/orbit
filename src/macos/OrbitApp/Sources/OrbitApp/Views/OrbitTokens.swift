@@ -20,6 +20,10 @@ enum OrbitTokens {
     enum Palette {
         /// `--bg-base`: what a page's panel is filled with.
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
+        /// `--bg-raised`: a raised surface: a card, a popover, the wiki chat's panel.
+        static let bgRaised = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x2B2B2E))
+        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`).
+        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
         /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.
@@ -52,12 +56,18 @@ enum OrbitTokens {
         static let brandTintHover = Color(light: OrbitTokens.hex(0xE1EBFF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.24))
         /// `--warning-solid`: the sidebar's waiting counts.
         static let warningSolid = Color(light: OrbitTokens.hex(0xFA8C16), dark: OrbitTokens.hex(0xE0902B))
+        /// `--warning-bg`: a warning note's fill (the wiki chat's offline note).
+        static let warningBg = Color(light: OrbitTokens.hex(0xFFF4E6), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.15))
+        /// `--warning-border`: a warning note's edge.
+        static let warningBorder = Color(light: OrbitTokens.hex(0xFFD591), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.38))
         /// `--error-solid`: a failed count, a cancelled prerequisite's lock.
         static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
         /// `--success-solid`: an online dot.
         static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
         /// `--dot-idle`: an idle project or status dot.
         static let dotIdle = Color(light: OrbitTokens.hex(0xC0C4CC), dark: OrbitTokens.hex(0x4A4E56))
+        /// `--tone`: of `.chat-tone-exec`: a shell or job card's rail, icon and kind chip.
+        static let toneExec = Color(light: OrbitTokens.hex(0x0D9488), dark: OrbitTokens.hex(0x2DD4BF))
         /// `--canvas`: the window behind the panel, which the sidebar sits on.
         static let canvas = Color(light: OrbitTokens.hex(0xF4F4F4), dark: OrbitTokens.hex(0x17171A))
     }
@@ -176,6 +186,10 @@ enum OrbitTokens {
 extension OrbitTokens.Palette {
     /// `.session-folder-icon` `color`: Move's indigo (`#5856d6` light, `#7d7aff` dark), not a `:root` custom property.
     static let folderIcon = Color(light: OrbitTokens.hex(0x5856D6), dark: OrbitTokens.hex(0x7D7AFF))
+    /// `.composer-box:focus-within` `border-color`: `color-mix(in srgb, var(--text-1) 28%, var(--border))`.
+    static let composerBorderFocused = Color(light: OrbitTokens.hex(0xA9ABAF), dark: OrbitTokens.hex(0x68696E))
+    /// `.composer-field textarea.orbit-textarea::placeholder`: `--orbit-control-disabled-text` (light) / `--text-4` (dark).
+    static let composerPlaceholder = Color(light: Color.black.opacity(0.25), dark: OrbitTokens.Palette.text4)
 }
 
 extension OrbitTokens.TypeSize {
@@ -194,7 +208,17 @@ extension OrbitTokens.TypeSize {
 
 extension OrbitTokens.Space {
     /// A list's inset from the panel's edge: no single web rule sets it.
+    /// macOS `List(.plain)` places `SwiftUI.ListTableCellView` inside `NSTableView`'s
+    /// `intercellSpacing.width` (17pt → 8pt leading, 9pt trailing) even with `.listRowInsets(EdgeInsets())`.
     static let listInset: CGFloat = 8
+    /// Trailing half of macOS `List(.plain)`'s 17pt `intercellSpacing.width` (8pt leading + 9pt trailing).
+    static let listTrailingInset: CGFloat = 9
+    /// Leading padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
+    /// headers outside the table (`macListHeader`, `macColumnHeader`): `20 - 8 = 12pt`.
+    static let listRowPaneLeading: CGFloat = paneGutter - listInset
+    /// Trailing padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
+    /// headers outside the table: `20 - 9 = 11pt`.
+    static let listRowPaneTrailing: CGFloat = paneGutter - listTrailingInset
 }
 
 extension OrbitTokens.Radius {
@@ -252,8 +276,11 @@ extension OrbitTokens {
         static let disabledFg = Color(light: Color.black.opacity(0.25), dark: Color.white.opacity(0.25))
 
         // MARK: Semantic tones (status dots, trailing notes, badges)
-        /// `--success`: Connected / healthy status text.
+        /// `--success`: Connected / healthy status text and Completed row pill ink.
         static let successFg = Color(light: OrbitTokens.hex(0x1A7F37), dark: OrbitTokens.hex(0x4AC26B))
+        /// `--success-bg`: Completed row pill fill in the `All` session list.
+        static let successBg = Color(light: OrbitTokens.hex(0xE8F6EC),
+                                     dark: Color(red: 46 / 255, green: 161 / 255, blue: 33 / 255, opacity: 0.18))
         /// `--error`: Not connected / error status text.
         static let errorFg = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
         /// `--warning`: Warning / amber status text.
@@ -270,6 +297,8 @@ extension OrbitTokens {
         static let itemGap: CGFloat = 12
         static let iconSlotWidth: CGFloat = 18
         static let checkSlotWidth: CGFloat = 14
+        /// `.scope-menu-check`: fixed trailing check slot for quiet choice rows.
+        static let scopeCheckSlotWidth: CGFloat = 12
         static let separatorMarginV: CGFloat = 6
         static let separatorMarginH: CGFloat = 12
         static let groupLabelPaddingV: CGFloat = 5
@@ -278,7 +307,7 @@ extension OrbitTokens {
         static let statusDotGap: CGFloat = 5
         static let trailingGap: CGFloat = 16
         static let chevronGap: CGFloat = 8
-        static let anchorGap: CGFloat = 6
+        static let anchorGap: CGFloat = 4
         static let submenuOverlap: CGFloat = 4
         static let shadowInset: CGFloat = 24
         static let defaultMinWidth: CGFloat = 180

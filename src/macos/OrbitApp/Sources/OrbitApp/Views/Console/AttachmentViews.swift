@@ -70,9 +70,29 @@ struct ChatAttachmentFile: View {
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
     @State private var previewData: Data?
+    #if os(macOS)
+    @State private var macFallbackPreview: FilePreviewRequest?
+    #endif
 
     private var name: String { attachment.name ?? FileKind.untitled }
     private var kind: FileKind { FileKind(name: attachment.name, mime: attachment.mime) }
+    #if os(macOS)
+    private var previewRequest: FilePreviewRequest? {
+        guard let previewKind = FilePreviewLogic.previewKind(name: name, mime: attachment.mime) else { return nil }
+        return FilePreviewRequest(
+            key: "attachment:\(attachment.id)",
+            name: name,
+            path: nil,
+            mime: attachment.mime,
+            source: .attachment(id: attachment.id),
+            kind: previewKind
+        )
+    }
+
+    private var isOpenInPanel: Bool {
+        previewRequest.map { app?.isMacFilePreviewOpen(key: $0.key) == true } ?? false
+    }
+    #endif
 
     #if os(iOS)
     private static let width: CGFloat = 260
@@ -114,7 +134,17 @@ struct ChatAttachmentFile: View {
     }
 
     private var chip: some View {
-        Button { fetch() } label: {
+        #if os(macOS)
+        let activeOpen = isOpenInPanel
+        let chipFill = activeOpen ? OrbitTokens.Palette.brandTint : Color.orbitSurface
+        let chipStroke = activeOpen ? OrbitTokens.Palette.brandBorder : Color.primary.opacity(0.12)
+        let helpText = activeOpen ? "Close \(name)" : (previewRequest != nil ? "Preview \(name)" : "Open \(name)")
+        #else
+        let chipFill = Color.orbitSurface
+        let chipStroke = Color.primary.opacity(0.12)
+        let helpText = "Open \(name)"
+        #endif
+        return Button { fetch() } label: {
             face(Group {
                 if fetching {
                     HStack(spacing: 5) { ProgressView().controlSize(.mini); Text("Opening…") }
@@ -122,12 +152,12 @@ struct ChatAttachmentFile: View {
                     Text(kind.kind)
                 }
             })
-            .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.12)) }
+            .background(chipFill, in: RoundedRectangle(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(chipStroke) }
         }
         .buttonStyle(.plain)
         .disabled(fetching)
-        .help("Open \(name)")
+        .help(helpText)
         .monospaceOutputViewer(
             isPresented: Binding(
                 get: { textPreview != nil },
@@ -136,18 +166,33 @@ struct ChatAttachmentFile: View {
             text: textPreview?.text ?? "",
             lineCount: textPreview?.lineCount ?? 0,
             title: name,
-            isMarkdown: textPreview?.isMarkdown ?? false,
+            previewKind: textPreview?.kind ?? .plain,
             onOpenFile: {
                 if let previewData, !FileHandoff.deliver(previewData, named: name, app: app) {
                     app?.showToast("Couldn't open that file", detail: name, tone: .error)
                 }
             }
         )
+        #if os(macOS)
+        .sheet(item: $macFallbackPreview) { target in
+            FilePreviewDialogSheet(file: target)
+        }
+        #endif
     }
 
     /// Attachments and generated file links use the same text reader; other formats keep the
     /// platform's share sheet on iOS and go through `FileHandoff`'s list on a Mac.
     private func fetch() {
+        #if os(macOS)
+        if let request = previewRequest {
+            if app?.macFilePreviewPanelAvailable == true {
+                app?.openMacFilePreview(request)
+            } else {
+                macFallbackPreview = request
+            }
+            return
+        }
+        #endif
         guard !fetching else { return }
         fetching = true
         Task {
@@ -159,7 +204,7 @@ struct ChatAttachmentFile: View {
                 }
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: name) {
+            if let preview = TextFilePreview(data: data, fileName: name, mime: attachment.mime) {
                 previewData = data
                 textPreview = preview
             } else if !FileHandoff.deliver(data, named: name, app: app) {
@@ -190,7 +235,7 @@ struct FileKindIcon: View {
                 UnevenRoundedRectangle(bottomLeadingRadius: 4).fill(.white.opacity(0.45)).frame(width: 11, height: 11)
             }
             .overlay(alignment: .bottom) {
-                Text(kind.badge).font(.system(size: 9.5, weight: .bold)).tracking(0.3)
+                Text(kind.badge).font(.orbitMicroBadge.weight(.bold)).tracking(0.3)
                     .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
                     .padding(.horizontal, 2).padding(.bottom, 6)
             }

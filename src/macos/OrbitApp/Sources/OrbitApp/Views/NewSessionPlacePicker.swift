@@ -1026,16 +1026,7 @@ private struct IOSPlacePickerSheet: View {
                 } else {
                     Section {
                         ForEach(workspaces) { ws in
-                            if ws.folders.isEmpty {
-                                Button { onPick(ws.id, nil) } label: {
-                                    workspaceRowLabel(ws, showsCount: false)
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                NavigationLink(value: ws) {
-                                    workspaceRowLabel(ws, showsCount: true)
-                                }
-                            }
+                            IOSPlaceWorkspaceRow(ws: ws, onPick: onPick)
                         }
                     }
                 }
@@ -1146,26 +1137,11 @@ private struct IOSPlaceFoldersPage: View {
                 .buttonStyle(.plain)
 
                 ForEach(workspace.folders) { folder in
-                    let isSelected = workspace.isCurrent && currentFolderID == folder.id
-                    Button { onPick(workspace.id, folder.id) } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "folder")
-                                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                                .frame(width: 22)
-                            Text(folder.name)
-                                .fontWeight(isSelected ? .semibold : .regular)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Spacer(minLength: 8)
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    IOSPlaceFolderRow(
+                        folder: folder,
+                        isSelected: workspace.isCurrent && currentFolderID == folder.id,
+                        onPick: { onPick(workspace.id, folder.id) }
+                    )
                 }
             }
         }
@@ -1176,6 +1152,81 @@ private struct IOSPlaceFoldersPage: View {
                 Button("Done") { onDone() }
             }
         }
+    }
+}
+
+private struct IOSPlaceWorkspaceRow: View {
+    let ws: NewSessionPlaceWorkspace
+    let onPick: (_ workspaceID: String, _ folderID: String?) -> Void
+
+    var body: some View {
+        if ws.folders.isEmpty {
+            Button { onPick(ws.id, nil) } label: { label(showsCount: false) }
+                .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: ws) { label(showsCount: true) }
+        }
+    }
+
+    private func label(showsCount: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "terminal")
+                .foregroundStyle(ws.isCurrent ? Color.accentColor : .secondary)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ws.name)
+                    .fontWeight(ws.isCurrent ? .semibold : .regular)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let machine = ws.disambiguator {
+                    Text(machine)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if ws.isCurrent {
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            if showsCount && !ws.folders.isEmpty {
+                Text("\(ws.folders.count)")
+                    .font(.orbitLabel)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct IOSPlaceFolderRow: View {
+    let folder: SessionFolder
+    let isSelected: Bool
+    let onPick: () -> Void
+
+    var body: some View {
+        Button(action: onPick) {
+            HStack(spacing: 12) {
+                Image(systemName: "folder")
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .frame(width: 22)
+                Text(folder.name)
+                    .fontWeight(isSelected ? .semibold : .regular)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 #endif

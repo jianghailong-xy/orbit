@@ -109,17 +109,21 @@ final class MacArrowKeyNavigationTests: XCTestCase {
         XCTAssertEqual(stepped, [.next, .previous, .previous, .next])
     }
 
-    func testSessionListArrowHandlesBareArrowsAndDefersToEditableTextAndOtherTables() throws {
+    func testSessionListArrowHandlesBareArrowsAndDefersToEditableTextAndSelectableTables() throws {
         let window = makeWindow()
         let ownTable = FocusableTableView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
-        let otherTable = FocusableTableView(frame: NSRect(x: 200, y: 0, width: 200, height: 200))
+        ownTable.identifier = MacArrowKeyHandling.selectableListTableIdentifier
+        let transcriptTable = FocusableTableView(frame: NSRect(x: 200, y: 0, width: 200, height: 200))
+        let projectTable = FocusableTableView(frame: NSRect(x: 400, y: 0, width: 200, height: 200))
+        projectTable.identifier = MacArrowKeyHandling.selectableListTableIdentifier
         let editable = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
         editable.isEditable = true
         let readOnly = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
         readOnly.isEditable = false
 
         window.contentView?.addSubview(ownTable)
-        window.contentView?.addSubview(otherTable)
+        window.contentView?.addSubview(transcriptTable)
+        window.contentView?.addSubview(projectTable)
         window.contentView?.addSubview(editable)
         window.contentView?.addSubview(readOnly)
 
@@ -136,6 +140,10 @@ final class MacArrowKeyNavigationTests: XCTestCase {
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(shiftDown, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(cmdDown, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
 
+        // Clicking the chat transcript's non-selectable List (NSTableView) still steps the session list.
+        XCTAssertTrue(window.makeFirstResponder(transcriptTable))
+        XCTAssertTrue(MacArrowKeyHandling.handleSessionListArrow(down, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
+
         // Read-only transcript text focused: bare ↑/↓ still steps session list.
         XCTAssertTrue(window.makeFirstResponder(readOnly))
         XCTAssertTrue(MacArrowKeyHandling.handleSessionListArrow(up, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
@@ -144,11 +152,11 @@ final class MacArrowKeyNavigationTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(editable))
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(down, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
 
-        // Another table (e.g. right-hand project sessions column) focused: deferred.
-        XCTAssertTrue(window.makeFirstResponder(otherTable))
+        // Another selectable list table (e.g. right-hand project sessions column) focused: deferred.
+        XCTAssertTrue(window.makeFirstResponder(projectTable))
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(down, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
 
-        XCTAssertEqual(stepped, [.next, .previous])
+        XCTAssertEqual(stepped, [.next, .next, .previous])
     }
 
     func testOtherWindowEventsAreIgnored() throws {

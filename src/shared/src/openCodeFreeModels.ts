@@ -52,7 +52,12 @@ export const FREE_MODEL_UNAVAILABLE = 'FREE_MODEL_UNAVAILABLE';
 
 /** What OpenCode answers for a free model that cannot run. Keep it identical to openCodeFreeModelFailures in
  *  src/runner-go/opencode_free_models.go. */
-export const OPENCODE_FREE_MODEL_FAILURES: readonly string[] = ['has been deprecated', 'Model is unavailable', 'Unexpected server error'];
+export const OPENCODE_FREE_MODEL_FAILURES: readonly string[] = [
+  'has been deprecated',
+  'Model is unavailable',
+  'Unexpected server error',
+  'Free usage limit reached',
+];
 
 /**
  * Whether OpenCode serves `id` free: `opencode/*-free`, and big-pickle, which carries no suffix. Read from the id

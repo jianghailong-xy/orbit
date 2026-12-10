@@ -83,8 +83,7 @@ describe('the landing-fix turn', () => {
       'Commit, then end your turn.',
     ]);
     const open = card!.querySelector<HTMLAnchorElement>('.landing-fix-card-open');
-    expect(open?.textContent).toBe('Open landing ›');
-    expect(open?.getAttribute('href')).toBe('/sessions/4Hk1yFe1Kt1kI1YVMuLJLi');
+    expect(open).toBeNull();
   });
 
   it('leaves a person’s own words that merely quote the first line as their bubble', () => {
@@ -304,7 +303,7 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     }
   }
 
-  it('renders live 5-stage strip, Turn 1 plan, SHELL/AGENT rows, QUIET liveness, and Open Landings under landing_submit_candidate', async () => {
+  it('renders live 5-stage strip, Turn 1 plan, SHELL/AGENT rows, QUIET liveness, and session links under landing_submit_candidate', async () => {
     vi.mocked(api).mockResolvedValue({ projectId: PROJECT_ID, candidates: [makeCandidate()] } as never);
     mount(submitEvents());
     await flush();
@@ -313,7 +312,7 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     expect(wrap).not.toBeNull();
     const text = wrap!.textContent ?? '';
     expect(text).toContain('landing_submit_candidate · 4 tasks');
-    expect(text).toContain('Open Landings ›');
+    expect(text).not.toContain('Open Landings ›');
     expect(text).toContain('Prepare');
     expect(text).toContain('Plan');
     expect(text).toContain('Verify 2/3');
@@ -322,8 +321,11 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     expect(text).toContain('POLICY AGENT · TURN 1 PLAN');
     expect(text).toContain('Transcript ›');
     expect(text).toContain('Web typecheck & affected vitest');
-    expect(text).toContain('Log ›');
+    expect(text).not.toContain('Log ›');
     expect(text).toContain('Watch ›');
+    const sessionLinks = [...wrap!.querySelectorAll('a')].map((link) => new URL(link.href).pathname);
+    expect(sessionLinks).toContain('/sessions/4Hk1yFe1Kt1kI1YVMuLJLj');
+    expect(sessionLinks).toContain('/sessions/4Hk1yFe1Kt1kI1YVMuLJLk');
     expect(text).toContain('QUIET · Quiet for 16m');
   });
 
@@ -369,7 +371,7 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     ]);
   });
 
-  it('auto-collapses settled LANDED receipt to compact one-block view with Expand and Landings links', async () => {
+  it('auto-collapses settled LANDED receipt to compact one-block view with Expand and no ledger link', async () => {
     const landed = makeCandidate({
       state: 'LANDED',
       quiet: false,
@@ -388,7 +390,7 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     expect(card.textContent).toContain('Landed into main · 3f1c2a9 · 4 tasks');
     expect(card.textContent).toContain('verified tree 5e5bfca == landed tree 5e5bfca');
     expect(card.textContent).toContain('Expand ⌄');
-    expect(card.textContent).toContain('Landings ›');
+    expect(card.textContent).not.toContain('Landings ›');
 
     const expandBtn = [...card.querySelectorAll<HTMLButtonElement>('button')]
       .find((b) => (b.textContent ?? '').trim() === 'Expand ⌄')!;

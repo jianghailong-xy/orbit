@@ -65,8 +65,6 @@ export function controlTypeFor(t: RunEventType): ControlEventType | null {
       return ControlEventType.WATCH_CHANGED;
     case RunEventType.WIKI_CHANGED:
       return ControlEventType.WIKI_CHANGED;
-    case RunEventType.TERMINALS_CHANGED:
-      return ControlEventType.TERMINALS_CHANGED;
     case RunEventType.TRANSLATION_STATUS_CHANGED:
       return ControlEventType.TRANSLATION_STATUS_CHANGED;
     case RunEventType.DRIVE_CHANGED:
@@ -97,7 +95,6 @@ export function isUserScopedType(t: ControlEventType): boolean {
     t === ControlEventType.PROJECT_CHANGED ||
     t === ControlEventType.WATCH_CHANGED ||
     t === ControlEventType.WIKI_CHANGED ||
-    t === ControlEventType.TERMINALS_CHANGED ||
     t === ControlEventType.TRANSLATION_STATUS_CHANGED ||
     t === ControlEventType.DRIVE_CHANGED ||
     t === ControlEventType.DRIVE_SYNC ||

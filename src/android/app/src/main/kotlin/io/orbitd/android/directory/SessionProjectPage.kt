@@ -42,17 +42,13 @@ import io.orbitd.android.management.CodexSignInText
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.Origin
 import io.orbitd.android.navigation.OrbitRoute
-import io.orbitd.android.projects.LandingJobsSheet
-import io.orbitd.android.projects.LandingRing
 import io.orbitd.android.projects.OwnerStartSheet
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.ProjectDoc
 import io.orbitd.android.projects.ProjectDone
-import io.orbitd.android.projects.ProjectLandingCardView
 import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.projects.ProjectPageState
 import io.orbitd.android.projects.ProjectSettledCard
-import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.projects.RequestedStartSheet
 import io.orbitd.android.projects.StartProjectCopy
 import io.orbitd.android.projects.StartSheetLoad
@@ -104,7 +100,7 @@ internal fun SessionProjectRowView(row: SessionProjectRow, onOpen: () -> Unit, o
                 SessionRowIcons(listOfNotNull(down) + remember(coordinator) { SessionDisplay.rowIcons(coordinator.displayFacts) }
                     .filter { it != SessionRowIcon.FAILED && it != SessionRowIcon.RETRYING })
             }
-            ProjectIndicator(row.indicator)
+            ProjectIndicator(row.indicator, failed = row.coordinatorDown == SessionProjectRow.CoordinatorDown.FAILED && row.line.tone == SessionLine.Tone.FAILED)
             row.coordinator?.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             // An instant this clock cannot read draws no time at all.
             (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
@@ -246,12 +242,15 @@ internal fun lineColor(tone: SessionLine.Tone): Color = when (tone) {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-/** Waiting on you: the amber dot; a member running (a background job in flight included): the spinner. */
+/** Waiting on you: the amber dot (red when the coordinator failed); a member running (a background job in flight included): the spinner. */
 @Composable
-private fun ProjectIndicator(indicator: SessionProjectRow.Indicator?) {
+private fun ProjectIndicator(indicator: SessionProjectRow.Indicator?, failed: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     when (indicator) {
-        SessionProjectRow.Indicator.NEEDS_YOU -> Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("project-row-needs-you"))
+        SessionProjectRow.Indicator.NEEDS_YOU -> Box(
+            Modifier.size(7.dp).background(if (failed) MaterialTheme.colorScheme.error else LocalOrbitColors.current.needsYou, CircleShape)
+                .testTag("project-row-needs-you"),
+        )
         SessionProjectRow.Indicator.RUNNING -> CircularProgressIndicator(Modifier.size(12.dp).testTag("project-row-running"), color = muted, strokeWidth = 1.5.dp)
         null -> Unit
     }
@@ -417,8 +416,6 @@ internal fun SwipeableProjectRow(row: SessionProjectRow, view: SessionView, fres
 /** What the page has read: its members and when, the landing read, and — while nobody has started the project — its open items. */
 private class ProjectSessionsState(initial: List<DirectorySession>) {
     var members by mutableStateOf(initial.filterNot { it.isLanding })
-    /** The landing sessions the same read carries (`includeLanding=1`): what the Landings row counts, never the page's timeline. */
-    var landings by mutableStateOf(initial.filter { it.isLanding })
     /** The Completed members as last read: what a poll takes them from. */
     var completed: List<DirectorySession> = initial.filter { it.effectiveLifecycleState != "OPEN" }
     /** When the members were last read; null until a read has answered. */
@@ -440,18 +437,15 @@ private enum class StartSheet { ASKED, OWN }
 private const val LANDING_READ_MS = 4_000L
 
 /**
- * A project's sessions (iOS `SessionProjectPage`, A05-7), pushed over the list it was opened from, or the root of the drawer's project
- * row: its progress — with the start while nobody has started the project — then the landing in flight as a card of its own (A11-11),
- * then the merge into main (A11-9) while there is one to show, then its coordinator, then the one Landings row that opens the project's
- * Landings window (owner 2026-10-27), then every other member by recency, Open and Completed together. No search and no Pinned: it
- * lists one project's sessions. A member opens over this page, and the workspace the page was entered from stays the one beneath it.
+ * A project's progress, merge, coordinator and member conversations.
  * Its reads follow the account stream as every page's do ([PagePoll]); the landing and the merge, which no event announces, are read
  * every 4 s while the line has a job in flight. The progress comes from `GET /projects/sidebar`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, data: DirectoryData, api: DirectoryApi,
-    open: (OrbitRoute) -> Unit, close: (() -> Unit)? = null, pick: (OrbitRoute) -> Unit = open, onCount: (Int) -> Unit = {}) {
+    open: (OrbitRoute) -> Unit, close: (() -> Unit)? = null, pick: (OrbitRoute) -> Unit = open, onCount: (Int) -> Unit = {},
+    onCoordinatorLoaded: ((DirectorySession) -> Unit)? = null) {
     val projectId = route.id ?: return
     val projects = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     // A new page opens on what the app already holds of the project — every workspace's Open rows — and its read replaces them when
@@ -473,7 +467,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     var refreshing by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf<DirectoryDialog?>(null) }
     var startSheet by remember { mutableStateOf<StartSheet?>(null) }
-    var showsJobs by remember { mutableStateOf(false) }
     // The merge into main (iOS `ProjectMergeModel`): this project's candidate and merges, never another project's.
     val merge = remember(handle, projectId) { ProjectMergeModel(projects, projectId) }
     // Hosted here rather than by the card, so a poll redrawing it cannot dismiss what the owner is reading.
@@ -481,10 +474,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     // One member poll at a time: the page's poll and the Open list landing can both ask for one.
     val memberPolls = remember(handle, projectId) { Mutex() }
 
-    // `includeLanding=1` (LS6): the page's read carries the project's LANDING rows beside its conversations, which is what the
-    // Landings row counts. No other list asks for them, so no other list grows a row it cannot place.
     suspend fun read(view: String): List<DirectorySession> =
-        api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view, "projectId" to projectId, "includeLanding" to "1"))
+        api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view, "projectId" to projectId))
     /** Both lists; an older server may ignore projectId, so only the project's members are kept, and never one in Trash — nor one on
      * its way there (A05-9). A read that a session's release overlapped may be from before that session's move, so it is read again. */
     suspend fun loadMembers() {
@@ -497,7 +488,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
             } while (trashing.releases != releases)
             val kept = trashing.without(rows) { it.id }
             state.members = SessionProjectMembers.members(projectId, kept)
-            state.landings = SessionProjectMembers.landings(projectId, kept)
             state.completed = kept.filter { it.effectiveLifecycleState != "OPEN" }
             state.readAt = Instant.now(); state.error = null
         } catch (cancel: CancellationException) { throw cancel }
@@ -523,9 +513,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
             state.completed = completed; state.readAt = Instant.now()
             val next = SessionProjectMembers.members(projectId, currentData.sessions["open"].orEmpty() + completed)
             if (next != state.members) state.members = next
-            // The refresh is also what keeps a settled landing's summary current; the landing rows the poll does not re-read are
-            // held as they were last read, never counted as members nor dropped by a member read that did not carry them (LS6).
-            state.landings = (SessionProjectMembers.landings(projectId, completed) + state.landings).distinctBy { it.id }
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) { state.error = CodexSignInText.sentence(failureReason(failure)) }
     }
@@ -535,9 +522,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
         val view = try { projects.integration(projectId) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         if (view != null) {
             state.integration = view; state.integrationReadAt = Instant.now(); state.integrationReadFailed = false
-            // Each landing job's description, for its card in the Landings window to draw frozen when the server cannot be read
-            // (A11-20 e).
-            app.landingJobs.remember(handle, projectId, view)
         } else state.integrationReadFailed = true
     }
     /** The page reads the start request and latest Not yet answer. A failed read keeps the last answer. */
@@ -602,6 +586,12 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     // Completed's when one of them has left the list.
     val openRows = data.sessions["open"]
     LaunchedEffect(openRows) { if (state.readAt != null && state.error == null && data.ready) pollMembers() }
+    val currentOnCoordinatorLoaded by rememberUpdatedState(onCoordinatorLoaded)
+    LaunchedEffect(state.members, state.readAt) {
+        if (state.readAt == null) return@LaunchedEffect
+        val coordinator = state.members.firstOrNull { it.projectMembership?.isCoordinator == true } ?: return@LaunchedEffect
+        currentOnCoordinatorLoaded?.invoke(coordinator)
+    }
     fun refresh() = scope.launch {
         refreshing = true
         try { coroutineScope { launch { loadMembers() }; launch { loadIntegration() }; launch { merge.load(force = true) }; launch { loadStart() }; launch { loadDone() } } }
@@ -609,19 +599,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     }
     // The project's page, over this one: back returns here.
     fun openProject() = open(OrbitRoute(Destination.PROJECT, projectId))
-    /** One Retry of a job in flight, the landing card's and the jobs list's one door: the line read it answers is drawn at once; a
-     * refusal comes back in the server's words. */
-    suspend fun retryJob(jobId: String): String? =
-        try { projects.retryJob(projectId, jobId)?.let { view -> state.integration = view; state.integrationReadAt = Instant.now(); state.integrationReadFailed = false }; null }
-        catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { "${ProjectPage.landingRetryFailed} — ${failureReason(failure).trimEnd('.')}." }
-    suspend fun skipLandingCheck(taskId: String): String? {
-        val error = try { projects.skipLandingCheck(projectId, taskId); null }
-        catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { failureReason(failure) }
-        loadIntegration()
-        return error
-    }
     /** One of the timed-out merge card's doors — Re-run the check (J-T9) or Abandon (J-T10): the page's landing read and the
      *  candidate are read again when it answers; a refusal comes back in the server's words. */
     suspend fun landingDoor(press: suspend () -> Unit): String? =
@@ -709,23 +686,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                     }
                 } else ProgressCard(project, members, state, openStart = { startSheet = it })
             }
-            // The task landing on the project branch as a card of its own, under the progress card and only while something is in
-            // flight (iOS 749d995c5, owner decision 2026-10-11, docs/mocks/project-landing-card). A press opens the jobs it counts — or,
-            // from a server that lists none, the project page; a merge job's line is the merge card's, below.
-            // A project that started with no line has no landing to show (§12.16, board docs/mocks/landing-measured ②, ruling D2):
-            // no card, no Landings row, and nothing in their place, until its first task with commits starts the line.
-            val noLine = io.orbitd.android.projects.ProjectLine.none(state.integration, project?.let(ProjectDoc::started))
-            if (ending == null && !noLine) state.integration?.let { integration ->
-                ProjectMergeCard.taskLandingCard(integration, now, state.integrationReadAt, state.integrationReadFailed)?.let { card ->
-                    item(key = "landing") {
-                        ProjectLandingCardView(card, onOpenJobs = if (ProjectPage.inFlightJobs(integration) != null) ({ showsJobs = true }) else null,
-                            onOpenProject = ::openProject, openLanding = { id -> open(OrbitRoute(Destination.SESSION, id, route.workspaceId, origin = Origin.LIST)) },
-                            retry = { retryJob(it) }, skipCheck = { skipLandingCheck(it) }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    }
-                }
-            }
-            // The merge into main, under the landing: the candidate's card while it asks, merges or is blocked, and the merge check's
-            // live line before that. Absent otherwise — a merge already made is a row of the project's Landings window instead.
             ProjectMergeCard.shape(merge.current, state.integration)?.let { shape ->
                 item(key = "merge") {
                     val integration = state.integration
@@ -736,14 +696,10 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                         // Who is in front of a blocked candidate, off the page's own landing read.
                         blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration) },
                         now = now,
-                        // The merge job's row opens the same jobs the landing card's does — on a server that lists them.
-                        onLanding = if (integration?.let(ProjectPage::inFlightJobs) != null) ({ showsJobs = true }) else null,
-                        roundLanding = ProjectMergeCard.roundLandingSessionId(merge.current, integration),
                         mergeJob = mergeJob,
                         mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed) }
                             ?.firstOrNull { it.jobId == mergeJob?.text("jobId") }?.detail,
                         jobCount = (integration?.number("integratingCount") ?: 0) + (integration?.number("queuedCount") ?: 0),
-                        openLanding = { id -> open(OrbitRoute(Destination.SESSION, id, route.workspaceId, origin = Origin.LIST)) },
                         abandon = { jobId -> landingDoor { projects.abandonJob(projectId, jobId) } },
                         rerunCheck = { promotionId -> landingDoor {
                             projects.recheckPromotion(projectId, promotionId, LandingSessionCopy.RERUN_CHECK_REASON) } },
@@ -767,18 +723,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                 item(key = "heading:coordinator") { SectionHeading(SessionProjectCopy.coordinatorSection) }
                 item(key = c.id) { MemberRow(c) }
             }
-            // The project's landings, summed up in one row (owner 2026-10-27, board docs/mocks/landings-one-window 01 b): under the
-            // coordinator, above the timeline, and absent for a project that has never had a landing. The whole row opens the project's
-            // Landings window, at its bottom; the window lists every landing, and the merges into main among them.
-            if (!noLine) SessionProjectLandings.rowSummary(state.landings, merge.merged, now,
-                main = RunSettings.mainBranchName(state.integration?.text("upstreamRef")))?.let { summary ->
-                item(key = "heading:landings") { SectionHeading(SessionLandingsCopy.title) }
-                item(key = "landings") {
-                    LandingsRowView(summary) { open(OrbitRoute(Destination.LANDINGS, projectId, route.workspaceId, origin = Origin.LIST)) }
-                }
-            }
-            // The members by recency, newest first, in the list's day sections — without Pinned: the page has none. Sessions only: the
-            // merges into main are rows of the Landings window.
             ProjectTimeline.sections(members.filter { it.projectMembership?.isCoordinator != true }).forEach { section ->
                 item(key = "heading:${section.id}") { SectionHeading(section.title) }
                 items(section.sessions, key = { it.id }) { session -> MemberRow(session) }
@@ -840,46 +784,6 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     // The review's "Blocked by" row is the card's, off the same landing read (iOS reads it again for the sheet; this page reads it every 4 s).
     promotionReview?.let { id ->
         ProjectMergeReviewSheet(merge, id, merge.standing(id)?.let { ProjectMergeCard.blockedByLine(it, state.integration) }) { promotionReview = null }
-    }
-    // The jobs the landing card counts, read off the page's own landing read, which its poll keeps current.
-    if (showsJobs) LandingJobsSheet(state.integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed) }.orEmpty(),
-        retry = { retryJob(it) }, openTask = { taskId -> showsJobs = false; open(OrbitRoute(Destination.TASK, taskId)) },
-        openLanding = { id -> showsJobs = false; open(OrbitRoute(Destination.SESSION, id, route.workspaceId, origin = Origin.LIST)) },
-        close = { showsJobs = false })
-}
-
-/** The project's one Landings row (owner 2026-10-27, board docs/mocks/landings-one-window 01 b; iOS `landingsRow`, web
- * `SessionProjectLandings`): the merged line's head — one circle with the mark of the most urgent landing (✕ one waits for a decision,
- * the blue ring one is in flight, ✓ all settled), the title, how long the longest of them has waited or how long ago the last one
- * settled, and the counts under them, two lines at most. The whole row opens the project's Landings window. */
-@Composable
-private fun LandingsRowView(summary: LandingsRowSummary, onOpen: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val ink = when (summary.mark) {
-        LandingsRowMark.FAIL -> MaterialTheme.colorScheme.error
-        LandingsRowMark.RUNNING -> MaterialTheme.colorScheme.primary
-        LandingsRowMark.OK -> LocalOrbitColors.current.success
-    }
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp)
-        .testTag("landings-row"), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        Box(Modifier.size(30.dp).background(ink.copy(alpha = 0.14f), CircleShape).testTag("landings-row:mark:${summary.mark.name.lowercase()}"),
-            contentAlignment = Alignment.Center) {
-            when (summary.mark) {
-                LandingsRowMark.FAIL -> Text("✕", fontWeight = FontWeight.SemiBold, color = ink)
-                LandingsRowMark.RUNNING -> LandingRing(running = true, size = 15.dp)
-                LandingsRowMark.OK -> Text("✓", fontWeight = FontWeight.SemiBold, color = ink)
-            }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(SessionLandingsCopy.title, Modifier.weight(1f).testTag("landings-row:title"), fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                if (summary.time.isNotEmpty()) Text(summary.time, Modifier.testTag("landings-row:time"), style = MaterialTheme.typography.labelMedium,
-                    color = muted, maxLines = 1, softWrap = false)
-            }
-            Text(summary.line, Modifier.testTag("landings-row:line"), style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 2,
-                overflow = TextOverflow.Ellipsis)
-        }
     }
 }
 

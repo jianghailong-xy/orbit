@@ -33,32 +33,39 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
 
     func testMacPagePanelIgnoresTopSafeAreaOnRootAndClipsAllFourCorners() throws {
         let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
-        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
+        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
 
         XCTAssertTrue(
             panelBody.contains(".clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))"),
-            "MacPagePanel must clip all four corners using panelRadius (12pt when framed, 0pt when full-bleed)"
+            "MacPagePanel must clip all four corners using invariant panelRadius (12pt)"
         )
         XCTAssertTrue(
-            panelBody.contains("let panelInset: CGFloat = sidebarVisible ? OrbitTokens.Space.panelGap : 0")
-                && panelBody.contains("let panelRadius: CGFloat = sidebarVisible ? OrbitTokens.Radius.panel : 0"),
-            "MacPagePanel sits 8pt below the window top with 12pt corners when expanded, and expands full-bleed (0pt) when collapsed"
+            panelBody.contains("let panelInset: CGFloat = OrbitTokens.Space.panelGap")
+                && panelBody.contains("let leadingInset: CGFloat = sidebarVisible ? 0 : OrbitTokens.Space.panelGap")
+                && panelBody.contains("let panelRadius: CGFloat = OrbitTokens.Radius.panel"),
+            "MacPagePanel keeps an invariant 8pt frame and 12pt corners in both states, gliding only leadingInset 0 <-> 8pt"
         )
         XCTAssertTrue(
             panelBody.contains(".ignoresSafeArea(.container, edges: .top)"),
-            "MacPagePanel must ignore the container top safe area on its root so the right half reaches the top"
+            "MacPagePanel must ignore the container top safe area on its root so the right half reaches y = 8pt"
         )
         XCTAssertTrue(
-            panelBody.contains(".background((sidebarVisible ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())"),
-            "MacPagePanel must paint canvas when framed and bgBase when full-bleed across the top safe area"
+            panelBody.contains(".background(OrbitTokens.Palette.canvas.ignoresSafeArea())"),
+            "MacPagePanel must always paint canvas across the top safe area behind the invariant 8pt framed card"
         )
         XCTAssertTrue(
             panelBody.contains(".orbitDetailTopChrome()"),
             "MacPagePanel must clear toolbar backdrop and top scroll-edge pockets on the detail column"
         )
         XCTAssertTrue(
-            panelBody.contains(".padding(.top, panelInset)"),
-            "MacPagePanel uses panelInset (8pt expanded, 0pt collapsed) so there is zero empty space above the right window when collapsed"
+            panelBody.contains(".padding(.top, panelInset)")
+                && panelBody.contains(".padding(.leading, leadingInset)"),
+            "MacPagePanel keeps 8pt top/trailing/bottom bezel and glides leading 0 <-> 8pt"
+        )
+        XCTAssertTrue(
+            panelBody.contains("(!sidebarVisible && !macWindowFullScreen && section == .agents)")
+                && panelBody.contains("MacChromeLayout.collapsedAgentsListExtraWidth"),
+            "Agents list column widens adaptively when collapsed in windowed mode (and stays natural width in fullscreen)"
         )
     }
 
@@ -75,19 +82,26 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "flat macOS sidebar keeps drag-to-resize on its trailing seam"
         )
         XCTAssertTrue(
-            macShell.contains(".background((sidebarOpen ? OrbitTokens.Palette.canvas : OrbitTokens.Palette.bgBase).ignoresSafeArea())"),
-            "macOS shell paints canvas while sidebar is open and bgBase when collapsed full-bleed"
+            macShell.contains(".background(OrbitTokens.Palette.canvas.ignoresSafeArea())"),
+            "macOS shell always paints canvas behind the invariant framed card"
         )
         XCTAssertTrue(
             macShell.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0")
                 && macShell.contains(".frame(width: sidebarContainerWidth, alignment: .leading)")
                 && macShell.contains(".clipped()")
                 && macShell.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)\n                .ignoresSafeArea(.container, edges: .top)"),
-            "macOS shell HStack ignores top safe area so the clipped sidebar container starts at y=0 and never clips Row 1 controls"
+            "macOS shell HStack ignores top safe area so the clipped sidebar container starts at y=0"
+        )
+        XCTAssertTrue(
+            macShell.contains("if !sidebarOpen && !macSidebarPeek {")
+                && macShell.contains("SidebarToggleButton(collapsed: true) { toggleMacSidebar() }")
+                && macShell.contains("MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen)")
+                && macShell.contains("MacChromeLayout.toggleTopY"),
+            "macOS shell anchors the reopen sidebar toggle at center_y = 30pt only while collapsed and not peeking"
         )
         XCTAssertTrue(
             main.contains("withAnimation(macSidebarToggleAnimation)")
-                && main.contains(".snappy(duration: 0.24, extraBounce: 0)")
+                && main.contains(".snappy(duration: 0.22, extraBounce: 0)")
                 && main.contains("@Environment(\\.accessibilityReduceMotion)"),
             "macOS sidebar collapse/expand animates smoothly with Reduce Motion fallback"
         )
@@ -100,64 +114,80 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
     func testWindowAndDetailChromeClearsToolbarBackdropAndSplitSeparators() throws {
         let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
         XCTAssertTrue(platform.contains("window.styleMask.insert(.fullSizeContentView)"))
+        XCTAssertTrue(platform.contains("window.toolbarStyle = .unified"))
+        XCTAssertTrue(platform.contains("private func positionTrafficLights(in window: NSWindow)"))
+        XCTAssertTrue(platform.contains("guard !window.styleMask.contains(.fullScreen) else { return }"),
+                      "WebWindowChrome must not fight macOS's fullscreen dropdown titlebar when in native fullscreen")
+        XCTAssertTrue(platform.contains("private func syncUnifiedToolbar(for window: NSWindow, fullScreen: Bool)")
+                          && platform.contains("window.toolbar = nil"),
+                      "WebWindowChrome must detach the empty unified NSToolbar in fullscreen so macOS does not pin an extra white bar")
         XCTAssertTrue(platform.contains("item.titlebarSeparatorStyle = .none"))
         XCTAssertTrue(platform.contains("toolbarBackgroundVisibility(.hidden, for: .windowToolbar)"))
         XCTAssertTrue(platform.contains("containerBackground(OrbitTokens.Palette.canvas, for: .window)"))
         XCTAssertTrue(platform.contains("scrollEdgeEffectHidden(true, for: .top)"))
     }
 
-    func testMacPagesSupplyExplicitTopPaddingInsteadOfRelyingOnToolbarBand() throws {
+    func testMacPagesUseUnified44ptHeaderBandWithFullscreenAwareCollapsedLeadingClearance() throws {
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
         let macListHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macListHeader.contains(".padding(.top, macSidebarCollapsed ? 44 : 20)"),
-                      "macListHeader should inset 20pt when open and 44pt when collapsed full-bleed to clear top-left chrome")
+        XCTAssertTrue(macListHeader.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
+                          && macListHeader.contains("MacChromeLayout.headerLeading("),
+                      "macListHeader uses the unified 44pt header band (center_y = 30pt) with fullscreen-aware leading clearance on collapse")
 
         let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let macHeader = try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
-        XCTAssertTrue(macHeader.contains(".padding(.top, 20)"), "ConsoleView.macHeader stays flush at 20pt from the top of the panel")
+        XCTAssertTrue(macHeader.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
+                          && !macHeader.contains("macSidebarCollapsed"),
+                      "ConsoleView.macHeader stays on the static 44pt unified horizon with zero dependency on sidebar collapse state")
 
         let tasks = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacTasksTable.swift")
-        XCTAssertTrue(tasks.contains(".padding(.top, macSidebarCollapsed ? 44 : 24)"),
-                      "MacTasksTable should carry the web's 24pt top inset and clear top-left chrome when collapsed")
+        XCTAssertTrue(tasks.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
+                          && tasks.contains("MacChromeLayout.headerLeading("),
+                      "MacTasksTable aligns Row 1 to the 44pt unified horizon with fullscreen-aware collapsed leading clearance")
 
         let projects = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacProjectsPage.swift")
-        XCTAssertTrue(projects.contains(".padding(.top, macSidebarCollapsed ? 44 : 24)"),
-                      "MacProjectsPage should carry the web's 24pt top inset and clear top-left chrome when collapsed")
+        XCTAssertTrue(projects.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
+                          && projects.contains("MacChromeLayout.centeredRowExtraLeading("),
+                      "MacProjectsPage aligns Row 1 to the 44pt unified horizon and only indents when narrow enough to overlap chrome")
 
         let projectDetail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
         XCTAssertFalse(
             projectDetail.contains("The window's toolbar band already holds the web's 24pt above the page."),
-            "ProjectDetailPane must supply its own top padding instead of relying on the toolbar safe area"
+            "ProjectDetailPane must supply its own top alignment instead of relying on the toolbar safe area"
         )
+        XCTAssertTrue(projectDetail.contains("MacChromeLayout.centeredRowExtraLeading("),
+                      "ProjectDetailPane clears collapsed chrome on narrow windows without shifting on wide displays")
     }
 
     func testSidebarBrandRowUsesVectorWebMarkAndAdaptsToFullScreen() throws {
         let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
-        let brandRow = try slice(main, from: "private struct SidebarBrandRow: View {", to: "private struct SidebarToggleButton: View {")
+        let brandRow = try slice(main, from: "private struct SidebarBrandRow: View {", to: "struct SidebarToggleButton: View {")
 
         XCTAssertTrue(
             brandRow.contains("OrbitBrandMark(size: OrbitTokens.TypeSize.brandLogo)"),
-            "SidebarBrandRow must render the unboxed web vector mark instead of downscaling the raster app icon"
+            "SidebarBrandRow must render the unboxed web vector mark in fullscreen instead of downscaling the raster app icon"
         )
         XCTAssertFalse(
             brandRow.contains("NSApp.applicationIconImage"),
             "SidebarBrandRow must not draw NSApp.applicationIconImage at 22pt"
         )
         XCTAssertTrue(
-            brandRow.contains("@Environment(\\.macWindowFullScreen)"),
-            "SidebarBrandRow must adapt between windowed (two-row) and fullscreen (one-row) headers"
-        )
-        XCTAssertFalse(
-            brandRow.contains("Spacer().frame(width: Self.trafficLightsWidth"),
-            "SidebarBrandRow must not indent the brand beside traffic lights with a hardcoded spacer"
+            brandRow.contains("@Environment(\\.macWindowFullScreen)")
+                && brandRow.contains(".padding(.leading, 16)"),
+            "SidebarBrandRow must adapt between windowed and fullscreen with the brand lockup at the natural 16pt leading inset"
         )
         XCTAssertTrue(
-            brandRow.contains("windowedChromeBandHeight") && brandRow.contains("windowedBrandRowHeight"),
-            "Windowed mode keeps traffic lights + trailing controls on Row 1 and left-aligned brand on Row 2"
+            brandRow.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
+                && brandRow.contains(".padding(.top, OrbitTokens.Space.panelGap)"),
+            "SidebarBrandRow matches MacPagePanel's 8pt + 44pt = 52pt vertical grid (center_y = 30pt, body starts at y = 52pt)"
         )
+        let searchRange = try XCTUnwrap(brandRow.range(of: "SidebarSearchButton { model.searchOpen = true }"))
+        let toggleRange = try XCTUnwrap(brandRow.range(of: "SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)"))
         XCTAssertTrue(
-            brandRow.contains("SidebarSearchButton { model.searchOpen = true }"),
-            "SidebarBrandRow places the session-search button beside the sidebar toggle"
+            searchRange.upperBound < toggleRange.lowerBound
+                && brandRow.contains("HStack(spacing: MacChromeLayout.sidebarTopBarActionGap)")
+                && brandRow.contains(".padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)"),
+            "SidebarBrandRow places SidebarToggleButton immediately to the right of SidebarSearchButton at the trailing edge"
         )
 
         let login = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/LoginView.swift")
@@ -175,8 +205,11 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
 
         let settings = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
         XCTAssertTrue(
-            settings.contains("@Environment(\\.macWindowFullScreen)"),
-            "SettingsMacSidebar must collapse its top traffic-light clearance in fullscreen"
+            settings.contains("@Environment(\\.macWindowFullScreen)")
+                && settings.contains("SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)")
+                && settings.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
+                && settings.contains(".padding(.top, OrbitTokens.Space.panelGap)"),
+            "SettingsMacShell must adapt collapsed leading clearance to fullscreen and align SidebarToggleButton in the 52pt top chrome band"
         )
     }
 
@@ -188,9 +221,9 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "MainView must clamp MacPagePanel minWidth to 0 so it never pushes the sidebar off the left edge"
         )
 
-        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
+        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
         XCTAssertTrue(
-            panelBody.contains(".frame(minWidth: fixedDetail == nil ? 0 : nil,"),
+            panelBody.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)"),
             "SectionDetail must clamp flexible minWidth to 0 so wide detail content never inflates the HStack"
         )
         XCTAssertTrue(

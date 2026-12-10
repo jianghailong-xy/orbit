@@ -100,7 +100,7 @@ The Orbit CLI is for what MCP does not do well: pipes and scripts, bulk input fr
 - --receipt prints the same receipt the MCP tool answers with, and the command exits 0 exactly when it wrote; --json prints the entity alone.
 - Never to get around a card, a refusal or a switch: the CLI reaches the same server under the same approvals, so a declined card or a missing switch there is the same answer.
 - Outside a session, a script files work as you, with a personal access token (ORBIT_USER_TOKEN): the runner's own credential has no card-free door.
-- The operations with no MCP tool are session_import, wiki_import, wiki_verify; the agent runs them at the CLI.
+- The operations with no MCP tool are project_landing_policy_get, session_import, wiki_import, wiki_verify; the agent runs them at the CLI.
 
 Try asking: *"File the 30 issues in issues.csv as tasks."* · *"Give me a command I can put in cron that files tomorrow's checklist."*
 
@@ -270,6 +270,20 @@ Try asking: *"Set up the billing migration as a project, with what settles it."*
 
 **Done when:** The project_create receipt reads ok: true and outcome: written, with the project's id. Name it as [title](orbit-project:<id>).
 
+### `landing` — Verify and land a project's finished work by its landing policy (Agent-First Landing)
+
+Try asking: *"How does this project's work get verified and landed?"* · *"Land tasks A and B together."*
+
+| Step | MCP | CLI | Approval | Why |
+| --- | --- | --- | --- | --- |
+| 1 | `project_get` | `orbit project get` | none | Read landingPolicy first: the sealed policyText, authority, hardGuardrails and policyRevision the Policy Gate judges by, or null when the project has none yet. |
+| 2? | `project_request_start` | `orbit project request-start` | owner | Before Start: suggest a landingPolicy with the start request; the owner reviews it on the card and seals it when they press Start. |
+| 3? | `landing_policy_propose_change` | `orbit project landing-propose` | owner | After Start the policy is the owner's: propose a change with a reason, and nothing changes until they confirm it. |
+| 4? | `landing_submit_candidate` | `orbit project landing-submit` | none | Submit DONE tasks (or explicit commits) as one Landing Candidate. Orbit prepares the tree (PREPARE_CANDIDATE), the Policy Gate plans and runs the checks (LANDING_STEP_SHELL and agent checks), judges them, and lands it (LAND_CANDIDATE) or asks the owner first. |
+| 5? | `project_landing_get` | `orbit project landings` | none | Follow a candidate: its state, Inspection Plan, each step's status and liveness, skipped checks, gate verdict and landed SHA, beside the landingPolicy. |
+
+**Done when:** project_landing_get shows the candidate LANDED with its landedSha, or a terminal state with the gate's summary saying why.
+
 ### `task-start` — Run work now: recorded work on its assignee, or new work created and started on one card
 
 Try asking: *"Run the recorded migration task now."* · *"Fix this now: file it and start it."*
@@ -310,7 +324,7 @@ Try asking: *"What is still open in the agent-contract project?"* · *"Where is 
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
-| 1? | `project_get` | `orbit project get` | none | A project's goal, acceptance criteria, instructions, blockers and task counts. |
+| 1? | `project_get` | `orbit project get` | none | A project's goal, acceptance criteria, instructions, blockers, task counts and landingPolicy. |
 | 2 | `task_get` | `orbit task get` | none | One task in full, with its comments and sessions; with no id, the task this session runs. |
 | 3? | `task_list` | `orbit task list` | none | Tasks filtered by project, status, list or label, as compact rows. |
 | 4? | `session_get` | `orbit session get` | none | One session's record: over when `released`; failed when released with `lastTurnOutcome` FAILED and no endReason; working when `phase` is RUNNING; `waitingOn` names what holds it. |
@@ -423,6 +437,17 @@ With a healthy relay, watched changes are visible within 2 s on Linux. Unwatched
 A runner update or restart, a dead daemon or a relay outage longer than 60 s ends the mount. Programs with open files can get `EIO` or `ENOTCONN` and must reopen the files. While the run and session still live, a standing mount can recover up to three times in ten minutes. A per-call mount ends when its last holder exits and has no automatic recovery. A run stop, the mounting session ending or an explicit unmount also ends the mount.
 
 Locks stay on the side that took them. Run a package manager on only one side at a time. Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. `RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. Engine configuration, git hooks, hook managers' files and CI files are read-only. The mount hides `.git` and nested repositories.
+
+### `owner-request` — Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn
+
+Try asking: *"I need the R2 access key ID and its secret from the owner."* · *"Ask the owner for the API token."*
+
+| Step | MCP | CLI | Approval | Why |
+| --- | --- | --- | --- | --- |
+| 1 | `request_owner_action` | `orbit owner-request` | owner | File the request. kind SECRET for any credential: it says what is needed and where it goes, never the value, which the owner enters on the card. |
+| 2? | `withdraw_owner_request` | — | none | Withdraw it once you no longer need it, or release a delivered key. |
+
+**Done when:** The outcome arrives as a turn in this conversation: DONE names each key and how to use it, DECLINED carries the owner's reason.
 
 ### `finish-task` — Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by
 

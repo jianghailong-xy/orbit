@@ -97,6 +97,23 @@ public enum SessionProjectSheet {
     /// `PROJECT_COLUMN_MIN_CONVERSATION`).
     public static let minConversationWidthForColumn: Double = 480
 
+    /// The window frame that gives a crowded conversation room to dock the project column beside it
+    /// (owner 2026-12-09: opening the column widens the window rather than floating over the
+    /// conversation). Grows by the shortfall to the right, sliding left where the screen ends; nil
+    /// when no frame within `visible` and `maxWidth` is wide enough, so the column floats instead.
+    public static func widenedWindowFrame(window: CGRect, visible: CGRect, maxWidth: CGFloat,
+                                          detailWidth: Double, columnWidth: Double) -> CGRect? {
+        let shortfall = CGFloat((minConversationWidthForColumn + columnWidth + 1 - detailWidth).rounded(.up)) + 1
+        guard shortfall > 0 else { return window }
+        let width = window.width + shortfall
+        guard width <= visible.width, width <= maxWidth else { return nil }
+        var frame = window
+        frame.size.width = width
+        if frame.maxX > visible.maxX { frame.origin.x = visible.maxX - width }
+        if frame.minX < visible.minX { frame.origin.x = visible.minX }
+        return frame
+    }
+
     /// Layout state of the Mac's right-hand project sessions column (board 2–4).
     public struct DesktopColumnVisibility: Equatable, Sendable {
         /// Whether the column is currently drawn.

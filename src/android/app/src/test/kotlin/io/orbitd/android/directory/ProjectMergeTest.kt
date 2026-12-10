@@ -34,20 +34,14 @@ class ProjectMergeTest {
         assertNull(ProjectMergeCard.shape(null, null))
     }
 
-    /** The page's two cards split the kinds between them (iOS 749d995c5): a task landing on the project branch is the landing card's,
-     * a job about main is the merge card's. */
-    @Test fun theMergeJobsMoveFromTheLandingCardIntoTheMergeCard() {
+    @Test fun onlyMergeJobsHaveAMergeLine() {
         val now = at("2026-10-06T03:24:00Z")
         for (kind in listOf("CHECK_PROMOTION", "LAND_PROMOTION")) {
             val view = integration(kind)
-            assertNull(kind, ProjectMergeCard.taskLandingCard(view, now, now, false))
             assertEquals(kind, ProjectPage.landingLine(view, now, now, false), ProjectMergeCard.mergeLandingLine(view, now, now, false))
         }
         val task = integration("LAND_TASK")
-        assertEquals(ProjectPage.landingCard(task, now, now, false), ProjectMergeCard.taskLandingCard(task, now, now, false))
         assertNull(ProjectMergeCard.mergeLandingLine(task, now, now, false))
-        // An older server names no kind: the card stays where it always was.
-        assertNotNull(ProjectMergeCard.taskLandingCard(integration(null), now, now, false))
         assertEquals("Merge check", ProjectMergeCard.mergeLandingLine(integration("CHECK_PROMOTION"), now, now, false)?.word)
     }
 
@@ -125,17 +119,12 @@ class ProjectMergeTest {
         assertEquals(listOf(listOf("quiet-new", "busy-new"), listOf("busy-old")), out.map { s -> s.sessions.map { it.id } })
     }
 
-    /** iOS `ProjectMergeModel.load`: the candidate every poll; the merges when it moved or once a minute; the holder's items every
-     * 20 s while it is blocked; the criteria once a minute while it asks. */
     @Test fun eachPollReadsWhatTheCardIsDrawnFromAndNoMore() {
         val now = at("2026-10-06T04:00:00Z")
         val fresh = now.minusSeconds(10); val stale = now.minusSeconds(61)
-        fun due(force: Boolean = false, moved: Boolean = false, stage: PromotionStage? = null, merged: Instant? = fresh, items: Instant? = fresh,
-            criteria: Instant? = fresh) = ProjectMergePolls.due(force, moved, stage, now, merged, items, criteria)
-        assertEquals(ProjectMergePolls.Due(merged = false, items = false, criteria = false), due())
-        assertTrue("the merges are read when the candidate moved", due(moved = true).merged)
-        assertTrue("and once a minute", due(merged = stale).merged)
-        assertTrue("and on the first poll", due(merged = null).merged)
+        fun due(force: Boolean = false, moved: Boolean = false, stage: PromotionStage? = null, items: Instant? = fresh,
+            criteria: Instant? = fresh) = ProjectMergePolls.due(force, moved, stage, now, items, criteria)
+        assertEquals(ProjectMergePolls.Due(items = false, criteria = false), due())
         assertFalse("the items are not read while nothing is blocked", due(items = stale).items)
         assertFalse(due(stage = PromotionStage.BLOCKED).items)
         assertTrue("every 20 s while it is blocked", due(stage = PromotionStage.BLOCKED, items = now.minusSeconds(21)).items)
@@ -143,7 +132,7 @@ class ProjectMergeTest {
         assertFalse("the criteria are read only while it asks", due(stage = PromotionStage.MERGING, criteria = stale).criteria)
         assertFalse(due(stage = PromotionStage.ASKING_YOU).criteria)
         assertTrue("once a minute while it asks", due(stage = PromotionStage.ASKING_YOU, criteria = stale).criteria)
-        assertEquals("a pull to refresh reads everything the card is drawn from", ProjectMergePolls.Due(merged = true, items = true, criteria = true),
+        assertEquals("a pull to refresh reads everything the card is drawn from", ProjectMergePolls.Due(items = true, criteria = true),
             due(force = true, stage = PromotionStage.ASKING_YOU))
     }
 }

@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { workspaceCloneReason } from '../common/workspace-clone-gate';
 import { diskBelowFloor } from '../common/runner-disk-gate';
-import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors } from '../workspaces/start-anchor';
+import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { PushService } from '../push/push.service';
 import { ProjectOrphanSweepService } from '../projects/project-orphan-sweep.service';
@@ -2969,6 +2969,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       .then(() => this.runIdle?.tick())
       .then(() => this.lineBlocked?.tick())
       .then(() => this.evidenceQueue?.deliverToIdleCoordinators())
+      .then(() => this.openItems?.deliverToIdleCoordinators())
       .then(() => this.evidenceReviews?.deliverOwedTo())
       .then(() => this.evidenceReviews?.deliverSendBacksOwedTo())
       .then(() => this.confirmationReviews?.deliverOwedTo())
@@ -3045,18 +3046,16 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Whether the model decides Auto for a run of this task (task-run-auto.ts): it starts on Claude Code on
-   * its own sign-in, by the start resolution's own rule (SessionsService.taskRunsWith). False for a start
-   * that would be refused for a reason of its own (a credential gone), which it then gives itself; and for
-   * a task with no assignee that nothing gives an engine to (no pin, no project coordinator to follow),
-   * whose run has no engine until it is assigned.
+   * When a run of this task starts on Claude Code on its own sign-in (where the model decides Auto,
+   * task-run-auto.ts), returns its start resolution (`SessionsService.taskRunsWith`, including any model
+   * derived from its project's coordinator); null otherwise.
    */
-  private async modelDecidesAuto(ownerId: string, subject: TaskRunAutoSubject): Promise<boolean> {
+  private async claudeSignInRunsWith(ownerId: string, subject: TaskRunAutoSubject): Promise<TaskRunsWith | null> {
     // A pin naming another engine, or a credential other than Claude Code's own sign-in (a key, a pool,
     // another engine's), settles it with nothing to read: only the `claude` slug is that sign-in.
     if ((subject.engine != null && subject.engine !== AgentProvider.CLAUDE)
       || (subject.provider != null && subject.provider !== AgentProvider.CLAUDE)) {
-      return false;
+      return null;
     }
     // With no assignee and no pin, only the project's coordinator can give the run an engine (start-anchor.ts):
     // with none, there is nothing to resolve.
@@ -3064,7 +3063,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const anchor = subject.projectId !== undefined
         ? (subject.projectId ? await projectTaskRunAnchor(this.prisma, subject.projectId) : null)
         : (subject.id ? await taskRunAnchor(this.prisma, subject.id) : null);
-      if (!anchor) return false;
+      if (!anchor) return null;
     }
     const runsWith = await this.sessions.taskRunsWith(ownerId, {
       id: subject.id,
@@ -3073,8 +3072,21 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       provider: subject.provider,
       workspaceId: subject.assigneeId,
     });
-    if (!subject.assigneeId && runsWith.source === 'DEFAULT') return false;
-    return runsWith.refusal == null && runsWith.engine === AgentProvider.CLAUDE && runsWith.providerBuiltin;
+    if (!subject.assigneeId && runsWith.source === 'DEFAULT') return null;
+    return runsWith.refusal == null && runsWith.engine === AgentProvider.CLAUDE && runsWith.providerBuiltin
+      ? runsWith
+      : null;
+  }
+
+  /**
+   * Whether the model decides Auto for a run of this task (task-run-auto.ts): it starts on Claude Code on
+   * its own sign-in, by the start resolution's own rule (SessionsService.taskRunsWith). False for a start
+   * that would be refused for a reason of its own (a credential gone), which it then gives itself; and for
+   * a task with no assignee that nothing gives an engine to (no pin, no project coordinator to follow),
+   * whose run has no engine until it is assigned.
+   */
+  private async modelDecidesAuto(ownerId: string, subject: TaskRunAutoSubject): Promise<boolean> {
+    return (await this.claudeSignInRunsWith(ownerId, subject)) !== null;
   }
 
   /**
@@ -10137,11 +10149,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   /** The task's TaskRunsWith, or null when it could not be read: a decoration, never a reason to fail the read. */
   private async runsWith(
     ownerId: string,
-    task: { id: string; engine: string | null; provider: string | null; assigneeId: string | null },
+    task: { id: string; engine: string | null; provider: string | null; model?: string | null; assigneeId: string | null },
   ) {
     try {
       return await this.sessions.taskRunsWith(ownerId, {
-        id: task.id, engine: task.engine, provider: task.provider, workspaceId: task.assigneeId,
+        id: task.id, engine: task.engine, provider: task.provider, model: task.model, workspaceId: task.assigneeId,
       });
     } catch (e) {
       this.logger.warn(`task ${task.id}: runsWith not read: ${(e as Error)?.message ?? e}`);
@@ -16336,13 +16348,19 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     runner: TaskRunAutoRunner | null,
   ): Promise<string | null> {
     if (dispatch.model != null) return null;
-    const model = autoModelForUnpinnedRun(runner);
-    if (!model) return null;
+    if (typeof this.sessions?.taskRunsWith !== 'function') return null;
     const subject = { id: taskId, assigneeId: workspaceId, engine: dispatch.engine, provider: dispatch.provider, model: null };
-    if (!(await this.modelDecidesAuto(ownerId, subject))) return null;
+    const runsWith = await this.claudeSignInRunsWith(ownerId, subject);
+    if (!runsWith) return null;
+    const inheritedModel = runsWith.model ?? null;
+    const model = autoModelForUnpinnedRun(runner, inheritedModel);
+    if (!model) return null;
     this.logger.log(
-      `task ${uuidToBase62(taskId)}: the default model of runner "${runner?.name ?? ''}" has no Auto; ` +
-        `this run is created on ${model}`,
+      inheritedModel
+        ? `task ${uuidToBase62(taskId)}: the project coordinator's model ${inheritedModel} has no Auto on runner "${runner?.name ?? ''}"; ` +
+            `this run is created on ${model}`
+        : `task ${uuidToBase62(taskId)}: the default model of runner "${runner?.name ?? ''}" has no Auto; ` +
+            `this run is created on ${model}`,
     );
     return model;
   }

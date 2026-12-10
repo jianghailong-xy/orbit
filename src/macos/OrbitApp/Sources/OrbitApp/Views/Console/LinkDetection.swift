@@ -6,27 +6,61 @@ import Foundation
 /// inline-Markdown parse (see `inlineMarkdown` / `inlineMarkdownAttributed`), so it covers the user
 /// bubble — where pasted links are the common case — and the assistant reply alike.
 enum LinkDetection {
-    // One shared detector: NSDataDetector is costly to build and safe to reuse for detection.
-    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    // Precompiled regex instead of `NSDataDetector`: `NSDataDetector` invokes `liblangid` and
+    // DataDetectorsCore heuristics across the whole paragraph even though we only linkify
+    // explicit `http(s)://` URLs. Excludes whitespace, HTML/Markdown delimiters (`<`, `>`, `"`,
+    // backtick), smart quotes, and fullwidth/CJK punctuation so surrounding prose terminates cleanly.
+    private static let urlRegex = try? NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9])https?://[^\s<>"`\u2018-\u201F\u3000-\u303F\uFF01-\uFF60]+"#,
+        options: [.caseInsensitive]
+    )
+    private static let trailingAlways: Set<Character> = [".", ",", ";", ":", "!", "?", "'"]
+    private static let trailingClosers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 
-    /// URL matches in `text` as UTF-16 (`NSString`) ranges. Empty when there are none (or the
-    /// detector failed to build).
+    /// URL matches in `text` as UTF-16 (`NSString`) ranges. Empty when there are none.
     ///
-    /// Restricted to explicit `http(s)://` links: NSDataDetector also resolves bare `www.` hosts and
-    /// email addresses, and turning a typed address into a link nobody asked for is the kind of
-    /// over-reach the verbatim bubble never did.
+    /// Restricted to explicit `http(s)://` links: bare `www.` hosts and email addresses are never
+    /// auto-linked, matching web's explicit-scheme behavior and avoiding false-positive links.
     static func matches(in text: String) -> [(range: NSRange, url: URL)] {
-        guard let detector, !text.isEmpty,
+        guard let urlRegex, !text.isEmpty,
               text.range(of: "http://", options: .caseInsensitive) != nil
                 || text.range(of: "https://", options: .caseInsensitive) != nil else { return [] }
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
-        return detector.matches(in: text, range: full).compactMap { m in
-            guard let url = m.url else { return nil }
-            let matched = ns.substring(with: m.range).lowercased()
-            guard matched.hasPrefix("http://") || matched.hasPrefix("https://") else { return nil }
-            return (m.range, url)
+        return urlRegex.matches(in: text, range: full).compactMap { m in
+            let raw = ns.substring(with: m.range)
+            let trimmed = trimTrailingPunctuation(raw)
+            guard !trimmed.isEmpty,
+                  let url = URL(string: trimmed),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = url.host,
+                  host.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
+            let range = NSRange(location: m.range.location, length: trimmed.utf16.count)
+            return (range, url)
         }
+    }
+
+    /// Strips sentence punctuation after a bare URL while keeping balanced closing brackets that
+    /// belong to the URL itself (e.g. `https://en.wikipedia.org/wiki/Foo_(bar)`).
+    private static func trimTrailingPunctuation(_ raw: String) -> String {
+        var slice = raw[...]
+        while let last = slice.last {
+            if trailingAlways.contains(last) {
+                slice = slice.dropLast()
+                continue
+            }
+            if let opener = trailingClosers[last] {
+                let closers = slice.reduce(0) { $0 + ($1 == last ? 1 : 0) }
+                let openers = slice.reduce(0) { $0 + ($1 == opener ? 1 : 0) }
+                if closers > openers {
+                    slice = slice.dropLast()
+                    continue
+                }
+            }
+            break
+        }
+        return String(slice)
     }
 
     /// `attributed` with `.link` overlaid on the bare URLs in its text, so they draw tinted and open

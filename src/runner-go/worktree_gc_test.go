@@ -517,6 +517,19 @@ func TestGCSubagentRunsRemovesOnlyEndedSessionsRecords(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(runDir(id), "meta.json"), []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		agy := filepath.Join(runDir(id), "antigravity", "antigravity-cli")
+		if err := os.MkdirAll(filepath.Join(agy, "brain", "c-"+id, "scratch"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(agy, "brain", "c-"+id, "scratch", "big.bin"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(agy, "conversations"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(agy, "conversations", "c-"+id+".db"), []byte("db"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.MkdirAll(runDir("44444444-4444-4444-8444-444444444444"), 0o700); err != nil {
 		t.Fatal(err)
@@ -529,6 +542,9 @@ func TestGCSubagentRunsRemovesOnlyEndedSessionsRecords(t *testing.T) {
 	if !exists(subagentDir(ended, "run1")) {
 		t.Fatal("a failed query removed SubAgent records")
 	}
+	if !exists(filepath.Join(runDir(ended), "antigravity", "antigravity-cli", "brain", "c-"+ended, "scratch", "big.bin")) {
+		t.Fatal("a failed query pruned Antigravity brain scratch")
+	}
 
 	f.unavailable = false
 	before := f.queries.Load()
@@ -536,11 +552,21 @@ func TestGCSubagentRunsRemovesOnlyEndedSessionsRecords(t *testing.T) {
 	if exists(filepath.Join(runDir(ended), "subagents")) {
 		t.Fatal("an ended session kept its SubAgent records")
 	}
+	if exists(filepath.Join(runDir(ended), "antigravity", "antigravity-cli", "brain", "c-"+ended, "scratch")) {
+		t.Fatal("an ended session kept its Antigravity brain scratch")
+	}
+	if !exists(filepath.Join(runDir(ended), "antigravity", "antigravity-cli", "conversations", "c-"+ended+".db")) {
+		t.Fatal("the sweep removed the ended session's Antigravity conversation DB")
+	}
 	if !exists(filepath.Join(runDir(ended), "meta.json")) {
 		t.Fatal("the sweep removed more than the SubAgent records")
 	}
 	if !exists(subagentDir(open, "run1")) || !exists(subagentDir(live, "run1")) {
 		t.Fatal("an open or live session lost its SubAgent records")
+	}
+	if !exists(filepath.Join(runDir(open), "antigravity", "antigravity-cli", "brain", "c-"+open, "scratch", "big.bin")) ||
+		!exists(filepath.Join(runDir(live), "antigravity", "antigravity-cli", "brain", "c-"+live, "scratch", "big.bin")) {
+		t.Fatal("an open or live session lost its Antigravity brain scratch")
 	}
 	if got := f.queries.Load() - before; got != 1 {
 		t.Fatalf("queries = %d, want 1", got)

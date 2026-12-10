@@ -9,6 +9,73 @@ import OrbitKit
 /// that edits its workspace's folder directly (no worktree) it becomes an amber notice that says why,
 /// offers Initialize git… and closes. Hidden entirely when there's nothing to show. All the decisions
 /// live in `WorktreeBarLogic`; this view just renders them.
+/// Extracted from `WorktreeBar.sessionBar` so the shared-folder notice and confirmation dialog are
+/// a standalone leaf view type rather than inflating `WorktreeBar`'s SwiftUI generic metadata.
+private struct WorktreeSharedFolderNudgeView: View {
+    @Environment(AppModel.self) private var app
+    let console: ConsoleModel
+    @Binding var noticeHiddenFor: String?
+    @State private var confirmingInitGit = false
+
+    var body: some View {
+        let workspaceID = console.worktree.detail?.workspace?.id
+        let workspace = workspaceID.flatMap { app.agents?.agent($0) }
+        if noticeHiddenFor != console.sessionID,
+           let notice = WorktreeBarLogic.sharedFolderNotice(workDirIsGit: workspace?.workDirIsGit,
+                                                            enableWorktree: workspace?.enableWorktree,
+                                                            autoInitGit: workspace?.autoInitGit) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    noticeHeadline(notice.headline(workDir: workspace?.workDir))
+                        .font(.orbitLabel.weight(.semibold)).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    if notice == .noBranch {
+                        noticeClose(notice) { noticeHiddenFor = console.sessionID }
+                    } else if let workspaceID {
+                        WTPillButton(title: WorktreeBarLogic.initializeGit, tint: .orange) { confirmingInitGit = true }
+                            .fixedSize()
+                        noticeClose(notice) { app.setWorktreeIsolation(false, inWorkspace: workspaceID) }
+                    }
+                }
+                Text(notice.detail)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.4)))
+            .orbitConfirmation(WorktreeBarLogic.initializeGitTitle, isPresented: $confirmingInitGit) {
+                Button(WorktreeBarLogic.initializeGitConfirm) {
+                    if let workspaceID { app.initializeGit(inWorkspace: workspaceID) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(WorktreeBarLogic.initializeGitMessage(workDir: workspace?.workDir,
+                                                           workspaceName: workspace?.name))
+            }
+            .padding(.bottom, .composerBandGap)
+        }
+    }
+
+    private func noticeHeadline(_ headline: (lead: String, path: String?, tail: String)) -> Text {
+        guard let path = headline.path else { return Text(headline.lead + headline.tail) }
+        return Text(headline.lead) + Text(path).font(.orbitMono.weight(.medium)) + Text(headline.tail)
+    }
+
+    private func noticeClose(_ notice: WorktreeBarLogic.SharedFolderNotice,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.orbitLabel)
+                .padding(4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+        .accessibilityLabel(notice.closeLabel)
+        .help(notice.closeHelp)
+    }
+}
+
 struct WorktreeBar: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
@@ -28,7 +95,6 @@ struct WorktreeBar: View {
     /// change on the workspace, so closing only hides it here. A session id, not a flag, because a Mac
     /// reuses this bar for whichever session is open.
     @State private var noticeHiddenFor: String?
-    @State private var confirmingInitGit = false
 
     var body: some View {
         // A CONCRETE container (VStack), not `Group`, so the `.sheet` below has a stable host that's
@@ -82,69 +148,10 @@ struct WorktreeBar: View {
     // MARK: - shared-nogit nudge
 
     /// The amber notice for a session that edits its workspace's folder directly (web's
-    /// `SharedFolderNotice`): why, and what that costs, then the way out — Initialize git… on a folder
-    /// that isn't a repository — and ✕. Gone once the workspace has answered it, and from a session
-    /// whose ✕ hid it. With no workspace to act on, it only says.
-    @ViewBuilder
+    /// `SharedFolderNotice`), isolated in a standalone view struct so its confirmation dialog and
+    /// layout tree stay out of `WorktreeBar.sessionBar`'s SwiftUI generic type metadata.
     private var nudge: some View {
-        let workspaceID = console.worktree.detail?.workspace?.id
-        let workspace = workspaceID.flatMap { app.agents?.agent($0) }
-        if noticeHiddenFor != console.sessionID,
-           let notice = WorktreeBarLogic.sharedFolderNotice(workDirIsGit: workspace?.workDirIsGit,
-                                                            enableWorktree: workspace?.enableWorktree,
-                                                            autoInitGit: workspace?.autoInitGit) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    noticeHeadline(notice.headline(workDir: workspace?.workDir))
-                        .font(.orbitLabel.weight(.semibold)).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .layoutPriority(1)
-                    Spacer(minLength: 4)
-                    // The button and ✕ keep their size (web `flex: none`); the headline wraps instead.
-                    if notice == .noBranch {
-                        noticeClose(notice) { noticeHiddenFor = console.sessionID }
-                    } else if let workspaceID {
-                        WTPillButton(title: WorktreeBarLogic.initializeGit, tint: .orange) { confirmingInitGit = true }
-                            .fixedSize()
-                        noticeClose(notice) { app.setWorktreeIsolation(false, inWorkspace: workspaceID) }
-                    }
-                }
-                Text(notice.detail)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.4)))
-            .orbitConfirmation(WorktreeBarLogic.initializeGitTitle, isPresented: $confirmingInitGit) {
-                Button(WorktreeBarLogic.initializeGitConfirm) {
-                    if let workspaceID { app.initializeGit(inWorkspace: workspaceID) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(WorktreeBarLogic.initializeGitMessage(workDir: workspace?.workDir,
-                                                           workspaceName: workspace?.name))
-            }
-            .padding(.bottom, .composerBandGap)
-        }
-    }
-
-    /// The headline with the folder set in monospace, as web sets it in `<code>`.
-    private func noticeHeadline(_ headline: (lead: String, path: String?, tail: String)) -> Text {
-        guard let path = headline.path else { return Text(headline.lead + headline.tail) }
-        return Text(headline.lead) + Text(path).font(.orbitMono.weight(.medium)) + Text(headline.tail)
-    }
-
-    /// The notice's ✕: muted and plain, named for what it does, which a Mac also shows on hover.
-    private func noticeClose(_ notice: WorktreeBarLogic.SharedFolderNotice,
-                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: "xmark").font(.orbitLabel)
-                .padding(4).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).foregroundStyle(.secondary)
-        .accessibilityLabel(notice.closeLabel)
-        .help(notice.closeHelp)
+        WorktreeSharedFolderNudgeView(console: console, noticeHiddenFor: $noticeHiddenFor)
     }
 
     // MARK: - worktree pill
@@ -202,7 +209,7 @@ struct WorktreeBar: View {
                     case .commit: WorktreeCommitControl(console: console, detail: d, turnActive: turnActive).layoutPriority(2)
                     case .merge:
                         if let landing {
-                            if !landing.isRow { landingChip(landing, sessionID: d.sourceLanding?.landingSessionId) }
+                            if !landing.isRow { landingChip(landing) }
                         } else {
                             WorktreeMergeControl(console: console, detail: d, branch: branch).layoutPriority(2)
                         }
@@ -255,7 +262,7 @@ struct WorktreeBar: View {
                 Divider()
                 MergeRecoveryRow(recovery: recovery, working: d.mergeStatus == "pending") { sheet = .recovery }
             } else if let landing, landing.isRow {
-                SourceLandingRow(slot: landing) { openLanding(d.sourceLanding?.landingSessionId) }
+                sourceLandingStatusRow(landing)
                     .padding(.horizontal, 6).padding(.bottom, 6).padding(.top, 2)
             }
         }
@@ -267,24 +274,54 @@ struct WorktreeBar: View {
         .padding(.bottom, .composerBandGap)
     }
 
-    /// A settled landing at the end of the branch row, where "✓ Merged" stands for a merge by hand;
-    /// it opens the landing session, as the open row does.
-    private func landingChip(_ slot: SourceLandingSlot, sessionID: String?) -> some View {
-        Button { openLanding(sessionID) } label: {
-            Text("\(slot.text) ›")
-                .font(.orbitLabel.weight(.semibold))
-                .foregroundStyle(slot.kind == .landed ? Color.green : Color.secondary)
-                .lineLimit(1)
-        }
-        .buttonStyle(.plain)
-        .layoutPriority(2)
+    /// A settled landing status at the end of the branch row, read-only.
+    private func landingChip(_ slot: SourceLandingSlot) -> some View {
+        Text(slot.text)
+            .font(.orbitLabel.weight(.semibold))
+            .foregroundStyle(slot.kind == .landed ? Color.green : Color.secondary)
+            .lineLimit(1)
+            .layoutPriority(2)
     }
 
-    private func openLanding(_ sessionID: String?) {
-        guard let sessionID, !sessionID.isEmpty,
-              let url = URL(string: "orbit-session:\(PublicID.toPublic(sessionID))") else { return }
-        PlatformHaptics.tap()
-        openURL(url)
+    /// An open landing status as the worktree card's second row, read-only.
+    private func sourceLandingStatusRow(_ slot: SourceLandingSlot) -> some View {
+        let ink: Color = switch slot.kind {
+        case .running: .accentColor
+        case .stopped: .orange
+        default: .primary
+        }
+        let fill: Color = switch slot.kind {
+        case .running: Color.accentColor.opacity(0.1)
+        case .stopped: Color.orange.opacity(0.12)
+        default: Color.primary.opacity(0.05)
+        }
+        return HStack(spacing: 6) {
+            Group {
+                switch slot.kind {
+                case .running: ProgressView().controlSize(.small)
+                case .stopped: Image(systemName: "exclamationmark.triangle")
+                default: Image(systemName: "clock")
+                }
+            }
+            .font(.orbitMeta.weight(.semibold))
+            .frame(width: 16)
+            Text(slot.text)
+                .font(.orbitLabel.weight(.semibold))
+                .lineLimit(1)
+                .layoutPriority(1)
+            if let into = slot.into {
+                Text("· \(into)")
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 4)
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 30)
+        .background(fill, in: RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder
@@ -939,16 +976,21 @@ struct DiffSheet: View {
     /// branch, never the commit list (web parity: the drawer opens on All changes).
     var startOnAllChanges = false
     @Environment(\.dismiss) private var dismiss
-    @State private var branchCopied = false
     /// The tab chosen by hand; nil until then, which reads as the opening tab.
     @State private var chosenTab: WorktreeBarLogic.DiffTab?
 
     var body: some View {
+        #if os(macOS)
+        // The Mac draws the web's two-pane review drawer; the drill-down list below is the phone's.
+        WorktreeReviewSheet(console: console, startOnAllChanges: startOnAllChanges)
+        #else
+        list
+        #endif
+    }
+
+    @ViewBuilder private var list: some View {
         let files = console.worktree.detail?.changedFiles ?? []
         let detail = console.worktree.detail
-        let branch = detail?.projectMembership?.role == .coordinator
-            ? (detail?.projectIntegrationRef ?? detail?.branch)
-            : detail?.branch
         // Commits first (board session-commits-first/02-native B): the sheet opens on the branch's commits
         // when the runner reports any, with the file list one tab away; without them it is today's list.
         let commits = detail?.branchCommits ?? []
@@ -1005,15 +1047,6 @@ struct DiffSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                // An explicit, always-visible copy affordance backs up the bar's long-press menu.
-                if let branch {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { copyBranch(branch) } label: {
-                            Label(branchCopied ? "Copied" : "Copy branch",
-                                  systemImage: branchCopied ? "checkmark" : "doc.on.doc")
-                        }
-                    }
-                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
@@ -1027,16 +1060,6 @@ struct DiffSheet: View {
 
     private func commitsTabTitle(_ n: Int) -> String {
         n >= WorktreeBarLogic.commitsMax ? "Commits \(WorktreeBarLogic.commitsMax)+" : "Commits \(n)"
-    }
-
-    private func copyBranch(_ branch: String) {
-        PlatformPasteboard.copyString(branch)
-        PlatformHaptics.success()
-        branchCopied = true
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            branchCopied = false
-        }
     }
 }
 
@@ -1055,16 +1078,23 @@ struct BranchCommitRow: View {
                 Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
                     .font(.orbitLabel.weight(.semibold)).lineLimit(1)
                 HStack(spacing: 5) {
-                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine)
+                    // The sha and the tag stay whole in a narrow row (the web's flex: none); the age gives way.
+                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine).layoutPriority(1)
                     Text(meta)
                     if let saved {
                         Text(saved)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                            .layoutPriority(1)
                     }
                 }
                 .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
             }
+            Spacer(minLength: 6)
+            // The commit's size at the row's end, as on the web's commit row.
+            let stat = WorktreeBarLogic.commitStat(commit)
+            (Text("+\(stat.add)").foregroundStyle(.green) + Text(" −\(stat.del)").foregroundStyle(.red))
+                .font(.orbitMonoFine)
         }
         .padding(.vertical, 2)
     }

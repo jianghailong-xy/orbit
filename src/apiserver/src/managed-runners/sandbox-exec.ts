@@ -21,7 +21,6 @@ import { Subject } from 'rxjs';
 import { AuthModule } from '../auth/auth.module';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { PAT_PREFIX } from '../auth/pat.service';
-import { TERMINAL_PREFIX } from '../auth/terminal-credentials';
 import { sha256 } from '../common/crypto.util';
 import { untilStopping } from '../common/graceful-stop';
 import { answerUpgrade, routeUpgrades } from '../common/upgrade-routes';
@@ -52,6 +51,15 @@ import {
   type SupervisorEnd,
 } from './sandbox-exec-records';
 import {
+  directPeer,
+  grantMountDirect,
+  MOUNT_DIRECT_PORT,
+  SANDBOX_MOUNT_DIRECT_UNSUPPORTED,
+  SANDBOX_MOUNT_DIRECT_UNSUPPORTED_MESSAGE,
+  staleMountPeerPolicies,
+  type MountDirectGrant,
+} from './sandbox-mount-direct';
+import {
   beatMount,
   ctlUnmount,
   detachMount,
@@ -62,6 +70,7 @@ import {
   reportMount,
   retakeMount,
   SANDBOX_MOUNT_NEEDS_SESSION,
+  SANDBOX_MOUNT_SUPERSEDED,
   SANDBOX_MOUNT_UNSUPPORTED,
   SANDBOX_MOUNT_UNSUPPORTED_MESSAGE,
   settleMount,
@@ -121,6 +130,10 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *     is. The mount's row and who may do what are sandbox-mount-records.ts. The socket closes with 1000 when the mount
  *     is over, 1011 when the `pods/exec` is lost and 1012 when this apiserver stops; after the last two the mounting
  *     session reattaches, and the daemon in the sandbox has gone on meanwhile.
+ *   - A Cloud runner's mount may go direct (sandbox-mount-direct.ts, plan §6.13): `op=mount-direct` runs
+ *     `ctl mount-direct <id>` once and answers the daemon's address; from then on the socket carries control messages
+ *     only, and once the runner says `direct-attached` it holds the mount's row as a mount relay does, without a
+ *     `pods/exec`. No mount message crosses it.
  */
 
 const ROUTE = /^\/api\/sandboxes\/([^/]+)\/exec\/?$/;
@@ -194,6 +207,20 @@ interface ExecCaller {
   accountId: string;
   sessionId: string | null;
   via: 'runner' | 'web';
+  /** A Cloud runner's mapping, when its instance authenticated: whether the mount's direct path reaches it. */
+  managedRunner: string | null;
+}
+
+/**
+ * A mount's direct path (sandbox-mount-direct.ts), as one relay takes part in it: on op=mount, whether its `mounted`
+ * offers the path; on op=mount-direct, the grant, the session it was granted to, and how the relay takes the mount's
+ * place in this process once it holds the row.
+ */
+export interface RelayDirect {
+  offer?: boolean;
+  grant?: MountDirectGrant;
+  sessionId?: string;
+  hold?: (relay: ExecRelay) => void;
 }
 
 export interface SandboxExecDeps {
@@ -227,8 +254,10 @@ export class ExecRelay {
   private deviceAck = 0;
   private stderrTail = '';
   private readonly began = Date.now();
-  /** op=mount and op=mount-attach: this relay's hold on the mount's row. */
-  private readonly mountAt: MountAttachment | null;
+  /** op=mount and op=mount-attach: this relay's hold on the mount's row; op=mount-direct's once it is claimed. */
+  private mountAt: MountAttachment | null;
+  /** op=mount-direct: a `direct-attached` is being recorded. */
+  private claiming = false;
   /** The supervisor said `mounted`: from then on a mount's row is never dropped. */
   private mounted = false;
   /** `ctl` sent a control frame of its own: it has the subcommand, whatever it then exits with. */
@@ -255,6 +284,7 @@ export class ExecRelay {
     /** op=unmount: the row of the mount it unmounts. */
     private readonly unmounting: { execId: string; mountId: string } | null = null,
     private readonly resetRow: string | null = null,
+    private readonly direct: RelayDirect = {},
   ) {
     this.mountAt = this.mounting && attachment && 'holder' in attachment ? attachment : null;
   }
@@ -265,6 +295,11 @@ export class ExecRelay {
 
   private get mounting(): boolean {
     return this.request.op === 'mount' || this.request.op === 'mount-attach';
+  }
+
+  /** op=mount-direct: a control socket for the mount's direct path, which carries no mount message. */
+  private get directing(): boolean {
+    return this.request.op === 'mount-direct';
   }
 
   /** A copy (tar-in or tar-out), which cannot reattach: a stopping apiserver lets one in flight finish first. */
@@ -316,7 +351,7 @@ export class ExecRelay {
     const frames = op === 'adb' || op === 'run' || op === 'attach' || this.mounting;
     const env = Array.isArray(this.sandbox.imageEnv) ? (this.sandbox.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
     const command = ctlCommand(this.request, { env, workingDir: this.sandbox.imageWorkingDir });
-    const query = op === 'kill' || op === 'unmount';
+    const query = op === 'kill' || op === 'unmount' || op === 'mount-direct';
     const out: Buffer[] = [];
     const since = this.deps.now();
     let exec: KubeExec;
@@ -359,7 +394,9 @@ export class ExecRelay {
       } else if (frames) {
         if (!this.exited) this.lost(exitCode);
       } else if (op === 'unmount') {
-        this.answerUnmount(exitCode, since);
+        this.answerUnmount(Buffer.concat(out), exitCode, since);
+      } else if (op === 'mount-direct') {
+        this.answerDirect(Buffer.concat(out), exitCode);
       } else if (query) {
         this.answerKill(Buffer.concat(out), exitCode);
       } else if (!this.ended) {
@@ -371,6 +408,7 @@ export class ExecRelay {
       if (this.android) return this.end('sandbox', 'Android relay disconnected', 1011);
       if (frames && this.exited) return;
       if (this.mounting) return this.mountCtlGone(null, (error as Error).message);
+      if (this.directing) return this.fail(`The sandbox could not be asked for the mount's direct path: ${(error as Error).message}`, 1011);
       if (!frames && !query && this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'LOST', null, this.deps.now()));
       this.lost(null, (error as Error).message);
     }
@@ -404,7 +442,7 @@ export class ExecRelay {
   private stopped(stopReason: string | null): void {
     if (this.android) {
       this.send(controlMessage({ type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: 'The Android device stopped or reset.' }));
-    } else if (this.mounting) {
+    } else if (this.mounting || this.directing) {
       this.send(controlMessage({ type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', ...(stopReason ? { stopReason } : {}) }));
     } else if (this.request.op === 'run' || this.request.op === 'attach') {
       this.send(controlMessage({ ...endMessage({ killed: 'SANDBOX_STOPPED' }), ...(stopReason ? { stopReason } : {}) }));
@@ -451,28 +489,36 @@ export class ExecRelay {
       }
       if (control.mounted !== undefined) {
         this.mounted = true;
-        this.send(controlMessage({ ...(control.mounted !== null && typeof control.mounted === 'object' ? control.mounted : {}), type: 'mounted' }));
+        this.send(controlMessage({
+          ...(control.mounted !== null && typeof control.mounted === 'object' ? control.mounted : {}),
+          type: 'mounted',
+          ...(this.direct.offer ? { direct: true } : {}),
+        }));
       }
       if (control.end !== undefined) {
-        const end = (control.end !== null && typeof control.end === 'object' ? control.end : { reason: control.end }) as { reason?: unknown; message?: unknown };
+        const end = (control.end !== null && typeof control.end === 'object' ? control.end : { reason: control.end }) as { reason?: unknown; message?: unknown; unapplied?: unknown };
         const reason = typeof end.reason === 'string' && end.reason ? end.reason : 'ended';
         const said = typeof end.message === 'string' && end.message ? end.message : null;
+        const unapplied = Array.isArray(end.unapplied) ? end.unapplied : undefined;
         this.exited = true;
         const at = this.mountAt;
         if (at) {
           const unmounted = reason === 'unmounted';
           this.record(() => endMount(this.deps.prisma, at.execId, unmounted ? 'EXITED' : 'LOST', unmounted ? null : (said ?? `The supervisor ended the mount: ${reason}.`).slice(0, 500), this.deps.now()));
         }
-        this.mountOver(reason, said);
+        this.mountOver(reason, said, unapplied);
         return;
       }
     }
   }
 
-  /** The mount is over, and the client is told so: no reattach. */
-  private mountOver(reason: string, said: string | null): void {
+  /**
+   * The mount is over, and the client is told so: no reattach. A write-behind daemon's list of the changes it had not
+   * applied goes with it whenever the daemon left one, even an empty one: no list says the client cannot know.
+   */
+  private mountOver(reason: string, said: string | null, unapplied?: unknown[]): void {
     if (this.ended) return;
-    this.send(controlMessage({ type: 'end', reason, ...(said ? { message: said } : {}) }));
+    this.send(controlMessage({ type: 'end', reason, ...(said ? { message: said } : {}), ...(unapplied ? { unapplied } : {}) }));
     this.end('sandbox', `the mount is over (${reason})`, 1000);
   }
 
@@ -537,16 +583,110 @@ export class ExecRelay {
     this.record(() => reportMount(this.deps.prisma, this.mountAt!, n));
   }
 
-  private answerUnmount(exitCode: number, since: Date): void {
+  // ---- mount-direct: the grant's answer, then the row held for the direct stream ---------------------------------------
+
+  /** `ctl mount-direct`'s answer: the daemon's port, to which the run Pod's address is added (plan §6.13.3). */
+  private answerDirect(out: Buffer, exitCode: number): void {
+    if (this.ended) return;
+    let said: { direct?: { port?: unknown }; error?: unknown } = {};
+    let spoke = false;
+    try {
+      for (const { kind, payload } of new FrameReader().push(out)) {
+        if (kind !== KIND_CONTROL) continue;
+        spoke = true;
+        said = JSON.parse(payload.toString('utf8')) ?? {};
+      }
+    } catch {
+      // answered below as a failure
+    }
+    if (exitCode === 2 && !spoke) {
+      this.send(controlMessage({ type: 'error', code: SANDBOX_MOUNT_DIRECT_UNSUPPORTED, status: 409, message: SANDBOX_MOUNT_DIRECT_UNSUPPORTED_MESSAGE }));
+      this.end('sandbox', 'the base image has no direct path', 1000);
+      return;
+    }
+    if (exitCode !== 0 || said.direct?.port !== MOUNT_DIRECT_PORT) {
+      const why = typeof said.error === 'string' ? said.error : this.stderrTail.trim().replace(/^orbit-sandbox-init: /, '') || `ctl mount-direct exited ${exitCode}`;
+      this.fail(`The mount's daemon did not open its direct listener: ${why.slice(0, 300)}`, 1011);
+      return;
+    }
+    this.send(controlMessage({ type: 'direct', address: this.direct.grant!.address, port: MOUNT_DIRECT_PORT }));
+  }
+
+  /** The runner's control messages on op=mount-direct: its claim, and its reports once the socket holds the row. */
+  private fromDirectClient(payload: Buffer): void {
+    let control: { type?: unknown };
+    try {
+      control = JSON.parse(payload.toString('utf8'));
+    } catch {
+      return;
+    }
+    if (control?.type === 'direct-attached') this.claimDirect();
+    else if (control?.type === 'mount-report') this.mountReport(payload);
+  }
+
+  /**
+   * `direct-attached` (plan §6.13.3, step 6): the mount's row taken over for this socket, as op=mount-attach takes it,
+   * but only from the attach that held it when the path was granted. A later attach keeps the row, and this socket is
+   * told it was superseded. Answered `direct-held` once the row is this socket's. Any other refusal closes the socket
+   * with 1011: the runner asks again, and a new grant says what became of the mount.
+   */
+  private claimDirect(): void {
+    const { grant, sessionId } = this.direct;
+    const request = this.request;
+    if (request.op !== 'mount-direct' || !grant || !sessionId || this.ended || this.claiming) return;
+    if (this.mountAt) {
+      this.send(controlMessage({ type: 'direct-held' }));
+      return;
+    }
+    this.claiming = true;
+    this.record(async () => {
+      let at: MountAttachment;
+      try {
+        at = await retakeMount(
+          this.deps.prisma,
+          { accountId: this.sandbox.accountId, sandboxId: this.sandbox.id, sessionId, mountId: request.mountId, expectHolder: grant.holder },
+          this.deps.now(),
+        );
+      } catch (error) {
+        this.claiming = false;
+        if (this.ended) return;
+        if (error instanceof ExecAttachRefused && error.code === SANDBOX_MOUNT_SUPERSEDED) return this.superseded();
+        this.fail(`The direct path could not hold the mount: ${(error as Error).message}`, 1011);
+        return;
+      }
+      this.claiming = false;
+      if (this.ended) {
+        // The socket went while the claim was recorded: the row is let go at once, as at any relay's end.
+        await detachMount(this.deps.prisma, at, this.deps.now());
+        return;
+      }
+      this.mountAt = at;
+      this.direct.hold?.(this);
+      this.deps.log.log(`sandbox ${this.sandbox.id}: mount ${request.mountId} went direct (attach ${at.holder})`);
+      this.send(controlMessage({ type: 'direct-held' }));
+    });
+  }
+
+  private answerUnmount(output: Buffer, exitCode: number, since: Date): void {
     if (this.ended) return;
     if (exitCode === 2) return this.refuseOlderImage();
     if (exitCode !== 0) {
       this.fail(this.stderrTail.trim().replace(/^orbit-sandbox-init: /, '') || `ctl unmount exited ${exitCode}`);
       return;
     }
+    let unapplied: unknown[] | undefined;
+    const text = output.toString('utf8').trim();
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as { unapplied?: unknown };
+        if (Array.isArray(parsed.unapplied)) unapplied = parsed.unapplied;
+      } catch {
+        // older or plain output
+      }
+    }
     const target = this.unmounting!;
     this.record(() => unmountedMount(this.deps.prisma, target.execId, since, this.deps.now()));
-    this.send(controlMessage({ type: 'unmounted', id: target.mountId }));
+    this.send(controlMessage({ type: 'unmounted', id: target.mountId, ...(unapplied ? { unapplied } : {}) }));
     this.send(controlMessage({ type: 'exit', code: 0 }));
     this.end('sandbox', 'the unmount was answered', 1000);
   }
@@ -653,6 +793,10 @@ export class ExecRelay {
         }
       }
       return this.end('client', 'Unexpected Android frame', 1002);
+    }
+    if (this.directing) {
+      if (kind === KIND_CONTROL) this.fromDirectClient(payload);
+      return;
     }
     if (this.mounting) {
       if (kind === KIND_MOUNT) {
@@ -1029,6 +1173,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     let attachment: ExecAttachment | MountAttachment | null = null;
     let unmounting: { execId: string; mountId: string } | null = null;
     let resetRow: string | null = null;
+    let direct: RelayDirect = {};
     try {
       if (request.op === 'emu-reset') {
         const reset = await deps.runtime.lifecycle.beginAndroidReset(caller.accountId, sandboxId, caller.sessionId, request.id);
@@ -1048,6 +1193,27 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
         );
       } else if (request.op === 'mount-attach') {
         attachment = await retakeMount(this.prisma, { accountId: caller.accountId, sandboxId, sessionId: caller.sessionId, mountId: request.mountId }, deps.now());
+      } else if (request.op === 'mount-direct') {
+        // Setup and authorization only (plan §6.13.3): the peer policy is written here, before the daemon is asked.
+        const lifecycle = deps.runtime.lifecycle;
+        const grant = await grantMountDirect(this.prisma, lifecycle.kube, {
+          on: lifecycle.sandbox.mountDirect === true,
+          sandbox: { id: sandboxId, deploymentId: sandbox.deploymentId, podName: sandbox.podName! },
+          mountId: request.mountId,
+          sessionId: caller.sessionId,
+          cloudRunnerId: await directPeer(this.prisma, caller.managedRunner, lifecycle.runners),
+          runnerNamespace: lifecycle.runners.namespace,
+        });
+        direct = {
+          grant,
+          sessionId: caller.sessionId!,
+          // The claim took the row: a relay of this process that held it closes now, as a reattach's would.
+          hold: (r) => {
+            const held = this.mountRelays.get(grant.execId);
+            if (held && held !== r) held.superseded();
+            this.mountRelays.set(grant.execId, r);
+          },
+        };
       } else if (request.op === 'unmount') {
         unmounting = await mountToUnmount(this.prisma, sandboxId, request.mountId);
         request = { op: 'unmount', mountId: unmounting.mountId };
@@ -1068,19 +1234,24 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       if (error instanceof ExecAttachRefused) throw new Refusal(error.status, { code: error.code, message: error.message, ...error.more });
       throw error;
     }
-    const mountRow = request.op === 'mount' || request.op === 'mount-attach' ? attachment!.execId : null;
+    const relaying = request.op === 'mount' || request.op === 'mount-attach';
+    const mountRow = relaying ? attachment!.execId : direct.grant?.execId ?? null;
+    // A mount's `mounted` offers the direct path to a Cloud runner it reaches while the profile's switch is on (§6.13.7).
+    if (request.op === 'mount' && deps.runtime.lifecycle.sandbox.mountDirect === true) {
+      direct = { offer: (await directPeer(this.prisma, caller.managedRunner, deps.runtime.lifecycle.runners)) !== null };
+    }
     const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => {
       this.relays.delete(r);
       this.copyEnded(r);
       if (mountRow !== null && this.mountRelays.get(mountRow) === r) this.mountRelays.delete(mountRow);
-    }, unmounting, resetRow);
+    }, unmounting, resetRow, direct);
     if (!socket.writable || this.stopping) {
       relay.end('client', 'the client left before the socket opened');
       socket.destroy();
       return;
     }
     this.relays.add(relay);
-    if (mountRow !== null) {
+    if (relaying && mountRow !== null) {
       // The reattach took the row over (§6.5): the relay it replaced, when it is this process's, closes now. Another
       // apiserver's finds out at its next beat, or sooner, when the daemon drops its stream.
       this.mountRelays.get(mountRow)?.superseded();
@@ -1107,30 +1278,30 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
   /** The caller: a runner credential with its session rule, or the owner's web login. */
   private async authenticate(req: IncomingMessage, url: URL): Promise<ExecCaller> {
     const webToken = url.searchParams.get('access_token');
-    if (webToken !== null) return { accountId: await this.webLogin(webToken), sessionId: null, via: 'web' };
+    if (webToken !== null) return { accountId: await this.webLogin(webToken), sessionId: null, via: 'web', managedRunner: null };
     const header = req.headers['authorization'];
     const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : req.headers['x-runner-token'];
     if (typeof token !== 'string' || token === '') throw new UnauthorizedException('missing runner token');
-    if (token.startsWith(PAT_PREFIX) || token.startsWith(TERMINAL_PREFIX) || isDriveMountToken(token)) {
+    if (token.startsWith(PAT_PREFIX) || isDriveMountToken(token)) {
       throw new UnauthorizedException('A sandbox exec needs a runner credential or your web login');
     }
     const found = await this.prisma.runner.findFirst({ where: { tokenHash: sha256(token) }, include: RUNNER_OWNER_STATE });
     if (!found) throw new UnauthorizedException('invalid runner token');
     const runner = admitRunner(found);
-    await authorizeManagedRunnerInstance(this.prisma, runner.id, req.headers);
+    const instance = await authorizeManagedRunnerInstance(this.prisma, runner.id, req.headers);
     const sessionHeader = req.headers['x-orbit-session-id'];
     const session = await this.control.callingSession({
       accountId: runner.ownerId,
       runnerId: runner.id,
       sessionHeader: typeof sessionHeader === 'string' ? sessionHeader : undefined,
     });
-    return { accountId: runner.ownerId, sessionId: session?.id ?? null, via: 'runner' };
+    return { accountId: runner.ownerId, sessionId: session?.id ?? null, via: 'runner', managedRunner: instance?.mappingId ?? null };
   }
 
   /** The owner's account, from a web login's access token, as the browser viewer takes it. */
   private async webLogin(token: string): Promise<string> {
     const refuse = () => new Refusal(401, 'A sandbox exec needs a runner credential or your web login');
-    if (!token || token.startsWith(PAT_PREFIX) || token.startsWith(TERMINAL_PREFIX)) throw refuse();
+    if (!token || token.startsWith(PAT_PREFIX)) throw refuse();
     let payload: { sub?: unknown };
     try {
       payload = await this.jwt.verifyAsync(token);
@@ -1166,6 +1337,14 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
             ? await settleMount(this.prisma, row, status.mounts, now, (id) => ctlUnmount(deps.runtime.lifecycle.kube, pod, id))
             : await settleExec(this.prisma, row, status.commands, now);
           if (outcome !== 'unchanged') this.log.log(`sandbox ${sandboxId}: ${row.mountMode ? 'mount' : 'exec'} row ${row.id} settled (${outcome})`);
+        }
+      }
+      // A mount's peer policy outlives the mount only until here (plan §6.13.6); a stop takes it with the run Pod.
+      const lifecycle = deps.runtime.lifecycle;
+      if (lifecycle.sandbox.mountDirect) {
+        for (const stale of await staleMountPeerPolicies(this.prisma, lifecycle.kube, lifecycle.deploymentId)) {
+          await lifecycle.kube.networkPolicies.delete(stale.metadata.name, stale.metadata.uid ? { uid: stale.metadata.uid } : undefined);
+          this.log.log(`deleted ${stale.metadata.name}: its sandbox has no running mount`);
         }
       }
     } catch (error) {

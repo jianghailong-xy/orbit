@@ -89,7 +89,7 @@ public enum SessionFolderGrouping {
     public static func sessions(_ sessions: [Session], inFolder folderID: String,
                                 view: SessionView) -> [Session] {
         let filed = sessions.filter { $0.folderId == folderID }
-        return view == .completed ? filed : SessionFilter.consoleSorted(filed, pinnedFirst: view == .open)
+        return view == .completed ? filed : SessionFilter.consoleSorted(filed, pinnedFirst: view.isDrawnAsOpen)
     }
 
     /// A folder row's trailing slot: `WorkspaceNavigationStatusLogic` over the same per-session

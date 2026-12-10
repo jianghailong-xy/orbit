@@ -32,7 +32,6 @@
           { "/": "/settings/integrations/github" },
           { "/": "/settings/providers" },
           { "/": "/settings/providers/routing" },
-          { "/": "/settings/terminals" },
           { "/": "/settings/machines/new", "exclude": true },
           { "/": "/settings/machines/managed", "exclude": true },
           { "/": "/settings/machines/*" }

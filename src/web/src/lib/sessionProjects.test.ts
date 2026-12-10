@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { CoordinatorLeadKind, ProjectPromotionView, SessionProjectMembership } from '@orbit/shared';
+import type { CoordinatorLeadKind, SessionProjectMembership } from '@orbit/shared';
 import type { SessionFolder } from '../api';
 import { COORDINATOR_LEAD_COPY, type SidebarProject } from './projectAttention';
 import { sessionTimeSections } from './sessionGrouping';
 import {
   projectSessionsButtonActive,
-  LANDINGS_GROUP_GAP_MS,
-  landingTaskName,
-  landingsCountLine,
-  landingsRowSummary,
-  landingsWindow,
-  landingsWindowGroups,
   listShowsProjects,
   PROJECT_ROW_FULL_SWIPE,
   projectAbbreviation,
@@ -434,226 +428,6 @@ describe('session project copy', () => {
   });
 });
 
-/**
- * The project's Landings window and its one row on the sessions page (owner 2026-10-27,
- * docs/mocks/landings-one-window; contract §2.9 LS6, revision 28). Every instant is built in local
- * time, so the day sections and today's counts read the same under any TZ.
- */
-describe('the Landings window and its row', () => {
-  // Tuesday 2026-10-27, 10:20 local — the board's moment.
-  const NOON = new Date(2026, 9, 27, 10, 20);
-  const local = (day: number, hour: number, minute = 0): string => new Date(2026, 9, day, hour, minute).toISOString();
-  const landing = (
-    id: string,
-    summary: {
-      subject?: 'TASK' | 'PROMOTION';
-      state: 'IN_FLIGHT' | 'AWAITING_DECISION' | 'SETTLED';
-      settledAs?: string | null;
-      settledAt?: string | null;
-    },
-    over: Record<string, unknown> = {},
-  ) => ({
-    id,
-    title: `Land · ${id}`,
-    createdAt: local(27, 8),
-    landing: {
-      subject: summary.subject ?? 'TASK', state: summary.state,
-      settledAs: summary.settledAs ?? null, settledAt: summary.settledAt ?? null,
-    },
-    ...over,
-  });
-  const merged = (id: string, at: string, landingSessionId: string | null, automatic = true): ProjectPromotionView => ({
-    promotionId: id, state: 'MERGED', sourceKind: 'PROJECT_BRANCH', sourceRef: 'refs/heads/project/p1',
-    sourceSha: 'a'.repeat(40), upstreamRef: 'refs/heads/main', commitsAhead: 2, filesChanged: 3,
-    tasks: [{ taskId: 't1', title: 'Ledger order' }, { taskId: 't2', title: 'Payout budget' }],
-    taskIds: ['t1', 't2'], checks: [], conflicts: [], blockedReason: null, upstreamShaChecked: null,
-    landsTreeSha: null, landsAs: 'MERGE_COMMIT', askedAt: null, upstream: { syncedAt: null, conflicts: false },
-    recheckedAt: null, recheck: null, landingSessionId,
-    merged: { sha: '3f1c2a9000000000000000000000000000000000', at, automatic, byUserId: null },
-  } as ProjectPromotionView);
-
-  it('groups the settled ones by the session list’s days, oldest first, and keeps every one of them', () => {
-    const window = landingsWindow([
-      landing('Fix the deep link', { state: 'SETTLED', settledAs: 'NOTHING_TO_LAND', settledAt: local(27, 8, 30) }),
-      landing('Ledger migration order', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(26, 17, 42) }),
-      landing('Runner model order', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(27, 10, 2) }),
-      landing('Month-old fix', { state: 'SETTLED', settledAs: 'CANCELLED', settledAt: local(1, 9) }),
-      landing('Wiki review link', { state: 'SETTLED', settledAs: 'ALREADY_LANDED', settledAt: local(27, 9, 5) }),
-    ], [], { now: NOON });
-    expect(window.days.map((day) => day.title)).toEqual(['8–30 days ago', 'Yesterday', 'Today']);
-    expect(window.days[2].rows.map((row) => row.title))
-      .toEqual(['Fix the deep link', 'Wiki review link', 'Runner model order']);
-    expect(window.days[2].rows.map((row) => `${row.time} ${row.detail} ${row.tone}`))
-      .toEqual(['08:30 Nothing to land quiet', '09:05 Already landed ok', '10:02 Landed ok']);
-    expect(window.days[0].rows[0]).toMatchObject({ title: 'Month-old fix', detail: 'Cancelled', tone: 'quiet' });
-    // Nothing is in hand.
-    expect(window.now).toEqual([]);
-  });
-
-  /** Settled landings Orbit reported close together read as one group of messages, one avatar
-   *  (owner 2026-11-02, docs/mocks/landings-chat-bubbles): each within ten minutes of the one before
-   *  it, in the same day — a task's landing and the merge into main that carried it. */
-  it('groups a day’s rows that came within ten minutes of the one before', () => {
-    const window = landingsWindow([
-      landing('T1', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(26, 22, 11) }),
-      landing('round', { subject: 'PROMOTION', state: 'SETTLED', settledAs: 'MERGED', settledAt: local(26, 22, 13) },
-        { title: 'Merge project/p1 → main · #1' }),
-      landing('T2', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(26, 23, 7) }),
-      landing('T4', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(26, 23, 17) }),
-      landing('T6', { state: 'SETTLED', settledAs: 'NOTHING_TO_LAND', settledAt: local(26, 23, 28) }),
-      landing('T5', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(26, 23, 55) }),
-      landing('T3', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(27, 0, 1) }),
-    ], [], { now: NOON });
-    expect(window.days.map((day) => day.title)).toEqual(['Yesterday', 'Today']);
-    // Ten minutes exactly still joins (T2 → T4); eleven starts a group (T4 → T6); six minutes across
-    // midnight are two days, so two groups (T5 → T3).
-    const keys = (rows: Parameters<typeof landingsWindowGroups>[0]) =>
-      landingsWindowGroups(rows).map((group) => group.map((row) => row.key));
-    expect(keys(window.days[0].rows)).toEqual([['T1', 'round'], ['T2', 'T4'], ['T6'], ['T5']]);
-    expect(keys(window.days[1].rows)).toEqual([['T3']]);
-    expect(LANDINGS_GROUP_GAP_MS).toBe(600_000);
-  });
-
-  /** A row whose instant is unknown has no neighbour to be close to: it stands alone. */
-  it('makes a row with no instant a group of its own', () => {
-    const row = (key: string, at: number, time: string) => ({
-      key, sessionId: key, subject: 'TASK' as const, title: key, detail: 'Landed', tone: 'ok' as const, time, at,
-      promotion: null,
-    });
-    const unknown = (key: string) => row(key, Number.NEGATIVE_INFINITY, '');
-    const known = row('c', Date.parse(local(1, 8)), '08:00');
-    expect(landingsWindowGroups([unknown('a'), unknown('b'), known]).map((group) => group.map((each) => each.key)))
-      .toEqual([['a'], ['b'], ['c']]);
-    expect(landingsWindowGroups([])).toEqual([]);
-  });
-
-  it('puts what is in hand under Now, in the order it started', () => {
-    const window = landingsWindow([
-      landing('Checks failed', { state: 'AWAITING_DECISION' }, { createdAt: local(27, 10, 1) }),
-      landing('Still landing', { state: 'IN_FLIGHT' }, { createdAt: local(27, 9, 40) }),
-      landing('Merge project/p1 → main · #12', { subject: 'PROMOTION', state: 'IN_FLIGHT' },
-        { title: 'Merge project/p1 → main · #12', createdAt: local(27, 10, 5) }),
-    ], [], { now: NOON });
-    expect(window.days).toEqual([]);
-    expect(window.now.map((card) => [card.title, card.state, card.subject])).toEqual([
-      ['Still landing', 'IN_FLIGHT', 'TASK'],
-      ['Checks failed', 'AWAITING_DECISION', 'TASK'],
-      ['Merge project/p1 → main · #12', 'IN_FLIGHT', 'PROMOTION'],
-    ]);
-  });
-
-  it('joins a merge into main with its round’s landing session by landingSessionId, one row', () => {
-    const window = landingsWindow([
-      landing('S-12', { subject: 'PROMOTION', state: 'SETTLED', settledAs: 'MERGED', settledAt: local(27, 9, 52) },
-        { title: 'Merge project/p1 → main · #12' }),
-    ], [merged('P-12', local(27, 9, 51), 'S-12')], { now: NOON });
-    expect(window.days).toHaveLength(1);
-    expect(window.days[0].rows).toHaveLength(1);
-    expect(window.days[0].rows[0]).toMatchObject({
-      key: 'S-12', sessionId: 'S-12', subject: 'PROMOTION', title: 'Merged into main',
-      detail: '3f1c2a9 · 2 tasks · automatically', tone: 'merge', time: '09:51',
-    });
-    expect(window.days[0].rows[0].promotion?.promotionId).toBe('P-12');
-  });
-
-  it('joins a round with its session across the two spellings the server sends: the record’s UUID, the row’s base62', () => {
-    // `promotions/merged` sends `landingSessionId` as a UUID (the id codec does not rewrite it) while
-    // the session list sends base62 ids. Compared as they came, every merge into main drew twice.
-    const window = landingsWindow([
-      landing('2zwQZ2hd93IvLb59t6phi', { subject: 'PROMOTION', state: 'SETTLED', settledAs: 'MERGED', settledAt: local(27, 9, 52) },
-        { title: 'Merge project/p1 → main · #42' }),
-    ], [
-      merged('P-42', local(27, 9, 51), '0196e000-0000-7000-8000-000000000a42'),
-      merged('P-43', local(27, 10, 5), '0196e000-0000-7000-8000-000000000a43'),
-    ], { now: NOON });
-    const rows = window.days.flatMap((day) => day.rows);
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({
-      key: '2zwQZ2hd93IvLb59t6phi', sessionId: '2zwQZ2hd93IvLb59t6phi', title: 'Merged into main',
-      detail: '3f1c2a9 · 2 tasks · automatically', time: '09:51',
-    });
-    expect(rows[0].promotion?.promotionId).toBe('P-42');
-    // A round whose session the read did not list keeps its own row, its session named the app's way.
-    expect(rows[1]).toMatchObject({ key: '2zwQZ2hd93IvLb59t6phj', sessionId: '2zwQZ2hd93IvLb59t6phj' });
-    expect(rows[1].promotion?.promotionId).toBe('P-43');
-  });
-
-  it('keeps a merge older than landing sessions as a row of its own, and a round past the 20 records as its session', () => {
-    const window = landingsWindow([
-      landing('S-3', { subject: 'PROMOTION', state: 'SETTLED', settledAs: 'MERGED', settledAt: local(25, 15) },
-        { title: 'Merge project/p1 → main · #3' }),
-    ], [merged('P-1', local(26, 11, 30), null, false)], { now: NOON });
-    expect(window.days.map((day) => day.title)).toEqual(['2–7 days ago', 'Yesterday']);
-    // Its record is beyond the read: the session's own row, named by its round.
-    expect(window.days[0].rows[0]).toMatchObject({
-      key: 'S-3', sessionId: 'S-3', title: 'Merged into main', detail: 'Merge project/p1 → main · #3',
-      tone: 'merge', promotion: null,
-    });
-    // No session: the receipt is all it opens to.
-    expect(window.days[1].rows[0]).toMatchObject({
-      key: 'merge:P-1', sessionId: null, title: 'Merged into main', detail: '3f1c2a9 · 2 tasks · by you',
-      tone: 'merge', time: '11:30',
-    });
-  });
-
-  it('names a task segment by its task, and a round that did not merge by its own title', () => {
-    expect(landingTaskName('Land · Ledger migration order')).toBe('Ledger migration order');
-    expect(landingTaskName('Land · Ledger migration order (#2)')).toBe('Ledger migration order (#2)');
-    expect(landingTaskName('Something else')).toBe('Something else');
-    const window = landingsWindow([
-      landing('declined', { subject: 'PROMOTION', state: 'SETTLED', settledAs: 'DECLINED', settledAt: local(27, 9) },
-        { title: 'Merge project/p1 → main · #4' }),
-    ], [], { now: NOON });
-    expect(window.days[0].rows[0]).toMatchObject({ title: 'Merge project/p1 → main · #4', detail: 'Declined', tone: 'quiet' });
-  });
-
-  it('counts the row: a 0 is left out, today’s two share one today, and all 0 is Nothing landed today', () => {
-    expect(landingsCountLine({ waiting: 1, inFlight: 1, landed: 3, merged: 1 }))
-      .toBe('1 waiting for a decision · 1 in flight · 3 landed · 1 merged into main today');
-    expect(landingsCountLine({ waiting: 0, inFlight: 2, landed: 0, merged: 0 })).toBe('2 in flight');
-    expect(landingsCountLine({ waiting: 0, inFlight: 0, landed: 2, merged: 0 })).toBe('2 landed today');
-    expect(landingsCountLine({ waiting: 0, inFlight: 0, landed: 0, merged: 1 }, 'master')).toBe('1 merged into master today');
-    expect(landingsCountLine({ waiting: 2, inFlight: 0, landed: 0, merged: 0 })).toBe('2 waiting for a decision');
-    expect(landingsCountLine({ waiting: 0, inFlight: 0, landed: 0, merged: 0 })).toBe('Nothing landed today');
-  });
-
-  it('marks the row by the most urgent landing, and times the longest wait', () => {
-    const now = NOON.getTime();
-    const rows = [
-      landing('Checks failed', { state: 'AWAITING_DECISION' }, { createdAt: new Date(now - 18 * 60_000).toISOString() }),
-      landing('Still landing', { state: 'IN_FLIGHT' }),
-      landing('a', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(27, 9) }),
-      landing('b', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(27, 9, 30) }),
-      landing('c', { state: 'SETTLED', settledAs: 'ALREADY_LANDED', settledAt: local(27, 10) }),
-      landing('yesterday', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(26, 22) }),
-      landing('nothing', { state: 'SETTLED', settledAs: 'NOTHING_TO_LAND', settledAt: local(27, 8) }),
-    ];
-    expect(landingsRowSummary(rows, [merged('P-1', local(27, 9, 51), null)], { now })).toEqual({
-      mark: 'fail',
-      time: '18m',
-      line: '1 waiting for a decision · 1 in flight · 3 landed · 1 merged into main today',
-    });
-    // Nothing waits: the ring, and how long ago the last one settled.
-    expect(landingsRowSummary(rows.slice(1), [], { now })).toEqual({
-      mark: 'running', time: '20m', line: '1 in flight · 3 landed today',
-    });
-    // All settled: ✓.
-    expect(landingsRowSummary(rows.slice(2), [], { now })?.mark).toBe('ok');
-  });
-
-  it('says Nothing landed today over a quiet day, and is no row for a project that never had a landing', () => {
-    const now = NOON.getTime();
-    expect(landingsRowSummary([
-      landing('yesterday', { state: 'SETTLED', settledAs: 'LANDED', settledAt: local(26, 22) }),
-    ], [], { now })).toEqual({ mark: 'ok', time: '12h', line: 'Nothing landed today' });
-    // A merge older than landing sessions is a landing the project had.
-    expect(landingsRowSummary([], [merged('P-1', local(20, 9), null)], { now })?.line).toBe('Nothing landed today');
-    expect(landingsRowSummary([], [], { now })).toBeNull();
-    // A conversation is no landing.
-    expect(landingsRowSummary([{ id: 'chat', createdAt: local(27, 9) }], [], { now })).toBeNull();
-  });
-});
-
 /** The derived label on a source work session (board v4 06 e): three facts, three inks. */
 describe('the source session’s landing label', () => {
   const source = (over: Record<string, unknown> = {}) => ({
@@ -847,8 +621,10 @@ describe('a project row whose coordinator is down, retrying, or ended (docs/mock
     }
   });
 
-  it('stays where it was: no needs-you of its own', () => {
-    expect(rowOf(released())).toMatchObject({ needsYou: false, indicator: null });
+  it('puts failed and coordinator-ended rows into Needs you while leaving retrying out', () => {
+    expect(rowOf(released())).toMatchObject({ needsYou: true, indicator: 'needs-you' });
+    expect(rowOf(ended(), endedPause)).toMatchObject({ needsYou: true, indicator: 'needs-you' });
+    expect(rowOf(released({ retryAt }))).toMatchObject({ needsYou: false, indicator: null });
   });
 
   it('is outranked by a question and by a pause, which keep the mark on the title line', () => {

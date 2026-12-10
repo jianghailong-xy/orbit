@@ -133,4 +133,164 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertFalse(driveLogic.contains("DateFormatter()"),
                        "DriveLogic must reuse RelativeTime.formatDate instead of allocating DateFormatter per row")
     }
+
+    func testRound7StartupAndSteadyStateIsolation() throws {
+        let relativeTime = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RelativeTime.swift")
+        XCTAssertTrue(relativeTime.contains("parseASCIIISO8601"),
+                      "RelativeTime.parse must use fast pure-Swift ASCII ISO-8601 parsing before ICU fallback")
+
+        let shareHandoff = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ShareHandoff.swift")
+        XCTAssertTrue(shareHandoff.contains("Task.detached(priority: .utility)")
+                      && shareHandoff.contains("shareSnapshotTask?.cancel()"),
+                      "writeShareSnapshot must coalesce and encode/save off the main actor")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("ObservedSessionCell")
+                      && appModel.contains("observedSessionCell(for: id)")
+                      && appModel.contains("private(set) var openProjectSessions: [Session] = []"),
+                      "AppModel must isolate per-session observation and project-affiliated sessions")
+        XCTAssertTrue(appModel.contains("verifyKeychainTokenOffMain(for: url)")
+                      && appModel.contains("signedInKey"),
+                      "AppModel.init must avoid blocking startup on synchronous Keychain reads on warm launches")
+
+        let agentsModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AgentsModel.swift")
+        XCTAssertTrue(agentsModel.contains("private(set) var allProjectSessions: [Session] = []"),
+                      "AgentsModel must expose project-only allProjectSessions for workspace list grouping")
+
+        let agentsView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertTrue(agentsView.contains("accountSessions: app.openProjectSessions, allSessions: agents.allProjectSessions"),
+                      "AgentPanes.listInputs must observe project-affiliated sessions rather than all account sessions")
+
+        let toolCards = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ToolCards.swift")
+        XCTAssertTrue(toolCards.contains("struct StepsRowView: View, Equatable")
+                      && toolCards.contains("private struct ToolCardDetailView: View"),
+                      "StepsRowView must conform to Equatable (computing summary in body) and ToolCardView must extract ToolCardDetailView")
+
+        let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(consoleView.contains("consoleID: ObjectIdentifier(console)")
+                      && consoleView.contains(".equatable()"),
+                      "ConsoleView must apply .equatable() to StepsRowView")
+    }
+
+    func testRound8WikiScrollTooltipTrackingAndViewTypeIsolation() throws {
+        let wikiReading = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacWikiReadingViews.swift")
+        XCTAssertTrue(wikiReading.contains("private final class MacWikiHeadingTops")
+                      && wikiReading.contains("@State private var headingTops = MacWikiHeadingTops()"),
+                      "MacWikiDocPage must store scroll heading geometry in a non-observed class rather than @State")
+        XCTAssertFalse(wikiReading.contains("@State private var headingTops: [String: CGFloat]"),
+                       "MacWikiDocPage must not mutate @State headingTops on every scroll pixel")
+
+        let wikiHome = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacWikiHomePage.swift")
+        XCTAssertFalse(wikiHome.contains("@State private var contentWidth: CGFloat"),
+                       "MacWikiHomePage must publish only boolean twoColumns from onGeometryChange")
+
+        let tooltip = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitTooltip.swift")
+        XCTAssertTrue(tooltip.contains("private func syncTrackingArea()")
+                      && tooltip.contains("guard trackingArea == nil else { return }")
+                      && tooltip.contains("func isTracking(_ anchor: NSView) -> Bool"),
+                      "OrbitTooltipTrackerView must install .inVisibleRect tracking area once and guard inactive updates")
+
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        XCTAssertTrue(composer.contains("private struct MacComposerModeMenuView: View"),
+                      "ComposerView must isolate its macOS mode menu into a standalone view struct")
+
+        let worktree = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeBar.swift")
+        XCTAssertTrue(worktree.contains("private struct WorktreeSharedFolderNudgeView: View"),
+                      "WorktreeBar must isolate its shared-folder nudge into a standalone view struct")
+    }
+
+    func testRound9LinkDetectionAndRunnerPageDateFormatters() throws {
+        let link = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/LinkDetection.swift")
+        XCTAssertTrue(link.contains("NSRegularExpression("),
+                      "LinkDetection must use a precompiled NSRegularExpression instead of NSDataDetector")
+        XCTAssertFalse(link.contains("NSDataDetector("),
+                       "LinkDetection must not construct NSDataDetector (which runs liblangid on Main Thread)")
+
+        let runnerFormat = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageFormat.swift")
+        XCTAssertFalse(runnerFormat.contains("DateFormatter()"),
+                       "RunnerPageFormat must reuse RelativeTime.formatDate instead of allocating DateFormatter per call")
+        XCTAssertTrue(runnerFormat.contains("RelativeTime.formatDate("),
+                      "RunnerPageFormat must format dates through RelativeTime.formatDate")
+
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(platform.contains("apply()\n            if cachedTable == nil, window != nil"),
+                      "TableHighlightRemover must configure selectionHighlightStyle synchronously in viewDidMoveToWindow before falling back to async")
+    }
+
+    func testRound11SessionListRowTypeErasureAndConsoleRegistryIsolation() throws {
+        let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        XCTAssertTrue(row.contains("struct SessionListRow<Content: View>: View"),
+                      "SessionListRow must erase its lazy Menu type to AnyView instead of parameterizing on Menu")
+        XCTAssertTrue(row.contains("private struct MacSessionRowHighlight: ViewModifier"),
+                      "MacSessionRowHighlight must be non-generic over MenuContent")
+        XCTAssertTrue(row.contains("private struct LazyContextMenu: View"),
+                      "LazyContextMenu must be non-generic over Content")
+
+        let registry = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift")
+        XCTAssertTrue(registry.contains("@ObservationIgnored private var models: [String: ConsoleModel]")
+                      && registry.contains("fileprivate final class ObservedConsoleCell")
+                      && registry.contains("func preloadOffMain(_ sessionID: String) async")
+                      && registry.contains("preloadGeneration == generation"),
+                      "ConsoleRegistry must isolate peek observation per session and guard off-main transcript preloading")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("await registry.preloadOffMain(preloadedID)")
+                      && appModel.contains("self.adoptLaunchSnapshot(snapshot, deferProvisionalSession: true)"),
+                      "AppModel.restoreLaunchSnapshot must adopt sidebar rows before pre-decoding the provisional transcript off-main")
+
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private static let ioQueue = DispatchQueue")
+                      && tokenStore.contains("public func tokenAsync(for serverURL: URL) async -> String?"),
+                      "KeychainTokenStore must single-flight cold reads on a dedicated DispatchQueue instead of blocking the cooperative pool")
+    }
+
+    func testRound12RowFastPathCoalescedSidebarOffMainFocusAndBilingualMemo() throws {
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("pendingSingleRowReplacement")
+                      && appModel.contains("lastSnapshot = nil\n        pendingSingleRowReplacement = (old, row)"),
+                      "AppModel.applySessionRow must patch sessionsByID/observedSessionCells in O(1) without CoW array duplication")
+
+        let agentsModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AgentsModel.swift")
+        XCTAssertTrue(agentsModel.contains("skipProjectFilterOnNextAllSessionsWrite")
+                      && agentsModel.contains("scheduleCoalescedOpenRowFlush(for: q.agentID)"),
+                      "AgentsModel.applyOpenRow must skip redundant project filtering and coalesce sidebar regrouping")
+
+        let registry = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift")
+        XCTAssertTrue(registry.contains("inFlightPreloads")
+                      && registry.contains("focusHydrateTask")
+                      && registry.contains("await self.preloadOffMain(sessionID)"),
+                      "ConsoleRegistry.focus must hydrate cold sessions off-main with deduplicated in-flight preloads")
+
+        let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(consoleView.contains("await registry.preloadOffMain(sessionID)"),
+                      "ConsoleView.task must preload cold transcripts off-main before calling registry.model")
+
+        let translation = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Models/Translation.swift")
+        XCTAssertTrue(translation.contains("BilingualPairsCache")
+                      && translation.contains("cachedBilingualPairs(translated, text)"),
+                      "SessionTranslation.replyPairs and replyEnglish must share a bounded two-generation cache")
+    }
+
+    func testMenuBarRunnerRefreshUsesBoundedTailAndOffMainDiskIO() throws {
+        let kitRunner = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RunnerControl.swift")
+        XCTAssertTrue(kitRunner.contains("handle.seekToEnd()")
+                      && kitRunner.contains("handle.seek(toOffset: offset)"),
+                      "RunnerEnvironment.readLogTail must seek from EOF instead of reading the full unrotated runner.log")
+        XCTAssertFalse(kitRunner.contains("Data(contentsOf: paths.logFile)"),
+                       "RunnerEnvironment.readLogTail must not load the entire runner.log into memory")
+
+        let appRunner = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/RunnerControl.swift")
+        XCTAssertTrue(appRunner.contains("private(set) var serviceInstalled: Bool"),
+                      "RunnerControl.serviceInstalled must be cached rather than calling FileManager.fileExists in SwiftUI body")
+        XCTAssertTrue(appRunner.contains("func refreshTrayStatus() async")
+                      && appRunner.contains("includeLogsAndProxy: false")
+                      && appRunner.contains("readLocalSnapshot("),
+                      "RunnerControl must offer a lightweight off-main refreshTrayStatus that skips runner.log and server calls")
+
+        let menuBar = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MenuBarContent.swift")
+        XCTAssertTrue(menuBar.contains(".task { await control.refreshTrayStatus() }"),
+                      "MenuBarContent must call refreshTrayStatus() instead of full refresh() when opening the popover")
+        XCTAssertFalse(menuBar.contains(".task { await control.refresh() }"),
+                       "MenuBarContent must not trigger full log/server refresh on popover open")
+    }
 }

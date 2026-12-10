@@ -33,38 +33,11 @@ public enum LandingFixCopy {
         sha.map { "Landing \($0) again" } ?? "Landing again"
     }
 
-    // ② c — the landing window's Fixing state.
-    public static let fixing = "Fixing"
-    public static let itsOwnSessionIsOnIt = "its own session is on it"
+    // Author-session fix status and Open items copy.
     public static let theTasksSession = "The task's session"
-    public static let isFixingIt = "is fixing it"
-    public static let openSession = "Open Session"
     public static func round(_ round: Int, of max: Int = OpenItemWorkSession.maxRounds) -> String {
         "round \(round) of \(max)"
     }
-    /// The read-only footer's who-decides, since revision 42 (② c ③).
-    public static let decisionsTheTasksSessionFirst = "Decisions: the task's own session first, then the coordinator"
-    /// The footer's whole sentence while a landing is with its task's own session (② c ③), shown as
-    /// text over two lines; today's one-line footer otherwise.
-    public static var footerSessionFirst: String {
-        "\(SessionLandingsCopy.orbitRunsTheseLandings) \(decisionsTheTasksSessionFirst)"
-    }
-    /// The hand-off row's second line (② c ②).
-    public static let itWroteThisWork = "It wrote this work"
-
-    // ② d — handed back to the coordinator.
-    public static let coordinator = "Coordinator"
-    public static let hasIt = "has it"
-    /// What the task's session did, as the hand-back block's lead says it, per §12.4 reason.
-    public static let handBackLeads: [String: String] = [
-        "NO_NEW_COMMIT": "The task's session ended its turn without a new commit",
-        "TURN_FAILED": "The task's session could not finish its fix turn",
-        "SESSION_ENDED": "The task's session was ended before it could fix this",
-        "ROUNDS_EXHAUSTED": "The task's session used its rounds of fixes, and this one failed again",
-        "TASK_MOVED_ON": "The task moved on",
-    ]
-
-    // The project page (web board 06 d, e).
     public static let beingFixedByItsSession = "Being fixed by its session"
     public static let isOnIt = "is on it"
     public static let nothingWasPushedClause = "nothing was pushed"
@@ -200,63 +173,10 @@ public struct LandingFixCard: Equatable, Sendable {
     public var footer: String { LandingFixCopy.footer(targetWords) }
 }
 
-/// One of the rows revision 42 adds to a landing's record (② c ②, d ②), drawn apart from the steps.
-public struct LandingFixRow: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Equatable, Sendable { case handed, fixed, returned }
-
-    public let kind: Kind
-    public let at: String
-    /// The bold head: `Handed to the task's session`, `Fixed in`, `Returned to the coordinator`.
-    public let head: String
-    /// What follows the head on its line: the commit (code) and `· landing again`, or `· no new commit`.
-    public let sha: String?
-    public let rest: String?
-    /// The second line: `It wrote this work · round 1 of 2`.
-    public let detail: String?
-    /// The session the row is about, which pressing it opens.
-    public let sessionId: String?
-
-    public var id: String { "\(kind.rawValue)|\(at)|\(head)" }
-
-    public init(kind: Kind, at: String, head: String, sha: String? = nil, rest: String? = nil,
-                detail: String? = nil, sessionId: String? = nil) {
-        self.kind = kind
-        self.at = at
-        self.head = head
-        self.sha = sha
-        self.rest = rest
-        self.detail = detail
-        self.sessionId = sessionId
-    }
-}
-
-/// The hand-back as the landing window's card says it (② d ①): what the session did, and its last words.
-public struct LandingFixHandBack: Equatable, Sendable {
-    public let reason: String?
-    public let lead: String
-    public let lastMessage: String?
-    public let returnedAt: String
-    public let sessionId: String?
-
-    public init(reason: String?, lead: String, lastMessage: String?, returnedAt: String, sessionId: String?) {
-        self.reason = reason
-        self.lead = lead
-        self.lastMessage = lastMessage
-        self.returnedAt = returnedAt
-        self.sessionId = sessionId
-    }
-
-    /// The lead as the block's first line: a colon when the quote follows, a full stop when it does not.
-    public var leadLine: String { lead + (lastMessage == nil ? "." : ":") }
-}
-
 public enum LandingFix {
     /// The landing-fix turn's key namespace (`landing-fix-turn-key.ts`).
     public static let turnPrefix = "landing-fix:v1:"
     static let opening = "Orbit could not land your work for \""
-
-    /// The three timeline kinds revision 42 adds.
-    public static let rowKinds: Set<String> = ["HANDED_TO_SESSION", "FIXED_BY_SESSION", "RETURNED_TO_COORDINATOR"]
 
     // MARK: - ② b, the card
 
@@ -487,173 +407,6 @@ public enum LandingFix {
 
     /// The task's own work session that holds the landing's failure now, read off its todos; nil when
     /// nobody's session does (the landing is the coordinator's, or settled).
-    public static func workSessionId(_ landing: SessionLandingView?) -> String? {
-        guard let landing, landing.settledAt == nil else { return nil }
-        return landing.todos.first { ($0.workSessionId ?? "").isEmpty == false }?.workSessionId
-    }
-
-    /// Whether the landing is in its Fixing state: its failure is in the task's own session's hands.
-    public static func isFixing(_ landing: SessionLandingView?) -> Bool { workSessionId(landing) != nil }
-
-    /// Every hand-off on the landing's record, oldest first.
-    static func handOffs(_ landing: SessionLandingView) -> [IntegrationTimelineEntry] {
-        (landing.timeline?.sections ?? []).flatMap { $0.entries }.filter { $0.kind == "HANDED_TO_SESSION" }
-    }
-
-    /// Which round the session is on: its hand-offs so far, capped at W8's two.
-    public static func round(_ landing: SessionLandingView) -> Int {
-        min(max(1, handOffs(landing).count), OpenItemWorkSession.maxRounds)
-    }
-
-    /// The Fixing card's two words under the head: `conflict · its own session is on it`.
-    public static func fixingDetail(_ landing: SessionLandingView) -> String {
-        let what = landing.currentAttempt?.state == "CHECK_FAILED" ? SessionLandingsCopy.checksFailed
-            : landing.currentAttempt?.state == "ERROR" ? SessionLandingsCopy.error : SessionLandingsCopy.conflict
-        return "\(what) · \(LandingFixCopy.itsOwnSessionIsOnIt)"
-    }
-
-    /// The Fixing card's who-line after `The task's session`: `is fixing it · 4m · round 1 of 2`.
-    public static func fixingWho(_ landing: SessionLandingView, now: Date) -> String {
-        let since = handOffs(landing).last?.at
-            ?? landing.todos.first { $0.workSessionId != nil }?.waitingSince ?? ""
-        let elapsed = RelativeTime.elapsed(since, now: now)
-        return [LandingFixCopy.isFixingIt, elapsed, LandingFixCopy.round(round(landing))]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-
-    /// The hand-back the landing is waiting on the coordinator after (② d): the newest
-    /// `RETURNED_TO_COORDINATOR` of the current attempt's section, while the landing is open and no
-    /// session holds it. `data.lastMessage` carries the session's last words where the server serves them.
-    public static func handBack(_ landing: SessionLandingView?) -> LandingFixHandBack? {
-        guard let landing, landing.settledAt == nil, !isFixing(landing),
-              let jobId = landing.currentAttempt?.jobId,
-              let section = landing.timeline?.sections.first(where: { $0.jobId == jobId }),
-              let entry = section.entries.last(where: { $0.kind == "RETURNED_TO_COORDINATOR" }) else { return nil }
-        let reason = entry.data?["returnReason"]?.stringValue ?? entry.reason
-        let words = entry.data?["lastMessage"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return LandingFixHandBack(
-            reason: reason,
-            lead: reason.flatMap { LandingFixCopy.handBackLeads[$0] } ?? "The task's session could not land it",
-            lastMessage: words?.isEmpty == false ? words : nil,
-            returnedAt: entry.at,
-            sessionId: entry.data?["sessionId"]?.stringValue)
-    }
-
-    /// The failure line under the Fixing and hand-back cards' subtitle, as the board words it (② c ①, d ①):
-    /// `Conflict in 2 files while rebasing onto project/34ZZn...CsCFp · nothing was pushed`. The count is the
-    /// failure item's own files (`OpenItemFacts.files`); without them the sentence says the rest. A failed
-    /// check: `Landing check failed on the combined tree · nothing was pushed`. Nil for any other attempt.
-    public static func failureLine(_ landing: SessionLandingView?, files: [String]?) -> String? {
-        guard let attempt = landing?.currentAttempt else { return nil }
-        let branch = shortBranch(TaskLandingLogic.branch(attempt.targetRef))
-        switch attempt.state {
-        case "CONFLICT":
-            let count = (files?.isEmpty == false ? files?.count : nil)
-                .map { " in \($0) \($0 == 1 ? "file" : "files")" } ?? ""
-            return "Conflict\(count) while \(how(attempt.phase)) \(branch) · \(LandingFixCopy.nothingWasPushedClause)"
-        case "CHECK_FAILED":
-            let failed = landing?.checks.first { !$0.passed }
-            let name = failed.map { LandingPageCopy.checkLabel($0.name) } ?? "A check"
-            return "\(name) failed on the combined tree · \(LandingFixCopy.nothingWasPushedClause)"
-        default:
-            return nil
-        }
-    }
-
-    /// The hand-back card's subtitle (② d ①): what stopped and where, `conflict · rebasing onto the project branch`.
-    public static func handBackDetail(_ landing: SessionLandingView) -> String {
-        guard let attempt = landing.currentAttempt else { return "" }
-        let ref = TaskLandingLogic.branch(attempt.targetRef)
-        let target = ref.hasPrefix("project/") ? LandingFixCopy.theProjectBranch : ref
-        switch attempt.state {
-        case "CHECK_FAILED": return "\(SessionLandingsCopy.checksFailed) · on the combined tree"
-        case "ERROR": return SessionLandingsCopy.error
-        default: return "\(SessionLandingsCopy.conflict) · \(how(attempt.phase)) \(target)"
-        }
-    }
-
-    /// How a landing met the target: `rebasing onto`, `syncing main into`, `merging into`.
-    static func how(_ phase: String?) -> String {
-        switch phase {
-        case "REBASE": return "rebasing onto"
-        case "MAIN_SYNC": return "syncing main into"
-        default: return "merging into"
-        }
-    }
-
-    /// The files the landing's failure item names: the open item behind one of its todos, in any group.
-    public static func failedFiles(_ landing: SessionLandingView?, in items: ProjectOpenItemsView?) -> [String]? {
-        guard let landing, let items else { return nil }
-        let ids = Set(landing.todos.map { PublicID.storageKey($0.id) })
-        let rows = items.withWorkSession + items.withCoordinator + items.needsYou
-        guard let row = rows.first(where: { ids.contains(PublicID.storageKey($0.itemId)) }),
-              let files = row.facts?.files, !files.isEmpty else { return nil }
-        return files
-    }
-
-    /// Whether the window's footer names the task's session first: a landing in hand is with its session.
-    public static func sessionFirst(_ window: LandingsWindow, details: [String: SessionLandingView]) -> Bool {
-        window.now.contains { $0.state == "FIXING" || isFixing(details[$0.sessionId]) }
-    }
-
-    /// `has it · just now` after `Coordinator`, from the moment it came back.
-    public static func coordinatorHasIt(_ handBack: LandingFixHandBack, now: Date) -> String {
-        let ago = RelativeTime.parse(handBack.returnedAt).map { now.timeIntervalSince($0) < 60 ? "just now"
-            : RelativeTime.elapsed(handBack.returnedAt, now: now) ?? "" } ?? ""
-        return [LandingFixCopy.hasIt, ago].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    /// A section's lines without revision 42's rows, which the window draws apart (`rows`).
-    public static func stepEntries(_ entries: [IntegrationTimelineEntry]) -> [IntegrationTimelineEntry] {
-        entries.filter { !rowKinds.contains($0.kind) }
-    }
-
-    /// The rows drawn under one section of the record (② c ②, d ②): its own hand-off and hand-back,
-    /// and the fix the next section lands — said where the failure it fixes is, as the board draws it.
-    public static func rows(after index: Int, in sections: [IntegrationTimelineSection]) -> [LandingFixRow] {
-        guard sections.indices.contains(index) else { return [] }
-        let all = sections.flatMap { $0.entries }
-        var rows: [LandingFixRow] = []
-        for entry in sections[index].entries {
-            switch entry.kind {
-            case "HANDED_TO_SESSION":
-                let ordinal = all.filter { $0.kind == "HANDED_TO_SESSION" && $0.at <= entry.at }.count
-                rows.append(LandingFixRow(
-                    kind: .handed, at: entry.at, head: entry.text,
-                    detail: "\(LandingFixCopy.itWroteThisWork) · \(LandingFixCopy.round(min(max(1, ordinal), OpenItemWorkSession.maxRounds)))",
-                    sessionId: entry.data?["sessionId"]?.stringValue))
-            case "RETURNED_TO_COORDINATOR":
-                let parts = entry.text.components(separatedBy: ": ")
-                rows.append(LandingFixRow(
-                    kind: .returned, at: entry.at, head: parts[0],
-                    rest: parts.count > 1 ? parts.dropFirst().joined(separator: ": ") : nil,
-                    sessionId: entry.data?["sessionId"]?.stringValue))
-            default:
-                break
-            }
-        }
-        if sections.indices.contains(index + 1) {
-            for entry in sections[index + 1].entries where entry.kind == "FIXED_BY_SESSION" {
-                rows.append(fixedRow(entry))
-            }
-        }
-        return rows.sorted { $0.at < $1.at }
-    }
-
-    /// `Fixed in` · the commit · `landing again`, split off the server's sentence around its commit.
-    static func fixedRow(_ entry: IntegrationTimelineEntry) -> LandingFixRow {
-        let sha = entry.data?["sourceSha"]?.stringValue.map(shortSha)
-        var head = entry.text
-        var rest: String?
-        if let sha, let range = entry.text.range(of: " \(sha)") {
-            head = String(entry.text[..<range.lowerBound])
-            let after = entry.text[range.upperBound...].trimmingCharacters(in: .whitespaces)
-            rest = after.hasPrefix("· ") ? String(after.dropFirst(2)) : (after.isEmpty ? nil : after)
-        }
-        return LandingFixRow(kind: .fixed, at: entry.at, head: head, sha: rest == nil ? nil : sha, rest: rest,
-                             sessionId: entry.data?["sessionId"]?.stringValue)
-    }
-
     /// The session's one line once its fix is queued to land (② b ③), `Landing 4be19c2 again`, the commit
     /// read off the landing's record; nil before any fix of its was queued.
     /// With `by`, only a fix that session asked for: the line is that session's own.

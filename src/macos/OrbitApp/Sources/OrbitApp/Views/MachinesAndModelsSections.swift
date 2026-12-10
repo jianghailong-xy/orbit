@@ -21,9 +21,6 @@ struct MachinesAndModelsLists {
     /// Every list has had its answer, a failed one included: Needs you at the top waits for that, so it
     /// doesn't change under the reader as each list arrives.
     let settled: Bool
-    /// The terminals asking to be approved, read by the owner-requests model — all machines' for the
-    /// page's Needs you section, one machine's for its own page.
-    let terminalRequests: [TerminalRequest]
 
     @MainActor init(_ model: AppModel) {
         runners = model.runners?.runners ?? []
@@ -35,7 +32,6 @@ struct MachinesAndModelsLists {
             return SharedPools.ownPoolWithAccess(pool, access)
         }
         keys = model.agents?.ownKeys ?? []
-        terminalRequests = model.ownerRequests?.terminalRequests ?? []
         let states = [model.runners?.loadState, model.agents?.poolsState, model.agents?.ownKeysState,
                       model.sharedPools?.loadState]
         settled = states.allSatisfy { state in state.map { $0.hasLoaded || $0.lastLoadFailed } ?? false }
@@ -49,7 +45,7 @@ struct MachinesAndModelsLists {
     /// What Settings' row counts: the page's Needs you holds the waiting terminals beside the
     /// machines and pools that need a person.
     var needsYouCount: Int {
-        attention.count + Terminals.liveRequests(terminalRequests).count
+        attention.count
     }
 
     /// The account's own Codex pools, whose people and keys are read one by one.
@@ -65,22 +61,12 @@ struct MachinesAndModelsLists {
 /// (docs/mocks/waiting-on-you-removal/02 ①).
 struct MachinesAndModelsNeedsYouSection: View {
     let items: [MachinesAndModels.Attention]
-    /// Every machine's waiting terminals, oldest first; empty draws no cards.
-    var terminals: [TerminalRequest] = []
-    /// The owner-requests model the cards approve and deny through.
-    var ownerRequests: OwnerRequestsModel? = nil
-    /// The card a push or the needs-you line opened.
-    var lit: String? = nil
-    var onSaid: (String) -> Void = { _ in }
     /// Whether a pool's line opens its page — the Mac has no pool pages, so there the line only says why.
     var opensPools = true
     let open: (MachinesAndModels.Attention) -> Void
 
     var body: some View {
         Section {
-            if let ownerRequests, !terminals.isEmpty {
-                TerminalRequestCards(model: ownerRequests, requests: terminals, lit: lit, onSaid: onSaid)
-            }
             ForEach(items) { item in
                 MachinesAndModelsAttentionRow(item: item, open: opens(item) ? open : nil)
             }

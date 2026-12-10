@@ -573,12 +573,25 @@ struct ScheduleRunReportView: View {
     }
 }
 
+private struct ScheduleHeadCardKey: EnvironmentKey {
+    static let defaultValue: AnyView? = nil
+}
+
+extension EnvironmentValues {
+    /// Drawn in place of a change conversation's opening: the Mac's Scheduled column's card of the schedule as it is now.
+    var scheduleHeadCard: AnyView? {
+        get { self[ScheduleHeadCardKey.self] }
+        set { self[ScheduleHeadCardKey.self] = newValue }
+    }
+}
+
 /// A scheduled task's row in a conversation (`DeliveredDecisionCard`): drawn from the console's read on every
 /// render; every press goes through `ScheduledModel` and reads the conversation's cards back.
 struct ScheduleConsoleCard: View {
     @Environment(AppModel.self) private var appModel
     /// Set in the Scheduled page's chat: the schedule opens on the page (beside the column, or in place of the sheet).
     @Environment(\.scheduledChatOpenSchedule) private var chatOpenSchedule
+    @Environment(\.scheduleHeadCard) private var scheduleHeadCard
     let console: ConsoleModel
     let kind: DeliveredDecisionCard.Kind
 
@@ -611,8 +624,11 @@ struct ScheduleConsoleCard: View {
                     titleLink: chatOpenSchedule != nil)
             }
         case .scheduleChangeOpening:
-            // A change conversation opens with Orbit's message, before the person's first words (§8.2).
-            if let opening = console.scheduleChangeOpening {
+            // A change conversation opens with Orbit's message, before the person's first words (§8.2). In the Mac's
+            // Scheduled column the schedule as it is now takes its place (docs/mocks/schedule-run-session/02 ③).
+            if let headCard = scheduleHeadCard {
+                headCard
+            } else if let opening = console.scheduleChangeOpening {
                 ScheduleChangeOpeningView(opening: opening)
             }
         case .scheduleRunStrip:

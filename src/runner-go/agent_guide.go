@@ -186,7 +186,27 @@ var guideTopics = []guideTopic{
 			"Inside a task run, newly discovered work is filed as a task, which lands under the same project by itself; a separate undertaking may be put in front of the user with project_create.",
 		},
 		Done:    "The project_create receipt reads ok: true and outcome: written, with the project's id. Name it as [title](orbit-project:<id>).",
-		Related: []string{"task-batch", "task-create"},
+		Related: []string{"task-batch", "task-create", "landing"},
+	},
+	{
+		ID:     "landing",
+		Asks:   []string{"How does this project's work get verified and landed?", "Land tasks A and B together."},
+		Intent: "Verify and land a project's finished work by its landing policy (Agent-First Landing).",
+		Steps: []guideStep{
+			{Op: "project_get", Why: "Read landingPolicy first: the sealed policyText, authority, hardGuardrails and policyRevision the Policy Gate judges by, or null when the project has none yet."},
+			{Op: "project_request_start", Optional: true, Why: "Before Start: suggest a landingPolicy with the start request; the owner reviews it on the card and seals it when they press Start.",
+				Example: map[string]interface{}{"landingPolicy": map[string]interface{}{"policyText": "<what must be verified before work lands>", "authority": "ASK_OWNER"}}},
+			{Op: "landing_policy_propose_change", Optional: true, Why: "After Start the policy is the owner's: propose a change with a reason, and nothing changes until they confirm it."},
+			{Op: "landing_submit_candidate", Optional: true, Why: "Submit DONE tasks (or explicit commits) as one Landing Candidate. Orbit prepares the tree (PREPARE_CANDIDATE), the Policy Gate plans and runs the checks (LANDING_STEP_SHELL and agent checks), judges them, and lands it (LAND_CANDIDATE) or asks the owner first."},
+			{Op: "project_landing_get", Optional: true, Why: "Follow a candidate: its state, Inspection Plan, each step's status and liveness, skipped checks, gate verdict and landed SHA, beside the landingPolicy."},
+		},
+		Rules: []string{
+			"The landing policy replaces the retired v1 landing check: there is no landingCheckCommand to set. Say what must be verified in policyText, and put a check that must always pass in hardGuardrails.",
+			"Only the account owner edits the policy or approves, declines or cancels a candidate, in the Orbit app; no tool or command does it for them.",
+			"Under authority ASK_OWNER a candidate that passes waits in AWAITING_OWNER; under AUTOMATIC it lands. Wait for it with task_await or watch_create rather than polling project_landing_get.",
+		},
+		Done:    "project_landing_get shows the candidate LANDED with its landedSha, or a terminal state with the gate's summary saying why.",
+		Related: []string{"project-create", "inspect", "wait"},
 	},
 	{
 		ID:     "task-start",
@@ -240,7 +260,7 @@ var guideTopics = []guideTopic{
 		Asks:   []string{"What is still open in the agent-contract project?", "Where is that task now?"},
 		Intent: "Read the state of a project, a task or a session before deciding anything.",
 		Steps: []guideStep{
-			{Op: "project_get", Optional: true, Why: "A project's goal, acceptance criteria, instructions, blockers and task counts."},
+			{Op: "project_get", Optional: true, Why: "A project's goal, acceptance criteria, instructions, blockers, task counts and landingPolicy."},
 			{Op: "task_get", Why: "One task in full, with its comments and sessions; with no id, the task this session runs.", Example: map[string]interface{}{"taskId": "<taskId>"}},
 			{Op: "task_list", Optional: true, Why: "Tasks filtered by project, status, list or label, as compact rows.", Example: map[string]interface{}{"projectId": "<projectId>"}},
 			{Op: "session_get", Optional: true, Why: "One session's record: over when `released`; failed when released with `lastTurnOutcome` FAILED and no endReason; working when `phase` is RUNNING; `waitingOn` names what holds it."},
@@ -367,6 +387,28 @@ var guideTopics = []guideTopic{
 			sandboxLimitsAdvice,
 		}, worktreeMountGuide...),
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",
+		Related: []string{"finish-task"},
+	},
+	{
+		ID:     "owner-request",
+		Asks:   []string{"I need the R2 access key ID and its secret from the owner.", "Ask the owner for the API token."},
+		Intent: "Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn.",
+		Steps: []guideStep{
+			{Op: "request_owner_action", Why: "File the request. kind SECRET for any credential: it says what is needed and where it goes, never the value, which the owner enters on the card.",
+				Example: map[string]interface{}{"kind": "SECRET", "title": "Cloudflare R2 keys for the backup bucket", "why": "The nightly backup uploads to R2.",
+					"secretSpecs": []interface{}{
+						map[string]interface{}{"name": "Access key ID", "envVar": "R2_ACCESS_KEY_ID"},
+						map[string]interface{}{"name": "Secret access key", "envVar": "R2_SECRET_ACCESS_KEY"},
+					}}},
+			{Op: "withdraw_owner_request", Optional: true, Why: "Withdraw it once you no longer need it, or release a delivered key."},
+		},
+		Rules: []string{
+			"A credential that comes in parts (an access key ID and its secret) is ONE SECRET request: list every part in secretSpecs. Never file one request per part: the owner would answer twice and could give one part and decline the other.",
+			"Each key in secretSpecs has its own name and its own envVar or filePath. They go to this session's runner, are delivered together or not at all, and are removed together when the task or session ends or after 7 days.",
+			"An env-var key is never in your own environment. Once the outcome arrives, run the command that needs the keys as `orbit secret exec NAME1 NAME2 -- <command>` (or that line with bg_run).",
+			"Never ask for a secret in chat, in notify or in a task comment.",
+		},
+		Done:    "The outcome arrives as a turn in this conversation: DONE names each key and how to use it, DECLINED carries the owner's reason.",
 		Related: []string{"finish-task"},
 	},
 	{

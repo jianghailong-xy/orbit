@@ -1,25 +1,49 @@
 import Foundation
+import CFNetwork
 import OrbitKit
 
-/// Manages the local runner this Mac may host — the native-only half. Reads ~/.orbit/config.json
-/// and runner.log, drives `launchctl` via `Process`, and can enroll this Mac in one app (device
-/// flow + self-approve, since we're already signed in as the user). All parsing/path logic is in
-/// OrbitKit and unit-tested; this is the IO/Process glue (macOS-only, hence Developer-ID, not MAS).
+/// Manages this Mac's background Orbit connection — the native-only half. Reads ~/.orbit/config.json
+/// and runner.log, drives `launchctl` via `Process`, and connects this Mac in one click (using this
+/// Mac's default name, automatically suffixing on any name conflict so existing machines are never
+/// silently replaced, writing `0600` config with `autoInstallEngines: true`, then downloading and
+/// starting the LaunchAgent). All parsing and path logic lives in OrbitKit and is unit-tested; this
+/// is the macOS IO/Process glue.
 @MainActor
 @Observable
 final class RunnerControl {
     private(set) var config: RunnerConfig?
+    /// Whether the LaunchAgent plist is on disk. Distinct from `status.running`: an installed but
+    /// stopped service still counts as installed (so the UI shows Start, not "Install service").
+    /// Stored and refreshed off-main so SwiftUI `body` passes never hit `FileManager.fileExists`.
+    private(set) var serviceInstalled: Bool
     private(set) var status: ServiceStatus = .notLoaded
     private(set) var serverRunner: Runner?
+    /// True when the local config belongs to this server, yet the server returned 404 for its id.
+    private(set) var serverRunnerMissing = false
     private(set) var logLines: [String] = []
 
     var enrolling = false
-    var enrollUserCode: String?
+    /// Human-readable progress while connecting or starting, shown in both the menu bar and window.
+    private(set) var enrollStage: String?
+    private(set) var unregistering = false
     var message: String?
     /// An install (download → verify → unpack → LaunchAgent) is under way.
     private(set) var installing = false
-    /// Why the last install put nothing in place, said for the runner manager's Try Again row.
+    /// Why the last install put nothing in place, said for the window's Try Again row.
     private(set) var installError: String?
+    /// Active proxy configuration read from the installed LaunchAgent plist (or pending before install).
+    private(set) var proxyConfig: RunnerProxyConfig = .disabled
+    /// Applying proxy changes to the LaunchAgent plist and reloading if running.
+    private(set) var savingProxy = false
+    /// Validation or file error from the last proxy edit.
+    private(set) var proxyError: String?
+
+    /// Fired after connect, install, or disconnect so the main app's machine list stays fresh.
+    var onRunnerChanged: (() -> Void)?
+
+    let defaultRunnerName: String
+    let hostName: String
+    let processorCount: Int
 
     private let paths: RunnerPaths
     private let uid: Int
@@ -32,76 +56,335 @@ final class RunnerControl {
         self.paths = RunnerEnvironment.paths(environment: ProcessInfo.processInfo.environment,
                                              userHome: NSHomeDirectory())
         self.uid = Int(getuid())
+        self.defaultRunnerName = LocalRunnerName.defaultName(localizedHostName: Host.current().localizedName)
+        let rawHost = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.hostName = rawHost.isEmpty ? self.defaultRunnerName : rawHost
+        self.processorCount = max(1, ProcessInfo.processInfo.processorCount)
         // Read the local config up front (a tiny file read) so `hasLocalRunner` is correct on the
-        // first render — the tray shows the runner's name immediately and the manager doesn't flash
-        // its enroll screen before the async `refresh()` lands.
-        self.config = RunnerEnvironment.readConfig(at: paths)
+        // first render — the tray shows this Mac's name immediately and the window doesn't flash
+        // its connect screen before the async `refresh()` lands.
+        let initialConfig = RunnerEnvironment.readConfig(at: paths)
+        self.config = initialConfig
+        let installedPlist = try? String(contentsOf: paths.plistFile, encoding: .utf8)
+        self.serviceInstalled = installedPlist != nil || FileManager.default.fileExists(atPath: paths.plistFile.path)
+        self.proxyConfig = LaunchdPlist.readProxy(
+            from: installedPlist,
+            serverURL: initialConfig?.serverUrl ?? baseURL.absoluteString
+        )
     }
 
     var hasLocalRunner: Bool { config != nil }
+    var serverURLString: String { baseURL.absoluteString }
+    var isStarting: Bool { enrolling || installing }
+    var isBusy: Bool { enrolling || installing || unregistering || savingProxy }
 
-    /// Whether the LaunchAgent plist is on disk. Distinct from `status.running`: an installed but
-    /// stopped service still counts as installed (so the UI shows Start, not "Install service").
-    var serviceInstalled: Bool { FileManager.default.fileExists(atPath: paths.plistFile.path) }
-
-    /// Where launchd has the agent on disk: its plist says (`LaunchdPlist.domain`).
-    private var domain: String {
-        LaunchdPlist.domain(installed: try? String(contentsOf: paths.plistFile, encoding: .utf8), uid: uid)
+    /// The Orbit server host name for display beside the "Bypass proxy for Orbit server" toggle.
+    var orbitServerHost: String? {
+        RunnerProxyConfig.serverHost(from: config?.serverUrl ?? baseURL.absoluteString)
     }
 
-    /// Re-read config + log, query the service state, and (if enrolled) the server-side record.
+    /// Whether `runnerID` is the server record for this Mac's local runner on the current server.
+    func matchesLocalRunner(_ runnerID: String) -> Bool {
+        guard let cfg = config, matchesCurrentServer else { return false }
+        return PublicID.storageKey(cfg.runnerId) == PublicID.storageKey(runnerID)
+    }
+
+    /// Reads the Mac's currently enabled manual system proxy (HTTP, HTTPS, or SOCKS5) if any.
+    func detectSystemProxy() -> RunnerProxyConfig? {
+        guard let raw = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+        return RunnerProxyConfig.fromSystemProxySettings(raw)
+    }
+
+    func clearProxyError() {
+        proxyError = nil
+    }
+
+    /// Whether the local `config.json` points at the Orbit server this app is currently signed into.
+    var matchesCurrentServer: Bool {
+        guard let config else { return true }
+        return LocalRunnerServerMatch.matches(configServerURL: config.serverUrl, appBaseURL: baseURL)
+    }
+
+    private struct LocalSnapshot: Sendable {
+        let config: RunnerConfig?
+        let serviceInstalled: Bool
+        let logLines: [String]?
+        let proxyConfig: RunnerProxyConfig?
+        let status: ServiceStatus
+    }
+
+    nonisolated private static func readLocalSnapshot(
+        paths: RunnerPaths,
+        baseURLString: String,
+        includeLogsAndProxy: Bool
+    ) async -> LocalSnapshot {
+        await Task.detached(priority: .userInitiated) {
+            let cfg = RunnerEnvironment.readConfig(at: paths)
+            let installed = FileManager.default.fileExists(atPath: paths.plistFile.path)
+            let logs: [String]?
+            let proxy: RunnerProxyConfig?
+            if includeLogsAndProxy {
+                logs = RunnerEnvironment.readLogTail(at: paths, lines: 200)
+                if installed, let plist = try? String(contentsOf: paths.plistFile, encoding: .utf8) {
+                    proxy = LaunchdPlist.readProxy(from: plist, serverURL: cfg?.serverUrl ?? baseURLString)
+                } else {
+                    proxy = nil
+                }
+            } else {
+                logs = nil
+                proxy = nil
+            }
+            let result = runLaunchctl(Launchctl.list())
+            let status = Launchctl.parseList(result.output)
+            return LocalSnapshot(
+                config: cfg,
+                serviceInstalled: installed,
+                logLines: logs,
+                proxyConfig: proxy,
+                status: status
+            )
+        }.value
+    }
+
+    nonisolated private static func checkServiceInstalled(at paths: RunnerPaths) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            FileManager.default.fileExists(atPath: paths.plistFile.path)
+        }.value
+    }
+
+    /// Where launchd has the agent on disk: its plist says (`LaunchdPlist.domain`).
+    nonisolated private static func readDomain(paths: RunnerPaths, uid: Int) async -> String {
+        await Task.detached(priority: .userInitiated) {
+            LaunchdPlist.domain(installed: try? String(contentsOf: paths.plistFile, encoding: .utf8), uid: uid)
+        }.value
+    }
+
+    private func applyLocalSnapshot(_ snapshot: LocalSnapshot) {
+        if config != snapshot.config { config = snapshot.config }
+        if serviceInstalled != snapshot.serviceInstalled { serviceInstalled = snapshot.serviceInstalled }
+        if let logs = snapshot.logLines, logLines != logs { logLines = logs }
+        if let proxy = snapshot.proxyConfig, proxyConfig != proxy { proxyConfig = proxy }
+        if status != snapshot.status { status = snapshot.status }
+    }
+
+    /// Lightweight refresh for the menu-bar popover: reads local config, plist presence, and
+    /// launchd state entirely off the main actor without touching `runner.log`, parsing the plist,
+    /// or fetching the server record.
+    func refreshTrayStatus() async {
+        let snapshot = await Self.readLocalSnapshot(
+            paths: paths,
+            baseURLString: baseURL.absoluteString,
+            includeLogsAndProxy: false
+        )
+        applyLocalSnapshot(snapshot)
+    }
+
+    /// Re-read config + log tail + plist proxy, query the service state, and (if connected to this
+    /// server) the server record. All disk I/O and `launchctl` run off the main actor.
     func refresh() async {
-        config = RunnerEnvironment.readConfig(at: paths)
-        logLines = RunnerEnvironment.readLogTail(at: paths, lines: 200)
-        let result = await Self.launchctl(Launchctl.list())
-        status = Launchctl.parseList(result.output)
-        if let id = config?.runnerId {
-            serverRunner = try? await api.runner(id)
+        let snapshot = await Self.readLocalSnapshot(
+            paths: paths,
+            baseURLString: baseURL.absoluteString,
+            includeLogsAndProxy: true
+        )
+        applyLocalSnapshot(snapshot)
+        if let cfg = config, matchesCurrentServer {
+            do {
+                let runner = try await api.runner(cfg.runnerId)
+                if serverRunner != runner { serverRunner = runner }
+                if serverRunnerMissing { serverRunnerMissing = false }
+            } catch APIError.http(404, _) {
+                if serverRunner != nil { serverRunner = nil }
+                if !serverRunnerMissing { serverRunnerMissing = true }
+            } catch {
+                if serverRunner != nil { serverRunner = nil }
+                if serverRunnerMissing { serverRunnerMissing = false }
+            }
+        } else {
+            if serverRunner != nil { serverRunner = nil }
+            if serverRunnerMissing { serverRunnerMissing = false }
         }
     }
 
-    /// Start the runner. First run on this Mac: the service isn't installed yet, so install it
-    /// (download the runner + write the LaunchAgent) — which also starts it. There's no separate
-    /// "Install" step in the UI; Start just does the right thing.
+    /// One-click connect / start: if this Mac isn't connected yet, connect with its default name
+    /// (automatically adding a numeric suffix if that name is already taken on the account); if the
+    /// background service isn't installed yet, download + install it; otherwise enable and bootstrap
+    /// the LaunchAgent.
     func start() async {
-        if !serviceInstalled {
+        if !hasLocalRunner {
+            await enroll(name: defaultRunnerName)
+            return
+        }
+        let installed = await Self.checkServiceInstalled(at: paths)
+        if serviceInstalled != installed { serviceInstalled = installed }
+        if !installed {
             await installService()
             return
         }
-        _ = await Self.launchctl(Launchctl.bootstrap(domain: domain, plistPath: paths.plistFile.path))
+        let targetDomain = await Self.readDomain(paths: paths, uid: uid)
+        _ = await Self.launchctl(Launchctl.enable(domain: targetDomain))
+        _ = await Self.launchctl(Launchctl.bootstrap(domain: targetDomain, plistPath: paths.plistFile.path))
         await refresh()
     }
 
-    // bootout and kickstart wait for the runner to leave, and with work in flight it first finishes
+    // bootout and kickstart wait for the service to leave, and with work in flight it first finishes
     // what it can: up to a minute (`LaunchdPlist.exitTimeOut`).
     func stop() async {
-        message = "Stopping. A runner with work in flight can take up to a minute."
-        _ = await Self.launchctl(Launchctl.bootout(domain: domain, plistPath: paths.plistFile.path))
+        message = "Stopping. Active sessions can take up to a minute to finish."
+        let targetDomain = await Self.readDomain(paths: paths, uid: uid)
+        _ = await Self.launchctl(Launchctl.bootout(domain: targetDomain, plistPath: paths.plistFile.path))
         message = nil
         await refresh()
     }
 
     func restart() async {
-        message = "Restarting. A runner with work in flight can take up to a minute."
-        _ = await Self.launchctl(Launchctl.kickstartRestart(domain: domain))
+        message = "Restarting. Active sessions can take up to a minute to finish."
+        let targetDomain = await Self.readDomain(paths: paths, uid: uid)
+        _ = await Self.launchctl(Launchctl.kickstartRestart(domain: targetDomain))
         message = nil
         await refresh()
     }
 
-    /// Install + start the background runner service entirely from the app — no Terminal. Downloads
-    /// the runner from this server's /dl (`APIClient.downloadRunner`: version.json, then this Mac's
+    /// Disconnect this Mac: stop and delete the LaunchAgent, best-effort remove the server record
+    /// (when pointing at this server), and remove `~/.orbit/config.json`.
+    func unregister() async {
+        guard let cfg = config, !unregistering else { return }
+        unregistering = true
+        message = "Disconnecting this Mac…"
+        defer { unregistering = false }
+
+        let targetDomain = await Self.readDomain(paths: paths, uid: uid)
+        _ = await Self.launchctl(Launchctl.bootoutService(domain: targetDomain))
+        _ = await Self.launchctl(Launchctl.bootout(domain: targetDomain, plistPath: paths.plistFile.path))
+        try? FileManager.default.removeItem(at: paths.plistFile)
+        if matchesCurrentServer {
+            try? await api.deleteRunner(cfg.runnerId)
+        }
+        try? FileManager.default.removeItem(at: paths.configFile)
+
+        config = nil
+        serviceInstalled = false
+        serverRunner = nil
+        serverRunnerMissing = false
+        status = .notLoaded
+        logLines = []
+        proxyConfig = .disabled
+        proxyError = nil
+        installError = nil
+        message = nil
+        onRunnerChanged?()
+    }
+
+    /// Persist proxy settings to the LaunchAgent plist (non-destructively) and reload launchd if
+    /// the service is currently loaded (`launchctl kickstart -k` does not re-read plist env vars).
+    @discardableResult
+    func saveProxy(_ proxy: RunnerProxyConfig) async -> Bool {
+        guard !isBusy else { return false }
+        if let validation = proxy.validationError() {
+            proxyError = validation
+            return false
+        }
+
+        savingProxy = true
+        proxyError = nil
+        message = nil
+        defer { savingProxy = false }
+
+        let serverURL = config?.serverUrl ?? baseURL.absoluteString
+        let installed = await Self.checkServiceInstalled(at: paths)
+        if serviceInstalled != installed { serviceInstalled = installed }
+        guard installed else {
+            proxyConfig = proxy
+            message = proxy.isEnabled
+                ? "Proxy settings saved. They will apply when the service starts."
+                : "Proxy disabled."
+            return true
+        }
+
+        do {
+            let installed = try String(contentsOf: paths.plistFile, encoding: .utf8)
+            guard let updated = LaunchdPlist.updatingProxy(in: installed, proxy: proxy, serverURL: serverURL) else {
+                proxyError = "Couldn't read the installed LaunchAgent plist."
+                return false
+            }
+            try Data(updated.utf8).write(to: paths.plistFile, options: .atomic)
+        } catch {
+            proxyError = "Couldn't save proxy settings — \(error.localizedDescription)"
+            return false
+        }
+
+        proxyConfig = proxy
+        let currentStatus = Launchctl.parseList(await Self.launchctl(Launchctl.list()).output)
+        guard currentStatus.loaded else {
+            status = currentStatus
+            message = proxy.isEnabled
+                ? "Proxy settings saved. They will apply on next start."
+                : "Proxy cleared."
+            return true
+        }
+
+        message = "Applying proxy settings. Active sessions can take up to a minute to finish."
+        let targetDomain = await Self.readDomain(paths: paths, uid: uid)
+        let bootedByLabel = await Self.launchctl(Launchctl.bootoutService(domain: targetDomain)).status == 0
+        let bootedByPath = bootedByLabel
+            ? false
+            : await Self.launchctl(Launchctl.bootout(domain: targetDomain, plistPath: paths.plistFile.path)).status == 0
+        _ = await Self.launchctl(Launchctl.enable(domain: targetDomain))
+
+        let maxAttempts = (bootedByLabel || bootedByPath) ? 65 : 3
+        var lastBootstrap: (status: Int32, output: String) = (Int32(-1), "")
+        for attempt in 0..<maxAttempts {
+            lastBootstrap = await Self.launchctl(Launchctl.bootstrap(domain: targetDomain, plistPath: paths.plistFile.path))
+            if lastBootstrap.status == 0 { break }
+            if attempt + 1 < maxAttempts {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+        await refresh()
+        if status.running {
+            message = proxy.isEnabled ? "Proxy settings applied and runner restarted." : "Proxy cleared and runner restarted."
+            await refreshUntilOnline()
+            onRunnerChanged?()
+            return true
+        } else {
+            let detail = lastBootstrap.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            proxyError = detail.isEmpty
+                ? "Proxy saved, but the service didn't restart."
+                : "Proxy saved, but launchctl failed: \(detail)"
+            message = nil
+            return false
+        }
+    }
+
+    /// Install + start the background service entirely from the app — no Terminal. Downloads the
+    /// binary from this server's /dl (`APIClient.downloadRunner`: version.json, then this Mac's
     /// `orbit-darwin-<arch>.gz`, checked against the manifest's sha256), unpacks it to the
-    /// user-writable `~/.orbit/bin/orbit` that the runner then updates itself, writes the LaunchAgent
-    /// plist (the Swift port of `orbit register`'s `installLaunchd`), then bootstraps it (RunAtLoad
-    /// starts it). A failed download or check installs nothing and leaves `installError`, which the
-    /// runner manager shows beside Try Again — this, once more.
-    func installService() async {
+    /// user-writable `~/.orbit/bin/orbit` that updates itself afterwards, writes the LaunchAgent
+    /// plist, then enables + bootstraps it (RunAtLoad starts it). A failed download or check
+    /// installs nothing and leaves `installError`, which the window shows beside Try Again.
+    func installService(proxy: RunnerProxyConfig? = nil) async {
         guard !installing else { return }
         installing = true
         installError = nil
         message = nil
-        defer { installing = false }
-        let staleDomain = domain   // the plist below replaces the record of where the old agent is
+        enrollStage = "Setting up background service…"
+        defer {
+            installing = false
+            if !enrolling { enrollStage = nil }
+        }
+        let existingPlist = try? String(contentsOf: paths.plistFile, encoding: .utf8)
+        let staleDomain = LaunchdPlist.domain(installed: existingPlist, uid: uid)
+        let serverURL = config?.serverUrl ?? baseURL.absoluteString
+        let effectiveProxy: RunnerProxyConfig
+        if let proxy {
+            effectiveProxy = proxy
+        } else if let existingPlist {
+            effectiveProxy = LaunchdPlist.readProxy(from: existingPlist, serverURL: serverURL)
+        } else {
+            effectiveProxy = proxyConfig
+        }
         do {
             let machine = Self.machineArchitecture()
             guard let platformKey = RunnerDownload.platformKey(machine: machine) else {
@@ -111,32 +394,52 @@ final class RunnerControl {
             let binFile = paths.binFile
             try await Task.detached { try RunnerDownload.unpack(gzip, to: binFile) }.value
 
+            enrollStage = "Starting background service…"
             let path = LoginPath.assemble(loginPath: await Self.loginShellPath(), home: NSHomeDirectory())
             let plist = LaunchdPlist.make(label: RunnerPaths.launchdLabel, programPath: paths.binFile.path,
                                           orbitHome: paths.home.path, home: NSHomeDirectory(),
-                                          path: path, logPath: paths.logFile.path)
+                                          path: path, logPath: paths.logFile.path,
+                                          proxyEnv: effectiveProxy.serviceEnvironment(serverURL: serverURL))
             try FileManager.default.createDirectory(at: paths.plistFile.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            try Data(plist.utf8).write(to: paths.plistFile)
+            try Data(plist.utf8).write(to: paths.plistFile, options: .atomic)
+            if !serviceInstalled { serviceInstalled = true }
+            proxyConfig = effectiveProxy
         } catch let error as RunnerDownloadError {
             installError = error.errorDescription
             return
         } catch {
-            installError = "Install failed — \(error.localizedDescription)"
+            installError = "Setup failed — \(error.localizedDescription)"
             return
         }
-        // bootout any stale instance first so a reinstall replaces it cleanly; bootstrap loads +
-        // starts (RunAtLoad). bootout failing (nothing loaded) is expected and ignored.
-        _ = await Self.launchctl(Launchctl.bootout(domain: staleDomain, plistPath: paths.plistFile.path))
-        let r = await Self.launchctl(Launchctl.bootstrap(domain: domain, plistPath: paths.plistFile.path))
+        // bootout any stale instance first so a reinstall replaces it cleanly; enable clears any
+        // prior disabled state, and bootstrap retries briefly while an old instance finishes draining.
+        let bootedByLabel = await Self.launchctl(Launchctl.bootoutService(domain: staleDomain)).status == 0
+        let bootedByPath = bootedByLabel
+            ? false
+            : await Self.launchctl(Launchctl.bootout(domain: staleDomain, plistPath: paths.plistFile.path)).status == 0
+        let targetDomain = await Self.readDomain(paths: paths, uid: uid)
+        _ = await Self.launchctl(Launchctl.enable(domain: targetDomain))
+
+        let maxAttempts = (bootedByLabel || bootedByPath) ? 30 : 3
+        var lastBootstrap: (status: Int32, output: String) = (Int32(-1), "")
+        for attempt in 0..<maxAttempts {
+            lastBootstrap = await Self.launchctl(Launchctl.bootstrap(domain: targetDomain, plistPath: paths.plistFile.path))
+            if lastBootstrap.status == 0 { break }
+            if attempt + 1 < maxAttempts {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
         await refresh()
         if status.running {
-            message = "Runner service installed and started."
+            message = "Connected and running."
         } else {
-            let detail = r.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            message = detail.isEmpty ? "Runner service installed." : "Service installed; launchctl: \(detail)"
+            let detail = lastBootstrap.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            message = detail.isEmpty ? "Background service installed." : "Service installed; launchctl: \(detail)"
         }
+        enrollStage = "Waiting for connection…"
         await refreshUntilOnline()
+        onRunnerChanged?()
     }
 
     /// The server reads this machine online from its first heartbeat, a moment after the service
@@ -159,24 +462,34 @@ final class RunnerControl {
     /// The plist is written once the runner has drained, so an app that quits during the drain has
     /// changed nothing and the next launch starts over.
     func migrateLaunchAgent() async {
-        let installed = try? String(contentsOf: paths.plistFile, encoding: .utf8)   // nil: no service
-        guard let plist = LaunchdPlist.migrated(from: installed) else { return }
+        let paths = self.paths
+        let installed = await Task.detached(priority: .utility) {
+            try? String(contentsOf: paths.plistFile, encoding: .utf8)
+        }.value   // nil: no service
+        guard let plist = LaunchdPlist.migrated(from: installed) else {
+            await refreshTrayStatus()
+            return
+        }
         let list = await Self.launchctl(Launchctl.list())
         let service = Launchctl.parseList(list.output)
         guard service.loaded else {
             try? Data(plist.utf8).write(to: paths.plistFile)
+            await refreshTrayStatus()
             return
         }
         let plistPath = paths.plistFile.path
-        let domain = self.domain
-        let bootedOut = await Self.drainAndBootOut(domain: domain, plistPath: plistPath, pid: service.pid)
+        let targetDomain = LaunchdPlist.domain(installed: installed, uid: uid)
+        let bootedOut = await Self.drainAndBootOut(domain: targetDomain, plistPath: plistPath, pid: service.pid)
         try? Data(plist.utf8).write(to: paths.plistFile)
         // Nothing to boot out: the owner stopped the runner while it drained, and it stays stopped.
-        guard bootedOut else { return }
+        guard bootedOut else {
+            await refreshTrayStatus()
+            return
+        }
         // bootout can return while the runner is still draining, and bootstrap fails until it has
         // exited, so keep trying a little longer.
         for _ in 0..<30 {
-            if await Self.launchctl(Launchctl.bootstrap(domain: domain, plistPath: plistPath)).status == 0 { break }
+            if await Self.launchctl(Launchctl.bootstrap(domain: targetDomain, plistPath: plistPath)).status == 0 { break }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
         await refresh()
@@ -200,49 +513,116 @@ final class RunnerControl {
         }.value
     }
 
-    /// One-app enrollment: start the device flow, self-approve (we're the signed-in user), poll
-    /// for the credential, write config.json, then download, install + start the runner service —
-    /// the whole "set up a runner on this Mac" with no Terminal.
-    func enroll(name: String) async {
-        enrolling = true
-        defer { enrolling = false; enrollUserCode = nil }
-        do {
-            let start = try await api.deviceStart(
-                DeviceStartRequest(name: name, hostname: name, maxConcurrent: 4, version: "macos-client"))
-            enrollUserCode = start.userCode
-            try await api.approveDevice(userCode: start.userCode)
+    /// One-click connect: verify `~/.orbit` is writable, pick an unused name (automatically adding
+    /// a numeric suffix on conflict without interrupting the user or replacing another machine),
+    /// self-approve as the signed-in user, poll immediately for the credential, write `0600` config
+    /// with `autoInstallEngines: true`, then download and start the background service.
+    func enroll(name: String, proxy: RunnerProxyConfig? = nil) async {
+        guard !enrolling, !installing else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            message = "Name can't be empty."
+            return
+        }
+        if let proxy {
+            if !proxy.isEnabled {
+                proxyError = "Enter a proxy URL (for example http://127.0.0.1:7890)."
+                return
+            }
+            if let validation = proxy.validationError() {
+                proxyError = validation
+                return
+            }
+        }
 
-            let interval = max(1, start.interval)
-            let rounds = max(1, start.expiresIn / interval)
-            for _ in 0..<rounds {
-                try await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
-                let poll = try await api.devicePoll(deviceCode: start.deviceCode)
-                switch poll.deviceStatus {
-                case .approved:
-                    guard let rid = poll.runnerId, let token = poll.runnerToken else { continue }
-                    let cfg = RunnerConfig(serverUrl: baseURL.absoluteString, runnerId: rid,
-                                           runnerToken: token, name: poll.name ?? name,
-                                           labels: nil, maxConcurrent: 4, workDir: nil)
-                    try writeConfig(cfg)
-                    config = cfg
-                    await installService()   // download + verify the runner, write + load the LaunchAgent
-                    return
-                case .expired:
-                    message = "Enrollment expired — try again."
-                    return
-                case .pending, .none:
+        enrolling = true
+        message = nil
+        proxyError = nil
+        installError = nil
+        enrollStage = "Checking local storage…"
+        defer {
+            enrolling = false
+            enrollStage = nil
+        }
+
+        do {
+            try RunnerEnvironment.checkConfigStorageWritable(at: paths)
+            enrollStage = "Connecting this Mac…"
+            var knownNames = (try? await api.runners().map(\.name)) ?? []
+
+            for _ in 0..<5 {
+                let candidate = LocalRunnerName.nextAvailable(base: trimmed, existingNames: knownNames)
+                let start = try await api.deviceStart(
+                    DeviceStartRequest(name: candidate, hostname: hostName,
+                                       maxConcurrent: processorCount, version: "macos-client"))
+
+                // Double-check against the server in case another machine registered concurrently.
+                let info = try await api.deviceEnrollment(userCode: start.userCode)
+                if info.nameConflict == true {
+                    try? await api.denyDevice(userCode: start.userCode)
+                    knownNames.append(candidate)
                     continue
                 }
+
+                try await approveAndFinish(
+                    userCode: start.userCode,
+                    deviceCode: start.deviceCode,
+                    interval: start.interval,
+                    expiresIn: start.expiresIn,
+                    requestedName: candidate,
+                    proxy: proxy
+                )
+                return
             }
-            message = "Enrollment timed out."
+
+            message = "Couldn't pick an unused name — try renaming this Mac."
         } catch {
-            message = "Enrollment failed — \(APIClient.failureReason(error))"
+            message = "Couldn't connect — \(APIClient.failureReason(error))"
         }
     }
 
-    private func writeConfig(_ cfg: RunnerConfig) throws {
-        try FileManager.default.createDirectory(at: paths.home, withIntermediateDirectories: true)
-        try JSONEncoder().encode(cfg).write(to: paths.configFile)
+    private func approveAndFinish(userCode: String, deviceCode: String, interval: Int,
+                                  expiresIn: Int, requestedName: String,
+                                  proxy: RunnerProxyConfig?) async throws {
+        try await api.approveDevice(userCode: userCode)
+
+        let step = max(1, interval)
+        let rounds = max(1, expiresIn / step)
+        for round in 0..<rounds {
+            // First poll runs immediately since approveDevice just succeeded synchronously.
+            if round > 0 {
+                try await Task.sleep(nanoseconds: UInt64(step) * 1_000_000_000)
+            }
+            let poll = try await api.devicePoll(deviceCode: deviceCode)
+            switch poll.deviceStatus {
+            case .approved:
+                guard let rid = poll.runnerId, let token = poll.runnerToken else { continue }
+                let cfg = RunnerConfig(
+                    serverUrl: baseURL.absoluteString,
+                    runnerId: rid,
+                    runnerToken: token,
+                    name: poll.name ?? requestedName,
+                    labels: nil,
+                    maxConcurrent: processorCount,
+                    workDir: nil,
+                    autoInstallEngines: true
+                )
+                try RunnerEnvironment.writePrivateConfig(cfg, to: paths)
+                config = cfg
+                serverRunnerMissing = false
+                await installService(proxy: proxy)   // download + verify the binary, write + load the LaunchAgent
+                return
+            case .denied:
+                message = "Connection was denied."
+                return
+            case .expired:
+                message = "Connection timed out — try again."
+                return
+            case .pending, .none:
+                continue
+            }
+        }
+        message = "Connection timed out."
     }
 
     /// The user's login-shell PATH (`$SHELL -lc 'printf %s "$PATH"'`), so the launchd service can
@@ -276,17 +656,19 @@ final class RunnerControl {
 
     /// Run `/bin/launchctl` off the main actor; returns (exit code, combined output).
     nonisolated private static func launchctl(_ args: [String]) async -> (status: Int32, output: String) {
-        await Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-            process.arguments = args
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do { try process.run() } catch { return (Int32(-1), "") }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
-        }.value
+        await Task.detached { runLaunchctl(args) }.value
+    }
+
+    nonisolated private static func runLaunchctl(_ args: [String]) -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do { try process.run() } catch { return (Int32(-1), "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 }

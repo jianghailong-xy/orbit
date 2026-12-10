@@ -198,6 +198,108 @@ func mountedWorktrees(vol, rootfs string, m []mountEntry, alive func(int, string
 	return out
 }
 
+func lostRecordFile(dir *os.File, id string, flags int) (*os.File, error) {
+	return mountSideFile(dir, id, ".lost.json", flags)
+}
+
+// ledgerFile is the daemon's ledger (mount_ledger.go), beside its lost record.
+func ledgerFile(dir *os.File, id string, flags int) (*os.File, error) {
+	return mountSideFile(dir, id, ".lost.log", flags)
+}
+
+func mountSideFile(dir *os.File, id, suffix string, flags int) (*os.File, error) {
+	if !validMountID(id) {
+		return nil, fmt.Errorf("invalid mount id")
+	}
+	fd, err := unix.Openat(int(dir.Fd()), id+suffix, flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), id+suffix)
+	s, err := f.Stat()
+	if err != nil || !s.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("invalid %s mount record", suffix)
+	}
+	return f, nil
+}
+
+// removeLostRecords removes the list and the ledger a mount's daemon left.
+func removeLostRecords(dir *os.File, id string) {
+	_ = unix.Unlinkat(int(dir.Fd()), id+".lost.json", 0)
+	_ = unix.Unlinkat(int(dir.Fd()), id+".lost.log", 0)
+}
+
+// lostRecord is what a write-behind daemon leaves beside its mount record (plan W3): the journal
+// entries it had no reply for when it stopped taking changes. ctl creates the file empty; only the
+// daemon writes Final, once no new change can enter its journal, so an empty, torn or unfinished
+// file says the list is unknown, never that nothing was lost. A daemon killed before it wrote one
+// leaves its ledger (mount_ledger.go) instead.
+type lostRecord struct {
+	Final     bool             `json:"final"`
+	Unapplied []unappliedEntry `json:"unapplied"`
+}
+
+// readLostRecord returns the mount's unapplied entries and whether the list is final: the one the
+// daemon left, or, once a daemon that could not leave one is gone, the one in its ledger.
+func readLostRecord(dir *os.File, id string) ([]unappliedEntry, bool) {
+	return readLostList(dir, id, recordedDaemonRunning(dir, id))
+}
+
+// recordedDaemonRunning says whether the daemon the mount's record names still runs. A missing
+// record says it does not: only ctl removes one, once its daemon is gone.
+func recordedDaemonRunning(dir *os.File, id string) bool {
+	f, err := recordFile(dir, id, unix.O_RDONLY)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	r, err := readRecord(f)
+	return err == nil && daemonAlive(r.PID, id)
+}
+
+// readLostList reads the daemon's final list, or, when it left none and no longer runs, the list
+// its ledger gives. While it runs, its ledger still changes and says nothing final.
+func readLostList(dir *os.File, id string, running bool) ([]unappliedEntry, bool) {
+	if unapplied, ok := readFinalLost(dir, id); ok {
+		return unapplied, true
+	}
+	if running {
+		return nil, false
+	}
+	f, err := ledgerFile(dir, id, unix.O_RDONLY)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	return parseLedger(io.LimitReader(f, ledgerMax))
+}
+
+func readFinalLost(dir *os.File, id string) ([]unappliedEntry, bool) {
+	f, err := lostRecordFile(dir, id, unix.O_RDONLY)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 4<<20))
+	if err != nil || len(b) == 0 {
+		return nil, false
+	}
+	var r lostRecord
+	if json.Unmarshal(b, &r) != nil || !r.Final {
+		return nil, false
+	}
+	return r.Unapplied, true
+}
+
+// unappliedList is entries as a JSON array, never null: an empty list is known, not absent.
+func unappliedList(entries []unappliedEntry) []unappliedEntry {
+	if entries == nil {
+		return []unappliedEntry{}
+	}
+	return entries
+}
+
 func clearRunMountRecords(vol string) error {
 	dir, err := openRecords(vol)
 	if err != nil {
@@ -209,6 +311,14 @@ func clearRunMountRecords(vol string) error {
 		return err
 	}
 	for _, name := range names {
+		if id, ok := strings.CutSuffix(name, ".lost.json"); ok && validMountID(id) {
+			_ = unix.Unlinkat(int(dir.Fd()), name, 0)
+			continue
+		}
+		if id, ok := strings.CutSuffix(name, ".lost.log"); ok && validMountID(id) {
+			_ = unix.Unlinkat(int(dir.Fd()), name, 0)
+			continue
+		}
 		if id, ok := strings.CutSuffix(name, ".json"); ok && validMountID(id) {
 			if err := unix.Unlinkat(int(dir.Fd()), name, 0); err != nil {
 				return err

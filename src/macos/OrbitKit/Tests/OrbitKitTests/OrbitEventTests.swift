@@ -248,6 +248,38 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertEqual(failedSandbox?.summary, "orbit-sandbox · pod evicted")
     }
 
+    func testWrittenNoticeReconcilesQueuedSandboxesOnceTheyLeaveQueue() {
+        let queuedText = "Sandbox 3gV702ZoFMWO5M1Dh9i5Dx is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees."
+
+        let stillQueued = OrbitEvent.parseWrittenNotice(queuedText) { _ in
+            SessionSandbox(id: "3gV702ZoFMWO5M1Dh9i5Dx", state: "QUEUED", kind: "LINUX")
+        }
+        XCTAssertEqual(stillQueued?.title, "Sandbox queued")
+        XCTAssertEqual(stillQueued?.summary, "Position 1 · waiting for room")
+
+        let starting = OrbitEvent.parseWrittenNotice(queuedText) { _ in
+            SessionSandbox(id: "3gV702ZoFMWO5M1Dh9i5Dx", state: "STARTING", kind: "LINUX")
+        }
+        XCTAssertEqual(starting?.title, "Sandbox starting")
+        XCTAssertEqual(starting?.summary, "Left queue · starting")
+        XCTAssertEqual(starting?.tone, .neutral)
+        XCTAssertEqual(starting?.facts.first, OrbitEventFact(label: "Status", value: "Starting"))
+
+        let running = OrbitEvent.parseWrittenNotice(queuedText) { _ in
+            SessionSandbox(id: "3gV702ZoFMWO5M1Dh9i5Dx", state: "RUNNING", kind: "LINUX")
+        }
+        XCTAssertEqual(running?.title, "Sandbox running")
+        XCTAssertEqual(running?.summary, "Left queue · running")
+        XCTAssertEqual(running?.tone, .ok)
+
+        let failed = OrbitEvent.parseWrittenNotice(queuedText) { _ in
+            SessionSandbox(id: "3gV702ZoFMWO5M1Dh9i5Dx", state: "FAILED", kind: "LINUX", failure: "SANDBOX_NO_CAPACITY: too large.")
+        }
+        XCTAssertEqual(failed?.title, "Sandbox failed")
+        XCTAssertEqual(failed?.summary, "too large")
+        XCTAssertEqual(failed?.tone, .error)
+    }
+
     func testTheRowAsksTheWrittenLineAfterTheGenericOneAndBeforeTheBubble() throws {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         var code: String?

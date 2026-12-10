@@ -20,7 +20,9 @@ const (
 	entryCap       = 250000   // net created entries per mount
 	entryBytes     = 4 << 10  // what one created entry counts toward the growth cap
 
-	opsPerSecond, opsBurst           = 1000, 2000
+	// Operations a mount's requests may apply, counted per file: a BULKWRITE or BULKUNLINK draws one
+	// per entry (W4, owner's decision of 2026-12-09 to relax §4; plan §3.4 W4 asks for 10,000/s).
+	opsPerSecond, opsBurst           = 10000, 20000
 	prefetchPerSecond, prefetchBurst = 1000, 2000
 	fsyncPerSecond, fsyncBurst       = 20, 40
 	walkPerSecond, walkBurst         = 25000, 100000
@@ -32,7 +34,7 @@ const (
 	runnerWriteBytesPerSecond = 128 << 20
 	runnerReadBytesPerSecond  = 256 << 20
 
-	maxInFlight     = 32
+	maxInFlight     = 256
 	renameWalkCap   = 10000
 	listingCap      = 100000
 	treeCap         = 500000

@@ -59,8 +59,6 @@ export interface AndroidPushPayload {
   watchID?: string;
   generation?: number;
   wikiSpaceID?: string;
-  /** `kind: 'terminal-login'`: the terminal sign-in waiting for the owner's Approve (docs/terminal-session-design.md). */
-  terminalLoginID?: string;
 }
 
 /** Browser Web Push contract (docs/web-push-design.md). The push message's data is JSON of WebPushMessage. */

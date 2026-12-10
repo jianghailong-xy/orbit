@@ -423,3 +423,77 @@ func TestClaudeCommandArgsTurnOffAccountSuppliedCapability(t *testing.T) {
 		}
 	}
 }
+
+// POLICY_GATE and LANDING_VERIFIER sessions run unattended under Claude Code: they keep the
+// permission_prompt bridge, pre-allow their read-only/verification tools without exposing general
+// Orbit CLI write commands, default to auto permission mode when unset, and POLICY_GATE disallows
+// file-editing built-in tools so it cannot mutate the repository.
+func TestClaudeCommandArgsLandingRolesUnattendedAndIsolated(t *testing.T) {
+	t.Run("POLICY_GATE", func(t *testing.T) {
+		job := claudeSpawnJob(t)
+		job.OpenedBy = openedByPolicyGate
+		job.Agent.PermissionMode = ""
+		job.Agent.AllowedTools = []string{"mcp__orbit__*"}
+		args := claudeCommandArgs(job, t.TempDir(), true)
+
+		if !containsArgs(args, []string{"--permission-mode", "auto"}) {
+			t.Fatalf("POLICY_GATE argv missing --permission-mode auto: %v", args)
+		}
+		if !containsArgs(args, []string{"--permission-prompt-tool", claudeToolName("permission_prompt")}) {
+			t.Fatalf("POLICY_GATE argv missing --permission-prompt-tool: %v", args)
+		}
+		allowed := argValue(args, "--allowedTools")
+		for _, want := range []string{
+			"ToolSearch", "Read", "Grep", "Glob",
+			claudeToolName("wiki_search"),
+			claudeToolName("wiki_read"),
+			claudeToolName("wiki_get"),
+			claudeToolName(policyGateSubmitPlanTool),
+			claudeToolName(policyGateRecordVerdictTool),
+		} {
+			if !strings.Contains(","+allowed+",", ","+want+",") {
+				t.Errorf("POLICY_GATE --allowedTools missing %q: %s", want, allowed)
+			}
+		}
+		if strings.Contains(allowed, "Bash(") {
+			t.Errorf("POLICY_GATE --allowedTools must not pre-approve general Orbit CLI Bash rules: %s", allowed)
+		}
+		disallowed := argValue(args, "--disallowedTools")
+		for _, editTool := range subagentReadonlyDisallowed {
+			if !strings.Contains(","+disallowed+",", ","+editTool+",") {
+				t.Errorf("POLICY_GATE --disallowedTools missing %q: %s", editTool, disallowed)
+			}
+		}
+	})
+
+	t.Run("LANDING_VERIFIER", func(t *testing.T) {
+		job := claudeSpawnJob(t)
+		job.OpenedBy = openedByLandingVerifier
+		job.Agent.PermissionMode = "auto"
+		job.Agent.AllowedTools = []string{"mcp__orbit__*"}
+		args := claudeCommandArgs(job, t.TempDir(), true)
+
+		if !containsArgs(args, []string{"--permission-mode", "auto"}) {
+			t.Fatalf("LANDING_VERIFIER argv missing --permission-mode auto: %v", args)
+		}
+		if !containsArgs(args, []string{"--permission-prompt-tool", claudeToolName("permission_prompt")}) {
+			t.Fatalf("LANDING_VERIFIER argv missing --permission-prompt-tool: %v", args)
+		}
+		allowed := argValue(args, "--allowedTools")
+		for _, want := range []string{
+			"ToolSearch", "Read", "Grep", "Glob",
+			claudeToolName("file_upload"),
+			claudeToolName("bg_run"),
+			claudeToolName("sandbox_create"),
+			claudeToolName("browser_open"),
+			claudeToolName(verifierReportStepResultTool),
+		} {
+			if !strings.Contains(","+allowed+",", ","+want+",") {
+				t.Errorf("LANDING_VERIFIER --allowedTools missing %q: %s", want, allowed)
+			}
+		}
+		if strings.Contains(allowed, "Bash(") {
+			t.Errorf("LANDING_VERIFIER --allowedTools must not pre-approve general Orbit CLI Bash rules: %s", allowed)
+		}
+	})
+}

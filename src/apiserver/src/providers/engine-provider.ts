@@ -298,6 +298,8 @@ export interface EngineProviderSeedAnchor {
   role: string;
   sessionId: string;
   title: string;
+  /** When true (project task anchors), an unpinned start inherits the anchor session's model by default. */
+  inheritModel?: boolean;
 }
 
 /** What a workspace's next session starts on when nothing is named (workspace-provider.ts). */
@@ -305,6 +307,8 @@ export interface EngineProviderSeed {
   engine: AgentProvider | null;
   provider: string;
   providerBuiltin: boolean;
+  /** The model that session runs on (Session.model), inherited when an anchor opts in. */
+  model?: string | null;
   /** Set when the seed is an anchor session's (start-anchor.ts). */
   anchor?: EngineProviderSeedAnchor;
 }
@@ -475,13 +479,14 @@ async function fromAnchor(
     if (e instanceof BadRequestException) throw refuse(httpMessage(e));
     throw e;
   }
-  if (credential.kind === 'legacy-dsh') return dshOnDefaultKey(deps.db, ownerId, model);
+  const resolvedModel = model ?? (anchor.inheritModel ? (seed.model?.trim() || undefined) : undefined);
+  if (credential.kind === 'legacy-dsh') return dshOnDefaultKey(deps.db, ownerId, resolvedModel);
   const engines = resolvedCredentialEngines(credential);
   if (seed.engine && !engines.includes(seed.engine)) {
     throw refuse(engineIncompatibleMessage(seed.provider, seed.engine, engines));
   }
   const engine = seed.engine ?? defaultEngine(credential, seed.provider);
-  return { engine, ...storedSlug(credential), credential, model };
+  return { engine, ...storedSlug(credential), credential, model: resolvedModel };
 }
 
 function httpMessage(e: BadRequestException): string {

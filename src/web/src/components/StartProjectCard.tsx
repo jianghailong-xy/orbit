@@ -29,6 +29,7 @@ import type {
 } from '@orbit/shared';
 import {
   LANDING_POLICY_SETTINGS_COPY,
+  START_ADD_LANDING_POLICY,
   START_LANDING_POLICY_COPY,
 } from '../lib/landingPolicy';
 import './LandingPolicy.css';
@@ -276,7 +277,8 @@ export function startBody(
     // With a main line only: the door refuses AGENT_PUSH anywhere else (409
     // DELIVERY_MODE_NEEDS_MAIN_LINE), and a card that offered no choice records none.
     ...(draft.line === 'MAIN' && draft.deliveryMode ? { deliveryMode: draft.deliveryMode } : {}),
-    ...(draft.landingPolicy
+    // A policy the owner added on the card (`START_ADD_LANDING_POLICY`) and left blank is none.
+    ...(draft.landingPolicy && (request.settings.landingPolicy || draft.landingPolicy.policyText.trim())
       ? {
           landingPolicy: {
             ...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),
@@ -852,6 +854,23 @@ export function StartProjectCard({
               </div>
             ) : null}
           </div>
+          {/* A runner older than the landing policy sends none: on a project with a repository the
+              owner can still write one here and seal it at Start, which turns the card to the
+              policy's rows with its editor open. */}
+          {editable && draft.upstream !== null ? (
+            <div className="start-card-add-policy">
+              <button
+                type="button"
+                className="start-card-link"
+                onClick={() => {
+                  set({ landingPolicy: { authority: 'ASK_OWNER', policyText: '' } });
+                  setEditing('policy');
+                }}
+              >
+                {START_ADD_LANDING_POLICY}
+              </button>
+            </div>
+          ) : null}
         </div>
         )}
         <p className="start-card-note">

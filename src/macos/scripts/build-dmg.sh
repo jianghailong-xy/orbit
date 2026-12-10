@@ -21,7 +21,7 @@ if [ "$(echo $ARCHS | wc -w)" -gt 1 ]; then archtag="universal"; else archtag="$
 dmg="$out/$APP_NAME-v$VERSION-$archtag.dmg"   # filename carries the v-prefixed version (matches the git tag)
 zip="$out/$APP_NAME-v$VERSION-$archtag.zip"   # zipped .app = Sparkle update-channel payload
 # Sparkle auto-update config; injected into Info.plist only when SU_PUBLIC_ED_KEY is set (release).
-SU_FEED_URL="${SU_FEED_URL:-https://jianghailong-xy.github.io/orbit/appcast.xml}"
+SU_FEED_URL="${SU_FEED_URL:-https://dl.orbitd.io/appcast.xml}"
 SU_PUBLIC_ED_KEY="${SU_PUBLIC_ED_KEY:-8huUODCPnWSupH+g30/RWaCGOCeRzRY/oAlShNuIzm4=}"   # EdDSA public key (not secret)
 # Share to Orbit (docs/share-to-orbit-design.md §3.3): the App Group the app and OrbitShare.appex share.
 # A Developer ID build has no provisioning profile, so the group is the team-prefixed <TEAMID>.io.orbitd.app;
@@ -41,8 +41,8 @@ cp "$bin" "$app/Contents/MacOS/$APP_NAME"
 iconset="$out/AppIcon.iconset"; rm -rf "$iconset"; mkdir -p "$iconset"
 cp "$here/../Assets.xcassets/AppIcon.appiconset/"icon_*.png "$iconset/"
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
-# The Mermaid build that draws a wiki document's diagrams (WikiDiagram.swift), and its license: the package's resources.
-cp "$pkg/Sources/OrbitApp/Resources/mermaid.min.js" "$pkg/Sources/OrbitApp/Resources/mermaid-LICENSE.txt" "$app/Contents/Resources/"
+# The beautiful-mermaid build that draws a wiki document's diagrams (WikiDiagram.swift), and its license: the package's resources.
+cp "$pkg/Sources/OrbitApp/Resources/beautiful-mermaid.min.js" "$pkg/Sources/OrbitApp/Resources/beautiful-mermaid-LICENSE.txt" "$app/Contents/Resources/"
 # The web's brand blue as the app's accent (board docs/mocks/macos-web-alignment, Shared foundation: Brand colour): the
 # asset catalog's AccentColor (#3370FF, dark #5B8CFF), compiled where Xcode's actool is. Without actool (a
 # Command Line Tools-only Mac) the app keeps the reader's system accent, as before.

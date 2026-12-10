@@ -54,6 +54,7 @@ import {
 import type { PolicyGateDiffMetadata } from './policy-gate';
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
+import { readProjectLandingPolicySummary } from './project-landing-policy';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
@@ -141,6 +142,9 @@ export interface CandidateJobSettledEvent {
   errorDetail?: unknown;
   conflicts?: string[];
   checks?: unknown;
+  changedPaths?: string[];
+  diffStat?: string | null;
+  diffExcerpt?: string | null;
 }
 
 /**
@@ -889,6 +893,35 @@ export class LandingCandidateService {
           },
           select: { id: true },
         });
+        // Persist prepare-diff metadata on the PREPARE_CANDIDATE job ledger (idempotent ON CONFLICT DO NOTHING)
+        // so Policy Gate retries can reconstruct the exact diff context even without a caller-supplied diffOverride.
+        const diffOverridePaths = input.diffOverride?.changedPaths?.filter((p) => p.trim().length > 0) ?? [];
+        if (diffOverridePaths.length > 0 || input.diffOverride?.diffStat || input.diffOverride?.diffText) {
+          const prepareJob = await tx.projectIntegrationJob.findFirst({
+            where: { landingId: candidate.landingId, kind: 'PREPARE_CANDIDATE' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { id: true, claimGeneration: true },
+          });
+          if (prepareJob) {
+            await appendIntegrationJobEvent(tx, {
+              jobId: prepareJob.id,
+              key: 'prepare-diff',
+              kind: 'RESULT',
+              claim: prepareJob.claimGeneration,
+              phase: 'VERIFY',
+              actor: { type: 'RUNNER' },
+              data: {
+                changedPaths: diffOverridePaths,
+                ...(input.diffOverride?.diffStat ? { diffStat: input.diffOverride.diffStat } : {}),
+                ...(input.diffOverride?.diffText ? { diffExcerpt: input.diffOverride.diffText } : {}),
+              },
+              text: diffOverridePaths.length > 0
+                ? `Prepared candidate diff (${diffOverridePaths.length} ${diffOverridePaths.length === 1 ? 'file' : 'files'} changed).`
+                : 'Prepared candidate diff.',
+              at: now,
+            });
+          }
+        }
         return {
           alreadyTerminal: false,
           candidate,
@@ -1389,21 +1422,24 @@ export class LandingCandidateService {
     if (!project) throw new NotFoundException('project not found');
 
     const now = input.now ?? new Date();
-    const candidates = await this.prisma.projectLandingCandidate.findMany({
-      where: {
-        projectId: input.projectId,
-        ownerId: input.ownerId,
-        ...(input.candidateId ? { id: input.candidateId } : {}),
-        ...(input.state ? { state: input.state } : {}),
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 50,
-    });
+    const [landingPolicy, candidates] = await Promise.all([
+      readProjectLandingPolicySummary(this.prisma, input.projectId),
+      this.prisma.projectLandingCandidate.findMany({
+        where: {
+          projectId: input.projectId,
+          ownerId: input.ownerId,
+          ...(input.candidateId ? { id: input.candidateId } : {}),
+          ...(input.state ? { state: input.state } : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 50,
+      }),
+    ]);
     if (input.candidateId && candidates.length === 0) {
       throw new NotFoundException('landing candidate not found');
     }
     if (candidates.length === 0) {
-      return { projectId: input.projectId, candidates: [] };
+      return { projectId: input.projectId, landingPolicy, candidates: [] };
     }
 
     const candidateIds = candidates.map((c) => c.id);
@@ -1541,7 +1577,7 @@ export class LandingCandidateService {
       };
     });
 
-    return { projectId: input.projectId, candidates: dtos };
+    return { projectId: input.projectId, landingPolicy, candidates: dtos };
   }
 
   /**
@@ -2196,6 +2232,16 @@ export class LandingCandidateService {
         : event.state === 'CONFLICT'
           ? 'CONFLICT'
           : 'FAILED';
+      const hasPreparedDiff = (event.changedPaths?.length ?? 0) > 0
+        || Boolean(event.diffStat)
+        || Boolean(event.diffExcerpt);
+      const diffOverride: Partial<PolicyGateDiffMetadata> | undefined = outcome === 'READY' && hasPreparedDiff
+        ? {
+            ...(event.changedPaths?.length ? { changedPaths: event.changedPaths } : {}),
+            ...(event.diffStat ? { diffStat: event.diffStat } : {}),
+            ...(event.diffExcerpt ? { diffText: event.diffExcerpt } : {}),
+          }
+        : undefined;
       await this.onPrepareCompleted({
         ownerId: event.ownerId,
         candidateId: candidate.id,
@@ -2205,6 +2251,7 @@ export class LandingCandidateService {
         candidateTreeSha: event.testedTreeSha ?? null,
         conflicts: event.conflicts ?? [],
         errorDetail: event.errorCode ?? undefined,
+        ...(diffOverride ? { diffOverride } : {}),
       });
       return;
     }

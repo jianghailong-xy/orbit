@@ -61,11 +61,13 @@ struct OwnerRequestCard: View {
     @State private var resend: ((Bool) -> Void)?
     var onChat: ((OwnerRequest) -> Void)? = nil
 
-    private enum Field: Hashable { case secret, answer, reason, gitName, gitEmail }
+    private enum Field: Hashable { case secret, key(Int), answer, reason, gitName, gitEmail }
 
     /// The key being typed lives here and nowhere else: not in the model, not on disk, not in a URL.
     /// SwiftUI drops it with the card, and a press empties it before the request goes out.
     @State private var draft: OwnerRequests.SecretDraft
+    /// A request asking for several keys: one draft per key, held the same way.
+    @State private var keyDrafts: [OwnerRequests.SecretDraft]
     @State private var chosen: Int?
     @State private var text = ""
     /// CHANGE: the Max Concurrent the stepper holds, prefilled with the requested value.
@@ -86,11 +88,16 @@ struct OwnerRequestCard: View {
     @Environment(\.opensPagesOverConsole) private var overConsole
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
 
-    init(model: OwnerRequestsModel, request: OwnerRequest, onChat: ((OwnerRequest) -> Void)? = nil) {
+    /// `keyDrafts` starts a multi-key card part-filled: the shots draw the board's states with it.
+    init(model: OwnerRequestsModel, request: OwnerRequest, onChat: ((OwnerRequest) -> Void)? = nil,
+         keyDrafts: [OwnerRequests.SecretDraft]? = nil) {
         self.model = model
         self.source = request
         self.onChat = onChat
         _draft = State(initialValue: OwnerRequests.SecretDraft(spec: request.secretSpec))
+        _keyDrafts = State(initialValue: keyDrafts ?? (OwnerRequests.multiSecretKeys(request) ?? []).map {
+            OwnerRequests.SecretDraft(name: $0.name)
+        })
         _chosen = State(initialValue: request.recommendedOption)
         _maxValue = State(initialValue: max(1, request.changeSpec?.requested ?? 1))
     }
@@ -100,6 +107,8 @@ struct OwnerRequestCard: View {
         request.changeSpec.map { model.runnerName($0.runnerId) } ?? "this runner"
     }
     private var grant: OwnerRequestSecretGrant? { request.kind == .secret ? request.secretGrant : nil }
+    /// The keys of a request asking for several, as drawn (labels translated); nil for a single-key one.
+    private var keys: [OwnerRequestSecretKey]? { OwnerRequests.multiSecretKeys(request) }
     private var closed: Bool { OwnerRequests.pastDeadline(request) }
 
     var body: some View {
@@ -206,7 +215,8 @@ struct OwnerRequestCard: View {
                 if let spec = request.secretSpec {
                     GridRow {
                         Text(OwnerRequests.deliveredTo).foregroundStyle(.secondary)
-                        Text(OwnerRequests.destination(spec, runner: runner)).textSelection(.enabled)
+                        Text(keys.map { OwnerRequests.keysDestination($0, runner: runner) }
+                             ?? OwnerRequests.destination(spec, runner: runner)).textSelection(.enabled)
                     }
                     GridRow {
                         Text(OwnerRequests.removed).foregroundStyle(.secondary)
@@ -380,6 +390,142 @@ struct OwnerRequestCard: View {
     }
 
     @ViewBuilder private var secret: some View {
+        if let keys { secretKeys(keys) } else { singleSecret }
+    }
+
+    /// A request asking for several keys (docs/mocks/owner-request-multi-secret): every key in one box, one
+    /// notice for all of them, and the keys delivered together or not at all.
+    /// The red box of a multi-key delivery that failed: which key did not reach the runner, then the reason and what to do.
+    private func keysFailed(_ grant: OwnerRequestSecretGrant, _ count: Int, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(OwnerRequests.keysDeliveryFailed(grant.failedKey, runner: runner, count: count)).bold()
+            Text(detail)
+        }
+        .font(.orbitLabel).foregroundStyle(.red)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder private func secretKeys(_ keys: [OwnerRequestSecretKey]) -> some View {
+        if let grant, grant.state == .pendingDelivery {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(OwnerRequests.keysOnItsWay(keys.count, runner: runner), systemImage: "clock").font(.orbitSubtext)
+                if !grant.runnerOnline {
+                    Text(OwnerRequests.runnerOfflineKeys(runner)).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+            }
+        } else if let grant, grant.state == .removing, grant.endReason == "DELIVERY_FAILED" {
+            // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
+            keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedWhileRemoving(grant, runner: runner, count: keys.count))
+        } else if let grant, grant.state == .removing {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(OwnerRequests.grantLine(grant, runner: runner) ?? "", systemImage: "clock").font(.orbitSubtext)
+                Text(OwnerRequests.reenterKeysAfterRemoval(runner)).font(.orbitLabel).foregroundStyle(.secondary)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if let grant, grant.state == .removed, grant.endReason == "DELIVERY_FAILED" {
+                    keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedDetail(grant, count: keys.count))
+                } else if OwnerRequests.removalToTell(grant), let grant {
+                    Text(OwnerRequests.grantLine(grant, runner: runner) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(keys.enumerated()), id: \.offset) { index, key in
+                        if index > 0 { Divider() }
+                        keyEntry(index, key)
+                    }
+                }
+                .background(Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.25)))
+                Label { Text(OwnerRequests.secretKeysNotice(keys, runner: runner)) } icon: {
+                    Image(systemName: "lock.fill")
+                }
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// One key's draft, read and written by index; a draft the card does not hold yet starts empty.
+    private func keyDraft(_ index: Int, _ key: OwnerRequestSecretKey) -> Binding<OwnerRequests.SecretDraft> {
+        Binding {
+            keyDrafts.indices.contains(index) ? keyDrafts[index] : OwnerRequests.SecretDraft(name: key.name)
+        } set: { value in
+            while keyDrafts.count <= index { keyDrafts.append(OwnerRequests.SecretDraft(name: key.name)) }
+            keyDrafts[index] = value
+        }
+    }
+
+    /// One key: its label and env var (a tick once filled), its field or the saved secret used, the saved
+    /// secrets to choose from, and whether to keep the typed one.
+    private func keyEntry(_ index: Int, _ key: OwnerRequestSecretKey) -> some View {
+        let draft = keyDraft(index, key)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(key.name).font(.orbitSubtext.weight(.semibold))
+                // One line: an identifier hyphenated mid-word reads as two names. Shrinks a little, then elides its middle.
+                Text(key.envVar ?? key.filePath ?? "").font(.orbitMono).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if draft.wrappedValue.body != nil {
+                    Image(systemName: "checkmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.green)
+                        .accessibilityLabel("Filled")
+                }
+            }
+            if let savedID = draft.wrappedValue.savedID {
+                let using = Text(OwnerRequests.usingSaved(model.savedSecrets.first { $0.id == savedID }?.label ?? "secret"))
+                    .font(.orbitSubtext)
+                let instead = Button(OwnerRequests.enterKeyInstead) { draft.wrappedValue.savedID = nil }
+                    .buttonStyle(.borderless)
+                // One line when it fits; on a narrow phone the link goes under rather than breaking the saved name.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { using.lineLimit(1); instead }
+                    VStack(alignment: .leading, spacing: 4) { using; instead }
+                }
+            } else {
+                SecureField(OwnerRequests.keyPlaceholder, text: draft.value)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .focused($field, equals: .key(index))
+                    .accessibilityIdentifier("owner-request-secret-\(index)")
+                if !model.savedSecrets.isEmpty {
+                    FlowLayout(spacing: 6) {
+                        Text(OwnerRequests.useSavedPrefix).font(.orbitLabel).foregroundStyle(.secondary)
+                        ForEach(model.savedSecrets) { saved in
+                            Button {
+                                draft.wrappedValue.value = ""
+                                draft.wrappedValue.save = false
+                                draft.wrappedValue.savedID = saved.id
+                            } label: {
+                                Text(saved.label).font(.orbitLabel)
+                                    .padding(.horizontal, 9).padding(.vertical, 2)
+                                    .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                }
+                Toggle(OwnerRequests.saveToAccount, isOn: draft.save)
+                    .font(.orbitLabel)
+                    #if os(macOS)
+                    .toggleStyle(.checkbox)
+                    #endif
+                if draft.wrappedValue.save {
+                    TextField(OwnerRequests.saveAsPlaceholder, text: draft.saveAs)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+    }
+
+    @ViewBuilder private var singleSecret: some View {
         if let spec = request.secretSpec, let grant, grant.state == .pendingDelivery {
             VStack(alignment: .leading, spacing: 4) {
                 Label(OwnerRequests.onItsWay(runner), systemImage: "clock").font(.orbitSubtext)
@@ -480,15 +626,17 @@ struct OwnerRequestCard: View {
                 .buttonStyle(.bordered).disabled(busy)
             } else {
                 Button { pressPrimary() } label: {
-                    Text(OwnerRequests.primaryLabel(request.kind)).bold().approvalActionLabel()
+                    Text(keys.map { OwnerRequests.provideKeys($0.count) } ?? OwnerRequests.primaryLabel(request.kind))
+                        .bold().approvalActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || grant?.state == .removing
                           || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text,
-                                                     identity: GitIdentityCopy.body(name: gitName, email: gitEmail)))
+                                                     identity: GitIdentityCopy.body(name: gitName, email: gitEmail),
+                                                     keyDrafts: keyDrafts))
                 .accessibilityIdentifier("owner-request-primary")
-                if request.kind == .secret, draft.savedID == nil, let saved = model.savedSecrets.first {
+                if request.kind == .secret, keys == nil, draft.savedID == nil, let saved = model.savedSecrets.first {
                     Button {
                         draft.value = ""
                         draft.save = false
@@ -667,6 +815,14 @@ struct OwnerRequestCard: View {
         }
         if request.kind == .landingPolicyChange {
             run { try await model.applyLandingPolicy(request) }
+            return
+        }
+        if let filed = OwnerRequests.multiSecretKeys(source) {
+            // Each key by the name the agent filed it under, not the translated label the card draws.
+            guard let body = OwnerRequests.keysBody(filed, drafts: keyDrafts) else { return }
+            keyDrafts = filed.map { OwnerRequests.SecretDraft(name: $0.name) }
+            field = nil
+            run { try await model.submitSecret(request, body) }
             return
         }
         if request.kind == .secret {
@@ -851,84 +1007,6 @@ struct OwnerRequestSteps: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-    }
-}
-
-/// A terminal asking to be approved (docs/terminal-session-design.md, board 2 marker 7): the owner request card's
-/// frame, header and action row — no look of its own. Approve mints the terminal's credential for 30 days; Deny tells
-/// the terminal so. Web parity: `TerminalApproveCard.tsx`; the words are OrbitKit's `Terminals`.
-struct TerminalApproveCard: View {
-    let model: OwnerRequestsModel
-    let request: TerminalRequest
-    /// Opened from the needs-you line or the push: the card's outline says which one for a moment.
-    var lit = false
-    /// What the server recorded, for the page's notice (board ② choice 3).
-    var onSaid: (String) -> Void = { _ in }
-    @State private var busy = false
-    @State private var failure: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Circle().fill(Color.ownerRequestAccent).frame(width: 8, height: 8)
-                Text(OwnerRequests.waitingOnYou).font(.orbitLabel.weight(.semibold))
-                    .foregroundStyle(Color.ownerRequestAccent)
-                Spacer(minLength: 8)
-                Text("Asked \(RelativeTime.ago(request.createdAt) ?? "")").font(.orbitLabel).foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(Color.ownerRequestAccent.opacity(0.10))
-            Divider().overlay(Color.ownerRequestAccent.opacity(0.35))
-            VStack(alignment: .leading, spacing: 12) {
-                Text(Terminals.approveTitle).font(.headline)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(Terminals.requestLine(request))
-                    Text(Terminals.approveDetail)
-                }
-                .font(.orbitProse)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                if let failure {
-                    Label { Text("\(OwnerRequests.notRecorded): \(failure)") } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                    }
-                    .font(.orbitLabel).foregroundStyle(.red)
-                }
-                HStack(spacing: 10) {
-                    Button { decide(approve: false) } label: {
-                        Text(Terminals.deny).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("terminal-deny-\(request.id)")
-                    Button { decide(approve: true) } label: {
-                        Text(Terminals.approve).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("terminal-approve-\(request.id)")
-                }
-                .disabled(busy)
-            }
-            .padding(16)
-        }
-        .background(Color.ownerRequestAccent.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12)
-            .strokeBorder(Color.ownerRequestAccent.opacity(lit ? 1 : 0.45), lineWidth: lit ? 2 : 1))
-        .shadow(color: lit ? .orange.opacity(0.35) : .clear, radius: lit ? 6 : 0)
-        // A container, so its own identifier does not overwrite its buttons'.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("terminal-request-\(request.id)")
-    }
-
-    private func decide(approve: Bool) {
-        busy = true
-        Task { @MainActor in
-            do {
-                try await model.decideTerminal(request, approve: approve)
-                onSaid(approve ? Terminals.approvedToast : Terminals.deniedToast)
-            } catch { failure = error.localizedDescription }
-            busy = false
-        }
     }
 }
 

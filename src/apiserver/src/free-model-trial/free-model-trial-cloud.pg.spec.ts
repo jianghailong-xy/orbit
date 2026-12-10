@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { ConflictException } from '@nestjs/common';
-import { MODEL_UNAVAILABLE } from '@orbit/shared';
+import { MODEL_UNAVAILABLE, OPENCODE_FREE_DEFAULT_MODEL } from '@orbit/shared';
 import type { ManagedRunner, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -36,6 +36,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { installManagedRunnerAdmission } from '../test-support/managed-runner-admission.fixture';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
+import { lastProviderByWorkspace } from '../workspaces/workspace-provider';
 import { freeModelTrialEligibility } from './free-model-trial';
 import { OPENCODE_FREE_TRIAL_CLOUD_ENV } from './free-model-trial-cloud-switch';
 
@@ -166,5 +167,58 @@ test('the Cloud free-model trial switch: off changes nothing; on, a runner with 
     setSwitch(undefined);
     assert.deepEqual(await freeModelTrialEligibility(db, owner.id, owner.mapping.runnerId), { eligible: false, reason: 'MANAGED_RUNNER' });
     await assert.rejects(firstSession(owner.mapping.runnerId, 'opencode', true), refused);
+  });
+
+  await t.test('5. preparing runner (no heartbeat yet): seeds OpenCode free model, eligible and queueable while Cloud trial is on; strict after heartbeat', async () => {
+    const fresh = await cloudAccount('preparing');
+    const ws = await db.workspace.create({
+      data: { ownerId: fresh.id, runnerId: fresh.mapping.runnerId, name: `test-${RUN}`, workDir: '/home/orbit/test' },
+      select: { id: true },
+    });
+    setSwitch('false');
+    assert.equal((await lastProviderByWorkspace(db, [ws.id])).get(ws.id), undefined, 'off: falls back to floor');
+    assert.equal((await service.status(fresh.id)).firstSessionProvider, null, 'off: no firstSessionProvider');
+    assert.deepEqual(await freeModelTrialEligibility(db, fresh.id, fresh.mapping.runnerId, { env: {} }), {
+      eligible: false,
+      reason: 'MANAGED_RUNNER',
+    });
+    await assert.rejects(firstSession(fresh.mapping.runnerId, 'opencode', true), refused, 'off: Preparing trial refused');
+
+    setSwitch('true');
+    assert.deepEqual((await lastProviderByWorkspace(db, [ws.id])).get(ws.id), {
+      engine: 'opencode',
+      provider: 'opencode',
+      providerBuiltin: true,
+      model: OPENCODE_FREE_DEFAULT_MODEL,
+    });
+    assert.equal((await service.status(fresh.id)).firstSessionProvider, MANAGED_TRIAL_SUPPLY);
+    assert.deepEqual(await freeModelTrialEligibility(db, fresh.id, fresh.mapping.runnerId, { env: {} }), {
+      eligible: true,
+      reason: null,
+    });
+    await firstSession(fresh.mapping.runnerId, 'opencode', true);
+    await assert.rejects(firstSession(fresh.mapping.runnerId, 'opencode', false), refused, 'non-trial OpenCode still refused while Preparing');
+    await assert.rejects(firstSession(fresh.mapping.runnerId, 'claude', false), refused, 'Claude without key still refused while Preparing');
+    assert.deepEqual(
+      await freeModelTrialEligibility(db, fresh.id, fresh.mapping.runnerId, { env: { OPENAI_API_KEY: 'sk-test' } }),
+      { eligible: false, reason: 'WORKSPACE_CREDENTIAL' },
+      'workspace env credential still blocks trial while Preparing',
+    );
+
+    // Once a heartbeat reports engines without OpenCode, fall back strictly to the reported OpenCode state.
+    await db.runner.update({
+      where: { id: fresh.mapping.runnerId },
+      data: {
+        status: 'ONLINE',
+        lastHeartbeatAt: now(),
+        engines: [engine('claude', { auth: 'no' })] as never,
+        capabilities: ['provider:opencode'],
+      },
+    });
+    assert.deepEqual(await freeModelTrialEligibility(db, fresh.id, fresh.mapping.runnerId, { env: {} }), {
+      eligible: false,
+      reason: 'OPENCODE_NOT_INSTALLED',
+    });
+    await assert.rejects(firstSession(fresh.mapping.runnerId, 'opencode', true), refused, 'reported missing OpenCode refuses trial');
   });
 });

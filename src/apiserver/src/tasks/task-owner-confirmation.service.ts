@@ -4,6 +4,7 @@ import { CreatorType, Prisma, TaskStatus } from '@prisma/client';
 import { RunEventType, type OwnerWordsTranslation, type TranslationLanguage } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import {
@@ -124,6 +125,7 @@ export class TaskOwnerConfirmationService {
     @Optional() private readonly realtime?: RealtimeService,
     /** Tells a request's reviewer what the owner answered (§7 Q5); optional for the specs. */
     @Optional() private readonly reviews?: OwnerConfirmationReviewService,
+    @Optional() private readonly push?: PushService,
   ) {}
 
   async read(ownerId: string, taskId: string): Promise<OwnerConfirmationView> {
@@ -266,6 +268,7 @@ export class TaskOwnerConfirmationService {
       resync: false,
     });
     if (receipt.sessionId) this.realtime?.publishSessionUpdated(receipt.sessionId);
+    this.push?.scheduleBadgeSync(ownerId);
     if (receipt.completed) {
       await this.tasks?.dispatchDependentsAfterCompletion(ownerId, taskId).catch((error) => {
         this.logger.warn(`successor dispatch after owner confirmation ${taskId} failed: `

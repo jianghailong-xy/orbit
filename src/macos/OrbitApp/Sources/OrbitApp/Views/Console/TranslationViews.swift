@@ -143,6 +143,42 @@ struct InterleavedReplyView: View {
             guard app?.linkCards != nil, pair.kind == .item || pair.kind == .paragraph else { return nil }
             return OrbitLinkPlacement.loneTaskReference(pair.text)
         }
+        #if os(macOS)
+        let groups = interleavedGroups(runs)
+        let tailInLastProse: Bool = {
+            guard tail != nil, case .prose(_, _, _, let endsWithOriginal)? = groups.last else { return false }
+            return endsWithOriginal
+        }()
+        let tailInLastPair: Bool = {
+            guard tail != nil, case .pair(let pair, _)? = groups.last else { return false }
+            return pair.original != nil
+        }()
+        VStack(alignment: .leading, spacing: Self.pairSpacing) {
+            ForEach(Array(groups.enumerated()), id: \.offset) { i, group in
+                switch group {
+                case .prose(let segments, let startsHeading, let endsHeading, _):
+                    SelectableText(segments: segments, ink: .transcript, fillWidth: true,
+                                   tail: tailInLastProse && i == groups.count - 1 ? tail : nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, startsHeading && i > 0 ? Self.headingExtraTop : 0)
+                        .padding(.bottom, endsHeading && i < groups.count - 1 ? Self.headingBottomTighten : 0)
+                case .tasks(let refs):
+                    OrbitLinkTaskListView(refs: refs)
+                        .task(id: refs.map(\.target.key)) { app?.linkCards?.note(refs) }
+                case .pair(let pair, let isLast):
+                    pairView(pair, last: isLast)
+                        .padding(.leading, CGFloat(pair.depth) * Self.indentStep)
+                        .padding(.top, pair.kind == .heading && i > 0 ? Self.headingExtraTop : 0)
+                        .padding(.bottom, pair.kind == .heading && i < groups.count - 1 ? Self.headingBottomTighten : 0)
+                }
+            }
+            if let tail, !tailInLastProse && !tailInLastPair {
+                tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("translation.interleaved")
+        #else
         VStack(alignment: .leading, spacing: Self.pairSpacing) {
             ForEach(Array(runs.enumerated()), id: \.offset) { i, run in
                 switch run {
@@ -163,7 +199,156 @@ struct InterleavedReplyView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("translation.interleaved")
+        #endif
     }
+
+    #if os(macOS)
+    private enum InterleavedGroup {
+        case prose(segments: [ProseSegment], startsHeading: Bool, endsHeading: Bool, endsWithOriginal: Bool)
+        case tasks([OrbitLinkRef])
+        case pair(BilingualPairs.Pair, isLast: Bool)
+    }
+
+    /// Coalesce consecutive flowable bilingual pairs into one `SelectableText` so macOS readers can
+    /// drag-select straight across translated items, headings, paragraphs, quotes, and their English
+    /// originals in one gesture, while task lists, cards, code blocks, tables, and images stay islands.
+    private func interleavedGroups(_ runs: [OrbitTaskRun<BilingualPairs.Pair>]) -> [InterleavedGroup] {
+        var groups: [InterleavedGroup] = []
+        var pending: [ProseSegment] = []
+        var pendingStartsHeading = false
+        var pendingEndsHeading = false
+        var pendingEndsWithOriginal = false
+
+        func flush() {
+            if !pending.isEmpty {
+                groups.append(.prose(segments: pending, startsHeading: pendingStartsHeading,
+                                     endsHeading: pendingEndsHeading, endsWithOriginal: pendingEndsWithOriginal))
+                pending = []
+                pendingStartsHeading = false
+                pendingEndsHeading = false
+                pendingEndsWithOriginal = false
+            }
+        }
+
+        for (i, run) in runs.enumerated() {
+            let isLast = i == runs.count - 1
+            switch run {
+            case .tasks(let refs):
+                flush()
+                groups.append(.tasks(refs))
+            case .item(let pair):
+                guard let pairSegments = flowableSegments(for: pair, priorEmpty: pending.isEmpty,
+                                                          priorEndedHeading: pendingEndsHeading) else {
+                    flush()
+                    groups.append(.pair(pair, isLast: isLast))
+                    continue
+                }
+                if pending.isEmpty { pendingStartsHeading = (pair.kind == .heading) }
+                pending.append(contentsOf: pairSegments)
+                pendingEndsHeading = (pair.kind == .heading)
+                pendingEndsWithOriginal = (pair.original != nil)
+            }
+        }
+        flush()
+        return groups
+    }
+
+    private func flowableSegments(
+        for pair: BilingualPairs.Pair,
+        priorEmpty: Bool,
+        priorEndedHeading: Bool
+    ) -> [ProseSegment]? {
+        guard pair.kind == .heading || pair.kind == .paragraph || pair.kind == .item || pair.kind == .quote else {
+            return nil
+        }
+        if pair.kind == .item, app?.linkCards != nil, OrbitLinkPlacement.loneTaskReference(pair.text) != nil {
+            return nil
+        }
+        let blocks = orbitRenderBlocks(pair.text, cards: app?.linkCards)
+        guard !blocks.isEmpty else { return nil }
+
+        let pairGap: CGFloat
+        if priorEmpty {
+            pairGap = 0
+        } else if pair.kind == .heading {
+            pairGap = Self.pairSpacing + Self.headingExtraTop
+        } else if priorEndedHeading {
+            pairGap = max(0, Self.pairSpacing + Self.headingBottomTighten)
+        } else {
+            pairGap = Self.pairSpacing
+        }
+
+        var out: [ProseSegment] = []
+        let isItem = pair.kind == .item
+        let isQuote = pair.kind == .quote
+        let itemMarker = isItem ? (pair.number.map { "\($0)." } ?? "•") : nil
+
+        for (bIdx, rendered) in blocks.enumerated() {
+            guard case .markdown(let block) = rendered else { return nil }
+            let segGap: CGFloat = bIdx == 0 ? pairGap : 9
+            switch block {
+            case .heading(let level, let text):
+                out.append(ProseSegment(
+                    text: text, role: .heading(level), ink: isQuote ? .secondary : nil,
+                    markdown: true, codeBackground: true,
+                    leadingMarker: bIdx == 0 ? itemMarker : nil,
+                    indent: pair.depth, indentStep: Self.indentStep,
+                    alignWithPreviousMarker: isItem && bIdx > 0,
+                    isQuote: isQuote, spacingBefore: segGap
+                ))
+            case .paragraph(let text):
+                out.append(ProseSegment(
+                    text: text, role: .body, ink: isQuote ? .secondary : nil,
+                    markdown: true, codeBackground: true,
+                    leadingMarker: bIdx == 0 ? itemMarker : nil,
+                    indent: pair.depth, indentStep: Self.indentStep,
+                    alignWithPreviousMarker: isItem && bIdx > 0,
+                    isQuote: isQuote, spacingBefore: segGap
+                ))
+            case .list(let items):
+                for (j, item) in items.enumerated() {
+                    let marker: String? = (bIdx == 0 && j == 0 && itemMarker != nil)
+                        ? itemMarker
+                        : (item.continuation ? nil : (item.ordered ? "\(item.number ?? 1)." : (item.checkbox == nil ? "•" : nil)))
+                    let symbol: String? = item.checkbox.map { $0 ? "checkmark.square.fill" : "square" }
+                    out.append(ProseSegment(
+                        text: item.text, role: .body, ink: isQuote ? .secondary : nil,
+                        markdown: true, codeBackground: true,
+                        leadingMarker: marker, markerSymbol: symbol,
+                        indent: pair.depth + item.indent, indentStep: Self.indentStep,
+                        alignWithPreviousMarker: item.continuation,
+                        isQuote: isQuote, spacingBefore: (bIdx == 0 && j == 0) ? pairGap : 9
+                    ))
+                }
+            case .quote(let text):
+                out.append(ProseSegment(
+                    text: text, role: .body, ink: .secondary,
+                    markdown: true, codeBackground: true,
+                    indent: pair.depth, indentStep: Self.indentStep,
+                    isQuote: true, spacingBefore: segGap
+                ))
+            case .code, .table, .rule, .image:
+                return nil
+            }
+        }
+
+        if let original = pair.original {
+            out.append(ProseSegment(
+                text: original,
+                role: .bilingual,
+                ink: .bilingual,
+                markdown: true,
+                codeBackground: true,
+                indent: pair.depth,
+                indentStep: Self.indentStep,
+                alignWithPreviousMarker: isItem,
+                isQuote: isQuote,
+                spacingBefore: Self.withinPairSpacing
+            ))
+        }
+        return out
+    }
+    #endif
 
     private static func endsInOriginal(_ runs: [OrbitTaskRun<BilingualPairs.Pair>]) -> Bool {
         if case .item(let pair)? = runs.last { return pair.original != nil }
@@ -356,8 +541,9 @@ private struct DashedDivider: View {
     }
 }
 
-/// The composer's tag (6A): "<Language> → <Agent language>", pressing which opens Settings › General, where
-/// Translation is. Drawn only while the account translates.
+/// The composer's tag (6A): "<Language> → <Agent language>". Drawn only while the account translates.
+/// A quick tap focuses the input box so tapping the empty composer near the pill does not jump away
+/// to Settings by accident; holding opens Settings › General, where Translation is.
 struct ComposerTranslationTag: View {
     let language: TranslationLanguage
     let agentLanguage: TranslationLanguage
@@ -365,6 +551,7 @@ struct ComposerTranslationTag: View {
     /// policy board frame 6): till then the tag reads "… · unavailable, messages will wait". The server
     /// does not announce the instant passing, so the tag redraws itself then.
     var unavailableUntil: Date? = nil
+    let focus: () -> Void
     let open: () -> Void
 
     var body: some View {
@@ -378,16 +565,30 @@ struct ComposerTranslationTag: View {
     }
 
     private func tag(unavailable: Bool) -> some View {
-        Button(action: open) {
-            Text(language.tag(to: agentLanguage, unavailable: unavailable))
-                .font(.orbitMeta)
-                .foregroundStyle(unavailable ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(unavailable ? Color.orange.opacity(0.12) : Color.primary.opacity(0.06), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(TranslationCopy.title)
-        .accessibilityLabel(language.tag(to: agentLanguage, unavailable: unavailable))
+        Text(language.tag(to: agentLanguage, unavailable: unavailable))
+            .font(.orbitMeta)
+            .foregroundStyle(unavailable ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(unavailable ? Color.orange.opacity(0.12) : Color.primary.opacity(0.06), in: Capsule())
+            .contentShape(Capsule())
+            .gesture(
+                LongPressGesture(minimumDuration: 0.45)
+                    .exclusively(before: TapGesture())
+                    .onEnded { result in
+                        switch result {
+                        case .first:
+                            PlatformHaptics.tap()
+                            open()
+                        case .second:
+                            focus()
+                        }
+                    }
+            )
+            .help("\(TranslationCopy.title) — hold to open settings")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(language.tag(to: agentLanguage, unavailable: unavailable))
+            .accessibilityHint("Hold to open Translation settings")
+            .accessibilityAction(named: "Open Translation settings", open)
     }
 }
 

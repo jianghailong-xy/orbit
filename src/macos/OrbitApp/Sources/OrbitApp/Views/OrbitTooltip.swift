@@ -137,8 +137,8 @@ struct OrbitTooltipTextContent: View {
     var body: some View {
         Text(text)
             .font(mono
-                  ? .system(size: OrbitTooltipMetrics.monoFontSize, design: .monospaced)
-                  : .system(size: OrbitTooltipMetrics.fontSize))
+                  ? .orbitTooltipTextMono
+                  : .orbitTooltipText)
             .lineSpacing(OrbitTooltipMetrics.lineSpacing)
             .foregroundStyle(Color.white)
             .multilineTextAlignment(.leading)
@@ -317,7 +317,14 @@ final class OrbitTooltipController {
     var activePanel: NSPanel? { panel }
     var activeText: String? { activeConfig?.text }
 
+    /// Fast-path check so inactive tooltip anchors skip spawning main-actor tasks or mutating hover
+    /// tables on config updates and list row recycling.
+    func isTracking(_ anchor: NSView) -> Bool {
+        activeAnchor === anchor || pendingAnchor === anchor || hovered.contains { $0.view === anchor }
+    }
+
     func pointerEntered(anchor: NSView, config: OrbitTooltipConfig) {
+        guard !isSuppressedByMenu(for: anchor) else { return }
         pruneDeadEntries()
         if let idx = hovered.firstIndex(where: { $0.view === anchor }) {
             hovered[idx].config = config
@@ -396,7 +403,7 @@ final class OrbitTooltipController {
     /// Shows the tooltip immediately for `anchor` (used both by the delay timer and by snapshot tests).
     @discardableResult
     func showImmediately(for anchor: NSView, config: OrbitTooltipConfig, animated: Bool = true) -> OrbitTooltipPlacement? {
-        guard !config.isEmpty, let window = anchor.window else {
+        guard !config.isEmpty, let window = anchor.window, !isSuppressedByMenu(for: anchor) else {
             dismissPanelOnly()
             return nil
         }
@@ -470,6 +477,12 @@ final class OrbitTooltipController {
 
     // MARK: - Private
 
+    /// Tooltips on the main window stay silent while a floating `OrbitMenu` is open, matching
+    /// native `NSMenu` and web `Menu` (so hovering adjacent header buttons never covers the menu).
+    private func isSuppressedByMenu(for anchor: NSView) -> Bool {
+        MacOrbitMenuController.isAnyMenuOpen && !MacOrbitMenuController.owns(window: anchor.window)
+    }
+
     private func pruneDeadEntries() {
         hovered.removeAll { $0.view == nil || $0.view?.window == nil }
     }
@@ -533,7 +546,7 @@ final class OrbitTooltipController {
             }
             guard let self, let anchor, !Task.isCancelled else { return }
             guard self.pendingAnchor === anchor else { return }
-            guard self.isPointerStillInside(anchor) else {
+            guard self.isPointerStillInside(anchor), !self.isSuppressedByMenu(for: anchor) else {
                 self.hovered.removeAll { $0.view === anchor }
                 self.cancelPending()
                 return
@@ -636,7 +649,12 @@ final class OrbitTooltipTrackerView: NSView {
 
     func update(config: OrbitTooltipConfig) {
         guard self.config != config else { return }
+        let wasEmpty = self.config.isEmpty
         self.config = config
+        if wasEmpty != config.isEmpty {
+            syncTrackingArea()
+        }
+        guard OrbitTooltipController.shared.isTracking(self) else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             OrbitTooltipController.shared.anchorUpdated(self, config: config)
@@ -645,9 +663,20 @@ final class OrbitTooltipTrackerView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
+        syncTrackingArea()
+    }
+
+    /// Installs the `.inVisibleRect` tracking area at most once while non-empty and removes it when
+    /// empty, avoiding destroying and recreating tracking rects across every scroll/resize pass.
+    private func syncTrackingArea() {
+        if config.isEmpty {
+            if let trackingArea {
+                removeTrackingArea(trackingArea)
+                self.trackingArea = nil
+            }
+            return
         }
+        guard trackingArea == nil else { return }
         let area = NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
@@ -664,12 +693,13 @@ final class OrbitTooltipTrackerView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        guard OrbitTooltipController.shared.isTracking(self) else { return }
         OrbitTooltipController.shared.pointerExited(anchor: self)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
+        if window == nil, OrbitTooltipController.shared.isTracking(self) {
             OrbitTooltipController.shared.anchorRemoved(self)
         }
     }

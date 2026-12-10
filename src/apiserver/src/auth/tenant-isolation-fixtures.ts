@@ -250,6 +250,11 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: 'true' } } });
     const turnId = randomUUID();
     await db.conversationTurn.create({ data: { id: turnId, sessionId, seq: 2, clientTurnId: `census-queued-${turnId}`, content: 'queued' } });
+    // A SubAgent run of the session that has ended: what POST /sessions/:id/subagents/:runId/stop names. Ended, so the
+    // owner's own stop is answered past the lookup (applied: false) and writes nothing.
+    const { id: subagentRunId } = await db.subagentRun.create({ data: {
+      ownerId, sessionId, toolUseId: 'toolu_census_subagent', type: 'general', definitionSource: 'builtin', decision: {}, status: 'DONE',
+    }, select: { id: true } });
     // A file the run changed, and one it wrote under its uploads and mentioned, as a runner leaves them.
     const artifactPath = `/census/.orbit/uploads/${sessionId}/census.txt`;
     await db.session.update({ where: { id: sessionId }, data: { changedFiles: [{ path: 'census.txt', status: 'M' }] } });
@@ -661,6 +666,21 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         expiresAt: new Date(Date.now() + 600_000),
       },
     });
+    const feishuSetupUserCode = `FS${createHash('sha256').update(`${name}-${RUN}`).digest('hex').slice(0, 3).toUpperCase().replace(/0/g, '2').replace(/1/g, '3')}-7K8M9`;
+    await db.feishuSetupSession.create({
+      data: {
+        userCode: feishuSetupUserCode,
+        pollTokenHash: createHash('sha256').update(`${feishuSetupUserCode}-poll-${name}`).digest('hex'),
+        platform: 'FEISHU',
+        appId: `cli_${createHash('sha256').update(`feishu-setup-${name}-${RUN}`).digest('hex').slice(0, 16)}`,
+        requesterIp: '127.0.0.1',
+        status: 'APPROVED',
+        decidedById: ownerId,
+        decidedAt: new Date(),
+        approvalExpiresAt: new Date(Date.now() + 600_000),
+        pollExpiresAt: new Date(Date.now() + 1_800_000),
+      },
+    });
     const device = await db.deviceToken.create({
       data: {
         userId: ownerId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
@@ -793,6 +813,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       codexResetOperationId,
       deviceUserCode,
       cliLoginUserCode,
+      feishuSetupUserCode,
       deviceToken: device.token,
       deviceRegistrationId: device.id,
       workspaceId,
@@ -802,6 +823,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       evidenceSessionId,
       approvalId,
       turnId,
+      subagentRunId,
       eventId,
       eventSeq: 1,
       replyEventSeq: 2,

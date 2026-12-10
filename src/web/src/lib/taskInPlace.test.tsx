@@ -52,7 +52,7 @@ describe('isTaskHome', () => {
     for (const home of ['/tasks', `/tasks/${TASK}`, '/lists/inbox', '/projects/p1', `/projects/p1/tasks/${TASK}`]) {
       expect(isTaskHome(home), home).toBe(true);
     }
-    for (const page of ['/sessions/s1', '/inbox', '/wiki/orbit', '/projects', '/projects/p1/landings', '/settings']) {
+    for (const page of ['/sessions/s1', '/inbox', '/wiki/orbit', '/projects', '/settings']) {
       expect(isTaskHome(page), page).toBe(false);
     }
   });

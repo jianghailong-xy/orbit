@@ -18,6 +18,7 @@ import {
   managedPvcName,
   managedSecretName,
   podIdentityProblem,
+  podStopConfirmed,
   pvIdentityProblem,
   pvcIdentityProblem,
   secretGeneration,
@@ -265,4 +266,31 @@ test('identity checks: owner, runner, UID, storage profile, volume handle and ge
   const unlabelled = structuredClone(pod);
   unlabelled.metadata.annotations = {};
   assert.match(podIdentityProblem(unlabelled, identity, PVC_UID)!, /another owner/);
+});
+
+test('omitVolumeInit omits initContainers while keeping every other Pod field and stop confirmation intact', () => {
+  const withInit = buildManagedPod(identity, PVC_UID, filesProfile);
+  const withoutInit = buildManagedPod(identity, PVC_UID, filesProfile, { omitVolumeInit: true });
+  assert.equal('initContainers' in withoutInit.spec, false, 'initContainers omitted on initialized volume wake');
+  assert.equal((withInit.spec.initContainers as Array<{ name: string }>)[0].name, 'private-volume-directories');
+  assert.deepEqual(buildManagedPod(identity, PVC_UID, filesProfile, { omitVolumeInit: false }), withInit);
+  const stripped = structuredClone(withInit);
+  delete stripped.spec.initContainers;
+  assert.deepEqual(withoutInit, stripped, 'nothing outside initContainers changes');
+  assert.equal(podIdentityProblem(withoutInit, identity, PVC_UID), null);
+
+  // Stop confirmation works identically when initContainers is omitted: the kubelet's report of the
+  // runner container alone confirms the stop, and a missing report or control-plane disruption does not.
+  const terminated = structuredClone(withoutInit);
+  terminated.status = {
+    phase: 'Succeeded',
+    containerStatuses: [{ name: 'runner', state: { terminated: { exitCode: 0, finishedAt: '2026-12-09T00:00:00Z' } } }],
+  };
+  assert.equal(podStopConfirmed(terminated), true);
+  const stillRunning = structuredClone(terminated);
+  stillRunning.status = { phase: 'Failed', containerStatuses: [{ name: 'runner', state: { running: {} } }] };
+  assert.equal(podStopConfirmed(stillRunning), false);
+  const byPodGc = structuredClone(terminated);
+  byPodGc.status!.conditions = [{ type: 'DisruptionTarget', status: 'True', reason: 'DeletionByPodGC' }];
+  assert.equal(podStopConfirmed(byPodGc), false);
 });

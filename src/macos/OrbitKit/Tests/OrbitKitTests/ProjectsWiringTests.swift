@@ -186,6 +186,18 @@ final class ProjectsWiringTests: XCTestCase {
                       "the selected row's tap only closes the drawer")
         XCTAssertTrue(entry.contains("nav.switchWorkspace(from: selectedAgentID, to: agentID, folders: sessionFolders)"),
                       "another workspace's row lands on the folder page its list was left on")
+        XCTAssertTrue(entry.contains("openDrawerProject(projectID, inColumn: inColumn)"),
+                      "a drawer project row opens the project's coordinator conversation")
+        let drawerProject = try slice(app, from: "func openDrawerProject(_ projectID: String, inColumn: Bool) {",
+                                      to: "\n    }\n")
+        XCTAssertTrue(drawerProject.contains("$0.projectMembership?.role == .coordinator"),
+                      "resolves the project's coordinator")
+        XCTAssertTrue(drawerProject.contains("nav.path = [.console(sessionID: coordinator.id, origin: .projectDestination(projectID: projectID))]"),
+                      "a phone opens the coordinator directly as the drawer row's root")
+        XCTAssertTrue(drawerProject.contains("nav.enterProjectSessions(address, asDestination: true)"),
+                      "the iPad opens the project's sessions column as the drawer destination")
+        XCTAssertTrue(drawerProject.contains("openProjectMember(coordinator, push: false)"),
+                      "and selects the coordinator in the iPad detail pane")
         let project = try slice(app, from: "func openProjectSessions(_ projectID: String, inColumn: Bool) {",
                                 to: "\n    }\n")
         XCTAssertTrue(project.contains("$0.projectMembership?.role == .coordinator"), "over the coordinator's workspace")
@@ -223,7 +235,15 @@ final class ProjectsWiringTests: XCTestCase {
             + "                                    .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }\n"
             + "                                    .navigationBarBackButtonHidden()\n                                    .drawerToggle(open: openDrawer)"),
                       "a shared session's guest view is its Shared with me row's own page, and leads the same way")
-        XCTAssertEqual(shell.components(separatedBy: "SwipeBackGestureToggle(enabled:").count - 1, 3,
+        XCTAssertTrue(agents.contains(
+            "case .console(let sessionID, .projectDestination):\n"
+            + "                                AgentConsolePage(sessionID: sessionID)\n"
+            + "                                    .environment(\\.opensPagesOverConsole, true)\n"
+            + "                                    .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }\n"
+            + "                                    .navigationBarBackButtonHidden()\n"
+            + "                                    .drawerToggle(open: openDrawer)"),
+                      "a drawer project row's coordinator conversation leads with the drawer's hamburger, not back")
+        XCTAssertEqual(shell.components(separatedBy: "SwipeBackGestureToggle(enabled:").count - 1, 4,
                        "no other page turns the system back-swipe off")
         let toggle = try slice(shell, from: "private func setSwipeBacks(enabled: Bool) {", to: "\n        }")
         XCTAssertTrue(toggle.contains("interactiveContentPopGestureRecognizer?.isEnabled = enabled"),
@@ -296,13 +316,21 @@ final class ProjectsWiringTests: XCTestCase {
                                  "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["OrbitMenuAction(AppSection.settings.title", "model.selectedSection = .settings",
+        try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user)", "model.openSettings(page: .profile)",
+                                   "AccountMenuLogic.appearanceTitle", "AccountMenuLogic.ThemeChoice.allCases",
+                                   "AccountMenuLogic.machinesTitle", "AccountMenuLogic.addMachineTitle",
+                                   "ModelRouting.title", "model.openSettings(page: .routing)",
+                                   "AccountMenuLogic.helpCenterTitle", "model.helpCenterWebURL",
+                                   "OrbitMenuAction(AppSection.settings.title", "model.openSettings(page: .general)",
                                    "if isAdmin {", "OrbitMenuAction(AppSection.admin.title", "model.selectedSection = .admin",
-                                   "OrbitMenuAction(AppSection.following.title", "model.selectedSection = .following",
-                                   "OrbitMenuAction(\"Sign out\"", "role: .destructive)"],
-                          "the account menu")
+                                   "SettingsCopy.signOut", "role: .destructive"],
+                          "the web-aligned account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
-                       "no gear beside the account (owner ruling 3): Settings is the menu's first item, and ⌘,")
+                       "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")
+        XCTAssertTrue(footer.contains("for row in machines.rows"),
+                      "Orbit Cloud shares one Machines section with the user's machines (no divider below it)")
+        XCTAssertFalse(footer.contains("boldTitle: row.isManaged"),
+                       "Orbit Cloud uses regular weight in the Machines submenu")
     }
 
     /// The `#if os(macOS)` … `#endif` blocks at the top level of a file, nested `#if`s inside them
@@ -505,7 +533,7 @@ final class ProjectsWiringTests: XCTestCase {
                        "LANDING precedes How it runs (At most, Pause) with zero Escalate after in LANDING")
         XCTAssertFalse(block.contains("escalationSetting("), "Escalate after is retired from LANDING")
 
-        let sheet = try slice(view, from: "case .mainBranch:", to: "case .landingJobs:")
+        let sheet = try slice(view, from: "case .mainBranch:", to: "case .coordinatorChange:")
         XCTAssertTrue(sheet.contains("MainBranchPicker(current:"))
         XCTAssertTrue(sheet.contains("store.updateLandingPolicy("))
         let atMost = try slice(view, from: "private func atMostSetting(", to: "private func pauseSetting(")
@@ -557,79 +585,12 @@ final class ProjectsWiringTests: XCTestCase {
                       "project detail reads remain concurrent")
     }
 
-    /// The Work overview's landing is the same card the sessions page draws (owner decision
-    /// 2026-10-11, docs/mocks/project-landing-card): a press opens the jobs it counts
-    /// (docs/mocks/landing-jobs-sheet) on a server that lists them, through the page's own sheet
-    /// rather than one its clock would redraw, and a server that lists none draws the card as a
-    /// read. A task opens over the page once the sheet is down, as the page's rows open theirs, and
-    /// a Retry goes through the page's store, which reads it again.
-    ///
-    /// Since 2026-10-19 (owner decision) it draws every job in flight — a merge job included, as
-    /// web and Android do — because this page has no merge card to hand that job to.
-    func testTheLandingRowOpensTheJobsInFlightOverTheProjectPage() throws {
+    /// The Work overview no longer renders the retired project-header Landing card or Landing jobs sheet.
+    func testTheWorkOverviewHasNoLegacyLandingCardOrJobsSheet() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
-        let row = try slice(view, from: "private func landingRow(_ store: ProjectDetailModel) -> some View {",
-                            to: "\n    }\n")
-        XCTAssertTrue(row.contains("if let card = ProjectPage.landingCard(integration, now: context.date,"))
-        XCTAssertFalse(row.contains("ProjectMergeCard.taskLandingCard"),
-                       "a merge job in flight is drawn here too, not hidden behind the merge card")
-        XCTAssertTrue(row.contains("onOpenJobs: integration.inFlightJobs == nil ? nil : { pageSheet = .landingJobs },"))
-        XCTAssertTrue(row.contains("onOpenProject: nil,"),
-                      "on the project's own page a card with no list to open is a read")
-        XCTAssertTrue(row.contains("retry: { jobID in try await store.retryIntegrationJob(jobID) },"))
-        XCTAssertTrue(row.contains("skipCheck: { taskID in try await store.skipLandingCheck(taskID) })"),
-                      "the card's skip goes through the page's own store, which reads the page again")
-        XCTAssertFalse(row.contains(".sheet("), "the card redraws every second; the sheet is the page's")
+        XCTAssertFalse(view.contains("ProjectLandingCardView"))
+        XCTAssertFalse(view.contains("ProjectLandingJobsSheet"))
         let kinds = try slice(view, from: "private enum ProjectPageSheet: String, Identifiable {", to: "\n}\n")
-        XCTAssertTrue(kinds.contains("case landingJobs"))
-        let sheet = try slice(view, from: "case .landingJobs:", to: "\n                }\n")
-        for part in ["ProjectLandingJobsSheet(",
-                     "ProjectPage.landingJobLines($0, now: now, updatedAt: store.integrationReadAt,",
-                     "refreshFailed: store.integrationReadFailed)",
-                     "retry: { jobID in try await store.retryIntegrationJob(jobID) },",
-                     "openTask(taskID)"] {
-            XCTAssertTrue(sheet.contains(part), "the jobs sheet keeps `\(part)`")
-        }
-        let close = try XCTUnwrap(sheet.range(of: "pageSheet = nil"))
-        let open = try XCTUnwrap(sheet.range(of: "openTask(taskID)"))
-        XCTAssertLessThan(close.lowerBound, open.lowerBound, "the sheet goes down before the task opens")
-
-        let model = code(try appSource("ProjectsModel.swift"))
-        let retry = try slice(model, from: "func retryIntegrationJob(_ jobID: String) async throws {", to: "\n    }")
-        let write = try XCTUnwrap(retry.range(of: "integration = try await api.retryIntegrationJob(projectID, jobID: jobID)"))
-        let reload = try XCTUnwrap(retry.range(of: "await load()"))
-        XCTAssertLessThan(write.lowerBound, reload.lowerBound, "the page reads again once the Retry went through")
-        XCTAssertFalse(retry.contains("busy"), "a Retry is the job row's press, not one that stops the page's")
-
-        // The sheet: the row itself per job, its own one-second clock, Retry where the server
-        // offers it, and a refusal said under its row.
-        let jobs = code(try appSource("Views/ProjectLandingJobsSheet.swift"))
-        for part in ["TimelineView(.periodic(from: .now, by: 1)) { context in", "let rows = lines(context.date)",
-                     "ProjectPage.landingJobsTitle(", ".keyboardShortcut(.cancelAction)",
-                     "ProjectLandingHead(title: row.line.word, head: row.line.head, running: row.line.running,",
-                     "if let what = row.line.what {", "if let taskID = row.taskId {",
-                     "Button { openTask(taskID) } label: {", "if row.retryable {",
-                     "Text(ProjectPage.landingRetry)", ".font(.orbitLabel.weight(.semibold))",
-                     ".buttonStyle(.bordered)", ".buttonBorderShape(.capsule)", ".controlSize(.small)",
-                     ".disabled(retrying.contains(row.jobId))", "PlatformHaptics.tap()",
-                     "var reason = APIClient.failureReason(error)",
-                     "while reason.hasSuffix(\".\") { reason.removeLast() }",
-                     "failures[jobID] = \"\\(ProjectPage.landingRetryFailed) — \\(reason).\"",
-                     ".foregroundStyle(.red)"] {
-            XCTAssertTrue(jobs.contains(part), "the jobs sheet keeps `\(part)`")
-        }
-        let shared = try XCTUnwrap(jobs.range(of: "struct ProjectLandingJobsSheet: View {"))
-        let iOS = try XCTUnwrap(jobs.range(of: "#if os(iOS)\n        .presentationDetents([.medium, .large])"))
-        XCTAssertLessThan(shared.lowerBound, iOS.lowerBound, "the sheet is the Mac's project page's too")
-        XCTAssertTrue(jobs.contains("#else\n        .frame(minWidth: 420, idealWidth: 520, minHeight: 420, idealHeight: 560)"))
-
-        // A job the server judged timed out trades the ring for the warning mark, which never
-        // spins — one rule for every landing row, drawn by the head
-        // (`testTheHeadsWearTheMergedLinesRowAndCarryNoChevron`).
-        let head = code(try appSource("Views/ProjectLandingRow.swift"))
-        for part in ["if timedOut {", "Image(systemName: \"exclamationmark.triangle.fill\")",
-                     "LandingRing(size: 15, running: running)"] {
-            XCTAssertTrue(head.contains(part), "the head keeps `\(part)`")
-        }
+        XCTAssertFalse(kinds.contains("case landingJobs"))
     }
 }

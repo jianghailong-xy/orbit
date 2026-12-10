@@ -7,7 +7,7 @@ Android 应用显示与 Web 相同的账户：工作区和会话、项目和任�
 
 ## 安装
 
-每个 Orbit 版本都会在 GitHub Release 上附带一个已签名的 APK：`orbit-android-<version>.apk`。在手机上下载并打开；Android 会要求你允许一次来自该来源的应用安装。之后，应用会自己提供新版本。
+在手机上打开 [Download Orbit](orbit:/download)（或在电脑上打开该页面扫码）下载最新稳定版已签名 APK（`orbit-android-<version>.apk`）。打开并安装；Android 会要求你允许一次来自该来源的应用安装。之后，应用会自己提供新版本。
 
 ## 登录
 
@@ -16,7 +16,7 @@ Android 应用显示与 Web 相同的账户：工作区和会话、项目和任�
 
 ## 设置
 
-**Settings** 从 **Machines & models** 开始，然后是 **Preferences**（Sessions、Notifications、Appearance）、**Account**（Email、Instance、Shared links、Access tokens、Change password、管理员的 Admin）、**About** 和 **Sign out**。请求登录的终端在 **Machines & models** 下对应机器的页面中批准，已批准的终端列在那里并带有 **Revoke**；新请求会显示一次性的 **Approve a terminal** 提示。
+**Settings** 从 **Machines & models** 开始，然后是 **Preferences**（Sessions、Notifications、Appearance）、**Account**（Email、Instance、Shared links、Access tokens、Change password、管理员的 Admin）、**About** 和 **Sign out**。
 
 ::: platform android
 

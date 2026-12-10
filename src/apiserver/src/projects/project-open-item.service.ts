@@ -50,6 +50,7 @@ import { settleTaskSegmentAfterHandledItem } from './landing-session';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
   COORDINATOR_QUESTION_FIELDS,
@@ -956,6 +957,41 @@ export class ProjectOpenItemService {
   }
 
   /**
+   * Periodic backstop beside `CoordinatorEvidenceQueueService.deliverToIdleCoordinators`:
+   * delivers waiting `COORDINATOR` exception items for every project whose coordinator is live and
+   * idle (between turns, not parked on a retry, not ended), so items that waited while the
+   * coordinator was unavailable — or were reclaimed from legacy auto-escalation — reach it without
+   * waiting for a turn to end.
+   */
+  async deliverToIdleCoordinators(): Promise<void> {
+    await this.guarded('deliverToIdleCoordinators', async () => {
+      const idle = await this.prisma.project.findMany({
+        where: {
+          coordinatorSession: {
+            ...turnStateFilter([null, 'ABANDONED']),
+            endReason: null,
+            retryAt: null,
+            cancelRequestedAt: null,
+            completedAt: null,
+            archivedAt: null,
+            deletedAt: null,
+          },
+          openItems: {
+            some: {
+              state: 'OPEN',
+              assignee: 'COORDINATOR',
+              OR: [{ workSessionOfferedAt: null }, { workSessionReturnedAt: { not: null } }],
+            },
+          },
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      for (const project of idle) await this.deliverOwed(project.id);
+    });
+  }
+
+  /**
    * W6 (§12.5, revision 42, ruling R3): deliver the `landing-fix:v1:<jobId>` turn to the work session an
    * item was handed to. Reached after the hand-off's J-T7 transaction has committed, through every
    * delivery entry point (`deliverForItems` from the result route, `deliverOwed` as the backstop, and the
@@ -1255,19 +1291,17 @@ export class ProjectOpenItemService {
       });
       if (handling && isInFlightJobState(handling.state)) return;
     }
-    // Every project is Automatic (owner, 2026-12-04): the platform's hand-over and the owner's own
-    // "Ask the coordinator again" both put the item in front of the project's conversation, and a
-    // project with none hands it to the owner.
+    // Coordinator exception items stay with the coordinator by default (same rule as
+    // `EVIDENCE_UNDECIDED`, owner ruling 2026-12-09). When no coordinator exists, or the
+    // coordinator conversation is paused or over, leave the item `OPEN / COORDINATOR` waiting
+    // until a coordinator becomes available (`deliverOwedTo`, `deliverOwed`,
+    // `deliverToIdleCoordinators`) while existing coordinator-abnormal signals notify the owner.
     const sessionId = item.project.coordinatorSessionId;
-    if (!sessionId) {
-      await this.handToOwner(item.id, item.assignedAt, 'NO_COORDINATOR');
-      return;
-    }
-    // A platform delivery must not disarm an existing retry or revive a failed run.
+    if (!sessionId) return;
     const coordinator = await this.prisma.session.findUnique({
       where: { id: sessionId }, select: COORDINATOR_PAUSE_SELECT,
     });
-    if (coordinator && conversationIsPaused(coordinator)) return;
+    if (!coordinator || conversationIsPaused(coordinator) || conversationIsOver(coordinator)) return;
     const clientTurnId = openItemTurnId(item.id, item.assignedAt);
     const fixed = await this.landedFixesOf(item.id, item.integrationJobId);
     try {
@@ -1304,22 +1338,9 @@ export class ProjectOpenItemService {
       });
     } catch (error) {
       if (error instanceof OpenItemNoLongerOwed) return;
-      // SessionNotSendable is a ConflictException, so it is asked about first.
-      if (error instanceof SessionNotSendable || error instanceof NotFoundException) {
-        // Down is not over: a conversation whose run failed is still the one to read this once it is
-        // retried, and its next turn's end is where it is told (§4.4 X-D4 3) — or, if it does not
-        // come back, the clock hands the item over (§4.6 X-E1). Read again rather than taken from the
-        // refusal, which says only that this turn could not be written.
-        if (error instanceof SessionNotSendable) {
-          const session = await this.prisma.session.findUnique({
-            where: { id: sessionId },
-            select: SESSION_ENDING_SELECT,
-          });
-          if (session && !conversationIsOver(session)) return;
-        }
-        await this.handToOwner(item.id, item.assignedAt, 'COORDINATOR_ENDED');
-        return;
-      }
+      // Coordinator paused, ended, or disappeared between our read and `createTurn`: leave the
+      // item waiting on `COORDINATOR` rather than escalating it to the owner.
+      if (error instanceof SessionNotSendable || error instanceof NotFoundException) return;
       if (error instanceof ConflictException) {
         // The key is held by a turn with a different body — this item was already queued by a build
         // that worded it differently. It reached the conversation; saying it twice would not help.
@@ -1952,6 +1973,7 @@ export class ProjectOpenItemService {
         data: { replyBy: new Date(Date.now() + project.exceptionEscalationSeconds * 1000) } });
       return settled;
     }, loggedRetry(this.logger, 'projectOpenItem.answerOpenItem'));
+    this.push?.scheduleBadgeSync(ownerId);
     return {
       itemId,
       state: 'RESOLVED',
@@ -2055,6 +2077,7 @@ export class ProjectOpenItemService {
       });
       if (written.count === 0) throw doneRequestDeclineNotOpen();
     }, loggedRetry(this.logger, 'projectOpenItem.declineDoneRequest'));
+    this.push?.scheduleBadgeSync(ownerId);
 
     // Delivery is deliberately after commit.  The item is the durable answer even when there is
     // no coordinator, and a coordinator rotation between the write and this read is told at its
@@ -2206,6 +2229,7 @@ export class ProjectOpenItemService {
     // or not this process manages to tell it, and a delivery that fails is re-derived from the
     // committed row at the next drain point rather than costing the owner a 500.
     await this.guarded('returnToCoordinator', () => this.deliver(itemId));
+    this.push?.scheduleBadgeSync(ownerId);
     return { itemId, assignee: 'COORDINATOR', waitingSince: now, escalateAt };
   }
 
@@ -2497,6 +2521,7 @@ export class ProjectOpenItemService {
     await settleTaskSegmentAfterHandledItem(this.prisma, { ownerId, projectId, itemId })
       .catch((error) => this.logger.warn(
         `landing settlement after item ${itemId} closed failed: ${(error as Error)?.message ?? error}`));
+    this.push?.scheduleBadgeSync(ownerId);
     return { itemId, state: 'RESOLVED', resolution };
   }
 
@@ -2555,6 +2580,7 @@ export class ProjectOpenItemService {
          AND ${openItemOwed('item')}
        RETURNING item."id"`);
     if (!accepted) throw notOpen();
+    this.push?.scheduleBadgeSync(ownerId);
     return { itemId, state: 'RESOLVED', resolution: 'ACCEPTED' };
   }
 
@@ -4513,29 +4539,6 @@ export class ProjectOpenItemService {
         createdAt: new Date(),
       },
     });
-  }
-
-  /**
-   * An item nobody's coordinator can read is the owner's (§4.4 X-D6) — while it is still owed
-   * (`openItemOwed`). One about a candidate or a task that has moved on is nobody's: it stays where it
-   * is, and the escalation tick's backstop closes it.
-   */
-  private async handToOwner(
-    itemId: string,
-    assignedAt: Date,
-    reason: Extract<OpenItemAssigneeReason, 'NO_COORDINATOR' | 'COORDINATOR_ENDED'>,
-  ): Promise<void> {
-    const handed = await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE "project_open_item" item
-         SET "assignee" = 'OWNER', "assignee_reason" = ${reason}, "assigned_at" = now(),
-             "escalate_at" = NULL, "updated_at" = now()
-       WHERE item."id" = ${itemId}::uuid AND item."state" = 'OPEN' AND item."assignee" = 'COORDINATOR'
-         AND item."assigned_at" = ${assignedAt.toISOString()}::timestamptz
-         AND ${openItemOwed('item')}`);
-    // Only on the edge this call made: the compare-and-set above is what decides whether this
-    // process is the one that handed the item over, and a second announcement of the same
-    // handover is a second banner about one waiting thing.
-    if (handed > 0) void this.push?.notifyOwnerItem(itemId);
   }
 
   /** Every entry point here runs after somebody else's commit, so none of them may cost it. */

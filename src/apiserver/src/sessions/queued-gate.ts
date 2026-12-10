@@ -6,6 +6,7 @@ import {
   overCapacityPassPendingSql,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
+  runnerQueuedSubagents,
   runnerSubagentSlots,
   treeActiveTurns,
   treeCeiling,
@@ -31,7 +32,7 @@ import { sessionTurnStateSql } from './session-turn-state';
  */
 export function queuedGateLateral(): Prisma.Sql {
   return Prisma.sql`
-    SELECT reason, active, "limit", held, g.runner_overflow AS "runnerOverflow", g.pass_pending AS "passPending"
+    SELECT reason, active, "limit", held, "queuedSubagents", g.runner_overflow AS "runnerOverflow", g.pass_pending AS "passPending"
       FROM (
       SELECT
         -- The gate itself is queuedReasonSql: one CASE for the list, a scheduled run's watch and this door.
@@ -41,6 +42,7 @@ export function queuedGateLateral(): Prisma.Sql {
         -- against its own message, so counted here it read one over the limit (5/4).
         ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)} AS runner_held,
         ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)} AS runner_subagents,
+        ${runnerQueuedSubagents(Prisma.sql`s.assigned_runner_id`)} AS runner_queued_subagents,
         r.max_concurrent AS runner_limit,
         -- What Run now decides on: whether the runner's process admits a turn claimed over its limit, and whether
         -- this session already holds a pass for its queued turn.
@@ -67,7 +69,8 @@ export function queuedGateLateral(): Prisma.Sql {
           END AS "limit",
           -- Of active, the slots background jobs hold (runner_at_capacity only): the part of a
           -- full runner its list of running turns does not show.
-          CASE g.reason WHEN 'runner_at_capacity' THEN g.runner_held END AS held
+          CASE g.reason WHEN 'runner_at_capacity' THEN g.runner_held END AS held,
+          CASE g.reason WHEN 'runner_at_capacity' THEN g.runner_queued_subagents END AS "queuedSubagents"
       ) n
      WHERE ${sessionTurnStateSql('s')} = 'QUEUED' AND s.cancel_requested_at IS NULL
     OFFSET 0`;

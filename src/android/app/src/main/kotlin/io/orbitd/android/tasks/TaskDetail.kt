@@ -325,7 +325,9 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
             if (session != null && !ObjectId.same(session, here.text("id"))) open(OrbitRoute(Destination.SESSION, session)) else back()
         }
         val pins = RunPins(task, data, assigneeWorkspace, smartSelection)
-        val ranOn = task.text("model") ?: task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }
+        val ranOn = task.text("model")
+            ?: task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }
+            ?: if (smartSelection) null else pins.runsWithModel
         TaskRunCardList(task, here, data, owner, enabled, canStart,
             runsWithLine = listOfNotNull(task.obj("assignee")?.text("name") ?: TaskListCopy.unassigned, ranOn?.let { modelName(it, task, data) },
                 ProviderEngines.cliName(pins.runEngine)).joinToString(" · "),
@@ -430,7 +432,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
             data.evidence.lastOrNull()?.let { latest -> item(key = "evidence") { EvidenceSection(task, latest) } }
             // Where the task's work stands after DONE (§2.7a): the newest landing attempt and why it waits or where it stopped.
             TaskLandingLogic.status(TaskIntegrationView.of(task))?.let { landing ->
-                item(key = "landing") { LandingSection(landing, open) }
+                item(key = "landing") { LandingSection(landing) }
             }
             // What "done" means for this task, and who decides it. Before the brief: it is the contract the run and its reader are
             // both held to. Unset, the command pair is not drawn: its "a person decides" contradicted a task judged by evidence.
@@ -683,7 +685,7 @@ private fun ActionRow(row: TaskActionRow, canStart: Boolean, enabled: Boolean, t
  * is on or stopped at, a silent runner's report, the reason and the receipt, the six facts — then
  * the one way into its landing session. Read-only: no retry, merge or release door lives here. */
 @Composable
-private fun LandingSection(status: TaskLandingStatus, open: (OrbitRoute) -> Unit) {
+private fun LandingSection(status: TaskLandingStatus) {
     TaskSectionHeader(TaskLandingCopy.landingSection, status.generation?.let { "${TaskLandingCopy.generation} $it" })
     Column(Modifier.fillMaxWidth().testTag("task-landing"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -697,7 +699,7 @@ private fun LandingSection(status: TaskLandingStatus, open: (OrbitRoute) -> Unit
         }
         status.noReport?.let { Text(it, Modifier.testTag("task-landing-no-report"), style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold, color = LocalOrbitColors.current.needsYou) }
-        status.pullRequest?.let { io.orbitd.android.reader.LandingPullRequestCard(it, TaskLandingLogic.branch(status.targetRef).ifEmpty { "main" }, status.landingSessionId) }
+        status.pullRequest?.let { io.orbitd.android.reader.LandingPullRequestCard(it, TaskLandingLogic.branch(status.targetRef).ifEmpty { "main" }) }
         status.reason?.let { Text(it, Modifier.testTag("task-landing-reason"), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
         status.receipt?.let { Text(it, Modifier.testTag("task-landing-receipt"), style = MaterialTheme.typography.bodySmall,
@@ -709,9 +711,6 @@ private fun LandingSection(status: TaskLandingStatus, open: (OrbitRoute) -> Unit
                     Text(fact.value, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-        }
-        TaskLandingLogic.route(status)?.let { route ->
-            TextButton(onClick = { open(route) }, modifier = Modifier.testTag("task-landing-open")) { Text("${TaskLandingCopy.openLanding} ›") }
         }
     }
 }
@@ -769,7 +768,9 @@ private class RunPins(val task: JsonObject, val data: TaskDetailData, assignee: 
     val runProvider = pinnedProvider ?: pinnedEngine?.let { engine -> if (engine == ProviderEngines.DSH) firstDeepSeekKey?.id ?: engine else engine }
         ?: assigneeProvider
     val models = catalog?.models(runEngine, runProvider).orEmpty()
-    val unpinned = if (smartSelection) TaskDetailCopy.smartSelectionPlaceholder else TaskDetailCopy.providerDefault
+    val runsWithModel = unpinnedRuns?.takeIf { pinnedEngine == null && pinnedProvider == null }?.text("model")
+    val unpinned = if (smartSelection) TaskDetailCopy.smartSelectionPlaceholder
+        else runsWithModel?.let { m -> models.firstOrNull { it.text("value") == m }?.text("label") ?: m } ?: TaskDetailCopy.providerDefault
     val modelValue = task.text("model")?.let { m -> models.firstOrNull { it.text("value") == m }?.text("label") ?: m } ?: unpinned
 }
 

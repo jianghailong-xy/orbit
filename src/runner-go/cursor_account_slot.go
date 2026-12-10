@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -89,7 +90,18 @@ func cursorSlotLoginStatus(ctx context.Context, binPath, dir string) authState {
 	if err != nil {
 		return authUnknown
 	}
-	if token == "" || cursorTokenExpired(token, time.Now()) {
+	if token == "" {
+		if isManagedLinuxImage() && dir == cursorDefaultAccountDir() {
+			if key := strings.TrimSpace(os.Getenv("CURSOR_API_KEY")); key != "" {
+				if binPath == "" {
+					return authUnknown
+				}
+				return cursorModelsAnswer(ctx, binPath, "CURSOR_API_KEY="+key)
+			}
+		}
+		return authNo
+	}
+	if cursorTokenExpired(token, time.Now()) {
 		return authNo
 	}
 	if binPath == "" {

@@ -14,6 +14,34 @@ import kotlinx.serialization.json.*
  * the composer band's Agents row summarizes (`SubagentSessionSummary`). Mirrors `@orbit/shared`'s `SubagentRunView` and OrbitKit's
  * `SubagentRunView`.
  */
+/** A RUNNING SubAgent run currently waiting in a runner's FIFO slot queue before starting. */
+internal data class SubagentSlotWait(
+    val runnerName: String? = null,
+    val active: Int,
+    val limit: Int,
+    val position: Int? = null,
+    val queuedTotal: Int,
+    val since: String,
+) {
+    companion object {
+        fun from(obj: JsonObject?): SubagentSlotWait? {
+            if (obj == null) return null
+            val active = (obj["active"] as? JsonPrimitive)?.intOrNull ?: return null
+            val limit = (obj["limit"] as? JsonPrimitive)?.intOrNull ?: return null
+            val queuedTotal = (obj["queuedTotal"] as? JsonPrimitive)?.intOrNull ?: 1
+            val since = obj.string("since")?.ifEmpty { null } ?: return null
+            return SubagentSlotWait(
+                runnerName = obj.string("runnerName")?.ifEmpty { null },
+                active = active,
+                limit = limit,
+                position = (obj["position"] as? JsonPrimitive)?.intOrNull,
+                queuedTotal = queuedTotal,
+                since = since,
+            )
+        }
+    }
+}
+
 internal data class SubagentRun(val toolUseId: String, val type: String, val background: Boolean, val status: String,
     val level: String? = null, val model: String? = null, val modelLabel: String? = null, val reasons: List<String> = emptyList(),
     val costUsd: Double = 0.0, val resultSummary: String? = null, val createdAt: String, val endedAt: String? = null,
@@ -43,9 +71,15 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
     /** Whether the SubAgent ran read-only (no edits in the working tree). */
     val readonly: Boolean = false,
     /** Reasoning effort chosen by the router, if any. */
-    val effort: String? = null) {
+    val effort: String? = null,
+    /** When execution actually started (remote claim or local slot admission); null while queued or on older rows. */
+    val startedAt: String? = null,
+    /** Non-null while status == "RUNNING" and the run is waiting in a runner's FIFO slot queue. */
+    val slotWait: SubagentSlotWait? = null) {
     /** A background call answers at once, so its card's own status cannot say whether the work still goes on. */
     val isRunning: Boolean get() = status == "RUNNING"
+    /** Whether the run is alive and waiting for a free slot in a runner's FIFO pool. */
+    val isQueued: Boolean get() = isRunning && slotWait != null
 
     data class Removed(val provider: String, val engine: String? = null, val model: String? = null, val effort: String? = null,
         val reason: String)
@@ -66,7 +100,8 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
                 (row["changedFiles"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.ifEmpty { null } },
                 row.string("workflowRunId"), (row["callIndex"] as? JsonPrimitive)?.intOrNull, row.string("label"), row.string("phase"),
                 row.string("runId") ?: row.string("id"), row.string("description"), row.string("engine"),
-                (row["readonly"] as? JsonPrimitive)?.booleanOrNull == true, row.string("effort"))
+                (row["readonly"] as? JsonPrimitive)?.booleanOrNull == true, row.string("effort"),
+                row.string("startedAt"), SubagentSlotWait.from(row["slotWait"] as? JsonObject))
         }
 
         /** The list by `delegate` call; the later row wins a repeated id, as on iOS. */
@@ -83,9 +118,13 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
 internal data class SubagentBlock(val type: String, val background: Boolean, val detailLine: String, val why: String?, val running: Boolean,
     /** What the Why line's Details open to (web `subagentWhyDetails` and its list): every reason the router gave — none when the Why
      * line already is those reasons — then every removed candidate as `Removed · <provider>: <reason>`. */
-    val details: List<String> = emptyList()) {
+    val details: List<String> = emptyList(),
+    val slotWait: SubagentSlotWait? = null) {
+    val queued: Boolean get() = running && slotWait != null
+
     companion object {
         const val TOOL_NAME = "mcp__orbit__delegate"
+        const val QUEUED_CHIP = "queued"
 
         /** [callRunning]: the call has no result yet — what says the block runs before the run itself has been read. */
         fun describe(input: JsonElement?, run: SubagentRun?, callRunning: Boolean): SubagentBlock {
@@ -98,7 +137,28 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
                 (run?.modelLabel?.ifEmpty { null } ?: run?.model?.ifEmpty { null })?.let(::add)
                 duration(run)?.let(::add)
             }
-            return SubagentBlock(type, background, parts.joinToString(" · "), why(run), run?.isRunning ?: callRunning, details(run))
+            val running = run?.isRunning ?: callRunning
+            return SubagentBlock(type, background, parts.joinToString(" · "), why(run), running, details(run),
+                slotWait = if (running) run?.slotWait else null)
+        }
+
+        fun queuedLine(wait: SubagentSlotWait): String {
+            val where = wait.runnerName?.trim()?.takeIf { it.isNotEmpty() }?.let { " on $it" }.orEmpty()
+            val slots = if (wait.limit > 0) " (${wait.active}/${wait.limit})" else ""
+            val pos = wait.position?.let { " · #$it in queue" }.orEmpty()
+            return "Waiting for a free slot$where$slots$pos"
+        }
+
+        fun queuedDetail(wait: SubagentSlotWait): String {
+            val slots = if (wait.limit > 0) "${wait.active} of ${wait.limit} slots are in use" else "All runner slots are in use"
+            val pos = wait.position?.let { " · #$it in FIFO queue" }.orEmpty()
+            return "$slots$pos. Starts automatically as soon as a slot frees."
+        }
+
+        fun waitingElapsed(since: String, now: java.time.Instant = java.time.Instant.now()): String {
+            val start = RelativeTime.parse(since)
+            val secs = if (start != null) maxOf(0.0, Duration.between(start, now).toMillis() / 1000.0) else 0.0
+            return "waiting ${WikiRunsLogic.duration(secs)}"
         }
 
         /** The Why line (web `subagentWhy`): the server's one-line Why, or the router's reasons joined when it sent none. A run on
@@ -123,7 +183,7 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
         /** How long the run took, once it has ended: `41s`, `1m 12s` (web and iOS `wikiDuration`). */
         internal fun duration(run: SubagentRun?): String? {
             if (run == null || run.isRunning) return null
-            val start = RelativeTime.parse(run.createdAt) ?: return null
+            val start = RelativeTime.parse(run.startedAt ?: run.createdAt) ?: return null
             val end = RelativeTime.parse(run.endedAt) ?: return null
             return WikiRunsLogic.duration(Duration.between(start, end).toMillis() / 1000.0)
         }
@@ -209,8 +269,9 @@ internal object SubagentRuns {
 internal data class SubagentSessionSummary(
     val count: Int,
     val running: Int,
+    val queued: Int = 0,
     val capsule: String,
-    /** The runs, the running ones first, then the rest newest first. */
+    /** The runs, actively running first, then queued, then the rest newest first. */
     val rows: List<SubagentRun>,
     /** The models the runs took, most runs first. */
     val models: List<ModelCount>,
@@ -232,7 +293,13 @@ internal data class SubagentSessionSummary(
     /** The band's words after "Agents". */
     val band: String
         get() {
-            if (running <= 0) return "$count"
+            if (running <= 0 && queued <= 0) return "$count"
+            if (running <= 0 && queued > 0) {
+                val newest = described(current)
+                if (newest.isEmpty()) return "$count · $queued queued"
+                return if (queued > 1) "$queued queued · $newest" else "Waiting for a free slot · $newest"
+            }
+            if (queued > 0) return "$running running · $queued queued"
             val newest = described(current)
             if (newest.isEmpty()) return "$count · $running running"
             return if (running > 1) "$running running · $newest" else newest
@@ -242,7 +309,7 @@ internal data class SubagentSessionSummary(
     val spoken: String
         get() = buildList {
             add("Agents: $band")
-            if (running > 0) {
+            if (running > 0 || queued > 0) {
                 current?.workspaceName?.takeIf { it.isNotEmpty() }?.let { add("on $it") }
             } else if (spread) {
                 if (elsewhere) add("${machines.size} machines")
@@ -274,9 +341,11 @@ internal data class SubagentSessionSummary(
 
         fun make(runs: List<SubagentRun>, parentEngine: String? = null, parentModel: String? = null): SubagentSessionSummary? {
             if (runs.isEmpty()) return null
-            val runningCount = runs.count { it.isRunning }
-            val rows = runs.filter { it.isRunning }.sortedByDescending { it.createdAt } +
-                runs.filter { !it.isRunning }.sortedByDescending { it.createdAt }
+            val executing = runs.filter { it.isRunning && !it.isQueued }.sortedByDescending { it.createdAt }
+            val waiting = runs.filter { it.isQueued }.sortedByDescending { it.createdAt }
+            val runningCount = executing.size
+            val queuedCount = waiting.size
+            val rows = executing + waiting + runs.filter { !it.isRunning }.sortedByDescending { it.createdAt }
             val models = mutableListOf<ModelCount>()
             val machines = mutableListOf<MachineCount>()
             // Oldest first so a tie preserves the order runs were started in.
@@ -298,6 +367,7 @@ internal data class SubagentSessionSummary(
             return SubagentSessionSummary(
                 count = runs.size,
                 running = runningCount,
+                queued = queuedCount,
                 capsule = "${runs.size}",
                 rows = rows,
                 models = models.sortedByDescending { it.count },
@@ -312,3 +382,6 @@ internal data class SubagentSessionSummary(
 
 /** The session's SubAgent runs by `delegate` call, as the reader last read them. */
 internal val LocalSubagentRuns = compositionLocalOf<Map<String, SubagentRun>> { emptyMap() }
+
+/** Callback to stop a queued or running SubAgent by run id. */
+internal val LocalSubagentStopAction = compositionLocalOf<((String) -> Unit)?> { null }

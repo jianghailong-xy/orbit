@@ -198,6 +198,10 @@ export interface ManagedInstance {
    *  (its `org.opencontainers.image.version` label; Docker: as the channel reports it, Kubernetes: the profile's
    *  `runner.imageVersion`). Absent for an image built from a checkout, and when the host or profile does not say. */
   readonly currentImageVersion?: string;
+  /** True when this instance was created without the root volume-initialization step (Kubernetes: a Pod built
+   *  without the `private-volume-directories` initContainer on an already-initialized volume). Used for
+   *  self-healing fallback if startup fails. Absent otherwise. */
+  readonly omittedVolumeInit?: boolean;
 }
 
 /** A fencing receipt left for an instance, and what reading it concluded. */

@@ -11,6 +11,7 @@ import {
   CopyOutlined,
   DownOutlined,
   EditOutlined,
+  ExpandOutlined,
   EyeOutlined,
   DownloadOutlined,
   FileAddOutlined,
@@ -29,6 +30,8 @@ import {
   SearchOutlined,
   ToolOutlined,
   WarningFilled,
+  ZoomInOutlined,
+  ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Image } from './ui/Image';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
@@ -76,7 +79,7 @@ import {
   FREE_MODEL_UNAVAILABLE,
   openCodeFreeModelFallback,
 } from '@orbit/shared';
-import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
+import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentIsQueued, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
 import { fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
 import {
@@ -102,7 +105,13 @@ import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
-import { HtmlFrame, saveHtml, useHtmlText } from './HtmlFileView';
+import {
+  FilePreviewBody,
+  previewFileKind,
+  savePreviewFile,
+  usePreviewFile,
+  type FilePreviewKind,
+} from './HtmlFileView';
 import { closeHtmlFile, openHtmlFile, useHtmlFilePanelAvailable, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import { sandboxFixView } from '../lib/agentFix';
 import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
@@ -121,6 +130,9 @@ import {
   SubagentEndStatus,
   subagentEnded,
   SubagentFoldedEnd,
+  SubagentQueuedDetail,
+  SubagentQueuedLine,
+  SubagentQueuedStatus,
   SubagentQueuedWakesCtx,
   SubagentWakeQueued,
   type SubagentWakeSeen,
@@ -224,6 +236,7 @@ export const ArtifactResolverContext =
 // signed out: the page's resolver answers for every AppLink and SameOriginLink in the tree.
 export { PublicLinkResolverCtx, type PublicLinkResolver } from '../lib/publicLinks';
 import Markdown from './Markdown';
+import { WikiDiagram } from './WikiDiagram';
 import {
   canonicalId,
   loneReference,
@@ -635,6 +648,14 @@ export interface SteerWithdrawHandle {
 export const TurnStatusFootCtx = createContext<{ seq: number; tag: ReactNode; running?: boolean } | null>(null);
 
 export const SteerWithdrawCtx = createContext<SteerWithdrawHandle | null>(null);
+
+/** Quote a message from the transcript into the composer (project 3504qZwKVUy7ccEQYo3HR, D1). Null when the host
+ *  does not offer message quoting (the owner's view and public links keep their existing transcript unchanged). */
+export interface TranscriptReplyQuote {
+  text: string;
+  author?: string;
+}
+export const TranscriptReplyCtx = createContext<((quote: TranscriptReplyQuote) => void) | null>(null);
 
 /**
  * The untrimmed payload of a clipped event, fetched the first time its card is opened (`want`).
@@ -3967,6 +3988,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
   // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
   const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
+  const onReply = useContext(TranscriptReplyCtx);
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -4109,6 +4131,18 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
                 aria-label={copied ? 'Copied' : 'Copy message'}
               >
                 {copied ? <CheckOutlined /> : <CopyOutlined />}
+              </button>
+            </Tooltip>
+          )}
+          {typed && !queued && onReply && (
+            <Tooltip content="Reply">
+              <button
+                type="button"
+                className="chat-copy chat-reply-btn"
+                onClick={() => onReply({ text: shownText, author: node.sentByReader ? 'You' : (node.externalSender?.name ?? undefined) })}
+                aria-label="Reply to message"
+              >
+                ↩
               </button>
             </Tooltip>
           )}
@@ -4435,13 +4469,18 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       </Tooltip>
     );
   }
-  if (looksLikeHtmlPath(label)) {
+  const previewKind = previewFileKind(label, mime);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`attachment:${id}`}
         name={label}
         label={label}
         path={null}
+        mime={mime}
+        previewKind={previewKind}
+        face={kind ? cardFace(kind.kind) : undefined}
+        cardClass={cardClass}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, id)}
@@ -4637,18 +4676,63 @@ function GroupedChatImage({
 // react-markdown AST isn't re-parsed for messages that didn't change.
 // `highlight` is off while streaming — re-highlighting the whole doc on every chunk
 // is the expensive part, and code isn't complete mid-stream anyway.
+/** Whether fenced `mermaid` blocks inside `<MD>` should draw as diagrams (off while streaming or exporting). */
+const MdDiagramCtx = createContext(false);
+
+function hastText(node: unknown): string {
+  if (!node || typeof node !== 'object') return '';
+  const n = node as { type?: unknown; value?: unknown; children?: unknown[] };
+  if (n.type === 'text' && typeof n.value === 'string') return n.value;
+  if (Array.isArray(n.children)) return n.children.map(hastText).join('');
+  return '';
+}
+
+function mermaidSourceFromPre(node: unknown): string | null {
+  if (!node || typeof node !== 'object') return null;
+  const children = (node as { children?: unknown[] }).children;
+  if (!Array.isArray(children)) return null;
+  const code = children.find(
+    (c): c is { type: string; tagName: string; properties?: { className?: unknown }; children?: unknown[] } =>
+      Boolean(
+        c &&
+          typeof c === 'object' &&
+          (c as { type?: unknown }).type === 'element' &&
+          (c as { tagName?: unknown }).tagName === 'code',
+      ),
+  );
+  if (!code) return null;
+  const rawClass = code.properties?.className;
+  const classes = Array.isArray(rawClass)
+    ? rawClass.filter((c): c is string => typeof c === 'string')
+    : typeof rawClass === 'string'
+      ? rawClass.split(/\s+/u)
+      : [];
+  if (!classes.some((c) => /^language-mermaid$/iu.test(c))) return null;
+  const source = hastText(code).replace(/^\n+|\n+$/gu, '');
+  return source.trim() ? source : null;
+}
+
 // A fenced code block rendered with a hover copy button pinned to its top-right corner. The
 // block itself is the hover area and the button sits inside it, so the pointer never leaves on
 // the way over. Copy reads the rendered <pre>'s textContent — highlight.js spans flatten back
 // to exactly the raw code, so "copy this whole HTML and save as a file" gets clean source.
-function CodeBlock({ children }: any) {
+// A fenced `mermaid` block renders as a diagram (WikiDiagram) once complete, adding hover
+// toggles to view source or expand into a zoomable dialog, and falling back to `<pre>` if it
+// cannot draw.
+function CodeBlock({ node, children }: any) {
   const preRef = useRef<HTMLPreElement>(null);
+  const renderDiagrams = useContext(MdDiagramCtx);
+  const diagramSource = renderDiagrams ? mermaidSourceFromPre(node) : null;
   const [copied, setCopied] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [diagramStatus, setDiagramStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copiedReset.current), []);
   const copy = () => {
-    const text = preRef.current?.textContent ?? '';
+    const text = diagramSource ?? preRef.current?.textContent ?? '';
     if (!text) return;
     void copyText(text).then((ok) => {
       if (!ok) return;
@@ -4657,19 +4741,86 @@ function CodeBlock({ children }: any) {
       copiedReset.current = setTimeout(() => setCopied(false), 1600);
     });
   };
+  const showDiagramControls = diagramSource !== null && diagramStatus !== 'failed';
+  const zoomOut = () => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))));
+  const zoomIn = () => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))));
   return (
     <div className="md-codeblock">
-      <Tooltip content={copied ? 'Copied' : 'Copy code'}>
-        <button
-          type="button"
-          className="md-copy"
-          onClick={copy}
-          aria-label={copied ? 'Copied' : 'Copy code'}
+      <div className="md-codeblock-actions">
+        {showDiagramControls && !showSource && (
+          <Tooltip content="Expand diagram">
+            <button
+              type="button"
+              className="md-copy"
+              onClick={() => { setZoom(1); setExpanded(true); }}
+              aria-label="Expand diagram"
+            >
+              <ExpandOutlined />
+            </button>
+          </Tooltip>
+        )}
+        {showDiagramControls && (
+          <Tooltip content={showSource ? 'View diagram' : 'View code'}>
+            <button
+              type="button"
+              className="md-copy"
+              onClick={() => setShowSource((v) => !v)}
+              aria-label={showSource ? 'View diagram' : 'View code'}
+            >
+              {showSource ? <ApartmentOutlined /> : <CodeOutlined />}
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip content={copied ? 'Copied' : 'Copy code'}>
+          <button
+            type="button"
+            className="md-copy"
+            onClick={copy}
+            aria-label={copied ? 'Copied' : 'Copy code'}
+          >
+            {copied ? <CheckOutlined /> : <CopyOutlined />}
+          </button>
+        </Tooltip>
+      </div>
+      {diagramSource !== null && !showSource ? (
+        <WikiDiagram
+          source={diagramSource}
+          className="wk-dc-diagram md-diagram"
+          fallback={<pre ref={preRef}>{children}</pre>}
+          onStatus={setDiagramStatus}
+        />
+      ) : (
+        <pre ref={preRef}>{children}</pre>
+      )}
+      {diagramSource !== null && expanded && (
+        <Dialog
+          open={expanded}
+          onClose={() => setExpanded(false)}
+          title="Diagram"
+          width="min(1200px, 94vw)"
+          className="md-diagram-dialog"
+          footer={
+            <div className="md-diagram-dialog-foot">
+              <div className="md-diagram-zoom">
+                <Button size="small" icon={<ZoomOutOutlined />} disabled={zoom <= 0.5} onClick={zoomOut} aria-label="Zoom out" />
+                <button type="button" className="md-diagram-zoom-pct" onClick={() => setZoom(1)} aria-label="Reset zoom">
+                  {Math.round(zoom * 100)}%
+                </button>
+                <Button size="small" icon={<ZoomInOutlined />} disabled={zoom >= 2} onClick={zoomIn} aria-label="Zoom in" />
+              </div>
+              <Button size="small" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copy}>
+                {copied ? 'Copied' : 'Copy code'}
+              </Button>
+            </div>
+          }
         >
-          {copied ? <CheckOutlined /> : <CopyOutlined />}
-        </button>
-      </Tooltip>
-      <pre ref={preRef}>{children}</pre>
+          <div className="md-diagram-dialog-stage">
+            <div className="md-diagram-dialog-zoom" style={{ zoom }}>
+              <WikiDiagram source={diagramSource} className="wk-dc-diagram md-diagram-expanded" />
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -4738,12 +4889,6 @@ function looksLikeImagePath(src: string): boolean {
 function isCheckoutRelativeImageSrc(src: string): boolean {
   return looksLikeImagePath(src) && !/[?#]/.test(src)
     && !/^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(src);
-}
-
-// An HTML file a reply links (an agent's mock board, most of the time) is read in place rather than
-// downloaded: drawn in a sandboxed frame, as Drive previews one (HtmlFilePreview).
-function looksLikeHtmlPath(name: string): boolean {
-  return /\.html?$/i.test(name.split(/[?#]/)[0] ?? name);
 }
 
 // Source references often add `:line` (or `:line-line`) after the file name. It is useful to the
@@ -4899,13 +5044,15 @@ function LocalArtifactFile({
       setBusy(false);
     }
   };
-  if (looksLikeHtmlPath(filename)) {
+  const previewKind = previewFileKind(filename);
+  if (previewKind) {
     return (
-      <HtmlFileChip
+      <PreviewFileChip
         fileKey={`artifact:${artifactPath}`}
         name={filename}
         label={shown}
         path={artifactPath}
+        previewKind={previewKind}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -4928,16 +5075,20 @@ function LocalArtifactFile({
   );
 }
 
-// An HTML file's chip. Beside a conversation it opens the file in the right panel (HtmlFilePanel, drawn by
-// WorkspaceView; docs/mocks/html-preview-panel), and the chip of the file open there reads as pressed. Where
-// no panel is drawn (a phone, the public shared page) it opens the page in a dialog, with Download. The
-// bytes are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
-// says so itself (an attachment whose bytes have gone).
-function HtmlFileChip({
+// A previewable file's chip (HTML, Markdown, PDF, or text/code). Beside a conversation it opens the file
+// in the right panel (HtmlFilePanel, drawn by WorkspaceView; docs/mocks/html-preview-panel), and the chip
+// of the file open there reads as pressed. Where no panel is drawn (a phone, the public shared page) it
+// opens in a dialog, with Download. The bytes are read when it opens, and again on Try again. `onError`
+// hears why a read failed, for a chip that says so itself (an attachment whose bytes have gone).
+function PreviewFileChip({
   fileKey,
   name,
   label,
   path,
+  mime,
+  previewKind,
+  face,
+  cardClass = '',
   open,
   onOpenChange,
   load,
@@ -4947,6 +5098,10 @@ function HtmlFileChip({
   name: string;
   label: string;
   path: string | null;
+  mime?: string;
+  previewKind: FilePreviewKind;
+  face?: ReactNode;
+  cardClass?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   load: () => Promise<string>;
@@ -4956,19 +5111,23 @@ function HtmlFileChip({
   const shown = useOpenHtmlFile();
   const inPanel = panel && shown?.key === fileKey;
   const dialogOpen = open && !panel;
-  const { html, failed, retry } = useHtmlText(fileKey, load, onError, dialogOpen);
+  const { data, failed, retry } = usePreviewFile(fileKey, previewKind, load, onError, dialogOpen);
   const press = (): void => {
     if (!panel) return onOpenChange(true);
     if (inPanel) return closeHtmlFile();
-    openHtmlFile({ key: fileKey, name, path, load, onError });
+    openHtmlFile({ key: fileKey, name, path, mime, load, onError });
   };
   return (
     <>
       <Tooltip content={inPanel ? `Close ${name}` : `Preview ${name}`}>
-        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}`} onClick={press}
+        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}${cardClass}`} onClick={press}
           aria-label={`Preview ${name}`} aria-pressed={panel ? inPanel : undefined}>
-          <PaperClipOutlined />
-          <span className="chat-file-name">{label}</span>
+          {face ?? (
+            <>
+              <PaperClipOutlined />
+              <span className="chat-file-name">{label}</span>
+            </>
+          )}
         </button>
       </Tooltip>
       <Dialog
@@ -4978,13 +5137,19 @@ function HtmlFileChip({
         width="min(1100px, 94vw)"
         className="chat-html-preview"
         footer={
-          <Button icon={<DownloadOutlined />} disabled={html == null} onClick={() => html != null && saveHtml(html, name)}>
+          <Button icon={<DownloadOutlined />} disabled={data == null} onClick={() => data != null && savePreviewFile(data.blob, name)}>
             Download
           </Button>
         }
       >
-        {html != null ? (
-          <HtmlFrame html={html} title={name} className="chat-html-preview-page" />
+        {data != null ? (
+          <FilePreviewBody
+            name={name}
+            data={data}
+            frameClassName="chat-html-preview-page"
+            docClassName="chat-file-preview-doc"
+            stateClassName="chat-html-preview-state"
+          />
         ) : failed ? (
           <div className="chat-html-preview-state">
             Couldn't load {name}.{' '}
@@ -5155,22 +5320,24 @@ export const MD = memo(function MD({
   if (tail) plugins.push(remarkTail);
   return (
     <div className="md">
-      <MdTailCtx.Provider value={tail}>
-        <Markdown
-          remarkPlugins={plugins}
-          rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords] : [rehypeCodeWords]}
-          urlTransform={transcriptUrlTransform}
-          components={{
-            pre: CodeBlock,
-            img: MarkdownImage,
-            a: MarkdownLink,
-            ...orbitLinkCardComponents,
-            ...({ [MD_TAIL_TAG]: MdTail } as unknown as MarkdownComponents),
-          }}
-        >
-          {children}
-        </Markdown>
-      </MdTailCtx.Provider>
+      <MdDiagramCtx.Provider value={highlight && !exporting}>
+        <MdTailCtx.Provider value={tail}>
+          <Markdown
+            remarkPlugins={plugins}
+            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords] : [rehypeCodeWords]}
+            urlTransform={transcriptUrlTransform}
+            components={{
+              pre: CodeBlock,
+              img: MarkdownImage,
+              a: MarkdownLink,
+              ...orbitLinkCardComponents,
+              ...({ [MD_TAIL_TAG]: MdTail } as unknown as MarkdownComponents),
+            }}
+          >
+            {children}
+          </Markdown>
+        </MdTailCtx.Provider>
+      </MdDiagramCtx.Provider>
     </div>
   );
 });
@@ -5191,12 +5358,31 @@ export function AssistantBubble({
   seq?: number;
   tail?: ReactNode;
 }) {
-  return (
+  const onReply = useContext(TranscriptReplyCtx);
+  const body = (
     <div
       className={streaming ? 'chat-msg chat-assistant chat-streaming-md' : 'chat-msg chat-assistant'}
       data-seq={seq}
     >
       <MD highlight={!streaming} tail={tail}>{text}</MD>
+    </div>
+  );
+  if (streaming || !onReply || !text.trim()) return body;
+  return (
+    <div className="chat-assistant-reply-wrap">
+      {body}
+      <div className="chat-assistant-meta">
+        <Tooltip content="Reply">
+          <button
+            type="button"
+            className="chat-copy chat-reply-btn"
+            onClick={() => onReply({ text, author: 'agent' })}
+            aria-label="Reply to message"
+          >
+            ↩ Reply
+          </button>
+        </Tooltip>
+      </div>
     </div>
   );
 }
@@ -5590,7 +5776,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   const taskLookup = useContext(TaskLookupCtx);
   // A background SubAgent that has ended: its card draws the end (SubagentCardEnd), joined to its end turn by run id.
   const ended = isDelegate ? subagentEnded(run) : undefined;
-  const runId = isDelegate && node.result ? delegateRunId(resultContent) : null;
+  const runId = isDelegate ? (run?.runId ?? (node.result ? delegateRunId(resultContent) : null)) : null;
   const endWake = useContext(SubagentWakesCtx).get(runId ?? '');
   const dontSend = useContext(SubagentQueuedWakesCtx).get(runId ?? '');
   const meta = isDelegate ? subagentMeta(run) ?? undefined : toolMeta;
@@ -5605,7 +5791,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // A workflow is named by its launch receipt once that lands — see describeTool.
   const title = node.name === 'Workflow' ? workflowTitle(input, resultContent) ?? summary : summary;
   const p = path ? splitPath(path) : null;
-  const hasDetail = !!body || node.children.length > 0 || !!node.result;
+  const hasDetail = !!body || node.children.length > 0 || !!node.result || (isDelegate && subagentIsQueued(run));
   // While an AskUserQuestion or ExitPlanMode is still awaiting the user, the
   // interactive card (ApprovalPanel) is shown separately — don't also render this
   // read-only copy in the transcript (it would duplicate the question/plan). Once
@@ -5635,7 +5821,6 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         <InlineLandingCard
           projectId={parsed.projectId}
           candidateId={parsed.candidateId}
-          landingSessionId={parsed.landingSessionId}
           initialTaskCount={parsed.taskCount}
           initialUpstreamRef={parsed.upstreamRef}
         />
@@ -5678,6 +5863,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         // Where the composer band's Agents list finds a run's block (SessionAgentsStrip).
         data-delegate-call={isDelegate ? node.id : undefined}
         className={`chat-tool-card chat-tone-${tone ?? 'default'}${isSubWorkspace ? ' chat-tool-task' : ''}${
+          isDelegate && subagentIsQueued(run) ? ' is-queued' : ''
+        }${
           hasDetail && open ? ' is-open' : ''
         }`}
       >
@@ -5718,7 +5905,9 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         {isBackgroundTask &&
           !(hasDetail && open) &&
           (waitingLine ??
-            (ended ? (
+            (isDelegate && subagentIsQueued(run) ? (
+              <SubagentQueuedLine slotWait={run.slotWait} />
+            ) : ended ? (
               <SubagentFoldedEnd run={ended} onShowFiles={() => setManualOpen(true)} />
             ) : (
               <SubagentLiveLine node={node} live={live} />
@@ -5732,6 +5921,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         )}
         {hasDetail && open && (
           <div className="chat-tool-detail">
+            {isDelegate && subagentIsQueued(run) && <SubagentQueuedDetail slotWait={run.slotWait} runId={runId} />}
             {why && <SubagentWhy why={why} run={run} />}
             {/* A failed call is opened to find out why, and the input is rarely the answer — a
                 heredoc alone clamps to sixteen lines, which is enough to push the reason off the
@@ -5977,7 +6167,9 @@ function TaskBadgeAndStatus({
   return (
     <>
       {badge && <span className="chat-tool-meta">{badge}</span>}
-      {lookup.running(node.id) ? (
+      {subagentIsQueued(run) ? (
+        <SubagentQueuedStatus />
+      ) : lookup.running(node.id) ? (
         <LoadingOutlined className="chat-tool-status running" spin />
       ) : run && run.status !== 'RUNNING' ? (
         // ✓ for DONE; the mark and a word for every other end, grey for a stop (SubagentCardEnd).

@@ -8,7 +8,7 @@ import { androidProfiles, type AndroidProfileName } from './android-sandbox-prof
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
-import { quotaRefused, schedulerMessage, unschedulableAt } from './sandbox-queue';
+import { quotaRefused, sandboxQueueWakeAfterPodRelease, schedulerMessage, unschedulableAt } from './sandbox-queue';
 import { windowsProfiles, WINDOWS_DEFAULT_PROFILE, type WindowsConfig, type WindowsProfileName } from './windows-sandbox-profile';
 
 /**
@@ -215,9 +215,11 @@ class SandboxCanary {
     const name = pod.metadata.name;
     let outcome: Check;
     let noRoom = false;
+    let created = false;
     try {
       this.currentCanaryPod = name;
       await this.kube.pods.create(pod);
+      created = true;
       const ended = await this.awaitCanary(name);
       noRoom = ended === 'no-room';
       outcome = ended === 'no-room' ? { ok: false, why: 'the scheduler had no room for the canary Pod' } : ended;
@@ -234,6 +236,13 @@ class SandboxCanary {
         }
       }
       this.currentCanaryPod = null;
+      if (created && !noRoom && this.prisma.managedSandboxQueue) {
+        try {
+          await sandboxQueueWakeAfterPodRelease(this.prisma, this.deploymentId, this.now());
+        } catch (error) {
+          this.log.warn(`sandbox canary ${name} could not wake the queue after releasing its Pod: ${(error as Error).message}`);
+        }
+      }
     }
     if (noRoom) {
       // Waiting, not failed (§16.6): what the network was found to be stands, and the canary stays due.

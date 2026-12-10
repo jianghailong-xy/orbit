@@ -172,8 +172,6 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         val body = auth.request(handle, ApiRequest(listOf("projects", id, "promotions", "current"))).body
         return if (body.isEmpty()) null else Wire.decode(body, JsonElement.serializer()) as? JsonObject
     }
-    /** The merges this project has already made, newest first: the records a merge leaves. */
-    suspend fun mergedPromotions(id: String) = (read(listOf("projects", id, "promotions", "merged")) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     /** M-T4: merge it. The candidate's own source SHA travels with the press, so a card drawn before a newer candidate superseded it
      * is refused rather than merging whatever is on the branch now. Each door answers the candidate's new state. */
     suspend fun confirmPromotion(id: String, promotionId: String, sourceSha: String) = send("promotion:confirm:$promotionId",

@@ -96,7 +96,7 @@ class EngineErrorsTest {
         assertTrue(EngineErrors.isUsageLimitErrorText("Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."))
         assertTrue(EngineErrors.isUsageLimitErrorText("agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]"))
         assertFalse(EngineErrors.isUsageLimitErrorText("I checked the logs and the run failed because the account had hit your usage limit yesterday."))
-        assertFalse(EngineErrors.isUsageLimitErrorText("I checked the logs and saw: Individual quota reached. Please upgrade your subscription."))
+        assertFalse(EngineErrors.isUsageLimitErrorText("The previous run hit Google quota limits and printed this exact warning line: \"Individual quota reached. Please upgrade your subscription.\""))
     }
 
     /** Antigravity losing the connection to Google before the model answered is retried; Google's own refusal, with a status, is not. */
@@ -108,6 +108,13 @@ class EngineErrorsTest {
         assertFalse(EngineErrors.isRetryableApiErrorText("agent executor error: generating and executing: Error 400, Message: API key not valid."))
         assertFalse(EngineErrors.isDroppedConnectionErrorText("The run failed with \"$dropped\"."))
         assertFalse(EngineErrors.isDroppedConnectionErrorText(null))
+    }
+
+    /** Antigravity refusing a model and effort Google's model list briefly left out is retried (production 2026-12-09). */
+    @Test fun anAntigravityRefusedEffortIsRetried() {
+        val refused = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
+        assertTrue(EngineErrors.isRetryableApiErrorText(refused))
+        assertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"$refused\"."))
     }
 
     @Test fun autoRetryRowsAreTitledAsTheCardIs() {

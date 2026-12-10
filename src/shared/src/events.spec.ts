@@ -212,6 +212,14 @@ describe('isRetryableApiErrorText', () => {
     expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(DROPPED_CONNECTION_ERROR_PREFIX);
   });
 
+  it('retries Antigravity refusing a model and effort that Google’s model list briefly left out', () => {
+    // Production, 2026-12-09: the same flags started 12 seconds later.
+    const error =
+      'invalid model selection (--model "gemini-4-neon" --effort "high"): --effort is not supported for model "gemini-4-neon"';
+    expect(isRetryableApiErrorText(error)).toBe(true);
+    expect(isRetryableApiErrorText(`The run failed with "${error}".`)).toBe(false);
+  });
+
   it('tells a rate limit apart from the rest of the transient list — the one a pool can answer', () => {
     const error = 'exceeded retry limit, last status: 429 Too Many Requests';
     expect(isRateLimitApiErrorText(`${error}, request id: 95e00d6c-68cc-4d64-b4da-01a6252260c2`)).toBe(true);

@@ -28,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +83,8 @@ internal const val TOOLBAR_SEND = 44f
 internal const val TOOLBAR_RING = 32f
 internal const val TOOLBAR_CAPSULE = 60f
 internal const val TOOLBAR_TEXT_PAD = 12f
+/** The mode menu's width (board `.a-menu`). */
+internal const val MODE_MENU_WIDTH = 280f
 internal const val TOOLBAR_EDGE = 8f
 internal const val OPTIMIZE_COMPACT = 40f
 
@@ -111,12 +114,13 @@ internal fun rememberToolbarMeasure(): (String, TextStyle) -> Float {
     }
 }
 
-/** The `+` at the toolbar's left end: a 40 dp cell whose target reaches 48 dp into the room beside it. */
+/** The `+` at the toolbar's left end: a 40 dp cell whose target reaches 48 dp into the room beside it. [description] is what it is
+ * called aloud: the guest's holds images only. */
 @Composable
-internal fun ToolbarPlus(enabled: Boolean, open: () -> Unit) {
+internal fun ToolbarPlus(enabled: Boolean, description: String = "Add a command, skill, shell command, or attachment", open: () -> Unit) {
     Box(Modifier.size(width = TOOLBAR_PLUS.dp, height = 48.dp).clip(CircleShape)
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Add", onClick = open)
-        .semantics { contentDescription = "Add a command, skill, shell command, or attachment" }.testTag("composer-plus"),
+        .semantics { contentDescription = description }.testTag("composer-plus"),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(24.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
@@ -164,22 +168,28 @@ internal fun ComposerAddMenuDivider() {
 
 /** The width the mode's mark takes before its name, with the space after it: [ToolbarMode]'s spinner or dot. */
 internal fun modeMarkWidth(gap: ModeCapsule.Gap?): Float = when (gap) {
-    ModeCapsule.Gap.CORRECTING -> 12f + 4f
-    ModeCapsule.Gap.STANDING -> 6f + 4f
+    ModeCapsule.Gap.CORRECTING -> 12f + 5f
+    ModeCapsule.Gap.STANDING -> 6f + 5f
     null -> 0f
 }
 
-/** The permission mode on the toolbar (iOS `modeMenu`): the mode the session runs in, by its name, which never truncates — amber where
- * it is not the one asked for, after a spinner while the runner switches Claude back ("Default → Auto") and after a dot while the gap
- * stands (board permission-mode-actual A1). Said aloud with why. Pressed, the modes this engine offers. */
+/** The permission mode on the toolbar (iOS `modeCapsuleLabel` / `menuLabel`): the mode the session runs in, by its name, which
+ * never truncates — borderless with no chevron, medium weight, muted grey at rest, amber beside a spinner while the runner switches
+ * Claude back ("Default → Auto") or beside an amber dot while a gap stands, and a subtle rounded highlight only while its menu is
+ * [open]. Said aloud with why. Pressed, the modes this engine offers. */
 @Composable
-internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: () -> Unit) {
-    val ink = (if (capsule.gap != null) io.orbitd.android.ui.LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant)
-        .copy(alpha = if (enabled) 1f else 0.38f)
-    Box(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = open)
+internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: Boolean = false, onOpen: () -> Unit) {
+    val amber = io.orbitd.android.ui.LocalOrbitColors.current.needsYou
+    val gap = capsule.gap != null
+    val alpha = if (enabled) 1f else 0.38f
+    val ink = (if (gap) amber else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha)
+    val fill = if (open) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent
+    val shape = RoundedCornerShape(8.dp)
+    Box(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
         .semantics { contentDescription = "Permission mode ${capsule.spoken}" + (capsule.head?.let { ". ${it.sentence}" } ?: "") }
-        .testTag("composer-mode").padding(horizontal = (TOOLBAR_TEXT_PAD / 2).dp), contentAlignment = Alignment.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        .testTag("composer-mode"), contentAlignment = Alignment.Center) {
+        Row(Modifier.clip(shape).background(fill).testTag("composer-mode-pill")
+            .padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             when (capsule.gap) {
                 // On a faint track: at this size the turning arc alone, caught short, reads as a comma.
                 ModeCapsule.Gap.CORRECTING -> CircularProgressIndicator(Modifier.size(12.dp).testTag("composer-mode-correcting"),
@@ -192,7 +202,7 @@ internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: () -> Uni
     }
 }
 
-/** One mode in the toolbar's menu: ✓ on the one in use, and what the mode does there where the engine says ([note]). */
+/** One mode in the toolbar's menu: ✓ on the one in use, its row tinted, and what the mode does there where the engine says ([note]). */
 @Composable
 internal fun ModeMenuItem(label: String, selected: Boolean, note: String?, enabled: Boolean, modifier: Modifier = Modifier, pick: () -> Unit) {
     DropdownMenuItem(text = {
@@ -201,7 +211,10 @@ internal fun ModeMenuItem(label: String, selected: Boolean, note: String?, enabl
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }, leadingIcon = { Box(Modifier.width(20.dp)) { if (selected) Text("✓", color = MaterialTheme.colorScheme.primary) } },
-        enabled = enabled, modifier = modifier, onClick = pick)
+        enabled = enabled, onClick = pick,
+        // The ticked row is tinted (board `.a-menu .it.sel`).
+        modifier = (if (selected) Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) else Modifier)
+            .then(modifier).semantics { this.selected = selected })
 }
 
 /**

@@ -89,10 +89,12 @@ final class LoadFailureLogicTests: XCTestCase {
     private func landing(_ agents: ListLoadState, ids: [String], last: String? = nil,
                          section: AppSection = .agents, agentID: String? = nil,
                          sessionID: String? = nil, provisional: String? = nil,
+                         provisionalSession: String? = nil,
                          machine: String? = nil) -> DefaultLanding {
         LoadFailureLogic.defaultLanding(agents: agents, orderedAgentIDs: ids, lastAgentID: last,
                                         section: section, selectedAgentID: agentID,
                                         selectedSessionID: sessionID, provisionalAgentID: provisional,
+                                        provisionalSessionID: provisionalSession,
                                         firstOnlineMachine: machine)
     }
 
@@ -212,6 +214,44 @@ final class LoadFailureLogicTests: XCTestCase {
     func testAProvisionalLandingWaitsOutAFailedFetch() {
         // Offline with a snapshot: it stays on screen, and the landing stays open for the reconnect.
         XCTAssertEqual(landing(history(.begin, .fail), ids: [], last: "b", agentID: "b", provisional: "b"),
+                       .undecided)
+    }
+
+    func testTheFetchDecidesAProvisionalSessionLandingAgain() {
+        let loaded = history(.begin, .succeed)
+        // macOS cold launch provisionally opens both the workspace and its newest Open session.
+        XCTAssertEqual(landing(loaded, ids: ["a", "b"], last: "b", agentID: "b", sessionID: "s1",
+                               provisional: "b", provisionalSession: "s1"),
+                       .agent("b"))
+        // If that workspace was deleted since the snapshot, land on the first remaining workspace.
+        XCTAssertEqual(landing(loaded, ids: ["a", "c"], last: "b", agentID: "b", sessionID: "s1",
+                               provisional: "b", provisionalSession: "s1"),
+                       .agent("a"))
+        // If no workspaces remain, fall back to machine/runners onboarding.
+        XCTAssertEqual(landing(loaded, ids: [], last: "b", agentID: "b", sessionID: "s1",
+                               provisional: "b", provisionalSession: "s1", machine: "austin"),
+                       .machine("austin"))
+        XCTAssertEqual(landing(loaded, ids: [], last: "b", agentID: "b", sessionID: "s1",
+                               provisional: "b", provisionalSession: "s1"),
+                       .runners)
+    }
+
+    func testChoosingAnotherSessionOverAProvisionalSessionIsKept() {
+        let loaded = history(.begin, .succeed)
+        XCTAssertEqual(landing(loaded, ids: ["a", "b"], last: "b", agentID: "b", sessionID: "s2",
+                               provisional: "b", provisionalSession: "s1"),
+                       .keepCurrent)
+        XCTAssertEqual(landing(loaded, ids: ["a", "b"], last: "a", agentID: "a", sessionID: "s1",
+                               provisional: "b", provisionalSession: "s1"),
+                       .keepCurrent)
+        XCTAssertEqual(landing(loaded, ids: ["a", "b"], section: .tasks, agentID: "b", sessionID: "s1",
+                               provisional: "b", provisionalSession: "s1"),
+                       .keepCurrent)
+    }
+
+    func testAProvisionalSessionLandingWaitsOutAFailedFetch() {
+        XCTAssertEqual(landing(history(.begin, .fail), ids: [], last: "b", agentID: "b", sessionID: "s1",
+                               provisional: "b", provisionalSession: "s1"),
                        .undecided)
     }
 }

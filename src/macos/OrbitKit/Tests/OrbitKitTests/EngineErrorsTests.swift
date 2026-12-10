@@ -56,6 +56,10 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agent executor error: generating and executing: Error 400, Message: API key not valid."))
         XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText("The run failed with \"" + dropped + "\"."))
         XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(nil))
+        // Antigravity refusing a model and effort Google's model list briefly left out is retried.
+        let refusedEffort = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(refusedEffort))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"" + refusedEffort + "\"."))
         XCTAssertFalse(EngineErrors.isConnectionFailureText("API Error: 403 Attention Required!"),
                        "every marker of a group has to appear")
         // Anchored like the other classifications: a reply that merely quotes one is an ordinary
@@ -146,7 +150,7 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
             "I checked the logs and the run failed because the account had hit your usage limit yesterday."))
         XCTAssertFalse(EngineErrors.isUsageLimitErrorText(
-            "I checked the logs and saw: Individual quota reached. Please upgrade your subscription."))
+            "The previous run hit Google quota limits and printed this exact warning line: \"Individual quota reached. Please upgrade your subscription.\""))
     }
 
     /// Three spaced attempts, then the session goes back to the user rather than spending more of

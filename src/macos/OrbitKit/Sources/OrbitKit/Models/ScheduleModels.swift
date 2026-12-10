@@ -650,7 +650,39 @@ public struct ScheduleChangeConversationResponse: Decodable, Sendable, Equatable
 /// `POST /schedules/:id/change {text}`: the person's first words.
 public struct ScheduleChangeBody: Encodable, Sendable {
     public let text: String
-    public init(text: String) { self.text = text }
+    public let model: String?
+    public let permissionMode: String?
+    public let effort: String?
+    public let fastMode: Bool?
+    public let attachmentIds: [String]?
+
+    /// What a composer picked beside the words (docs/mocks/schedule-run-session/02-not-started ①): the change
+    /// conversation starts as a new session of its workspace with them. Absent ones are not sent.
+    public struct Picks: Sendable, Equatable {
+        public var model: String?
+        public var permissionMode: String?
+        public var effort: String?
+        public var fastMode: Bool
+        public var attachmentIds: [String]
+
+        public init(model: String? = nil, permissionMode: String? = nil, effort: String? = nil, fastMode: Bool = false,
+                    attachmentIds: [String] = []) {
+            self.model = model
+            self.permissionMode = permissionMode
+            self.effort = effort
+            self.fastMode = fastMode
+            self.attachmentIds = attachmentIds
+        }
+    }
+
+    public init(text: String, picks: Picks = Picks()) {
+        self.text = text
+        model = picks.model
+        permissionMode = picks.permissionMode
+        effort = picks.effort
+        fastMode = picks.fastMode ? true : nil
+        attachmentIds = picks.attachmentIds.isEmpty ? nil : picks.attachmentIds
+    }
 }
 
 /// Its answer: the change conversation, and whether this press opened it (`false` when another device opened one

@@ -746,7 +746,7 @@ struct WikiDocCode: View {
     let text: String
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        HorizontalScrollView(showsIndicators: false) {
             Text(text)
                 .font(.system(.footnote, design: .monospaced))
                 .fixedSize()
@@ -857,7 +857,7 @@ struct WikiDocFootnoteSheet: View {
                 ? WikiDocLogic.excerptLines(footnote, shown: WikiDocCopy.excerptLinesPhone) : nil
             if let excerpt {
                 VStack(alignment: .leading, spacing: 0) {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    HorizontalScrollView(showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(excerpt.lines) { line in
                                 HStack(spacing: 10) {

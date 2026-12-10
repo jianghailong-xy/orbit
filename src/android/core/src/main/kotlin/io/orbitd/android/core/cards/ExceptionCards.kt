@@ -592,7 +592,6 @@ object ExceptionCards {
     const val markHandledSettledConsequence = "The work landed another way. Your reason goes on the record."
     const val cancelTaskSettledConsequence = "Stops the task. This item closes with it."
     const val detailsLabel = "Details"
-    const val openLandingDetail = "every attempt, step by step"
     const val cameToYouLabel = "Came to you"
     /** How many files Details lists before "and N more". */
     const val detailFilesShown = 5
@@ -775,11 +774,10 @@ object ExceptionCards {
         return if (projectName != null) "$kind · $task → $projectName" else "$kind · $task"
     }
 
-    /** The folded Details summary: "Details · 9 files · Open landing". */
-    fun detailsSummary(row: JsonObject, landing: Boolean): String {
+    /** The folded Details summary: "Details · 9 files". */
+    fun detailsSummary(row: JsonObject): String {
         val files = row.obj("facts")?.strings("files")?.size ?: 0
-        return listOfNotNull(detailsLabel, if (files > 0) "$files file${if (files == 1) "" else "s"}" else null, if (landing) openLanding else null)
-            .joinToString(" · ")
+        return listOfNotNull(detailsLabel, if (files > 0) "$files file${if (files == 1) "" else "s"}" else null).joinToString(" · ")
     }
 
     /** The "Came to you" fact: how long the coordinator had it, which the heading no longer says. */

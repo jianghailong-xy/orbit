@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  PROMPT_OPTIMIZER_DAILY_LIMIT_CODE,
   TRANSLATION_LANGUAGE_NAMES,
   type PromptOptimization,
   type PromptOptimizationContextUsed,
   type PromptOptimizationRequest,
 } from '@orbit/shared';
-import { optimizePrompt, type OptimizedSend } from '../api';
+import { ApiError, optimizeGuestPrompt, optimizePrompt, type OptimizedSend } from '../api';
 import { meQuery } from '../lib/queries';
 import { translationLanguageOf } from '../lib/translation';
 import { showToast } from '../lib/toastStore';
@@ -17,12 +18,26 @@ import { showToast } from '../lib/toastStore';
  * the composer, and nothing in the box changes until the owner presses Use or Edit, then use.
  */
 
-/** Where a draft's context comes from: a session supplies its own; a new draft names its workspace. */
-export type PromptOptimizerTarget = Omit<PromptOptimizationRequest, 'draft'> & {
-  /** What Use just put in the box, or null when the owner's own text is back (Undo). The send compares
-   *  against it (D2): unedited, it goes as optimizedSendOf says. */
+/** A guest's ✦ Optimize target: calls `POST /guest-sessions/:id/prompt-optimizations` (project 3504qZwKVUy7ccEQYo3HR). */
+export interface GuestPromptOptimizerTarget {
+  guestSessionId: string;
   onInserted: (inserted: OptimizedInsert | null) => void;
-};
+  /** Called when the guest door answers 404 (removed, left, Trash): closes the card and flips the page. */
+  onGone: () => void;
+}
+
+/** Where a draft's context comes from: a session supplies its own; a new draft names its workspace; a guest calls the guest door. */
+export type PromptOptimizerTarget =
+  | (Omit<PromptOptimizationRequest, 'draft'> & {
+      /** What Use just put in the box, or null when the owner's own text is back (Undo). The send compares
+       *  against it (D2): unedited, it goes as optimizedSendOf says. */
+      onInserted: (inserted: OptimizedInsert | null) => void;
+    })
+  | GuestPromptOptimizerTarget;
+
+const isGuestTarget = (t: PromptOptimizerTarget): t is GuestPromptOptimizerTarget => 'guestSessionId' in t;
+
+export const PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK = "You've reached today's limit for ✦ Optimize.";
 
 /** What Use put in the box: the owner-language reading copy with the optimizer's agent-language prompt as
  *  its translation when Translation is on (D2), or the prompt alone. */
@@ -43,6 +58,7 @@ type OptimizerState =
   | { kind: 'idle' }
   | { kind: 'busy'; draft: string }
   | { kind: 'card'; draft: string; result: PromptOptimization; flipped: boolean }
+  | { kind: 'limited'; draft: string; message: string }
   | { kind: 'failed'; draft: string };
 
 export const OPTIMIZE_SHORTCUT = /Mac|iPhone|iPad/.test(typeof navigator === 'undefined' ? '' : navigator.platform)
@@ -125,8 +141,9 @@ export function usePromptOptimizer({
   const busy = state.kind === 'busy';
   // The button keeps its slot whenever the optimizer is on, so the toolbar never shifts as the
   // draft fills or empties: it is only disabled when there is nothing it can do.
+  const isGuest = !!target && isGuestTarget(target);
   const buttonShown = on && !disabled;
-  const buttonEnabled = buttonShown && (busy || (trimmed !== '' && !shellMode && !onlyCommand(trimmed)));
+  const buttonEnabled = buttonShown && (busy || (trimmed !== '' && !shellMode && (isGuest || !onlyCommand(trimmed))));
   // A bare Tab in the box optimizes: ✦ could take this draft, no card is open, none is under way, and
   // Tab has not had its go at this exact text (`spent`). Otherwise Tab moves focus as it always has.
   const tabOptimizes = buttonEnabled && !busy && state.kind !== 'card' && text !== spent.current;
@@ -139,16 +156,30 @@ export function usePromptOptimizer({
     const controller = new AbortController();
     inFlight.current = controller;
     setState({ kind: 'busy', draft });
-    const { onInserted: _onInserted, ...where } = t;
-    optimizePrompt({ draft, ...where }, controller.signal).then(
+    const request = isGuestTarget(t)
+      ? optimizeGuestPrompt(t.guestSessionId, { draft }, controller.signal)
+      : (() => {
+          const { onInserted: _onInserted, ...where } = t;
+          return optimizePrompt({ draft, ...where }, controller.signal);
+        })();
+    request.then(
       (result) => {
         if (inFlight.current !== controller) return;
         inFlight.current = null;
         setState({ kind: 'card', draft, result, flipped: false });
       },
-      () => {
+      (err: unknown) => {
         if (inFlight.current !== controller) return;
         inFlight.current = null;
+        if (isGuestTarget(t) && err instanceof ApiError && err.status === 404) {
+          setState({ kind: 'idle' });
+          t.onGone();
+          return;
+        }
+        if (err instanceof ApiError && (err.code === PROMPT_OPTIMIZER_DAILY_LIMIT_CODE || err.status === 429)) {
+          setState({ kind: 'limited', draft, message: err.message.trim() || PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK });
+          return;
+        }
         setState({ kind: 'failed', draft });
       },
     );
@@ -241,7 +272,7 @@ export function usePromptOptimizer({
         return true;
       }
     }
-    if (e.key === 'Escape' && (state.kind === 'card' || state.kind === 'failed')) {
+    if (e.key === 'Escape' && (state.kind === 'card' || state.kind === 'failed' || state.kind === 'limited')) {
       e.preventDefault();
       e.stopPropagation();
       dismiss();
@@ -261,7 +292,7 @@ export function usePromptOptimizer({
     press,
     onKeyDown,
     card:
-      state.kind === 'card' || state.kind === 'failed' ? (
+      state.kind === 'card' || state.kind === 'failed' || state.kind === 'limited' ? (
         <PromptOptimizerCard
           state={state}
           earlier={state.draft !== trimmed}
@@ -287,7 +318,7 @@ function PromptOptimizerCard({
   onDismiss,
   onFlip,
 }: {
-  state: Extract<OptimizerState, { kind: 'card' } | { kind: 'failed' }>;
+  state: Extract<OptimizerState, { kind: 'card' } | { kind: 'failed' } | { kind: 'limited' }>;
   earlier: boolean;
   glossLanguage: string;
   onUse: () => void;
@@ -303,6 +334,16 @@ function PromptOptimizerCard({
       onDismiss();
     }
   };
+  if (state.kind === 'limited') {
+    return (
+      <div className="composer-optimize-failed" role="alert" onKeyDown={onKeyDown}>
+        <span>{state.message}</span>
+        <button type="button" className="composer-optimized-close" aria-label="Dismiss" onClick={onDismiss}>
+          ×
+        </button>
+      </div>
+    );
+  }
   if (state.kind === 'failed') {
     return (
       <div className="composer-optimize-failed" role="alert" onKeyDown={onKeyDown}>

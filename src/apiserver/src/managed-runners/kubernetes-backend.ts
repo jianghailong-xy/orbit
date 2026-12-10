@@ -183,11 +183,22 @@ function podPreparing(pod: Pod): boolean {
   });
 }
 
+/**
+ * Whether the next Pod for `mapping` may omit the root `private-volume-directories` (`init-volume`)
+ * initContainer: only when the current volume is already confirmed initialized (`volumeInitializedAt`
+ * is set) and this is a fresh start (`attempt === 0`, never a retry).
+ */
+export function shouldOmitVolumeInit(mapping: Pick<ManagedRunner, 'volumeInitializedAt' | 'attempt'>): boolean {
+  return mapping.volumeInitializedAt != null && mapping.attempt === 0;
+}
+
 /** `pod` as an instance, `image` being the one the profile names now, `revision` its source commit and `version` the
  *  release it was published for, if known. */
 function instanceOf(pod: Pod, image: string, revision?: string, version?: string): KubeInstance {
   const terminated = podTerminated(pod);
   const previous = podImages(pod).find((made) => made !== image);
+  const initContainers = Array.isArray(pod.spec.initContainers) ? pod.spec.initContainers : [];
+  const omittedVolumeInit = !initContainers.some((c) => (c as { name?: unknown }).name === 'private-volume-directories');
   return {
     name: pod.metadata.name,
     uid: pod.metadata.uid!,
@@ -204,6 +215,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
     ...(previous
       ? { previousImage: previous, ...(revision ? { currentImageRevision: revision, ...(version ? { currentImageVersion: version } : {}) } : {}) }
       : {}),
+    ...(omittedVolumeInit ? { omittedVolumeInit: true } : {}),
     pod,
   };
 }
@@ -360,7 +372,9 @@ export class KubernetesBackend implements ManagedRunnerBackend {
    * refused by it. Admitted, or refused by anything else, nothing is created.
    */
   async requireInstanceGuard(mapping: ManagedRunner): Promise<void> {
-    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile);
+    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+      omitVolumeInit: shouldOmitVolumeInit(mapping),
+    });
     probe.metadata.name = managedAdmissionProbeName(mapping.runnerId);
     try {
       await this.kube.pods.create(probe, { dryRun: true });
@@ -374,7 +388,10 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   }
 
   async createInstance(mapping: ManagedRunner): Promise<KubeInstance> {
-    return instanceOf(await this.createOrReadBack(this.kube.pods, buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile)), this.profile.runner.image);
+    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+      omitVolumeInit: shouldOmitVolumeInit(mapping),
+    });
+    return instanceOf(await this.createOrReadBack(this.kube.pods, pod), this.profile.runner.image);
   }
 
   /** A Pod under the fixed name that is not this generation's template. (One that replaced the

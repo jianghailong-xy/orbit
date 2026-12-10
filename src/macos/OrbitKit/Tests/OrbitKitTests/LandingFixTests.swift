@@ -142,126 +142,25 @@ final class LandingFixTests: XCTestCase {
         XCTAssertNil(try decode(SessionLandingTodo.self, #"{"id": "i1"}"#).workSessionId)
     }
 
-    // MARK: - ② c, d — the landing window
+    // MARK: - author-session fix-again line
 
     private func entry(_ kind: String, _ text: String, at: String, data: [String: JSONValue]? = nil,
                        reason: String? = nil) -> IntegrationTimelineEntry {
         IntegrationTimelineEntry(kind: kind, at: at, claim: 1, reason: reason, data: data, text: text, derived: true)
     }
 
-    private func landing(held: Bool, returned: Bool = false, words: String? = nil) -> SessionLandingView {
-        var first: [IntegrationTimelineEntry] = [
-            entry("ENQUEUED", "Task marked done · queued to land", at: "2026-11-23T10:01:00.000Z"),
-            entry("RESULT", "Conflict in 2 files · nothing was pushed", at: "2026-11-23T10:02:00.000Z",
-                  data: ["state": .string("CONFLICT")]),
-            entry("HANDED_TO_SESSION", "Handed to the task's session", at: "2026-11-23T10:02:01.000Z",
-                  data: ["sessionId": .string("s1")]),
-        ]
-        if returned {
-            var data: [String: JSONValue] = ["sessionId": .string("s1"), "returnReason": .string("NO_NEW_COMMIT")]
-            if let words { data["lastMessage"] = .string(words) }
-            first.append(entry("RETURNED_TO_COORDINATOR", "Returned to the coordinator: no new commit",
-                               at: "2026-11-23T10:31:00.000Z", data: data, reason: "NO_NEW_COMMIT"))
-        }
-        return SessionLandingView(
-            sessionId: "L1", projectId: "P1", subject: "TASK", taskId: "t1",
-            currentAttempt: SessionLandingAttempt(jobId: "j1", kind: "LAND_TASK", state: "CONFLICT", phase: "REBASE",
-                                                  claim: 1, sourceSessionId: "s1",
-                                                  targetRef: "refs/heads/project/34ZZnLsPqC2jVd8CsCFp"),
-            todos: [SessionLandingTodo(id: "i1", kind: "INTEGRATION_CONFLICT", state: "OPEN",
-                                       waitingSince: "2026-11-23T10:02:00.000Z",
-                                       workSessionId: held ? "s1" : nil)],
-            timeline: SessionLandingTimeline(sections: [
-                IntegrationTimelineSection(title: "Generation 1", jobId: "j1", kind: "LAND_TASK", generation: 1,
-                                           state: "CONFLICT", entries: first),
-            ]))
-    }
-
-    func testAHeldFailureReadsFixingWithWhoseHandsAndWhichRound() throws {
-        let view = landing(held: true)
-        XCTAssertTrue(LandingFix.isFixing(view))
-        XCTAssertEqual(LandingFix.workSessionId(view), "s1")
-        XCTAssertEqual(LandingFix.fixingDetail(view), "conflict · its own session is on it")
-        let now = try XCTUnwrap(RelativeTime.parse("2026-11-23T10:06:01.000Z"))
-        XCTAssertEqual(LandingFix.fixingWho(view, now: now), "is fixing it · 4m · round 1 of 2")
-        XCTAssertNil(LandingFix.handBack(view), "nothing has come back while the session has it")
-    }
-
-    func testAHandBackCarriesTheSessionsLastWordsWhereTheServerServesThem() throws {
-        let words = "The conflict is with A13f's store refactor. Which of the two designs stays is not mine to decide."
-        let view = landing(held: false, returned: true, words: words)
-        XCTAssertFalse(LandingFix.isFixing(view))
-        let back = try XCTUnwrap(LandingFix.handBack(view))
-        XCTAssertEqual(back.leadLine, "The task's session ended its turn without a new commit:")
-        XCTAssertEqual(back.lastMessage, words)
-        XCTAssertEqual(back.sessionId, "s1")
-        let now = try XCTUnwrap(RelativeTime.parse("2026-11-23T10:31:20.000Z"))
-        XCTAssertEqual(LandingFix.coordinatorHasIt(back, now: now), "has it · just now")
-        // No words served: the lead stands alone and says nothing it does not know.
-        XCTAssertEqual(LandingFix.handBack(landing(held: false, returned: true))?.leadLine,
-                       "The task's session ended its turn without a new commit.")
-    }
-
-    func testTheRecordDrawsTheNewRowsUnderTheFailureTheyAreAbout() {
-        var view = landing(held: false, returned: true)
+    func testAgainLineReadsTheSessionsCommittedFix() {
         let second = IntegrationTimelineSection(
             title: "Generation 2", jobId: "j2", kind: "LAND_TASK", generation: 2, state: "QUEUED",
             entries: [entry("FIXED_BY_SESSION", "Fixed in 4be19c2 · landing again", at: "2026-11-23T10:09:00.000Z",
                             data: ["sessionId": .string("s1"), "sourceSha": .string("4be19c2aa01")])])
-        view = SessionLandingView(sessionId: view.sessionId, projectId: view.projectId, subject: view.subject,
-                                  taskId: view.taskId, currentAttempt: view.currentAttempt, todos: view.todos,
-                                  timeline: SessionLandingTimeline(sections: (view.timeline?.sections ?? []) + [second]))
-        let rows = LandingFix.rows(after: 0, in: view.timeline!.sections)
-        XCTAssertEqual(rows.map(\.kind), [.handed, .fixed, .returned])
-        XCTAssertEqual(rows[0].head, "Handed to the task's session")
-        XCTAssertEqual(rows[0].detail, "It wrote this work · round 1 of 2")
-        XCTAssertEqual(rows[1].head, "Fixed in")
-        XCTAssertEqual(rows[1].sha, "4be19c2")
-        XCTAssertEqual(rows[1].rest, "landing again")
-        XCTAssertEqual(rows[2].head, "Returned to the coordinator")
-        XCTAssertEqual(rows[2].rest, "no new commit")
-        XCTAssertTrue(LandingFix.rows(after: 1, in: view.timeline!.sections).isEmpty)
+        let view = SessionLandingView(
+            sessionId: "L1", projectId: "P1", subject: "TASK", taskId: "t1",
+            timeline: SessionLandingTimeline(sections: [second]))
         XCTAssertEqual(LandingFix.againLine(view), "Landing 4be19c2 again")
         XCTAssertEqual(LandingFix.againLine(view, by: "s1"), "Landing 4be19c2 again")
         XCTAssertNil(LandingFix.againLine(view, by: "s2"), "another session's fix is not this session's line")
-        XCTAssertNil(LandingFix.againLine(landing(held: true)))
-        // The steps leave them out: no Queue or Sync row says it.
-        let steps = LandingSteps.steps(view.timeline!.sections[0].entries, kind: "LAND_TASK")
-        XCTAssertFalse(steps.flatMap(\.entries).contains { LandingFix.rowKinds.contains($0.entry.kind) })
-        XCTAssertTrue(LandingSteps.steps(second.entries, kind: "LAND_TASK").isEmpty)
-    }
-
-    func testTheFailureLineIsTheBoardsOwnSentenceSaidOnce() throws {
-        let view = landing(held: true)
-        XCTAssertEqual(LandingFix.failureLine(view, files: ["a.kt", "b.kt"]),
-                       "Conflict in 2 files while rebasing onto project/34ZZn...CsCFp · nothing was pushed")
-        XCTAssertEqual(LandingFix.failureLine(view, files: nil),
-                       "Conflict while rebasing onto project/34ZZn...CsCFp · nothing was pushed")
-        XCTAssertEqual(LandingFix.failureLine(view, files: ["a.kt"]),
-                       "Conflict in 1 file while rebasing onto project/34ZZn...CsCFp · nothing was pushed")
-        // The hand-back's subtitle says what stopped and where; the line under it says how much.
-        XCTAssertEqual(LandingFix.handBackDetail(landing(held: false, returned: true)),
-                       "conflict · rebasing onto the project branch")
-        // The files are the failure item's own, found by the landing's todo in any group.
-        let items = try decode(ProjectOpenItemsView.self, """
-        {"needsYou": [], "withCoordinator": [{"itemId": "i1", "kind": "INTEGRATION_CONFLICT", "title": "t",
-           "waitingSince": "2026-11-23T10:00:00.000Z", "facts": {"files": ["a.kt", "b.kt"], "nothingLanded": true}}]}
-        """)
-        XCTAssertEqual(LandingFix.failedFiles(view, in: items), ["a.kt", "b.kt"])
-        XCTAssertNil(LandingFix.failedFiles(view, in: ProjectOpenItemsView()))
-    }
-
-    func testTheFooterNamesTheTasksSessionFirstWhileOneHasALanding() {
-        XCTAssertEqual(LandingFixCopy.footerSessionFirst,
-                       "Orbit runs these landings — nothing to type here. "
-                           + "Decisions: the task's own session first, then the coordinator")
-        let fixing = LandingsWindow(days: [], now: [LandingsWindowCard(sessionId: "L1", subject: "TASK",
-                                                                        state: "FIXING", title: "t", at: 0)])
-        XCTAssertTrue(LandingFix.sessionFirst(fixing, details: [:]))
-        let waiting = LandingsWindow(days: [], now: [LandingsWindowCard(sessionId: "L3", subject: "TASK",
-                                                                         state: "AWAITING_DECISION", title: "t", at: 0)])
-        XCTAssertFalse(LandingFix.sessionFirst(waiting, details: ["L3": landing(held: false, returned: true)]))
-        XCTAssertTrue(LandingFix.sessionFirst(waiting, details: ["L3": landing(held: true)]))
+        XCTAssertNil(LandingFix.againLine(SessionLandingView(sessionId: "L1", projectId: "P1", subject: "TASK", taskId: "t1")))
     }
 
     // MARK: - the project page

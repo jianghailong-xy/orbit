@@ -26,7 +26,9 @@ const antigravityGoogleInvalidCodeMarker = `oauth2: "invalid_grant" "Malformed a
 // §16.13). The attempt is over there; 1.2.16 stayed at the prompt and took another code.
 const (
 	antigravityGoogleRefusedCodeMarker = `oauth2: "invalid_grant"`
+	antigravityGoogleErrorPrefix       = "Got an error:"
 	antigravityGoogleErrorPageMarker   = "Press any key to go back."
+	antigravityGoogleErrorMaxLen       = 300
 )
 
 // agy's TUI asks the terminal who it is (secondary Device Attributes, CSI > c) before it draws, and
@@ -87,8 +89,10 @@ type antigravityGoogleLoginOutput struct {
 	url       string
 	submitted bool
 	rejected  bool
-	refused   bool // Google refused the code (antigravityGoogleRefusedCodeMarker)
-	left      bool // agy left the code prompt for its error page (antigravityGoogleErrorPageMarker)
+	refused   bool   // Google refused the code (antigravityGoogleRefusedCodeMarker)
+	left      bool   // agy left the code prompt for its error page (antigravityGoogleErrorPageMarker)
+	code      string // submitted code, kept private so error extraction never echoes it
+	errorText string // sanitized single-line error from agy's error page
 	ready     bool
 	answered  bool // the terminal identity query (antigravityGoogleDA2Query)
 	actions   []string
@@ -118,6 +122,9 @@ func (o *antigravityGoogleLoginOutput) Write(p []byte) (int, error) {
 	}
 	if o.protected && strings.Contains(text, antigravityGoogleErrorPageMarker) {
 		o.left = true
+		if o.errorText == "" {
+			o.errorText = extractAntigravityGoogleError(text, o.code)
+		}
 	}
 	if o.protected && strings.Contains(text, antigravityGoogleInvalidCodeMarker) {
 		o.rejected = true
@@ -158,13 +165,15 @@ func (o *antigravityGoogleLoginOutput) String() string {
 	return o.before.String()
 }
 
-func (o *antigravityGoogleLoginOutput) protect() bool {
+func (o *antigravityGoogleLoginOutput) protect(code string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.url == "" || o.submitted {
 		return false
 	}
 	o.protected, o.submitted = true, true
+	o.code = code
+	o.errorText = ""
 	o.before.Reset()
 	o.tail = ""
 	o.rejected = false
@@ -172,11 +181,78 @@ func (o *antigravityGoogleLoginOutput) protect() bool {
 	return true
 }
 
+// extractAntigravityGoogleError pulls the single-line error agy draws between "Got an error:" and
+// "Press any key to go back." on its error page (e.g. a network, proxy, or TLS failure during
+// oauth2 token exchange). Raw PTY text never leaves the relay; if the extracted line could echo
+// any part of the submitted code, it returns "" instead.
+func extractAntigravityGoogleError(text, secret string) string {
+	end := strings.Index(text, antigravityGoogleErrorPageMarker)
+	if end < 0 {
+		return ""
+	}
+	segment := text[:end]
+	start := strings.LastIndex(segment, antigravityGoogleErrorPrefix)
+	if start < 0 {
+		return ""
+	}
+	raw := segment[start+len(antigravityGoogleErrorPrefix):]
+	var clean strings.Builder
+	clean.Grow(len(raw))
+	for i := 0; i < len(raw); i++ {
+		b := raw[i]
+		if b == 0x1b {
+			if i+1 < len(raw) {
+				i++ // skip single-byte escape such as ESC M (reverse index)
+			}
+			clean.WriteByte(' ')
+			continue
+		}
+		if b == '\r' || b == '\n' || b == '\t' {
+			clean.WriteByte(' ')
+			continue
+		}
+		if b < 0x20 || b == 0x7f {
+			continue
+		}
+		clean.WriteByte(b)
+	}
+	msg := strings.Join(strings.Fields(clean.String()), " ")
+	if msg == "" {
+		return ""
+	}
+	if secret != "" && antigravityErrorContainsSecret(msg, secret) {
+		return ""
+	}
+	if runes := []rune(msg); len(runes) > antigravityGoogleErrorMaxLen {
+		msg = strings.TrimSpace(string(runes[:antigravityGoogleErrorMaxLen])) + "…"
+	}
+	return msg
+}
+
+func antigravityErrorContainsSecret(msg, secret string) bool {
+	checks := []string{secret}
+	if len(secret) >= 8 {
+		checks = append(checks, secret[:8], secret[len(secret)-8:])
+	}
+	if _, after, ok := strings.Cut(secret, "code="); ok {
+		if param, _, _ := strings.Cut(after, "&"); len(param) >= 8 {
+			checks = append(checks, param, param[:8], param[len(param)-8:])
+		}
+	}
+	for _, needle := range checks {
+		if needle != "" && strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *loginRelay) submitAntigravityGoogleCode(run *loginRun, code string, report func(LoginResultRequest)) {
-	if !run.google.protect() {
+	trimmed := strings.TrimSpace(code)
+	if !run.google.protect(trimmed) {
 		return // duplicate delivery, or the OAuth prompt is not ready yet
 	}
-	if _, err := io.WriteString(run.stdin, strings.TrimSpace(code)+"\r"); err != nil {
+	if _, err := io.WriteString(run.stdin, trimmed+"\r"); err != nil {
 		report(LoginResultRequest{Status: loginFailed, Message: "could not hand the code to agy — start the sign-in again"})
 	}
 }
@@ -201,7 +277,7 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 		actions := o.actions
 		o.actions = nil
 		rejected, submitted, ready, url := o.rejected, o.submitted, o.ready, o.url
-		refused, left := o.refused, o.left
+		refused, left, errorText := o.refused, o.left, o.errorText
 		o.rejected = false
 		o.mu.Unlock()
 		for _, keys := range actions {
@@ -219,6 +295,9 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 			message := "Google sign-in did not complete — start it again"
 			if refused {
 				message = "That code wasn't accepted — start the sign-in again."
+			} else if errorText != "" {
+				logln("login: Antigravity Google sign-in error: " + errorText)
+				message = "Google sign-in failed — Antigravity answered: " + errorText
 			}
 			report(LoginResultRequest{Status: loginFailed, Message: message})
 			return

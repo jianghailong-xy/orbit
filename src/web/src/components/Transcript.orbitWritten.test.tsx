@@ -239,6 +239,57 @@ describe('a turn Orbit wrote in words of its own', () => {
     ).toMatchObject({ title: 'Sandbox failed', summary: 'orbit-sandbox · pod evicted', tone: 'error' });
   });
 
+  it('reconciles a Sandbox queued notice against live sandbox state once it leaves the queue', () => {
+    const queuedPublicId = routeId('76985d3b-6fbb-4c6a-93ad-090e959c944e')!;
+
+    // Still queued stays Sandbox queued.
+    const stillQueued = new Map<string, SandboxLiveStatus>([
+      [queuedPublicId, { state: 'QUEUED', kind: 'LINUX', stopReason: null }],
+    ]);
+    const queuedHtml = renderToStaticMarkup(
+      <SessionSandboxesCtx.Provider value={stillQueued}>
+        <Transcript events={[event(SANDBOX_QUEUED, true)]} />
+      </SessionSandboxesCtx.Provider>,
+    );
+    expect(queuedHtml).toContain('<span class="bgwake-title">Sandbox queued</span>');
+    expect(queuedHtml).toContain('<span class="bgwake-name">Position 1 · waiting for room</span>');
+
+    // Left the queue and starting matches the live Sandboxes panel instead of staying stale as Queued.
+    const starting = new Map<string, SandboxLiveStatus>([
+      [queuedPublicId, { state: 'STARTING', kind: 'LINUX', stopReason: null }],
+    ]);
+    const startingHtml = renderToStaticMarkup(
+      <SessionSandboxesCtx.Provider value={starting}>
+        <Transcript events={[event(SANDBOX_QUEUED, true)]} />
+      </SessionSandboxesCtx.Provider>,
+    );
+    expect(startingHtml).toContain('data-orbit-event-tone="neutral"');
+    expect(startingHtml).toContain('<span class="bgwake-title">Sandbox starting</span>');
+    expect(startingHtml).toContain('<span class="bgwake-name">Left queue · starting</span>');
+    expect(startingHtml).not.toContain('Sandbox queued');
+    expect(startingHtml).not.toContain('<dt>Queue position</dt>');
+
+    const fmt = () => '5:00 PM';
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'UNPACKING', kind: 'LINUX' })),
+    ).toMatchObject({ title: 'Sandbox starting', summary: 'Left queue · starting', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'WAKING', kind: 'LINUX' })),
+    ).toMatchObject({ title: 'Sandbox waking', summary: 'Left queue · waking', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'SEEDING', kind: 'LINUX' })),
+    ).toMatchObject({ title: 'Sandbox copying checkout', summary: 'Left queue · copying checkout', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'RUNNING', kind: 'LINUX' })),
+    ).toMatchObject({ title: 'Sandbox running', summary: 'Left queue · running', tone: 'ok' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'STOPPED', kind: 'LINUX', stopReason: 'OWNER' })),
+    ).toMatchObject({ title: 'Sandbox stopped', summary: 'Left queue · stopped by you', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'FAILED', kind: 'LINUX', failure: 'SANDBOX_NO_CAPACITY: too large.' })),
+    ).toMatchObject({ title: 'Sandbox failed', summary: 'too large', tone: 'error' });
+  });
+
   it('names an unparsed line by the first line, less the frame Orbit’s words open with', () => {
     expect(orbitWrittenName(ORPHAN)).toBe('Nobody has this: a pending item of task “Fix the claim”');
     expect(orbitWrittenName('From Orbit · handoff note\n\nThe owner is handing this project over.')).toBe('handoff note');

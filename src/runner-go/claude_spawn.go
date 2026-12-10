@@ -32,6 +32,10 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	a := job.Agent
 	// --max-turns / --max-budget-usd are process-wide (Phase 0), so they are
 	// intentionally NOT passed for a long-lived interactive session.
+	permissionMode := a.PermissionMode
+	if isLandingReadOnlySession(job) && strings.TrimSpace(permissionMode) == "" {
+		permissionMode = "auto"
+	}
 	args := []string{
 		"-p",
 		"--input-format", "stream-json",
@@ -40,7 +44,7 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 		"--replay-user-messages",
 		"--verbose",
 		"--model", a.Model,
-		"--permission-mode", a.PermissionMode,
+		"--permission-mode", permissionMode,
 	}
 	if a.Effort != "" {
 		args = append(args, "--effort", claudeEffortFlag(a.Effort))
@@ -55,7 +59,11 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	// always join the append prompt rather than replacing the provider's defaults.
 	orbitExe := orbitCLIExecutable()
 	shape := job.sessionShape(orbitExe)
-	args = appendClaudeAgentInstructionArgs(args, job.instructionAgent(), shape)
+	instructionAgent := job.instructionAgent()
+	if isLandingReadOnlySession(job) {
+		instructionAgent.AllowedTools = appendUnique(instructionAgent.AllowedTools, landingRoleClaudeAllowedTools(job.OpenedBy)...)
+	}
+	args = appendClaudeAgentInstructionArgsWithCLI(args, instructionAgent, shape, !a.ScheduledCheckOnly && !isLandingReadOnlySession(job))
 	// Orbit ships its own task tools via the `orbit` MCP server (mcp__orbit__task_*).
 	// Claude's built-in Task* tools collide by intent: an agent told to "create tasks"
 	// reaches for them, but those entries are session-local todos that never reach
@@ -65,6 +73,10 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	if a.ScheduledCheckOnly {
 		// A scheduled CHECK_ONLY run: the Orbit CLI denied by this runner's own path (schedule_check_only.go).
 		configuredDisallowed = checkOnlyDisallowedTools(configuredDisallowed, orbitExe)
+	}
+	if job.OpenedBy == openedByPolicyGate {
+		// POLICY_GATE is strictly read-only and must not mutate repository files.
+		configuredDisallowed = appendUnique(configuredDisallowed, subagentReadonlyDisallowed...)
 	}
 	if shape.serves([]string{delegateToolName}) && shape.delegates() {
 		// Where Orbit's delegate is served, Claude's own sub-agent tool is the wrong door for the same request: its
@@ -126,7 +138,7 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	// run_in_background* while leaving Bash itself alone. It fails open: a settings file
 	// we could not write, or an exe we could not resolve, leaves the engine's own
 	// background shells working exactly as before.
-	if path, err := writeClaudeSettings(scratchDir, orbitExe, a.FastMode); err == nil && path != "" {
+	if path, err := writeClaudeSettingsForEnv(scratchDir, orbitExe, a.FastMode, !claudeSupportsBase64PDF(a.Env)); err == nil && path != "" {
 		// A scheduled CHECK_ONLY run keeps the user settings' env and credential helpers through this file, since it
 		// loads no settings file of its own below (schedule_check_only.go); so does a condition's run (condition_run.go).
 		if a.ScheduledCheckOnly || a.ConditionRun {
@@ -191,6 +203,10 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 // the SDK opt-in is settled when the process starts. So a session that changes it gets a
 // re-spawn (session.go's `reload`), like a provider switch and unlike an effort change.
 func writeClaudeSettings(scratchDir, orbitExe string, fastMode bool) (string, error) {
+	return writeClaudeSettingsForEnv(scratchDir, orbitExe, fastMode, false)
+}
+
+func writeClaudeSettingsForEnv(scratchDir, orbitExe string, fastMode, guardPDFRead bool) (string, error) {
 	if scratchDir == "" {
 		return "", nil
 	}
@@ -214,20 +230,25 @@ func writeClaudeSettings(scratchDir, orbitExe string, fastMode bool) (string, er
 	}
 	if orbitExe != "" {
 		guard := []map[string]interface{}{{"type": "command", "command": orbitHookCommandWord(orbitExe) + " hook bg-guard"}}
+		preToolUse := []map[string]interface{}{
+			{"matcher": "Bash", "hooks": guard},
+			// Claude Code's second shell tool on Windows, with the same run_in_background.
+			{"matcher": "PowerShell", "hooks": guard},
+			{"matcher": "BashOutput|KillShell|TaskOutput|TaskStop", "hooks": guard},
+			{"matcher": "ScheduleWakeup|CronCreate", "hooks": guard},
+			// Claude's own alert, which reaches the engine's sign-in rather than the person (bgGuardPushNotificationReason).
+			{"matcher": "PushNotification", "hooks": guard},
+			// The other two doors a poll of Orbit's own work comes through (bgGuardOrbitPollReason).
+			{"matcher": "Monitor|" + claudeToolName("bg_run"), "hooks": guard},
+			// A SubAgent's questions and plans (subagentAsksNobodyReason); no verdict in any other session.
+			{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": guard},
+		}
+		if guardPDFRead {
+			// Non-Anthropic endpoints reject base64 PDF `document` blocks emitted by Read (claude_pdf.go).
+			preToolUse = append(preToolUse, map[string]interface{}{"matcher": "Read", "hooks": guard})
+		}
 		settings["hooks"] = map[string]interface{}{
-			"PreToolUse": []map[string]interface{}{
-				{"matcher": "Bash", "hooks": guard},
-				// Claude Code's second shell tool on Windows, with the same run_in_background.
-				{"matcher": "PowerShell", "hooks": guard},
-				{"matcher": "BashOutput|KillShell|TaskOutput|TaskStop", "hooks": guard},
-				{"matcher": "ScheduleWakeup|CronCreate", "hooks": guard},
-				// Claude's own alert, which reaches the engine's sign-in rather than the person (bgGuardPushNotificationReason).
-				{"matcher": "PushNotification", "hooks": guard},
-				// The other two doors a poll of Orbit's own work comes through (bgGuardOrbitPollReason).
-				{"matcher": "Monitor|" + claudeToolName("bg_run"), "hooks": guard},
-				// A SubAgent's questions and plans (subagentAsksNobodyReason); no verdict in any other session.
-				{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": guard},
-			},
+			"PreToolUse": preToolUse,
 		}
 	}
 	// Written only when it is on. `false` is the engine's own default, and a key that says

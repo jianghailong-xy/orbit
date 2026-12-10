@@ -185,3 +185,16 @@ export class AppleSignInDto {
   @MaxLength(400)
   name?: string;
 }
+
+/**
+ * `POST /auth/apple/exchange`: the one-time ticket the web callback handed the login page, and the
+ * PKCE verifier only that browser tab holds. Both only have to be strings here: the ticket is spent
+ * by this request whatever the verifier, and a verifier of the wrong shape is refused after that.
+ */
+export class AppleExchangeDto {
+  @IsString()
+  ticket!: string;
+
+  @IsString()
+  codeVerifier!: string;
+}

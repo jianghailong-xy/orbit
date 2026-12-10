@@ -1009,6 +1009,7 @@ export class TaskCompletionEvidenceService {
       resync: false,
     });
     await this.nudgeCoordinatorRow(ownerId, taskId);
+    this.push?.scheduleBadgeSync(ownerId);
 
     // A SEND_BACK's note is the next attempt's only brief, and the run that submitted the revision
     // is the one who must see it. After the same commit, exactly where the revision's own delivery

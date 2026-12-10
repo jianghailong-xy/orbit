@@ -147,6 +147,7 @@ export function MachineSetupCard({
   createError,
   welcome,
   headless,
+  fullPathHint,
 }: {
   runner: Runner;
   /** The account's managed runner, read once for the whole page: how the card treats this runner if it is that one. */
@@ -162,6 +163,9 @@ export function MachineSetupCard({
   /** Settings → New workspace: its page header names the machine, so the card draws no head of its own, and its
    *  folder hint says a full path is taken too (the machine page's card keeps the hint the native cards share). */
   headless?: boolean;
+  /** Opened from the Workspaces group's `+` on a machine that already has a workspace: keeps the card's head and
+   *  shows the full-path folder hint (matching macOS `MachineSetupCard(addsWorkspace: true)`). */
+  fullPathHint?: boolean;
 }) {
   // Orbit Cloud for the account's managed runner (machineName).
   const machineNameOf = useMachineName();
@@ -331,7 +335,7 @@ export function MachineSetupCard({
               {createError ? (
                 <span className="msc-verdict bad">{setupCreateFailed(createError)}</span>
               ) : !folder ? (
-                <span className="msc-meta">{headless ? setupFolderOrPathHint(root.replace(/[/\\]+$/, '')) : SETUP_FOLDER_HINT}</span>
+                <span className="msc-meta">{headless || fullPathHint ? setupFolderOrPathHint(root.replace(/[/\\]+$/, '')) : SETUP_FOLDER_HINT}</span>
               ) : !fullPath && !isValidNewFolder(folder) ? (
                 <span className="msc-verdict bad">{SETUP_NEW_FOLDER_INVALID}</span>
               ) : managedState && fullPath ? (

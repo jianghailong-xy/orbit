@@ -55,6 +55,9 @@ func TestMountCtlContract(t *testing.T) {
 	}
 }
 
+// noLostList is a daemon that left no final list of unapplied changes.
+func noLostList() ([]unappliedEntry, bool) { return nil, false }
+
 func TestMountCtlReframesAndEnds(t *testing.T) {
 	r := newRig(t, testOpen())
 	// A runner message whose payload looks like a supervisor frame is still kind 4. Exercise
@@ -64,7 +67,10 @@ func TestMountCtlReframesAndEnds(t *testing.T) {
 	defer daemon.Close()
 	defer api.Close()
 	rc := make(chan int, 1)
-	go func() { defer ctl.Close(); rc <- relayMount(ctl, ctl, testMountID, "", &ctlMountStream{Conn: relay}) }()
+	go func() {
+		defer ctl.Close()
+		rc <- relayMount(ctl, ctl, testMountID, "", &ctlMountStream{Conn: relay}, noLostList)
+	}()
 	data := bytes.Repeat([]byte{3, 0, 0, 0, 1, 'x'}, (1<<20)/6+1)[:1<<20]
 	msg := &mountMessage{Type: msgTypeRequest, Op: opWrite, ID: 9, Body: &requestBody{Path: mountPath{"f"}, Data: data}}
 	wire, _ := encodeMountMessage(msg)
@@ -91,8 +97,9 @@ func TestMountCtlReframesAndEnds(t *testing.T) {
 		t.Fatal("invalid inbound kind was accepted")
 	}
 	var out, stderr bytes.Buffer
-	if code := ctlMountCommand("unmount", []string{testMountID}, nil, &out, &stderr, r.s); code != 0 || out.Len() != 0 {
-		t.Fatalf("ctl unmount: %d %q", code, stderr.String())
+	// The daemon took no change it had not applied, and says so: a known, empty list.
+	if code := ctlMountCommand("unmount", []string{testMountID}, nil, &out, &stderr, r.s); code != 0 || out.String() != "{\"unapplied\":[]}\n" {
+		t.Fatalf("ctl unmount: %d %q %q", code, out.String(), stderr.String())
 	}
 	r.next(t, msgTypeEnd, 0)
 	end := r.control(t, "end")["end"].(map[string]any)

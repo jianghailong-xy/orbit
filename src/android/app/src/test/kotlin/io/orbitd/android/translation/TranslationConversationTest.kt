@@ -353,6 +353,21 @@ class TranslationConversationTest : ComposerShellTest() {
         shot("9-composer-tag-japanese")
     }
 
+    @Test fun tappingTheComposerTagFocusesTheBoxAndLongPressOpensSettings() {
+        translatedConversation()
+        signIn(); openSession()
+        val tag = hasTestTag("composer-translation-tag")
+        await { has(tag and hasText("Chinese → English"), unmerged = true) }
+        compose.onNode(tag, useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertTrue("tap keeps the session open", has(hasTestTag("composer-input"), unmerged = true))
+        compose.onNodeWithTag("composer-input").assertIsFocused()
+        assertFalse("tap does not jump to Settings", has(hasText(TranslationCopy.TRANSLATE_CONVERSATIONS), unmerged = true))
+
+        compose.onNode(tag, useUnmergedTree = true).performTouchInput { longClick() }
+        await { has(hasText(TranslationCopy.TRANSLATE_CONVERSATIONS), unmerged = true) }
+    }
+
     @Test fun withTranslationOffNothingIsTaggedOrGreyed() {
         ComposerShell.events = listOf(
             ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-1","payload":{"text":"Fix the login"}}"""),

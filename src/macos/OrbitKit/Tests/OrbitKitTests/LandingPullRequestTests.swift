@@ -100,24 +100,12 @@ final class LandingPullRequestTests: XCTestCase {
         XCTAssertNotNil(pr.workspaceId)
     }
 
-    func testAnAttemptHeldOnItsPullRequestWaitsForGitHubInsteadOfStopping() throws {
-        let view = try landing("b")
-        let attempt = try XCTUnwrap(view.currentAttempt)
-        XCTAssertEqual(attempt.state, "PULL_REQUEST")
-        let card = LandingPageCopy.terminalCard(view, attempt: attempt, word: "Landing", unavailable: false)
-        XCTAssertEqual(card.right, "Waiting for GitHub")
-        XCTAssertEqual(card.detail, "Waiting for GitHub")
-        XCTAssertNil(card.failure)
-        XCTAssertFalse(card.stoppedOnFailure)
-    }
-
     func testTheProjectsInFlightJobAndTheTasksLandingCarryTheSameBlock() throws {
         let integration = try XCTUnwrap(try views()["integration"]?["a"] as? [String: Any])
         let view = try decode(ProjectIntegrationView.self, integration)
         XCTAssertNotNil(view.inFlight, "inFlight decoded")
         XCTAssertEqual(view.inFlight?.pullRequest?.number, 100)
         XCTAssertEqual(view.inFlight?.pullRequest?.checks.passed, 2)
-        XCTAssertEqual(ProjectPage.landingCard(view)?.pullRequest, view.inFlight?.pullRequest)
         let land = try decode(LandTaskIntegrationView.self, [
             "jobId": "j", "state": "PULL_REQUEST", "targetRef": "refs/heads/main",
             "pullRequest": try XCTUnwrap((try views()["landing"]?["b"] as? [String: Any])?["pullRequest"]),

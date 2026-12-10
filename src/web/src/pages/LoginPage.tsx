@@ -3,6 +3,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, setSession } from '../api';
 import { Button } from '../components/ui/Button';
 import {
+  APPLE_SIGN_IN_NOT_FROM_THIS_TAB,
+  APPLE_SIGN_IN_UNSTARTABLE,
+  appleErrorMessage,
+  appleExchangeFailure,
+  startAppleSignIn,
+  takeAppleSignIn,
+} from '../lib/appleSignIn';
+import {
   createCodeVerifier,
   GOOGLE_SIGN_IN_NOT_FROM_THIS_TAB,
   GOOGLE_SIGN_IN_UNSTARTABLE,
@@ -35,17 +43,28 @@ export function loginDestination(next: string | null): string {
   }
 }
 
+/** Whether a new person can open an account from this page, and with what — aligned with iPhone LoginView. */
+function signupLineFor(methods: SignInMethods | null): string | null {
+  const apple = Boolean(methods?.appleWeb && methods?.appleSignup);
+  const google = Boolean(methods?.google && methods?.googleSignup);
+  if (apple && google) return 'New to Orbit? Continue with Apple or Google to create an account.';
+  if (apple) return 'New to Orbit? Sign in with Apple to create an account.';
+  if (google) return 'New to Orbit? Continue with Google to create an account.';
+  return null;
+}
+
 export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showsPassword, setShowsPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Whether this server offers Google (docs/google-sign-in-design.md §6). Until it answers — and from
-  // a server too old to have the route — the page offers the password alone, as it always has.
+  // Whether this server offers Apple / Google (docs/google-sign-in-design.md §6). Until it answers —
+  // and from a server too old to have the route — the page offers the password alone, as it always has.
   const [methods, setMethods] = useState<SignInMethods | null>(null);
-  // Leaving for Google, or back with its ticket and exchanging it.
+  // Leaving for Google or Apple, or back with a ticket and exchanging it.
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [appleBusy, setAppleBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -104,18 +123,72 @@ export function LoginPage() {
       });
   }, []);
 
-  // Back from Google's page without signing in: a page the browser restores from its back/forward
-  // cache comes back as it was left, still waiting on Google.
+  // Back from Apple: /login?apple_ticket=T, or /login?apple_error=CODE.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ticket = params.get('apple_ticket');
+    const failure = params.get('apple_error');
+    if (ticket === null && failure === null) return;
+    const started = takeAppleSignIn();
+    window.history.replaceState(
+      window.history.state,
+      '',
+      started?.next ? `/login?next=${encodeURIComponent(started.next)}` : '/login',
+    );
+    if (ticket === null) {
+      setError(appleErrorMessage(failure!));
+      return;
+    }
+    if (!started) {
+      api('/auth/apple/exchange', {
+        method: 'POST',
+        body: { ticket, codeVerifier: createCodeVerifier() },
+      }).catch(() => {});
+      setError(APPLE_SIGN_IN_NOT_FROM_THIS_TAB);
+      return;
+    }
+    setAppleBusy(true);
+    api<AuthResponse>('/auth/apple/exchange', {
+      method: 'POST',
+      body: { ticket, codeVerifier: started.verifier },
+    })
+      .then((res) => {
+        setSession(res);
+        location.href = loginDestination(started.next);
+      })
+      .catch((err) => {
+        setError(appleExchangeFailure(err));
+        setAppleBusy(false);
+      });
+  }, []);
+
+  // Back from Google's or Apple's page without signing in: a page the browser restores from its
+  // back/forward cache comes back as it was left, still waiting on the provider.
   useEffect(() => {
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) setGoogleBusy(false);
+      if (event.persisted) {
+        setGoogleBusy(false);
+        setAppleBusy(false);
+      }
     };
     window.addEventListener('pageshow', restored);
     return () => window.removeEventListener('pageshow', restored);
   }, []);
 
+  const continueWithApple = async () => {
+    if (busy || googleBusy || appleBusy) return;
+    setAppleBusy(true);
+    setError(null);
+    try {
+      await startAppleSignIn(new URLSearchParams(window.location.search).get('next'));
+    } catch {
+      setError(APPLE_SIGN_IN_UNSTARTABLE);
+      setAppleBusy(false);
+    }
+  };
+
   const continueWithGoogle = async () => {
-    if (googleBusy) return;
+    if (busy || googleBusy || appleBusy) return;
     setGoogleBusy(true);
     setError(null);
     try {
@@ -128,7 +201,7 @@ export function LoginPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || !email || !password) return;
+    if (busy || googleBusy || appleBusy || !email || !password) return;
     setBusy(true);
     setError(null);
     try {
@@ -145,6 +218,10 @@ export function LoginPage() {
       setBusy(false);
     }
   };
+
+  const appleOffered = Boolean(methods?.appleWeb);
+  const googleOffered = Boolean(methods?.google);
+  const signupLine = signupLineFor(methods);
 
   return (
     <div className="login-page">
@@ -197,30 +274,47 @@ export function LoginPage() {
             </div>
           )}
 
-          <button type="submit" className="login-submit" disabled={busy || !email || !password}>
+          <button type="submit" className="login-submit" disabled={busy || googleBusy || appleBusy || !email || !password}>
             {busy ? 'Signing in…' : 'Sign In'}
           </button>
 
-          {methods?.google && (
+          {(appleOffered || googleOffered) && (
             <>
               <div className="login-or">or</div>
-              <Button
-                className="login-google"
-                size="large"
-                icon={<GoogleMark />}
-                loading={googleBusy}
-                onClick={continueWithGoogle}
-              >
-                Continue with Google
-              </Button>
-              {methods.googleSignup && (
-                <p className="login-signup">New to Orbit? Continue with Google to create an account.</p>
+              {appleOffered && (
+                <Button
+                  className="login-apple"
+                  size="large"
+                  icon={<AppleMark />}
+                  loading={appleBusy}
+                  disabled={busy || googleBusy}
+                  onClick={continueWithApple}
+                >
+                  Continue with Apple
+                </Button>
               )}
+              {googleOffered && (
+                <Button
+                  className="login-google"
+                  size="large"
+                  icon={<GoogleMark />}
+                  loading={googleBusy}
+                  disabled={busy || appleBusy}
+                  onClick={continueWithGoogle}
+                >
+                  Continue with Google
+                </Button>
+              )}
+              {signupLine && <p className="login-signup">{signupLine}</p>}
             </>
           )}
         </div>
       </form>
       <footer className="login-footer">
+        <a href="/download">Download apps</a>
+        <span className="login-footer-sep" aria-hidden="true">
+          ·
+        </span>
         <a href="/privacy">Privacy</a>
       </footer>
     </div>
@@ -253,6 +347,18 @@ export function OrbitAppIcon() {
           fill="none"
         />
       </g>
+    </svg>
+  );
+}
+
+/** Apple's mark, rendered in currentColor to match Apple's Sign in with Apple button guidelines. */
+function AppleMark() {
+  return (
+    <svg className="login-apple-mark" viewBox="0 0 170 170" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.03-7.82-9.13-16.86-12.31-27.14-3.18-10.28-4.76-20.14-4.76-29.58 0-11.01 2.75-20.47 8.26-28.37 5.51-7.9 12.46-11.96 20.86-12.18 4.13 0 9.57 1.38 16.33 4.12 6.75 2.75 11.08 4.14 12.98 4.18 1.45 0 6.13-1.62 14.03-4.87 7.9-3.25 14.57-4.6 20.02-4.08 14.79 1.19 25.91 7.01 33.36 17.47-13.23 8.03-19.75 19.29-19.55 33.77.2 11.27 4.25 20.66 12.16 28.14 3.59 3.41 7.82 6.06 12.69 7.95-1.02 2.98-2.12 5.83-3.3 8.58zM119.22 31.01c0 8.8-3.22 17.02-9.64 24.63-7.74 9.05-17.1 14.27-27.27 13.45-.13-1.06-.21-2.18-.21-3.37 0-8.45 3.69-17.48 11.06-25.81 3.52-4.03 7.99-7.39 13.41-10.06 5.42-2.66 10.55-4.14 15.39-4.43.18 1.88.26 3.74.26 5.59z"
+      />
     </svg>
   );
 }

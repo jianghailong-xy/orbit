@@ -42,6 +42,7 @@ describe('ProjectGoalCard attachment and drive links', () => {
       'Overview diagram: ![Architecture diagram](orbit-attachment:img-123)',
       'Interactive HTML: [modeling-chain.html](orbit-attachment:html-456)',
       'Spec PDF: [spec.pdf](orbit-attachment:pdf-789)',
+      'Archive: [bundle.zip](orbit-attachment:zip-999)',
     ].join('\n');
 
     await act(async () => {
@@ -69,9 +70,13 @@ describe('ProjectGoalCard attachment and drive links', () => {
     expect(htmlBtn).not.toBeNull();
     expect(htmlBtn?.textContent).toContain('modeling-chain.html');
 
-    const pdfBtn = container.querySelector<HTMLButtonElement>('button.chat-file[aria-label="Download spec.pdf"]');
+    const pdfBtn = container.querySelector<HTMLButtonElement>('button.chat-file[aria-label="Preview spec.pdf"]');
     expect(pdfBtn).not.toBeNull();
     expect(pdfBtn?.textContent).toContain('spec.pdf');
+
+    const zipBtn = container.querySelector<HTMLButtonElement>('button.chat-file[aria-label="Download bundle.zip"]');
+    expect(zipBtn).not.toBeNull();
+    expect(zipBtn?.textContent).toContain('bundle.zip');
 
     // No stripped anchor with an empty href.
     expect(container.querySelectorAll('a[href=""]')).toHaveLength(0);

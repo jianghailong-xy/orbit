@@ -130,6 +130,9 @@ final class QueuedCapacityTests: XCTestCase {
                                                 when: "Sent as soon as one frees up."))
         XCTAssertEqual(QueuedCapacity.messageText(try Self.row("runner_at_capacity", active: 18), machine: "HPC"),
                        "HPC is running 18 of 16 sessions: 12 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.")
+        let withAgents = QueuedCapacity.pop(reason: "runner_at_capacity", active: 2, limit: 2, heldByJobs: 0,
+                                            queuedSubagents: 2, machine: "orbit-ws05")
+        XCTAssertEqual(withAgents.legend, ["2 agents waiting ahead in FIFO"])
     }
 
     func testThePopoverCountsTurnsAndSlotsHeldByJobsApart() throws {

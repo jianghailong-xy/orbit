@@ -197,8 +197,6 @@ class MachinesAndModelsPageTest {
         compose.onAllNodesWithContentDescription("More for Old alias").assertCountEquals(0)
         // ...and iOS's disclosure chevron in their place.
         compose.onAllNodesWithTag("runner-chevron:${fixture.RUNNER}").assertCountEquals(1)
-        // No Terminals row: each machine's page lists its own terminals (docs/mocks/terminals-on-machine-page).
-        compose.onAllNodesWithText(Terminals.TITLE).assertCountEquals(0)
         assertTrue("Personal, then Machines, its machine, Add machine, Integrations, then Providers",
             top(SETTINGS_PERSONAL) < top(MachinesAndModels.MACHINES) &&
             top(MachinesAndModels.MACHINES) < top("Old alias") && top("Old alias") < top(MachinesAndModels.ADD_MACHINE) &&

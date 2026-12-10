@@ -117,6 +117,7 @@ export const HEARTBEAT_FACTS = {
   resources: 'PRESENCE',
   backgroundJobSessionIds: 'PRESENCE',
   subagentSlots: 'PRESENCE',
+  queuedSubagentRunIds: 'PRESENCE',
   executing: 'PRESENCE',
   executingAt: 'PRESENCE',
 } as const satisfies { [K in keyof Required<RunnerHeartbeatRequest>]: HeartbeatFactRole };
@@ -286,8 +287,8 @@ export const HEARTBEAT_DELIVERIES = {
   },
   stopSubagentRunIds: {
     how: 'MARKED',
-    writers: ['runner-api/runner-subagents.controller.ts#stopRemoteSubagentRun'],
-    pending: "a remote SubAgent run of the runner RUNNING, whose parent's end is read on every beat (remoteSubagentHeartbeat)",
+    writers: ['runner-api/runner-subagents.controller.ts#stopRemoteSubagentRun', 'sessions/sessions.service.ts#stopSubagentRun'],
+    pending: "a remote or owner-stopped local SubAgent run of the runner RUNNING (remoteSubagentHeartbeat)",
   },
   stopBackgroundJobs: {
     how: 'MARKED',
@@ -471,6 +472,7 @@ export interface LinkBeatInput {
    *  Only those assigned to this runner are kept. */
   backgroundJobSessionIds?: string[];
   subagentSlots?: number;
+  queuedSubagentRunIds?: string[];
 }
 
 /** One row of the beat statement; none when the runner does not exist or is not the token's owner's. */
@@ -492,6 +494,8 @@ export interface LinkBeatRow extends RunnerLinkHintColumns {
   leasesHeld: number;
   planUsageRead: boolean;
   planUsage: unknown;
+  /** Previous beat's queuedSubagentRunIds so the controller can notify sessions when queue membership moves. */
+  prevQueuedSubagentRunIds?: string[] | null;
 }
 
 /**
@@ -524,20 +528,28 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
     WITH caller AS (
       SELECT r."id", r."max_concurrent" AS "maxConcurrent",
              r."min_free_disk_mb" AS "minFreeDiskMb",
+             prev."queued_subagent_run_ids" AS "prevQueuedSubagentRunIds",
              ${credentialHeld} AS "credentialHeld", u."disabled_at" IS NOT NULL AS "ownerDisabled",
              EXISTS (SELECT 1 FROM "managed_runner" m WHERE m."runner_id" = r."id") AS "managed", ${landingNamed} AS "landingNamed"
         FROM "runner" r JOIN "user" u ON u."id" = r."owner_id"
+        LEFT JOIN "runner_presence" prev ON prev."runner_id" = r."id"
        WHERE r."id" = ${input.runnerId}::uuid AND r."owner_id" = ${input.ownerId}::uuid
     ),
     beat AS (
       INSERT INTO "runner_presence" ("runner_id", "process_id", "gateway_id", "last_beat_at", "link_state", "resources",
-                                     "background_job_session_ids", "subagent_slots")
+                                     "background_job_session_ids", "subagent_slots", "queued_subagent_run_ids")
       SELECT c."id", ${input.processId}::uuid, ${input.gatewayId}::text, (now() AT TIME ZONE 'UTC'), 'LINK',
              ${resourcesAfterBeatSql(Prisma.sql`NULL::jsonb`, input.resources ?? null)},
              ARRAY(SELECT s."id" FROM "session" s
                     WHERE s."id" = ANY(${input.backgroundJobSessionIds ?? []}::uuid[]) AND s."assigned_runner_id" = c."id"
                     ORDER BY s."id"),
-             ${input.subagentSlots ?? 0}::int
+             ${input.subagentSlots ?? 0}::int,
+             ARRAY(SELECT u.id FROM unnest(${input.queuedSubagentRunIds ?? []}::uuid[]) WITH ORDINALITY AS u(id, ord)
+                    JOIN "subagent_run" sr ON sr."id" = u.id AND sr."status" = 'RUNNING'
+                    JOIN "session" s ON s."id" = sr."session_id"
+                   WHERE sr."target_runner_id" = c."id"
+                      OR (sr."target_runner_id" IS NULL AND s."assigned_runner_id" = c."id")
+                   ORDER BY u.ord)
         FROM caller c
        WHERE c."credentialHeld" AND NOT c."ownerDisabled" AND NOT c."managed" AND NOT c."landingNamed"
       ON CONFLICT ("runner_id") DO UPDATE
@@ -548,6 +560,7 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
              "resources" = ${resourcesAfterBeatSql(Prisma.sql`"runner_presence"."resources"`, input.resources ?? null)},
              "background_job_session_ids" = EXCLUDED."background_job_session_ids",
              "subagent_slots" = EXCLUDED."subagent_slots",
+             "queued_subagent_run_ids" = EXCLUDED."queued_subagent_run_ids",
              -- A Welcome counts as a beat here (migration 1750): a runner that reconnected within its beat gap lost nothing.
              "lost_at" = CASE
                WHEN GREATEST("runner_presence"."last_beat_at", "runner_presence"."last_heard_at")
@@ -562,7 +575,7 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
                 (xmax = 0) AS "inserted"
     )
     SELECT c."credentialHeld", c."ownerDisabled", c."managed", c."landingNamed", c."maxConcurrent",
-           c."minFreeDiskMb",
+           c."minFreeDiskMb", c."prevQueuedSubagentRunIds",
            (b."changes" IS NOT NULL) AS "beaten", b."inserted", b."changes", b."factsHash", b."reconcileHash", b."reconciledMs",
            (extract(epoch FROM now()) * 1000)::float8 AS "nowMs",
            (SELECT count(*)::int FROM "session" s
@@ -969,6 +982,12 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
       OR EXISTS (
         SELECT 1 FROM "subagent_run" sr
          WHERE sr."target_runner_id" = ${runnerId}::uuid AND sr."status" = 'RUNNING'
+      )
+      OR EXISTS (
+        SELECT 1 FROM "subagent_run" sr
+          JOIN "session" s ON s."id" = sr."session_id"
+         WHERE sr."target_runner_id" IS NULL AND s."assigned_runner_id" = ${runnerId}::uuid
+           AND sr."status" = 'RUNNING' AND sr."stop_requested_at" IS NOT NULL
       )
       OR EXISTS (
         SELECT 1 FROM "main_checkout_request" m

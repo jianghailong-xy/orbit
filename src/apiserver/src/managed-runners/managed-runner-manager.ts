@@ -421,8 +421,18 @@ export function managedRunnerReason(code: string): ManagedRunnerReason {
   return { code, message: known?.message ?? 'The managed runner could not be provisioned.', retryable: known?.retryable ?? false };
 }
 
+/** Transient provisioning/starting wait reasons eligible for bounded fast re-kick in ManagedRunnerWorker. */
+export type TransientWaitKind =
+  | 'PVC_UNBOUND'
+  | 'PV_UNREADABLE'
+  | 'CREDENTIAL_REMOVING'
+  | 'DRIVE_MOUNT_PENDING'
+  | 'INSTANCE_REMOVING'
+  | 'AWAITING_RUNNING'
+  | 'AWAITING_HEARTBEAT';
+
 /** What a step decided: stop the pass with an outcome, or go on from the row it committed. */
-type Step = { done: ReconcileOutcome } | { next: ManagedRunner };
+type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind } | { next: ManagedRunner };
 
 /** The states a RUNNING desire drives towards READY (and READY itself, watched). */
 const ACTIVE_STATES = ['REQUESTED', 'PROVISIONING', 'STARTING', 'READY', 'FENCING'] as const;
@@ -463,6 +473,12 @@ export class ManagedRunnerManager {
   private pool?: Promise<string>;
   /** Which mappings are this manager's: its backend's, and with `ownLocationOnly` its location's only. */
   readonly scope: { backend: string; clusterKey?: string; namespace?: string };
+  /**
+   * Called when `reconcile` ends in WAITING on a transient provisioning/starting condition
+   * (unbound PVC, unreadable backing PV, removing instance/credential, or STARTING awaiting Pod
+   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick.
+   */
+  onTransientWait?: (mappingId: string, kind: TransientWaitKind) => void;
 
   /** On `backend`, with the profile's lifecycle budgets. */
   constructor(prisma: PrismaService, backend: ManagedRunnerBackend, profile: Pick<ManagedRunnerProfile, 'lifecycle'>, options?: ManagedRunnerManagerOptions);
@@ -609,7 +625,12 @@ export class ManagedRunnerManager {
       let mapping = leased;
       for (let steps = 0; steps < MAX_STEPS_PER_PASS; steps += 1) {
         const step = await this.step(mapping);
-        if ('done' in step) return step.done;
+        if ('done' in step) {
+          if (step.done === 'WAITING' && step.transientWait) {
+            this.onTransientWait?.(mappingId, step.transientWait);
+          }
+          return step.done;
+        }
         mapping = step.next;
       }
       return 'WAITING';
@@ -839,10 +860,10 @@ export class ManagedRunnerManager {
   private async provisioning(start: ManagedRunner): Promise<Step> {
     const { mapping, volume } = await this.ensureVolume(start);
     if (!mapping.pvcUid) return { next: await this.commit(mapping, { pvcUid: volume.uid, ...this.settled(mapping), ...this.roomMade(mapping) }) };
-    if (!volume.boundTo) return this.waitWithin(mapping);
+    if (!volume.boundTo) return this.waitWithin(mapping, 'PVC_UNBOUND');
 
     const backing = await this.backend.readBacking(volume);
-    if (!backing) return this.waitWithin(mapping);
+    if (!backing) return this.waitWithin(mapping, 'PV_UNREADABLE');
     const backingProblem = this.backend.backingProblem(backing, mapping);
     if (backingProblem) throw new ManagedRunnerConflict('PV_CONFLICT', backingProblem);
     if (!mapping.pvUid || !mapping.volumeHandle) {
@@ -918,10 +939,10 @@ export class ManagedRunnerManager {
     }
     if (instance.terminated) return this.terminated(mapping, instance);
     // A released instance still being removed: wait for it to go, then the gate decides.
-    if (instance.removing) return this.waitWithin(mapping);
+    if (instance.removing) return this.waitWithin(mapping, 'INSTANCE_REMOVING', instance.omittedVolumeInit === true);
     if (!instance.running && instance.preparing) return this.whilePreparing(mapping, instance);
     const report = instance.running ? await this.reportSince(mapping, mapping.stateEnteredAt) : null;
-    if (!report) return this.waitWithin(mapping);
+    if (!report) return this.waitWithin(mapping, instance.running ? 'AWAITING_HEARTBEAT' : 'AWAITING_RUNNING', instance.omittedVolumeInit === true);
     // READY needs model supply as well as a live instance: a runtime signed in on the runner, or else
     // one of the owner's own model keys a runtime it has installed runs. What it is found ready with —
     // the runtime's name, or the key's slug — is what a first session on this runner starts on,
@@ -934,15 +955,17 @@ export class ManagedRunnerManager {
     if (!initialProvider) return this.withoutSupply(mapping);
     // The attempts it took stay counted until it has stayed up (`stoodUp`): a crash loop that
     // reaches READY each time still ends.
+    const now = this.now();
     await this.commit(mapping, {
       managementState: 'READY',
-      stateEnteredAt: this.now(),
+      stateEnteredAt: now,
       nextAttemptAt: null,
       startupDeadlineAt: null,
       lastError: Prisma.DbNull,
       initialProvider,
+      ...(mapping.volumeInitializedAt === null ? { volumeInitializedAt: now } : {}),
       // The next generation READY ends the owner's Update Now.
-      ...(ownerUpdatePending(mapping) ? { updateCompletedAt: this.now() } : {}),
+      ...(ownerUpdatePending(mapping) ? { updateCompletedAt: now } : {}),
     });
     return { done: 'READY' };
   }
@@ -1529,6 +1552,18 @@ export class ManagedRunnerManager {
     const detail = `${this.backend.terms.instance} ${instance.uid} is ${instance.phase}`;
     const outOfMemory = instance.exit?.outOfMemory === true;
     const storageFull = !outOfMemory && instance.exit?.storageFull === true;
+    // Self-healing fallback: when an instance created without init-volume fails during startup
+    // (for example due to directory ownership or mode errors), clear volumeInitializedAt so the
+    // retry and any subsequent owner retry or wake re-run init-volume before returning to the fast path.
+    const resetVolumeInit = mapping.managementState === 'STARTING'
+      && instance.omittedVolumeInit === true
+      && !outOfMemory
+      && !storageFull
+      && instance.exit?.code !== 0;
+    const volumeInitUpdate = resetVolumeInit ? { volumeInitializedAt: null } : {};
+    if (resetVolumeInit) {
+      this.log.warn(`managed runner ${mapping.id}: startup failed without init-volume; clearing volumeInitializedAt so the next start runs init-volume`);
+    }
     const cause = outOfMemory ? 'out of memory' : storageFull ? 'evicted for full temporary storage' : 'not out of memory';
     const stopped = `managed runner ${mapping.id}: POD_TERMINATED: ${this.backend.terms.instance} ${instance.uid} of generation ${mapping.generation} `
       + `stopped in ${mapping.managementState} with exit code ${instance.exit?.code ?? 'unknown'}, ${cause}`;
@@ -1536,7 +1571,7 @@ export class ManagedRunnerManager {
     if (mapping.desiredState !== 'RUNNING') {
       this.log.warn(`${stopped}; its owner asked it to sleep, so it goes to sleep`);
       return {
-        next: await this.commit(mapping, { ...recorded, managementState: 'DRAINING', imageRollTo: null, stateEnteredAt: now, drainDemandRevision: mapping.demandRevision, lastError: Prisma.DbNull }, stoppedOptions),
+        next: await this.commit(mapping, { ...recorded, ...volumeInitUpdate, managementState: 'DRAINING', imageRollTo: null, stateEnteredAt: now, drainDemandRevision: mapping.demandRevision, lastError: Prisma.DbNull }, stoppedOptions),
       };
     }
     if (!outOfMemory && mapping.managementState === 'READY' && instance.previousImage && ownerUpdatePending(mapping) && mapping.updateInterruptTurns) {
@@ -1560,12 +1595,13 @@ export class ManagedRunnerManager {
     const attempt = (this.stoodUp(mapping) || this.ranSinceRestart(mapping) ? 0 : mapping.attempt) + 1;
     if (attempt >= maxAttempts) {
       this.log.warn(`${stopped}; FAILED: attempt ${attempt} of ${maxAttempts} in a row; tried again in ${Math.round(slowRetryDelayMs(attempt - maxAttempts) / 60_000)} min while work is waiting`);
-      return this.fail(mapping, outOfMemory ? 'POD_OUT_OF_MEMORY' : storageFull ? 'POD_STORAGE_FULL' : 'POD_TERMINATED', detail, { ...recorded, attempt }, stoppedOptions);
+      return this.fail(mapping, outOfMemory ? 'POD_OUT_OF_MEMORY' : storageFull ? 'POD_STORAGE_FULL' : 'POD_TERMINATED', detail, { ...recorded, ...volumeInitUpdate, attempt }, stoppedOptions);
     }
     const delayMs = this.backoffDelay(attempt);
     this.log.warn(`${stopped}; starting generation ${mapping.generation + 1} on the same volume in ${Math.ceil(delayMs / 1000)} s (attempt ${attempt} of ${maxAttempts})`);
     await this.commit(mapping, {
       ...recorded,
+      ...volumeInitUpdate,
       managementState: 'REQUESTED',
       stateEnteredAt: now,
       attempt,
@@ -1665,7 +1701,7 @@ export class ManagedRunnerManager {
           const { recorded, interruptSessions } = this.observedStopRecord(mapping, instance);
           current = await this.commit(mapping, recorded, { interruptSessions });
         }
-        if (instance.removing) return { done: 'WAITING' };
+        if (instance.removing) return { done: 'WAITING', transientWait: 'INSTANCE_REMOVING' };
         // Released by UID: a successor under the same name is never removed.
         const begun = await this.beginOperation(current, 'DELETE_POD');
         await this.backend.removeInstance(mapping);
@@ -1819,7 +1855,7 @@ export class ManagedRunnerManager {
     if (!credential || credential.generation === null || credential.generation >= mapping.generation) return null;
     // Not this runner's: ensureCredential reports the conflict.
     if (credential.ownerId !== mapping.ownerId || credential.runnerId !== mapping.runnerId) return null;
-    if (credential.removing) return this.waitWithin(mapping);
+    if (credential.removing) return this.waitWithin(mapping, 'CREDENTIAL_REMOVING');
     const begun = await this.beginOperation(mapping, 'DELETE_SECRET');
     await this.backend.removeCredential(mapping, credential);
     return { next: await this.commit(begun, { resourceOperationState: 'COMPLETED' }) };
@@ -1932,7 +1968,7 @@ export class ManagedRunnerManager {
       throw refuse('RECORDED_VOLUME_IN_USE', `the recorded ${terms.backing} ${mapping.pvUid} (${mapping.volumeHandle}) is held by ${recordedHolders.join(', ')}`);
     }
     try {
-      await this.backend.requireInstanceGuard({ ...mapping, pvcUid: volume.uid });
+      await this.backend.requireInstanceGuard({ ...mapping, pvcUid: volume.uid, volumeInitializedAt: null });
     } catch (error) {
       if (error instanceof ManagedRunnerConflict) throw refuse('ADMISSION_GUARD_MISSING', `${error.code}: ${error.detail}`);
       throw error;
@@ -1995,6 +2031,8 @@ export class ManagedRunnerManager {
               pvcUid: target.pvcUid,
               pvUid: target.pvUid,
               volumeHandle: target.volumeHandle,
+              // A restored or switched volume must always run init-volume on its first start.
+              volumeInitializedAt: null,
               ...(retired
                 ? {
                   generation: { increment: 1 },
@@ -2124,7 +2162,10 @@ export class ManagedRunnerManager {
       const holders = await this.backend.volumeHolders(await this.verifyStorage(mapping));
       if (holders.length === 0) {
         this.log.warn(`managed runner ${mapping.id}: PVC_RESTORED: its recorded ${recorded} is back; it can be retried`);
-        await this.commit(mapping, { lastError: { ...managedRunnerReason('PVC_RESTORED'), detail: `${recorded} is back as recorded` } });
+        await this.commit(mapping, {
+          volumeInitializedAt: null,
+          lastError: { ...managedRunnerReason('PVC_RESTORED'), detail: `${recorded} is back as recorded` },
+        });
         return { done: 'FAILED' };
       }
       detail = `${recorded} is back as recorded, and still held by ${holders.join(', ')}`;
@@ -2180,7 +2221,7 @@ export class ManagedRunnerManager {
       throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
     }
     if (found) {
-      if (found.removing) return this.waitWithin(mapping);
+      if (found.removing) return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
       await drive.remove(mapping, found);
     }
     await revokeDriveMountCredentials(this.prisma, mapping.runnerId, mapping.generation + 1);
@@ -2191,7 +2232,7 @@ export class ManagedRunnerManager {
     // Another one under the name (an older one not gone yet, or one whose credential the issue above revoked):
     // removed, and this generation's delivered on a later pass.
     if (!delivered.removing) await drive.remove(mapping, delivered);
-    return this.waitWithin(mapping);
+    return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
   }
 
   /** An instance under the fixed name that is not this generation's is a conflict for an operator.
@@ -2463,15 +2504,20 @@ export class ManagedRunnerManager {
       );
       await this.commit(mapping, { startupDeadlineAt: new Date(now.getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000) });
     }
-    return { done: 'WAITING' };
+    return { done: 'WAITING', transientWait: 'AWAITING_RUNNING' };
   }
 
   /** Keep waiting, unless the startup deadline has passed. */
-  private async waitWithin(mapping: ManagedRunner): Promise<Step> {
+  private async waitWithin(mapping: ManagedRunner, transientWait?: TransientWaitKind, resetVolumeInit = false): Promise<Step> {
     if (mapping.startupDeadlineAt && mapping.startupDeadlineAt <= this.now()) {
-      return this.fail(mapping, 'STARTUP_TIMEOUT', `no fresh heartbeat by ${mapping.startupDeadlineAt.toISOString()}`);
+      return this.fail(
+        mapping,
+        'STARTUP_TIMEOUT',
+        `no fresh heartbeat by ${mapping.startupDeadlineAt.toISOString()}`,
+        resetVolumeInit ? { volumeInitializedAt: null } : {},
+      );
     }
-    return { done: 'WAITING' };
+    return transientWait ? { done: 'WAITING', transientWait } : { done: 'WAITING' };
   }
 
   /**

@@ -531,6 +531,22 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
     assert.equal(smokeStep.verifierSessionId, deterministicLandingSessionId('LANDING_VERIFIER', smokeStep.id, 0));
     assert.equal(visualStep.verifierSessionId, deterministicLandingSessionId('LANDING_VERIFIER', visualStep.id, 0));
 
+    // Verify LANDING_VERIFIER prompts include Project: <projectId> right above Candidate and full tool-call args.
+    for (const step of [smokeStep, visualStep]) {
+      const spawned = double.created.find((s) => s.id === step.verifierSessionId);
+      assert.ok(spawned, `expected spawned LANDING_VERIFIER session for ${step.name}`);
+      assert.ok(
+        spawned.prompt.includes(`Project: ${projectId}\nCandidate: ${cand.candidateId}`),
+        `verifier prompt for ${step.name} must render Project: ${projectId} right above Candidate: ${cand.candidateId}`,
+      );
+      assert.ok(
+        spawned.prompt.includes(
+          '{ projectId, candidateId, stepId, result: "PASS" | "FAIL" | "NEEDS_OWNER", summary, evidenceFileIds }',
+        ),
+        `verifier prompt for ${step.name} must document full verifier_report_step_result payload`,
+      );
+    }
+
     // Create a SANDBOX_SMOKE sandbox via SandboxControl on behalf of the smokeStep's LANDING_VERIFIER session!
     const createdSandbox = await sandboxControl.create(
       { accountId: ownerId, runnerId: runner.id, sessionHeader: uuidToBase62(smokeStep.verifierSessionId!) },

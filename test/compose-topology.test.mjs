@@ -166,7 +166,9 @@
 // APPLE_SIGN_IN_SIGNUP, APPLE_SIGN_IN_TEAM_ID, APPLE_SIGN_IN_KEY_ID and APPLE_SIGN_IN_KEY, each empty unless the host's
 // .env sets it, and Sign in with Apple is off while CLIENT_IDS is empty. No service, mount or port is added. It reached
 // main without a pin here, which left this file red there. The coordinator of project 356pdN9lE8BrVO0QzL5lK approved
-// this pin on 2026-12-01 (Orbit task 356yaYqcmphctikQUNxFs), and the block below pins them.
+// this pin on 2026-12-01 (Orbit task 356yaYqcmphctikQUNxFs), and the block below pins them. On 2026-12-09 web Sign in
+// with Apple added APPLE_SIGN_IN_WEB_CLIENT_ID (the Apple Services ID for web browsers, empty unless .env sets it),
+// pinned right after APPLE_SIGN_IN_CLIENT_IDS in the same block.
 //
 // On 2026-11-19 the Orbit Cloud browser's switch (project 34z8OKBXxDRYsIZwzJ35E, docs/runner-browser-design.md §2)
 // gained its apiserver environment line, ORBIT_MANAGED_RUNNER_BROWSER_ENABLED, off unless the host's .env says true,
@@ -580,10 +582,11 @@ const APPROVED_APISERVER_BLOCKS = [
     '      APNS_PRODUCTION_KEY: "${APNS_PRODUCTION_KEY:-}"',
     '      APNS_PRODUCTION_KEY_ID: "${APNS_PRODUCTION_KEY_ID:-}"',
   ],
-  // Sign in with Apple (2026-12-01, the top of this file), each empty unless the host's .env sets it. The lines come
-  // right after the APNs ones, before FCM's.
+  // Sign in with Apple (2026-12-01, extended 2026-12-09 with WEB_CLIENT_ID, the top of this file), each empty unless
+  // the host's .env sets it. The lines come right after the APNs ones, before FCM's.
   [
     '      APPLE_SIGN_IN_CLIENT_IDS: "${APPLE_SIGN_IN_CLIENT_IDS:-}"',
+    '      APPLE_SIGN_IN_WEB_CLIENT_ID: "${APPLE_SIGN_IN_WEB_CLIENT_ID:-}"',
     '      APPLE_SIGN_IN_SIGNUP: "${APPLE_SIGN_IN_SIGNUP:-}"',
     '      APPLE_SIGN_IN_TEAM_ID: "${APPLE_SIGN_IN_TEAM_ID:-}"',
     '      APPLE_SIGN_IN_KEY_ID: "${APPLE_SIGN_IN_KEY_ID:-}"',

@@ -76,8 +76,6 @@ private final class SessionCompletionFixture: @unchecked Sendable {
             }
             if withdrew && all { refreshedQuestions.fulfill() }
             return Data("{\"requests\":[\(rows.joined(separator: ","))]}".utf8)
-        case "/api/terminals/requests":
-            return Data(#"{"requests":[]}"#.utf8)
         default:
             return Data("{}".utf8)
         }

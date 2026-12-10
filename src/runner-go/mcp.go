@@ -1037,10 +1037,8 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		}
 		// The destination is checked here, on the machine it names, before the owner is asked for anything: a path
 		// the runner would refuse to write is a request that could only fail (secret_path.go).
-		if spec, ok := body["secretSpec"]; ok {
-			if err := checkSecretSpec(spec); err != nil {
-				return toolResult("request owner action refused: "+err.Error(), true)
-			}
+		if err := checkSecretSpecs(body); err != nil {
+			return toolResult("request owner action refused: "+err.Error(), true)
 		}
 		raw, err := s.t.fileOwnerRequest(s.sessionID, body)
 		if err != nil {
@@ -3196,6 +3194,12 @@ func (s *mcpServer) permissionPrompt(args map[string]interface{}) map[string]int
 	if answer, decided := s.answerOrbitToolPrompt(args); decided {
 		return answer
 	}
+	if allow, denyReason, handled := landingRolePermissionDecision(s.sessionRole, getString(args, "tool_name")); handled {
+		if allow {
+			return toolResult(allowJSON(args["input"], nil), false)
+		}
+		return toolResult(denyJSON(denyReason), false)
+	}
 	if s.planDriveWritePrompt(args) {
 		return toolResult(denyJSON(planDriveRefusal), false)
 	}
@@ -3270,6 +3274,13 @@ func (s *mcpServer) answerOrbitToolPrompt(args map[string]interface{}) (map[stri
 	// of it, and asks nobody (schedule_check_only.go).
 	if scheduledCheckOnlyFromEnv() {
 		return toolResult(denyJSON(checkOnlyOrbitToolRefusal), false), true
+	}
+	// Restricted landing roles (POLICY_GATE / LANDING_VERIFIER): refuse disallowed Orbit MCP tools
+	// immediately without raising an approval card.
+	if s.sessionRole != "" {
+		if refusal := landingRoleToolRefusal(s.sessionRole, tool); refusal != "" {
+			return toolResult(denyJSON(refusal), false), true
+		}
 	}
 	if entry, declared := planGateTable()[tool]; !declared || !entry.mcp {
 		return nil, false
@@ -3829,7 +3840,7 @@ func ownerRequestBody(args map[string]interface{}, now time.Time) (map[string]in
 	} else if kind != "WIKI_CREATE" {
 		return nil, errors.New("title is required for every kind but WIKI_CREATE")
 	}
-	copyIfPresent(body, args, "ifUnanswered", "steps", "secretSpec", "options", "recommendedOption", "clientRequestId")
+	copyIfPresent(body, args, "ifUnanswered", "steps", "secretSpec", "secretSpecs", "options", "recommendedOption", "clientRequestId")
 	change, err := ownerRequestChange(kind, args)
 	if err != nil {
 		return nil, err

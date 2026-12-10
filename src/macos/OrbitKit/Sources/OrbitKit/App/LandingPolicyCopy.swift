@@ -152,8 +152,6 @@ public enum InlineLandingCopy {
     public static let notesLink = "Notes"
     public static let screenshotLink = "Screenshot"
     public static let prLink = "PR"
-    public static let openLandings = "Open Landings"
-    public static let landings = "Landings"
     public static let viewDiff = "View diff"
     public static let openTaskSession = "Open task session"
     public static let expand = "Expand"

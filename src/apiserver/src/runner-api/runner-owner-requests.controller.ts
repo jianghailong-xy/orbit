@@ -7,6 +7,7 @@ import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import { settingsView } from '../owner-requests/settings-change';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
+import { assertOwnerDirectSession } from './owner-direct-session';
 import { RunnerAuthGuard } from './runner-auth.guard';
 
 /**
@@ -48,6 +49,7 @@ export class RunnerOwnerRequestsController {
     @Body() dto: ProposeSettingsDto,
   ) {
     const sessionId = await this.callingSession(runner, sessionHeader);
+    await assertOwnerDirectSession(this.prisma, runner.ownerId, sessionId);
     return this.requests.proposeSettings(runner.ownerId, sessionId, dto);
   }
 
@@ -60,7 +62,8 @@ export class RunnerOwnerRequestsController {
     @CurrentRunner() runner: Runner,
     @Headers('x-orbit-session-id') sessionHeader: string | undefined,
   ) {
-    await this.callingSession(runner, sessionHeader);
+    const sessionId = await this.callingSession(runner, sessionHeader);
+    await assertOwnerDirectSession(this.prisma, runner.ownerId, sessionId);
     const user = await this.prisma.user.findUnique({ where: { id: runner.ownerId }, select: { preferences: true } });
     return { settings: settingsView((user?.preferences ?? {}) as Record<string, unknown>) };
   }

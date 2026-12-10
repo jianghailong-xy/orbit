@@ -182,9 +182,22 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
         // Selected row s1 (x = 34pt) shows --brand-tint (#EAF1FF = 234,241,255).
         XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (234, 241, 255)),
                       "selected row's left edge (x=34pt) must render --brand-tint (#EAF1FF)")
-        // Outer gutter (x = 6pt, row band y = 45...255) stays clean white (#FFFFFF).
+        // Pill edges must align flush with the 20pt pane gutter (x = 20...320pt), not double-inset by NSTableView's 8/9pt cell spacing.
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 22, target: (234, 241, 255)),
+                      "selected row pill must start at the 20pt pane gutter (x=22pt renders --brand-tint)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 317, target: (234, 241, 255)),
+                      "selected row pill must reach the 20pt trailing gutter (x=317pt renders --brand-tint)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 22, target: (245, 246, 247)),
+                      "hovered row pill must start at the 20pt pane gutter (x=22pt renders --bg-hover)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 317, target: (245, 246, 247)),
+                      "hovered row pill must reach the 20pt trailing gutter (x=317pt renders --bg-hover)")
+        // Outer gutter (x = 6pt, 18pt, 322pt) stays clean white (#FFFFFF).
         XCTAssertFalse(hasColorInColumn(rep, ptX: 6, target: (245, 246, 247)),
                        "outer pane gutter (x=6pt) must remain clean surface")
+        XCTAssertFalse(hasColorInColumn(rep, ptX: 18, target: (234, 241, 255)),
+                       "outside leading 20pt gutter (x=18pt) must remain clean surface")
+        XCTAssertFalse(hasColorInColumn(rep, ptX: 322, target: (234, 241, 255)),
+                       "outside trailing 20pt gutter (x=322pt) must remain clean surface")
     }
 
     func testRealListSelectedRowHoverDeepensToBrandTintHoverInLightMode() throws {
