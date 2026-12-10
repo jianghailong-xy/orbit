@@ -23,6 +23,10 @@ final class MacComposerHistoryTests: XCTestCase {
         window: NSWindow
     ) throws -> NSEvent {
         let fullModifiers = modifiers.union([.numericPad, .function])
+        let scalar: Int = keyCode == MacArrowKeyHandling.upArrowKeyCode
+            ? NSUpArrowFunctionKey
+            : NSDownArrowFunctionKey
+        let chars = String(UnicodeScalar(scalar)!)
         return try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -30,8 +34,8 @@ final class MacComposerHistoryTests: XCTestCase {
             timestamp: 0,
             windowNumber: window.windowNumber,
             context: nil,
-            characters: "",
-            charactersIgnoringModifiers: "",
+            characters: chars,
+            charactersIgnoringModifiers: chars,
             isARepeat: false,
             keyCode: keyCode
         ))
@@ -240,24 +244,6 @@ final class MacComposerHistoryTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
-    /// Dispatches `event` through `NSApp.sendEvent`, installing a downstream local monitor after
-    /// the composer's hook to verify whether the composer's monitor swallowed the event (`true`)
-    /// or let it pass through (`false`).
-    private func dispatchKeyDown(_ event: NSEvent) -> Bool {
-        var passedThrough = false
-        let probe = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { incoming in
-            if incoming.keyCode == event.keyCode && incoming.window === event.window {
-                passedThrough = true
-            }
-            return incoming
-        }
-        defer {
-            if let probe { NSEvent.removeMonitor(probe) }
-        }
-        NSApp.sendEvent(event)
-        return !passedThrough
-    }
-
     func testLiveSwiftUIComposerViewRecallsHistoryAndParksCaretOnArrowKeys() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.regular)
@@ -330,21 +316,21 @@ final class MacComposerHistoryTests: XCTestCase {
         let down = try arrowEvent(keyCode: MacArrowKeyHandling.downArrowKeyCode, modifiers: [], window: window)
 
         // 1. First Up recalls the newest multi-line message and parks caret at start (0).
-        XCTAssertTrue(dispatchKeyDown(up), "First Up should be swallowed by composer history monitor")
+        NSApp.sendEvent(up)
         pumpRunLoop(0.15)
         XCTAssertEqual(console.composerText, "Second line 1\nSecond line 2")
         XCTAssertEqual(textView.string, "Second line 1\nSecond line 2")
         XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
 
         // 2. Second Up steps to the older message because caret was parked at 0 (line 1).
-        XCTAssertTrue(dispatchKeyDown(up), "Second Up should step past multi-line message")
+        NSApp.sendEvent(up)
         pumpRunLoop(0.15)
         XCTAssertEqual(console.composerText, "First message")
         XCTAssertEqual(textView.string, "First message")
         XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
 
         // 3. Down steps forward to the multi-line message and parks caret at end.
-        XCTAssertTrue(dispatchKeyDown(down), "First Down should step forward")
+        NSApp.sendEvent(down)
         pumpRunLoop(0.15)
         XCTAssertEqual(console.composerText, "Second line 1\nSecond line 2")
         XCTAssertEqual(textView.string, "Second line 1\nSecond line 2")
@@ -354,13 +340,49 @@ final class MacComposerHistoryTests: XCTestCase {
         )
 
         // 4. Down again restores the empty draft.
-        XCTAssertTrue(dispatchKeyDown(down), "Second Down should restore draft")
+        NSApp.sendEvent(down)
         pumpRunLoop(0.15)
         XCTAssertEqual(console.composerText, "")
         XCTAssertEqual(textView.string, "")
         XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
 
-        // 5. Down when no longer recalling passes through to AppKit (not swallowed).
-        XCTAssertFalse(dispatchKeyDown(down), "Down outside history recall should pass through")
+        // 5. Multi-line draft: Up from line 2 passes through to NSTextView (moves caret up, keeps draft).
+        let draft = "Draft line 1\nDraft line 2"
+        console.composerText = draft
+        pumpRunLoop(0.15)
+        XCTAssertEqual(textView.string, draft)
+        textView.setSelectedRange(NSRange(location: (draft as NSString).length, length: 0))
+
+        NSApp.sendEvent(up)
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, draft, "Up on line 2 must not hijack cursor navigation")
+        XCTAssertLessThan(
+            textView.selectedRange().location,
+            ("Draft line 1\n" as NSString).length,
+            "NSTextView should have moved caret onto line 1"
+        )
+
+        // 6. Up again from line 1 recalls newest history and stashes the multi-line draft.
+        NSApp.sendEvent(up)
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, "Second line 1\nSecond line 2")
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
+
+        // 7. Down from line 1 of recalled multi-line entry moves caret to line 2 instead of exiting.
+        NSApp.sendEvent(down)
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, "Second line 1\nSecond line 2")
+        XCTAssertGreaterThanOrEqual(
+            textView.selectedRange().location,
+            ("Second line 1\n" as NSString).length,
+            "Down on line 1 should move caret to line 2"
+        )
+
+        // 8. Down from line 2 restores the stashed multi-line draft and parks caret at end.
+        NSApp.sendEvent(down)
+        pumpRunLoop(0.15)
+        XCTAssertEqual(console.composerText, draft)
+        XCTAssertEqual(textView.string, draft)
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: (draft as NSString).length, length: 0))
     }
 }
