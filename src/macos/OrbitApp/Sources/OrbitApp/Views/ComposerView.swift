@@ -408,6 +408,11 @@ struct ComposerView: View {
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
+    /// iOS: the `+` button's popover is open.
+    @State private var showAddMenu = false
+    /// iOS: a modal `+` action (File, Image, Drive) deferred until the popover finishes dismissing,
+    /// so UIKit never drops the sheet/picker presentation while the popover controller is still up.
+    @State private var pendingAddMenuAction: ComposerAddMenuRow.Kind?
     /// iOS: the Mode capsule's menu is open.
     @State private var showModeMenu = false
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
@@ -2062,39 +2067,24 @@ struct ComposerView: View {
                 .environment(app)
         }
         #else
-        Menu {
-            ForEach(Array(addMenuRows.enumerated()), id: \.offset) { _, row in
-                if row.kind == .separator {
-                    Divider()
-                } else {
-                    Button { performAddMenuAction(row.kind) } label: {
-                        Label(row.title, systemImage: row.systemImage)
-                    }
-                    .disabled(row.disabled)
-                }
-            }
-        } label: {
+        Button { showAddMenu = true } label: {
             Image(systemName: "plus")
                 .font(addGlyphFont)
                 .foregroundStyle(.secondary)
                 // The toolbar's left end: a 32pt square, the same frame Send has on the right, so
                 // the glyph's centre sits on the card's corner centre (8pt of toolbar padding + 16).
-                // The whole square is tappable, and its explicit size is also what keeps this Menu
-                // from ever measuring zero (see `footerMenuChrome`).
                 .frame(width: 32, height: 32)
+                .background(showAddMenu ? Color(.tertiarySystemFill) : Color.clear, in: Circle())
                 .contentShape(Rectangle())
         }
-        // Keep the web composer's exact top-to-bottom order (File, Image, Drive, divider, Shell, Skill, Command)
-        // so Command stays nearest `+` without reversing the attachment group.
-        .menuOrder(.fixed)
-        .borderlessMenuStyle()
-        .menuIndicator(.hidden)
-        .fixedSize()
-        // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
-        // pickers); keep it neutral so the send button stays the composer box's only accent.
-        .neutralMenuTint(.secondary)
+        .buttonStyle(.plain)
         .keepsKeyboardOpen()
+        .popover(isPresented: $showAddMenu, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+            addMenuPopover
+                .presentationCompactAdaptation(.popover)
+        }
         .help("Add a command, skill, shell command, or attachment")
+        .accessibilityLabel("Add attachment")
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                       maxSelectionCount: 5, matching: .images)
         .onChange(of: pickedPhotos) { _, items in
@@ -2112,6 +2102,68 @@ struct ComposerView: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    /// The iOS `+` popover: Liquid Glass card anchored above `+` with circular icon badges and
+    /// spacious rows, preserving the exact top-to-bottom order of `ComposerAddMenu.rows`.
+    private var addMenuPopover: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(addMenuRows.enumerated()), id: \.offset) { _, row in
+                if row.kind == .separator {
+                    Divider()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                } else {
+                    addMenuRowButton(row)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .frame(width: 236)
+        .onDisappear {
+            guard let pending = pendingAddMenuAction else { return }
+            pendingAddMenuAction = nil
+            DispatchQueue.main.async { performAddMenuAction(pending) }
+        }
+    }
+
+    private func addMenuRowButton(_ row: ComposerAddMenuRow) -> some View {
+        Button {
+            triggerAddMenuAction(row.kind)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: row.systemImage)
+                    .font(.orbitControl)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.primary.opacity(row.disabled ? 0.04 : 0.08)))
+                Text(row.title)
+                    .font(.orbitControl)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(row.disabled ? Color(.tertiaryLabel) : Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(row.disabled)
+    }
+
+    /// Modal pickers (File, Image, Drive) wait until the popover finishes dismissing so UIKit never
+    /// drops the second presentation; inline actions (Paste image, Shell, Skill, Command) fire right away.
+    private func triggerAddMenuAction(_ kind: ComposerAddMenuRow.Kind) {
+        switch kind {
+        case .file, .image, .drive:
+            pendingAddMenuAction = kind
+            showAddMenu = false
+        default:
+            showAddMenu = false
+            performAddMenuAction(kind)
+        }
+    }
+    #endif
 
     // MARK: borderless footer menus (mirror the web composer's plain dropdowns)
 
