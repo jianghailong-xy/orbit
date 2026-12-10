@@ -269,6 +269,12 @@ final class WikiContractTests: XCTestCase {
         XCTAssertEqual(decodedView.counts, WikiChangesetCounts(applied: 1, auto: 1))
         XCTAssertTrue(decodedView.revertible)
         XCTAssertEqual(decodedView.revert, WikiRevertPlan(adds: 1, amends: 0))
+        let withNegative = try JSONDecoder().decode(
+            WikiChangesetView.self,
+            from: Data(#"{"id":"34WRun2","revertible":true,"revert":{"adds":0,"amends":1,"retires":2,"supersedes":1}}"#.utf8)
+        )
+        XCTAssertTrue(withNegative.revertible)
+        XCTAssertEqual(withNegative.revert, WikiRevertPlan(adds: 0, amends: 1, retires: 2, supersedes: 1))
         let settled = try JSONDecoder().decode(WikiChangesetView.self, from: Data(#"{"id":"34WRun","revertible":false,"revert":null}"#.utf8))
         XCTAssertFalse(settled.revertible)
         XCTAssertNil(settled.revert)

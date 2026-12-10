@@ -399,6 +399,8 @@ export interface WikiRunSummary {
   /** What it would undo, as the server counts it by the revert's own rules. */
   revertAdds: number;
   revertAmends: number;
+  revertRetires: number;
+  revertSupersedes: number;
 }
 
 /** Whether an op's effect stands from the run itself — the mode applied it, or it needed nobody. */
@@ -431,6 +433,8 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
     revertible: changeset.revertible,
     revertAdds: changeset.revert?.adds ?? 0,
     revertAmends: changeset.revert?.amends ?? 0,
+    revertRetires: changeset.revert?.retires ?? 0,
+    revertSupersedes: changeset.revert?.supersedes ?? 0,
   };
   for (const op of [...changeset.ops].sort((a, b) => a.seq - b.seq)) {
     if (!wikiOpApplied(op)) continue;
@@ -476,8 +480,12 @@ export function wikiRunCounts(summary: Pick<WikiRunSummary, 'auto' | 'unreviewed
  * back, and that agents stop getting them. The count is what Revert undoes — the adds and amends the
  * mode applied that nobody answered — so the sentence and the outcome agree.
  */
-export function wikiRevertBody(summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends'>): string {
-  const total = summary.revertAdds + summary.revertAmends;
+export function wikiRevertBody(
+  summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends'> & Partial<Pick<WikiRunSummary, 'revertRetires' | 'revertSupersedes'>>,
+): string {
+  const retires = summary.revertRetires ?? 0;
+  const supersedes = summary.revertSupersedes ?? 0;
+  const total = summary.revertAdds + summary.revertAmends + retires + supersedes;
   const clauses: string[] = [];
   if (summary.revertAdds > 0) {
     clauses.push(`${summary.revertAdds} added ${summary.revertAdds === 1 ? 'entry is' : 'entries are'} withdrawn`);
@@ -487,8 +495,21 @@ export function wikiRevertBody(summary: Pick<WikiRunSummary, 'revertAdds' | 'rev
       `${summary.revertAmends} amended ${summary.revertAmends === 1 ? 'one goes back to its' : 'ones go back to their'} previous revision`,
     );
   }
+  if (retires > 0) {
+    clauses.push(`${retires} retired ${retires === 1 ? 'entry is' : 'entries are'} restored`);
+  }
+  if (supersedes > 0) {
+    clauses.push(`${supersedes} superseded ${supersedes === 1 ? 'entry is' : 'entries are'} restored`);
+  }
   const head = `The ${total} change${total === 1 ? '' : 's'} it applied ${total === 1 ? 'is' : 'are'} undone`;
-  return `${clauses.length > 0 ? `${head}: ${clauses.join(' and ')}` : head}. Agents stop getting ${total === 1 ? 'it' : 'them'}.`;
+  const joined = clauses.length <= 2
+    ? clauses.join(' and ')
+    : `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`;
+  const body = clauses.length > 0 ? `${head}: ${joined}` : head;
+  if ((retires > 0 || supersedes > 0) && summary.revertAdds === 0 && summary.revertAmends === 0) {
+    return `${body}. Restored ${total === 1 ? 'entry returns' : 'entries return'} as unreviewed.`;
+  }
+  return `${body}. Agents stop getting ${total === 1 ? 'it' : 'them'}.`;
 }
 
 // ── Recently changed: one run is one row ────────────────────────────────────────────────────────
@@ -551,7 +572,7 @@ export const WIKI_RETIRE_ANSWER = 'Retire…';
 /** The After row above the answers: what each one does to the entry, and that Retire cannot be undone. */
 export const WIKI_CHALLENGE_AFTER_KEEP = 'Clears the challenge and restores normal search visibility. You can still retire it later.';
 export const WIKI_CHALLENGE_AFTER_AMEND = 'Publishes your version, clears the challenge, and re-checks its anchors.';
-export const WIKI_CHALLENGE_AFTER_RETIRE = 'Removes it from search and active knowledge. This cannot be undone.';
+export const WIKI_CHALLENGE_AFTER_RETIRE = 'Removes it from search and active knowledge. It stays in History, struck through.';
 export const WIKI_CHALLENGE_WAITS = 'Quarantined in default search until you answer (confirmed entries remain visible with a warning).';
 export const WIKI_CHALLENGED = 'Challenged';
 export const WIKI_AMEND_NOTE = 'Your version replaces the entry, and its anchors are checked again.';

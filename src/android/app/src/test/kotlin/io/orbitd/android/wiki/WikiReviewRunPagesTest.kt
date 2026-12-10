@@ -142,7 +142,7 @@ class WikiReviewRunPagesTest {
         assertTrue("the After row is right above the answers",
             compose.onNodeWithTag("wiki-review-after").fetchSemanticsNode().boundsInRoot.bottom <= answers.first().boundsInRoot.top)
         assertEquals(listOf("After", "Keep · Clears the challenge and restores normal search visibility. You can still retire it later.",
-            "Amend · Publishes your version, clears the challenge, and re-checks its anchors.", "Retire · Removes it from search and active knowledge. This cannot be undone."),
+            "Amend · Publishes your version, clears the challenge, and re-checks its anchors.", "Retire · Removes it from search and active knowledge. It stays in History, struck through."),
             afterLines())
         compose.onNodeWithTag("wiki-review-reconfirm").assertDoesNotExist()
         compose.onNodeWithTag("wiki-review-keep").performScrollTo().performClick()
@@ -162,7 +162,7 @@ class WikiReviewRunPagesTest {
         compose.onNodeWithTag("wiki-review-keep").performScrollTo().assertTextEquals("Keep")
         compose.onNodeWithTag("wiki-review-challenge-retire").performScrollTo().assertTextEquals("Retire…")
         assertEquals(listOf("After", "Keep · Clears the challenge and restores normal search visibility. You can still retire it later.",
-            "Retire · Removes it from search and active knowledge. This cannot be undone."), afterLines())
+            "Retire · Removes it from search and active knowledge. It stays in History, struck through."), afterLines())
     }
 
     /** Until its entry is read, a challenge's kind is not known: Amend… is there, and waits for the entry its form edits. */
@@ -180,7 +180,7 @@ class WikiReviewRunPagesTest {
         val inDialog = hasAnyAncestor(hasTestTag("wiki-review-challenge-retire-dialog"))
         compose.onNode(inDialog and hasText("Retire…")).assertExists()
         compose.onNode(inDialog and hasText("Agents stop getting this entry. It stays in History, struck through, and the reason goes on the " +
-            "record. This cannot be undone.")).assertExists()
+            "record.")).assertExists()
         assertEquals(challengeReason, reasonField())
         compose.onNodeWithTag("wiki-review-challenge-retire-cancel").assertTextEquals("Cancel").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("wiki-review-challenge-retire-dialog").assertDoesNotExist()
