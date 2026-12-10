@@ -9,6 +9,15 @@ import AppKit
 import UIKit
 #endif
 
+/// One of the runner's other accounts of the session's engine, shown under the windows in the
+/// Plan usage popover (web `PlanUsageOtherAccounts`).
+struct PlanUsageOtherAccount: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let usage: PlanUsageSnapshot?
+    let signedOut: Bool
+}
+
 struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// Stable local id, assigned at pick time so the chip renders immediately — before the upload
     /// returns a server id. Used for `ForEach`/remove; the turn is sent with `remoteID`, not this.
@@ -572,6 +581,9 @@ final class ConsoleModel {
 
     // composer
     var composerText = ""
+    /// Per-session composer prompt history store and shell-style `↑` / `↓` recall cursor.
+    @ObservationIgnored var composerHistoryStore = ComposerHistoryStore()
+    @ObservationIgnored private var composerHistory = ComposerHistoryNavigator()
     var modelID = AgentDefaults.defaultModelID
     /// Async context refreshes may replace only a pristine seed. This explicit revision catches a
     /// user who picks away and then returns to the same model, which a string comparison misses.
@@ -1173,6 +1185,31 @@ final class ConsoleModel {
         return SessionProviderChoices.accountChoices(runnerEngines?.first(where: { $0.engine == engine }),
                                                      usage: engineUsage(engine)) ?? []
     }
+    /// The runner's other accounts of this live session's engine, a line each in the Plan usage
+    /// popover (web `planUsageOthers`). Listed even where the runner can't carry the conversation
+    /// across; `canSwitchPlanUsageAccount` gates the Switch action.
+    var planUsageOtherAccounts: [PlanUsageOtherAccount] {
+        guard !isDraft, let engine = accountEngine,
+              let health = runnerEngines?.first(where: { $0.engine == engine }),
+              let accounts = health.accounts, accounts.count >= 2 else { return [] }
+        let current = account(for: engine)
+        let usage = engineUsage(engine)
+        return accounts.filter { $0.id != current }.map { entry in
+            let envKey = RunnerPageFormat.runsOnEnvKey(health, account: entry.id, auth: entry.auth)
+            let signedOut = entry.auth == "no" && !envKey
+            return PlanUsageOtherAccount(
+                id: entry.id,
+                label: CodexAccounts.label(entry.id, accounts: accounts),
+                usage: entry.auth == "yes" ? CodexAccounts.snapshot(usage, account: entry.id) : nil,
+                signedOut: signedOut
+            )
+        }
+    }
+    /// Whether the Plan usage popover's "Other accounts" rows can switch the session there (web
+    /// `planUsageOthers.onSwitch`).
+    var canSwitchPlanUsageAccount: Bool {
+        !isDraft && accountRowsOffered && !cursorMoveBlocked
+    }
     /// The Cursor CLI account (or key) this session ran on, its plan and when its usage comes back, and
     /// another signed-in account with room for a new session: the usage-limit card's words for it
     /// (board iOS 5 ⑧, web `CursorQuotaHelp`). Nil off Cursor CLI.
@@ -1230,6 +1267,8 @@ final class ConsoleModel {
     private(set) var codexResetOperation: CodexRateLimitResetOperation?
     private(set) var codexResetBusy = false
     private(set) var codexResetError: String?
+    /// The account id a `switchAccount` call is currently moving this session to.
+    private(set) var switchingAccountID: String?
     private var codexResetRequestID: String?
     private var codexResetPollTask: Task<Void, Never>?
     private var codexResetPollingOperationID: String?
@@ -1809,7 +1848,13 @@ final class ConsoleModel {
                             // from run_event until leased. The nudge carries no duplicate payload;
                             // reconcile the authoritative REST list without delaying this stream.
                             if ev.type == .queuedTurnsChanged {
-                                Task { [weak self] in await self?.refreshQueuedTurns() }
+                                Task { [weak self] in
+                                    guard let self else { return }
+                                    await self.refreshQueuedTurns()
+                                    if self.subagentRuns.values.contains(where: \.isRunning) {
+                                        self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
+                                    }
+                                }
                                 reconnectPolicy.noteHealthy()
                                 continue
                             }
@@ -2154,6 +2199,17 @@ final class ConsoleModel {
                 let nextFlows = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
                 if nextFlows != self.workflowRuns { self.workflowRuns = nextFlows }
             }
+        }
+    }
+
+    /// Stop a queued or running SubAgent run of this session and refresh the run list.
+    func stopSubagentRun(runID: String) {
+        guard !sessionID.isEmpty, !runID.isEmpty else { return }
+        let sid = sessionID
+        Task { [weak self] in
+            guard let self else { return }
+            try? await self.api.stopSubagentRun(sessionID: sid, runID: runID)
+            self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
         }
     }
 
@@ -3420,6 +3476,8 @@ final class ConsoleModel {
         if account == CodexAccounts.automaticID ? sessionAutomatic : account == self.account(for: engine) && !sessionAutomatic {
             return
         }
+        switchingAccountID = account
+        defer { switchingAccountID = nil }
         do {
             try await api.switchAccount(sessionID: sessionID, account: account)
             _ = await refreshServerStatus()
@@ -3596,6 +3654,40 @@ final class ConsoleModel {
     /// retry is nothing the user just typed, so it must not flash through the input field on its
     /// way out, nor take the draft they are part-way through typing with it — nor the attachments
     /// they have staged (a retry carries its own message's files; see `carried` below).
+    /// Prompt history available for shell-style `↑` / `↓` recall in this session (oldest first).
+    /// New-session drafts have no session ID and therefore no history to recall (web parity).
+    func composerHistoryEntries() -> [String] {
+        guard !isDraft, wikiChat?.create == nil, !sessionID.isEmpty else { return [] }
+        let stored = composerHistoryStore.load(sessionID: sessionID)
+        return ComposerHistory.entries(stored: stored, transcriptItems: reducer.state.items)
+    }
+
+    /// Steps composer history in `direction` when the caret is on the boundary line.
+    func stepComposerHistory(
+        _ direction: StepDirection,
+        caret: EditableTextCaret
+    ) -> ComposerHistoryNavigator.StepResult? {
+        let entries = composerHistoryEntries()
+        guard let result = composerHistory.step(
+            direction,
+            currentText: composerText,
+            caret: caret,
+            history: entries
+        ) else { return nil }
+        composerText = result.text
+        return result
+    }
+
+    /// Exits history recall when `composerText` diverges from the entry last placed by recall.
+    func noteComposerTextChanged(_ text: String) {
+        composerHistory.noteTextChanged(text)
+    }
+
+    /// Resets any active history recall cursor (on session switch, send, or suggestion accept).
+    func resetComposerHistoryNavigation() {
+        composerHistory.reset()
+    }
+
     func send(authoritative: RunStatus? = nil, overrideText: String? = nil,
               overrideAttachments: [TurnAttachment]? = nil, takesStagedAttachments: Bool = false,
               queueForNextTurn: Bool = false,
@@ -3640,7 +3732,7 @@ final class ConsoleModel {
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()
-                if fromComposer { composerText = "" }
+                if fromComposer { composerText = ""; composerHistory.reset() }
                 return
             }
             // Asked of the engine: Codex, OpenCode, Antigravity and DeepSeek Harness take slash text as
@@ -3670,7 +3762,7 @@ final class ConsoleModel {
             // the bar armed rather than sending the context back with no question attached
             // (web: `if (!c) return`).
             if reply.target.needsText, text.isEmpty { return }
-            if fromComposer { composerText = "" }
+            if fromComposer { composerText = ""; composerHistory.reset() }
             replyContext = nil
             switch reply.target {
             // Resolve the pending approval as a deny+message, so claude reads the text as in-turn
@@ -3786,7 +3878,7 @@ final class ConsoleModel {
         awaitingReply = true
         publishStateNow()   // revision bump → the transcript auto-scrolls the new bubble into view
         localSendTick &+= 1 // …and force that scroll even if the user had scrolled up to read history
-        if fromComposer { composerText = "" }
+        if fromComposer { composerText = ""; composerHistory.reset() }
         if takesChips { pendingAttachments = [] }
 
         // Decide the endpoint once, before any retry: a replay has to be the same request, and the
@@ -3831,6 +3923,9 @@ final class ConsoleModel {
             }
             // The server has it: nothing is left to retry, put back or reload.
             forgetUnsent(clientTurnId)
+            if record.fromComposer || record.saved.stopsTurn == true {
+                composerHistoryStore.push(sessionID: sessionID, text: record.saved.text, shell: record.saved.shell)
+            }
             if record.fromComposer { promptOptimizer.sent() }
             // An earlier send's "Couldn't send" is not true any more.
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
@@ -4488,7 +4583,9 @@ final class ConsoleModel {
                 agent, prompt: text, shell: shell, attachmentIds: attachmentIds,
                 skipTranslation: skip, optimizedTranslation: optimizedTranslation))
             promptOptimizer.sent()
+            composerHistoryStore.push(sessionID: session.id, text: text, shell: shell)
             composerText = ""
+            composerHistory.reset()
             pendingAttachments = []
             draftSessionCreated(session)
         } catch {
@@ -4575,6 +4672,7 @@ final class ConsoleModel {
                 try await self.retryingTransientFailures { try await self.api.createSession(request) }
             }
             promptOptimizer.sent()
+            composerHistoryStore.push(sessionID: session.id, text: pending.text, shell: false)
             draftPending = nil
             draftSessionCreated(session)
         } catch {
@@ -4844,6 +4942,7 @@ final class ConsoleModel {
         publishStateNow()
         localSendTick &+= 1
         composerText = ""
+        composerHistory.reset()
         pendingAttachments = []
         // One request, so a refusal or no answer means nothing was queued: its bubble reads
         // `Not sent`, as any send's does.

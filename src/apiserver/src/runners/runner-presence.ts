@@ -221,6 +221,8 @@ export interface RunnerBeat {
   backgroundJobSessionIds?: string[];
   /** Runner slots occupied by executing SubAgents beyond active session turns; absent or 0 for none. */
   subagentSlots?: number;
+  /** SubAgent run IDs waiting in FIFO order for a slot on this runner; absent or empty for none. */
+  queuedSubagentRunIds?: string[];
   at: Date;
 }
 
@@ -235,6 +237,7 @@ export async function recordRunnerBeat(prisma: PrismaService, beat: RunnerBeat):
     reconcileHash: beat.reconcileHash ?? null,
     backgroundJobSessionIds: beat.backgroundJobSessionIds ?? [],
     subagentSlots: beat.subagentSlots ?? 0,
+    queuedSubagentRunIds: beat.queuedSubagentRunIds ?? [],
   };
   await prisma.runnerPresence.upsert({
     where: { runnerId: beat.runnerId },

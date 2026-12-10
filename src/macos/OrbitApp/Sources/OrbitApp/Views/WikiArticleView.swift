@@ -154,13 +154,15 @@ struct WikiContentsRows: View {
     }
 
     private func macTopicGroup(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        // The web's `.wk-toc-cat`: its head 49pt under the row above's middle and 28pt over its first topic's, the
+        // topics 32pt apart (parity run 48240745584).
+        VStack(alignment: .leading, spacing: 0) {
             Text(group.title)
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .padding(.horizontal, 8)
-                .padding(.top, 14)
-                .padding(.bottom, 3)
+                .padding(.top, 18)
+                .padding(.bottom, 6)
             ForEach(group.topics) { topic in
                 macTopicRow(topic)
             }

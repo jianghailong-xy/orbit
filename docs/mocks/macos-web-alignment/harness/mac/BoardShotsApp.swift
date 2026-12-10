@@ -154,9 +154,12 @@ enum Board {
         let groups = [pages.filter { settingsRows[$0] == nil }, pages.filter { settingsRows[$0] != nil }]
         for group in groups where !group.isEmpty {
             for (sizeKey, width, height) in sizes {
+                // A page's own sizes (pages.mjs `sizes`, in the file run.sh writes): the rest take every size.
+                let groupHere = group.filter { pageSizes[$0].map { $0.contains(sizeKey) } ?? true }
+                guard !groupHere.isEmpty else { continue }
                 resize(width, height)
                 try? await Task.sleep(for: .seconds(2))
-                for page in group {
+                for page in groupHere {
                     guard await open(page, model, seed, out: out) else { continue }
                     try? await Task.sleep(for: .seconds(settle))
                     shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
@@ -280,6 +283,14 @@ enum Board {
         return pages
     }()
 
+    /// Pages whose `sizes` in ../pages.mjs name their own sizes, from the file run.sh writes: key → the size keys
+    /// the page is shot at. A page it does not list takes every size asked.
+    static let pageSizes: [String: [String]] = {
+        guard let path = arg("-board.pageSizes"), let data = FileManager.default.contents(atPath: path),
+              let sizes = try? JSONSerialization.jsonObject(with: data) as? [String: [String]] else { return [:] }
+        return sizes
+    }()
+
     /// Opens the page; false when the Mac has no such page (a Settings row it does not list), so nothing is shot.
     @MainActor
     static func open(_ page: String, _ model: AppModel, _ seed: Seed, out: String) async -> Bool {
@@ -322,6 +333,11 @@ enum Board {
             }
             return found
         }
+        // A Settings page pages.mjs gives no Mac row (Feishu): the web's alone, nothing to open or shoot.
+        if page.hasPrefix("settings-") {
+            log("settings: \(page) has no Mac page")
+            return false
+        }
         switch page {
         case "shell":
             model.selectedSection = .agents
@@ -363,6 +379,44 @@ enum Board {
         case "machines":
             model.selectedSection = .runners
             model.selectedRunnerID = seed.id("runners.studio")
+        // The task panel states (../pages.mjs TASK_PANEL_PAGES, task 358ZIbjt7KJ6egGjeboqt). A task an earlier
+        // page left over the page goes before the next one opens.
+        case "task-panel-run-card":
+            // The live run's conversation with the task open beside it (G): at 1640 pt and wider the web docks the
+            // compact run card here; below, and before the fix, the full panel lies over the page.
+            guard let taskID = seed.id("taskPanel.running"), let sessionID = seed.id("taskPanel.runs.live") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .agents
+            model.selectedAgentID = seed.id("workspaces.web")
+            model.route(to: .session(sessionID))
+            try? await Task.sleep(for: .seconds(2))
+            model.openTaskOverPage(taskID)
+        case "task-panel-over":
+            // The running task's panel over the Wiki page (H, I), as a link on it opens it (`?task=`).
+            guard let taskID = seed.id("taskPanel.running") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .wiki
+            try? await Task.sleep(for: .seconds(1))
+            model.openTaskOverPage(taskID)
+        case "task-panel-project":
+            // A task's own address (J): the web redirects to the task's project page with the panel over it.
+            guard let taskID = seed.id("taskPanel.running") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            try? await Task.sleep(for: .milliseconds(500))
+            model.route(to: .task(taskID))
+            // The route lands beside the Tasks list at once; the rehome to the project's page follows the row read.
+            try? await Task.sleep(for: .seconds(3))
+        case "task-panel-failed":
+            // The failed task's panel over the Wiki page (H, I): Retry the task in the top bar, no Now block.
+            guard let taskID = seed.id("taskPanel.failed") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .wiki
+            try? await Task.sleep(for: .seconds(1))
+            model.openTaskOverPage(taskID)
         default: log("unknown page \(page)"); return false
         }
         return true
@@ -410,17 +464,21 @@ enum Board {
         }
     }
 
-    /// `more`: the first card's "+N more"; `details`: every Details on screen, the lowest first, so a card that unfolds
-    /// moves none still to be pressed. Each is found by its words on the window's picture (Vision), as ocr.swift reads
-    /// the Mac's pictures, and clicked at their middle.
+    /// `more`: the first card's "+N more"; `details`: every Details on screen, the lowest first. Each is found by its
+    /// words on the window's picture (Vision), as ocr.swift reads the Mac's pictures, and clicked at their middle.
     @MainActor
     static func pressInCards(_ what: String) async {
         guard let window = mainWindow else { log("following: no window"); return }
         let pattern = what == "more" ? #"\+ ?\d+ ?more"# : #"(?<![A-Za-z] )\bDetails\b"#
-        var targets = textRects(window, matching: pattern)
-        if what == "more" { targets = Array(targets.prefix(1)) } else { targets.sort { $0.midY > $1.midY } }
-        for rect in targets {
+        // One press at a time, the lowest Details left, the window read again after each, until none is left (at most
+        // six): a card that unfolds can move the page, and one reading can miss a card (run 48240745584 opened one of
+        // two cards, a different one at each size).
+        var targets: [CGRect] = []
+        while targets.count < (what == "more" ? 1 : 6) {
+            let found = textRects(window, matching: pattern)
+            guard let rect = what == "more" ? found.first : found.max(by: { $0.midY < $1.midY }) else { break }
             trackedClick(window, x: rect.midX, yFromTop: rect.midY)
+            targets.append(rect)
             try? await Task.sleep(for: .seconds(0.8))
         }
         let open = textRects(window, matching: #"Hide details"#).count
@@ -431,9 +489,12 @@ enum Board {
     /// match within its line.
     @MainActor
     static func textRects(_ window: NSWindow, matching pattern: String) -> [CGRect] {
-        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
-                                                  [.boundsIgnoreFraming, .bestResolution]),
+        guard let shot = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                 [.boundsIgnoreFraming, .bestResolution]),
               let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        // Read at twice the runner's 1x: Vision misreads the cards' 11 pt words there ("Hido dataile", run 48240745584).
+        // The boxes are fractions of the picture, so the points below do not change.
+        let image = upscaled(shot, by: 2) ?? shot
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
@@ -455,6 +516,15 @@ enum Board {
         return rects
     }
 
+    static func upscaled(_ image: CGImage, by factor: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: image.width * factor, height: image.height * factor,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width * factor, height: image.height * factor))
+        return context.makeImage()
+    }
+
     /// Presses a tab of the Following page: Active, Needs attention or Triggered history. The strip is found on the
     /// window's own picture (its muted track, under the page's head, which is one line or two by the window's width);
     /// each tab is pressed inside the span it keeps whatever its count reads.
@@ -474,13 +544,14 @@ enum Board {
     }
 
     /// The top of the Following page's tab strip, in points from the window's top: the first row, under the title,
-    /// where a tab's span is the track's muted grey.
+    /// where two tabs' spans are the track's muted grey (the picked tab is white). One grey pixel is not enough: at
+    /// 1100 the head's second line ("background.") has edge pixels of that grey at x 340 (run 48233256689).
     @MainActor
     static func followingTabsTop(_ window: NSWindow) -> CGFloat? {
         guard let (rep, scale) = windowPixels(window) else { return nil }
         var y: CGFloat = 90
         while y < 260 {
-            for x in [CGFloat(340), 450, 600] where isTrack(rep, x: x, y: y, scale: scale) { return y }
+            if [CGFloat(340), 450, 600].filter({ isTrack(rep, x: $0, y: y, scale: scale) }).count >= 2 { return y }
             y += 1
         }
         return nil

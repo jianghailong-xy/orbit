@@ -216,7 +216,7 @@ struct SettingsMacTable<Rows: View>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             table.frame(minWidth: minimumWidth, idealWidth: minimumWidth, maxWidth: .infinity, alignment: .leading)
-            ScrollView(.horizontal) { table.frame(width: minimumWidth) }
+            HorizontalScrollView { table.frame(width: minimumWidth) }
         }
     }
 

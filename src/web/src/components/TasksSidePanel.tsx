@@ -890,12 +890,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     else if (box.bottom > list.bottom) lists.scrollTop += box.bottom - list.bottom;
   }, [litWorkspaceId, sel]);
 
-  // A project's row opens its sessions page over the workspace showing (members span workspaces,
-  // so the workspace only decides where the page's back leads), or the first one; with no
-  // workspace to show it over, the project's own page. Beside an open conversation on a wide screen
-  // only the list column changes and the conversation stays, as the iPad's sidebar has it; a phone
-  // shows one pane, so there the page is what opens. A session shared with you is drawn as the guest
-  // view, which has no project column (its owner's read fails for you), so from there the page opens too.
+  // A project's row opens its coordinator conversation. On a wide screen beside an open conversation
+  // it switches the project column (which opens that project's coordinator); on a phone it navigates
+  // with `projectDrawer: true` so the workspace view lands directly on the coordinator conversation
+  // as that drawer row's root (☰ menu instead of ← back), falling back to the project's sessions
+  // page when no coordinator exists or the project's own page with no workspace. A session shared
+  // with you is drawn as the guest view, which has no project column (its owner's read fails for
+  // you), so from there the page opens too.
   const openProject = (project: SidebarProject) => {
     onNavigate?.();
     const key = encodeId(project.id);
@@ -908,6 +909,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       return;
     }
     const over = activeWorkspaceId ?? orderedWorkspaces.find((a) => a.runner?.id ?? a.runnerId)?.id;
+    if (narrow && over) {
+      setConversationProjectPage({ project: key, completed: false, drawer: true });
+      navigate(`/workspaces/${encodeId(over)}?project=${key}`, { state: { projectDrawer: true } });
+      return;
+    }
     navigate(over ? `/workspaces/${encodeId(over)}?project=${key}` : `/projects/${key}`);
   };
 

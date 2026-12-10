@@ -64,9 +64,12 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Storage only while the server has Drive on, as the web's nav leaves it out.
-                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .profile, .sharedLinks,
-                                              .accessTokens, .secrets, .updates].filter { $0 != .storage || model.drive?.shown == true })
+                    // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's nav leaves them out.
+                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks,
+                                              .accessTokens, .secrets, .updates].filter {
+                        ($0 != .storage || model.drive?.shown == true)
+                            && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
+                    })
                     group("Integrations", pages: [.github])
                     machinesGroup
                     providersGroup
@@ -284,6 +287,7 @@ struct SettingsMacContent: View {
         case .pools: SettingsMacPoolsPage()
         case .routing: SettingsMacRoutingPage()
         case .storage: SettingsMacStoragePage()
+        case .sandboxes: SettingsMacSandboxesPage()
         default: SettingsView(macPage: nav.page)
         }
     }

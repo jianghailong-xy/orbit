@@ -293,15 +293,19 @@ public struct TaskRunsWith: Codable, Equatable, Sendable {
     public let provider: String?
     /// The provider is an engine's own sign-in rather than a key or a pool.
     public let providerBuiltin: Bool
+    /// The model a fresh run starts on (the task's pin, or derived from the project's coordinator),
+    /// or nil when left to the provider/runner default.
+    public let model: String?
     public let source: String?
     public let anchorSessionId: String?
     public let refusal: String?
 
     public init(engine: String?, provider: String?, providerBuiltin: Bool, source: String?,
-                anchorSessionId: String? = nil, refusal: String? = nil) {
+                anchorSessionId: String? = nil, refusal: String? = nil, model: String? = nil) {
         self.engine = engine
         self.provider = provider
         self.providerBuiltin = providerBuiltin
+        self.model = model
         self.source = source
         self.anchorSessionId = anchorSessionId
         self.refusal = refusal
@@ -312,6 +316,7 @@ public struct TaskRunsWith: Codable, Equatable, Sendable {
         engine = try? c.decodeIfPresent(String.self, forKey: .engine)
         provider = try? c.decodeIfPresent(String.self, forKey: .provider)
         providerBuiltin = ((try? c.decodeIfPresent(Bool.self, forKey: .providerBuiltin)) ?? nil) ?? false
+        model = try? c.decodeIfPresent(String.self, forKey: .model)
         source = try? c.decodeIfPresent(String.self, forKey: .source)
         anchorSessionId = try? c.decodeIfPresent(String.self, forKey: .anchorSessionId)
         refusal = try? c.decodeIfPresent(String.self, forKey: .refusal)

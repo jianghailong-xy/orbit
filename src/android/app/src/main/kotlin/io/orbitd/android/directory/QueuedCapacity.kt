@@ -137,9 +137,17 @@ internal object QueuedCapacity {
         val active = gate.queuedActive
         val limit = gate.queuedLimit
         val held = if (active != null && limit != null && gate.queuedReason == "runner_at_capacity") minOf(gate.queuedHeldByJobs ?: 0, active) else 0
+        val queuedAgents = if (gate.queuedReason == "runner_at_capacity") maxOf(0, gate.queuedSubagents ?: 0) else 0
         val meter = if (active != null && limit != null && limit > 0) SlotMeter(active - held, held, limit) else null
-        val legend = if (meter != null && held > 0) listOf("${meter.turns} running a turn", if (held == 1) "1 background job" else "$held background jobs")
-            else emptyList()
+        val legend = buildList {
+            if (meter != null && held > 0) {
+                add("${meter.turns} running a turn")
+                add(if (held == 1) "1 background job" else "$held background jobs")
+            }
+            if (queuedAgents > 0) {
+                add(if (queuedAgents == 1) "1 agent waiting ahead in FIFO" else "$queuedAgents agents waiting ahead in FIFO")
+            }
+        }
         val w = words(gate, machine)
         return Pop(w.headline, meter, legend, "Sent ${w.whenSent}.")
     }

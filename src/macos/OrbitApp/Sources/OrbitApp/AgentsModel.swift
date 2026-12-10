@@ -84,10 +84,20 @@ final class AgentsModel {
     /// project's sessions page, on every shell).
     private(set) var allSessions: [Session] = [] {
         didSet {
+            if skipProjectFilterOnNextAllSessionsWrite {
+                skipProjectFilterOnNextAllSessionsWrite = false
+                return
+            }
             let projectRows = allSessions.filter { $0.projectMembership != nil }
             if projectRows != allProjectSessions { allProjectSessions = projectRows }
         }
     }
+    /// Set by `applyOpenRow` when neither the old nor new row carries `projectMembership`, so
+    /// `allSessions.didSet` skips an O(N) project-row filter and equality scan.
+    @ObservationIgnored private var skipProjectFilterOnNextAllSessionsWrite = false
+    /// Coalescing task for bursty event-driven `applyOpenRow` updates (~150 ms) so several running
+    /// sessions do not regroup the entire sidebar and diff `NSOutlineView` on every event.
+    @ObservationIgnored private var openRowFlushTask: Task<Void, Never>?
     /// Project-affiliated rows from `allSessions` only, so workspace lists that need cross-workspace
     /// project coordinators / member summaries do not invalidate when an unrelated non-project
     /// session updates in another workspace.
@@ -433,7 +443,10 @@ final class AgentsModel {
         items = workspaces.items
         runnerNames = workspaces.runnerNames
         runnerOrder = workspaces.runnerOrder
-        if let agentID { lastSessionQuery = (agentID, .open) }
+        if let agentID {
+            cancelPendingOpenRowFlush()
+            lastSessionQuery = (agentID, .open)
+        }
     }
 
     /// Refresh only the Runner directory fields consumed by navigation and runtime defaults. This
@@ -568,12 +581,14 @@ final class AgentsModel {
     /// Remove a session after its exact detail endpoint returned 404. The current Completed / Trash
     /// list may otherwise retain a tappable ghost row until its next successful polling response.
     func discardSession(_ id: String) {
+        cancelPendingOpenRowFlush()
         agentSessions = SessionFilter.removing(id, from: agentSessions)
     }
 
     /// Take a row being moved to Trash out of this pane's lists on the tap, and keep it out of the
     /// reads that land before the move settles (`trashing`).
     func hideTrashedSession(_ id: String) {
+        cancelPendingOpenRowFlush()
         trashing.insert(id)
         agentSessions = SessionFilter.removing(id, from: agentSessions)
         allSessions = SessionFilter.removing(id, from: allSessions)
@@ -596,6 +611,7 @@ final class AgentsModel {
         // Only the initial (`reset`) fetch of a *different* list blanks; re-entering the same one
         // revalidates in place. Compare before overwriting `lastSessionQuery` with the new query.
         let sameList = lastSessionQuery.map { $0.agentID == agentID && $0.view == view } ?? false
+        if !sameList { cancelPendingOpenRowFlush() }
         lastSessionQuery = (agentID, view)
         // Switching workspace or view doesn't stop a fetch already on the wire (the transport is
         // callback-based; task cancellation doesn't reach URLSession), so its late reply lands here
@@ -658,19 +674,42 @@ final class AgentsModel {
 
     /// `applyOpenSnapshot` for a list that differs from the last one in one row, held by the
     /// workspaces in `workspaceIDs` (before and after, which differ only for a move): the pane's own
-    /// list is re-read only when it is one of them.
-    func applyOpenRow(_ all: [Session], workspaceIDs: Set<String?>) {
+    /// list is re-read only when it is one of them, coalesced to ~150 ms so bursty live events do
+    /// not regroup and diff the whole sidebar multiple times a second.
+    func applyOpenRow(_ all: [Session], old: Session, new: Session, workspaceIDs: Set<String?>) {
         openSnapshot = all
         guard let q = lastSessionQuery, q.view == .open else { return }
-        assignIfChanged(\.allSessions, all)
+        skipProjectFilterOnNextAllSessionsWrite = (old.projectMembership == nil && new.projectMembership == nil)
+        allSessions = all
+        skipProjectFilterOnNextAllSessionsWrite = false
         guard workspaceIDs.contains(q.agentID) else { return }
-        let mine = SessionFilter.forAgent(all, agentID: q.agentID, view: .open)
-        if agentSessions != mine { agentSessions = mine }
+        scheduleCoalescedOpenRowFlush(for: q.agentID)
+    }
+
+    private func scheduleCoalescedOpenRowFlush(for agentID: String) {
+        guard openRowFlushTask == nil else { return }
+        openRowFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self else { return }
+            self.openRowFlushTask = nil
+            guard let current = self.lastSessionQuery,
+                  current.view == .open,
+                  current.agentID == agentID,
+                  let latest = self.openSnapshot else { return }
+            let mine = SessionFilter.forAgent(latest, agentID: agentID, view: .open)
+            if self.agentSessions != mine { self.agentSessions = mine }
+        }
+    }
+
+    private func cancelPendingOpenRowFlush() {
+        openRowFlushTask?.cancel()
+        openRowFlushTask = nil
     }
 
     /// Write the Open list only where it changed: Observation invalidates on assignment, equal or
     /// not, and the list redraws for each — a change in another workspace leaves this one's rows.
     private func adoptOpen(_ all: [Session], agentID: String) {
+        cancelPendingOpenRowFlush()
         if allSessions != all { allSessions = all }
         let mine = SessionFilter.forAgent(all, agentID: agentID, view: .open)
         if agentSessions != mine { agentSessions = mine }

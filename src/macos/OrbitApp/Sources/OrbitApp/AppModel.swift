@@ -68,6 +68,24 @@ final class AppModel {
     private var avatarImageKey: String?
     var sessions: [Session] = [] {
         didSet {
+            if let single = pendingSingleRowReplacement {
+                pendingSingleRowReplacement = nil
+                if single.old.id != single.new.id {
+                    sessionsByID.removeValue(forKey: single.old.id)
+                    if let oldCell = observedSessionCells[single.old.id], oldCell.session != nil {
+                        oldCell.session = nil
+                    }
+                }
+                sessionsByID[single.new.id] = single.new
+                if let cell = observedSessionCells[single.new.id], cell.session != single.new {
+                    cell.session = single.new
+                }
+                if single.old.projectMembership != nil || single.new.projectMembership != nil {
+                    let projectRows = sessions.filter { $0.projectMembership != nil }
+                    if projectRows != openProjectSessions { openProjectSessions = projectRows }
+                }
+                return
+            }
             var index: [String: Session] = Dictionary(minimumCapacity: sessions.count)
             for s in sessions { index[s.id] = s }
             sessionsByID = index
@@ -79,6 +97,9 @@ final class AppModel {
             if projectRows != openProjectSessions { openProjectSessions = projectRows }
         }
     }
+    /// Hint set by `applySessionRow` around a single in-place replacement so `sessions.didSet`
+    /// patches one index entry and one observation cell in O(1) instead of scanning all N rows.
+    @ObservationIgnored private var pendingSingleRowReplacement: (old: Session, new: Session)? = nil
     /// O(1) lookup mirror of `sessions`, kept in sync by `didSet` so `session(id:)` never scans
     /// the whole account list repeatedly during a console or list render.
     @ObservationIgnored private var sessionsByID: [String: Session] = [:]
@@ -168,10 +189,20 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    /// The section the task over the page was opened on. The shell's section-switch close reads it, so a
+    /// panel opened together with its own section (a task's address rehomed to its project's page,
+    /// owner ruling 2026-12-04 J) stays up while one left behind by a switch goes down.
+    private(set) var taskOverPageSection: AppSection?
     #if os(macOS)
     /// A workspace's Environment variables or Instructions drawer, open over the window as the web's are (Settings ›
     /// workspace; `WorkspaceDrawerHost`). Nil when none is open.
     var workspaceDrawer: WorkspaceDrawer?
+    /// The file currently open in the Mac's right-hand preview column beside a conversation
+    /// (mirrors web `lib/htmlFilePanel.ts` / `WorkspaceView.tsx`). Takes priority in the right
+    /// column slot over a docked task or project sessions column.
+    var macFilePreview: FilePreviewRequest?
+    /// Whether the right-hand file preview panel is expanded over the conversation pane.
+    var macFilePreviewExpanded = false
     #endif
     /// The Settings row an `orbit-settings:` link asked to be shown: its page scrolls to it and flashes it, then
     /// clears this (`SettingsAnchorScroll`).
@@ -676,6 +707,10 @@ final class AppModel {
     /// This account's Orbit Cloud sandboxes and core-hours usage: Settings → Sandboxes, and the
     /// status on its row.
     private(set) var sandboxes: SandboxesModel?
+
+    func installSandboxesForTests(_ store: SandboxesModel) {
+        sandboxes = store
+    }
     /// The terminals approved on this account: each machine page's Terminals section, with Revoke.
     private(set) var terminals: TerminalsModel?
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
@@ -876,6 +911,10 @@ final class AppModel {
         }
         #if os(macOS)
         runnerControl = RunnerControl(baseURL: url, tokenStore: tokenStore)
+        runnerControl?.onRunnerChanged = { [weak self] in
+            self?.scheduleLibraryRefresh(.agents)
+            Task { await self?.runners?.load() }
+        }
         #endif
     }
 
@@ -2419,7 +2458,12 @@ final class AppModel {
         // Every other row is unchanged, so this row's diff is the whole list's.
         post(SessionDelta.diff(previous: [old], current: [row],
                                focusedSessionID: focusedConsoleSessionID, filed: filedSessions))
+        // Drop `lastSnapshot`'s shared CoW reference before mutating `sessions` in place, and
+        // signal `sessions.didSet` to take the O(1) single-row patch path.
+        lastSnapshot = nil
+        pendingSingleRowReplacement = (old, row)
         sessions[index] = row
+        pendingSingleRowReplacement = nil
         lastSnapshot = sessions
         // The ids are the same, so `filedSessions` keeps every entry it had.
         sessionDetails.reconcile(with: [row])
@@ -2441,7 +2485,8 @@ final class AppModel {
             if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
-        agents?.applyOpenRow(sessions, workspaceIDs: [old.agent?.id ?? old.agentId, row.agent?.id ?? row.agentId])
+        agents?.applyOpenRow(sessions, old: old, new: row,
+                             workspaceIDs: [old.agent?.id ?? old.agentId, row.agent?.id ?? row.agentId])
         if old.confirmationUnderReview?.dueAt != row.confirmationUnderReview?.dueAt {
             scheduleReviewDueRefresh(sessions)
         }
@@ -2735,7 +2780,13 @@ final class AppModel {
         #if os(iOS)
         if let page = place.page { nav.openSettings(at: page) } else { nav.openSettings() }
         #else
-        selectedSection = .settings
+        switch place.page {
+        case .sandboxes:     openSettings(page: .sandboxes)
+        case .notifications: openSettings(page: .notifications)
+        case .general:       openSettings(page: .general)
+        case nil where place.key == "theme": openSettings(page: .appearance)
+        default:             selectedSection = .settings
+        }
         #endif
     }
 
@@ -4212,11 +4263,73 @@ final class AppModel {
                 nav.popToRoot()
             }
         case .project(let projectID):
-            openProjectSessions(projectID, inColumn: inColumn)
+            openDrawerProject(projectID, inColumn: inColumn)
         case .machine(let runnerID):
             openMachineDraft(runnerID)
         case .guestSession(let sessionID):
             openGuestSession(sessionID)
+        }
+    }
+
+    /// A drawer project row's tap: opens the project's coordinator conversation directly (matching
+    /// macOS and desktop web). On a phone the conversation is that drawer row's own root page — the
+    /// drawer's hamburger, left-edge swipe opens the drawer, and the bar's project button opens its
+    /// sessions sheet. When the coordinator is not yet in the held lists, puts up the project's
+    /// sessions page while loading and switches to the coordinator once it answers (staying on the
+    /// sessions page if the project has no coordinator). On an iPad opens the project's sessions
+    /// column and selects the coordinator in the detail pane.
+    func openDrawerProject(_ projectID: String, inColumn: Bool) {
+        let key = PublicID.storageKey(projectID)
+        let coordinator = (sessions + (agents?.allSessions ?? [])).first {
+            $0.projectMembership?.role == .coordinator
+                && $0.projectMembership.map { PublicID.storageKey($0.projectId) } == key
+        }
+        guard let agentID = coordinator.flatMap({ $0.agent?.id ?? $0.agentId })
+                ?? selectedAgentID ?? orderedAgents.first?.id else { return openProject(projectID) }
+        selectedSection = .agents
+        if selectedAgentID != agentID {
+            selectedAgentID = agentID
+            nav.popToRoot()
+        }
+        let address = SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open)
+        if inColumn {
+            nav.enterProjectSessions(address, asDestination: true)
+            if let coordinator {
+                openProjectMember(coordinator, push: false)
+            } else {
+                openProjectCoordinatorDefault(address, inColumn: true)
+            }
+            return
+        }
+        if let coordinator {
+            sessionDetails.store(coordinator)
+            nav.path = [.console(sessionID: coordinator.id, origin: .projectDestination(projectID: projectID))]
+            return
+        }
+        nav.path = [.sessionProject(address, asDestination: true)]
+        openProjectCoordinatorDefault(address, inColumn: false)
+    }
+
+    private func openProjectCoordinatorDefault(_ address: SessionProjectAddress, inColumn: Bool) {
+        Task {
+            await loadProjectSessions(address)
+            let members = projectSessions.filter { !$0.isLanding }
+            guard let target = members.first(where: { $0.projectMembership?.role == .coordinator })
+                    ?? (inColumn ? members.first : nil) else { return }
+            if inColumn {
+                guard nav.projectSessionsColumn == address else { return }
+                let key = PublicID.storageKey(address.projectID)
+                if let selectedID = selectedAgentSessionID,
+                   let currentProject = session(id: selectedID)?.projectMembership?.projectId,
+                   PublicID.storageKey(currentProject) == key {
+                    return
+                }
+                openProjectMember(target, push: false)
+            } else {
+                guard nav.path == [.sessionProject(address, asDestination: true)] else { return }
+                sessionDetails.store(target)
+                nav.path = [.console(sessionID: target.id, origin: .projectDestination(projectID: address.projectID))]
+            }
         }
     }
 
@@ -4656,8 +4769,64 @@ final class AppModel {
     }
 
     func isMacProjectColumnShowing(_ projectID: String) -> Bool {
+        if macFilePreview != nil { return false }
         guard let shown = macProjectColumnAddress else { return false }
         return PublicID.storageKey(shown.projectID) == PublicID.storageKey(projectID)
+    }
+
+    /// Title of the project whose sessions column sits behind the file preview panel, for the
+    /// panel's `"‹ <Project>"` back button.
+    var macProjectColumnTitle: String {
+        guard let address = macProjectColumnAddress else { return "Project" }
+        let project = projects?.sidebarProjects.first { $0.id == address.projectID }
+            ?? projects?.project(address.projectID)
+        return project?.title
+            ?? projectSessions.first?.projectMembership?.projectTitle
+            ?? selectedAgentSessionID.flatMap { session(id: $0)?.projectMembership?.projectTitle }
+            ?? "Project"
+    }
+
+    /// Whether the Mac shell currently hosts a right-hand file preview column beside an active
+    /// conversation (mirrors web `WorkspaceView.tsx` `htmlColumnShown` eligibility).
+    var macFilePreviewPanelAvailable: Bool {
+        guard selectedSection == .agents,
+              !composingAgentSession,
+              guestSessionID == nil,
+              machineDraftRunnerID == nil,
+              let sid = selectedAgentSessionID else { return false }
+        return session(id: sid)?.effectiveLifecycleState != .trash
+    }
+
+    /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
+    /// already open (toggle behavior matching web `PreviewFileChip`).
+    func openMacFilePreview(_ request: FilePreviewRequest) {
+        if macFilePreview?.key == request.key {
+            closeMacFilePreview()
+            return
+        }
+        macFilePreview = request
+        if taskOverPageID != nil {
+            closeTaskOverPage()
+        }
+    }
+
+    /// Close the Mac's right-hand file preview column and reset its expanded state.
+    func closeMacFilePreview() {
+        if macFilePreview != nil { macFilePreview = nil }
+        if macFilePreviewExpanded { macFilePreviewExpanded = false }
+    }
+
+    /// Close button (`✕`) on the file preview column: closes the file and also folds an underlying
+    /// Project Sessions column, matching web `WorkspaceView.tsx` (`onClose`).
+    func closeMacFilePreviewAndProjectColumn() {
+        closeMacFilePreview()
+        if macProjectColumnAddress != nil {
+            setMacProjectColumnFolded(true)
+        }
+    }
+
+    func isMacFilePreviewOpen(key: String) -> Bool {
+        macFilePreview?.key == key
     }
 
     /// The address the Mac's conversation header button reads and toggles for `projectID`.
@@ -4670,9 +4839,15 @@ final class AppModel {
     /// conversation's project (floating on demand when narrow), or opens it if another (or no)
     /// project column is attached.
     func toggleMacProjectColumn(projectID: String, session: Session?) {
+        let wasShowingFile = macFilePreview != nil
+        closeMacFilePreview()
         if let current = nav.projectSessionsColumn,
            PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {
-            setMacProjectColumnFolded(macProjectColumnVisibility.open)
+            if wasShowingFile {
+                setMacProjectColumnFolded(false)
+            } else {
+                setMacProjectColumnFolded(macProjectColumnVisibility.open)
+            }
         } else {
             nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
             setMacProjectColumnFolded(false)
@@ -4797,6 +4972,54 @@ final class AppModel {
                                     agentID: session?.agent?.id ?? session?.agentId ?? selectedAgentID ?? "")
     }
     #endif
+
+    /// Handles an inline `orbit-html-preview:` link clicked inside macOS transcript prose (bullet lists,
+    /// bilingual originals, quotes), routing it to the right-hand `FilePreviewPanel`. Always false on iOS.
+    @discardableResult
+    func openHtmlPreviewLink(_ url: URL, sessionID: String) -> Bool {
+        #if os(macOS)
+        guard let parsed = AttachmentLink.parseHtmlPreviewLink(url) else { return false }
+        guard macFilePreviewPanelAvailable else { return false }
+        if let active = selectedAgentSessionID,
+           PublicID.storageKey(sessionID) != PublicID.storageKey(active) {
+            return false
+        }
+        let name = parsed.name.isEmpty ? AttachmentLink.fileName(inPath: parsed.href) : parsed.name
+        if let id = AttachmentLink.attachmentID(source: parsed.href) {
+            openMacFilePreview(FilePreviewRequest(
+                key: "attachment:\(id)",
+                name: name,
+                path: nil,
+                mime: "text/html",
+                source: .attachment(id: id),
+                kind: .html
+            ))
+            return true
+        }
+        let artifactPath: String? = {
+            if let targetURL = URL(string: parsed.href),
+               let legacy = AttachmentLink.runnerArtifactPath(targetURL, sessionID: sessionID) {
+                return legacy
+            }
+            return AttachmentLink.checkoutRelativeFilePath(parsed.href)
+        }()
+        if let path = artifactPath {
+            openMacFilePreview(FilePreviewRequest(
+                key: "artifact:\(path)",
+                name: name,
+                path: path,
+                mime: "text/html",
+                source: .artifact(sessionID: sessionID, path: path),
+                kind: .html
+            ))
+            return true
+        }
+        showToast("Couldn't open that file", detail: name, tone: .error)
+        return true
+        #else
+        return false
+        #endif
+    }
 
     /// Load the owner's folder library: when a workspace's session list appears, and again when
     /// `folder.changed` says one was created, renamed or deleted, here or on another device.
@@ -5151,6 +5374,11 @@ final class AppModel {
         baseURL?.appendingPathComponent("sessions").appendingPathComponent(PublicID.toPublic(sessionID))
     }
 
+    /// The deployment's Help center (`/help`), opened from the account menu.
+    var helpCenterWebURL: URL? {
+        baseURL?.appendingPathComponent("help")
+    }
+
     /// Put `node` on screen in the Agents section — the one transition every Agents entry point
     /// lands on, which is why each of them is now a single line naming the page it opens.
     ///
@@ -5245,10 +5473,18 @@ final class AppModel {
             guard let row = try? await api.taskRow(id), let project = row.projectId else { return }
             guard let self, self.selectedSection == .tasks,
                   self.selectedTaskID.map(PublicID.storageKey) == PublicID.storageKey(id) else { return }
+            #if os(macOS)
+            // The web's `/tasks/<id>` of a project's task (owner ruling 2026-12-04 J): the project's page, with the
+            // task's panel over it. ✕ takes the panel down and leaves the project's page, as the web's does.
+            self.selectedTaskID = nil
+            self.openProject(PublicID.toPublic(project))
+            self.openTaskOverPage(id)
+            #else
             self.nav.moveTaskOverProject(id, project: PublicID.toPublic(project))
             // The section's setter re-points the detail store at the task now on screen — the same
             // task, so its page does not load again.
             self.selectedSection = .projects
+            #endif
         }
     }
 
@@ -5351,11 +5587,15 @@ final class AppModel {
     /// link was pressed in — never a section switch, so closing it is the page as it was. The Tasks
     /// detail store follows it, because that one slot is what every detail read loads into.
     func openTaskOverPage(_ id: String) {
+        #if os(macOS)
+        closeMacFilePreview()
+        #endif
         if selectedSection == .agents, let sid = selectedAgentSessionID,
            session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
         taskOverPageID = id
+        taskOverPageSection = selectedSection
         tasks?.setSelectedDetailID(id)
     }
 
@@ -5428,12 +5668,18 @@ final class AppModel {
             closed: closed
         )
         if sessionChanged {
+            #if os(macOS)
+            closeMacFilePreview()
+            #endif
             if let taskID = autoTask {
                 openTaskOverPage(PublicID.toPublic(taskID))
             } else {
                 closeTaskOverPage()
             }
         } else if taskOverPageID == nil, let taskID = autoTask {
+            #if os(macOS)
+            guard macFilePreview == nil else { return }
+            #endif
             openTaskOverPage(PublicID.toPublic(taskID))
         }
     }

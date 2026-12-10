@@ -487,4 +487,123 @@ final class OrbitMenuShotsTests: XCTestCase {
             )
         }
     }
+
+    func testWebAlignedAccountMenuShots() throws {
+        let applePath = MachineOSMark.path("darwin")!
+        let linuxPath = MachineOSMark.path("linux")!
+
+        let accountEntries = normalizeOrbitMenuNodes([
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(
+                    "jianghailong.rd",
+                    id: "profile",
+                    boldTitle: true,
+                    subtitle: "jianghailong.rd@gmail.com",
+                    subtitleTone: .secondary,
+                    icon: .avatar(photo: nil, name: "jianghailong.rd"),
+                    minHeight: 64
+                ) {}),
+            ]),
+            .section(header: nil, items: [
+                .submenu(OrbitMenuSubmenu(
+                    "Appearance",
+                    id: "appearance",
+                    systemImage: "paintpalette",
+                    trailing: .text("System", tone: .secondary)
+                ) {}),
+                .submenu(OrbitMenuSubmenu(
+                    "Machines",
+                    id: "machines",
+                    systemImage: "desktopcomputer",
+                    trailing: .text("2 of 3 online", tone: .secondary)
+                ) {}),
+                .action(OrbitMenuAction(
+                    "Model routing",
+                    id: "model-routing",
+                    systemImage: "list.number",
+                    trailing: .text("Balance", tone: .secondary)
+                ) {}),
+                .action(OrbitMenuAction("Help center", id: "help", systemImage: "questionmark.circle") {}),
+                .action(OrbitMenuAction("Settings", id: "settings", systemImage: "gearshape") {}),
+                .action(OrbitMenuAction("Admin", id: "admin", systemImage: "person.2") {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction("Sign out", id: "sign-out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {}),
+            ]),
+        ])
+
+        let machinesEntries = normalizeOrbitMenuNodes([
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(
+                    "Orbit Cloud",
+                    id: "machine-cloud",
+                    boldTitle: true,
+                    icon: .system("cloud", tone: .brand),
+                    trailing: .trailingDot(.ok)
+                ) {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(
+                    "MacBook Pro",
+                    id: "machine-mbp",
+                    icon: .vectorPath(applePath, tone: .quiet),
+                    trailing: .trailingDot(.ok)
+                ) {}),
+                .action(OrbitMenuAction(
+                    "build-box",
+                    id: "machine-linux",
+                    icon: .vectorPath(linuxPath, tone: .quiet),
+                    trailing: .trailingDot(.quiet, label: "Offline")
+                ) {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction("Add a machine", id: "machines-add", icon: .system("plus", tone: .quiet)) {}),
+            ]),
+        ])
+
+        for scheme in [ColorScheme.light, .dark] {
+            let mainState = MacOrbitMenuLevelState(entries: accountEntries)
+            if let machinesEntry = accountEntries.first(where: {
+                if case .submenu(_, let s) = $0 { return s.title == "Machines" }
+                return false
+            }) {
+                mainState.openSubmenuID = machinesEntry.id
+            }
+            let subState = MacOrbitMenuLevelState(entries: machinesEntries)
+
+            let scene = HStack(alignment: .top, spacing: -4) {
+                MacOrbitMenuCard(
+                    state: mainState,
+                    minWidth: 280,
+                    maxWidth: 280,
+                    cardWidth: 280,
+                    itemMinHeight: 44,
+                    onHoverItem: { _ in },
+                    onSelectAction: { _ in },
+                    onOpenSubmenu: { _, _ in },
+                    onHoverCard: { _ in }
+                )
+                MacOrbitMenuCard(
+                    state: subState,
+                    minWidth: 240,
+                    maxWidth: 240,
+                    cardWidth: 240,
+                    itemMinHeight: 44,
+                    onHoverItem: { _ in },
+                    onSelectAction: { _ in },
+                    onOpenSubmenu: { _, _ in },
+                    onHoverCard: { _ in }
+                )
+                .padding(.top, 124)
+            }
+            .padding(28)
+
+            try write(
+                scheme == .dark ? "account-menu-dark" : "account-menu-light",
+                scene,
+                size: CGSize(width: 600, height: 500),
+                scheme: scheme
+            )
+        }
+    }
 }

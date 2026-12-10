@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 47 |
-| `user` | 627 |
+| `user` | 628 |
 | `admin` | 45 |
 | `runner` | 282 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1005** |
+| **Total** | **1006** |
 
 ## Public routes
 
@@ -606,6 +606,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/sessions/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putSessionLink` |
 | `POST` | `/api/sessions/:id/start-anyway` | path `id` | `SessionsController.startAnyway` |
 | `GET` | `/api/sessions/:id/subagents` | path `id` | `SessionsController.subagentRuns` |
+| `POST` | `/api/sessions/:id/subagents/:runId/stop` | path `id`, `runId` | `SessionsController.stopSubagentRun` |
 | `PUT` | `/api/sessions/:id/tags` | body `SetSessionTagsDto`; path `id` | `SessionsController.setTags` |
 | `GET` | `/api/sessions/:id/task-moves` | path `id` | `SessionTaskMovesController.list` |
 | `POST` | `/api/sessions/:id/task-moves/decision` | body `DecideTaskMoveBatchDto`; path `id` | `SessionTaskMovesController.decide` |

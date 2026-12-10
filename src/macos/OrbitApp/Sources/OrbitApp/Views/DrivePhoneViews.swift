@@ -1213,6 +1213,11 @@ struct DrivePreview: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        case .html:
+            HTMLPreviewWebView(html: String(decoding: data, as: UTF8.self), allowsScripts: false)
+                .frame(maxWidth: .infinity, minHeight: 360, maxHeight: 420)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(.separator)))
         case .text:
             ScrollView(.horizontal) {
                 Text(String(decoding: data, as: UTF8.self))

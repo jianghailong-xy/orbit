@@ -6,7 +6,13 @@
 export const SIZES = [
   { key: '1100x720', width: 1100, height: 720 },
   { key: '1600x1000', width: 1600, height: 1000 },
+  // The task run card beside a conversation docks from 1640 px (web TASK_COLUMN_QUERY), so its page
+  // adds this size to the board's two (`sizes` on the page). Every other page keeps the two.
+  { key: '1800x1000', width: 1800, height: 1000 },
 ];
+
+// The sizes a page takes when its `sizes` names none: the board's two.
+export const DEFAULT_SIZE_KEYS = ['1100x720', '1600x1000'];
 
 export const SHARED_SWIFT = ['Views/MainView.swift', 'Views/MacPageControls.swift', 'Views/Typography.swift', 'Platform.swift'];
 
@@ -39,7 +45,8 @@ export const SETTINGS_PAGES = [
   { key: 'settings-shared-links', title: 'Settings: Shared links', mac: 'Shared links', web: () => '/settings/shared-links' },
   { key: 'settings-access-tokens', title: 'Settings: Access tokens', mac: 'Access tokens', web: () => '/settings/access-tokens' },
   { key: 'settings-secrets', title: 'Settings: Secrets', mac: 'Secrets', web: () => '/settings/secrets' },
-  { key: 'settings-feishu', title: 'Settings: Feishu', mac: 'Feishu', web: () => '/settings/integrations/feishu' },
+  // No Mac page (accepted on the board: OrbitKit has no Feishu calls), so the Mac harness presses no row for it.
+  { key: 'settings-feishu', title: 'Settings: Feishu', web: () => '/settings/integrations/feishu' },
   { key: 'settings-github', title: 'Settings: GitHub', mac: 'GitHub', web: () => '/settings/integrations/github' },
   { key: 'settings-api-keys', title: 'Settings: API keys', mac: 'API keys', web: () => '/settings/providers' },
   { key: 'settings-pools', title: 'Settings: Account pools', mac: 'Account pools', web: () => '/settings/providers/pools' },
@@ -98,6 +105,33 @@ export const STORAGE_PAGES = [
 function following(p) {
   return { ...p, swift: FOLLOWING_SWIFT, web: () => `/following?tab=${p.tab}`, ...(p.press ? { webAct: (page) => pressInCards(page, p.press) } : {}) };
 }
+
+// The task panel states the board's pages do not cover (task 358ZIbjt7KJ6egGjeboqt, owner ruling G–J of
+// 2026-12-04), shot after seed-task-panel.mjs has added a running task with two runs and a failed task with one,
+// so every picture above is of the board's dataset alone. `mac` is how the Mac harness opens the state
+// (mac/BoardShotsApp.swift); the web opens the address.
+// - task-panel-run-card: the live run's conversation with the task open beside it (G). From 1640 px the web docks
+//   the compact run card; below, and on the Mac before the fix, the full panel lies over the page. The page adds
+//   the 1800×1000 size to the board's two.
+// - task-panel-over: the panel over a page — the Wiki page here, which is not one of the task homes
+//   the web keeps its own panel rule for (lib/taskInPlace), so `?task=` floats the full panel over it,
+//   as the Mac's over-page panel does (H, I): the top bar with ⋮ and ✕, Open the run as the primary
+//   button, Runs with as chips, the Now box with its clock time.
+// - task-panel-project: a task's own address (J). The web redirects to the task's project page with the panel over
+//   it; the Mac opens it beside the Tasks list before the fix.
+// - task-panel-failed: the failed task's panel over the same page (H, I): Retry the task, the Now block absent.
+const TASK_PANEL_SWIFT = ['Views/TasksView.swift', 'Views/TaskDetailParts.swift', 'Views/MainView.swift'];
+export const TASK_PANEL_PAGES = [
+  { key: 'task-panel-run-card', title: 'Task panel: the run card beside a conversation',
+    sizes: ['1100x720', '1600x1000', '1800x1000'],
+    web: (s) => `/sessions/${s.pub.taskPanel.runs.live}?task=${s.pub.taskPanel.running}` },
+  { key: 'task-panel-over', title: 'Task panel: over a page',
+    web: (s) => `/wiki/storefront?task=${s.pub.taskPanel.running}` },
+  { key: 'task-panel-project', title: 'Task panel: a task’s own address',
+    web: (s) => `/tasks/${s.pub.taskPanel.running}` },
+  { key: 'task-panel-failed', title: 'Task panel: a failed task over a page',
+    web: (s) => `/wiki/storefront?task=${s.pub.taskPanel.failed}` },
+].map((p) => ({ ...p, swift: TASK_PANEL_SWIFT }));
 
 /** `more`: the first "+N more"; `details`: every Details whose button is on screen. Pressed as DOM clicks, so no
  *  pointer is left hovering over what unfolded. */

@@ -325,7 +325,9 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
             if (session != null && !ObjectId.same(session, here.text("id"))) open(OrbitRoute(Destination.SESSION, session)) else back()
         }
         val pins = RunPins(task, data, assigneeWorkspace, smartSelection)
-        val ranOn = task.text("model") ?: task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }
+        val ranOn = task.text("model")
+            ?: task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }
+            ?: if (smartSelection) null else pins.runsWithModel
         TaskRunCardList(task, here, data, owner, enabled, canStart,
             runsWithLine = listOfNotNull(task.obj("assignee")?.text("name") ?: TaskListCopy.unassigned, ranOn?.let { modelName(it, task, data) },
                 ProviderEngines.cliName(pins.runEngine)).joinToString(" · "),
@@ -769,7 +771,9 @@ private class RunPins(val task: JsonObject, val data: TaskDetailData, assignee: 
     val runProvider = pinnedProvider ?: pinnedEngine?.let { engine -> if (engine == ProviderEngines.DSH) firstDeepSeekKey?.id ?: engine else engine }
         ?: assigneeProvider
     val models = catalog?.models(runEngine, runProvider).orEmpty()
-    val unpinned = if (smartSelection) TaskDetailCopy.smartSelectionPlaceholder else TaskDetailCopy.providerDefault
+    val runsWithModel = unpinnedRuns?.takeIf { pinnedEngine == null && pinnedProvider == null }?.text("model")
+    val unpinned = if (smartSelection) TaskDetailCopy.smartSelectionPlaceholder
+        else runsWithModel?.let { m -> models.firstOrNull { it.text("value") == m }?.text("label") ?: m } ?: TaskDetailCopy.providerDefault
     val modelValue = task.text("model")?.let { m -> models.firstOrNull { it.text("value") == m }?.text("label") ?: m } ?: unpinned
 }
 

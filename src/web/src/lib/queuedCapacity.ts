@@ -18,6 +18,8 @@ import { sessionRunStateOf, type SessionStateSource } from './sessionState';
 export interface CapacityGate extends QueuedGate {
   /** Of queuedActive, the slots background jobs hold; beside runner_at_capacity only. */
   queuedHeldByJobs?: number | null;
+  /** SubAgents waiting ahead in FIFO on the full runner; beside runner_at_capacity only. */
+  queuedSubagents?: number | null;
   /** When the session went PENDING: the wait's clock. */
   lastTurnAt?: string | null;
   runNowAvailable?: boolean;
@@ -117,6 +119,7 @@ export function slotWaitGate(session?: SlotWaitSource | null): CapacityGate | nu
     queuedActive: counts?.active ?? null,
     queuedLimit: counts?.limit ?? null,
     queuedHeldByJobs: counts?.heldByJobs ?? null,
+    queuedSubagents: counts?.queuedSubagents ?? null,
     lastTurnAt: session.enginePhaseSince ?? session.runClaimedAt ?? null,
   };
 }
@@ -224,10 +227,15 @@ export function capacityHeldPop(gate: CapacityGate, machine?: string | null): Ca
   const limit = gate.queuedLimit;
   const counted = typeof active === 'number' && typeof limit === 'number';
   const held = counted && gate.queuedReason === 'runner_at_capacity' ? Math.min(gate.queuedHeldByJobs ?? 0, active) : 0;
+  const queuedAgents = gate.queuedReason === 'runner_at_capacity' ? Math.max(0, gate.queuedSubagents ?? 0) : 0;
   const meter = counted && limit > 0 ? { turns: active - held, jobs: held, limit } : null;
-  const legend = meter && held > 0
-    ? [`${meter.turns} running a turn`, held === 1 ? '1 background job' : `${held} background jobs`]
-    : [];
+  const legend: string[] = [];
+  if (meter && held > 0) {
+    legend.push(`${meter.turns} running a turn`, held === 1 ? '1 background job' : `${held} background jobs`);
+  }
+  if (queuedAgents > 0) {
+    legend.push(queuedAgents === 1 ? '1 agent waiting ahead in FIFO' : `${queuedAgents} agents waiting ahead in FIFO`);
+  }
   const { headline, when } = capacityHeldWords(gate, machine);
   return { headline, meter, legend, when: `Sent ${when}.` };
 }

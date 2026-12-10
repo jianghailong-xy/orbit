@@ -802,6 +802,7 @@ interface TaskRunsWith {
   engine: string | null;
   provider: string | null;
   providerBuiltin: boolean;
+  model?: string | null;
   source: 'TASK_PIN' | 'PROJECT_COORDINATOR' | 'WORKSPACE' | 'DEFAULT';
   anchorSessionId: string | null;
   refusal: string | null;
@@ -1110,6 +1111,8 @@ export function TaskDetailPanel({
   // model. A provider pinned alone — by an older client — runs on its default engine.
   const pinnedProvider: string | null = q.data?.provider ?? null;
   const pinnedEngine: AgentProvider | null = isEngine(q.data?.engine) ? q.data.engine : null;
+  const inheritedModel: string | null =
+    !pinnedEngine && !pinnedProvider && unpinnedRuns?.model ? unpinnedRuns.model : null;
   const runEngine: AgentProvider =
     pinnedEngine ?? (pinnedProvider ? (defaultEngineOf(pinnedProvider, configuredProviders) ?? assigneeEngine) : assigneeEngine);
   // This panel judges no engine health (it has none to), only what the assignee's runner says about
@@ -1657,7 +1660,11 @@ export function TaskDetailPanel({
       label: 'Model',
       value: q.data?.model
         ? modelLabel(q.data.model)
-        : smartSelection ? SMART_SELECTION_PLACEHOLDER : 'Provider default',
+        : smartSelection
+          ? SMART_SELECTION_PLACEHOLDER
+          : inheritedModel
+            ? modelLabel(inheritedModel)
+            : 'Provider default',
     },
   ];
   const inputCount = (q.data?.attachments ?? []).length;
@@ -2251,8 +2258,13 @@ export function TaskDetailPanel({
                     variant="borderless"
                     value={q.data?.model ?? null}
                     // Unpinned on an assignee with smart selection on, each run's model is picked for it.
+                    // Otherwise a task in a coordinated project inherits its coordinator's model by default.
                     placeholder={
-                      smartSelection ? SMART_SELECTION_PLACEHOLDER : 'Provider default'
+                      smartSelection
+                        ? SMART_SELECTION_PLACEHOLDER
+                        : inheritedModel
+                          ? `Coordinator's · ${modelLabel(inheritedModel)}`
+                          : 'Provider default'
                     }
                     clearable
                     loading={runnersQ.isLoading || updateRunTarget.isPending}
@@ -2420,7 +2432,13 @@ export function TaskDetailPanel({
       : compactState === 'NEEDS_YOU' ? 'After you accept' : "After it's done");
   const runsWithLine = [
     task?.assignee?.name ?? 'Unassigned',
-    q.data?.model ? modelLabel(q.data.model) : latestModel ? modelLabel(latestModel) : null,
+    q.data?.model
+      ? modelLabel(q.data.model)
+      : latestModel
+        ? modelLabel(latestModel)
+        : !smartSelection && inheritedModel
+          ? modelLabel(inheritedModel)
+          : null,
     ENGINE_CLI_NAMES[runEngine],
   ].filter(Boolean).join(' · ');
 

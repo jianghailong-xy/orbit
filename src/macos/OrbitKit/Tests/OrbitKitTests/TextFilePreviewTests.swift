@@ -3,8 +3,8 @@ import XCTest
 @testable import OrbitKit
 
 final class TextFilePreviewTests: XCTestCase {
-    private func preview(_ text: String, name: String = "notes.txt") -> TextFilePreview? {
-        TextFilePreview(data: Data(text.utf8), fileName: name)
+    private func preview(_ text: String, name: String = "notes.txt", mime: String? = nil) -> TextFilePreview? {
+        TextFilePreview(data: Data(text.utf8), fileName: name, mime: mime)
     }
 
     func testMarkdownNamesAndSourceLocations() throws {
@@ -12,8 +12,55 @@ final class TextFilePreviewTests: XCTestCase {
         for name in ["notes.md", "NOTES.MD", "notes.markdown", "notes.mdown", "notes.mkd",
                      "notes.mkdn", "/tmp/notes.md:12", "/tmp/notes.MARKDOWN:12:3", "notes%20one.md"] {
             let result = try XCTUnwrap(preview(text, name: name), name)
+            XCTAssertEqual(result.kind, .markdown, name)
             XCTAssertTrue(result.isMarkdown, name)
+            XCTAssertFalse(result.isHTML, name)
             XCTAssertEqual(result.text, text, name)
+        }
+    }
+
+    func testHTMLNamesMimeTypesAndSourceLocations() throws {
+        let text = "<!doctype html><html><body><h1>01-board</h1><script>document.title='ok'</script></body></html>"
+        for name in ["01-board.html", "01-BOARD.HTML", "index.htm", "INDEX.HTM",
+                     "/tmp/01-board.html:12", "/tmp/01-board.HTML:12:3", "board%2001.html"] {
+            let result = try XCTUnwrap(preview(text, name: name), name)
+            XCTAssertEqual(result.kind, .html, name)
+            XCTAssertTrue(result.isHTML, name)
+            XCTAssertFalse(result.isMarkdown, name)
+            XCTAssertEqual(result.text, text, name)
+        }
+        let byMime = try XCTUnwrap(preview(text, name: "attachment", mime: "text/html; charset=utf-8"))
+        XCTAssertEqual(byMime.kind, .html)
+        XCTAssertTrue(byMime.isHTML)
+        let mdByMime = try XCTUnwrap(preview("# Hi", name: "attachment", mime: "text/markdown; charset=utf-8"))
+        XCTAssertEqual(mdByMime.kind, .markdown)
+        // Extension takes precedence over a generic MIME type.
+        let htmlWithGenericMime = try XCTUnwrap(preview(text, name: "01-board.html", mime: "application/octet-stream"))
+        XCTAssertEqual(htmlWithGenericMime.kind, .html)
+    }
+
+    func testHTMLPreviewNavigationPolicy() {
+        let blank = URL(string: "about:blank")
+        let blankAnchor = URL(string: "about:blank#panel-2")
+        let srcdoc = URL(string: "about:srcdoc")
+        let external = URL(string: "https://example.com/")
+        let localFile = URL(string: "file:///etc/passwd")
+        let customScheme = URL(string: "orbit://session/123")
+
+        // Initial load of about:blank in main frame is allowed; repeating it later is not.
+        XCTAssertTrue(HTMLPreviewPolicy.allowsNavigation(url: blank, isMainFrame: true, isFormSubmission: false, initialLoadAllowed: false))
+        XCTAssertFalse(HTMLPreviewPolicy.allowsNavigation(url: blank, isMainFrame: true, isFormSubmission: false, initialLoadAllowed: true))
+        // In-page anchor jumps stay allowed after the initial load, except form submissions.
+        XCTAssertTrue(HTMLPreviewPolicy.allowsNavigation(url: blankAnchor, isMainFrame: true, isFormSubmission: false, initialLoadAllowed: true))
+        XCTAssertFalse(HTMLPreviewPolicy.allowsNavigation(url: blankAnchor, isMainFrame: true, isFormSubmission: true, initialLoadAllowed: true))
+        // Inline srcdoc/blank subframes are allowed; external subframes are blocked.
+        XCTAssertTrue(HTMLPreviewPolicy.allowsNavigation(url: srcdoc, isMainFrame: false, isFormSubmission: false, initialLoadAllowed: true))
+        XCTAssertTrue(HTMLPreviewPolicy.allowsNavigation(url: blank, isMainFrame: false, isFormSubmission: false, initialLoadAllowed: true))
+        XCTAssertFalse(HTMLPreviewPolicy.allowsNavigation(url: external, isMainFrame: false, isFormSubmission: false, initialLoadAllowed: true))
+        // External links, local files, custom schemes, and nil URLs are always blocked.
+        for blocked in [external, localFile, customScheme, nil] {
+            XCTAssertFalse(HTMLPreviewPolicy.allowsNavigation(url: blocked, isMainFrame: true, isFormSubmission: false, initialLoadAllowed: false))
+            XCTAssertFalse(HTMLPreviewPolicy.allowsNavigation(url: blocked, isMainFrame: true, isFormSubmission: false, initialLoadAllowed: true))
         }
     }
 

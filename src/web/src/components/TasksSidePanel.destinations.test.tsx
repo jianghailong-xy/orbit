@@ -193,7 +193,7 @@ describe('the Drive row and the Drive switch', () => {
 });
 
 describe('the sidebar’s rows as destinations', () => {
-  it('opens a project’s sessions page over the workspace showing on a phone, and lights the project instead of it', async () => {
+  it('opens a project’s coordinator destination over the workspace showing on a phone, and lights the project instead of it', async () => {
     phone();
     serve();
     await visit(`/workspaces/${B}`);
@@ -201,6 +201,7 @@ describe('the sidebar’s rows as destinations', () => {
 
     await click(projectRow());
     expect(location).toBe(`/workspaces/${B}?project=${PROJECT}`);
+    expect(conversationProjectPage()).toEqual({ project: PROJECT, completed: false, drawer: true });
     expect(projectRow().classList.contains('active')).toBe(true);
     expect(litWorkspaces()).toEqual([]);
   });

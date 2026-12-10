@@ -86,8 +86,8 @@ the verdict for each page and size says which client moved:
 - **Time.** `check.sh` sets the host clock to `baseline.json`'s `clock` just before seeding: 08:19 UTC on
   2026-12-02, the minute the signed-off run seeded. Seeded dates and clock times therefore read as they do on
   the board. Run-to-run time is still masked: every web element and Mac text line whose words are a time
-  ("2m ago", "8:19 AM"). So are the rectangles in `baseline.json`'s `masks`: the Mac sidebar's progress spinner
-  and the web sidebar's pulsing project dot.
+  ("2m ago", "8:19 AM"). So are the rectangles in `baseline.json`'s `masks`: the Mac sidebar's progress spinner,
+  the web sidebar's pulsing project dot, and the spinning ring of the Feishu page's first step.
 
 ## The baseline
 
@@ -104,7 +104,7 @@ the verdict for each page and size says which client moved:
   the Wiki and Drive, accepted by the owner's ruling E. The Files-style Drive task (358hsWIs) retired the Drive head's gear
   row for the status bar and the storage pill (owner's ruling of 2026-12-04, `../../drive-mac-android-files-native`),
   re-accepted `drive` and the Settings pages whose sidebar gained Storage, and added the pages `settings-storage`,
-  `settings-storage-trash` and `drive-full`, shot after a late seed (`../harness/seed-storage.mjs`). A row the owner rejects gets
+  `settings-storage-trash` and `drive-full`, shot after a late seed (`../harness/seed-storage.mjs`). The task panel task (358ZIbjt) added the pages `task-panel-run-card` (with 1800×1000, where the web docks the run card), `task-panel-over`, `task-panel-project` and `task-panel-failed`, shot after `../harness/seed-task-panel.mjs`, with rows G–J of the owner's ruling of 2026-12-04 fixed and the three differences it left awaiting a ruling. A row the owner rejects gets
   `"status": "rejected by the owner"`. It is then reported as a known difference still to fix. A row the owner
   accepted for now carries its ruling (`"accepted by the owner 2026-12-02, needs OrbitKit"`), and a row still waiting
   for one says so (`"open: awaiting the owner’s ruling"`).

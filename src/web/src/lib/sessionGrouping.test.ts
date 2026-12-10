@@ -109,6 +109,21 @@ describe('sessionTimeSections', () => {
       ]),
     ).toEqual(['2–7 days ago', '8–30 days ago', 'Older']);
   });
+
+  it('orders queued sessions below running ones inside Working', () => {
+    const out = sessionTimeSections(
+      [
+        { id: 'q-newer', status: 'PENDING', phase: 'PENDING', listedAt: at(2026, 7, 8, 11) },
+        { id: 'r-older', status: 'RUNNING', phase: 'RUNNING', listedAt: at(2026, 7, 8, 8) },
+        { id: 'bg-older', status: 'AWAITING_INPUT', phase: 'RUNNING', listedAt: at(2026, 7, 8, 7) },
+        { id: 'q-older', status: 'PENDING', phase: 'PENDING', listedAt: at(2026, 7, 8, 9) },
+        { id: 'r-newer', status: 'RUNNING', phase: 'RUNNING', listedAt: at(2026, 7, 8, 10) },
+      ],
+      { attention: true, now: NOW },
+    );
+    expect(out.map((s) => s.title)).toEqual(['Working']);
+    expect(out[0].sessions.map((s) => s.id)).toEqual(['r-newer', 'r-older', 'bg-older', 'q-newer', 'q-older']);
+  });
 });
 
 const tag = (id: string, o: Partial<SessionTagRef> = {}): SessionTagRef => ({

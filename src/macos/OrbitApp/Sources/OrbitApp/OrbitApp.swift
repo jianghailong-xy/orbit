@@ -16,6 +16,11 @@ struct OrbitApp: App {
         // so Retina PingFang SC / SF Pro strokes match Web's lighter grayscale antialiasing instead
         // of inflating dense CJK glyphs toward Medium weight.
         UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+        // Keep scrollbars on macOS's translucent overlay style even when an external mouse is
+        // connected or System Settings is set to "Always", matching Web's autohiding scrollbars
+        // and avoiding 15pt opaque legacy tracks down every pane.
+        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
+        MacOverlayScrollbars.install()
     }
 
     var body: some Scene {
@@ -108,7 +113,7 @@ struct OrbitApp: App {
                     .keyboardShortcut("k", modifiers: .command)
                     .disabled(!model.signedIn)
                 // The sidebar has no Following row (docs/mocks/macos-sidebar, 01): its watches are opened from
-                // the cards and links that name them, from the account menu, and from here.
+                // the cards and links that name them, and from here.
                 Button(AppSection.following.title) { model.selectedSection = .following }
                     .disabled(!model.signedIn)
                 Divider()
@@ -137,7 +142,7 @@ struct OrbitApp: App {
 
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —
         // so the menu-bar tray's "Manage…" can open it whether or not the main window is around.
-        Window("Local runner", id: Self.runnerWindowID) {
+        Window("This Mac", id: Self.runnerWindowID) {
             RunnerManagerWindow().environment(model)
         }
 

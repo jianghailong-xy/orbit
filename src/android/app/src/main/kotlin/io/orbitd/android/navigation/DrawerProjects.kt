@@ -51,7 +51,7 @@ fun rememberDrawerProjects(app: OrbitApplication, handle: SessionHandle, api: Di
     return state
 }
 
-/** A project's root page, a drawer row's and a merge push's (iOS `openProjectSessions(_:inColumn: false)`, 6f5f883c8, 6b4bef713): its
+/** A project's root page, a merge push's (iOS `openProjectSessions(_:inColumn: false)`, 6f5f883c8, 6b4bef713): its
  * sessions page over its coordinator's workspace — or the one [showing], or the first — and its page when there is no workspace to
  * open it over (A05-7). */
 fun projectRoot(id: String, data: DirectoryData, showing: String?, origin: Origin): OrbitRoute {
@@ -61,6 +61,17 @@ fun projectRoot(id: String, data: DirectoryData, showing: String?, origin: Origi
     val over = coordinator?.workspace ?: showing ?: orderedWorkspaces(data.workspaces).firstOrNull()?.id
     return if (over == null) OrbitRoute(Destination.PROJECT, id, origin = origin)
     else OrbitRoute(Destination.PROJECT_SESSIONS, id, over, origin = origin)
+}
+
+/** A drawer project row's root page (iOS `openDrawerProject`, macOS and web): the project's coordinator conversation directly when held,
+ * else its sessions page so it can load and switch to the coordinator once answered (staying on the sessions page if none exists). */
+fun projectDrawerRoot(id: String, data: DirectoryData, showing: String?): OrbitRoute {
+    val coordinator = (data.sessions["open"].orEmpty() + data.sessions["completed"].orEmpty()).firstOrNull {
+        it.projectMembership?.isCoordinator == true && ObjectId.same(it.projectMembership?.projectId, id)
+    }
+    val over = coordinator?.workspace ?: showing ?: orderedWorkspaces(data.workspaces).firstOrNull()?.id
+    if (coordinator != null) return OrbitRoute(Destination.SESSION, coordinator.id, over, origin = Origin.DRAWER)
+    return projectRoot(id, data, showing, Origin.DRAWER)
 }
 
 /** The drawer's open projects, closing the rail (iOS `CompactShell.projectRows`): the ones waiting on the reader first, then the most

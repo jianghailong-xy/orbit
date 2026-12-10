@@ -454,7 +454,8 @@ private const val LANDING_READ_MS = 4_000L
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, data: DirectoryData, api: DirectoryApi,
-    open: (OrbitRoute) -> Unit, close: (() -> Unit)? = null, pick: (OrbitRoute) -> Unit = open, onCount: (Int) -> Unit = {}) {
+    open: (OrbitRoute) -> Unit, close: (() -> Unit)? = null, pick: (OrbitRoute) -> Unit = open, onCount: (Int) -> Unit = {},
+    onCoordinatorLoaded: ((DirectorySession) -> Unit)? = null) {
     val projectId = route.id ?: return
     val projects = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     // A new page opens on what the app already holds of the project — every workspace's Open rows — and its read replaces them when
@@ -605,6 +606,12 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     // Completed's when one of them has left the list.
     val openRows = data.sessions["open"]
     LaunchedEffect(openRows) { if (state.readAt != null && state.error == null && data.ready) pollMembers() }
+    val currentOnCoordinatorLoaded by rememberUpdatedState(onCoordinatorLoaded)
+    LaunchedEffect(state.members, state.readAt) {
+        if (state.readAt == null) return@LaunchedEffect
+        val coordinator = state.members.firstOrNull { it.projectMembership?.isCoordinator == true } ?: return@LaunchedEffect
+        currentOnCoordinatorLoaded?.invoke(coordinator)
+    }
     fun refresh() = scope.launch {
         refreshing = true
         try { coroutineScope { launch { loadMembers() }; launch { loadIntegration() }; launch { merge.load(force = true) }; launch { loadStart() }; launch { loadDone() } } }

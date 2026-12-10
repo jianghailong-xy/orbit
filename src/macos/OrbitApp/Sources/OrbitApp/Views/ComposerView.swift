@@ -213,8 +213,10 @@ extension View {
                 .shadow(color: .black.opacity(focused ? 0.12 : 0.06), radius: focused ? 7 : 4, y: 1.5))
         }
         #else
-        background(shape.fill(Color.editorSurface)
-            .shadow(color: .black.opacity(focused ? 0.12 : 0.06), radius: focused ? 7 : 4, y: 1.5))
+        // Web parity (`.composer-box`, board docs/mocks/composer-shadow option 3): `--bg-raised`
+        // fill and `--panel-shadow` (`0 1px 2px rgba(0, 0, 0, 0.04)`), constant across focus.
+        background(shape.fill(OrbitTokens.Palette.bgRaised)
+            .shadow(color: .black.opacity(0.04), radius: 1, y: 1))
         #endif
     }
 }
@@ -296,6 +298,7 @@ private struct MacComposerModeMenuView: View {
     let console: ConsoleModel
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
+    @State private var hovering = false
 
     private func modeRunnable(_ mode: PermissionMode) -> Bool {
         AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot)
@@ -320,7 +323,7 @@ private struct MacComposerModeMenuView: View {
                 }
             }
         } label: { isOpen in
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 switch capsule.gap {
                 case .switching:
                     ProgressView()
@@ -338,9 +341,17 @@ private struct MacComposerModeMenuView: View {
                 Text(capsule.label)
                     .lineLimit(1)
                     .foregroundStyle(capsule.gap != .none ? PermissionModeLineView.gapAmber
-                                     : isOpen ? Color.orange : OrbitTokens.Palette.text2)
-                    .contentShape(Rectangle())
+                                     : OrbitTokens.Palette.text2)
             }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isOpen ? OrbitTokens.Palette.fillMuted
+                          : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { hovering = $0 }
         }
         .accessibilityLabel("Mode: \(capsule.label)")
         .accessibilityHint(reason ?? "")
@@ -597,6 +608,7 @@ struct ComposerView: View {
     private func acceptSuggestion() {
         guard let suggestion = offeredSuggestion else { return }
         console.composerText = suggestion
+        console.resetComposerHistoryNavigation()
         requestFocus()
     }
 
@@ -746,6 +758,24 @@ struct ComposerView: View {
                 ComposerAttachmentsView(console: console, leading: leadingAttachments)
 
                 inputField
+                    #if os(macOS)
+                    // AppKit's NSTextField draws unfocused prompt text in darker system
+                    // placeholderTextColor, ignoring prompt.foregroundStyle until focused. Draw
+                    // the placeholder in web's exact quiet grey while unfocused (where no IME is
+                    // active), then hand off to TextField's native prompt once focused — same 24pt
+                    // x-position, zero jump.
+                    .overlay(alignment: .topLeading) {
+                        if !boxFocused, console.composerText.isEmpty, !placeholder.isEmpty {
+                            Text(placeholder)
+                                .font(.orbitComposer)
+                                .foregroundStyle(OrbitTokens.Palette.composerPlaceholder)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    #endif
                     // The guess sits on the empty field's first line, where the placeholder would.
                     .overlay(alignment: .topLeading) {
                         if let suggestion = offeredSuggestion {
@@ -757,14 +787,16 @@ struct ComposerView: View {
                         }
                     }
                     // Settings › Translation (6A): "Chinese → English" on the box's right while the
-                    // account translates; pressed, it opens the setting. Like the placeholder, it shows
-                    // only while the box is empty, so typed text gets the whole width.
+                    // account translates; tapping it focuses the box instead of jumping away, and
+                    // holding opens the setting. Like the placeholder, it shows only while the box is
+                    // empty, so typed text gets the whole width.
                     .padding(.trailing, showsTranslationTag ? translationTagWidth + 8 : 0)
                     .overlay(alignment: .topTrailing) {
                         if showsTranslationTag {
                             ComposerTranslationTag(language: SessionTranslation.language(app.user?.preferences),
                                                    agentLanguage: SessionTranslation.agentLanguage(app.user?.preferences),
                                                    unavailableUntil: SessionTranslation.temporarilyUnavailableUntil(app.user),
+                                                   focus: requestFocus,
                                                    open: openTranslationSettings)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { translationTagWidth = $0 }
                         }
@@ -780,10 +812,20 @@ struct ComposerView: View {
                         if text.count > ComposerLogic.maxPromptChars {
                             console.composerText = String(text.prefix(ComposerLogic.maxPromptChars))
                         }
+                        console.noteComposerTextChanged(console.composerText)
                     }
+                    #if os(macOS)
+                    // Web parity (`.composer-field textarea.orbit-textarea`): 23pt + AppKit
+                    // TextField's 1pt internal inset aligns text to the 24pt corner stop, keeping
+                    // web's compact 83pt resting card height.
+                    .padding(.horizontal, 23)
+                    .padding(.top, 15)
+                    .padding(.bottom, 5)
+                    #else
                     .padding(.horizontal, 16)
                     .padding(.top, 15)
                     .padding(.bottom, 8)
+                    #endif
 
                 toolbar
                     .opacity(console.sendBlockedMessage != nil && !showsInterrupt ? 0.55 : 1)
@@ -796,8 +838,15 @@ struct ComposerView: View {
             // corner's own centre. On iOS 26 the surface is glass instead (`composerCardSurface`).
             .composerCardSurface(cornerRadius: Self.cardRadius, focused: boxFocused)
             .overlay {
+                #if os(macOS)
+                RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
+                    .strokeBorder(boxFocused ? OrbitTokens.Palette.composerBorderFocused
+                                             : OrbitTokens.Palette.borderSubtle,
+                                  lineWidth: 1)
+                #else
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
                     .strokeBorder(Color.primary.opacity(boxFocused ? 0.22 : 0.10), lineWidth: 1)
+                #endif
             }
             .animation(.easeOut(duration: 0.15), value: boxFocused)
             // The `/` menu FLOATS above the card instead of sitting in the band's stack (web parity:
@@ -888,10 +937,11 @@ struct ComposerView: View {
         .onDisappear {
             if let monitor = pasteMonitor { NSEvent.removeMonitor(monitor); pasteMonitor = nil }
         }
-        .onChange(of: inputFocused) { _, focused in pasteState.focused = focused }
+        .onChange(of: inputFocused, initial: true) { _, focused in pasteState.focused = focused }
         // Rebind the attach action to the *current* console — it swaps under this view on a session
         // switch; `initial` seeds it on first appearance.
         .onChange(of: console.sessionID, initial: true) { _, _ in
+            console.resetComposerHistoryNavigation()
             pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
         }
         #endif
@@ -909,7 +959,9 @@ struct ComposerView: View {
                           suggestion: offeredSuggestion, useSuggestion: useSuggestionByTouch)
             .frame(maxWidth: .infinity)
         #else
-        TextField(placeholder, text: $console.composerText, axis: .vertical)
+        TextField(placeholder, text: $console.composerText,
+                  prompt: Text(boxFocused ? placeholder : "").foregroundStyle(OrbitTokens.Palette.composerPlaceholder),
+                  axis: .vertical)
             .textFieldStyle(.plain)
             .font(.orbitComposer)
             .lineLimit(1...6)
@@ -919,6 +971,13 @@ struct ComposerView: View {
             .onSubmit { onReturn() }
             .onKeyPress(.upArrow) { moveSlash(-1) }
             .onKeyPress(.downArrow) { moveSlash(1) }
+            .onMacComposerHistoryArrow(
+                isFocused: { inputFocused },
+                isSuppressed: { showSlash },
+                onStep: { direction, caret in
+                    console.stepComposerHistory(direction, caret: caret)
+                }
+            )
             // Tab takes the offered suggestion, as on the web; with none on offer it moves focus as
             // it always has. The box is empty whenever one is offered, so no `/` menu is open.
             .onKeyPress(keys: [.tab]) { press in
@@ -998,7 +1057,10 @@ struct ComposerView: View {
                 FooterPlanUsage(usage: usage, model: console.modelID,
                                 account: (console.accountLabel ?? console.poolAccountLabel).map {
                                     PlanUsageAccount(label: $0, note: console.accountNote)
-                                }, resetConsole: console)
+                                }, resetConsole: console,
+                                onSignIn: {
+                                    if let rid = console.runnerID { app.route(to: .runner(rid)) }
+                                })
             }
             let showsContext = !(console.engine == "opencode" && console.modelID.isEmpty)
             if let plan {
@@ -1030,9 +1092,17 @@ struct ComposerView: View {
             }
             sendControls
         }
+        #if os(macOS)
+        // Web parity (`.composer-toolbar` `padding: 4px 13.43px 7px` + 1px border): places `+`'s
+        // left ink edge on the 24pt corner stop aligned with the text, and mirrors Send on the right.
+        .padding(.horizontal, 14.5)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        #else
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        #endif
         // The toolbar's words are tappable controls, not metadata — list-subtitle size on iOS (15pt)
         // for comfortable targets; macOS keeps the dense web-parity caption.
         .font(.orbitListSubtitle)
@@ -1214,6 +1284,7 @@ struct ComposerView: View {
         let reason = capsule.reason?.text
         return Button { showModeMenu = true } label: { modeCapsuleLabel(capsule) }
             .buttonStyle(.plain)
+            .keepsKeyboardOpen()
             .popover(isPresented: $showModeMenu, arrowEdge: .bottom) {
                 modeMenuPopover(capsule).presentationCompactAdaptation(.popover)
             }
@@ -1658,6 +1729,7 @@ struct ComposerView: View {
         }
         .menuOrder(.fixed)
         .footerMenuChrome()
+        .keepsKeyboardOpen()
         .accessibilityLabel(chipAccessibilityLabel)
         #endif
     }
@@ -1983,7 +2055,7 @@ struct ComposerView: View {
                 }
             }
         } label: { isOpen in
-            MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 10,
+            MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 16,
                                font: addGlyphFont, foreground: OrbitTokens.Palette.text1)
         }
         .help("Add a command, skill, shell command, or attachment")
@@ -2026,6 +2098,7 @@ struct ComposerView: View {
         // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
         // pickers); keep it neutral so the send button stays the composer box's only accent.
         .neutralMenuTint(.secondary)
+        .keepsKeyboardOpen()
         .help("Add a command, skill, shell command, or attachment")
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                       maxSelectionCount: 5, matching: .images)
@@ -2589,7 +2662,7 @@ private struct PromptSuggestionLine: View {
         #if os(iOS)
         Color(uiColor: .placeholderText)
         #else
-        Color(nsColor: .placeholderTextColor)
+        OrbitTokens.Palette.composerPlaceholder
         #endif
     }
 }
@@ -2634,7 +2707,13 @@ struct ComposerAttachmentsView: View {
             }
             // Inset from the card's edges; the text below brings its own top padding, so this
             // row owns no gap beneath it.
+            #if os(macOS)
+            // Web parity (`.composer-attachments` `padding: 12px 23px 0` + 1px border): thumbnails
+            // share the 24pt left edge with the text and `+`.
+            .padding(.horizontal, 24)
+            #else
             .padding(.horizontal, 12)
+            #endif
             .padding(.top, 12)
             // The staged images are one group: clicking/tapping any of them opens a viewer over all
             // of them, the same way this turn's attachments will page together once the message lands.
@@ -2936,7 +3015,7 @@ private final class PlaceholderTextView: UITextView {
 
 /// Whose quota the detail's windows are: one of the runner's Codex accounts, where it has several.
 /// `note` says how a new session came to it when nothing picked one.
-private struct PlanUsageAccount {
+struct PlanUsageAccount {
     let label: String
     let note: String?
 }
@@ -2945,11 +3024,12 @@ private struct PlanUsageAccount {
 /// while percentages retain Orbit's percent-consumed semantics.
 /// The footer's plan usage: the runner's snapshot, the model whose quota the gauge reads
 /// (`bindingRow(model:)`), whose account it is, and the console that can spend a Codex reset credit.
-private struct FooterPlanUsage {
+struct FooterPlanUsage {
     let usage: PlanUsageSnapshot
     let model: String
     let account: PlanUsageAccount?
     let resetConsole: ConsoleModel?
+    var onSignIn: () -> Void = {}
 
     /// The row the footer's bar draws, nil when the snapshot has none for this model.
     var row: PlanUsageRow? { usage.bindingRow(model: model) }
@@ -2961,12 +3041,49 @@ private func planReading(_ row: PlanUsageRow) -> String {
     row.headline ?? "\(row.percent)%\(row.remaining ? " left" : "")"
 }
 
-private struct PlanUsageIndicator: View {
+/// Pulsing dot on the composer's Plan usage pill while a Codex reset-credit operation is under way
+/// (web `.composer-usage-resetting`).
+private struct PlanUsageResettingDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dimmed = false
+
+    var body: some View {
+        Circle()
+            .fill(Color.accentColor)
+            .frame(width: 6, height: 6)
+            .opacity(reduceMotion ? 1 : (dimmed ? 0.35 : 1))
+            .accessibilityHidden(true)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) {
+                    dimmed = true
+                }
+            }
+    }
+}
+
+#if os(macOS)
+/// Shows a pointing hand cursor on macOS 15+ (web `cursor: pointer`).
+private struct MacPointingHandCursor: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.pointerStyle(.link)
+        } else {
+            content
+        }
+    }
+}
+#endif
+
+struct PlanUsageIndicator: View {
     let plan: FooterPlanUsage
     /// Whether a phone's context gauge draws this bar inside its own button (board
     /// composer-usage-tap): then this one draws nothing there.
     var foldsIntoContext = false
     @State private var showDetail = false
+    #if os(macOS)
+    @State private var hovering = false
+    #endif
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -2980,26 +3097,70 @@ private struct PlanUsageIndicator: View {
         #endif
     }
 
+    private var resetting: Bool {
+        plan.resetConsole?.codexResetBusy == true
+            || plan.resetConsole?.codexResetOperation?.isActive == true
+    }
+
+    private var pillSpacing: CGFloat {
+        #if os(macOS)
+        6
+        #else
+        5
+        #endif
+    }
+
     var body: some View {
         if let row = plan.row, !(foldsIntoContext && !gaugeShowsNumber) {
             let reading = planReading(row)
             Button { showDetail.toggle() } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: pillSpacing) {
                     UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
                         .frame(width: gaugeShowsNumber ? 26 : 20, height: 4)
                     if gaugeShowsNumber {
                         // fixedSize keeps the pill at its ideal width: an unbounded Text is the most
                         // flexible view in the toolbar, so without this a tight row wraps "12%" onto
                         // two lines instead of truncating the (lineLimit-1) model name.
+                        #if os(macOS)
+                        Text(verbatim: reading)
+                            .font(.orbitMeta)
+                            .monospacedDigit()
+                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .fixedSize()
+                        #else
                         Text(verbatim: reading).foregroundStyle(.secondary).fixedSize()
+                        #endif
+                    }
+                    if resetting {
+                        PlanUsageResettingDot()
                     }
                 }
+                #if os(macOS)
+                .padding(.horizontal, 6)
+                .frame(minHeight: 24)
+                .background(
+                    (hovering || showDetail) ? OrbitTokens.Palette.bgHover : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                // A plain button on macOS hit-tests only drawn pixels unless given a contentShape;
+                // without this, clicks above/below the 4pt bar or in the gap next to the percent drop.
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                #else
+                .contentShape(Rectangle())
+                #endif
             }
             .buttonStyle(.plain)
+            #if os(macOS)
+            .onHover { hovering = $0 }
+            .modifier(MacPointingHandCursor())
+            .help(showDetail ? "" : "Plan usage \(reading)")
+            #else
             .help("Plan usage \(reading)")
-            .accessibilityLabel("Plan usage \(reading)")
+            #endif
+            .accessibilityLabel("Plan usage \(reading)\(resetting ? ", reset in progress" : "")")
             .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, usage: plan.usage,
-                                                   account: plan.account, resetConsole: plan.resetConsole))
+                                                   account: plan.account, resetConsole: plan.resetConsole,
+                                                   onSignIn: plan.onSignIn))
         }
     }
 }
@@ -3324,6 +3485,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
     let usage: PlanUsageSnapshot
     let account: PlanUsageAccount?
     let resetConsole: ConsoleModel?
+    var onSignIn: () -> Void = {}
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -3360,13 +3522,34 @@ private struct PlanUsageDetailPresentation: ViewModifier {
     func body(content: Content) -> some View {
         #if os(macOS)
         content.popover(isPresented: $isPresented, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Plan usage").font(.headline)
+            let otherAccounts = resetConsole?.planUsageOtherAccounts ?? []
+            let hasResetCard = resetConsole?.codexResetCardVisible == true
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Plan usage")
+                    .font(.orbitListTitle.weight(.semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
                 if let account { PlanUsageAccountRow(account: account, compact: true) }
                 PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider, compact: true)
+                if let resetConsole, hasResetCard {
+                    CodexResetCreditCard(console: resetConsole)
+                }
+                if let resetConsole, !otherAccounts.isEmpty {
+                    PlanUsageOtherAccountsSection(
+                        accounts: otherAccounts,
+                        canSwitch: resetConsole.canSwitchPlanUsageAccount,
+                        switchingID: resetConsole.switchingAccountID,
+                        onSwitch: { id in
+                            Task { await resetConsole.switchAccount(id) }
+                        },
+                        onSignIn: {
+                            isPresented = false
+                            onSignIn()
+                        }
+                    )
+                }
             }
             .padding(14)
-            .frame(width: 260)
+            .frame(width: (hasResetCard || !otherAccounts.isEmpty) ? 320 : 288)
         }
         #else
         if ComposerFooterDetailLayout.usesPopover(horizontalSizeClass: horizontalSizeClass) {
@@ -3420,22 +3603,44 @@ private struct PlanUsageDetailPresentation: ViewModifier {
 
 /// Whose quota the windows below are, ruled off from them: "Account" and the account's name, which
 /// gives way with an ellipsis (names are often emails), and the note under it when there is one.
-private struct PlanUsageAccountRow: View {
+struct PlanUsageAccountRow: View {
     let account: PlanUsageAccount
     var compact: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 16) {
+                #if os(macOS)
+                Text("Account")
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                Text(account.label)
+                    .fontWeight(.medium)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                #else
                 Text("Account").layoutPriority(1)
                 Spacer(minLength: 0)
                 Text(account.label).foregroundStyle(.secondary).lineLimit(1)
+                #endif
             }
+            #if os(macOS)
+            .font(.orbitListSubtitle)
+            #else
             .font(compact ? .caption : .subheadline)
+            #endif
             if let note = account.note {
+                #if os(macOS)
+                Text(note)
+                    .font(.orbitMeta)
+                    .foregroundStyle(OrbitTokens.Palette.text4)
+                #else
                 Text(note)
                     .font(compact ? .caption2 : .caption)
                     .foregroundStyle(.tertiary)
+                #endif
             }
             Divider().padding(.top, compact ? 8 : 10)
         }
@@ -3443,44 +3648,166 @@ private struct PlanUsageAccountRow: View {
     }
 }
 
+#if os(macOS)
+/// The runner's other accounts of the session's engine, a line each under the windows (web
+/// `PlanUsageIndicator` `.cu-accts`): name, tightest window with short reset time, and Switch or
+/// Sign in where the runner can carry the conversation across.
+struct PlanUsageOtherAccountsSection: View {
+    let accounts: [PlanUsageOtherAccount]
+    let canSwitch: Bool
+    let switchingID: String?
+    let onSwitch: (String) -> Void
+    let onSignIn: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider().padding(.bottom, 4)
+            Text("Other accounts")
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(accounts) { account in
+                    row(for: account)
+                }
+            }
+        }
+    }
+
+    private func row(for account: PlanUsageOtherAccount) -> some View {
+        let binding = account.usage?.bindingRow()
+        let spent = binding?.spent ?? false
+        return HStack(spacing: 8) {
+            Text(account.label)
+                .font(.orbitListSubtitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 120, alignment: .leading)
+                .help(account.label)
+            Spacer(minLength: 0)
+            statusText(account: account, binding: binding)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(0.5)
+            if switchingID == account.id {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 24, height: 24)
+                    .accessibilityLabel("Switching to \(account.label)")
+                    .layoutPriority(1)
+            } else if canSwitch {
+                if account.signedOut {
+                    Button("Sign in") { onSignIn() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(switchingID != nil)
+                        .accessibilityLabel("Sign in to \(account.label)")
+                        .layoutPriority(1)
+                } else {
+                    Button { onSwitch(account.id) } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.orbitMeta)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(spent || switchingID != nil)
+                    .help((spent || switchingID != nil) ? "" : "Switch account")
+                    .accessibilityLabel("Switch to \(account.label)")
+                    .layoutPriority(1)
+                }
+            }
+        }
+        .frame(minHeight: 28)
+    }
+
+    @ViewBuilder
+    private func statusText(account: PlanUsageOtherAccount, binding: PlanUsageRow?) -> some View {
+        if account.signedOut {
+            Text("Signed out")
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+        } else if let binding {
+            let label = SessionProviderChoices.compactWindowLabel(binding.label)
+            let reading = planReading(binding)
+            let reset = binding.window.resetsAt
+                .flatMap { RunnerPageFormat.resetsShort($0, now: Date()) }
+                .map { " · resets \($0)" } ?? ""
+            (Text("\(label) ").foregroundStyle(OrbitTokens.Palette.text3)
+                + Text(reading).fontWeight(.semibold)
+                    .foregroundStyle(binding.spent ? OrbitTokens.Palette.errorSolid : OrbitTokens.Palette.text1)
+                + Text(reset).foregroundStyle(OrbitTokens.Palette.text3))
+                .font(.orbitMeta)
+                .monospacedDigit()
+        }
+    }
+}
+#endif
+
 /// The per-window rows shared by the popovers and the compact iOS sheet (Option B, board
 /// docs/mocks/android-usage-sheet). `compact` shrinks the type and bar for the tighter macOS
 /// popover; the touch clients use the roomier sizing.
-private struct PlanUsageDetailRows: View {
+struct PlanUsageDetailRows: View {
     let rows: [PlanUsageRow]
     var provider: String? = nil
     var compact: Bool = false
 
     var body: some View {
         let groups = PlanUsageDisplayGroup.group(rows, provider: provider)
-        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+        VStack(alignment: .leading, spacing: compact ? 12 : 14) {
             ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                 if groupIndex > 0 { Divider() }
                 VStack(alignment: .leading, spacing: compact ? 10 : 12) {
                     if let header = group.header {
+                        #if os(macOS)
+                        Text(header)
+                            .font(.orbitListSubtitle.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                        #else
                         Text(header)
                             .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .textCase(.uppercase)
+                        #endif
                     }
                     ForEach(group.rows) { row in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
+                        VStack(alignment: .leading, spacing: compact ? 6 : 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                #if os(macOS)
+                                Text(row.label)
+                                    .font(.orbitListSubtitle)
+                                    .foregroundStyle(OrbitTokens.Palette.text3)
+                                Spacer()
+                                Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")")
+                                    .font(.orbitListTitle.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(row.spent ? OrbitTokens.Palette.errorSolid
+                                                     : row.nearLimit ? OrbitTokens.Palette.warningSolid
+                                                     : OrbitTokens.Palette.text1)
+                                #else
                                 Text(row.label).fontWeight(.medium)
                                 Spacer()
                                 Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")")
                                     .monospacedDigit()
                                     .fontWeight(row.spent || row.nearLimit ? .semibold : .regular)
                                     .foregroundStyle(row.spent ? Color.red : row.nearLimit ? Color.orange : Color.secondary)
+                                #endif
                             }
+                            #if !os(macOS)
                             .font(compact ? .caption : .subheadline)
+                            #endif
                             UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
-                                .frame(height: compact ? 5 : 8)
+                                .frame(height: compact ? 6 : 8)
                             // The Engines page's clock (`RunnerPageFormat.resetsLine`), so one reset reads alike in both.
                             if let reset = RunnerPageFormat.resetsLine(row, now: Date()) {
+                                #if os(macOS)
+                                Text(verbatim: reset)
+                                    .font(.orbitMeta)
+                                    .foregroundStyle(OrbitTokens.Palette.text4)
+                                #else
                                 Text(verbatim: reset)
                                     .font(compact ? .caption2 : .caption)
                                     .foregroundStyle(.tertiary)
+                                #endif
                             }
                         }
                     }
@@ -3559,7 +3886,7 @@ private let sendGlyphFont: Font = .title
 #if os(iOS)
 private let addGlyphFont: Font = .title3
 #else
-private let addGlyphFont: Font = .orbitGlyph
+private let addGlyphFont: Font = .orbitComposerPlus
 #endif
 
 // The staged-attachment remove (✕) badge. On iOS it steps up from the 11pt caption2 metadata size so

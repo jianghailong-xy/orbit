@@ -312,6 +312,8 @@ public enum TaskRunSidebarMemory {
 public enum TaskRunSidebarLayout {
     public static let minWidth: Double = 360
     public static let maxWidth: Double = 420
+    /// Maximum user-dragged width for the docked task right sidebar on macOS.
+    public static let macDragMaxWidth: Double = 640
     public static let iPadInspectorMinWidth: Double = 320
     public static let iPadInspectorIdealWidth: Double = 380
     public static let iPadInspectorMaxWidth: Double = 420
@@ -326,6 +328,16 @@ public enum TaskRunSidebarLayout {
     public static func macSidebarWidth(availableDetailWidth: Double) -> Double? {
         guard availableDetailWidth >= minWidth + macMinConversationWidth else { return nil }
         return min(maxWidth, max(minWidth, availableDetailWidth - 540))
+    }
+
+    /// The web's dock rule for the Mac (`TASK_COLUMN_QUERY`, `.project-task-panel.is-docked`): a window 1640 wide or
+    /// wider sits the task beside its conversation as a 420-wide column; narrower, the task lies over the page.
+    public static let macWebColumnBreakpoint: Double = 1640
+    public static let macWebColumnWidth: Double = 420
+
+    /// The docked column's width on the Mac for a window this wide, or `nil` below the web's breakpoint.
+    public static func macWebColumnWidth(windowWidth: Double) -> Double? {
+        windowWidth >= macWebColumnBreakpoint ? macWebColumnWidth : nil
     }
 
     /// Whether an iPad window has room to auto-open the task right sidebar beside the conversation.

@@ -293,3 +293,85 @@ func TestRemoteSubagentQueuesUntilTargetPoolSlotFrees(t *testing.T) {
 	waitUntil(t, func() bool { return claimed.Load() == 1 }, "remote-q-1 did not claim after slot freed")
 	waitUntil(t, func() bool { return pool.subagentSlots() == 0 }, "remote-q-1 did not release slot after 409 claim")
 }
+
+func TestSubagentQueueTelemetryAndImmediateHeartbeatPoke(t *testing.T) {
+	pool := newSessionPool(1)
+	var pokes atomic.Int32
+	pool.onSubagentQueueChange = func() { pokes.Add(1) }
+
+	if err := pool.acquireSubagentSlot(context.Background(), "sa-run-1", "", false); err != nil {
+		t.Fatalf("sa-run-1 failed: %v", err)
+	}
+	if pokes.Load() != 0 {
+		t.Fatalf("pokes = %d on immediate admission, want 0", pokes.Load())
+	}
+
+	// Queue sa-q-1 then sa-q-2 in FIFO order.
+	q1Ctx, cancelQ1 := context.WithCancel(context.Background())
+	defer cancelQ1()
+	q1Done := make(chan bool, 1)
+	go func() {
+		waited, err := pool.acquireSubagentSlotTracked(q1Ctx, "sa-q-1", "", false)
+		if err == nil {
+			q1Done <- waited
+		}
+	}()
+	waitUntil(t, func() bool {
+		ids := pool.queuedSubagentRunIDs()
+		return len(ids) == 1 && ids[0] == "sa-q-1"
+	}, "sa-q-1 not visible in queuedSubagentRunIDs")
+
+	q2Ctx, cancelQ2 := context.WithCancel(context.Background())
+	q2Done := make(chan error, 1)
+	go func() {
+		_, err := pool.acquireSubagentSlotTracked(q2Ctx, "sa-q-2", "", false)
+		q2Done <- err
+	}()
+	waitUntil(t, func() bool {
+		ids := pool.queuedSubagentRunIDs()
+		return len(ids) == 2 && ids[0] == "sa-q-1" && ids[1] == "sa-q-2"
+	}, "FIFO order not preserved in queuedSubagentRunIDs")
+
+	// Heartbeat cycle carries QueuedSubagentRunIDs in FIFO order.
+	var got HeartbeatRequest
+	_, _, err := sendHeartbeatCycle(pool, newHeartbeatTelemetryProbe(time.Second, nil), HeartbeatRequest{}, func(req HeartbeatRequest) (*HeartbeatResponse, error) {
+		got = req
+		return &HeartbeatResponse{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.QueuedSubagentRunIDs) != 2 || got.QueuedSubagentRunIDs[0] != "sa-q-1" || got.QueuedSubagentRunIDs[1] != "sa-q-2" {
+		t.Fatalf("heartbeat QueuedSubagentRunIDs = %v, want [sa-q-1 sa-q-2]", got.QueuedSubagentRunIDs)
+	}
+
+	// Cancelling sa-q-2 removes it from the queue and pokes heartbeat.
+	beforeCancel := pokes.Load()
+	cancelQ2()
+	if err := <-q2Done; err == nil {
+		t.Fatal("expected context cancel error for sa-q-2")
+	}
+	waitUntil(t, func() bool {
+		ids := pool.queuedSubagentRunIDs()
+		return len(ids) == 1 && ids[0] == "sa-q-1" && pokes.Load() > beforeCancel
+	}, "cancelling sa-q-2 did not shrink queue and poke heartbeat")
+
+	// Releasing sa-run-1 admits sa-q-1 with waited=true and empties queue.
+	beforeDrain := pokes.Load()
+	pool.releaseSubagentSlot("sa-run-1")
+	select {
+	case waited := <-q1Done:
+		if !waited {
+			t.Fatal("sa-q-1 waited = false, want true")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("sa-q-1 was not admitted after slot release")
+	}
+	if ids := pool.queuedSubagentRunIDs(); len(ids) != 0 {
+		t.Fatalf("queuedSubagentRunIDs after drain = %v, want empty", ids)
+	}
+	if pokes.Load() <= beforeDrain {
+		t.Fatalf("drain did not poke heartbeat: pokes=%d before=%d", pokes.Load(), beforeDrain)
+	}
+	pool.releaseSubagentSlot("sa-q-1")
+}

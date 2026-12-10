@@ -697,31 +697,22 @@ final class WikiDocsCopyParityTests: XCTestCase {
         assertSays(nativePage, ".presentationDetents([.medium, .large])", in: "WikiDocView.swift")
     }
 
-    /// A section's diagram (contract `docs.diagram`): drawn where the web draws it, in the web's diagram look
-    /// (docs/mocks/wiki-diagram-look) — its colours, Mermaid options, finish and turn — with its accessible name, by the
-    /// Mermaid build the web's lockfile resolves, which the app carries and both packagings ship.
+    /// A section's diagram (contract `docs.diagram`): drawn where the web draws it, with `beautiful-mermaid` in
+    /// Orbit's colours, options, finish and turn — with its accessible name, by the `beautiful-mermaid` build the
+    /// web's lockfile resolves, which the app carries and both packagings ship.
     func testADiagramIsDrawnAsTheWebDrawsIt() throws {
         let webDiagram = try web(Self.diagram)
         let nativeDiagram = try native("Views/WikiDiagram.swift")
         for line in [
             // The colours, each theme's one line.
-            "light: { fill: '#ffffff', border: '#d5d8dd', text: '#1f2329', label: '#646a73', line: '#9aa0a8', group: 'rgba(0, 0, 0, 0.035)', groupBorder: 'rgba(0, 0, 0, 0.06)' },",
-            "dark: { fill: 'rgba(255, 255, 255, 0.07)', border: 'rgba(255, 255, 255, 0.18)', text: '#c9ced5', label: '#a7adb6', line: '#6e737b', group: 'rgba(255, 255, 255, 0.035)', groupBorder: 'rgba(255, 255, 255, 0.06)' },",
-            // Mermaid's options.
-            "startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base', fontFamily,",
-            "themeVariables: { darkMode: dark, fontSize: '13px', primaryColor: c.fill, mainBkg: c.fill, primaryBorderColor: c.border, nodeBorder: c.border,",
-            "primaryTextColor: c.text, nodeTextColor: c.text, textColor: c.text, lineColor: c.line, clusterBkg: c.group, clusterBorder: c.groupBorder, titleColor: c.label },",
-            "flowchart: { useMaxWidth: false, curve: 'basis', nodeSpacing: 28, rankSpacing: 34, padding: 10, wrappingWidth: 200, minNodeWidth: 0, diagramPadding: 4 },",
-            "'.node rect { rx: 6px; ry: 6px; } .cluster rect { rx: 8px; ry: 8px; } .cluster-label span { font-size: 12px; font-weight: 600; }",
-            " .edgeLabel, .edgeLabel p, .labelBkg { background-color: transparent; font-size: 12px; color: ' + c.label + '; } .edgeLabel rect { fill: none; } .flowchart-link { stroke-width: 1.2px; }'",
+            "light: { bg: '#f7f8fa', fg: '#1f2329', line: '#8c95a3', accent: '#646a73', muted: '#57606a', surface: '#ffffff', border: '#cbd2dc' },",
+            "dark: { bg: '#17171a', fg: '#d4d9e0', line: '#7d8594', accent: '#9ba3b2', muted: '#9ba3b2', surface: '#23252b', border: '#424752' },",
+            // beautiful-mermaid options and page font.
+            "{ ...c, transparent: true, padding: 16, nodeSpacing: 22, layerSpacing: 28 };",
             "getComputedStyle(document.body).fontFamily",
-            // The finish: a group's title at its top left, the links cut out under the labels and titles.
-            "title.setAttribute('transform', 'translate(' + (Number(box.getAttribute('x')) + 10) + ', ' + (at[1] + 4) + ')');",
-            "if (width > 0 && height > 0) holes.push([x - 3, y - 1, width + 6, height + 2]);",
-            "if (outer && inner) hole(outer[0] + inner[0], outer[1] + inner[1], label.querySelector('foreignObject'));",
-            "if (title && at) hole(at[0], at[1], title.querySelector('foreignObject'));",
-            "mask.append(rect(-100000, -100000, 200000, 200000, 'white'), ...holes.map(([x, y, width, height]) => rect(x, y, width, height, 'black')));",
-            "for (const links of childrenOf(root, 'edgePaths')) links.setAttribute('mask', 'url(#' + id + ')');",
+            // The finish: strip external font imports and decode Mermaid entity codes.
+            "style.textContent.replace(/^\\s*@import\\s+url\\([^)]*\\);\\s*$/gmu, '')",
+            "child.nodeValue.replace(/#(?:quot|35|lt|gt|amp);/gu,",
             // The turn: a left-to-right flowchart, top to bottom.
             "/^flowchart LR\\n/u.test(source) ? source.replace(/^flowchart LR/u, 'flowchart TB') : null;",
         ] {
@@ -731,7 +722,7 @@ final class WikiDocsCopyParityTests: XCTestCase {
         // Which drawing shows: the turned one, only while the written one is wider than the room and it is narrower.
         assertSays(webDiagram, "drawn.turned !== null && room !== null && drawn.written.width > room && drawn.turned.width < drawn.written.width ? drawn.turned : drawn.written",
                    in: Self.diagram)
-        assertSays(nativeDiagram, "drawn.turned !== null && room > 0 && widthOf(drawn.written) > room && widthOf(drawn.turned) < widthOf(drawn.written) ? drawn.turned : drawn.written",
+        assertSays(nativeDiagram, "drawn.turned !== null && room > 0 && widthOf(drawn.written) > room && widthOf(drawn.turned) < widthOf(drawn.written)",
                    in: "WikiDiagram.swift")
         // The room is the figure's inside: the column less the 12 pt each side the drawing stands in.
         assertSays(nativeDiagram, "WikiDiagramWeb(source: source, dark: colorScheme == .dark, room: room)", in: "WikiDiagram.swift")
@@ -746,17 +737,17 @@ final class WikiDocsCopyParityTests: XCTestCase {
         assertSays(block, "WikiDiagram(source: block.text ?? \"\")", in: "WikiDocView.swift")
 
         let lock = try String(contentsOf: find("package-lock.json"), encoding: .utf8)
-        let pinned = try XCTUnwrap(lock.range(of: #""node_modules/mermaid": \{\s*"version": "[^"]+""#, options: .regularExpression),
-                                   "package-lock.json resolves no mermaid")
+        let pinned = try XCTUnwrap(lock.range(of: #""node_modules/beautiful-mermaid": \{\s*"version": "[^"]+""#, options: .regularExpression),
+                                   "package-lock.json resolves no beautiful-mermaid")
         let version = String(lock[pinned].split(separator: "\"").last ?? "")
-        let bundled = try Data(contentsOf: find(Self.app + "Resources/mermaid.min.js"))
-        XCTAssertNotNil(bundled.range(of: Data("{version:\"\(version)\"}".utf8)),
-                        "Resources/mermaid.min.js is not mermaid \(version), which package-lock.json resolves: "
-                            + "copy node_modules/mermaid/dist/mermaid.min.js over it")
+        let bundled = try Data(contentsOf: find(Self.app + "Resources/beautiful-mermaid.min.js"))
+        XCTAssertNotNil(bundled.range(of: Data("/* beautiful-mermaid \(version) */".utf8)),
+                        "Resources/beautiful-mermaid.min.js is not beautiful-mermaid \(version), which package-lock.json resolves: "
+                            + "run node scripts/build-beautiful-mermaid-bundle.mjs")
         assertSays(try String(contentsOf: find("src/macos/OrbitApp/Package.swift"), encoding: .utf8),
-                   ".copy(\"Resources/mermaid.min.js\")", in: "Package.swift")
+                   ".copy(\"Resources/beautiful-mermaid.min.js\")", in: "Package.swift")
         assertSays(try String(contentsOf: find("src/macos/scripts/build-dmg.sh"), encoding: .utf8),
-                   "Resources/mermaid.min.js", in: "build-dmg.sh")
+                   "Resources/beautiful-mermaid.min.js", in: "build-dmg.sh")
     }
 
     /// A footnote's card: its head, the words or the lines, what went wrong, where, the entry it came

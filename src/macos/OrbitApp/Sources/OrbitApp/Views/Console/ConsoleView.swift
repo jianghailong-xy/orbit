@@ -32,6 +32,7 @@ struct ConsoleView: View {
     @State private var coordinatorDeliveryTold: CoordinatorDeliveryTold?
     @State private var approvalReview: ApprovalReviewTarget?
     @State private var evidenceFiles: EvidenceFilesTarget?
+    @State private var filePreview: TextFilePreviewTarget?
     @State private var approvalReviewDrafts = ApprovalReviewDrafts()
     @State private var startingReplacementCoordinator = false
     /// Whether the reader has gone back far enough through the history for a phone's composer band to
@@ -749,7 +750,8 @@ struct ConsoleView: View {
                 // opens over the conversation on a wide shell (owner decision 2026-11-12). With
                 // the flag false (every phone) this is the app's own door, word for word.
                 .environment(\.openURL, OpenURLAction { url in
-                    appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
+                    if appModel.openHtmlPreviewLink(url, sessionID: sessionID) { return .handled }
+                    return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
                 })
                 .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
                     promotionReview = PromotionReviewTarget(id: promotionID)
@@ -796,6 +798,25 @@ struct ConsoleView: View {
                 .sheet(item: $evidenceFiles) { target in
                     EvidenceFilesPage(console: console, target: target)
                 }
+                .environment(\.openTextFilePreview, EquatableAction(id: ObjectIdentifier(console)) { target in
+                    filePreview = target
+                })
+                .monospaceOutputViewer(
+                    isPresented: Binding(
+                        get: { filePreview != nil },
+                        set: { if !$0 { filePreview = nil } }
+                    ),
+                    text: filePreview?.preview.text ?? "",
+                    lineCount: filePreview?.preview.lineCount ?? 0,
+                    title: filePreview?.title ?? "File",
+                    previewKind: filePreview?.preview.kind ?? .plain,
+                    onOpenFile: {
+                        if let target = filePreview,
+                           !FileHandoff.deliver(target.data, named: target.title, app: appModel) {
+                            appModel.showToast("Couldn't open that file", detail: target.title, tone: .error)
+                        }
+                    }
+                )
                 .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
                               store: registry.attachments)
             } else {
@@ -810,6 +831,8 @@ struct ConsoleView: View {
             // Platform work has no transcript to hydrate, and a console model for one would write
             // an empty store beside a page that never shows it.
             guard appModel.session(id: sessionID)?.isLanding != true else { return }
+            await registry.preloadOffMain(sessionID)
+            guard !Task.isCancelled else { return }
             _ = registry.model(for: sessionID, agentID: agentID)
         }
         .onChange(of: sessionID) { _, _ in
@@ -819,6 +842,7 @@ struct ConsoleView: View {
             coordinatorDeliveryTold = nil
             approvalReview = nil
             evidenceFiles = nil
+            filePreview = nil
             approvalReviewDrafts = ApprovalReviewDrafts()
             readingBack = false
             bandOpened = false
@@ -1755,6 +1779,7 @@ struct TranscriptView: View {
         // Don't send (`SubagentCardEnd`).
         .environment(\.subagentWakes, console.subagentWakes)
         .environment(\.subagentQueuedWakes, console.subagentQueuedWakes)
+        .environment(\.subagentStopAction, { console.stopSubagentRun(runID: $0) })
         // Each owner request's ending turn, for the request's card to say where it stands, with Send now.
         .environment(\.resolutionTurns, console.resolutionTurns(
             turnRunning: (app.session(id: console.sessionID)?.effectiveRunStatus ?? console.state.status) == .running))
@@ -3186,6 +3211,11 @@ private struct ScrollTracker: ViewModifier {
     /// where it reports them (a List's animated `scrollTo` read `idle` throughout on iOS 26): the
     /// geometry is followed only under a list at rest. See `TailPinning.followsGeometry`.
     @State private var scrolling = false
+    #if os(macOS)
+    /// Non-observable box recording recent discrete mouse-wheel ticks so `readerIsMoving` sees
+    /// notched wheels even when SwiftUI's `.onScrollPhaseChange` does not emit `.interacting`.
+    @State private var wheelActivity = MacWheelActivity()
+    #endif
 
     /// What the platform can say about that — see `TailPinning.ReaderEvidence`. iOS reports drags,
     /// measured with a synthesized one on the simulator: `interacting` for the finger and
@@ -3199,12 +3229,15 @@ private struct ScrollTracker: ViewModifier {
     #endif
 
     /// The reader's own movement, from the phase plus — on iOS — UIKit's unambiguous "a finger is
-    /// down", so a drag is never missed because SwiftUI happened to be animating something else.
+    /// down", and — on macOS — recent discrete mouse-wheel ticks so a notched wheel is never
+    /// missed because `.onScrollPhaseChange` stayed `.idle`.
     private var readerIsMoving: Bool {
         if readerDriven { return true }
         #if os(iOS)
         guard let v = scroll.view else { return false }
         return v.isTracking || v.isDragging
+        #elseif os(macOS)
+        return wheelActivity.isActive(at: Date())
         #else
         return false
         #endif
@@ -3212,7 +3245,7 @@ private struct ScrollTracker: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 15, iOS 18, *) {
-            content
+            let tracked = content
                 .onScrollPhaseChange { _, phase in
                     readerDriven = phase != .idle && phase != .animating
                     scrolling = phase != .idle
@@ -3255,6 +3288,13 @@ private struct ScrollTracker: ViewModifier {
                         follow()
                     }
                 }
+            #if os(macOS)
+            tracked.background {
+                MacTranscriptWheelObserver(activity: wheelActivity, onWheel: readerScrolled)
+            }
+            #else
+            tracked
+            #endif
         } else {
             content
         }

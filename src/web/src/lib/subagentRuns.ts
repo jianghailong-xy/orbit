@@ -1,4 +1,4 @@
-import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView } from '@orbit/shared';
+import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
@@ -185,7 +185,11 @@ export function indexSubagentRuns(
  * whose `delegate` calls scrolled above the loaded tail page still render `SessionAgentsStrip`, and
  * re-read whenever one starts or ends in the loaded transcript.
  */
-export function useSubagentRuns(sessionId: string, events: readonly RunEvent[]): ReadonlyMap<string, SubagentRunView> {
+export function useSubagentRuns(
+  sessionId: string,
+  events: readonly RunEvent[],
+  refreshTick = 0,
+): ReadonlyMap<string, SubagentRunView> {
   const signature = delegateRunsSignature(events);
   const [state, setState] = useState<{ sessionId: string; rows: readonly SubagentRunView[] }>({
     sessionId,
@@ -202,11 +206,39 @@ export function useSubagentRuns(sessionId: string, events: readonly RunEvent[]):
     return () => {
       closed = true;
     };
-  }, [sessionId, signature]);
+  }, [sessionId, signature, refreshTick]);
   return useMemo(
     () => (state.sessionId === sessionId ? indexSubagentRuns(state.rows, events) : NO_RUNS),
     [state, sessionId, events],
   );
+}
+
+/** Whether a SubAgent run is alive and waiting in a runner's FIFO slot queue before starting. */
+export const subagentIsQueued = (run: SubagentRunView | undefined): run is SubagentRunView & { slotWait: SubagentSlotWait } =>
+  run?.status === 'RUNNING' && run.slotWait != null;
+
+export const SUBAGENT_QUEUED_CHIP = 'queued';
+
+/** Folded single-line slot-wait status: `Waiting for a free slot on orbit-ws05 (2/2) · #1 in queue`. */
+export function subagentQueuedLine(wait: SubagentSlotWait): string {
+  const where = wait.runnerName?.trim() ? ` on ${wait.runnerName.trim()}` : '';
+  const slots = wait.limit > 0 ? ` (${wait.active}/${wait.limit})` : '';
+  const pos = wait.position != null ? ` · #${wait.position} in queue` : '';
+  return `Waiting for a free slot${where}${slots}${pos}`;
+}
+
+/** Opened detail sentence for a queued SubAgent run. */
+export function subagentQueuedDetail(wait: SubagentSlotWait): string {
+  const slots = wait.limit > 0 ? `${wait.active} of ${wait.limit} slots are in use` : 'All runner slots are in use';
+  const pos = wait.position != null ? ` · #${wait.position} in FIFO queue` : '';
+  return `${slots}${pos}. Starts automatically as soon as a slot frees.`;
+}
+
+/** `waiting 24s`, counting from when the run entered the queue. */
+export function subagentWaitingElapsed(since: string, now = Date.now()): string {
+  const at = Date.parse(since);
+  const secs = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : 0;
+  return `waiting ${wikiDuration(secs)}`;
 }
 
 /**
@@ -222,7 +254,7 @@ export function subagentMeta(run: SubagentRunView | undefined): string | null {
   if (run.effort) parts.push(run.effort);
   if (run.workspaceName) parts.push(`on ${run.workspaceName}`);
   if (run.status !== 'RUNNING' && run.endedAt) {
-    parts.push(wikiDuration((Date.parse(run.endedAt) - Date.parse(run.createdAt)) / 1000));
+    parts.push(wikiDuration((Date.parse(run.endedAt) - Date.parse(run.startedAt ?? run.createdAt)) / 1000));
   }
   return parts.length ? parts.join(' · ') : null;
 }
@@ -350,10 +382,10 @@ export function delegateRunId(content: unknown): string | null {
 export const subagentRunFailed = (run: SubagentRunView): boolean =>
   run.status === 'FAILED' || run.status === 'INTERRUPTED';
 
-/** How long a run took, once it has ended (`50s`, `4m 12s`); null while it runs. */
+/** How long a run took, once it has ended (`50s`, `4m 12s`); null while it runs. Uses startedAt when available. */
 export function subagentDuration(run: SubagentRunView): string | null {
   if (run.status === 'RUNNING' || !run.endedAt) return null;
-  return wikiDuration((Date.parse(run.endedAt) - Date.parse(run.createdAt)) / 1000);
+  return wikiDuration((Date.parse(run.endedAt) - Date.parse(run.startedAt ?? run.createdAt)) / 1000);
 }
 
 /** An engine as an Agent's chip names it: short, since the model follows it (OrbitKit's `SubagentBlock.shortName`). */
@@ -396,7 +428,9 @@ export interface AgentMachineCount {
 export interface SubagentSessionSummary {
   count: number;
   running: number;
-  /** The running ones first, then the rest, each newest first. */
+  /** Runs waiting in a runner's FIFO slot queue before starting. */
+  queued: number;
+  /** The actively executing ones first, then queued ones, then the rest, each newest first. */
   rows: SubagentRunView[];
   /** The words after "Agents" (see `subagentSessionSummary`). */
   band: string;
@@ -441,16 +475,28 @@ export function subagentSessionSummary(
   const all = [...runs];
   if (all.length === 0) return null;
   const newestFirst = (a: SubagentRunView, b: SubagentRunView) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0);
-  const going = all.filter((run) => run.status === 'RUNNING').sort(newestFirst);
+  const executing = all.filter((run) => run.status === 'RUNNING' && !run.slotWait).sort(newestFirst);
+  const waiting = all.filter((run) => run.status === 'RUNNING' && !!run.slotWait).sort(newestFirst);
+  const going = [...executing, ...waiting];
   const rows = [...going, ...all.filter((run) => run.status !== 'RUNNING').sort(newestFirst)];
   const count = all.length;
-  const running = going.length;
+  const running = executing.length;
+  const queued = waiting.length;
   const described = (run: SubagentRunView | undefined) => run?.description?.trim() ?? '';
   let band: string;
-  if (running === 0) {
+  if (running === 0 && queued === 0) {
     band = `${count}`;
+  } else if (running === 0 && queued > 0) {
+    const newest = described(waiting[0]);
+    band = !newest
+      ? `${count} · ${queued} queued`
+      : queued > 1
+        ? `${queued} queued · ${newest}`
+        : `Waiting for a free slot · ${newest}`;
+  } else if (queued > 0) {
+    band = `${running} running · ${queued} queued`;
   } else {
-    const newest = described(going[0]);
+    const newest = described(executing[0]);
     band = !newest ? `${count} · ${running} running` : running > 1 ? `${running} running · ${newest}` : newest;
   }
   const models = new Map<string, AgentModelCount>();
@@ -474,6 +520,7 @@ export function subagentSessionSummary(
   return {
     count,
     running,
+    queued,
     rows,
     band,
     models: byCount([...models.values()]),
