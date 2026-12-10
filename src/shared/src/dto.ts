@@ -956,6 +956,9 @@ export interface RunnerHeartbeatRequest {
    *  currently occupy beyond active session turns (sessionPool.subagentSlots). Kept on the runner's
    *  presence row with each beat and counted against runner.maxConcurrent; absent (0) on older runners. */
   subagentSlots?: number;
+  /** SubAgent run IDs currently waiting in FIFO order for a concurrency slot on this runner
+   *  (sessionPool.queuedSubagentRunIDs). Kept on the runner's presence row; absent when empty or on older runners. */
+  queuedSubagentRunIds?: string[];
   /** For each session this process supervises, what is executing in it right now, stated whole (plan step 1.6): the
    *  control plane replaces the session's inferred sets with the ones an entry gives, for sessions assigned to this
    *  runner, open and leased to this process (runners/runner-executing-sets.ts). A set an entry leaves out, a session
@@ -3301,6 +3304,22 @@ export interface SubagentFallbackResponse {
   exec: AgentExecConfig;
 }
 
+/** A RUNNING SubAgent run currently waiting in a runner's FIFO slot queue before starting. */
+export interface SubagentSlotWait {
+  /** The runner's display name (or workspace name) holding the queue. */
+  runnerName: string | null;
+  /** Currently occupied slots on that runner (active turns + bg jobs + executing SubAgents). */
+  active: number;
+  /** The runner's maxConcurrent limit. */
+  limit: number;
+  /** 1-based FIFO position in the runner's subagent queue; null when position is not yet known. */
+  position: number | null;
+  /** Total SubAgents currently queued on that runner (at least 1 when queued). */
+  queuedTotal: number;
+  /** ISO timestamp when the run entered the queue (the run's createdAt). */
+  since: string;
+}
+
 /**
  * One SubAgent run as a client reads it (`GET /sessions/:id/subagents`), keyed by the `delegate` call it
  * belongs to: what the transcript's SubAgent block shows beside the call — tier, model, Why, time and cost.
@@ -3352,7 +3371,12 @@ export interface SubagentRunView {
   label: string | null;
   phase: string | null;
   createdAt: string;
+  /** When execution actually started (claimedAt for remote runs, or when a queued local run got a slot).
+   *  Absent or null on older rows and while still waiting for a slot. */
+  startedAt?: string | null;
   endedAt: string | null;
+  /** Non-null while status === 'RUNNING' and the run is waiting for a free slot in the runner's FIFO pool. */
+  slotWait?: SubagentSlotWait | null;
 }
 
 /**
@@ -3888,6 +3912,8 @@ export interface SubagentRunUpdateRequest {
   status: SubagentRunStatus;
   /** The parent is owed a wake when the run ends; the server files it (`<orbit-subagent-finished>`). */
   wake?: boolean;
+  /** Local SubAgent left the runner's FIFO slot queue and began executing (with status === 'RUNNING'). */
+  started?: boolean;
   /** What was handed back to the parent, truncated by the server. */
   resultSummary?: string;
   /** Paths the child's edit tools wrote, as the runner collected them. */
@@ -4431,6 +4457,8 @@ export interface SessionSlotWait {
   active: number;
   heldByJobs: number;
   limit: number;
+  /** How many SubAgents are waiting ahead in FIFO on the runner; absent or 0 when none. */
+  queuedSubagents?: number;
 }
 
 /** The session's status after a slot return: RUNNING when a turn in flight kept the slot, which the runner keeps too. */

@@ -838,6 +838,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /sessions/:id/background/jobs/:jobId/stop': {
     request: (of) => ({ params: { id: of.sessionId, jobId: TENANT_ISOLATION_BG_JOB_ID }, body: {} }),
   },
+  'POST /sessions/:id/subagents/:runId/stop': {
+    request: (of) => ({ params: { id: of.sessionId, runId: of.sessionId }, body: {} }),
+  },
   'GET /sessions/:id/events': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/page': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/permission-mode-changes': { request: (of) => ({ params: { id: of.sessionId } }) },

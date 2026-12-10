@@ -176,6 +176,7 @@ test('every heartbeat upserts the runner’s presence row: the process, HTTP, no
     processId: LEASE_OWNER, gatewayId: null, lastBeatAt: beat, linkState: 'HTTP', factsHash: null, reconcileHash: null,
     backgroundJobSessionIds: [],
     subagentSlots: 0,
+    queuedSubagentRunIds: [],
   });
   assert.deepEqual(write.create, { runnerId: RUNNER_ID, ...write.update });
 });
