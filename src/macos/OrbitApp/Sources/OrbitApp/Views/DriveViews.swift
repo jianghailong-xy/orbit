@@ -225,7 +225,7 @@ private struct DriveListColumn: View {
                                      enabled: !model.searching && entry.isFolder,
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
-            .width(min: 160, ideal: 320)
+            .width(min: 120, ideal: 320)
             // Who last wrote it, as the web's (board drive-mac-web-list ①): it gives way first.
             TableColumn("Last written by") { entry in
                 writerCell(entry)
@@ -255,7 +255,8 @@ private struct DriveListColumn: View {
             .width(min: 110, ideal: 170)
             .customizationID("folder")
             .disabledCustomizationBehavior(.all)
-            // Size and Modified keep the web's widths (96, 120) with their values to the right; Name takes the rest.
+            // Size and Modified keep the web's widths (96, 120) with their values to the right; Name takes the rest. Their
+            // minimums stay low: the table's minimum is the window's, and a narrow pane with details must still fit.
             TableColumn("Size") { entry in
                 Text(DriveLogic.sizeColumn(entry, folderCount: model.folderCounts[entry.id]))
                     .font(.orbitListTitle)
@@ -269,7 +270,7 @@ private struct DriveListColumn: View {
                                      enabled: !model.searching && entry.isFolder,
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
-            .width(96)
+            .width(min: 56, ideal: 96, max: 96)
             TableColumn("Modified") { entry in
                 Text(DriveLogic.formatWhen(DriveLogic.modifiedAt(entry)))
                     .font(.orbitListTitle)
@@ -282,7 +283,7 @@ private struct DriveListColumn: View {
                                      enabled: !model.searching && entry.isFolder,
                                      folderName: entry.name, drag: rowDrag, model: model)
             }
-            .width(120)
+            .width(min: 64, ideal: 120, max: 120)
             // The web's row end (board ②): Download on a file and ⋯, shown on the pointer's row and the selected ones.
             TableColumn("") { entry in
                 rowActions(entry)
@@ -291,7 +292,7 @@ private struct DriveListColumn: View {
                     .background { hoverRow(entry) }
                     .opacity(dragDim(entry))
             }
-            .width(64)
+            .width(56)
         } rows: {
             ForEach(model.rows) { entry in
                 TableRow(entry)
@@ -879,6 +880,14 @@ private struct DriveTableFit: NSViewRepresentable {
             table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
             table.enclosingScrollView?.hasHorizontalScroller = false
             table.sizeToFit()
+            // Name stops at its minimum; the columns after it then give way, so nothing scrolls sideways.
+            let clip = table.enclosingScrollView?.contentView.bounds.width ?? table.frame.width
+            var over = table.frame.width - clip
+            for column in table.tableColumns.dropFirst() where !column.isHidden && over > 0 {
+                let cut = min(over, column.width - column.minWidth)
+                column.width -= cut
+                over -= cut
+            }
         }
     }
 

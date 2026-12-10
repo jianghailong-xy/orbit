@@ -555,8 +555,8 @@ final class DriveLogicTests: XCTestCase {
     }
 
     func testWriterColumnGivesWayAsOnTheWeb() {
-        XCTAssertTrue(DriveLogic.showsWriterColumn(listWidth: 688, detailsShown: false, searching: false))
-        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 687, detailsShown: false, searching: false))
+        XCTAssertTrue(DriveLogic.showsWriterColumn(listWidth: 780, detailsShown: false, searching: false))
+        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 779, detailsShown: false, searching: false))
         XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 1200, detailsShown: true, searching: false))
         XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 1200, detailsShown: false, searching: true))
     }

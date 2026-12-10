@@ -220,8 +220,9 @@ public enum DriveLogic {
         return (true, sessionTitle.flatMap(firstLine) ?? "a session")
     }
 
-    /// Below this list width the Last written by column goes first, as the web's `@container (max-width: 687px)`.
-    public static let writerColumnMinListWidth: Double = 688
+    /// Below this list width the Last written by column goes first, as the web's `@container (max-width: 687px)` plus
+    /// the Mac table's gaps between columns (about 17 each): at 688 it left Name at its minimum.
+    public static let writerColumnMinListWidth: Double = 780
 
     /// Whether the list shows Last written by: not in a search (its Folder column stands there), not while a file's
     /// details are on screen (the web's `no-writer`; the details say it), and not in a list too narrow for it.
