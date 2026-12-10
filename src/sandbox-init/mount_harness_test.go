@@ -130,13 +130,17 @@ func (p *testPeer) read() {
 	}
 }
 
-// deliver answers a PING (when autoPong) or queues the message; false once the peer cannot write.
+// deliver answers a PING (when autoPong) or queues the message; false once the peer cannot write. A
+// BARRIER with id 0 answers no barrier: it is the daemon's sign of life past sixteen unanswered PINGs.
 func (p *testPeer) deliver(m *mountMessage) bool {
 	if m.Type == msgTypePing {
 		p.pings.Add(1)
 		if p.autoPong.Load() {
 			return p.write(&mountMessage{Type: msgTypePong, Body: m.Body}) == nil
 		}
+		return true
+	}
+	if m.Type == msgTypeBarrier && m.ID == 0 {
 		return true
 	}
 	p.events <- m

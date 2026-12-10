@@ -465,3 +465,53 @@ func TestMountPingsWhileTheRunnerStillSends(t *testing.T) {
 		}
 	}
 }
+
+// Sixteen unanswered PINGs cover 4 s, and live on .3 the PONGs trailed a 5.5 MB TREE at 0.35 MB/s by
+// 15 s. Past them the daemon stays heard by a BARRIER with id 0, which answers no barrier of the
+// runner's: one on each tick that follows a message from the runner, and none while the runner is
+// silent, so the runner's 10 s still finds a stream that has died.
+func TestMountKeepaliveAtThePingLimit(t *testing.T) {
+	d := newMountDaemon([16]byte{}, testOpen(), 4<<30)
+	now := time.Now()
+	d.now = func() time.Time { return now }
+	d.stream = &mountStream{} // no writer: what the daemon sends stays queued
+	sent := func() (pings, keepalives int) {
+		for _, m := range d.stream.queue {
+			switch {
+			case m.Type == msgTypePing:
+				pings++
+			case m.Type == msgTypeBarrier && m.ID == 0:
+				keepalives++
+			default:
+				t.Fatalf("the daemon sent type %d id %d", m.Type, m.ID)
+			}
+		}
+		d.stream.queue = nil
+		return pings, keepalives
+	}
+	tick := func(heard bool) {
+		now = now.Add(mountPingPeriod)
+		d.heardSincePing = d.heardSincePing || heard // as the stream's reader marks a runner message
+		d.tick()
+	}
+	for range 40 { // 10 s of TREE chunks, and no PONG
+		tick(true)
+	}
+	if pings, keepalives := sent(); pings != maxWaitingPings || len(d.pings) != maxWaitingPings || keepalives != 40-maxWaitingPings {
+		t.Fatalf("%d PINGs (%d unanswered) and %d keepalives while the runner sent", pings, len(d.pings), keepalives)
+	}
+	for range 40 {
+		tick(false)
+	}
+	if pings, keepalives := sent(); pings != 0 || keepalives != 0 {
+		t.Fatalf("%d PINGs and %d keepalives with the runner silent", pings, keepalives)
+	}
+	for clock := range d.pings { // a PONG, which is a message from the runner too
+		delete(d.pings, clock)
+		break
+	}
+	tick(true)
+	if pings, keepalives := sent(); pings != 1 || keepalives != 0 {
+		t.Fatalf("%d PINGs and %d keepalives after a PONG", pings, keepalives)
+	}
+}

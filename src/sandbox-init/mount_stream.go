@@ -193,7 +193,7 @@ type mountDaemon struct {
 	pings                                  map[int64]time.Time
 	confirmed, lastHeard, lost, drainUntil time.Time
 	refused, ended, accessEnosys           bool
-	heardSincePing                         bool // a runner message arrived after the last PING went
+	heardSincePing                         bool // a runner message arrived after the last PING or keepalive went
 	ready, end                             chan struct{}
 	statfs                                 *statfsBody
 	statfsAt                               time.Time
@@ -429,6 +429,12 @@ func (d *mountDaemon) tick() {
 		d.pings[p] = now
 		d.heardSincePing = false
 		d.send(mountMessage{Type: msgTypePing, Body: &pingBody{Clock: p}})
+	// Sixteen cover 4 s, and a PONG can come later than that and the runner's 10 s together (live: 15 s
+	// behind a 5.5 MB TREE at 0.35 MB/s). So past them, while the runner's messages arrive, a BARRIER
+	// with id 0 (the runner's ids count from 1) answers nothing and keeps the daemon heard.
+	case d.stream != nil && d.heardSincePing:
+		d.heardSincePing = false
+		d.send(mountMessage{Type: msgTypeBarrier, Body: &struct{}{}})
 	}
 }
 
