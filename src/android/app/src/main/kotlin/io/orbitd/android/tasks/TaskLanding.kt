@@ -4,8 +4,6 @@ import io.orbitd.android.core.cards.LandingCheckCopy
 
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
-import io.orbitd.android.navigation.Destination
-import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.projects.ProjectTime
 import io.orbitd.android.taskprojects.SharePanelCopy
@@ -76,8 +74,6 @@ object TaskLandingCopy {
     const val heartbeatLabel = "Heartbeat"
     const val finishedLabel = "Finished"
 
-    /** The one press in the section: the way into the landing session this generation belongs to. */
-    const val openLanding = "Open landing"
 }
 
 /** One task's newest LAND_TASK generation, as the read model's own row says it (§2.7a). */
@@ -95,8 +91,6 @@ internal data class LandTaskView(
     /** `blockingReason.summary`: why the attempt waits or where it stopped, in the server's words. */
     val blockingReason: String? = null,
     val blockingCode: String? = null,
-    /** The landing session of this generation (§2.9 LS6); absent on a server that predates the field. */
-    val landingSessionId: String? = null,
     /** The pull request this landing waits on or ended in (design §8); null without one and from a server that predates it. */
     val pullRequest: JsonObject? = null,
 ) {
@@ -117,7 +111,6 @@ internal data class LandTaskView(
                 finishedAt = job.text("finishedAt"),
                 blockingReason = job.obj("blockingReason")?.text("summary"),
                 blockingCode = job.obj("blockingReason")?.text("code"),
-                landingSessionId = job.text("landingSessionId")?.takeIf { it.isNotEmpty() },
                 pullRequest = job.obj("pullRequest"),
             )
         }
@@ -144,8 +137,6 @@ internal data class TaskLandingStatus(
     val reason: String?,
     val receipt: String?,
     val facts: List<Fact>,
-    /** The landing session this task's newest generation belongs to, which `Open landing ›` opens. */
-    val landingSessionId: String?,
     val pullRequest: JsonObject? = null,
     val targetRef: String? = null,
 ) {
@@ -208,7 +199,6 @@ internal object TaskLandingLogic {
             reason = reason,
             receipt = receiptLine,
             facts = facts(job, zone),
-            landingSessionId = job?.landingSessionId,
             pullRequest = job?.pullRequest,
             targetRef = job?.targetRef,
         )
@@ -240,8 +230,6 @@ internal object TaskLandingLogic {
         else -> null
     }
 
-    /** Where `Open landing ›` goes: the landing session's own page, or nowhere on a server that named none. */
-    fun route(status: TaskLandingStatus): OrbitRoute? = status.landingSessionId?.let { OrbitRoute(Destination.SESSION, it) }
 
     /** The claim lease the project page reads a heartbeat against when the server sends no verdict. */
     private const val CLAIM_STALE_MS = 10 * 60_000L

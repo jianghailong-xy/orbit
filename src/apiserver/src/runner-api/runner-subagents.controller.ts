@@ -301,6 +301,17 @@ export class RunnerSubagentsController {
     }, loggedRetry(this.logger, 'runnerSubagents.recordWakeOwed'));
   }
 
+  private async recordStartedAt(sessionId: string, runId: string): Promise<{ status: string; stamped: boolean } | null> {
+    const row = await this.prisma.subagentRun.findFirst({ where: { id: runId, sessionId }, select: { status: true, startedAt: true } });
+    if (!row) return null;
+    if (row.status !== 'RUNNING' || row.startedAt) return { status: row.status, stamped: false };
+    const updated = await this.prisma.subagentRun.updateMany({
+      where: { id: runId, sessionId, status: 'RUNNING', startedAt: null },
+      data: { startedAt: new Date() },
+    });
+    return { status: row.status, stamped: updated.count > 0 };
+  }
+
   /** File a run's owed wake now, after the transaction that made it owed. A failure is the sweep's to retry. */
   private async fileWake(runId: string): Promise<void> {
     if (!this.sessions) return;
@@ -859,9 +870,10 @@ export class RunnerSubagentsController {
           delete current.permissionModeSubstitution;
           Object.assign(current, attemptSubstitution(built));
         }
+        const now = new Date();
         await tx.subagentRun.update({
           where: { id: run.id },
-          data: { claimedAt: new Date(), ...(current ? { attempts: attempts as unknown as Prisma.InputJsonValue } : {}) },
+          data: { claimedAt: now, ...(run.startedAt ? {} : { startedAt: now }), ...(current ? { attempts: attempts as unknown as Prisma.InputJsonValue } : {}) },
         });
         substitutionLine = subagentSubstitutionLine(run.sessionId, run.id, built);
       }
@@ -889,6 +901,7 @@ export class RunnerSubagentsController {
       await this.fileWake(runId);
       throw new ConflictException({ code: 'SUBAGENT_TARGET_CANNOT_RUN', message: outcome.refusal });
     }
+    this.realtime?.publishQueuedTurnsChanged(sessionId);
     return outcome.claim!;
   }
 
@@ -992,7 +1005,10 @@ export class RunnerSubagentsController {
       if (!run.stopRequestedAt) await tx.subagentRun.update({ where: { id: run.id }, data: { stopRequestedAt: new Date() } });
       return { answer: { runId, status: 'RUNNING' as SubagentRunStatus, applied: !run.stopRequestedAt }, ended: false, target: run.targetRunnerId };
     }, loggedRetry(this.logger, 'runnerSubagents.stopRemoteSubagentRun'));
-    if (outcome.ended) await this.fileWake(runId);
+    if (outcome.ended) {
+      await this.fileWake(runId);
+      this.realtime?.publishQueuedTurnsChanged(sessionId);
+    }
     if (outcome.target) this.realtime?.markRunnerChanged(outcome.target);
     return outcome.answer;
   }
@@ -1296,8 +1312,16 @@ export class RunnerSubagentsController {
   ): Promise<SubagentRunUpdateResponse> {
     await this.assertParentOfRunner(sessionId, runner);
     if (dto.status === 'RUNNING') {
-      if (dto.wake !== true) {
-        throw new BadRequestException('a RUNNING report only says the waiting call stopped waiting: send wake: true');
+      if (dto.wake !== true && dto.started !== true) {
+        throw new BadRequestException('a RUNNING report must set wake: true or started: true');
+      }
+      if (dto.started === true) {
+        const started = await this.recordStartedAt(sessionId, runId);
+        if (!started) throw new NotFoundException('SubAgent run not found');
+        if (started.stamped) this.realtime?.publishQueuedTurnsChanged(sessionId);
+        if (dto.wake !== true) {
+          return { runId, status: started.status as SubagentRunStatus, applied: started.status === 'RUNNING' };
+        }
       }
       const row = await this.recordWakeOwed(sessionId, runId);
       if (!row) throw new NotFoundException('SubAgent run not found');
@@ -1381,7 +1405,10 @@ export class RunnerSubagentsController {
     }
     // A trial its last attempt held ends with the run (§6.5): cleared above when it was admitted, due again otherwise.
     if (answer.applied && 'last' in answer && answer.ownerId) await this.releaseAttemptTrial(answer.ownerId, runId, answer.last);
-    if (answer.applied) await this.fileWake(runId);
+    if (answer.applied) {
+      await this.fileWake(runId);
+      this.realtime?.publishQueuedTurnsChanged(sessionId);
+    }
     const { last: _last, ownerId: _ownerId, ranOn: _ranOn, ...reply } =
       answer as SubagentRunUpdateResponse & { last?: unknown; ownerId?: unknown; ranOn?: unknown };
     return reply;

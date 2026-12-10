@@ -270,6 +270,7 @@ func sendHeartbeatCycle(
 	request.Sessions = sessions
 	request.IdleCapacity, request.BackgroundJobSessionIDs = pool.admissionOccupancy()
 	request.SubagentSlots = pool.subagentSlots()
+	request.QueuedSubagentRunIDs = pool.queuedSubagentRunIDs()
 	// Taken before the probes are read: an event the probes miss was observed after them, so its TS is no earlier
 	// than this (session_executing.go).
 	executingAt := time.Now().UnixMilli()

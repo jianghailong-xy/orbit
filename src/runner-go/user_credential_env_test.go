@@ -107,7 +107,19 @@ func userTokenEnvCases() []userTokenEnvCase {
 			},
 		},
 		{
-			name: "opencode", sites: []string{"opencode.go runOpenCodeTurn"}, holds: inherited,
+			// The fake engine prints no ready line, so the start reports an error; the environment it was
+			// started with is what this case reads.
+			name: "kimi server", sites: []string{"kimi_server.go startKimiServer"}, holds: inherited,
+			env: func(t *testing.T, job *ClaimedSession, dir string) []string {
+				capture := fakeEngineCapturingEnv(t, providerKimi)
+				if c, err := startKimiServer(context.Background(), job, dir, filepath.Join(dir, "kimi-home"), ignore); err == nil {
+					t.Cleanup(c.close)
+				}
+				return readCapturedEnv(t, capture)
+			},
+		},
+		{
+			name: "opencode", sites: []string{"opencode.go openCodeBaseEnv"}, holds: inherited,
 			env: func(t *testing.T, job *ClaimedSession, dir string) []string {
 				capture := fakeEngineCapturingEnv(t, providerOpenCode)
 				runOpenCodeTurn(context.Background(), job, dir, dir, "work", nil, ignore)

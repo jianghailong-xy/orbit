@@ -23,6 +23,8 @@ internal class OwnerRequestFixture {
     val held = ConcurrentHashMap<String, JsonObject>()
     /** The secret door's refusal, when a test wants one. */
     @Volatile var refuseSecret: String? = null
+    /** `GET /account-secrets`: the saved secrets' rows, by label only. */
+    @Volatile var savedSecrets: String = "[]"
     /** Settings › Translation: done and decline refuse the owner's words 422 TRANSLATION_FAILED unless sent as written. */
     @Volatile var refuseUntranslated = false
     /** SETTINGS_CHANGE: Save changes is refused 409 SETTINGS_STALE, and `GET /users/me` as the account answers (with its `changedBy`). */
@@ -43,7 +45,7 @@ internal class OwnerRequestFixture {
                 val parts = path.removePrefix("/api/").split('/')
                 return when {
                     path == "/api/auth/login" -> json(200, """{"accessToken":"or-access","refreshToken":"or-refresh","user":{"id":"u","email":"u@example.test","name":"U"}}""")
-                    path == "/api/account-secrets" -> json(200, """{"secrets":[]}""")
+                    path == "/api/account-secrets" -> json(200, """{"secrets":$savedSecrets}""")
                     path == "/api/users/me" -> json(200, me.toString())
                     path == "/api/users/me/preferences" && request.method == "PATCH" -> json(200, me.toString())
                     parts.first() == "tasks" -> json(200, """{"id":"${parts[1]}","title":"Ship the login page"}""")
@@ -84,6 +86,7 @@ internal class OwnerRequestFixture {
                                 ?: JsonObject(row + buildJsonObject { putJsonObject("secretGrant") {
                                     put("state", "PENDING_DELIVERY"); put("exposure", "ENV"); put("expiresAt", Instant.now().plusSeconds(86_400).toString())
                                     put("runnerOnline", true)
+                                    (body["keys"] as? JsonArray)?.let { put("keyCount", it.size) }
                                 } })
                             else -> return json(404, "{}")
                         }
@@ -185,6 +188,20 @@ internal class OwnerRequestFixture {
                     addJsonObject { put("sessionId", "01a0d6a9-d763-70e1-b4cf-8793e971b5cc"); put("title", "Audit dark mode") }
                 }
             }
+        }
+
+        const val KEY_PAIR_ID = "01a0d6a9-d763-70e1-b4cf-8793e971b508"
+
+        /** A SECRET request asking for two keys (docs/mocks/owner-request-multi-secret): an R2 access key ID and its secret. */
+        fun keyPair() = request(KEY_PAIR_ID, "SECRET", "Cloudflare R2 keys for the backup bucket",
+            "The nightly backup uploads to R2. I need the access key ID and its secret to run `rclone sync` against `orbit-backups`.", 2) {
+            putJsonObject("secretSpec") { put("name", "Access key ID"); put("runnerId", RUNNER); put("envVar", "R2_ACCESS_KEY_ID") }
+            putJsonArray("secretSpecs") {
+                addJsonObject { put("name", "Access key ID"); put("envVar", "R2_ACCESS_KEY_ID") }
+                addJsonObject { put("name", "Secret access key"); put("envVar", "R2_SECRET_ACCESS_KEY") }
+            }
+            put("secretScope", "TASK"); put("secretGrant", JsonNull)
+            put("ifUnanswered", "tonight’s backup is skipped.")
         }
 
         fun confirm() = request(CONFIRM_ID, "CONFIRM", "Confirm the DNS change", "The new records point the app at the new load balancer.", 45) {}

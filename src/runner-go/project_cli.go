@@ -44,6 +44,10 @@ Usage:
   orbit project request-promotion PROJECT_ID --reason TEXT [--json]
   orbit project request-done PROJECT_ID --judgment TEXT (--gaps JSON | --gaps-file -) [--json]
   orbit project request-reopen PROJECT_ID --why TEXT --planned-work TEXT [--json]
+  orbit project landing-policy PROJECT_ID [--json]
+  orbit project landings PROJECT_ID [--candidate-id ID] [--state STATE] [--json]
+  orbit project landing-propose PROJECT_ID (--policy-text TEXT | --policy-text-file -) --reason TEXT [--authority AUTOMATIC|ASK_OWNER] [--hard-guardrails JSON] [--json]
+  orbit project landing-submit PROJECT_ID (--task-ids ID1,ID2 | --commits JSON) [--note TEXT] [--json]
   orbit project merge-evidence PROJECT_ID --requirement-id ID --target-branch REF --content-hash SHA256 [options]
   orbit project skip-merge-check PROJECT_ID TASK_ID --reason TEXT [--json]
   orbit project create --title TITLE [options]
@@ -214,7 +218,8 @@ Usage:
   orbit project request-start PROJECT_ID [--line PROJECT_BRANCH|MAIN]
       --max-concurrent-tasks N --why TEXT [--project-branch-name REF] [--upstream-ref REF]
       [--merge-check-command CMD] [--merge-check-timeout-seconds N]
-      [--landing-check-command CMD] [--landing-check-timeout-seconds N] [--json]
+      [--landing-check-command CMD] [--landing-check-timeout-seconds N]
+      [--landing-policy JSON | --landing-policy-file PATH|-] [--json]
 
 Until the owner starts the project, task_start is refused for its tasks; this puts the start in front
 of them. Run it once the plan is written: the criteria stated, the work filed as tasks under the
@@ -254,6 +259,12 @@ Options:
   --merge-check-timeout-seconds N  that check's budget in seconds — how long it may run on the
                                  combined tree before the landing is stopped; leave it out for the
                                  one-hour default
+  --landing-policy JSON          the landing policy you suggest, sealed when the owner presses Start:
+                                 {"policyText":"...","authority":"ASK_OWNER","hardGuardrails":[...]}
+                                 (policyText required; authority AUTOMATIC or ASK_OWNER; upstreamRef
+                                 optional). For a repository-backed project, in place of
+                                 --merge-check-command
+  --landing-policy-file PATH|-   read that JSON object from a file, or from stdin with -
   --why TEXT                     one sentence, shown to the owner on the card (required)
   --json                         emit compact JSON
 `,
@@ -285,6 +296,82 @@ Options:
                         "coordinatorChecked":"...","evidenceRefs":["..."]}]
   --gaps-file -       read the gaps array from stdin
   --json              emit compact JSON
+`,
+	"landing-policy": `orbit project landing-policy — read the landing policy a project's work is verified and landed by
+
+Usage:
+  orbit project landing-policy PROJECT_ID [--json]
+
+The policy the owner sealed at Start (Agent-First Landing): its policyRevision, authority
+(AUTOMATIC lands when the Policy Gate passes, ASK_OWNER asks the owner first), policyText,
+hardGuardrails, upstreamRef and confirmedAt. Read it before you propose a change with
+` + "`orbit project landing-propose`" + `.
+
+Logged in as yourself it calls GET /projects/PROJECT_ID/landing-policy, the full policy view.
+Inside a session it prints the landingPolicy that ` + "`orbit project get`" + ` serves, which is null when
+the project has no policy yet.
+
+Options:
+  --json            emit compact JSON
+`,
+	"landings": `orbit project landings — read a project's landing candidates, plans, steps and verdicts
+
+Usage:
+  orbit project landings PROJECT_ID [--candidate-id ID] [--state STATE] [--json]
+
+The newest landing candidates (at most 50) beside the project's landingPolicy: each candidate's
+state, its Inspection Plan with every step's status and liveness (quiet, quietSeconds), the
+checks the Policy Agent explicitly skipped and why, its gate verdict and summary, and the landed
+SHA once it lands. This is the read behind project_landing_get.
+
+Inside a session it is read as that session, which must belong to the project. Logged in as
+yourself it calls the user route.
+
+Options:
+  --candidate-id ID   read one candidate
+  --state STATE       only candidates in that state (PREPARING, PLANNING, VERIFYING, JUDGING,
+                      AWAITING_OWNER, LANDING, PULL_REQUEST, LANDED, CONFLICT, FAILED, DECLINED,
+                      CANCELLED, SUPERSEDED)
+  --json              emit compact JSON
+`,
+	"landing-propose": `orbit project landing-propose — propose a change to a project's sealed landing policy
+
+Usage:
+  orbit project landing-propose PROJECT_ID (--policy-text TEXT | --policy-text-file -) --reason TEXT
+      [--authority AUTOMATIC|ASK_OWNER] [--hard-guardrails JSON] [--json]
+
+Files a landing policy change for the account owner to confirm (the request behind
+landing_policy_propose_change). Nothing on the policy changes until they confirm it in the Orbit
+app, and you are told when they answer. Read the current policy first with
+` + "`orbit project landing-policy PROJECT_ID`" + `. Only the conversation the project is coordinated from
+may propose (ORBIT_SESSION_ID).
+
+Options:
+  --policy-text TEXT        the proposed replacement policy text (required, or --policy-text-file)
+  --policy-text-file -      read the policy text from stdin
+  --reason TEXT             why the policy should change, shown to the owner (required)
+  --authority AUTHORITY     AUTOMATIC or ASK_OWNER; leave it out to keep the current one
+  --hard-guardrails JSON    the proposed guardrails, a JSON array of {"kind":"SHELL","name":"...",
+                            "command":"..."} or {"kind":"REQUIRE_GITHUB_PR"}
+  --json                    emit compact JSON
+`,
+	"landing-submit": `orbit project landing-submit — submit finished work as a landing candidate
+
+Usage:
+  orbit project landing-submit PROJECT_ID (--task-ids ID1,ID2 | --commits JSON) [--note TEXT] [--json]
+
+Submits one task, or a batch of tasks or commits, as one Landing Candidate for the project's
+upstream branch (the request behind landing_submit_candidate). Orbit prepares the candidate tree,
+the Policy Gate plans and runs the checks the landing policy asks for, judges the results, and
+then lands it, or asks the owner first under ASK_OWNER. Follow it with
+` + "`orbit project landings PROJECT_ID --candidate-id ID`" + `. Only the conversation the project is
+coordinated from may submit (ORBIT_SESSION_ID).
+
+Options:
+  --task-ids ID1,ID2   the DONE tasks to land together, comma-separated
+  --commits JSON       explicit source commits instead: [{"sha":"<40 hex>","taskId":"...","ref":"..."}]
+  --note TEXT          why this batch is ready to land
+  --json               emit compact JSON
 `,
 	"request-reopen": `orbit project request-reopen — ask the account owner to reopen a DONE or CANCELLED project
 
@@ -582,7 +669,15 @@ func cmdProjectCLI(args []string, in io.Reader, out io.Writer) error {
 	case "resolve-blocker":
 		return cliProjectResolveBlocker(args[1:], out)
 	case "request-start":
-		return cliProjectRequestStart(args[1:], out)
+		return cliProjectRequestStart(args[1:], in, out)
+	case "landing-policy":
+		return cliProjectLandingPolicy(args[1:], out)
+	case "landings":
+		return cliProjectLandings(args[1:], out)
+	case "landing-propose":
+		return cliProjectLandingPropose(args[1:], in, out)
+	case "landing-submit":
+		return cliProjectLandingSubmit(args[1:], out)
 	case "request-done":
 		return cliProjectRequestDone(args[1:], in, out)
 	case "request-reopen":
@@ -968,7 +1063,7 @@ func cliProjectSkipMergeCheck(args []string, out io.Writer) error {
 // It acts for the conversation it runs in, as ask_owner does: the server compares the acting session
 // with the project's coordinator pointer, so a terminal outside a session has nothing to ask with and
 // is told so here rather than by a 403.
-func cliProjectRequestStart(args []string, out io.Writer) error {
+func cliProjectRequestStart(args []string, in io.Reader, out io.Writer) error {
 	id, rest := peelLeadingID(args)
 	fs := newCLIFlagSet("orbit project request-start")
 	line := fs.String("line", "", "where finished tasks land: PROJECT_BRANCH or MAIN")
@@ -979,6 +1074,8 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	landingCheck := fs.String("landing-check-command", "", "the project landing check (empty falls back to the merge check)")
 	landingTimeout := fs.Int("landing-check-timeout-seconds", 0, "the landing check budget in seconds")
 	mergeCheckTimeout := fs.Int("merge-check-timeout-seconds", 0, "that check's budget in seconds")
+	landingPolicy := fs.String("landing-policy", "", "the landing policy as a JSON object: {policyText, authority?, hardGuardrails?, upstreamRef?}")
+	landingPolicyFile := fs.String("landing-policy-file", "", "read the landing policy JSON object from a file, or stdin (-)")
 	why := fs.String("why", "", "one sentence, shown to the owner on the card")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(rest); err != nil {
@@ -1016,6 +1113,20 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	}
 	if flagWasSet(fs, "landing-check-timeout-seconds") {
 		fields["landingCheckTimeoutSeconds"] = *landingTimeout
+	}
+	if flagWasSet(fs, "landing-policy") && flagWasSet(fs, "landing-policy-file") {
+		return fmt.Errorf("--landing-policy and --landing-policy-file cannot be used together")
+	}
+	if flagWasSet(fs, "landing-policy") {
+		// A JSON string, which projectStartRequestBody parses and checks as it does the tool's.
+		fields["landingPolicy"] = *landingPolicy
+	}
+	if flagWasSet(fs, "landing-policy-file") {
+		text, err := readCLIFileOrStdin(in, *landingPolicyFile, "landing-policy")
+		if err != nil {
+			return err
+		}
+		fields["landingPolicy"] = text
 	}
 	body, err := projectStartRequestBody(fields)
 	if err != nil {
@@ -1794,6 +1905,196 @@ func cliProjectRequestPromotion(args []string, out io.Writer) error {
 	raw, err := runner.requestPromotion(sessionID, id, strings.TrimSpace(*reason))
 	if err != nil {
 		return err
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// readCLIFileOrStdin reads a --*-file flag that takes a path, or - for stdin.
+func readCLIFileOrStdin(in io.Reader, file, field string) (string, error) {
+	if file == "-" {
+		text, _, err := readCLIText(in, "", false, "-", true, field)
+		return text, err
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", fmt.Errorf("read --%s-file: %w", field, err)
+	}
+	return string(b), nil
+}
+
+// projectCLISession is the conversation a session-scoped project command acts for, or why there is none.
+func projectCLISession(command string) (string, error) {
+	sessionID := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID"))
+	if sessionID == "" {
+		return "", fmt.Errorf("orbit project %s acts as the conversation that coordinates the project "+
+			"(ORBIT_SESSION_ID), and there is none here: run it from inside that session", command)
+	}
+	return sessionID, nil
+}
+
+// cliProjectLandingPolicy reads a project's landing policy: the full view on the person's route, the
+// landingPolicy summary project_get serves on the runner's.
+func cliProjectLandingPolicy(args []string, out io.Writer) error {
+	id, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit project landing-policy")
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("project id is required")
+	}
+	t, err := cliProjectTransport()
+	if err != nil {
+		return err
+	}
+	raw, err := t.getProjectLandingPolicy(id)
+	if err != nil {
+		return fmt.Errorf("read landing policy: %w", err)
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// cliProjectLandings is the CLI half of project_landing_get: one GET, the body passed through.
+func cliProjectLandings(args []string, out io.Writer) error {
+	id, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit project landings")
+	candidateID := fs.String("candidate-id", "", "read one candidate")
+	state := fs.String("state", "", "only candidates in that state")
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("project id is required")
+	}
+	t, err := cliProjectTransport()
+	if err != nil {
+		return err
+	}
+	sessionID := ""
+	if _, runner := t.(*Transport); runner {
+		// The runner route reads as a session of the project, as `orbit project integration` does.
+		if sessionID, err = projectCLISession("landings"); err != nil {
+			return fmt.Errorf("%w, or `orbit login` first", err)
+		}
+	}
+	raw, err := t.getProjectLandings(sessionID, id, strings.TrimSpace(*candidateID), strings.TrimSpace(*state))
+	if err != nil {
+		return fmt.Errorf("read project landings: %w", err)
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// cliProjectLandingPropose is the CLI half of landing_policy_propose_change, with the same body.
+func cliProjectLandingPropose(args []string, in io.Reader, out io.Writer) error {
+	id, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit project landing-propose")
+	policyText := fs.String("policy-text", "", "the proposed replacement policy text")
+	policyTextFile := fs.String("policy-text-file", "", "read the policy text from stdin (-)")
+	reason := fs.String("reason", "", "why the policy should change, shown to the owner")
+	authority := fs.String("authority", "", "AUTOMATIC or ASK_OWNER")
+	guardrails := fs.String("hard-guardrails", "", "JSON array of the proposed hard guardrails")
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("project id is required")
+	}
+	sessionID, err := projectCLISession("landing-propose")
+	if err != nil {
+		return err
+	}
+	text, _, err := readCLIText(in, *policyText, flagWasSet(fs, "policy-text"), *policyTextFile, flagWasSet(fs, "policy-text-file"), "policy-text")
+	if err != nil {
+		return err
+	}
+	text = strings.TrimSpace(text)
+	if text == "" || strings.TrimSpace(*reason) == "" {
+		return fmt.Errorf("--policy-text (or --policy-text-file -) and --reason are required")
+	}
+	body := map[string]interface{}{"policyText": text, "reason": strings.TrimSpace(*reason)}
+	if flagWasSet(fs, "authority") {
+		value := strings.TrimSpace(*authority)
+		if value != "AUTOMATIC" && value != "ASK_OWNER" {
+			return fmt.Errorf("--authority must be AUTOMATIC or ASK_OWNER")
+		}
+		body["authority"] = value
+	}
+	if flagWasSet(fs, "hard-guardrails") {
+		var parsed []interface{}
+		if err := json.Unmarshal([]byte(*guardrails), &parsed); err != nil {
+			return fmt.Errorf("--hard-guardrails must be a JSON array of guardrails: %w", err)
+		}
+		body["hardGuardrails"] = parsed
+	}
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	raw, err := t.proposeLandingPolicyChange(sessionID, id, body)
+	if err != nil {
+		return fmt.Errorf("propose landing policy change: %w", err)
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// cliProjectLandingSubmit is the CLI half of landing_submit_candidate, with the same body.
+func cliProjectLandingSubmit(args []string, out io.Writer) error {
+	id, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit project landing-submit")
+	var taskIDs csvFlag
+	fs.Var(&taskIDs, "task-ids", "the DONE tasks to land together, comma-separated")
+	commits := fs.String("commits", "", "JSON array of explicit source commits")
+	note := fs.String("note", "", "why this batch is ready to land")
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("project id is required")
+	}
+	sessionID, err := projectCLISession("landing-submit")
+	if err != nil {
+		return err
+	}
+	body := map[string]interface{}{}
+	if len(taskIDs) > 0 {
+		body["taskIds"] = uniqueStrings(taskIDs)
+	}
+	if flagWasSet(fs, "commits") {
+		var parsed []interface{}
+		if err := json.Unmarshal([]byte(*commits), &parsed); err != nil {
+			return fmt.Errorf("--commits must be a JSON array of {sha, taskId?, ref?}: %w", err)
+		}
+		body["commits"] = parsed
+	}
+	if body["taskIds"] == nil && body["commits"] == nil {
+		return fmt.Errorf("--task-ids or --commits is required")
+	}
+	if strings.TrimSpace(*note) != "" {
+		body["note"] = strings.TrimSpace(*note)
+	}
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	raw, err := t.submitLandingCandidate(sessionID, id, body)
+	if err != nil {
+		return fmt.Errorf("submit landing candidate: %w", err)
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
 }

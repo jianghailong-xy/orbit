@@ -78,7 +78,7 @@ can be read back. Fitting a generic secret into it would weaken each of those.
 | Column | Notes |
 |---|---|
 | `id`, `owner_id` | `owner_id` is on every query, as everywhere else |
-| `request_id` | Unique; the owner request this answers |
+| `request_id`, `key_index` | Unique together; the owner request this answers, and which of its keys (0 for a single-key request) |
 | `runner_id` | Composite FK with `owner_id`, as `ManagedRunner` does (`schema.prisma:1369`), so a grant cannot name another account's runner |
 | `session_id`, `task_id` | The asking session; its task when it has one. `task_id` set means task scope, otherwise session scope |
 | `name` | `DEEPSEEK_API_KEY`, `^[A-Z][A-Z0-9_]{0,63}$` |
@@ -92,6 +92,16 @@ No length, prefix, last-four or hash of the value is stored or returned. The `sk
 owner's input box while they type.
 
 The table is registered in `src/apiserver/src/common/db-write-inventory.ts`, like every other table.
+
+**Several keys on one request** (docs/mocks/owner-request-multi-secret). A credential in parts, such as an access key ID
+and its secret, is one request: the agent lists the parts in `secretSpecs` (at most 8; unique names, env vars and paths;
+one runner). They are stored in `owner_request.secret_spec` as `keys`, the first also at the top level, and read back as
+`secretSpec` and `secretSpecs`. A Provide answers every key in one body (`{ keys: [...] }`) and writes one grant per key
+(`key_index`) in one transaction. The keys move together: a DELIVERED ack stamps `acked_at` on its key and answers 409
+`SECRET_GRANT_WAITING` until every key is acknowledged; the last ack makes all of them ACTIVE and the request DONE at once.
+A FAILED ack of any key ends the others (fetched ones REMOVING, the rest REMOVED, noted as not delivered because another
+key failed), so none is ever usable alone. Removal (§6) covers every key, and `orbit secret exec A B -- cmd` hands a
+command several keys. A client that predates this and sends a single `{ value }` is refused 400 `SECRET_KEYS_REQUIRED`.
 
 ### 3.3 Encryption
 

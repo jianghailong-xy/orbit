@@ -10,11 +10,19 @@
 #                       release manifest, re-verifies them, and attests the bundle. Publishing waits for it:
 #                       an artifact that disagrees with the version, its checksum, the SBOM or the provenance
 #                       stops the release here.
+#   • r2-publish      → uploads the verified macOS Sparkle payload (.zip) and DMG to Cloudflare R2
+#                       (dl.orbitd.io/macos/<tag>/), mirrors the signed Android APK (+ .sha256) to
+#                       dl.orbitd.io/android/<tag>/ when built, and merges dl.orbitd.io/appcast.xml
+#                       (scripts/sparkle-appcast.mjs), dl.orbitd.io/android/feed.json
+#                       (scripts/android-feed.mjs), and dl.orbitd.io/clients.json
+#                       (scripts/clients-manifest.mjs) with optimistic ETag locking. Holds only the
+#                       bucket-scoped R2 secrets and read-only repo access.
 #   • publish         → creates the GitHub Release (body = release-notes/<version>.md) with the DMG, Sparkle
 #                       payload, runner reference binaries (linux, darwin and windows, with the Windows
-#                       orbit-launcher), checksums, SBOM, provenance and manifest, and
-#                       merges the release's appcast entry into the Sparkle feed on gh-pages as the feed
-#                       stands then (scripts/sparkle-appcast.mjs). The only job that creates a Release.
+#                       orbit-launcher), checksums, SBOM, provenance and manifest, and mirrors
+#                       the release's appcast entry into gh-pages so older installs on the legacy
+#                       GitHub Pages feed migrate seamlessly to dl.orbitd.io. The only job that creates
+#                       a Release.
 #   • android-publish → attaches the APK, its .sha256 and android-update.json (what installed apps
 #                       read to update themselves) to the Release publish created.
 #
@@ -178,8 +186,8 @@ jobs:
           cp "src/macos/build/Orbitd-v$ver-arm64.zip" "$work/"
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$RUNNER_TEMP/sparkle/bin/generate_appcast" "$work" \
             --ed-key-file - $channel \
-            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/" \
-            --link "https://github.com/${GITHUB_REPOSITORY}" \
+            --download-url-prefix "https://dl.orbitd.io/macos/${GITHUB_REF_NAME}/" \
+            --link "https://orbitd.io" \
             --maximum-versions 10
           cp "$work/appcast.xml" "$work/out/appcast.xml"
 
@@ -495,7 +503,7 @@ jobs:
           name: sparkle-appcast
           path: ${{ runner.temp }}/artifacts/appcast
       - name: Download the Android build
-        if: needs.android-build.outputs.skip == 'false'
+        if: needs.android-build.result == 'success' && needs.android-build.outputs.skip == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-${{ github.run_id }}
@@ -582,12 +590,255 @@ jobs:
           overwrite: true
           retention-days: 30
 
+  # ---- R2 Publish: host macOS Sparkle payloads and appcast.xml on dl.orbitd.io -------------------
+  # Isolated from `publish` so the job holding GitHub `contents: write` never sees external secrets,
+  # and this job holds only bucket-scoped R2 credentials with `contents: read`. Payloads go up first
+  # with immutable caching, then `appcast.xml` is merged with ETag compare-and-swap and short TTL.
+  r2-publish:
+    name: Publish macOS updates to Cloudflare R2
+    needs: [supply-chain]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: supply-chain-${{ github.run_id }}
+          path: ${{ runner.temp }}/supply-chain
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Upload macOS payloads and appcast to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          for var in R2_ENDPOINT R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::missing required R2 secret: $var"
+              exit 1
+            fi
+          done
+          dir="$RUNNER_TEMP/supply-chain"
+          ver="${GITHUB_REF_NAME#v}"
+          zip="$dir/Orbitd-v${ver}-arm64.zip"
+          dmg="$dir/Orbitd-v${ver}-arm64.dmg"
+          prefix="macos/${GITHUB_REF_NAME}"
+
+          aws s3 cp "$zip" "s3://${R2_BUCKET}/${prefix}/$(basename "$zip")" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "application/zip" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp "$dmg" "s3://${R2_BUCKET}/${prefix}/$(basename "$dmg")" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "application/x-apple-diskimage" \
+            --cache-control "public, max-age=31536000, immutable"
+
+          feed="$RUNNER_TEMP/r2-appcast-current.xml"
+          merged="$RUNNER_TEMP/r2-appcast-merged.xml"
+          for attempt in 1 2 3 4 5; do
+            rm -f "$feed" "$merged"
+            etag=""
+            if meta="$(aws s3api get-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" --key appcast.xml "$feed" 2>/tmp/r2-get.err)"; then
+              etag="$(printf '%s' "$meta" | jq -r '.ETag')"
+            elif grep -qE 'NoSuchKey|404|Not Found' /tmp/r2-get.err; then
+              rm -f "$feed"
+            else
+              cat /tmp/r2-get.err >&2
+              exit 1
+            fi
+
+            node scripts/sparkle-appcast.mjs merge --feed "$feed" \
+              --release "$dir/appcast.xml" --out "$merged"
+
+            if [ -f "$feed" ] && cmp -s "$feed" "$merged"; then
+              echo "R2 appcast.xml already holds $GITHUB_REF_NAME"
+              exit 0
+            fi
+
+            if [ -n "$etag" ]; then
+              if aws s3api put-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" \
+                --key appcast.xml --body "$merged" \
+                --content-type "application/xml; charset=utf-8" \
+                --cache-control "public, max-age=60" \
+                --if-match "$etag" >/dev/null; then
+                exit 0
+              fi
+            else
+              if aws s3api put-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" \
+                --key appcast.xml --body "$merged" \
+                --content-type "application/xml; charset=utf-8" \
+                --cache-control "public, max-age=60" \
+                --if-none-match "*" >/dev/null; then
+                exit 0
+              fi
+            fi
+            echo "::warning::R2 appcast.xml moved while merging (attempt $attempt); retrying"
+            sleep $((attempt * 5))
+          done
+          echo "::error::could not publish merged appcast.xml to R2"
+          exit 1
+      - name: Upload Android APK and clients manifest to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/supply-chain"
+          ver="${GITHUB_REF_NAME#v}"
+          dmg="$dir/Orbitd-v${ver}-arm64.dmg"
+          apk="$dir/orbit-android-${ver}.apk"
+
+          apk_args=()
+          if [ -f "$apk" ]; then
+            apk_prefix="android/${GITHUB_REF_NAME}"
+            apk_sha="$RUNNER_TEMP/orbit-android-${ver}.apk.sha256"
+            (cd "$dir" && sha256sum "$(basename "$apk")") > "$apk_sha"
+            aws s3 cp "$apk" "s3://${R2_BUCKET}/${apk_prefix}/$(basename "$apk")" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type "application/vnd.android.package-archive" \
+              --cache-control "public, max-age=31536000, immutable"
+            aws s3 cp "$apk_sha" "s3://${R2_BUCKET}/${apk_prefix}/$(basename "$apk").sha256" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type "text/plain; charset=utf-8" \
+              --cache-control "public, max-age=31536000, immutable"
+            apk_args=(--android-apk "$apk")
+
+            if [ -f "$dir/android-identity.json" ]; then
+              android_feed="$RUNNER_TEMP/r2-android-feed-current.json"
+              android_feed_merged="$RUNNER_TEMP/r2-android-feed-merged.json"
+              android_feed_ok=0
+              for attempt in 1 2 3 4 5; do
+                rm -f "$android_feed" "$android_feed_merged"
+                etag=""
+                if meta="$(aws s3api get-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" --key android/feed.json "$android_feed" 2>/tmp/r2-android-feed-get.err)"; then
+                  etag="$(printf '%s' "$meta" | jq -r '.ETag')"
+                elif grep -qE 'NoSuchKey|404|Not Found' /tmp/r2-android-feed-get.err; then
+                  rm -f "$android_feed"
+                else
+                  cat /tmp/r2-android-feed-get.err >&2
+                  exit 1
+                fi
+
+                node scripts/android-feed.mjs merge \
+                  --feed "$android_feed" \
+                  --tag "$GITHUB_REF_NAME" \
+                  --identity "$dir/android-identity.json" \
+                  --apk "$apk" \
+                  --notes-file "release-notes/${ver}.md" \
+                  --base-url "https://dl.orbitd.io" \
+                  --out "$android_feed_merged"
+
+                if [ -f "$android_feed" ] && cmp -s "$android_feed" "$android_feed_merged"; then
+                  echo "R2 android/feed.json already holds $GITHUB_REF_NAME"
+                  android_feed_ok=1
+                  break
+                fi
+
+                if [ -n "$etag" ]; then
+                  if aws s3api put-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" \
+                    --key android/feed.json --body "$android_feed_merged" \
+                    --content-type "application/json; charset=utf-8" \
+                    --cache-control "public, max-age=60" \
+                    --if-match "$etag" >/dev/null; then
+                    android_feed_ok=1
+                    break
+                  fi
+                else
+                  if aws s3api put-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" \
+                    --key android/feed.json --body "$android_feed_merged" \
+                    --content-type "application/json; charset=utf-8" \
+                    --cache-control "public, max-age=60" \
+                    --if-none-match "*" >/dev/null; then
+                    android_feed_ok=1
+                    break
+                  fi
+                fi
+                echo "::warning::R2 android/feed.json moved while merging (attempt $attempt); retrying"
+                sleep $((attempt * 5))
+              done
+              if [ "$android_feed_ok" != 1 ]; then
+                echo "::error::could not publish merged android/feed.json to R2"
+                exit 1
+              fi
+            fi
+          fi
+
+          manifest="$RUNNER_TEMP/r2-clients-current.json"
+          merged="$RUNNER_TEMP/r2-clients-merged.json"
+          for attempt in 1 2 3 4 5; do
+            rm -f "$manifest" "$merged"
+            etag=""
+            if meta="$(aws s3api get-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" --key clients.json "$manifest" 2>/tmp/r2-clients-get.err)"; then
+              etag="$(printf '%s' "$meta" | jq -r '.ETag')"
+            elif grep -qE 'NoSuchKey|404|Not Found' /tmp/r2-clients-get.err; then
+              rm -f "$manifest"
+            else
+              cat /tmp/r2-clients-get.err >&2
+              exit 1
+            fi
+
+            node scripts/clients-manifest.mjs merge \
+              --manifest "$manifest" \
+              --tag "$GITHUB_REF_NAME" \
+              --repository "$GITHUB_REPOSITORY" \
+              --base-url "https://dl.orbitd.io" \
+              --macos-dmg "$dmg" \
+              "${apk_args[@]}" \
+              --out "$merged"
+
+            if [ -f "$manifest" ] && cmp -s "$manifest" "$merged"; then
+              echo "R2 clients.json already holds $GITHUB_REF_NAME"
+              exit 0
+            fi
+
+            if [ -n "$etag" ]; then
+              if aws s3api put-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" \
+                --key clients.json --body "$merged" \
+                --content-type "application/json; charset=utf-8" \
+                --cache-control "public, max-age=60" \
+                --if-match "$etag" >/dev/null; then
+                exit 0
+              fi
+            else
+              if aws s3api put-object --endpoint-url "$R2_ENDPOINT" --bucket "$R2_BUCKET" \
+                --key clients.json --body "$merged" \
+                --content-type "application/json; charset=utf-8" \
+                --cache-control "public, max-age=60" \
+                --if-none-match "*" >/dev/null; then
+                exit 0
+              fi
+            fi
+            echo "::warning::R2 clients.json moved while merging (attempt $attempt); retrying"
+            sleep $((attempt * 5))
+          done
+          echo "::error::could not publish merged clients.json to R2"
+          exit 1
+
   # ---- Publish: the one job that creates the GitHub Release --------------------------------------
   # Holds the write token but never the signing environment or its secrets. The APK is attached by
   # android-publish after this job (its update manifest is written there); everything else here.
   publish:
     name: Publish the GitHub Release
-    needs: [supply-chain]
+    needs: [supply-chain, r2-publish]
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15

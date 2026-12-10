@@ -50,6 +50,7 @@ import {
  *   - the Pod has the mapping's fixed name `mr-<runner uuid>`, and refers to that one claim;
  *   - its owner, runner, PVC UID and generation annotations are the mapping's, and that generation
  *     is reserved: the mapping is STARTING with no Pod recorded and a CREATE_POD pending;
+ *   - its `orbit.dev/runner-id` label, when it has one, is the mapping's runner too;
  *   - every container runs one image, the profile's `runner.image` or its `runner.previousImage`
  *     (never some of each: a deploy leaves apiservers pinning either), it has no ephemeral containers, and its
  *     volumes are only that claim, emptyDirs, its own bootstrap Secret and at most one Drive
@@ -66,7 +67,12 @@ import {
  * Concurrent creates under the fixed name are left to the API server, which stores one object per
  * name; a create under any other name, or by anyone else, or for a generation that is not reserved,
  * is refused — on the same node or another, with or without labels. An UPDATE may not change the
- * Pod's volumes, images or identity annotations, and no ephemeral container may be added.
+ * Pod's volumes, images or identity annotations, nor its `orbit.dev/runner-id` label, and no ephemeral
+ * container may be added.
+ *
+ * That label is how a mount's peer policy (sandbox-mount-direct.ts) lets one runner's Pod reach its
+ * sandbox, so it is a managed runner Pod's alone: a Pod of this namespace that refers to no managed
+ * claim is refused it, on create and on an update that sets or changes it.
  *
  * Not an exclusive lock on the disk: a ReadWriteOnce claim lets two Pods on one node share it, and
  * RBD exclusive-lock passes between clients. This guard, the generation-bound runner credential and
@@ -224,12 +230,18 @@ function templateProblem(pod: Pod, mapping: PodAdmissionMapping, policy: PodAdmi
   return drive === null ? null : driveMountProblem(pod, drive.name, drive.mountPath);
 }
 
+/** The label a mount's peer policy selects a runner's Pod by, when the Pod carries it. */
+function runnerLabelOf(pod: Pod | null | undefined): string | undefined {
+  return pod?.metadata?.labels?.[RUNNER_ANNOTATION];
+}
+
 /** Same identity, same volumes, same images, before and after an update. */
 function identityChanged(before: Pod, after: Pod): string | null {
   if (before.metadata?.name !== after.metadata?.name) return 'its name';
   for (const key of ORBIT_ANNOTATIONS) {
     if (before.metadata?.annotations?.[key] !== after.metadata?.annotations?.[key]) return `annotation ${key}`;
   }
+  if (runnerLabelOf(before) !== runnerLabelOf(after)) return `label ${RUNNER_ANNOTATION}`;
   if (JSON.stringify(volumesOf(before)) !== JSON.stringify(volumesOf(after))) return 'its volumes';
   if (JSON.stringify(podImages(before)) !== JSON.stringify(podImages(after))) return 'its images';
   if (containersOf(after, 'ephemeralContainers').length > containersOf(before, 'ephemeralContainers').length) return 'its ephemeral containers';
@@ -252,7 +264,13 @@ export function decidePodAdmission(
   if (request.namespace !== policy.namespace) return { allowed: true, reason: 'NOT_MANAGED' };
   const claims = [...new Set([...claimNamesOf(request.object), ...claimNamesOf(request.oldObject)])];
   const managed = claims.filter((name) => runnerIdOfManagedPvc(name) !== null || mappings.get(name));
-  if (managed.length === 0) return { allowed: true, reason: 'NOT_MANAGED' };
+  if (managed.length === 0) {
+    const label = runnerLabelOf(request.object);
+    if (label !== undefined && (request.operation === 'CREATE' || label !== runnerLabelOf(request.oldObject))) {
+      return deny('RUNNER_LABEL_NOT_MANAGED', `only a managed runner's Pod carries the ${RUNNER_ANNOTATION} label`);
+    }
+    return { allowed: true, reason: 'NOT_MANAGED' };
+  }
   if (managed.length > 1) return deny('MULTIPLE_MANAGED_CLAIMS', 'a Pod may use at most one managed runner volume');
   const mapping = mappings.get(managed[0]) ?? null;
   if (!mapping) return deny('UNMAPPED_MANAGED_CLAIM', `no managed runner owns claim ${managed[0]}`);
@@ -284,6 +302,10 @@ export function decidePodAdmission(
   const said = pod.metadata.annotations ?? {};
   if (said[OWNER_ANNOTATION] !== mapping.ownerId || said[RUNNER_ANNOTATION] !== mapping.runnerId) {
     return deny('NOT_THE_OWNER', 'the Pod does not name the owner and runner of this volume');
+  }
+  const label = runnerLabelOf(pod);
+  if (label !== undefined && label !== mapping.runnerId) {
+    return deny('NOT_THE_OWNER', `the Pod's ${RUNNER_ANNOTATION} label names another runner than this volume's`);
   }
   if (!mapping.pvcUid || said[PVC_UID_ANNOTATION] !== mapping.pvcUid) {
     return deny('NOT_THE_VOLUME', 'the Pod was not authorized for this volume');

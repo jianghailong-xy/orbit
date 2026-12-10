@@ -139,6 +139,7 @@ interface Stack {
   api: RunnerApiController;
   tasks: TasksService;
   projects: ProjectsService;
+  openItems: ProjectOpenItemService;
   /** The orphan sweep, with a push and a control plane that only record. */
   sweep: ProjectOrphanSweepService;
   told: Told[];
@@ -225,6 +226,7 @@ async function connect(): Promise<Stack> {
     projects: new ProjectsService(
       prisma, new ProjectAcceptanceService(prisma), sessions, realtime, openItems, convergence, waiting,
     ),
+    openItems,
     sweep: new ProjectOrphanSweepService(prisma, sessions, push, realtime),
     told,
     published,
@@ -1178,6 +1180,57 @@ test('2210: a paused formerly Manual project with an ended coordinator gets its 
       assert.equal((await pause(stack.db, w.projectId)).pausedReason, 'COORDINATOR_ENDED');
     } finally {
       await sql.end().catch(() => undefined);
+      await stack.db.$disconnect();
+    }
+  });
+
+test('a waiting TASK_FAILED exception item on an ended coordinator pauses the project, notifies once, lifts on replace, and delivers to the new coordinator',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await world(stack, 'exception-ended');
+      await endCoordinator(stack, w);
+      // End the task's work session so `openItemOwed` sees TASK_FAILED as owed rather than in flight.
+      await stack.db.session.update({
+        where: { id: w.runSessionId },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+      });
+      await stack.tasks.update(w.ownerId, w.taskId, { status: 'FAILED' as never });
+      await stack.openItems.deliverForTasks([w.taskId]);
+
+      const [item] = await stack.db.projectOpenItem.findMany({
+        where: { projectId: w.projectId, taskId: w.taskId, kind: 'TASK_FAILED' },
+      });
+      assert.ok(item, 'failing the task opened a TASK_FAILED item');
+      assert.equal(item.assignee, 'COORDINATOR');
+      assert.equal(item.assigneeReason, 'DEFAULT');
+      assert.equal(item.escalateAt, null);
+
+      const reports = await pass(stack, w);
+      assert.equal(reports.length, 1);
+      assert.equal(reports[0]!.orphanKey, `COORDINATOR_ENDED:${w.coordinatorSessionId}`);
+      assert.equal((await pause(stack.db, w.projectId)).pausedReason, 'COORDINATOR_ENDED');
+
+      const sent = pushes(stack, w);
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0]!.args.title, 'exception-ended: the coordinator decides its evidence: paused');
+      assert.equal(sent[0]!.args.body, 'Its coordinator has ended and an exception is waiting for it.');
+      assert.equal(sent[0]!.args.sessionId, w.coordinatorSessionId);
+
+      // Replacing the coordinator lifts the pause on the next sweep and delivers the waiting item.
+      const replacement = await stack.projects.coordinator(w.ownerId, w.projectId, undefined, 'replace');
+      await pass(stack, w);
+      assert.deepEqual(await pause(stack.db, w.projectId), {
+        pausedAt: null,
+        pausedReason: null,
+        coordinatorSessionId: replacement.sessionId,
+      });
+      await stack.openItems.deliverToIdleCoordinators();
+      const deliveries = await stack.db.projectOpenItemDelivery.findMany({
+        where: { itemId: item.id, sessionId: replacement.sessionId, returnedAt: null },
+      });
+      assert.equal(deliveries.length, 1, 'the waiting exception item was delivered to the replacement coordinator');
+    } finally {
       await stack.db.$disconnect();
     }
   });

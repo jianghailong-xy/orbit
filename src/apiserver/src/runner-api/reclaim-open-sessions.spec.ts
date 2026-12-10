@@ -703,3 +703,61 @@ test('reclaimScope and reclaimIds read the words a runner sends and refuse any o
     assert.throws(() => reclaimIds(ids), BadRequestException, JSON.stringify(ids));
   }
 });
+
+test('reclaim emits openedBy for POLICY_GATE and LANDING_VERIFIER sessions and omits it for ordinary sessions', async () => {
+  const mkRow = (suffix: string, openedBy: string | null) => ({
+    id: `11111111-1111-4111-8111-11111111111${suffix}`,
+    ownerId: '22222222-2222-4222-8222-222222222222',
+    status: RunStatus.AWAITING_INPUT,
+    provider: 'codex',
+    providerBuiltin: true,
+    model: 'gpt-5-codex',
+    permissionMode: null,
+    effort: null,
+    title: `session-${suffix}`,
+    runtimeSessionId: null,
+    inboxLeaseOwner: LEASE_OWNER,
+    branch: null,
+    mergeTarget: null,
+    workspaceId: null,
+    taskId: null,
+    openedBy,
+    workspace: null,
+    assignedRunner: { runtimeDefaultModels: {}, modelCatalog: null },
+  });
+  const prisma = {
+    modelProvider: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    session: {
+      findMany: async () => [
+        mkRow('1', 'POLICY_GATE'),
+        mkRow('2', 'LANDING_VERIFIER'),
+        mkRow('3', 'PERSON'),
+        mkRow('4', 'COORDINATOR'),
+        mkRow('5', null),
+      ],
+    },
+    $queryRaw: async () => [],
+    $executeRaw: async () => 1,
+  } as never;
+  const controller = new RunnerApiController(
+    prisma,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never,
+  );
+
+  const res = await controller.reclaim({
+    id: '33333333-3333-4333-8333-333333333333',
+    ownerId: '22222222-2222-4222-8222-222222222222',
+  });
+  assert.equal(res.sessions.length, 5);
+  assert.equal(res.sessions[0]?.openedBy, 'POLICY_GATE');
+  assert.equal(res.sessions[1]?.openedBy, 'LANDING_VERIFIER');
+  assert.equal('openedBy' in res.sessions[2]!, false);
+  assert.equal('openedBy' in res.sessions[3]!, false);
+  assert.equal('openedBy' in res.sessions[4]!, false);
+});

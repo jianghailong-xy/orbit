@@ -26,6 +26,8 @@ final class GuestConversationModel {
     /// The guest door's stream: how the view follows the conversation while it can be open.
     @ObservationIgnored private let stream: GuestStreaming
     @ObservationIgnored private let myName: () -> String?
+    /// This account's id: what this device sent is kept under it, per session, for ↑ recall.
+    @ObservationIgnored private let myID: () -> String?
     /// The view's guest-door image store: a finished upload seeds it, so the sent bubble needs no fetch.
     @ObservationIgnored let attachments: AttachmentImageStore
 
@@ -64,14 +66,37 @@ final class GuestConversationModel {
     /// A Retry or Send as written on a held message, so a second tap does not ask twice.
     private(set) var turnActionInFlight: Set<String> = []
 
+    // The composer's guest role (project 3504qZwKVUy7ccEQYo3HR, D1–D5; web `SessionComposer role="guest"`).
+
+    /// The session's permission mode for the read-only limits line (D3): a head that does not say keeps the last known.
+    private(set) var permissionMode: String?
+    /// The guest's ✦ Optimize: the owner composer's own state, run through the guest door.
+    var promptOptimizer = PromptOptimizerState()
+    @ObservationIgnored private var optimizeTask: Task<Void, Never>?
+    /// The message quoted above the box (Reply on a transcript row); sent as a blockquote ahead of the reply.
+    private(set) var replyQuote: String?
+    /// Bumped by Reply and by Edit, then use, so the field takes focus.
+    private(set) var focusRequests = 0
+    /// ↑/↓ through the guest's own earlier messages.
+    @ObservationIgnored private var recall = GuestComposerRecall()
+    /// A Steer on one of the guest's own queued messages, so a second tap does not ask twice.
+    private(set) var steeringTurns: Set<String> = []
+
     init(sessionID: String, api: APIClient, stream: GuestStreaming, attachments: AttachmentImageStore,
-         myName: @escaping () -> String?) {
+         myName: @escaping () -> String?, myID: @escaping () -> String? = { nil }) {
         self.sessionID = sessionID
         self.api = api
         self.stream = stream
         self.attachments = attachments
         self.myName = myName
+        self.myID = myID
     }
+
+    /// "<Owner>'s agent · <mode> · <Owner> approves risky steps" — the only word about the owner's limits.
+    var limitsLine: String { GuestComposerRole.limitsLine(owner: owner, permissionMode: permissionMode) }
+
+    /// A turn is running: Send goes into it, and Queue (held / right-click) waits for the next one.
+    var sendsIntoRunningTurn: Bool { GuestComposerRole.sendsIntoRunningTurn(state) }
 
     /// Words, or at least one image on its own; never while a message is going.
     var canSend: Bool { !sending && GuestComposer.canSend(text: draft, imageCount: images.count) }
@@ -118,13 +143,19 @@ final class GuestConversationModel {
     /// The window from a tail read: the first one, or again when the stream says it is too far behind.
     private func seed(_ session: GuestSession) {
         title = session.title
-        state = session.state
+        adopt(session.state)
         var fresh = TranscriptReducer()
         fresh.applyTailPage(EventPage(events: own(session.events), hasMore: session.hasMore))
         reducer = fresh
         sent.read(session.events)
         streamFollow.reseeded(after: session.events.last?.seq ?? 0)
         tailRevision &+= 1
+    }
+
+    /// How the session stands now; a head without the permission mode keeps the one last read.
+    private func adopt(_ head: GuestSessionState) {
+        state = head
+        permissionMode = GuestComposerRole.permissionMode(after: head, known: permissionMode)
     }
 
     /// The app came to the foreground or left it (the scene's phase): in the background the stream is
@@ -177,7 +208,7 @@ final class GuestConversationModel {
                         case .apply(let event): draw(event)
                         case .head(let head):
                             if let newTitle = head.title, !newTitle.isEmpty { title = newTitle }
-                            state = head.state
+                            adopt(head.state)
                             if head.state.live { expecting = false }
                         case .gone:
                             phase = .notShared
@@ -259,7 +290,7 @@ final class GuestConversationModel {
                     tailRevision &+= 1
                 }
                 if let newTitle = now.title, !newTitle.isEmpty { title = newTitle }
-                state = now.state
+                adopt(now.state)
                 if now.state.live { expecting = false }
                 more = now.after != nil && !added.isEmpty
             }
@@ -288,15 +319,26 @@ final class GuestConversationModel {
 
     /// Send the draft and the staged images: a turn of the owner's session, which restarts it when it
     /// has ended. An image still uploading is waited for, so a message sent in that window keeps it.
-    func send() async {
+    /// While a turn runs it goes into that turn; `nextTurn` (Queue) waits for the next one instead. A
+    /// quoted message goes ahead as a blockquote, and an unedited ✦ result carries its translation (D2).
+    func send(nextTurn: Bool = false) async {
         guard canSend else { return }
         sending = true
         sendError = nil
         defer { sending = false }
         // Drawn the moment it is sent: the composer empties and the words sit in the conversation while the send is on its way.
-        let content = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let quote = replyQuote
+        let content = quote.map { GuestComposerRole.quoted($0, body: typed) } ?? typed
+        let skipTranslation = promptOptimizer.skipTranslation(sending: typed)
+        let optimizedTranslation = promptOptimizer.optimizedTranslation(sending: typed).map { translation in
+            quote.map { GuestComposerRole.quoted($0, body: translation) } ?? translation
+        }
         let key = content.isEmpty ? nil : sent.draw(content)
+        GuestComposerRole.pushHistory(.standard, userID: myID(), sessionID: sessionID, entry: typed)
+        recall.reset()
         draft = ""
+        replyQuote = nil
         tailRevision &+= 1
         do {
             while let upload = images.compactMap({ uploads[$0.id] }).first {
@@ -306,12 +348,15 @@ final class GuestConversationModel {
             let attachmentIds = staged.compactMap(\.remoteID)
             guard phase == .ready, GuestComposer.canSend(text: content, imageCount: attachmentIds.count) else {
                 if let key { sent.refused(key) }
-                if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = content }
+                putBack(typed, quote: quote)
                 return
             }
             let accepted = try await api.sendGuestTurn(sessionID, clientTurnId: PublicID.newToken(), content: content,
-                                                       attachmentIds: attachmentIds)
+                                                       attachmentIds: attachmentIds, nextTurn: nextTurn,
+                                                       skipTranslation: skipTranslation,
+                                                       optimizedTranslation: optimizedTranslation)
             if let key { sent.accepted(key, turnId: accepted.turnId, placement: accepted.placement) }
+            promptOptimizer.sent()
             images.removeAll { chip in staged.contains { $0.id == chip.id } }
             expecting = true
             kicked = true
@@ -321,7 +366,7 @@ final class GuestConversationModel {
         } catch {
             // Not sent: the drawing goes, and the words go back to the composer unless something new was typed meanwhile.
             if let key { sent.refused(key) }
-            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = content }
+            putBack(typed, quote: quote)
             switch error {
             case APIError.http(let status, _) where status == 404:
                 phase = .notShared
@@ -331,6 +376,128 @@ final class GuestConversationModel {
                 sendError = "Couldn\u{2019}t send your message."
             }
         }
+    }
+
+    /// A send that did not go: its words and its quote go back, unless something new was typed meanwhile.
+    private func putBack(_ typed: String, quote: String?) {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = typed }
+        if replyQuote == nil { replyQuote = quote }
+    }
+
+    /// Steer: one of the guest's own queued messages goes into the turn running now (web `steerQueued`).
+    /// With no turn left to join it stays queued, and the line under the box says why.
+    func steerQueued(_ turnId: String) async {
+        guard !steeringTurns.contains(turnId) else { return }
+        steeringTurns.insert(turnId)
+        defer { steeringTurns.remove(turnId) }
+        sendError = nil
+        do {
+            let answer = try await api.steerGuestTurn(sessionID, turnId: turnId)
+            sent.steered(turnId: turnId, placement: answer.placement)
+            tailRevision &+= 1
+            expecting = true
+            kicked = true
+            await readOwnTurns()
+        } catch APIError.http(let status, _) where status == 404 {
+            phase = .notShared
+        } catch {
+            sendError = GuestComposerRole.steerRefusal(error)
+        }
+    }
+
+    // MARK: reply-to
+
+    /// Reply on a transcript row: the message is quoted above the box, and the box takes focus.
+    func reply(to quote: String) {
+        replyQuote = quote
+        focusRequests &+= 1
+    }
+
+    func cancelReply() { replyQuote = nil }
+
+    // MARK: ↑ recall
+
+    /// The guest's own earlier messages, oldest first: those in the conversation, then what this device sent.
+    private var recallHistory: [String] {
+        GuestComposerRole.recallHistory(
+            items: reducer.state.items,
+            sentHere: GuestComposerRole.loadHistory(.standard, userID: myID(), sessionID: sessionID))
+    }
+
+    /// ↑ in a one-line box: the previous own message; false leaves the key to the field.
+    func recallOlder() -> Bool {
+        guard !draft.contains("\n"), let text = recall.up(recallHistory, current: draft) else { return false }
+        draft = text
+        return true
+    }
+
+    /// ↓ while recalling: the next newer own message, or the draft that was being written.
+    func recallNewer() -> Bool {
+        guard let text = recall.down(recallHistory) else { return false }
+        draft = text
+        return true
+    }
+
+    /// The box changed: typing leaves recall.
+    func draftChanged(_ text: String) { recall.typed(text) }
+
+    // MARK: ✦ Optimize through the guest door
+
+    /// ✦ pressed: the draft goes to `POST /guest-sessions/:id/prompt-optimizations`, which reads only
+    /// the shared turns. Pressed while busy, it cancels. A 404 closes the card and the page says the
+    /// conversation is no longer shared; a 429 shows the daily-limit line (web PromptOptimizer.tsx).
+    func optimizePrompt() {
+        if promptOptimizer.isOptimizing { cancelOptimizePrompt(); return }
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        promptOptimizer.start(draft: draft)
+        let api = self.api
+        let sessionID = self.sessionID
+        let request = String(trimmed.prefix(ComposerLogic.maxPromptChars))
+        optimizeTask?.cancel()
+        optimizeTask = Task { [weak self] in
+            do {
+                let result = try await api.optimizeGuestPrompt(sessionID, draft: request)
+                guard !Task.isCancelled, let self else { return }
+                self.promptOptimizer.succeeded(result)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                switch GuestComposerRole.optimizeFailure(error) {
+                case .gone:
+                    self.promptOptimizer.cancel()
+                    self.phase = .notShared
+                case .limited(let message):
+                    self.promptOptimizer.limitedNow(message: message)
+                case .failed:
+                    self.promptOptimizer.failedNow()
+                }
+            }
+        }
+    }
+
+    func cancelOptimizePrompt() {
+        optimizeTask?.cancel()
+        optimizeTask = nil
+        promptOptimizer.cancel()
+    }
+
+    func retryOptimizePrompt() {
+        promptOptimizer.dismiss()
+        optimizePrompt()
+    }
+
+    func dismissOptimization() { promptOptimizer.dismiss(current: draft) }
+
+    /// Use, or Edit, then use: the suggestion replaces the draft (images and the quote stay).
+    func useOptimization(edit: Bool) {
+        guard let text = promptOptimizer.use(current: draft) else { return }
+        draft = text
+        if edit { focusRequests &+= 1 }
+    }
+
+    func undoOptimization() {
+        guard let text = promptOptimizer.undo(current: draft) else { return }
+        draft = text
     }
 
     /// Take back a message still on the queue: it leaves the conversation and its words go back to the
@@ -525,9 +692,9 @@ struct GuestSessionView: View {
             let baseURL = api.baseURL
             let stream = URLSessionEventStream(baseURL: baseURL, token: { tokens.token(for: baseURL) })
             let model = GuestConversationModel(sessionID: sessionID, api: api, stream: stream,
-                                               attachments: store) { [weak account] in
-                account?.user?.name
-            }
+                                               attachments: store,
+                                               myName: { [weak account] in account?.user?.name },
+                                               myID: { [weak account] in account?.user?.id })
             model.setForeground(scenePhase != .background)
             conversation = model
             await model.load()
@@ -552,6 +719,7 @@ private final class GuestPasteFocus {
 #endif
 
 private struct GuestConversationPage: View {
+    @Environment(AppModel.self) private var app
     @Bindable var conversation: GuestConversationModel
     @FocusState private var composerFocused: Bool
     private let bottomID = "guest-bottom"
@@ -758,8 +926,11 @@ private struct GuestConversationPage: View {
     /// a message still waiting, and a branch inside a List's ForEach closure is the shape that aborted
     /// the outline list's row reload (ListRowShapeTests).
     private func transcriptItemRow(_ item: TranscriptItem) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: replyAlignment(item), spacing: 2) {
             TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
+            // The guest role's Reply (web `TranscriptReplyCtx`): a person's message or the agent's
+            // finished reply can be quoted into the composer. The owner's transcript has none.
+            replyButton(GuestComposerRole.quote(of: item))
             // A held message's own line is its translation state, not the queue's: the board draws
             // "Translating…" (or the failure line) there, never "Queued for next turn" as well.
             if case .user(let bubble) = item, bubble.translation?.held != true,
@@ -771,15 +942,46 @@ private struct GuestConversationPage: View {
         .listRowBackground(Color.clear)
     }
 
+    private func replyAlignment(_ item: TranscriptItem) -> HorizontalAlignment {
+        if case .assistant = item { return .leading }
+        return .trailing
+    }
+
+    /// "↩ Reply" under a message that can be quoted; nothing under anything else.
+    @ViewBuilder
+    private func replyButton(_ quote: String?) -> some View {
+        if let quote {
+            Button {
+                conversation.reply(to: quote)
+            } label: {
+                Label(GuestComposerRole.reply, systemImage: "arrowshape.turn.up.left")
+                    .labelStyle(.titleAndIcon)
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .help(GuestComposerRole.reply)
+            .accessibilityLabel(GuestComposerRole.replyAccessibility)
+            .accessibilityIdentifier("guest-reply")
+        }
+    }
+
     /// The queue's line under a message the guest sent that the runner has not taken yet (web
-    /// `QueuedTurnMeta`): `Queued for next turn` and its Cancel, or `Sending…` for one on its way into
-    /// the running turn, which cannot be taken back.
+    /// `QueuedTurnMeta`): `Queued for next turn` with Steer (while a turn runs) and Cancel, or
+    /// `Sending…` for one on its way into the running turn, which cannot be taken back.
     private func queuedLine(_ queued: GuestSentTurns.Queued) -> some View {
-        HStack(spacing: 6) {
-            if queued.steer {
+        let steering = conversation.steeringTurns.contains(queued.turnId)
+        return HStack(spacing: 6) {
+            if queued.steer || steering {
                 Text(GuestQueuedCopy.sending)
             } else {
                 Text(GuestQueuedCopy.queued)
+                if conversation.sendsIntoRunningTurn {
+                    Button(GuestComposerRole.steer) { Task { await conversation.steerQueued(queued.turnId) } }
+                        .buttonStyle(.borderless)
+                        .help(GuestComposerRole.steerHelp)
+                        .accessibilityIdentifier("guest-queued-steer")
+                }
                 Button(GuestQueuedCopy.cancel) { Task { await conversation.cancelQueued(queued.turnId) } }
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("guest-queued-cancel")
@@ -792,6 +994,11 @@ private struct GuestConversationPage: View {
 
     // MARK: Composer
 
+    /// The owner's composer in the guest role (project 3504qZwKVUy7ccEQYo3HR, D1–D3; web
+    /// `SessionComposer role="guest"`): text, images, ✦ Optimize, the reply quote, ↑ recall of the
+    /// guest's own messages and Send — into the running turn, or held / right-clicked, Queue for the
+    /// next. In place of the owner's mode, model, effort, shell, `/`, Stop and meters, one read-only
+    /// line says whose agent it is and who approves.
     private var composer: some View {
         let state = conversation.state
         let owner = conversation.owner
@@ -800,6 +1007,35 @@ private struct GuestConversationPage: View {
                 Label(GuestCopy.waiting(owner), systemImage: "hourglass")
                     .font(.orbitLabel)
                     .foregroundStyle(.orange)
+            }
+            if let error = conversation.sendError {
+                Text(error)
+                    .font(.orbitMeta)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("guest-composer-error")
+            }
+            if conversation.promptOptimizer.failed {
+                PromptOptimizationFailureLine(retry: { conversation.retryOptimizePrompt() },
+                                              dismiss: { conversation.dismissOptimization() })
+            }
+            if let message = conversation.promptOptimizer.limitMessage {
+                PromptOptimizationLimitLine(message: message, dismiss: { conversation.dismissOptimization() })
+            }
+            #if os(macOS)
+            if let optimization = conversation.promptOptimizer.suggestion {
+                PromptOptimizationCard(
+                    optimization: optimization,
+                    basedOnEarlierDraft: conversation.promptOptimizer.basedOnEarlierDraft(current: conversation.draft),
+                    showingPrompt: $conversation.promptOptimizer.showingPrompt,
+                    glossLanguage: SessionTranslation.language(app.user?.preferences),
+                    use: { conversation.useOptimization(edit: false) },
+                    editThenUse: { conversation.useOptimization(edit: true) },
+                    tryAgain: { conversation.retryOptimizePrompt() },
+                    dismiss: { conversation.dismissOptimization() })
+            }
+            #endif
+            if let quote = conversation.replyQuote {
+                replyBanner(quote)
             }
             VStack(alignment: .leading, spacing: 8) {
                 if !conversation.images.isEmpty {
@@ -810,40 +1046,49 @@ private struct GuestConversationPage: View {
                     .imagePreview($composerPreviewTarget, images: previews, ns: composerPreviewNS,
                                   store: conversation.attachments)
                 }
-                HStack(alignment: .bottom, spacing: 8) {
-                    attachButton
-                    TextField(GuestCopy.placeholder(owner), text: $conversation.draft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .lineLimit(1...6)
-                        .focused($composerFocused)
-                        .onSubmit { Task { await conversation.send() } }
-                        .accessibilityLabel("Message")
-                    Button {
-                        Task { await conversation.send() }
-                    } label: {
-                        if conversation.sending {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.up.circle.fill").font(.title2)
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(!conversation.canSend)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .accessibilityLabel("Send")
-                }
+                inputField
+                composerToolbar
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 14).fill(.background))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.quaternary))
-            Text(conversation.sendError ?? state.hint(owner: owner))
-                .font(.orbitMeta)
-                .foregroundStyle(conversation.sendError == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+            if conversation.promptOptimizer.offersUndo(current: conversation.draft) {
+                PromptOptimizationUndoToast { conversation.undoOptimization() }
+                    .task {
+                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                        conversation.promptOptimizer.forgetUndo()
+                    }
+            }
+            if !state.live {
+                Text(GuestCopy.restarts(owner))
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 10)
         .background(.bar)
+        #if os(iOS)
+        // On a phone the suggestion is a sheet over the composer, as the owner's is.
+        .sheet(isPresented: optimizationSheetShown) {
+            if let optimization = conversation.promptOptimizer.suggestion {
+                PromptOptimizationSheet(
+                    optimization: optimization,
+                    basedOnEarlierDraft: conversation.promptOptimizer.basedOnEarlierDraft(current: conversation.draft),
+                    showingPrompt: $conversation.promptOptimizer.showingPrompt,
+                    use: { conversation.useOptimization(edit: false) },
+                    edit: {
+                        conversation.useOptimization(edit: false)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { composerFocused = true }
+                    },
+                    tryAgain: { conversation.retryOptimizePrompt() },
+                    dismiss: { conversation.dismissOptimization() })
+            }
+        }
+        #endif
+        .onChange(of: conversation.focusRequests) { _, _ in composerFocused = true }
+        .onChange(of: conversation.draft) { _, text in conversation.draftChanged(text) }
         #if os(macOS)
         // ⌘V with an image on the clipboard while the field has focus attaches it and swallows the
         // paste; anything else pastes as text (the owner composer's monitor).
@@ -871,6 +1116,125 @@ private struct GuestConversationPage: View {
         }
         .onChange(of: composerFocused) { _, focused in pasteFocus.focused = focused }
         #endif
+    }
+
+    #if os(iOS)
+    private var optimizationSheetShown: Binding<Bool> {
+        Binding(get: { conversation.promptOptimizer.suggestion != nil },
+                set: { if !$0 { conversation.dismissOptimization() } })
+    }
+    #endif
+
+    /// The quoted message above the box, with its ✕ (web `.composer-replyto`).
+    private func replyBanner(_ quote: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrowshape.turn.up.left.fill").foregroundStyle(.blue)
+            Text(GuestComposerRole.replyBanner(quote))
+                .font(.orbitLabel).lineLimit(1)
+            Spacer()
+            Button { conversation.cancelReply() } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .accessibilityLabel(GuestComposerRole.cancelReply)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(.blue.opacity(0.1), in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("guest-reply-banner")
+    }
+
+    /// The box: Return sends, ↑/↓ walk the guest's own earlier messages, Tab and Esc are ✦'s keys and
+    /// Esc also drops the quote, as on the owner's composer.
+    private var inputField: some View {
+        TextField(GuestCopy.placeholder(conversation.owner), text: $conversation.draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...6)
+            .focused($composerFocused)
+            .onSubmit { Task { await conversation.send() } }
+            .onKeyPress(.upArrow) { conversation.recallOlder() ? .handled : .ignored }
+            .onKeyPress(.downArrow) { conversation.recallNewer() ? .handled : .ignored }
+            .onKeyPress(keys: [.tab]) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                if conversation.promptOptimizer.suggestion != nil {
+                    conversation.useOptimization(edit: false)
+                    return .handled
+                }
+                guard conversation.promptOptimizer.tabOptimizes(on: PromptOptimizer.isOn(app.user),
+                                                                text: conversation.draft) else { return .ignored }
+                conversation.optimizePrompt()
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                let optimizer = conversation.promptOptimizer
+                if optimizer.suggestion != nil || optimizer.failed || optimizer.limitMessage != nil {
+                    conversation.dismissOptimization()
+                    return .handled
+                }
+                guard conversation.replyQuote != nil else { return .ignored }
+                conversation.cancelReply()
+                return .handled
+            }
+            .accessibilityLabel("Message")
+    }
+
+    /// The box's foot: `+`, the read-only limits line where the owner's mode and model sit, ✦ Optimize
+    /// and Send.
+    private var composerToolbar: some View {
+        HStack(alignment: .center, spacing: 8) {
+            attachButton
+            Text(conversation.limitsLine)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(conversation.limitsLine)
+                .accessibilityIdentifier("guest-limits-line")
+            if showsOptimize {
+                PromptOptimizeButton(busy: conversation.promptOptimizer.isOptimizing) { conversation.optimizePrompt() }
+                    #if os(macOS)
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    #endif
+                    .layoutPriority(0.5)
+            }
+            sendButton
+        }
+    }
+
+    /// ✦ shows when the guest's own switch is on and the box holds a draft (the owner's rule); while a
+    /// press is out it stays, as the busy button that cancels.
+    private var showsOptimize: Bool {
+        conversation.promptOptimizer.isOptimizing
+            || PromptOptimizer.showsButton(on: PromptOptimizer.isOn(app.user), text: conversation.draft)
+    }
+
+    /// Send — into the running turn while one runs, with Queue for the next turn on a hold or a
+    /// right-click, as the owner's Send offers it.
+    private var sendButton: some View {
+        let intoTurn = conversation.sendsIntoRunningTurn
+        return Button {
+            Task { await conversation.send() }
+        } label: {
+            if conversation.sending {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "arrow.up.circle.fill").font(.title2)
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(!conversation.canSend)
+        .keyboardShortcut(.return, modifiers: .command)
+        .contextMenu {
+            if intoTurn && conversation.canSend {
+                Button {
+                    Task { await conversation.send(nextTurn: true) }
+                } label: {
+                    Label("Queue for next turn", systemImage: "text.line.last.and.arrowtriangle.forward")
+                }
+            }
+        }
+        .help(intoTurn ? "Send into the current turn \u{2014} right-click to queue it for the next turn" : "Send")
+        .accessibilityLabel(intoTurn ? GuestComposerRole.sendIntoTurn : "Send")
+        .accessibilityIdentifier("guest-send")
     }
 
     /// The `+` of the guest's composer: images only. A Mac opens the file panel (⌘V and a drop add

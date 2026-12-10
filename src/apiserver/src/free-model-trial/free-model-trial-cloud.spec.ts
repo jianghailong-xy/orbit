@@ -6,10 +6,12 @@ import { MODEL_UNAVAILABLE } from '@orbit/shared';
 import {
   MANAGED_TRIAL_SUPPLY,
   assertManagedFirstSessionRuntime,
+  managedFirstSessionProvider,
   managedRuntimeReady,
   managedRuntimeSupply,
   managedTrialSupply,
 } from '../managed-runners/managed-runner-supply';
+import { trialOnRunner, type OwnerModels } from './free-model-trial';
 import { OPENCODE_FREE_TRIAL_CLOUD_ENV, openCodeFreeTrialCloudOn } from './free-model-trial-cloud-switch';
 
 // The Cloud switch of the OpenCode free-model trial (free-model-trial-cloud-switch.ts) and what it changes in a
@@ -99,5 +101,86 @@ test('on: OpenCode must be reported installed, without an installation error, an
     assert.equal(without([engine('opencode', { installationError: 'broken' })]), null, 'installation error');
     assert.equal(without([engine('opencode')], []), null, 'not advertised to the claim');
     assert.equal(managedTrialSupply({ defaultRemoved: [], engines: null }), null, 'nothing reported yet');
+  });
+});
+
+test('unready managed runner firstSessionProvider: OpenCode while Cloud trial is on and owner has no key', async () => {
+  const preparing = { defaultRemoved: [], engines: null };
+  const deepseek = { slug: 'deepseek', engine: 'claude' as const };
+  await withSwitch('false', () => {
+    assert.equal(managedFirstSessionProvider(null, null, preparing, true), null, 'switch off');
+  });
+  await withSwitch('true', () => {
+    assert.equal(managedFirstSessionProvider(null, null, preparing, true), MANAGED_TRIAL_SUPPLY, 'preparing with no key');
+    assert.equal(managedFirstSessionProvider(null, null, OPENCODE_ONLY, true), MANAGED_TRIAL_SUPPLY, 'reported OpenCode with no key');
+    assert.equal(managedFirstSessionProvider(null, null, preparing, false), null, 'owner has a real model elsewhere');
+    assert.equal(managedFirstSessionProvider(null, deepseek, preparing, true), 'deepseek', 'owner key wins over trial');
+  });
+});
+
+test('preparing managed runner (engines: null): eligible and queueable for freeTrial while Cloud trial is on; strict after heartbeat', async () => {
+  const preparing = { id: 'r-prep', engines: null, accountNames: null, defaultRemoved: [] };
+  const ownerWith = (real: OwnerModels['real']): OwnerModels => ({ runners: [preparing], real });
+
+  await withSwitch('false', async () => {
+    assert.deepEqual(trialOnRunner(ownerWith(null), preparing, true), { eligible: false, reason: 'MANAGED_RUNNER' });
+    await assert.rejects(
+      assertManagedFirstSessionRuntime(noHistory, { runnerId: 'r', runtime: 'opencode', bringsOwnCredentials: false, freeTrial: true, runner: preparing }),
+      refused,
+      'switch off refuses freeTrial while Preparing',
+    );
+  });
+
+  await withSwitch('true', async () => {
+    // Brand-new managed runner before first heartbeat: eligible and queueable for freeTrial on OpenCode.
+    assert.deepEqual(trialOnRunner(ownerWith(null), preparing, true), { eligible: true, reason: null });
+    await assertManagedFirstSessionRuntime(noHistory, { runnerId: 'r', runtime: 'opencode', bringsOwnCredentials: false, freeTrial: true, runner: preparing });
+
+    // Owner with a real model or workspace credential stays ineligible even while Preparing.
+    assert.deepEqual(trialOnRunner(ownerWith('MODEL_KEY'), preparing, true), { eligible: false, reason: 'MODEL_KEY' });
+    assert.deepEqual(trialOnRunner(ownerWith('ENGINE_SIGNED_IN'), preparing, true), { eligible: false, reason: 'ENGINE_SIGNED_IN' });
+    assert.deepEqual(trialOnRunner(ownerWith('ACCOUNT_POOL'), preparing, true), { eligible: false, reason: 'ACCOUNT_POOL' });
+    assert.deepEqual(trialOnRunner(ownerWith(null), preparing, true, { env: { OPENAI_API_KEY: 'sk-test' } }), {
+      eligible: false,
+      reason: 'WORKSPACE_CREDENTIAL',
+    });
+
+    // Unmanaged runner with engines: null is never assumed to have OpenCode.
+    assert.deepEqual(trialOnRunner(ownerWith(null), preparing, false), { eligible: false, reason: 'OPENCODE_NOT_INSTALLED' });
+
+    // Non-trial sessions or non-OpenCode engines are still refused while Preparing.
+    await assert.rejects(
+      assertManagedFirstSessionRuntime(noHistory, { runnerId: 'r', runtime: 'opencode', bringsOwnCredentials: false, freeTrial: false, runner: preparing }),
+      refused,
+    );
+    await assert.rejects(
+      assertManagedFirstSessionRuntime(noHistory, { runnerId: 'r', runtime: 'claude', bringsOwnCredentials: false, freeTrial: true, runner: preparing }),
+      refused,
+    );
+
+    // Once a heartbeat reports engines (even an empty list, missing OpenCode, or installation error), fall back strictly.
+    for (const reported of [
+      { id: 'r-prep', engines: [], accountNames: null, defaultRemoved: [], capabilities: ['provider:opencode'] },
+      { id: 'r-prep', engines: [engine('claude', { auth: 'no' })], accountNames: null, defaultRemoved: [], capabilities: ['provider:opencode'] },
+      { id: 'r-prep', engines: [engine('opencode', { installed: false })], accountNames: null, defaultRemoved: [], capabilities: ['provider:opencode'] },
+    ]) {
+      assert.deepEqual(trialOnRunner({ runners: [reported], real: null }, reported, true), { eligible: false, reason: 'OPENCODE_NOT_INSTALLED' });
+      await assert.rejects(
+        assertManagedFirstSessionRuntime(noHistory, { runnerId: 'r', runtime: 'opencode', bringsOwnCredentials: false, freeTrial: true, runner: reported }),
+        refused,
+      );
+    }
+    const broken = {
+      id: 'r-prep',
+      engines: [engine('opencode', { installed: true, installationError: 'broken' })],
+      accountNames: null,
+      defaultRemoved: [],
+      capabilities: ['provider:opencode'],
+    };
+    assert.deepEqual(trialOnRunner({ runners: [broken], real: null }, broken, true), { eligible: false, reason: 'OPENCODE_INSTALLATION_ERROR' });
+    await assert.rejects(
+      assertManagedFirstSessionRuntime(noHistory, { runnerId: 'r', runtime: 'opencode', bringsOwnCredentials: false, freeTrial: true, runner: broken }),
+      refused,
+    );
   });
 });

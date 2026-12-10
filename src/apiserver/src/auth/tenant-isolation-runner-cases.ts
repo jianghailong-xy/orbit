@@ -1850,11 +1850,6 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'the session is read by (id, the runner\'s owner), and the attempt it settles by (its task, that owner); another account\'s session finds nothing and answers 404 (projects/project-criterion-confirmation.service.ts:197)',
   'POST /runner/criterion-checks/report body attachmentIds[]':
     'counted among the runner owner\'s own uploads before anything is written; one that is not answers 404 (projects/project-criterion-confirmation.service.ts:281)',
-  // ── terminal sign-in (0660) ───────────────────────────────────────────────────────────────────────
-  'POST /runner/terminal-login/start header x-orbit-session-id':
-    'never looked up: any non-blank value refuses the request 403 before anything is read or written (terminals/runner-terminal-login.controller.ts:41), since a terminal signs in as a person, not on behalf of a session; terminal-credential.pg.spec.ts (a) sends one',
-  'POST /runner/terminal-login/poll header x-orbit-session-id':
-    'never looked up: any non-blank value refuses the request 403 before anything is read (terminals/runner-terminal-login.controller.ts:41)',
   // ── owner requests (0503) ─────────────────────────────────────────────────────────────────────────
   'POST /runner/owner-requests body blocksTaskIds[]':
     'counted among the runner owner\'s own tasks before anything is written; one that is not answers 404 (owner-requests/owner-requests.service.ts:128); owner-requests.pg.spec.ts (f) sends another account\'s',
@@ -1923,6 +1918,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + 'found, and nothing of it is read or written (integration-job-relay.ts:1646)',
   'POST /runner/heartbeat body backgroundJobSessionIds[]':
     'only the ids of sessions assigned to the calling runner are kept on its own presence row, over HTTPS (runners/runner-background-holders.ts:35) and over the link (runner-api/link-heartbeat.ts:447); another account\'s session is dropped like an id that names nothing, and nothing of it is read back or answered; link-heartbeat.pg.spec.ts 14 sends another account\'s',
+  'POST /runner/heartbeat body queuedSubagentRunIds[]':
+    'only the ids of RUNNING SubAgent runs hosted by the calling runner (target_runner_id = runner or local run of a session assigned to that runner) are kept on its own presence row, over HTTPS (runners/runner-background-holders.ts:92) and over the link (runner-api/link-heartbeat.ts:540); another account\'s run id is dropped and never stored or notified',
   'POST /runner/heartbeat body expiredCommitErrors[].operationId':
     'the commit attempt token the server minted for one of the machine\'s own sessions: compared only in the update '
     + 'scoped to that session on this runner (runner-api.controller.ts:1255)',
@@ -2373,6 +2370,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'drive.controller.ts:279'])),
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
+  'GET /clients/latest':
+    'the public client download metadata the signed-out /download page reads: release feeds fetched from GitHub and '
+    + 'the App Store link, with no account in the request and no table read — clients/clients.controller.ts:15, '
+    + 'clients.service.ts:202',
   'ALL /gw/codex':
     'the Codex pools\' gateway: its one credential is a gateway session token, found by its hash and bound to the '
     + '(pool, person, session) it was issued for, so a token reaches only the session it belongs to; the path is '
@@ -2411,6 +2412,14 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'POST /access-tokens/device/poll':
     'the device code is the credential, found by its hash; it hands over only the token the request\'s own '
     + 'approver decided — pat-device-login.service.ts:93',
+  'POST /integrations/feishu/setup-sessions':
+    'opens a secret-free Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1): writes a new '
+    + 'feishu_setup_session row of its own with zero outbound Feishu I/O and names no existing account object — '
+    + 'feishu/feishu-setup-sessions.service.ts:95',
+  'POST /integrations/feishu/setup-sessions/poll':
+    'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the single '
+    + 'feishu_app row matching (decidedById, appId) and returns safe status booleans only — '
+    + 'feishu/feishu-setup-sessions.service.ts:138',
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':
@@ -2428,7 +2437,16 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'Without a state it only redirects — github-connection.service.ts:151',
   'POST /auth/apple':
     'it reaches only the account the Apple identity token names, and that token must be signed by Apple for this app '
-    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:88',
+    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:171',
+  'GET /auth/apple/start':
+    'opens a web Sign in with Apple OAuth flow of its own: writes a new oauth_login_flow row naming no account — '
+    + 'apple-login.service.ts:190',
+  'POST /auth/apple/callback':
+    'Apple\'s form_post return: the state is found by its hash, must match the browser cookie /start set, and the '
+    + 'identity token must be signed by Apple for this Services ID with the flow\'s nonce — apple-login.service.ts:224',
+  'POST /auth/apple/exchange':
+    'the one-time ticket is found by its hash for provider=apple and must come with the PKCE verifier of the browser '
+    + 'tab that started the flow — apple-login.service.ts:259',
   'POST /auth/google/exchange':
     'the ticket is found by its hash and must come with the code verifier of the flow that made it — '
     + 'google-login.service.ts:455',

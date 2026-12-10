@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ProjectIntegrationView } from '@orbit/shared';
 import { Link } from 'react-router-dom';
-import { LandingLink } from './LandingLink';
 import { LandTaskStatus } from './LandTaskStatus';
 import { projectTaskPath } from '../lib/projectTaskRoute';
 import {
@@ -13,6 +12,7 @@ import {
   startMainBranch,
 } from '../lib/projectStart';
 import { projectOpenItemsQuery } from '../lib/queries';
+import { isAgentFirstLandingPolicy, projectLandingPolicyQuery } from '../lib/landingPolicy';
 import { ago } from '../lib/watches';
 import { useProjectIntegration } from '../lib/pollOwner';
 
@@ -94,6 +94,10 @@ export function ProjectIntegrationLine({
   started?: boolean | null;
 }) {
   const integration = useProjectIntegration(projectId);
+  const landingPolicy = useQuery({
+    ...projectLandingPolicyQuery(projectId),
+    enabled: Boolean(projectId) && Boolean(integration.data?.line),
+  });
   const items = useQuery({
     ...projectOpenItemsQuery(projectId),
     enabled: Boolean(projectId) && started === false,
@@ -129,6 +133,7 @@ export function ProjectIntegrationLine({
   }
 
   const branchLine = view.line === 'PROJECT_BRANCH';
+  const agentFirstActive = isAgentFirstLandingPolicy(landingPolicy.data);
   const tip = TIP_STATE[view.mergeCheckOnTip] ?? TIP_STATE.UNKNOWN;
   const ahead = view.commitsAheadOfUpstream;
   const main = mainBranchName(view.upstreamRef);
@@ -169,10 +174,14 @@ export function ProjectIntegrationLine({
             <b>Running jobs</b> {view.integratingCount} <Separator /> <b>Queued</b>{' '}
             {view.queuedCount}
           </span>
-          <Separator />
-          <span>
-            Last landing check <span style={{ color: tip.color }}>{tip.text}</span>
-          </span>
+          {agentFirstActive ? null : (
+            <>
+              <Separator />
+              <span>
+                Last landing check <span style={{ color: tip.color }}>{tip.text}</span>
+              </span>
+            </>
+          )}
         </span>
       </div>
       {/* The current landings (§2.7a): what the queue is doing, what stopped, what landed last —
@@ -180,27 +189,14 @@ export function ProjectIntegrationLine({
           fails. Read-only; the doors that act on a stop are its exception card's. */}
       {view.landTasks && view.landTasks.length > 0 ? (
         <div className="project-land-tasks" aria-label="Current landings">
-          {view.landTasks.map((task) => {
-            // The title opens the segment's landing session where the server names one (§2.9 LS6,
-            // board v4 04's entry table): the same landing the task page's own link opens. A
-            // generation written before the field, or a task landing that has not opened a subject,
-            // keeps the task as its target.
-            const landingSessionId = task.integration?.landTask?.landingSessionId ?? null;
-            return (
-              <div className="project-land-task" key={task.taskId}>
-                {landingSessionId ? (
-                  <LandingLink className="project-land-task-title" sessionId={landingSessionId}>
-                    {task.taskTitle}
-                  </LandingLink>
-                ) : (
-                  <Link className="project-land-task-title" to={projectTaskPath(projectId, task.taskId)}>
-                    {task.taskTitle}
-                  </Link>
-                )}
-                <LandTaskStatus integration={task.integration} main={main} />
-              </div>
-            );
-          })}
+          {view.landTasks.map((task) => (
+            <div className="project-land-task" key={task.taskId}>
+              <Link className="project-land-task-title" to={projectTaskPath(projectId, task.taskId)}>
+                {task.taskTitle}
+              </Link>
+              <LandTaskStatus integration={task.integration} main={main} />
+            </div>
+          ))}
         </div>
       ) : null}
     </div>

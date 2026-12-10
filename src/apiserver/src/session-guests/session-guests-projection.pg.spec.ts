@@ -12,7 +12,8 @@
  *       session, workspace and runner — shown in the owner's own read first — are absent, as values and as field
  *       names, from every read the public link to the session gives AND from every guest read route: Shared with me,
  *       the guest page, its events (tail, before, after) and one event whole. The guest's user id and email are absent
- *       from all of them; only the guest's name appears, and on the guest door, the owner's name;
+ *       from all of them; only the guest's name appears, and on the guest door, the owner's name and the session's
+ *       permission mode (project 3504qZwKVUy7ccEQYo3HR, D3), which the public link does not carry;
  *   (5) the same doors pushed (docs/session-viewer-stream-design.md §3–§4): the guest's stream, a session link's (Tool
  *       output on) and a task link's conversation stream (Tool output off), open while the owner's session emits every
  *       event type — durable and live-only, deltas, tool_output, background_output, approvals, queued_turns_changed,
@@ -335,8 +336,13 @@ test('session guests: the guest door shows only what the public link may, and th
     // The guest door's page is the public link's page, field for field, plus who shared it.
     const [, publicRoot] = publicAnswers[0]!;
     const fieldsOf = (json: Json) => Object.keys(json).sort();
-    const { ownerName: _ownerName, ...guestPage } = page.json;
+    // D3 (project 3504qZwKVUy7ccEQYo3HR): the guest composer's read-only limits line reads the session's permission mode, and nothing else of the owner's limits.
+    const { ownerName: _ownerName, permissionMode: _permissionMode, ...guestPage } = page.json;
     assert.equal(typeof page.json.waitingOnOwner, 'boolean', 'the guest page says only whether the agent waits on the owner');
+    assert.equal(page.json.permissionMode, 'acceptEdits', "the guest page's permission mode is the session's mode word");
+    assert.equal('permissionMode' in publicRoot.json, false, 'the public page carries the permission mode');
+    const [, guestAfter] = guestAnswers[4]!;
+    assert.equal(guestAfter.json.permissionMode, 'acceptEdits', "the guest's events-after answer carries the session's mode word");
     assert.deepEqual(
       fieldsOf(guestPage).filter((f) => !fieldsOf(publicRoot.json).includes(f)),
       [],
@@ -453,7 +459,8 @@ test('session guests: the guest door shows only what the public link may, and th
     const durable = async (type: string, payload: unknown) => live(type, payload, await stored(type, payload));
     const NEW_TITLE = `Renamed while watched ${RUN}`;
     const approvalId = randomUUID();
-    await db.session.update({ where: { id: sessionId }, data: { title: NEW_TITLE, turnState: null } });
+    // The owner's mode change rides the same burst: the guest's head says the new word (D3), a link's says none.
+    await db.session.update({ where: { id: sessionId }, data: { title: NEW_TITLE, turnState: null, permissionMode: 'plan' } });
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: OWNER_ONLY.approval } } });
     await live('text_delta', { text: 'Hel' });
     await live('thinking_delta', { text: 'hmm' });
@@ -480,8 +487,8 @@ test('session guests: the guest door shows only what the public link may, and th
       await held.until((f) => f.seq === lastSeq, `${door.name}: the last reply`);
       await held.until(
         (f) => f.type === 'head' && f.payload.title === NEW_TITLE && f.payload.runState === 'AWAITING_INPUT'
-          && f.payload.waitingOnOwner === true,
-        `${door.name}: the head after the rename, the status and the card`,
+          && f.payload.waitingOnOwner === true && f.payload.permissionMode === (door.name === 'guest' ? 'plan' : undefined),
+        `${door.name}: the head after the rename, the status, the card and the mode change`,
       );
     }
     await resumed.until((f) => f.seq === lastSeq, 'the resumed stream: the last reply');
@@ -585,6 +592,9 @@ test('session guests: the guest door shows only what the public link may, and th
       // The triggers (a rename, two statuses, a card) came within one 250 ms window: one read, not four.
       assert.ok(heads.length <= 3, `${door.name}: ${heads.length} heads for one burst of triggers`);
       assert.equal(readHeader.waitingOnOwner, true, `${door.name}: the read says the agent waits on the owner`);
+      // D3: the guest's read and stream say the session's mode word; a link's say no mode at all.
+      assert.equal(readHeader.permissionMode, door.name === 'guest' ? 'plan' : undefined, `${door.name}: the read's permission mode`);
+      assert.equal('permissionMode' in readHeader, door.name === 'guest', `${door.name}: permissionMode on the read`);
     }
     // The resumed guest stream replayed only what came after its cursor, then went live.
     const resumedSeqs = resumed.frames.filter((f) => f.seq > 0 && f.type !== 'head').map((f) => f.seq);

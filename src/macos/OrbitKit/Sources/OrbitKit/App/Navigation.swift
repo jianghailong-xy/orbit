@@ -29,6 +29,10 @@ public enum NavOrigin: Hashable, Sendable {
     /// A link in the conversation underneath, on a phone: pushed over that console, so the back
     /// swipe returns to it (`AppModel.pushConsole`).
     case conversation
+    /// A drawer project row's own root conversation on a phone: the project's coordinator opened
+    /// directly from the drawer, so it leads with the drawer's hamburger and keeps that project
+    /// row selected (`NavState.drawerDestination`, `NavState.atDestinationRoot`).
+    case projectDestination(projectID: String)
 }
 
 /// One pushed page. A section's whole navigation state is `[NavNode]`, so what is on screen and how
@@ -52,11 +56,6 @@ public enum NavNode: Hashable, Sendable {
     /// notification put it up `asDestination` instead — the project's own page, the drawer row's
     /// destination (``NavState/atDestinationRoot``).
     case sessionProject(SessionProjectAddress, asDestination: Bool = false)
-    /// A project's Landings window (owner 2026-10-27, contract §2.9 LS6 revision 28): every landing the
-    /// project has had, opened at its bottom by the Landings row of the project's sessions page and
-    /// pushed over that page, so back returns there. A landing session's own id opens the same window
-    /// focused on that landing, through the console it names.
-    case landings(projectID: String)
     case taskDetail(taskID: String)
     case taskListsDirectory
     case runnerDetail(runnerID: String)
@@ -223,25 +222,27 @@ public struct NavState: Equatable, Sendable {
     public var highlightedSessionID: String? { consoleOnTop }
 
     /// The drawer row the screen belongs to — the one drawn as selected, and the one whose tap only
-    /// closes the drawer. A project's sessions page the drawer's project row opened, anywhere on the
-    /// Agents stack, makes it that project's, with what was pushed over it; one a session list's row
-    /// opened stays the workspace's (owner, 2026-11-14). Otherwise the Agents stack is the workspace's
-    /// (`agentID`, the agent its pane shows), and every other section's stack is the section's own.
+    /// closes the drawer. A project's coordinator conversation or sessions page opened by the
+    /// drawer's project row, anywhere on the Agents stack, makes it that project's, with what was
+    /// pushed over it; a sessions page a session list's row opened stays the workspace's (owner,
+    /// 2026-11-14). Otherwise the Agents stack is the workspace's (`agentID`, the agent its pane
+    /// shows), and every other section's stack is the section's own.
     public func drawerDestination(agentID: String?) -> DrawerDestination {
         guard section == .agents else { return .section(section) }
         if let sessionID = guestSessionOnTop { return .guestSession(sessionID: sessionID) }
         if let runnerID = machineDraftOnTop { return .machine(runnerID: runnerID) }
-        if let project = projectSessionsColumnDestination { return .project(projectID: project.projectID) }
+        if let projectID = projectDestinationID { return .project(projectID: projectID) }
         return agentID.map { .workspace(agentID: $0) } ?? .section(.agents)
     }
 
-    /// The page on top is its drawer destination's own — a section's list, or a project's sessions
-    /// page put up as the project's own — so a phone's left edge opens the drawer there. Over any
-    /// page pushed above one, a project's sessions page a session list's row pushed included, the
-    /// edge is the system back-swipe's (owner, 2026-10-06).
+    /// The page on top is its drawer destination's own — a section's list, or a project's
+    /// coordinator conversation or sessions page put up as the project's own — so a phone's left
+    /// edge opens the drawer there. Over any page pushed above one, a project's sessions page a
+    /// session list's row pushed included, the edge is the system back-swipe's (owner, 2026-10-06).
     public var atDestinationRoot: Bool {
         guard let top = path.last else { return true }
         if case .sessionProject(_, let asDestination) = top { return asDestination }
+        if case .console(_, .projectDestination) = top { return true }
         if case .machineDraft = top { return true }
         if case .guestSession = top { return true }
         return false
@@ -297,6 +298,17 @@ public struct NavState: Equatable, Sendable {
     public var projectSessionsColumnDestination: SessionProjectAddress? {
         for frame in path.reversed() {
             if case .sessionProject(let address, true) = frame { return address }
+        }
+        return nil
+    }
+
+    /// The project whose drawer row owns the current Agents stack: either its sessions page put up
+    /// `asDestination` (iPad column, or a project without a coordinator yet) or its coordinator
+    /// conversation opened directly as that row's root on a phone.
+    public var projectDestinationID: String? {
+        for frame in path.reversed() {
+            if case .sessionProject(let address, true) = frame { return address.projectID }
+            if case .console(_, .projectDestination(let projectID)) = frame { return projectID }
         }
         return nil
     }
@@ -640,10 +652,20 @@ public struct NavState: Equatable, Sendable {
 
     /// A member picked in the project sessions sheet over a phone's conversation (board 5): it takes
     /// the place of the conversation the sheet was opened over, so Back returns to the list (or the
-    /// folder page) that conversation was opened from, never to the conversation it replaced.
+    /// folder page) that conversation was opened from — or stays at the drawer project root when the
+    /// drawer opened that conversation — never to the conversation it replaced.
     public mutating func switchConsole(to node: NavNode) {
         withPath {
-            if case .console? = $0.last { $0[$0.count - 1] = node } else { $0.append(node) }
+            if case .console(_, let origin)? = $0.last {
+                if case .projectDestination(let projectID) = origin,
+                   case .console(let sessionID, _) = node {
+                    $0[$0.count - 1] = .console(sessionID: sessionID, origin: .projectDestination(projectID: projectID))
+                } else {
+                    $0[$0.count - 1] = node
+                }
+            } else {
+                $0.append(node)
+            }
         }
     }
 

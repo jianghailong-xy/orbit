@@ -5,20 +5,27 @@
  */
 export { PERSONAL_SETTINGS, translationEnabledDescription, type PersonalSetting } from '@orbit/shared';
 
+export const PROFILE_PAGE = { path: '/settings/profile', label: 'Profile' } as const;
+
 export const PERSONAL_PAGES = [
   { path: '/settings/general', label: 'General' },
   { path: '/settings/notifications', label: 'Notifications' },
   { path: '/settings/appearance', label: 'Appearance' },
-  // What this account keeps, Drive's quota and Trash included (docs/mocks/drive-settings-to-settings, Q3 A). Left out
-  // of the nav while the server has Drive off.
-  { path: '/settings/storage', label: 'Storage' },
-  // The account's Orbit Cloud sandboxes: its switch, every sandbox with its history, and core-hours
-  // (docs/sandbox-design.md §9). Left out of the nav while the server has no sandboxes.
-  { path: '/settings/sandboxes', label: 'Sandboxes' },
-  { path: '/settings/profile', label: 'Profile' },
   { path: '/settings/shared-links', label: 'Shared links' },
   { path: '/settings/access-tokens', label: 'Access tokens' },
   { path: '/settings/secrets', label: 'Secrets' },
+] as const;
+
+/**
+ * The Resources group of Settings: account-level storage and Orbit Cloud sandboxes. Each page is left out of the nav
+ * while the server has that feature off, and the group hides when neither is available.
+ */
+export const RESOURCE_PAGES = [
+  // What this account keeps, Drive's quota and Trash included (docs/mocks/drive-settings-to-settings, Q3 A).
+  { path: '/settings/storage', label: 'Storage' },
+  // The account's Orbit Cloud sandboxes: its switch, every sandbox with its history, and core-hours
+  // (docs/sandbox-design.md §9).
+  { path: '/settings/sandboxes', label: 'Sandboxes' },
 ] as const;
 
 /**

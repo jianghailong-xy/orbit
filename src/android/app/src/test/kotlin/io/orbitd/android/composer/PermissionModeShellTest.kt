@@ -162,7 +162,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         session("every-cause", replyAfter = 2)
         signIn(); openSession()
         val said = listOf("Mode set back to Auto by the runner — Claude had started in Default",
-            "Mode set to Plan by you, on the web", "Mode set to Accept Edits by you, on iOS", "Mode set to Auto by you, on Android",
+            "Mode set to Plan by you, on the web", "Mode set to Accept Edits by you, on iPhone", "Mode set to Auto by you, on Android",
             "Mode set back to Auto by the runner — Claude had restarted in Default", "Mode set to Default by Orbit",
             "Mode set to Auto by you, on Android", "Mode now Default — you picked Haiku 4.5, which has no Auto")
         // Each line by its change (the owner picked Auto on Android twice, so two lines say the same words).
@@ -216,8 +216,8 @@ class PermissionModeShellTest : ComposerShellTest() {
             assertEquals(line.key, 1, compose.onAllNodesWithTag(line.key).fetchSemanticsNodes().size)
             compose.onNodeWithTag(line.key).assertTextEquals(line.text)
         }
-        assertEquals(listOf("Mode set to Plan by you, on the web", "Mode set to Auto by you, on iOS",
-            "Mode set to Accept Edits by you, on Android", "Mode set to Auto by you, on the web", "Mode set to Plan by you, on iOS",
+        assertEquals(listOf("Mode set to Plan by you, on the web", "Mode set to Auto by you, on iPhone",
+            "Mode set to Accept Edits by you, on Android", "Mode set to Auto by you, on the web", "Mode set to Plan by you, on iPhone",
             "Mode set to Auto by you, on Android"), lines.take(6).map { it.text })
         // In the order they were recorded, after the question that opened the session. Where each is in the whole transcript, not
         // the window: the reader follows the tail, so the oldest lines are above it, where their visible bounds are clipped to 0.
@@ -245,6 +245,61 @@ class PermissionModeShellTest : ComposerShellTest() {
         compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).assertExists()
         mode().assertContentDescriptionEquals("Permission mode Auto. Running in Auto. You asked for Bypass, which can’t run on a root runner.")
         shot("06-root-runner-claim")
+    }
+
+    // ⑤ The capsule and its menu as the board draws them (03-android-01, 02, 04).
+
+    /** The menu lists the board's order — Default, Plan, Accept Edits, Auto, Don't Ask, Bypass — top to bottom, its ticked row tinted
+     * and said as selected; the capsule is a borderless label with no chevron (aligned with iOS `modeCapsuleLabel`), and the menu opens
+     * at the toolbar's left, above the capsule. */
+    @Test fun theMenuIsInTheBoardsOrderAndOpensAboveTheCapsule() {
+        session("running-auto")
+        signIn(); openSession()
+        await { has(hasTestTag("composer-mode") and hasText("Auto")) }
+        compose.onNodeWithTag("composer-mode-pill", useUnmergedTree = true).assertExists()
+        assertFalse(has(hasTestTag("composer-mode-arrow"), unmerged = true))
+        mode().assertTextEquals("Auto")
+        val pill = compose.onNodeWithTag("composer-mode-pill", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        openModeMenu()
+        val order = listOf("default", "plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions")
+        val tops = order.map { top("composer-toolbar-mode:$it") }
+        assertEquals(tops.sorted(), tops)
+        item("auto").assertIsSelected()
+        item("plan").assertIsNotSelected()
+        // Not a root runner: Bypass is a pick like any other.
+        item("bypassPermissions").assertIsEnabled()
+        assertFalse(has(hasText(ROOT_RUNNER_NOTE, substring = true)))
+        val menuLeft = item("default").fetchSemanticsNode().boundsInRoot.left
+        val menuBottom = item("bypassPermissions").fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("the menu opens at or left of the capsule", menuLeft <= pill.left)
+        assertTrue("the menu opens above the capsule", menuBottom <= pill.top)
+        shot("08-menu-order-anchor")
+    }
+
+    /** On a root runner Bypass stays the last row, greyed, saying why (board 03-android-02; iOS `ModeFacts.rootRunnerNote`). */
+    @Test fun onARootRunnerBypassIsGreyedWithWhy() {
+        session("root-runner", runner = "root-runner")
+        signIn(); openSession()
+        await { has(hasTestTag("composer-mode") and hasText("Auto")) }
+        openModeMenu()
+        item("bypassPermissions").assertIsNotEnabled().assertTextContains("Bypass", substring = true)
+            .assertTextContains(ROOT_RUNNER_NOTE, substring = true)
+        assertTrue(top("composer-toolbar-mode:dontAsk") < top("composer-toolbar-mode:bypassPermissions"))
+        item("auto").assertIsEnabled()
+        shot("09-root-runner-menu")
+    }
+
+    /** A gap that stands draws the amber dot beside the mode label inside the borderless capsule (aligned with iOS). */
+    @Test fun aGapThatStandsIsAnAmberPillWithItsDot() {
+        session("no-auto-model")
+        signIn(); openSession()
+        await { has(hasTestTag("composer-mode") and hasText("Default")) }
+        compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).assertExists()
+        assertFalse(has(hasTestTag("composer-mode-arrow"), unmerged = true))
+        val pill = compose.onNodeWithTag("composer-mode-pill", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val dot = compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the dot sits inside the capsule", dot.left >= pill.left && dot.right <= pill.right)
+        shot("10-gap-pill")
     }
 
     // ④ C1: before the session starts, on the captured runner's catalogue.

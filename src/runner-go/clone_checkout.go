@@ -160,11 +160,10 @@ func errnoName(err error) string {
 	return fmt.Sprintf("errno %d, %s", int(errno), errno.Error())
 }
 
-// whyNotCloned is why a session checkout cannot be cloned from template, the workspace's own checkout, as the log's
-// reason says it (see above), or "" when it can: the worktrees root's filesystem cannot clone files, or the template
-// is on another filesystem, where every clone would fail with EXDEV.
-func whyNotCloned(template string) string {
-	root := worktreesDir()
+// whyNotClonedAt is why a checkout under root cannot be cloned from template, the workspace's own checkout, as the
+// log's reason says it (see above), or "" when it can: root's filesystem cannot clone files, or the template is on
+// another filesystem, where every clone would fail with EXDEV.
+func whyNotClonedAt(root, template string) string {
 	dev, err := clonableFilesystem(root)
 	if err != nil {
 		return fmt.Sprintf("probe failed (%s): the filesystem of %s cannot clone files", errnoName(err), root)
@@ -178,6 +177,10 @@ func whyNotCloned(template string) string {
 	}
 	return ""
 }
+
+// whyNotCloned is why a session checkout cannot be cloned from template, the workspace's own checkout, as the log's
+// reason says it (see above), or "" when it can.
+func whyNotCloned(template string) string { return whyNotClonedAt(worktreesDir(), template) }
 
 // fileCloneError is a file that could not be cloned into a checkout: which one, how many were cloned before it, and
 // why.

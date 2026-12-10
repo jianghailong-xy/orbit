@@ -4,22 +4,30 @@ import OrbitKit
 
 @main
 struct OrbitApp: App {
+    /// Window id for the main app window, used to reopen it if closed when ⌘, is invoked.
+    static let mainWindowID = "main"
     /// Window id for the runner-manager window, opened from the menu-bar tray's "Manage…".
     static let runnerWindowID = "runner-manager"
 
     @State private var model = AppModel()
     @StateObject private var updater = UpdaterModel()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openWindow) private var openWindow
 
     init() {
         // Disable legacy CoreGraphics LCD stem-thickening (AppleFontSmoothing) on this app's domain
         // so Retina PingFang SC / SF Pro strokes match Web's lighter grayscale antialiasing instead
         // of inflating dense CJK glyphs toward Medium weight.
         UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+        // Keep scrollbars on macOS's translucent overlay style even when an external mouse is
+        // connected or System Settings is set to "Always", matching Web's autohiding scrollbars
+        // and avoiding 15pt opaque legacy tracks down every pane.
+        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
+        MacOverlayScrollbars.install()
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.mainWindowID) {
             RootView()
                 .environment(model)
                 .environmentObject(updater)
@@ -46,8 +54,11 @@ struct OrbitApp: App {
                     model.openOrbitLink(url) ? .handled : .leaving(url)
                 })
                 .onChange(of: scenePhase) { _, phase in
-                    // Checkpoint open transcripts when the app leaves the foreground.
-                    if phase != .active { model.consoleRegistry?.persistAll() }
+                    // Checkpoint open transcripts and the launch snapshot when the app leaves the foreground.
+                    if phase != .active {
+                        model.consoleRegistry?.persistAll()
+                        model.persistLaunchSnapshot()
+                    }
                 }
                 .task {
                     model.bootstrap()
@@ -56,7 +67,9 @@ struct OrbitApp: App {
                     HotKeyManager.register { HotKeyManager.summonApp() }   // ⌥Space summons Orbit
                 }
         }
-        .defaultSize(width: 1100, height: 720)
+        // Wide enough to dock the project sessions column beside a conversation on first launch
+        // (owner 2026-12-09): sidebar + session list + 480 conversation + 320 column need 1418.
+        .defaultSize(width: 1440, height: 720)
         .commands {
             // ⌘N → New Session for the current agent, or with none the first online machine's new
             // session page. Replaces SwiftUI's default File ▸ New Window (Orbit is single-window), so
@@ -76,6 +89,16 @@ struct OrbitApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
+            }
+            // Standard "Settings…" (⌘,) in the app menu — opens the same in-window Settings shell
+            // as the sidebar account menu instead of a separate Settings window.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    model.openSettings(page: .general)
+                    summonMainWindow()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(!model.signedIn)
             }
             // ⌥⌘S → toggle the flat Mac sidebar (replaces NavigationSplitView's built-in sidebar menu item).
             CommandGroup(replacing: .sidebar) {
@@ -105,7 +128,7 @@ struct OrbitApp: App {
                     .keyboardShortcut("k", modifiers: .command)
                     .disabled(!model.signedIn)
                 // The sidebar has no Following row (docs/mocks/macos-sidebar, 01): its watches are opened from
-                // the cards and links that name them, from the account menu, and from here.
+                // the cards and links that name them, and from here.
                 Button(AppSection.following.title) { model.selectedSection = .following }
                     .disabled(!model.signedIn)
                 Divider()
@@ -118,19 +141,9 @@ struct OrbitApp: App {
             }
         }
 
-        // Standard macOS Settings window — adds "Settings…" (⌘,) to the app menu. Reuses the same
-        // SettingsView as the in-app Settings section so both stay in sync.
-        Settings {
-            SettingsView(inSettingsWindow: true)
-                .environment(model)
-                .environmentObject(updater)
-                .preferredColorScheme(model.preferredColorScheme)
-                .frame(width: 480, height: 560)
-        }
-
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —
         // so the menu-bar tray's "Manage…" can open it whether or not the main window is around.
-        Window("Local runner", id: Self.runnerWindowID) {
+        Window("This Mac", id: Self.runnerWindowID) {
             RunnerManagerWindow().environment(model)
         }
 
@@ -138,11 +151,28 @@ struct OrbitApp: App {
         // Isolate the label view so `OrbitApp.body` does not track `menuSummary` or `menuBarBadge`,
         // avoiding full root-scene invalidations and NSStatusItem replicant updates when menu items change.
         MenuBarExtra {
-            MenuBarContent().environment(model)
+            MenuBarContent()
+                .environment(model)
+                .preferredColorScheme(model.preferredColorScheme)
         } label: {
             MenuBarBadgeLabel(model: model)
         }
         .menuBarExtraStyle(.window)
+    }
+
+    private func summonMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let main = NSApp.windows.first(where: {
+            ($0.isVisible || $0.isMiniaturized)
+                && $0.canBecomeMain
+                && !($0 is NSPanel)
+                && !($0.identifier?.rawValue.hasPrefix(Self.runnerWindowID) ?? false)
+        }) {
+            main.deminiaturize(nil)
+            main.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: Self.mainWindowID)
+        }
     }
 }
 
@@ -152,6 +182,7 @@ private struct MenuBarBadgeLabel: View {
     var body: some View {
         if let badge = model.menuBarBadge {
             Label { Text(badge) } icon: { Image(nsImage: MenuBarIcon.image) }
+                .labelStyle(.titleAndIcon)
         } else {
             Image(nsImage: MenuBarIcon.image)
         }

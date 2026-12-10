@@ -65,6 +65,8 @@ const (
 	subagentStopRunnerStopped = bgRunnerShutdownReason
 	// The session moved to another runner process (ownership lost): STOPPED, and the parent is owed a wake there.
 	subagentStopHandedOver = "session_moved"
+	// The owner pressed Stop on this SubAgent in the app: STOPPED, and a background parent is owed a wake.
+	subagentStopOwner = "owner_stopped"
 )
 
 // subagentStopGrace is how long a SubAgent asked to stop has to exit before it is killed (§5.2: 10 s), and
@@ -659,10 +661,11 @@ func subagentDir(sessionID, runID string) string {
 	return filepath.Join(runDir(sessionID), "subagents", runID)
 }
 
-// gcSubagentRuns removes the SubAgent records (run.json and each attempt's engine state) of sessions the control
-// plane says are over: Completed, deleted, missing or moved off this runner, the same answer that frees their
-// checkouts. Nothing resumes a SubAgent of such a session. A live one, and any session the query cannot answer
-// for, keeps them. The rest of the session's run dir (meta.json, which `orbit resume` reads) stays.
+// gcSubagentRuns removes the SubAgent records (run.json and each attempt's engine state) and Antigravity
+// brain/*/scratch temporary outputs of sessions the control plane says are over: Completed, deleted, missing or moved
+// off this runner, the same answer that frees their checkouts. Nothing resumes a SubAgent of such a session. A live
+// one, and any session the query cannot answer for, keeps them. The rest of the session's run dir (meta.json, which
+// `orbit resume` reads, and Antigravity conversations) stays.
 func gcSubagentRuns(t *Transport, live map[string]bool) {
 	entries, err := os.ReadDir(runsDir())
 	if err != nil {
@@ -673,7 +676,8 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 		if !e.IsDir() || live[e.Name()] {
 			continue
 		}
-		if info, err := os.Stat(filepath.Join(runsDir(), e.Name(), "subagents")); err == nil && info.IsDir() {
+		dir := filepath.Join(runsDir(), e.Name())
+		if info, err := os.Stat(filepath.Join(dir, "subagents")); (err == nil && info.IsDir()) || hasAntigravityBrainScratch(dir) {
 			ids = append(ids, e.Name())
 		}
 	}
@@ -687,11 +691,18 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 			return
 		}
 		for _, id := range removable {
-			if err := os.RemoveAll(filepath.Join(runsDir(), id, "subagents")); err != nil {
-				logln("gc: removing SubAgent records of", id, "failed:", err)
-				continue
+			dir := filepath.Join(runsDir(), id)
+			subDir := filepath.Join(dir, "subagents")
+			if info, err := os.Stat(subDir); err == nil && info.IsDir() {
+				if err := os.RemoveAll(subDir); err != nil {
+					logln("gc: removing SubAgent records of", id, "failed:", err)
+				} else {
+					logln("gc: removed SubAgent records of ended session", id)
+				}
 			}
-			logln("gc: removed SubAgent records of ended session", id)
+			if pruneAntigravityBrainScratch(dir, nil) {
+				logln("gc: pruned Antigravity brain scratch of ended session", id)
+			}
 		}
 	}
 }
@@ -944,10 +955,16 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 	// Direct foreground delegate calls reuse their active parent session's turn slot so a full runner
 	// never deadlocks; background and workflow calls wait in FIFO order until a slot frees.
 	foreground := !run.background && run.workflowID == ""
-	slotErr := s.pool.acquireSubagentSlot(ctx, run.id, s.sessionID, foreground)
+	waited, slotErr := s.pool.acquireSubagentSlotTracked(ctx, run.id, s.sessionID, foreground)
 	var before subagentTreeSnapshot
 	treeKnown := false
 	if slotErr == nil {
+		if waited {
+			s.subagents.mu.Lock()
+			run.startedAt = time.Now()
+			s.subagents.mu.Unlock()
+			go s.reportSubagentStarted(run.id)
+		}
 		// The tree as the child found it once admitted, so a stop can tell what changed while it ran (subagent_tree.go).
 		before, treeKnown = takeSubagentTreeSnapshot(s.execDir)
 	}
@@ -1028,6 +1045,15 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 		status = subagentStatusStopped
 		result = strings.TrimSpace("The SubAgent was stopped when this session moved to another runner process. What it" +
 			" changed so far is in the working tree, uncommitted.\n" + result)
+	case stopReason == subagentStopOwner:
+		status = subagentStatusStopped
+		if result == "" {
+			if slotErr != nil {
+				result = "The SubAgent was stopped before it started."
+			} else {
+				result = "The SubAgent was stopped by the owner."
+			}
+		}
 	case stopReason != "" || ctx.Err() != nil:
 		status = subagentStatusStopped
 		if result == "" {
@@ -1128,7 +1154,7 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 	answeredElsewhere := run.background || run.detached || status == subagentStatusInterrupted
 	// And a run its session left running when the coordinator handed over: its parent's engine has gone, and the
 	// server forwards the wake to the successor (session_keep_work.go).
-	wake := (answeredElsewhere && status != subagentStatusStopped) || stopReason == subagentStopHandedOver ||
+	wake := (answeredElsewhere && (status != subagentStatusStopped || stopReason == subagentStopOwner)) || stopReason == subagentStopHandedOver ||
 		(s.keptPastEnd.Load() && stopReason == "")
 	if run.workflowID != "" {
 		// Its end is the workflow script's to read; the workflow's own end is what wakes the parent.
@@ -1224,6 +1250,61 @@ func (s *bgJobService) stopSubagents(reason string) {
 	if !waitAll(subagentStopReportWait) {
 		logln("SubAgents of session", s.sessionID, "were killed but not all reported in time")
 	}
+}
+
+// stopSingleSubagent stops one local SubAgent of this session (for an owner's Stop press), unblocking a queued
+// run immediately or sending SIGINT + grace kill to a spawned child. Returns false if this session does not host it.
+func (s *bgJobService) stopSingleSubagent(runID, reason string) bool {
+	s.subagents.mu.Lock()
+	run := s.subagents.runs[runID]
+	if run == nil || run.status != subagentStatusRunning || run.workspace != "" {
+		s.subagents.mu.Unlock()
+		return false
+	}
+	first := run.stopReason == ""
+	if first {
+		run.stopReason = reason
+	}
+	cmd := run.cmd
+	s.subagents.mu.Unlock()
+	if !first {
+		return true
+	}
+	logln("stopping local SubAgent", runID, "of session", s.sessionID, "("+reason+")")
+	if cmd != nil {
+		_ = interruptSessionProcessGroup(cmd)
+		time.AfterFunc(subagentStopGrace, run.cancel)
+	} else {
+		// Queued waiting for a runner slot or before child spawn: unblock immediately.
+		run.cancel()
+	}
+	return true
+}
+
+// stopLocalSubagentForOwner stops one local SubAgent requested by the owner via heartbeat StopSubagentRunIDs.
+func stopLocalSubagentForOwner(runID string) bool {
+	found := false
+	bgSessionServices.Range(func(_, value interface{}) bool {
+		if svc, ok := value.(*bgJobService); ok && svc.stopSingleSubagent(runID, subagentStopOwner) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// reportSubagentStarted stamps startedAt on the control plane when a local SubAgent leaves the slot queue
+// and begins executing. Best-effort: an older control plane ignores or refuses RUNNING without wake.
+func (s *bgJobService) reportSubagentStarted(runID string) {
+	if s.t == nil || s.sessionID == "" || runID == "" {
+		return
+	}
+	body := map[string]interface{}{
+		"status":  subagentStatusRunning,
+		"started": true,
+	}
+	_ = s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/subagents/"+runID, body, nil, 10*time.Second)
 }
 
 // announceSubagents reports every SubAgent still running again, behind a `resumed` handshake: the control plane

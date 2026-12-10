@@ -19,6 +19,7 @@ enum OrbitMenuAlign {
 
 enum OrbitMenuTone: Equatable {
     case `default`
+    case secondary
     case quiet
     case ok
     case warning
@@ -31,12 +32,22 @@ enum OrbitMenuIcon {
     case dot(OrbitMenuTone)
     case colorDot(Color)
     case image(Image)
+    case vectorPath(String, tone: OrbitMenuTone = .default)
+    case avatar(photo: PlatformImage?, name: String?, diameter: CGFloat = 36)
 }
 
 enum OrbitMenuTrailing: Equatable {
     case text(String, tone: OrbitMenuTone = .quiet)
     case status(String, tone: OrbitMenuTone)
+    case trailingDot(OrbitMenuTone, label: String? = nil)
     case badge(String, tone: OrbitMenuTone = .quiet)
+    /// Web `.scope-menu-check`: fixed-width trailing checkmark in `--text-2` (`12pt`), keeping
+    /// normal row ink and background rather than a blue selection pill. Always reserves its width
+    /// so switching selection never resizes the menu.
+    case check(Bool)
+    /// Web `.scope-menu-value` with a swatch dot: colored dot + truncated quiet label (e.g. the
+    /// active tag shown beside `Filter by Tag`).
+    case colorDotText(Color, String)
 }
 
 /// One node in an `OrbitMenu`: an action row, a cascading submenu, a section (with optional header
@@ -51,6 +62,7 @@ enum OrbitMenuNode {
 struct OrbitMenuAction {
     let id: String?
     let title: String
+    let boldTitle: Bool
     let subtitle: String?
     let subtitleTone: OrbitMenuTone
     let icon: OrbitMenuIcon?
@@ -59,6 +71,7 @@ struct OrbitMenuAction {
     let selected: Bool
     let checked: Bool?
     let trailing: OrbitMenuTrailing?
+    let minHeight: CGFloat?
     let closeOnSelect: Bool
     let indented: Bool
     let action: () -> Void
@@ -66,6 +79,7 @@ struct OrbitMenuAction {
     init(
         _ title: String,
         id: String? = nil,
+        boldTitle: Bool = false,
         subtitle: String? = nil,
         subtitleTone: OrbitMenuTone = .quiet,
         systemImage: String? = nil,
@@ -75,12 +89,14 @@ struct OrbitMenuAction {
         selected: Bool = false,
         checked: Bool? = nil,
         trailing: OrbitMenuTrailing? = nil,
+        minHeight: CGFloat? = nil,
         closeOnSelect: Bool = true,
         indented: Bool = false,
         action: @escaping () -> Void
     ) {
         self.id = id
         self.title = title
+        self.boldTitle = boldTitle
         self.subtitle = subtitle
         self.subtitleTone = subtitleTone
         self.icon = icon ?? systemImage.map { .system($0) }
@@ -89,6 +105,7 @@ struct OrbitMenuAction {
         self.selected = selected
         self.checked = checked
         self.trailing = trailing
+        self.minHeight = minHeight
         self.closeOnSelect = closeOnSelect
         self.indented = indented
         self.action = action
@@ -298,6 +315,7 @@ struct OrbitMenu<Label: View>: View {
     let maxWidth: CGFloat
     let maxHeight: CGFloat
     let compact: Bool
+    let itemMinHeight: CGFloat?
     let wrapLabels: Bool
     let onOpenChange: ((Bool) -> Void)?
     let items: () -> [OrbitMenuNode]
@@ -317,6 +335,7 @@ struct OrbitMenu<Label: View>: View {
         maxWidth: CGFloat = 340,
         maxHeight: CGFloat = 460,
         compact: Bool = false,
+        itemMinHeight: CGFloat? = nil,
         wrapLabels: Bool = false,
         onOpenChange: ((Bool) -> Void)? = nil,
         @OrbitMenuBuilder items: @escaping () -> [OrbitMenuNode],
@@ -328,6 +347,7 @@ struct OrbitMenu<Label: View>: View {
         self.maxWidth = maxWidth
         self.maxHeight = maxHeight
         self.compact = compact
+        self.itemMinHeight = itemMinHeight
         self.wrapLabels = wrapLabels
         self.onOpenChange = onOpenChange
         self.items = items
@@ -341,6 +361,7 @@ struct OrbitMenu<Label: View>: View {
         maxWidth: CGFloat = 340,
         maxHeight: CGFloat = 460,
         compact: Bool = false,
+        itemMinHeight: CGFloat? = nil,
         wrapLabels: Bool = false,
         onOpenChange: ((Bool) -> Void)? = nil,
         @OrbitMenuBuilder items: @escaping () -> [OrbitMenuNode],
@@ -353,6 +374,7 @@ struct OrbitMenu<Label: View>: View {
             maxWidth: maxWidth,
             maxHeight: maxHeight,
             compact: compact,
+            itemMinHeight: itemMinHeight,
             wrapLabels: wrapLabels,
             onOpenChange: onOpenChange,
             items: items,
@@ -397,6 +419,7 @@ struct OrbitMenu<Label: View>: View {
             maxWidth: maxWidth,
             maxHeight: maxHeight,
             compact: compact,
+            itemMinHeight: itemMinHeight,
             wrapLabels: wrapLabels,
             itemsProvider: items,
             onClose: {
@@ -459,15 +482,16 @@ private struct OrbitMenuNativeNodes: View {
 
     @ViewBuilder
     private func nativeActionLabel(_ action: OrbitMenuAction) -> some View {
+        let isQuietChecked = action.trailing == .check(true)
         if let subtitle = action.subtitle, !subtitle.isEmpty {
             Text(action.title)
             Text(subtitle)
-            if action.selected {
+            if action.selected || isQuietChecked {
                 Image(systemName: "checkmark")
             } else if case let .system(name, _) = action.icon {
                 Image(systemName: name)
             }
-        } else if action.selected && action.checked == nil {
+        } else if (action.selected || isQuietChecked) && action.checked == nil {
             Label(action.title, systemImage: "checkmark")
         } else if case let .system(name, _) = action.icon {
             Label(action.title, systemImage: name)
@@ -482,6 +506,7 @@ private struct OrbitMenuNativeNodes: View {
             if case let .text(value, _) = sub.trailing { return value }
             if case let .status(value, _) = sub.trailing { return value }
             if case let .badge(value, _) = sub.trailing { return value }
+            if case let .colorDotText(_, value) = sub.trailing { return value }
             return nil
         }()
         if let trailingText, !trailingText.isEmpty {
@@ -584,6 +609,15 @@ final class MacOrbitMenuLevelState {
 final class MacOrbitMenuController {
     private static weak var activeController: MacOrbitMenuController?
 
+    /// Whether any floating `OrbitMenu` is currently open across the app.
+    static var isAnyMenuOpen: Bool { activeController?.isOpen == true }
+
+    /// Whether `window` is one of the currently open `OrbitMenu` panels.
+    static func owns(window: NSWindow?) -> Bool {
+        guard let window, let active = activeController else { return false }
+        return active.levels.contains { $0.panel === window }
+    }
+
     private final class Level {
         let depth: Int
         let panel: MacOrbitMenuPanel
@@ -591,6 +625,7 @@ final class MacOrbitMenuController {
         let parentItemID: String?
         let submenuProvider: (() -> [OrbitMenuNode])?
         let compact: Bool
+        let itemMinHeight: CGFloat?
         let wrapLabels: Bool
         let maxWidth: CGFloat
 
@@ -601,6 +636,7 @@ final class MacOrbitMenuController {
             parentItemID: String?,
             submenuProvider: (() -> [OrbitMenuNode])?,
             compact: Bool,
+            itemMinHeight: CGFloat?,
             wrapLabels: Bool,
             maxWidth: CGFloat
         ) {
@@ -610,6 +646,7 @@ final class MacOrbitMenuController {
             self.parentItemID = parentItemID
             self.submenuProvider = submenuProvider
             self.compact = compact
+            self.itemMinHeight = itemMinHeight
             self.wrapLabels = wrapLabels
             self.maxWidth = maxWidth
         }
@@ -636,6 +673,7 @@ final class MacOrbitMenuController {
         maxWidth: CGFloat,
         maxHeight: CGFloat,
         compact: Bool,
+        itemMinHeight: CGFloat? = nil,
         wrapLabels: Bool,
         itemsProvider: @escaping () -> [OrbitMenuNode],
         onClose: @escaping () -> Void
@@ -644,6 +682,7 @@ final class MacOrbitMenuController {
             existing.close()
         }
         close()
+        OrbitTooltipController.shared.hide()
 
         guard let parentWindow = anchorView.window else {
             onClose()
@@ -678,6 +717,7 @@ final class MacOrbitMenuController {
             maxWidth: effectiveMaxWidth,
             maxHeight: availableHeight,
             compact: compact,
+            itemMinHeight: itemMinHeight,
             wrapLabels: wrapLabels,
             appearance: parentWindow.effectiveAppearance
         )
@@ -700,6 +740,7 @@ final class MacOrbitMenuController {
             parentItemID: nil,
             submenuProvider: nil,
             compact: compact,
+            itemMinHeight: itemMinHeight,
             wrapLabels: wrapLabels,
             maxWidth: effectiveMaxWidth
         )
@@ -754,6 +795,7 @@ final class MacOrbitMenuController {
         maxWidth: CGFloat,
         maxHeight: CGFloat,
         compact: Bool,
+        itemMinHeight: CGFloat?,
         wrapLabels: Bool,
         appearance: NSAppearance
     ) -> (CGSize, Bool) {
@@ -766,6 +808,7 @@ final class MacOrbitMenuController {
             cardHeight: nil,
             scrollable: false,
             compact: compact,
+            itemMinHeight: itemMinHeight,
             wrapLabels: wrapLabels,
             onHoverItem: { _ in },
             onSelectAction: { _ in },
@@ -788,6 +831,7 @@ final class MacOrbitMenuController {
                 cardHeight: nil,
                 scrollable: false,
                 compact: compact,
+                itemMinHeight: itemMinHeight,
                 wrapLabels: wrapLabels,
                 onHoverItem: { _ in },
                 onSelectAction: { _ in },
@@ -814,6 +858,7 @@ final class MacOrbitMenuController {
         parentItemID: String?,
         submenuProvider: (() -> [OrbitMenuNode])?,
         compact: Bool,
+        itemMinHeight: CGFloat?,
         wrapLabels: Bool,
         maxWidth: CGFloat
     ) -> Level {
@@ -826,6 +871,7 @@ final class MacOrbitMenuController {
             cardHeight: cardSize.height,
             scrollable: scrollable,
             compact: compact,
+            itemMinHeight: itemMinHeight,
             wrapLabels: wrapLabels,
             onHoverItem: { [weak self] entry in
                 self?.handleHover(entry: entry, depth: depth)
@@ -868,6 +914,7 @@ final class MacOrbitMenuController {
             parentItemID: parentItemID,
             submenuProvider: submenuProvider,
             compact: compact,
+            itemMinHeight: itemMinHeight,
             wrapLabels: wrapLabels,
             maxWidth: maxWidth
         )
@@ -960,10 +1007,11 @@ final class MacOrbitMenuController {
 
         let (subSize, scrollable) = measureCard(
             entries: children,
-            minWidth: 160,
+            minWidth: 0,
             maxWidth: maxSubWidth,
             maxHeight: maxSubHeight,
             compact: parentLevel.compact,
+            itemMinHeight: parentLevel.itemMinHeight,
             wrapLabels: submenu.wrapLabels || parentLevel.wrapLabels,
             appearance: parentWindow.effectiveAppearance
         )
@@ -986,6 +1034,7 @@ final class MacOrbitMenuController {
             parentItemID: itemID,
             submenuProvider: submenu.children,
             compact: parentLevel.compact,
+            itemMinHeight: parentLevel.itemMinHeight,
             wrapLabels: submenu.wrapLabels || parentLevel.wrapLabels,
             maxWidth: maxSubWidth
         )
@@ -1217,6 +1266,7 @@ struct MacOrbitMenuCard: View {
     var cardHeight: CGFloat? = nil
     var scrollable: Bool = false
     var compact: Bool = false
+    var itemMinHeight: CGFloat? = nil
     var wrapLabels: Bool = false
     let onHoverItem: (OrbitMenuRenderEntry?) -> Void
     let onSelectAction: (OrbitMenuAction) -> Void
@@ -1306,6 +1356,7 @@ struct MacOrbitMenuCard: View {
                         action: action,
                         isHighlighted: state.highlightedID == id,
                         compact: compact,
+                        itemMinHeight: itemMinHeight,
                         wrapLabels: wrapLabels,
                         expandWidth: cardWidth != nil
                     ) {
@@ -1324,6 +1375,7 @@ struct MacOrbitMenuCard: View {
                         submenu: sub,
                         isHighlighted: state.highlightedID == id || state.openSubmenuID == id,
                         compact: compact,
+                        itemMinHeight: itemMinHeight,
                         wrapLabels: wrapLabels,
                         expandWidth: cardWidth != nil
                     ) {
@@ -1359,6 +1411,7 @@ private struct MacOrbitMenuActionRow: View {
     let action: OrbitMenuAction
     let isHighlighted: Bool
     let compact: Bool
+    let itemMinHeight: CGFloat?
     let wrapLabels: Bool
     let expandWidth: Bool
     let onTap: () -> Void
@@ -1369,6 +1422,11 @@ private struct MacOrbitMenuActionRow: View {
 
     private var isDestructive: Bool {
         action.role == .destructive
+    }
+
+    private var isAvatarRow: Bool {
+        if case .avatar = action.icon { return true }
+        return false
     }
 
     private var primaryColor: Color {
@@ -1386,17 +1444,19 @@ private struct MacOrbitMenuActionRow: View {
     }
 
     var body: some View {
+        let resolvedMinHeight = action.minHeight ?? itemMinHeight
+            ?? (compact ? OrbitTokens.Menu.itemCompactMinHeight : OrbitTokens.Menu.itemMinHeight)
         Button(action: onTap) {
-            HStack(alignment: action.subtitle == nil ? .center : .top, spacing: 0) {
+            HStack(alignment: (isAvatarRow || action.subtitle == nil) ? .center : .top, spacing: 0) {
                 if let icon = action.icon {
                     OrbitMenuLeadingIconView(icon: icon, fallbackColor: primaryColor, disabled: action.disabled)
-                        .padding(.top, action.subtitle == nil ? 0 : 2)
-                        .padding(.trailing, OrbitTokens.Menu.itemGap)
+                        .padding(.top, (!isAvatarRow && action.subtitle != nil) ? 2 : 0)
+                        .padding(.trailing, isAvatarRow ? 10 : OrbitTokens.Menu.itemGap)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(action.title)
-                        .font(.orbitMenuItem)
+                        .font(action.boldTitle ? .orbitMenuItem.weight(.semibold) : .orbitMenuItem)
                         .foregroundStyle(primaryColor)
                         .lineLimit(wrapLabels ? nil : 1)
                         .truncationMode(.tail)
@@ -1405,7 +1465,8 @@ private struct MacOrbitMenuActionRow: View {
                         Text(subtitle)
                             .font(.orbitMenuSubtitle)
                             .foregroundStyle(action.disabled ? OrbitTokens.Menu.disabledFg : OrbitMenuToneColors.foreground(action.subtitleTone))
-                            .lineLimit(wrapLabels ? nil : 2)
+                            .lineLimit(isAvatarRow ? 1 : (wrapLabels ? nil : 2))
+                            .truncationMode(.tail)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -1420,7 +1481,7 @@ private struct MacOrbitMenuActionRow: View {
 
                 if let trailing = action.trailing {
                     OrbitMenuTrailingView(trailing: trailing, disabled: action.disabled)
-                        .padding(.top, action.subtitle == nil ? 0 : 2)
+                        .padding(.top, (!isAvatarRow && action.subtitle != nil) ? 2 : 0)
                         .padding(.trailing, (action.checked != nil || action.selected) ? OrbitTokens.Menu.chevronGap : 0)
                 }
 
@@ -1430,18 +1491,18 @@ private struct MacOrbitMenuActionRow: View {
                         .foregroundStyle(action.disabled ? OrbitTokens.Menu.disabledFg : OrbitTokens.Menu.itemSelectedFg)
                         .frame(width: OrbitTokens.Menu.checkSlotWidth)
                         .opacity(checked ? 1 : 0)
-                        .padding(.top, action.subtitle == nil ? 0 : 2)
+                        .padding(.top, (!isAvatarRow && action.subtitle != nil) ? 2 : 0)
                 } else if action.selected {
                     Image(systemName: "checkmark")
                         .font(.orbitMenuCheck)
                         .foregroundStyle(action.disabled ? OrbitTokens.Menu.disabledFg : OrbitTokens.Menu.itemSelectedFg)
                         .frame(width: OrbitTokens.Menu.checkSlotWidth)
-                        .padding(.top, action.subtitle == nil ? 0 : 2)
+                        .padding(.top, (!isAvatarRow && action.subtitle != nil) ? 2 : 0)
                 }
             }
             .padding(.vertical, OrbitTokens.Menu.itemPaddingV)
             .padding(.horizontal, OrbitTokens.Menu.itemPaddingH)
-            .frame(maxWidth: expandWidth ? .infinity : nil, minHeight: compact ? OrbitTokens.Menu.itemCompactMinHeight : OrbitTokens.Menu.itemMinHeight, alignment: .leading)
+            .frame(maxWidth: expandWidth ? .infinity : nil, minHeight: resolvedMinHeight, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: OrbitTokens.Menu.itemCornerRadius, style: .continuous)
                     .fill(backgroundColor)
@@ -1450,7 +1511,7 @@ private struct MacOrbitMenuActionRow: View {
         }
         .buttonStyle(.plain)
         .disabled(action.disabled)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits((isSelected || action.trailing == .check(true)) ? .isSelected : [])
     }
 }
 
@@ -1458,6 +1519,7 @@ private struct MacOrbitMenuSubmenuRow: View {
     let submenu: OrbitMenuSubmenu
     let isHighlighted: Bool
     let compact: Bool
+    let itemMinHeight: CGFloat?
     let wrapLabels: Bool
     let expandWidth: Bool
     let onTap: () -> Void
@@ -1514,7 +1576,11 @@ private struct MacOrbitMenuSubmenuRow: View {
             }
             .padding(.vertical, OrbitTokens.Menu.itemPaddingV)
             .padding(.horizontal, OrbitTokens.Menu.itemPaddingH)
-            .frame(maxWidth: expandWidth ? .infinity : nil, minHeight: compact ? OrbitTokens.Menu.itemCompactMinHeight : OrbitTokens.Menu.itemMinHeight, alignment: .leading)
+            .frame(
+                maxWidth: expandWidth ? .infinity : nil,
+                minHeight: itemMinHeight ?? (compact ? OrbitTokens.Menu.itemCompactMinHeight : OrbitTokens.Menu.itemMinHeight),
+                alignment: .leading
+            )
             .background(
                 RoundedRectangle(cornerRadius: OrbitTokens.Menu.itemCornerRadius, style: .continuous)
                     .fill(backgroundColor)
@@ -1532,31 +1598,55 @@ private struct OrbitMenuLeadingIconView: View {
     let disabled: Bool
 
     var body: some View {
-        Group {
-            switch icon {
-            case let .system(name, tone):
-                Image(systemName: name)
-                    .font(.orbitMenuIcon)
-                    .symbolVariant(.none)
-                    .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : (tone == .default ? fallbackColor : OrbitMenuToneColors.foreground(tone)))
-            case let .dot(tone):
+        switch icon {
+        case let .avatar(photo, name, diameter):
+            if let photo {
+                AvatarPhoto(image: photo, diameter: diameter)
+            } else {
+                let trimmed = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let initial = trimmed.isEmpty ? "?" : String(trimmed.first!).uppercased()
                 Circle()
-                    .fill(disabled ? OrbitTokens.Menu.disabledFg : OrbitMenuToneColors.dot(tone))
-                    .frame(width: OrbitTokens.Menu.statusDotSize, height: OrbitTokens.Menu.statusDotSize)
-            case let .colorDot(color):
-                Circle()
-                    .fill(disabled ? OrbitTokens.Menu.disabledFg : color)
-                    .frame(width: 8, height: 8)
-            case let .image(image):
-                image
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 16, height: 16)
-                    .opacity(disabled ? 0.35 : 1)
+                    .fill(OrbitTokens.Palette.brand)
+                    .frame(width: diameter, height: diameter)
+                    .overlay(
+                        Text(initial)
+                            .font(.orbitGlyph.weight(.semibold))
+                            .foregroundStyle(.white)
+                    )
             }
+        default:
+            Group {
+                switch icon {
+                case let .system(name, tone):
+                    Image(systemName: name)
+                        .font(.orbitMenuIcon)
+                        .symbolVariant(.none)
+                        .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : (tone == .default ? fallbackColor : OrbitMenuToneColors.foreground(tone)))
+                case let .dot(tone):
+                    Circle()
+                        .fill(disabled ? OrbitTokens.Menu.disabledFg : OrbitMenuToneColors.dot(tone))
+                        .frame(width: OrbitTokens.Menu.statusDotSize, height: OrbitTokens.Menu.statusDotSize)
+                case let .colorDot(color):
+                    Circle()
+                        .fill(disabled ? OrbitTokens.Menu.disabledFg : color)
+                        .frame(width: 8, height: 8)
+                case let .image(image):
+                    image
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                        .opacity(disabled ? 0.35 : 1)
+                case let .vectorPath(pathData, tone):
+                    VectorMark(pathData: pathData)
+                        .frame(width: 15, height: 15)
+                        .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : (tone == .default ? fallbackColor : OrbitMenuToneColors.foreground(tone)))
+                case .avatar:
+                    EmptyView()
+                }
+            }
+            .frame(width: OrbitTokens.Menu.iconSlotWidth, alignment: .center)
         }
-        .frame(width: OrbitTokens.Menu.iconSlotWidth, alignment: .center)
     }
 }
 
@@ -1568,7 +1658,7 @@ private struct OrbitMenuTrailingView: View {
         switch trailing {
         case let .text(text, tone):
             Text(text)
-                .font(.orbitMenuTrailing)
+                .font(tone == .secondary ? .orbitMenuSubtitle : .orbitMenuTrailing)
                 .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : OrbitMenuToneColors.trailing(tone))
                 .lineLimit(1)
                 .fixedSize()
@@ -1583,6 +1673,20 @@ private struct OrbitMenuTrailingView: View {
                     .lineLimit(1)
                     .fixedSize()
             }
+        case let .trailingDot(tone, label):
+            HStack(spacing: OrbitTokens.Menu.trailingGap) {
+                if let label, !label.isEmpty {
+                    Text(label)
+                        .font(.orbitMenuSubtitle)
+                        .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : OrbitTokens.Palette.text2)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                Circle()
+                    .fill(disabled ? OrbitTokens.Menu.disabledFg : OrbitMenuToneColors.dot(tone))
+                    .frame(width: 8, height: 8)
+                    .frame(width: OrbitTokens.Menu.checkSlotWidth, alignment: .center)
+            }
         case let .badge(text, tone):
             Text(text)
                 .font(.orbitBadge.weight(.medium))
@@ -1591,6 +1695,24 @@ private struct OrbitMenuTrailingView: View {
                 .padding(.vertical, 2)
                 .background(OrbitTokens.Palette.fillMuted, in: Capsule())
                 .fixedSize()
+        case let .check(isOn):
+            Image(systemName: "checkmark")
+                .font(.orbitMenuChevron)
+                .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : OrbitTokens.Palette.text2)
+                .frame(width: OrbitTokens.Menu.scopeCheckSlotWidth)
+                .opacity(isOn ? 1 : 0)
+        case let .colorDotText(color, text):
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(disabled ? OrbitTokens.Menu.disabledFg : color)
+                    .frame(width: OrbitTokens.Menu.statusDotSize, height: OrbitTokens.Menu.statusDotSize)
+                Text(text)
+                    .font(.orbitMenuTrailing)
+                    .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : OrbitTokens.Palette.text4)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: 113, alignment: .trailing)
         }
     }
 }
@@ -1599,6 +1721,7 @@ private enum OrbitMenuToneColors {
     static func foreground(_ tone: OrbitMenuTone) -> Color {
         switch tone {
         case .default: return OrbitTokens.Palette.text1
+        case .secondary: return OrbitTokens.Palette.text2
         case .quiet: return OrbitTokens.Palette.text3
         case .ok: return OrbitTokens.Menu.successFg
         case .warning: return OrbitTokens.Menu.warningFg
@@ -1620,7 +1743,7 @@ private enum OrbitMenuToneColors {
         case .bad: return OrbitTokens.Palette.errorSolid
         case .warning: return OrbitTokens.Palette.warningSolid
         case .brand: return OrbitTokens.Palette.brand
-        case .default, .quiet: return OrbitTokens.Palette.dotIdle
+        case .default, .secondary, .quiet: return OrbitTokens.Palette.dotIdle
         }
     }
 }

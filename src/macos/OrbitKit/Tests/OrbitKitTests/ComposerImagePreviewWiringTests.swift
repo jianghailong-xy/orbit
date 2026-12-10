@@ -51,6 +51,21 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
         XCTAssertTrue(sheet.contains("MagnificationGesture()"), "trackpad pinch zooms the preview")
         XCTAssertTrue(sheet.contains(".onTapGesture(count: 2)"), "double-click toggles zoom")
         XCTAssertTrue(sheet.contains("NSPasteboard.general.writeObjects([image])"), "context menu can copy the image")
+        XCTAssertTrue(sheet.contains(".modifier(FillParentWindowSizing())"),
+                      "the preview opens over nearly the whole window, not at the sheet's minimum")
+        XCTAssertTrue(sheet.contains(".presentationSizing(.fitted)"), "macOS 15 opens the sheet at its ideal size")
+        XCTAssertTrue(sheet.contains("?.contentLayoutRect.size ?? .zero"),
+                      "the preview takes the window's whole content area, edge to edge")
+        XCTAssertTrue(sheet.contains(".overlay(alignment: .topTrailing) { closeButton"),
+                      "the close button sits in the top-right corner, as on the web")
+        XCTAssertTrue(sheet.contains(".overlay(alignment: .bottom) {\n            footer"),
+                      "the position and zoom controls sit in a bar under the image, as on the web")
+        XCTAssertTrue(sheet.contains("Color.black.opacity(0.45)") && sheet.contains(".presentationBackground(.clear)"),
+                      "the window behind shows through, dimmed, as the web's mask")
+        XCTAssertTrue(sheet.contains("LightboxGeometry("), "the picture is sized by the web's rules: actual size, or the fit")
+        XCTAssertTrue(sheet.contains("NSEvent.addLocalMonitorForEvents(matching: .scrollWheel)"),
+                      "the wheel scrolls a picture larger than the window, and zooms with command")
+        XCTAssertFalse(sheet.contains("topBar"), "no bar across the top of the image")
     }
 
     func testComposerAttachmentsUseFullResAndPlaceRemoveButtonAbovePreviewTap() throws {

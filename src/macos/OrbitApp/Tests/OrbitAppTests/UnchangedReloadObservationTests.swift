@@ -167,7 +167,6 @@ final class UnchangedReloadObservationTests: XCTestCase {
         UnchangedReloadURLProtocol.answer([
             "/api/owner-requests": #"{"requests":["# + request + "]}",
             "/api/projects": "[]",
-            "/api/terminals/requests": #"{"requests":[]}"#,
         ])
         let suite = "orbit.observation.tests"
         let defaults = UserDefaults(suiteName: suite)!
@@ -181,7 +180,6 @@ final class UnchangedReloadObservationTests: XCTestCase {
         withObservationTracking {
             _ = model.open
             _ = model.all
-            _ = model.terminalRequests
             _ = model.snoozes
             _ = model.taskTitles
             _ = model.savedSecrets

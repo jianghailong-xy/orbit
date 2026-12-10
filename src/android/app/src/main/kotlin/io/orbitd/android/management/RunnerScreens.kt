@@ -484,10 +484,6 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
         // A machine checks in every 30s: read it again while its page is up.
         while (true) { delay(15_000); model.load(); model.loadSessionCounts() }
     }
-    val terminalStore = remember(api) { TerminalRequestStore.of(api) }
-    val terminals = rememberLiveTerminalRequests(terminalStore)
-    // Opened from a terminal's notice ([record] `terminal:<id>`): that card is lit for a moment.
-    val litTerminal = TerminalNeedsYou.requestOf(record)
     // The account's managed runner: its state's label in the head and the banner at the top; nothing is read without the capability.
     val managedReader = rememberManagedRunner(api, ask = true)
     FollowManagedRunner(managedReader, follow = resumed && managedReader.shown != null)
@@ -537,10 +533,6 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             RunnerHead(runner, now, managedRow)
             managed?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
-            // This machine's terminals asking to be approved, under its head (docs/mocks/waiting-on-you-removal/02 ①).
-            TerminalRequestStore.on(terminals, id).takeIf { it.isNotEmpty() }?.let {
-                FormSection(TerminalNeedsYou.TO_APPROVE) { TerminalRequestCards(it, terminalStore, litTerminal, notice::show) }
-            }
             if (model.failed) model.error?.let { Text("⚠ $it", Modifier.padding(top = 8.dp), color = Ink.amber, style = MaterialTheme.typography.labelMedium) }
             if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show)
             else if (!managedWaiting) RunnerPage.updateCard(runner, now)?.let { card ->
@@ -676,8 +668,6 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     }
                 }
             }
-            // The terminals approved on this machine, with Revoke (docs/mocks/terminals-on-machine-page); nothing while it has none.
-            MachineTerminals(api, id, notice, reread = terminals)
             FormSection(RunnerCopy.ABOUT, footer = if (runner.bool("runsAsRoot") == true) RunnerCopy.ROOT_NO_BYPASS else null) {
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.RUNNER, id, recordId = "name")) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -898,8 +888,7 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
     val installed = health.bool("installed") == true
     val status = RunnerPage.engineStatus(health, runner)
     // Kimi's site after its version while it has the one login: `2.1.1 · kimi.ai`.
-    val version = if (installed) listOfNotNull(RunnerPage.engineVersion(health.str("version")), RunnerPage.engineSite(health),
-        RunnerPage.engineKeyNote(health))
+    val version = if (installed) listOfNotNull(RunnerPage.engineVersion(health.str("version")), RunnerPage.engineSite(health))
         .takeIf { it.isNotEmpty() }?.joinToString(RunnerCopy.SEP) else null
     val hint = RunnerPage.signInHint(runner, engine)
     val next = RunnerPage.engineNextAccount(runner, engine, now)

@@ -7,18 +7,18 @@ import type { AuthCredential } from '../common/current-user.decorator';
  *
  * Written by the doors that know, from what the request proved or the apps already send on every request —
  * never from a body:
- *  - the owner's turn routes: a TERMINAL credential is `terminal` with its machine's name; a login names its app
- *    by `X-Orbit-Client` (`web/…`, `ios/…`, `macos/…`, `android/…`, the header ClientVersionInterceptor reads),
- *    and an iOS app its device by `X-Orbit-Device` (`iphone` / `ipad`). A personal access token, an
- *    administrator's view or a header naming no app records nothing.
+ *  - the owner's turn routes: a login names its app by `X-Orbit-Client` (`web/…`, `ios/…`, `macos/…`,
+ *    `android/…`, the header ClientVersionInterceptor reads), and an iOS app its device by `X-Orbit-Device`
+ *    (`iphone` / `ipad`). A personal access token, an administrator's view or a header naming no app records
+ *    nothing.
  *  - the runner's `sessions/:id/turns` without a calling session: `runner` (the `orbit` CLI, a script).
  *  - the Feishu doors: `feishu`.
  * A session's message (`sender_session_id`) and a Feishu group member's (`external_sender_*`) already have their
  * own columns; their `sentFrom` is read off those, so the sender is said one way.
  */
 export interface TurnSenderClient {
-  client: 'web' | 'ios' | 'macos' | 'android' | 'terminal' | 'feishu' | 'runner';
-  /** An `ios` client's device, or a `terminal`'s machine name. */
+  client: 'web' | 'ios' | 'macos' | 'android' | 'feishu' | 'runner';
+  /** An `ios` client's device. */
   detail?: string | null;
 }
 
@@ -31,7 +31,6 @@ export function senderClientOfRequest(
   clientHeader: string | undefined,
   deviceHeader: string | undefined,
 ): TurnSenderClient | undefined {
-  if (credential?.kind === 'TERMINAL') return { client: 'terminal', detail: credential.machineName };
   if (credential && credential.kind !== 'LOGIN') return undefined;
   const slash = typeof clientHeader === 'string' ? clientHeader.indexOf('/') : -1;
   if (slash < 0) return undefined;
@@ -66,8 +65,6 @@ export function sentFromOf(
   switch (turn.senderClient) {
     case 'ios':
       return detail === 'iphone' || detail === 'ipad' ? { client: 'ios', device: detail } : { client: 'ios' };
-    case 'terminal':
-      return detail ? { client: 'terminal', machineName: detail } : { client: 'terminal' };
     case 'web':
     case 'macos':
     case 'android':

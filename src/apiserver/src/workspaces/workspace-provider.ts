@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
-import { AgentProvider } from '@orbit/shared';
-import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
+import { AgentProvider, OPENCODE_FREE_DEFAULT_MODEL } from '@orbit/shared';
+import { managedFirstSessionKey, managedUnreadyTrialDefault } from '../managed-runners/managed-runner-supply';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
 import { applyTrialDefault, consentedWorkspaces } from './trial-default';
 
@@ -181,12 +181,20 @@ export async function lastProviderByWorkspace(
   const seeds = new Map<string, AgentProviderSeed>();
   for (const r of rows) {
     // A managed runner not found ready yet: the owner's own key its first session waits for it on, on
-    // the engine the key's row names; with none, nothing here, so the floor applies.
+    // the engine the key's row names; else the OpenCode free-model trial while the Cloud switch is on
+    // and the owner has no real model; with neither, nothing here, so the floor applies.
     if (r.managed_unready && r.managed_owner_id) {
       const key = await managedFirstSessionKey(prisma, r.managed_owner_id);
       if (key) {
         const engine = await legacySessionEngine(prisma, { provider: key, providerBuiltin: false, ownerId: r.managed_owner_id });
         seeds.set(r.workspace_id, { engine, provider: key, providerBuiltin: false, model: null });
+      } else if (await managedUnreadyTrialDefault(prisma, r.managed_owner_id)) {
+        seeds.set(r.workspace_id, {
+          engine: AgentProvider.OPENCODE,
+          provider: AgentProvider.OPENCODE,
+          providerBuiltin: true,
+          model: OPENCODE_FREE_DEFAULT_MODEL,
+        });
       }
       continue;
     }
@@ -268,7 +276,17 @@ export async function managedRunnerSeed(
     };
   }
   const key = await managedFirstSessionKey(prisma, ownerId);
-  if (!key) return DEFAULT_AGENT_PROVIDER;
+  if (!key) {
+    if (await managedUnreadyTrialDefault(prisma, ownerId)) {
+      return {
+        engine: AgentProvider.OPENCODE,
+        provider: AgentProvider.OPENCODE,
+        providerBuiltin: true,
+        model: OPENCODE_FREE_DEFAULT_MODEL,
+      };
+    }
+    return DEFAULT_AGENT_PROVIDER;
+  }
   return {
     engine: await legacySessionEngine(prisma, { provider: key, providerBuiltin: false, ownerId }),
     provider: key,

@@ -14,8 +14,6 @@ struct LandingFixCardView: View {
     var undelivered: Bool = false
     var onCancelQueued: (() -> Void)?
 
-    @Environment(\.openURL) private var openURL
-
     private var evidenceThumbnails: [LandingEvidenceThumbnailGrid.Item] {
         var items: [LandingEvidenceThumbnailGrid.Item] = card.evidenceFiles.map { ev in
             LandingEvidenceThumbnailGrid.Item(
@@ -57,7 +55,7 @@ struct LandingFixCardView: View {
                     ForEach(card.agentFindings, id: \.self) { finding in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(InlineLandingCopy.badgeAgent)
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.orbitMicro.weight(.bold))
                                 .foregroundStyle(.purple)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
@@ -137,20 +135,13 @@ struct LandingFixCardView: View {
     }
 
     @ViewBuilder private var footer: some View {
-        let id = card.landingSessionId
-        VStack(alignment: .leading, spacing: 4) {
-            Text(card.footer).font(.orbitMeta).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let id {
-                LandingEntryLink(entry: .link(id))
-                    .accessibilityIdentifier("landing-fix-open-landing")
-            }
-        }
+        Text(card.footer).font(.orbitMeta).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 /// ② b ③: the one line the session gains once the fix it committed is queued to land again —
-/// `Landing 4be19c2 again · Open landing ›`. Read off the session's own landing (`sourceLanding`): its
+/// `Landing 4be19c2 again`. Read off the session's own landing (`sourceLanding`): its
 /// record's `FIXED_BY_SESSION` that this session asked for, which names the commit.
 struct LandingFixAgainLine: View {
     let console: ConsoleModel
@@ -168,7 +159,6 @@ struct LandingFixAgainLine: View {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.accentColor)
                         Text(line).foregroundStyle(.secondary)
-                        LandingEntryLink(entry: .link(asked.landingID))
                     }
                     .font(.orbitLabel)
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -190,122 +180,6 @@ struct LandingFixAgainLine: View {
         guard let baseURL = app.baseURL else { return }
         let api = APIClient(baseURL: baseURL, tokenStore: app.tokenStore)
         if let detail = try? await api.sessionDetail(id) { landing = detail.landing }
-    }
-}
-
-/// ② c ②, d ②: one of the rows revision 42 adds to a landing's record, drawn apart from the steps on
-/// the board's violet wash.
-struct LandingFixRowView: View {
-    let row: LandingFixRow
-
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(time).font(.orbitMeta).foregroundStyle(.tertiary).monospacedDigit()
-                .frame(width: 38, alignment: .leading)
-            Image(systemName: symbol).font(.orbitMeta.weight(.semibold)).foregroundStyle(Color.purple)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 2) {
-                line.fixedSize(horizontal: false, vertical: true)
-                if let detail = row.detail {
-                    Text(detail).font(.orbitMeta).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(Color.purple.opacity(row.kind == .returned ? 0 : 0.08), in: RoundedRectangle(cornerRadius: 8))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if let id = row.sessionId, let url = URL(string: "orbit-session:\(PublicID.toPublic(id))") {
-                openURL(url)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("landing-fix-row:\(row.kind.rawValue)")
-    }
-
-    private var symbol: String {
-        switch row.kind {
-        case .handed: return "person"
-        case .fixed: return "arrow.up"
-        case .returned: return "arrow.right"
-        }
-    }
-
-    private var time: String {
-        RelativeTime.parse(row.at).map { ProjectPage.landingClockTime($0) } ?? ""
-    }
-
-    private var line: Text {
-        var text = AttributedString(row.head)
-        text.font = .orbitLabel.weight(row.kind == .fixed ? .regular : .semibold)
-        if let sha = row.sha {
-            var code = AttributedString(" \(sha)")
-            code.font = .orbitMono
-            text += code
-        }
-        if let rest = row.rest {
-            var tail = AttributedString(" · \(rest)")
-            tail.font = .orbitLabel
-            text += tail
-        }
-        return Text(text)
-    }
-}
-
-/// ② c ①: the Fixing card's who-line and its two doors — the task's own session first.
-struct LandingFixingDoors: View {
-    let landing: SessionLandingView
-    let now: Date
-    let act: (LandingMenuAction) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "person").foregroundStyle(Color.accentColor)
-                (Text(LandingFixCopy.theTasksSession).fontWeight(.semibold)
-                 + Text(" ") + Text(LandingFix.fixingWho(landing, now: now)).foregroundColor(.secondary))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.orbitMeta)
-            HStack(spacing: 8) {
-                Button(LandingFixCopy.openSession) { act(.openSourceSession) }
-                    .buttonStyle(.borderedProminent).controlSize(.small)
-                    .accessibilityIdentifier("landing-fix-open-session")
-                if landing.subject == "TASK", let task = landing.taskId, !task.isEmpty {
-                    Button(LandingPageCopy.openTask) { act(.openTask) }
-                        .buttonStyle(.bordered).controlSize(.small)
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("landing-fixing")
-    }
-}
-
-/// ② d ①: what the task's session did before it handed the failure back, and its last words.
-struct LandingFixHandBackView: View {
-    let handBack: LandingFixHandBack
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(handBack.leadLine).font(.orbitMeta).foregroundStyle(.secondary)
-            if let words = handBack.lastMessage {
-                Text("\u{201C}\(words)\u{201D}").font(.orbitSubtext)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("landing-fix-hand-back")
     }
 }
 

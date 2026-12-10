@@ -102,7 +102,7 @@ import { meQuery, ownerRequestsQuery, providersQuery, runnersQuery, sessionQuery
 import { returnsToComposer } from '../lib/queuedTurnRestore';
 import { engineTitleFor } from '../lib/sessionProviderChoices';
 import { outlivingSessionWork } from '../lib/sessionActivity';
-import { autoMenuNote, modeCorrectionRefusals, standingRefusal, type StandingRefusal } from '../lib/sessionPermissionMode';
+import { autoMenuNote, modeCorrectionRefusals, ownerPickPending, standingRefusal, type StandingRefusal } from '../lib/sessionPermissionMode';
 import { isSessionLive, isSessionTerminal, sessionRetryPending, sessionRunStateOf, sessionRunStatusOf } from '../lib/sessionState';
 import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
 import { sharedPoolAsProviderPool, sharedPoolsQuery } from '../lib/sharedPools';
@@ -1653,6 +1653,8 @@ export function WikiChatSession({
   const modeChanges = session?.deletedAt ? undefined : session?.permissionModeChanges;
   // A correction Claude refused is a system event of the chat, not a mode change: read off the events loaded.
   const modeRefusals = useMemo(() => modeCorrectionRefusals(stream.transcriptEvents), [stream.transcriptEvents]);
+  // A pick of this tab on its way to the engine draws none of its lines as a gap (the capsule redraws when it ends).
+  const modePickPending = ownerPickPending(modePickedAt, Date.now());
   const toolbar = useChatToolbar({
     engine,
     provider,
@@ -1964,12 +1966,12 @@ export function WikiChatSession({
       ...(modeChanges
         ? modeChangeInserts(
             modeChanges,
-            { intent, actual: recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, refusals: modeRefusals },
+            { intent, actual: recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, refusals: modeRefusals, pickPending: modePickPending },
             stream.transcriptEvents,
           )
         : []),
     ],
-    [headCard, scheduleInserts, driveCards.inserts, runNowInserts, modeChanges, intent, recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
+    [headCard, scheduleInserts, driveCards.inserts, runNowInserts, modeChanges, intent, recordedMode, modePickPending, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
   );
 
   // The card the chat was opened at: one named, or the first that needs the owner (design §3).

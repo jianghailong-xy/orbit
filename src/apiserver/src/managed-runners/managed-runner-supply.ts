@@ -3,7 +3,7 @@ import { AgentProvider, ENGINE_CLI_NAMES, MODEL_UNAVAILABLE, defaultEngineOf, ty
 
 import { usedRunnerEngines } from '../common/runner-engines';
 import { openCodeFreeTrialCloudOn } from '../free-model-trial/free-model-trial-cloud-switch';
-import { openCodeInstallationError } from '../free-model-trial/free-model-trial';
+import { openCodeInstallationError, ownerModels } from '../free-model-trial/free-model-trial';
 import type { PrismaService } from '../prisma/prisma.service';
 import { isBuiltinProvider, keyCredential } from '../providers/custom-provider';
 import { ADVERTISED_RUNTIMES } from '../runner-api/runner-provider-support';
@@ -188,9 +188,36 @@ export function managedFirstSessionProvider(
   initialProvider: string | null,
   firstKey: { slug: string; engine: ManagedEngine } | null,
   runner: ManagedSupplyRunner | null,
+  trialFallback = false,
 ): string | null {
   if (initialProvider) return initialProvider;
-  return firstKey && managedKeyRunnable(runner, firstKey.engine) ? firstKey.slug : null;
+  if (firstKey && managedKeyRunnable(runner, firstKey.engine)) return firstKey.slug;
+  if (trialFallback && openCodeFreeTrialCloudOn() && (runner?.engines == null || managedTrialSupply(runner) !== null)) {
+    return MANAGED_TRIAL_SUPPLY;
+  }
+  return null;
+}
+
+/**
+ * Whether an unready managed runner (no `initialProvider` yet) should seed the OpenCode free-model trial as its
+ * default provider: only while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on, the owner has no real model anywhere, and
+ * the runner either has not reported its engines yet (still preparing; the managed image ships OpenCode) or
+ * already reports OpenCode ready.
+ */
+export async function managedUnreadyTrialDefault(
+  prisma: Pick<PrismaService, 'runner' | 'modelProvider' | 'providerPool' | 'providerPoolPerson' | 'user' | 'managedRunner'>,
+  ownerId: string,
+): Promise<boolean> {
+  if (!openCodeFreeTrialCloudOn()) return false;
+  const [owner, mapping] = await Promise.all([
+    ownerModels(prisma, ownerId),
+    prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } }),
+  ]);
+  if (owner.real) return false;
+  const runner = mapping
+    ? await prisma.runner.findUnique({ where: { id: mapping.runnerId }, select: { engines: true, defaultRemoved: true, capabilities: true } })
+    : null;
+  return !runner || runner.engines == null || managedTrialSupply(runner) !== null;
 }
 
 /** The owner's own enabled keys, in the owner's order, that run on a runtime counted as supply, with that runtime. */
@@ -248,9 +275,12 @@ export async function assertManagedFirstSessionRuntime(
   // and not yet heard from; the heartbeat stores a report, an empty one included, as sent — has not said
   // what it lacks. A session that brings its own credential, such as one of the owner's model keys,
   // needs only its engine there, which the managed image has to install: it is queued, and the runner
-  // runs it once it is READY. One that needs a runtime's own sign-in has none to wait for on a runner
-  // nobody could sign in to yet.
+  // runs it once it is READY. While the Cloud free-model trial switch is on, a free-trial session on
+  // OpenCode queues the same way before the first heartbeat; once a heartbeat reports engines, it falls
+  // back strictly to the reported OpenCode state above. One that needs a runtime's own sign-in has none
+  // to wait for on a runner nobody could sign in to yet.
   if (ownCredentials && managedKeyRunnable(args.runner, args.runtime)) return;
+  if (args.freeTrial === true && args.runtime === MANAGED_TRIAL_SUPPLY && openCodeFreeTrialCloudOn() && args.runner.engines == null) return;
   const ran = await prisma.session.findFirst({
     // `kind` is the seed's own measure (workspace-provider.ts): a LANDING row is not a session a
     // person started, and its provider is the reserved `orbit` slug no engine runs. So is `opened_by`

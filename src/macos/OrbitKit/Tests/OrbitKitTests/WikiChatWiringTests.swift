@@ -182,14 +182,14 @@ final class WikiChatWiringTests: XCTestCase {
         // `HeldScroll` (see ConsoleView.swift's note).
         let transcript = code(try source("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(transcript.contains("init(wikiChat console: ConsoleModel) {\n        self.console = console\n        self.hidesStickyQuestion = true"))
-        let conversation = try slice(views, from: "private struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
+        let conversation = try slice(views, from: "struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
         assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".environment(registry.attachments)",
                                    ".environment(console.createdTasks)", ".environment(approvalReviewDrafts)",
                                    ".environment(\\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })",
                                    "ApprovalReviewSheet(console: console, target: target)"], "the transcript's surroundings")
         // Every observable object a transcript row reads is handed down.
         let console = code(try source("Views/Console/ConsoleView.swift"))
-        let body = try slice(console, from: "} else if let console = registry.peek(sessionID) {", to: ".imagePreview(")
+        let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: ".imagePreview(")
         for object in [".environment(registry.attachments)", ".environment(console.createdTasks)"] {
             XCTAssertTrue(body.contains(object), "the session page hands \(object) down; so must the panel")
         }
@@ -211,7 +211,7 @@ final class WikiChatWiringTests: XCTestCase {
     func testTheComposerIsTheSessionPagesComposer() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
-        assertOrder(composer, ["ComposerBand {", "ComposerView(console: console,",
+        assertOrder(composer, ["ComposerBand(side: Self.side, foot: Self.foot) {", "ComposerView(console: console,",
                                "emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,",
                                "? nil : AnyView(WikiChatChips(chat: chat)))",
                                ".onAppear { console.wikiChat = composing }", ".onDisappear { console.wikiChat = nil }",

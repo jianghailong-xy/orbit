@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FEISHU_APP_CALLBACKS,
   FEISHU_APP_EVENTS,
@@ -39,6 +40,7 @@ import { useToast } from '../lib/toast';
 import { workspacesQuery } from '../lib/queries';
 import { useManagedRunnerId } from '../lib/managedRunner';
 import { FEISHU_GROUP_MODES, feishuChatsQuery, modeLabel, runnerName, type WorkspaceRow } from './FeishuConnectGroupPage';
+import { FeishuAgentSetupHero, FeishuSetupApprovalCard, FeishuSetupStepper, feishuSetupCodeOf } from './FeishuAgentSetup';
 import { Tooltip } from '../components/ui/Tooltip';
 
 /** `GET /integrations/feishu` (docs/feishu-bot-design.md §4.1, §10): never the App Secret, only whether one is saved and readable. */
@@ -985,8 +987,37 @@ function SetupSteps() {
  * the console accepts the long connection only once Orbit holds the credentials.
  */
 export function FeishuIntegrationPage() {
-  const integration = useQuery(feishuIntegrationQuery());
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [replacing, setReplacing] = useState(false);
+  const [activeSetupCode, setActiveSetupCode] = useState<string | null>(() => {
+    const raw = searchParams.get('setup');
+    return raw ? feishuSetupCodeOf(raw) : null;
+  });
+
+  // Strip `?setup=` from the URL bar once captured so reloads do not burn lookup throttle or flash expired banners.
+  useEffect(() => {
+    const raw = searchParams.get('setup');
+    if (!raw) return;
+    const extracted = feishuSetupCodeOf(raw);
+    if (extracted) setActiveSetupCode(extracted);
+    navigate('/settings/integrations/feishu', { replace: true });
+  }, [searchParams, navigate]);
+
+  const integration = useQuery({
+    ...feishuIntegrationQuery(),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data || !data.allowed) return false;
+      return !data.app || !data.app.ownerOpenId ? 3000 : false;
+    },
+  });
+
+  const onSetupApproved = (updated: FeishuIntegration) => {
+    qc.setQueryData(feishuIntegrationQuery().queryKey, updated);
+    setReplacing(false);
+  };
 
   if (integration.isPending) {
     return (
@@ -1008,7 +1039,8 @@ export function FeishuIntegrationPage() {
       </div>
     );
   }
-  const { allowed, app } = integration.data;
+  const { allowed, app, agentSetupReady } = integration.data;
+  const showStepper = allowed && (!app || !app.ownerOpenId);
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
@@ -1023,12 +1055,31 @@ export function FeishuIntegrationPage() {
           className="feishu-not-allowed"
         />
       )}
+      {allowed && activeSetupCode && !showStepper && (
+        <FeishuSetupApprovalCard
+          code={activeSetupCode}
+          onDone={(updated) => {
+            setActiveSetupCode(null);
+            onSetupApproved(updated);
+          }}
+          onCancel={() => setActiveSetupCode(null)}
+        />
+      )}
+      {allowed && !app && <FeishuAgentSetupHero agentSetupReady={Boolean(agentSetupReady)} />}
       {app && <AppSummary app={app} allowed={allowed} onReplace={() => setReplacing(true)} />}
       {app && allowed && <OwnerSection app={app} />}
       {app && allowed && <AccessSection key={`access:${app.platform}:${app.appId}`} app={app} />}
       {app && allowed && <GroupsSection open={app.access.mode === 'AVAILABILITY_SCOPE'} />}
       {(!app || replacing) && (
         <CredentialsForm key={app ? `${app.platform}:${app.appId}` : 'new'} app={app} allowed={allowed} onDone={app ? () => setReplacing(false) : undefined} />
+      )}
+      {showStepper && (
+        <FeishuSetupStepper
+          app={app}
+          activeCode={activeSetupCode}
+          onSelectCode={setActiveSetupCode}
+          onApproved={onSetupApproved}
+        />
       )}
       <SetupSteps />
     </div>

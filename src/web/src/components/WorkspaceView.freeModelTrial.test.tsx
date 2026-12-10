@@ -235,7 +235,11 @@ function Where() {
   return null;
 }
 
-async function mountSession(ready: () => void, entry = `/sessions/${SESSION_PUBLIC}`): Promise<void> {
+async function mountSession(
+  ready: () => void,
+  entry = `/sessions/${SESSION_PUBLIC}`,
+  props: { runner?: Runner; managed?: import('../lib/managedRunner').ManagedRunner | null } = {},
+): Promise<void> {
   const nextClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
   const nextContainer = document.createElement('div');
   const nextRoot = createRoot(nextContainer);
@@ -248,7 +252,7 @@ async function mountSession(ready: () => void, entry = `/sessions/${SESSION_PUBL
       <QueryClientProvider client={nextClient}>
         <MemoryRouter initialEntries={[entry]}>
           <Routes>
-            <Route path="*" element={<WorkspaceView runner={RUNNER} />} />
+            <Route path="*" element={<WorkspaceView runner={props.runner ?? RUNNER} managed={props.managed ?? null} />} />
           </Routes>
           <Where />
           <ToastViewport />
@@ -396,6 +400,71 @@ describe('the free-model card on a first message', { timeout: 60_000 }, () => {
     expect(body.prompt).toBe(WORDS);
     expect(body.freeTrial).toBeUndefined();
     await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
+  });
+
+  it('allows composing, showing FreeModelCard, accepting consent, and queueing while a managed runner is Preparing', async () => {
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+    const preparingRunner: Runner = {
+      id: RUNNER_ID,
+      name: 'Orbit Cloud',
+      online: false,
+      maxConcurrent: 2,
+      activeSessions: 0,
+      engines: undefined,
+    };
+    const preparingManaged: import('../lib/managedRunner').ManagedRunner = {
+      status: {
+        contractVersion: 1,
+        enabled: true,
+        managementState: 'STARTING',
+        desiredState: 'RUNNING',
+        usable: false,
+        runnerId: RUNNER_ID,
+        workspaceId: WORKSPACE_PUBLIC,
+        initialProvider: null,
+        firstSessionProvider: 'opencode',
+        revision: 2,
+        reason: null,
+        actions: { canEnsure: false, canRetry: false, canWake: false, canSleep: false, canDelete: false },
+      } as unknown as import('../lib/managedRunner').ManagedRunner['status'],
+      display: {
+        kind: 'preparing',
+        title: 'Preparing your managed runner',
+        detail: 'Orbit is setting up a runner for you. Sessions can start here once it is ready.',
+        retry: false,
+        ensure: false,
+        signIn: false,
+        acceptsWork: true,
+        startsNewSession: true,
+        moving: true,
+      },
+    };
+    await mountSession(() => expect(composer()).not.toBeNull(), NEW_PAGE, {
+      runner: preparingRunner,
+      managed: preparingManaged,
+    });
+    await waitForUi(() => expect(eligibilityReads.length).toBeGreaterThan(0));
+    const readsBeforeAccept = eligibilityReads.length;
+
+    await pressEnter(await type(WORDS));
+    await waitForUi(() => expect(card()).not.toBeNull());
+    expect(bubble()?.textContent).toContain('Not sent yet');
+    expect(createMock).not.toHaveBeenCalled();
+
+    await click(buttonNamed('Use the free model')!);
+    await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock.mock.calls[0][0]).toMatchObject({
+      prompt: WORDS,
+      engine: 'opencode',
+      provider: 'opencode',
+      model: FREE,
+      freeTrial: true,
+      freeTrialConsent: true,
+      assignedRunnerId: RUNNER_ID,
+      workspaceId: WORKSPACE_PUBLIC,
+    });
+    expect(eligibilityReads.length).toBeGreaterThanOrEqual(readsBeforeAccept);
   });
 });
 

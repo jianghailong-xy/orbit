@@ -31,6 +31,8 @@ export interface ManagedRunnerStatusInput {
   /** The owner's first own model key this managed runner can run (managedFirstSessionKeyOf), asked only
    *  before the runner has been READY. Absent: none. */
   firstSessionKey?: { slug: string; engine: ManagedEngine } | null;
+  /** Whether an unready managed runner may fall back to the OpenCode free-model trial (owner has no real model). */
+  firstSessionTrial?: boolean;
   now: Date;
   heartbeatFreshMs: number;
   /** Whether the backend the mapping runs on can stop its instance (`stopInstance`: Docker and Kubernetes), so that the
@@ -192,6 +194,7 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
       runner
         ? { engines: runner.engines ?? null, defaultRemoved: runner.defaultRemoved ?? null, capabilities: runner.capabilities ?? null }
         : null,
+      input.firstSessionTrial,
     ),
     ...(update ? { update } : {}),
     actions: {

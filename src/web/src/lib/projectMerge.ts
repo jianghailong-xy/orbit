@@ -40,10 +40,6 @@ export const ON_PASS_MERGES = 'Merges on its own when it passes.';
 /** The checking card's last line when a pass puts the asking card in front of the reader. */
 export const ON_PASS_ASKS = 'Asks you when it passes.';
 
-/** The way into the round's landing session (contract §2.9 LS6, board v4 04, owner 2026-10-19):
- *  under the merge card while it is confirmed, and beside Cancel while it is being cancelled. The
- *  same words the Landing card and the jobs list use for the same door. */
-export const OPEN_LANDING = 'Open landing';
 /** The others beside the merge job, when the card does not list them: `+1 job queued`. */
 export function moreJobsQueued(count: number): string | null {
   const others = count - 1;
@@ -85,20 +81,6 @@ export function abandonJob(projectId: string, jobId: string): Promise<unknown> {
 export function recheckPromotion(projectId: string, promotionId: string): Promise<unknown> {
   return api(`/projects/${encodeURIComponent(projectId)}/promotions/${encodeURIComponent(promotionId)}/integration/retry`,
     { method: 'POST', body: { reason: RERUN_CHECK_REASON } });
-}
-
-/**
- * The landing session THIS ROUND of merging into main belongs to (§2.9 LS1, LS6): the candidate's
- * own while it carries one (`CHECKING`, `CONFIRMED`, `RECHECKING`), else the active merge job's —
- * the same session, read from the job while the candidate row does not name it.
- */
-export function promotionLandingSessionId(
-  promotion: ProjectPromotionView | null | undefined,
-  integration: { inFlightJobs?: readonly ProjectIntegrationInFlight[] } | null | undefined,
-): string | null {
-  if (promotion?.landingSessionId) return promotion.landingSessionId;
-  const job = (integration?.inFlightJobs ?? []).find((entry) => isMergeJob(entry));
-  return job?.landingSessionId ?? null;
 }
 
 type Stage = 'asking' | 'merging' | 'merged' | 'blocked';

@@ -24,6 +24,16 @@ describe('the mode changes a transcript holds', () => {
     expect(next.hasMore).toBe(false);
   });
 
+  it('takes a change the server rewrote under the same seq: Claude’s report made the owner’s pick', () => {
+    const report = modeChange('ENGINE_REPORT', 'default', 'auto', at(2), null, 2);
+    const held: ModeChangeHistory = { sessionId: 's', changes: [c(1), report], hasMore: false };
+    const pick = { ...report, cause: 'OWNER_PICK' as const, client: 'web' };
+    const next = adoptDetailChanges(held, 's', [c(1), pick], false);
+    expect(next.changes).toEqual([c(1), pick]);
+    // Read again as it is now, nothing moves.
+    expect(adoptDetailChanges(next, 's', [c(1), { ...pick }], false)).toBe(next);
+  });
+
   it('starts again from a detail that no longer reaches what it holds, so nothing in between is missed', () => {
     const held: ModeChangeHistory = { sessionId: 's', changes: range(1, 60), hasMore: false };
     const next = adoptDetailChanges(held, 's', range(71, 120), true);

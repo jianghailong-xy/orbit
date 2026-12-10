@@ -1,4 +1,5 @@
 import {
+  PERMISSION_MODE_CORRECTED_EVENT_SUBTYPE,
   PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE,
   type SessionPermissionModeChange,
   type SessionPermissionModeCorrectionRefusal,
@@ -38,6 +39,15 @@ export const permissionModeLabel = (mode: string): string =>
  *  runner corrects an engine that settled below Auto at once, and a pick reaches a resident engine in
  *  seconds; past this, saying "switching now" would no longer be true. */
 export const MODE_SWITCH_WINDOW_MS = 30_000;
+
+/**
+ * Whether this client's pick of the intent, made at `pickedAt`, is still on its way to the engine. Until the engine
+ * reports it, and the server puts that report down to the pick (ENGINE_REPORT → OWNER_PICK), the recorded mode is the
+ * one before it. That is no gap, and its lines are no claim: the board records an owner's pick only as "Mode set to …
+ * by you" (docs/mocks/permission-mode-actual, 01-web-07).
+ */
+export const ownerPickPending = (pickedAt: number | null | undefined, now: number): boolean =>
+  typeof pickedAt === 'number' && Number.isFinite(pickedAt) && now < pickedAt + MODE_SWITCH_WINDOW_MS;
 
 export type ModeGap = 'none' | 'switching' | 'lasting';
 
@@ -122,9 +132,31 @@ export function modeCorrectionRefusals(
 }
 
 /**
+ * The mode the engine runs in as the newest runner event loaded says it, live: a correction the runner made
+ * (`permission_mode_corrected`) or one Claude refused (`permission_mode_correction_failed`), each naming the mode the
+ * engine is in from then on. In the shape the session row and detail record theirs, so the newest of the three is
+ * taken (WorkspaceView newerRecordedMode): the capsule follows the event that carries the line, not a later read.
+ */
+export function liveRecordedMode(
+  events: ReadonlyArray<{ type: string; ts?: string; payload?: unknown }>,
+): { actualPermissionMode: string; actualPermissionModeAt: string } | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!;
+    if (event.type !== 'system' || !event.ts) continue;
+    const p = (event.payload ?? {}) as { subtype?: unknown; mode?: unknown };
+    if (p.subtype !== PERMISSION_MODE_CORRECTED_EVENT_SUBTYPE && p.subtype !== PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE) continue;
+    if (typeof p.mode !== 'string' || !p.mode) continue;
+    return { actualPermissionMode: p.mode, actualPermissionModeAt: event.ts };
+  }
+  return null;
+}
+
+/**
  * Whether `refusal` answers the change the engine runs under now: Claude's report of the mode it
  * settled on (or came back from a re-spawn in), which the runner then failed to correct. Any later
- * change (a correction that took, the owner's pick) ends it.
+ * change (a correction that took, the owner's pick) ends it. A refusal of the mode the engine runs in
+ * that is newer than every change read stands too: the report it answers is recorded, but not read
+ * yet (the refusal's event arrives live, the changes with the next read of the session).
  */
 export function refusalStands<R extends StandingRefusal>(
   refusal: R | null | undefined,
@@ -132,6 +164,10 @@ export function refusalStands<R extends StandingRefusal>(
   actual: string | null | undefined,
 ): refusal is R {
   if (!refusal || !latest || !actual) return false;
+  if (refusal.mode === actual && latest.toMode !== actual) {
+    const refusedAt = Date.parse(refusal.at);
+    return Number.isFinite(refusedAt) && refusedAt >= Date.parse(latest.at);
+  }
   if (latest.cause !== 'ENGINE_REPORT' && latest.cause !== 'RESPAWN') return false;
   if (latest.toMode !== actual || refusal.mode !== actual) return false;
   const at = Date.parse(refusal.at);
@@ -257,8 +293,13 @@ export function modeCapsule(input: ModeCapsuleInput): ModeCapsule {
       ? lasting(actual, substitutionReason(intent, actual, input, true))
       : lasting(actual, { lead: `Running in ${permissionModeLabel(actual)}.`, rest: `You asked for ${permissionModeLabel(intent)}.` });
   }
+  // A pick of this client on its way to the engine: no gap, the mode picked (01-web-07). Read again when its window
+  // ends, when an engine that never took it is a gap that lasts.
+  if (ownerPickPending(input.pickedAt, input.now)) {
+    return { ...plain(intent), switchingUntil: input.pickedAt! + MODE_SWITCH_WINDOW_MS };
+  }
   // The intent can run here, so the engine is on its way to it: Claude settled below the Auto it was
-  // asked for and the runner corrects it (R1), or a pick is travelling to the engine.
+  // asked for and the runner corrects it (R1).
   const latest = input.latest;
   const settledBelow =
     intent === 'auto' &&
@@ -317,9 +358,9 @@ function byWhom(client: string | null): string {
     case 'web':
       return 'by you, on the web';
     case 'ios':
-      return 'by you, on iOS';
+      return 'by you, on iPhone';
     case 'macos':
-      return 'by you, on the Mac';
+      return 'by you, on Mac';
     case 'android':
       return 'by you, on Android';
     case 'terminal':
@@ -342,13 +383,20 @@ function byWhom(client: string | null): string {
  */
 export function modeChangeLines(
   changes: readonly SessionPermissionModeChange[],
-  facts: ModeFacts & { actual?: string | null; refusals?: readonly ModeCorrectionRefusal[] },
+  facts: ModeFacts & {
+    actual?: string | null;
+    refusals?: readonly ModeCorrectionRefusal[];
+    /** Whether a pick of this client (on the web) is on its way to the engine (ownerPickPending). */
+    pickPending?: boolean;
+  },
 ): ModeChangeLine[] {
   const intent = intentOf(facts);
-  const gapOpen = !!facts.actual && facts.actual !== intent;
   const refusals = facts.refusals ?? [];
+  const refused = refusalStands(refusals.at(-1), changes.at(-1), facts.actual);
+  // A pick on its way is no gap (modeCapsule): no line is drawn as the claim behind one. A refusal still is.
+  const gapOpen = !!facts.actual && facts.actual !== intent && (!facts.pickPending || refused);
   // A refusal that still stands is the gap's own line; the report it answers is then said plainly.
-  const standing = refusalStands(refusals.at(-1), changes.at(-1), facts.actual) && gapOpen ? refusals.at(-1)! : null;
+  const standing = refused && gapOpen ? refusals.at(-1)! : null;
   const lines: ModeChangeLine[] = [];
   // Which line each change drew, by the change's index.
   const lineOf = new Map<number, number>();
@@ -398,7 +446,10 @@ export function modeChangeLines(
         return;
       case 'ENGINE_REPORT':
         if (next?.cause === 'RUNNER_CORRECTION') return;
-        line('Claude started in ', because);
+        // Claude confirming the pick on its way, before the server puts its report down to the pick
+        // (attributeEngineConfirmation): the line the pick is recorded as.
+        if (latest && facts.pickPending && change.toMode === intent) line('Mode set to ', ` ${byWhom('web')}`);
+        else line('Claude started in ', because);
         return;
       case 'RUNNER_CORRECTION': {
         // What it corrected: Claude's start, or its re-spawn when that is the change before.

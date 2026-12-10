@@ -83,8 +83,9 @@ struct SessionProjectRowView: View {
                     .foregroundStyle(.secondary)
                     .overlay(alignment: .bottomTrailing) {
                         if let indicator = row.indicator {
+                            let failedDot = indicator == .needsYou && row.coordinatorDown == .failed && row.line.tone == .failed
                             Circle()
-                                .fill(indicator == .needsYou ? Color.orange : Color.accentColor)
+                                .fill(failedDot ? OrbitTokens.Palette.errorSolid : (indicator == .needsYou ? Color.orange : Color.accentColor))
                                 .frame(width: 6, height: 6)
                                 .offset(x: 3, y: 3)
                         }
@@ -175,7 +176,8 @@ struct SessionProjectRowView: View {
     @ViewBuilder private var liveIndicator: some View {
         switch row.indicator {
         case .needsYou:
-            Circle().fill(.orange).frame(width: 7, height: 7)
+            let failedDot = row.coordinatorDown == .failed && row.line.tone == .failed
+            Circle().fill(failedDot ? Color.red : Color.orange).frame(width: 7, height: 7)
         case .running:
             SpinnerGlyph(color: .secondary)
         case nil:
@@ -558,11 +560,6 @@ struct SessionProjectPage: View {
     @State private var sharingSession: Session?
     @State private var promotionReview: PromotionReviewTarget?
     @State private var startSheet: StartSheet?
-    /// The jobs a landing row counts, opened by pressing that row on a server that lists them.
-    @State private var showsLandingJobs = false
-    /// The project's Landings window over this page on an iPad, whose session column is this page:
-    /// a phone pushes it instead.
-    @State private var showsLandings = false
 
     /// Which start card the start row opened over the page.
     private enum StartSheet: String, Identifiable {
@@ -575,23 +572,9 @@ struct SessionProjectPage: View {
     }
 
     /// This page's members — never what the model still holds for another address. Its first frame
-    /// comes before its load has begun, and the load opens on what the app already holds. The
-    /// LANDING rows the same read carries are not members: they are the Landings row's.
+    /// comes before its load has begun, and the load opens on what the app already holds.
     private var sessions: [Session] {
         (app.projectSessionsAddress == address ? app.projectSessions : []).filter { !$0.isLanding }
-    }
-    /// The landings this project's page sums up in its one Landings row (§2.9 LS6, revision 28),
-    /// under the coordinator and above the timeline.
-    private var landingRows: [Session] {
-        (app.projectSessionsAddress == address ? app.projectSessions : []).filter(\.isLanding)
-    }
-    /// The Landings row (owner 2026-10-27, board 01 b): the most urgent landing's mark and the day's
-    /// counts, over the project's landing sessions and its merges into main. Nil for a project that
-    /// has never had a landing, which draws no row.
-    private var landingsSummary: LandingsRowSummary? {
-        guard !ProjectPage.noLineYet(app.projectSessionsIntegration) else { return nil }
-        return SessionProjectLandings.rowSummary(landingRows, merges: merge?.merged ?? [],
-                                          main: RunSettings.mainBranchName(app.projectSessionsIntegration?.upstreamRef))
     }
     /// The merge job in flight, if one is — its id, kind and the sentence where it stopped.
     private var mergeJob: ProjectIntegrationJob? {
@@ -709,19 +692,6 @@ struct SessionProjectPage: View {
                 }
                 #endif
             }
-            // The one Landings row (owner 2026-10-27, board 01 b): under the coordinator, above the
-            // timeline, for a project that has had a landing; it opens the project's Landings window.
-            if let landingsSummary {
-                #if os(iOS)
-                Section(SessionLandingsCopy.title) { landingsRow(landingsSummary) }
-                #else
-                TitledListSection {
-                    landingsRow(landingsSummary)
-                } title: {
-                    Text(SessionLandingsCopy.title).textCase(nil)
-                }
-                #endif
-            }
             ForEach(timeSections) { section in
                 projectTimeSection(section)
             }
@@ -805,17 +775,6 @@ struct SessionProjectPage: View {
         .sheet(item: $promotionReview) { target in
             if let merge { PromotionReviewSheet(source: merge, promotionID: target.id) }
         }
-        // The window over an iPad's session column; a phone pushes it (`landingsRow`).
-        .sheet(isPresented: $showsLandings) {
-            NavigationStack {
-                ProjectLandingsWindowView(projectID: address.projectID)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showsLandings = false }
-                        }
-                    }
-            }
-        }
         // The start card over this page, from the project page's own store, read afresh as it opens:
         // this page holds none of the criteria, the plan or the line it is set from.
         .sheet(item: $startSheet) { sheet in
@@ -828,26 +787,6 @@ struct SessionProjectPage: View {
                 }
                 .task { await store.load() }
             }
-        }
-        // The jobs a landing row counts (docs/mocks/landing-jobs-sheet), hosted here rather than by
-        // either row, so neither their clocks nor the page's poll can take it down. It reads the
-        // page's own landing read at every tick; a Retry that went through reads it again at once.
-        .sheet(isPresented: $showsLandingJobs) {
-            ProjectLandingJobsSheet(
-                lines: { now in
-                    app.projectSessionsIntegration.map {
-                        ProjectPage.landingJobLines($0, now: now, updatedAt: app.projectSessionsIntegrationReadAt,
-                                                    refreshFailed: app.projectSessionsIntegrationReadFailed)
-                    } ?? []
-                },
-                retry: { jobID in
-                    try await app.retryIntegrationJob(address.projectID, jobID: jobID)
-                    await app.loadProjectIntegration(address)
-                },
-                openTask: { taskID in
-                    showsLandingJobs = false
-                    go { app.openFromConversation(.task(taskID), overConsole: rowNavigation == .push) }
-                })
         }
         // Side by side, each on its own poll: the landing line, the merge card, the start row and
         // the ending never wait behind the member lists, the slowest reads the page makes, and a
@@ -938,7 +877,6 @@ struct SessionProjectPage: View {
             }, withCoordinator: 0, askedAt: nil)
         } else {
             progressCard
-            landingCard
         }
     }
 
@@ -1064,38 +1002,6 @@ struct SessionProjectPage: View {
         openProject()
     }
 
-    /// The task landing on the project branch, drawn as its own card under the progress card while
-    /// something is in flight (docs/mocks/project-landing-card, owner decision 2026-10-11). A tap
-    /// opens the jobs it counts over this page (docs/mocks/landing-jobs-sheet) — or, from a server
-    /// that does not list them, the project page, whose Work overview carries the same row. A merge
-    /// job's card is the merge card's (`mergeCard`), so this one stays about tasks landing on the
-    /// project branch.
-    @ViewBuilder private var landingCard: some View {
-        if let integration = app.projectSessionsIntegration, integration.inFlight != nil,
-           !ProjectPage.noLineYet(integration) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                if let card = ProjectMergeCard.taskLandingCard(integration, now: context.date,
-                                                               updatedAt: app.projectSessionsIntegrationReadAt,
-                                                               refreshFailed: app.projectSessionsIntegrationReadFailed) {
-                    ProjectLandingCardView(
-                        card: card,
-                        onOpenJobs: integration.inFlightJobs == nil ? nil : { showsLandingJobs = true },
-                        onOpenProject: { go { app.openProject(address.projectID) } },
-                        // The Jobs sheet's own Retry, by the same door: the card reads the page's
-                        // landing read again once it went through.
-                        retry: { jobID in
-                            try await app.retryIntegrationJob(address.projectID, jobID: jobID)
-                            await app.loadProjectIntegration(address)
-                        },
-                        skipCheck: { taskID in
-                            try await app.skipLandingCheck(address.projectID, taskID: taskID)
-                            await app.loadProjectIntegration(address)
-                        })
-                }
-            }
-        }
-    }
-
     /// The merge into main, under the progress card (owner decision 2026-10-06): the candidate's
     /// card while it asks, merges or is blocked, and the merge check's live line before that. Absent
     /// otherwise — a merge already made is a row on the timeline instead.
@@ -1122,25 +1028,16 @@ struct SessionProjectPage: View {
                         }
                     },
                     now: context.date,
-                    // The merge job's row opens THIS ROUND's landing session (方案 A), or — on a
-                    // server that names none — the same jobs the landing card's row opens.
-                    onLanding: app.projectSessionsIntegration?.inFlightJobs == nil
-                        ? nil : { showsLandingJobs = true },
-                    roundLanding: ProjectMergeCard.roundLandingSessionId(
-                        merge.current, app.projectSessionsIntegration),
                     mergeJobID: mergeJob?.jobId,
                     mergeJobDetail: mergeJobDetail,
                     mergeJobKind: mergeJob?.kind,
-                    jobCount: app.projectSessionsIntegration.map {
-                        $0.integratingCount + $0.queuedCount
-                    } ?? 0,
                     abandon: { jobID in
                         try await app.abandonIntegrationJob(address.projectID, jobID: jobID)
                         await app.loadProjectIntegration(address)
                     },
                     rerunCheck: { promotionID in
                         try await app.rerunPromotionCheck(address.projectID, promotionID: promotionID,
-                                                          reason: LandingPageCopy.rerunCheckReason)
+                                                          reason: PromotionCards.rerunCheckReason)
                         await app.loadProjectIntegration(address)
                     },
                     onDetails: { promotionReview = PromotionReviewTarget(id: $0) },
@@ -1215,108 +1112,11 @@ struct SessionProjectPage: View {
                 action: onClose)
                 .padding(.trailing, -6)
         }
-        .frame(minHeight: 40)
+        .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 20)
-        .padding(.bottom, 4)
         .background(OrbitTokens.Palette.bgBase)
     }
     #endif
-
-    /// The Landings row: the merged line's head — one circle with the most urgent landing's mark, the
-    /// title, how long it has waited (or since the last one settled), and the day's counts under them,
-    /// two lines at most. The whole row opens the project's Landings window, at its bottom.
-    private func landingsRow(_ summary: LandingsRowSummary) -> some View {
-        Button {
-            PlatformHaptics.tap()
-            if rowNavigation == .push {
-                go { app.push(.landings(projectID: address.projectID)) }
-            } else {
-                showsLandings = true
-            }
-        } label: {
-            #if os(macOS)
-            HStack(alignment: .top, spacing: 10) {
-                landingsMark(summary.mark)
-                    .frame(width: 28, height: 28)
-                    .background(landingsInk(summary.mark).opacity(0.14), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(SessionLandingsCopy.title)
-                            .font(.orbitListTitle.weight(.semibold))
-                            .foregroundStyle(OrbitTokens.Palette.text1)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        if !summary.time.isEmpty {
-                            Text(summary.time)
-                                .font(.orbitMeta)
-                                .foregroundStyle(OrbitTokens.Palette.text4)
-                        }
-                    }
-                    Text(summary.line)
-                        .font(.orbitMeta)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
-                        .lineLimit(2)
-                }
-            }
-            .padding(.horizontal, OrbitTokens.Space.listRowH)
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-            #else
-            HStack(alignment: .top, spacing: 11) {
-                landingsMark(summary.mark)
-                    .frame(width: 30, height: 30)
-                    .background(landingsInk(summary.mark).opacity(0.14), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(SessionLandingsCopy.title).fontWeight(.semibold).lineLimit(1)
-                        Spacer(minLength: 8)
-                        if !summary.time.isEmpty {
-                            Text(summary.time)
-                                .font(.orbitListSubtitle)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Text(summary.line)
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-            }
-            .contentShape(Rectangle())
-            #endif
-        }
-        .buttonStyle(.plain)
-        #if os(macOS)
-        .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .orbitListRow(selected: false)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        #endif
-        .accessibilityIdentifier("landings-row")
-    }
-
-    /// ✕ something waits for a decision, the blue ring something is in flight, ✓ all settled.
-    @ViewBuilder private func landingsMark(_ mark: LandingsRowMark) -> some View {
-        switch mark {
-        case .fail:
-            Text("✕").font(.orbitGlyph.weight(.semibold)).foregroundStyle(.red)
-        case .ok:
-            Text("✓").font(.orbitGlyph.weight(.semibold)).foregroundStyle(.green)
-        case .running:
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.orbitMeta.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-        }
-    }
-
-    private func landingsInk(_ mark: LandingsRowMark) -> Color {
-        switch mark {
-        case .fail: return .red
-        case .ok: return .green
-        case .running: return .accentColor
-        }
-    }
 
     @ViewBuilder private func sessionRow(_ session: Session) -> some View {
         let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open
@@ -1352,19 +1152,12 @@ private struct ProjectMergeCardView: View {
     /// own landings; nil when the line is doing nothing on this candidate's branches.
     let blockedBy: String?
     let now: Date
-    /// Opens the jobs in flight from that line; nil from a server that does not list them.
-    let onLanding: (() -> Void)?
-    /// The round's landing session (§2.9 LS6): the whole merge row opens it (方案 A), and the
-    /// CONFIRMED card's foot names it. Nil when the round recorded none — main's press then stays.
-    let roundLanding: String?
     /// The merge job's own id, for the timed-out card's Abandon (J-T10).
     let mergeJobID: String?
     /// Where the timed-out runner stopped, in the job list's own sentence.
     let mergeJobDetail: String?
     /// The merge job's kind, which decides whether a timed-out check may be re-run.
     let mergeJobKind: String?
-    /// Every job the round stands for, for the checking card's `+N job queued · All jobs ›`.
-    let jobCount: Int
     /// One Abandon, through the page's own door; throws what the server answered.
     let abandon: (String) async throws -> Void
     /// One Re-run the check, through the page's own door.
@@ -1374,7 +1167,6 @@ private struct ProjectMergeCardView: View {
     let onCoordinator: (() -> Void)?
     @State private var acting = false
     @State private var actionError: String?
-    @Environment(\.openURL) private var openURL
 
     /// A merge job the server judged timed out turns the WHOLE card amber, as the landing card
     /// does (owner 2026-10-19), whichever moment it is in.
@@ -1404,7 +1196,6 @@ private struct ProjectMergeCardView: View {
                     if let line = PromotionCards.onPassLine(merge.current) {
                         Text(line).font(.orbitMeta).foregroundStyle(.secondary)
                     }
-                    queuedFoot
                 }
             case .asking:
                 if let view = merge.current { asking(view) }
@@ -1432,10 +1223,7 @@ private struct ProjectMergeCardView: View {
         .padding(.vertical, 4)
     }
 
-    /// The merge job's live row — the merged line's own anatomy, so the check and the merge it
-    /// becomes are one shape (owner decision 2026-10-11, board docs/mocks/project-merge-check-row).
-    /// Since 2026-10-19 (方案 A) the whole row opens THIS ROUND's landing session; a server that
-    /// names none keeps main's press, the jobs list.
+    /// The merge job's live row inside the merge card.
     @ViewBuilder private func landingRow(_ line: ProjectPage.LandingLine) -> some View {
         // A stop that has been asked for and not yet answered is the head's own clause (§3.3
         // M-T10), before any of the card's other lines.
@@ -1443,37 +1231,38 @@ private struct ProjectMergeCardView: View {
             ? ProjectPage.LandingHead(right: line.head.right, isClock: line.head.isClock,
                                       detail: "\(line.head.detail) · \(PromotionCards.stopRequestedClause)")
             : line.head
-        let head = ProjectLandingHead(title: line.word, head: shape, running: line.running,
-                                      timedOut: line.timedOut)
-        if let roundLanding, let url = URL(string: "orbit-session:\(PublicID.toPublic(roundLanding))") {
-            Button { openURL(url) } label: { head.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-        } else if let onLanding {
-            Button(action: onLanding) { head.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-        } else {
-            head
-        }
-    }
-
-    /// The other jobs the round stands for, kept out of sight by the card: their way in here, the
-    /// same line the checking and merging cards use — `+N job queued · All jobs ›` (方案 A).
-    @ViewBuilder private var queuedFoot: some View {
-        if jobCount > 1, onLanding != nil {
-            HStack(spacing: 8) {
-                if let more = LandingPageCopy.moreJobsQueued(jobCount) {
-                    Text(more).font(.orbitMeta).foregroundStyle(.secondary)
+        let ink: Color = line.timedOut ? ProjectPalette.warningInk : line.running ? .accentColor : .secondary
+        HStack(spacing: 11) {
+            Group {
+                if line.timedOut {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.orbitGlyph)
+                        .foregroundStyle(ink)
+                        .frame(width: 30, height: 30)
+                        .background(Color.orange.opacity(0.15), in: Circle())
+                } else {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 15, height: 15)
+                        .foregroundStyle(ink)
+                        .frame(width: 30, height: 30)
+                        .background(ink.opacity(0.15), in: Circle())
                 }
-                Spacer(minLength: 8)
-                Button(action: onLanding!) {
-                    HStack(spacing: 2) {
-                        Text(LandingPageCopy.allJobs)
-                        Image(systemName: "chevron.right")
-                    }
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(line.word).fontWeight(.semibold)
+                        .foregroundStyle(line.timedOut ? ink : Color.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(shape.right)
+                        .font(.orbitListSubtitle.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(ink)
+                        .lineLimit(1).fixedSize()
                 }
-                .font(.orbitMeta.weight(.semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                Text(shape.detail).font(.orbitListSubtitle).foregroundStyle(.secondary).lineLimit(1)
             }
         }
     }
@@ -1484,8 +1273,8 @@ private struct ProjectMergeCardView: View {
     @ViewBuilder private var timedOutDoors: some View {
         HStack(spacing: 8) {
             if mergeJobKind == "CHECK_PROMOTION", let view = merge.current {
-                Button { act { await run(LandingPageCopy.rerunFailed) { try await rerunCheck(view.promotionId) } } } label: {
-                    Text(LandingPageCopy.rerunTheCheck)
+                Button { act { await run(PromotionCards.rerunFailed) { try await rerunCheck(view.promotionId) } } } label: {
+                    Text(PromotionCards.rerunTheCheck)
                 }
                 .font(.orbitLabel.weight(.semibold))
                 .buttonStyle(.borderedProminent)
@@ -1495,8 +1284,8 @@ private struct ProjectMergeCardView: View {
             Spacer(minLength: 8)
             if let mergeJobID {
                 Button(role: .destructive) {
-                    act { await run(LandingPageCopy.abandonFailed) { try await abandon(mergeJobID) } }
-                } label: { Text(LandingPageCopy.abandon) }
+                    act { await run(PromotionCards.abandonFailed) { try await abandon(mergeJobID) } }
+                } label: { Text(PromotionCards.abandon) }
                     .font(.orbitLabel.weight(.semibold))
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -1514,15 +1303,6 @@ private struct ProjectMergeCardView: View {
             var reason = APIClient.failureReason(error)
             while reason.hasSuffix(".") { reason.removeLast() }
             return "\(label) — \(reason)."
-        }
-    }
-
-    /// The CONFIRMED card's foot names the round's landing beside Cancel (方案 A).
-    @ViewBuilder private var openLandingFoot: some View {
-        if let roundLanding {
-            LandingEntryLink(entry: LandingPageCopy.landingEntry(roundLanding))
-        } else {
-            LandingEntryLink(entry: .noPage)
         }
     }
 
@@ -1632,11 +1412,7 @@ private struct ProjectMergeCardView: View {
         } else {
             Text(cancelling ? PromotionCards.cancelMayStillMerge : PromotionCards.pageNothingToDo)
                 .font(.orbitMeta).foregroundStyle(.secondary)
-            if !cancelling { queuedFoot }
             HStack(spacing: 8) {
-                // The round's landing, beside Cancel (方案 A): the CONFIRMED card's foot names it,
-                // and a server that names none says so in grey.
-                openLandingFoot
                 Spacer(minLength: 8)
                 if cancelling {
                     Text(PromotionCards.cancelRequestedLabel)
@@ -1845,7 +1621,8 @@ private extension View {
     @ViewBuilder func macProjectCardRow() -> some View {
         #if os(macOS)
         self
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.leading, OrbitTokens.Space.listRowPaneLeading)
+            .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
             .listRowInsets(EdgeInsets())
         #else
         self

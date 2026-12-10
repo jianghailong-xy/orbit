@@ -68,4 +68,18 @@ final class BilingualPairsFixtureTests: XCTestCase {
         XCTAssertEqual(BilingualPairs.Pair(kind: .item, depth: 0, marker: "12)", text: "x").number, 12)
         XCTAssertNil(BilingualPairs.Pair(kind: .item, depth: 0, marker: "-", text: "x").number)
     }
+
+    func testReplyPairsMemoReturnsConsistentResultsForPairedAndUnpairedReplies() {
+        let paired = ReplyTranslation(lang: .zhHans, text: "First\n\nSecond")
+        let firstCall = SessionTranslation.replyPairs("One\n\nTwo", paired, bilingual: true)
+        let secondCall = SessionTranslation.replyPairs("One\n\nTwo", paired, bilingual: true)
+        XCTAssertEqual(firstCall, secondCall)
+        XCTAssertEqual(firstCall?.map(\.original), ["One", "Two"])
+        XCTAssertNil(SessionTranslation.replyEnglish("One\n\nTwo", paired, bilingual: true))
+
+        let unpaired = ReplyTranslation(lang: .zhHans, text: "Merged paragraph")
+        XCTAssertNil(SessionTranslation.replyPairs("One\n\nTwo", unpaired, bilingual: true))
+        XCTAssertNil(SessionTranslation.replyPairs("One\n\nTwo", unpaired, bilingual: true))
+        XCTAssertEqual(SessionTranslation.replyEnglish("One\n\nTwo", unpaired, bilingual: true), "One\n\nTwo")
+    }
 }

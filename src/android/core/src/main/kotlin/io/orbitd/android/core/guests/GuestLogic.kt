@@ -29,7 +29,6 @@ object GuestCopy {
     const val NOT_SHARED = "This conversation is no longer shared with you."
     const val NOT_SHARED_DETAIL = "Ask the person who shared it if you need it again."
     const val LOADING = "Loading…"
-    const val WAITS_ITS_TURN = "Your message waits its turn"
     const val LOAD_EARLIER = "Load earlier messages"
     const val COULD_NOT_LOAD = "Couldn't load this conversation"
     /** The queue's line under a message the guest sent behind the running turn, and its way back (web `QueuedTurnMeta`). */
@@ -40,9 +39,45 @@ object GuestCopy {
 
     fun sharedBy(owner: String) = "Shared by $owner"
     fun placeholder(owner: String) = "Message $owner’s agent…"
-    fun runsOn(owner: String) = "Runs on $owner’s machine"
     fun waiting(owner: String) = "Waiting for $owner to approve"
     fun restarts(owner: String) = "Send to continue — this restarts the session on $owner’s machine."
+
+    // The guest-role composer (project 3504qZwKVUy7ccEQYo3HR, D1–D3; web GuestSessionPage + SessionComposer role="guest").
+    /** The permission mode in words (web `GUEST_MODE_WORDS`); a mode this build does not know is said as the server wrote it. */
+    val MODE_WORDS = mapOf("default" to "Default", "plan" to "Plan", "acceptEdits" to "Accept edits", "auto" to "Auto",
+        "dontAsk" to "Don't ask", "bypassPermissions" to "Bypass")
+
+    /** The one read-only line about the owner's limits (D3, web `guestLimitsLine`): whose agent, the mode in words, who approves —
+     * "Ana’s agent · Auto · Ana approves risky steps". No model, account or cost; no mode word while none is known. */
+    fun limitsLine(owner: String, permissionMode: String?): String =
+        listOfNotNull("$owner’s agent", permissionMode?.let { MODE_WORDS[it] ?: it }, "$owner approves risky steps").joinToString(" · ")
+
+    /** Quote a message into the composer (web `TranscriptReplyCtx`). */
+    const val REPLY = "Reply"
+    const val REPLY_HELP = "Reply to message"
+    const val CANCEL_REPLY = "Cancel reply"
+
+    /** The banner over the box while a message is quoted (web `replyQuoteBanner`): one line, the quote cut at 100 characters. */
+    fun replyingTo(quote: String): String {
+        val compact = quote.replace(Regex("\\s+"), " ").trim()
+        return "Replying to: \"${if (compact.length > 100) compact.take(99) + "…" else compact}\""
+    }
+
+    /** What a reply sends (web `formatQuotedMessage`): the quote as a Markdown blockquote ahead of the guest's words. */
+    fun quoted(quote: String, body: String): String {
+        val lines = quote.trim().split("\n").joinToString("\n") { "> $it" }
+        return if (body.isEmpty()) lines else "$lines\n\n$body"
+    }
+
+    /** ✦ past the day's cap (D4), when the server's 429 carries no sentence of its own (web `PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK`). */
+    const val OPTIMIZER_DAILY_LIMIT = "You've reached today's limit for ✦ Optimize."
+    /** The 429's code (`@orbit/shared` PROMPT_OPTIMIZER_DAILY_LIMIT_CODE). */
+    const val OPTIMIZER_DAILY_LIMIT_CODE = "PROMPT_OPTIMIZER_DAILY_LIMIT"
+
+    /** Steer on the guest's own queued message, and why one was refused (web `steerQueued`, the owner tray's words). */
+    const val STEER = "Steer"
+    const val STEER_UNSUPPORTED = "This agent can't take a message mid-turn. It stays queued for the next turn."
+    const val TURN_OVER = "The turn is over or being stopped. It stays queued for the next turn."
 }
 
 /** OrbitKit `SessionRunState`: what the run is doing or how it ended. */
@@ -142,14 +177,6 @@ private val GuestState.legacyTone: GuestTone get() = if (completed) GuestTone.DO
     GuestRunState.SUCCEEDED -> GuestTone.DONE
     GuestRunState.FAILED -> GuestTone.FAILED
     GuestRunState.INTERRUPTED, GuestRunState.ENDED -> GuestTone.CANCELLED
-}
-
-/** The line under the composer: where a message runs, that it waits its turn behind the owner's approval, or that sending restarts
- * an ended session. */
-fun GuestState.hint(owner: String): String = when {
-    !live -> GuestCopy.restarts(owner)
-    waiting -> GuestCopy.WAITS_ITS_TURN
-    else -> GuestCopy.runsOn(owner)
 }
 
 /** What a guest may attach to a message: the owner's composer's inline images and limit, which the guest door enforces too

@@ -317,6 +317,8 @@ const USER_DRIVERS: Readonly<Record<string, Drive>> = {
   // job of it is looked for.
   'POST /sessions/:id/background/jobs/:jobId/stop': (s, w, id) =>
     s.sessions.stopBackgroundJob(w.ownerId, id, 'bgj_0000000000a1'),
+  // The same for the run id: a landing session is refused before any SubAgent run of it is looked for.
+  'POST /sessions/:id/subagents/:runId/stop': (s, w, id) => s.sessions.stopSubagentRun(w.ownerId, id, randomUUID()),
   'DELETE /sessions/:id/auto-retry': (s, w, id) => s.sessions.cancelAutoRetry(w.ownerId, id),
   'POST /sessions/:id/complete': (s, w, id) => s.sessions.complete(w.ownerId, id),
   'POST /sessions/:id/archive': (s, w, id) => s.sessions.complete(w.ownerId, id),

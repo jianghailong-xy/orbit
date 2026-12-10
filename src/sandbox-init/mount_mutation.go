@@ -110,6 +110,9 @@ func (d *mountDaemon) setattr(k *fuseCall, n *mountNode, p []byte) ([]byte, unix
 	}
 	b.AtimeKind, b.Atime = fuseTime(&b.Valid, setattrAtime, mask&128 != 0, native.Uint64(p[32:]), native.Uint32(p[56:]))
 	b.MtimeKind, b.Mtime = fuseTime(&b.Valid, setattrMtime, mask&256 != 0, native.Uint64(p[40:]), native.Uint32(p[60:]))
+	if d.writeBehind {
+		return d.writeBehindSetattr(k, n, b, path)
+	}
 	var updated *mountNode
 	_, e := d.pathMutation(k, opSetattr, b, path, handle, func(r *replyBody, _ mountFileID) {
 		entry := n.mountProtoEntry
@@ -212,6 +215,9 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 			return nil, unix.EBUSY
 		}
 	}
+	if d.writeBehind {
+		return d.writeBehindNamed(k, parent, op, b, path, flags)
+	}
 	if op == opRename || op == opUnlink || op == opRmdir {
 		child, e := d.lookup(k, parent, path)
 		if e != 0 {
@@ -248,22 +254,29 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 		return nil, e
 	}
 	var child *mountNode
+	made := false // the reply named the new object's id
 	_, e = d.request(k, op, b, rpcOptions{chunk: func(r *replyBody) {
-		if op != opCreate {
-			return
-		}
-		entry := mountProtoEntry{Kind: entryServed, Type: objTypeFile, Attrs: *r.Attrs, Gen: *r.Gen}
-		child = d.cache.put(path, entry, true, false)
-		if child != nil {
-			child.createTrunc = k.op == fCreate && b.Truncate && child.Attrs.Size == 0
-			child.createEcho = false
+		switch {
+		case op == opCreate:
+			entry := mountProtoEntry{Kind: entryServed, Type: objTypeFile, Attrs: *r.Attrs, Gen: *r.Gen}
+			child = d.cache.put(path, entry, true, false)
+			if child != nil {
+				child.createTrunc = k.op == fCreate && b.Truncate && child.Attrs.Size == 0
+				child.createEcho = false
+			}
+		case r.Gen != nil: // MKDIR or SYMLINK from a runner that sends the generation: the entry LOOKUP would give
+			entry := mountProtoEntry{Kind: entryServed, Type: objTypeDir, Attrs: *r.Attrs, Gen: *r.Gen}
+			if op == opSymlink {
+				entry.Type, entry.Target = objTypeLink, b.Target
+			}
+			child, made = d.cache.put(path, entry, false, false), true
 		}
 	}})
 	if e != 0 {
 		return nil, e
 	}
-	if op != opCreate {
-		// P's MKDIR and SYMLINK return attrs only. Get the id before issuing a kernel reference.
+	if op != opCreate && !made {
+		// An older runner's MKDIR and SYMLINK return attrs only. Get the id before issuing a kernel reference.
 		child, e = d.remoteLookup(k, path)
 		if e != 0 {
 			if e == unix.EINTR {

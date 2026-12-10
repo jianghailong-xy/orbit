@@ -88,7 +88,7 @@ class ProjectSessionsShellTest {
         await { exists(hasText("Launch") and hasText("Project · $counted sessions")) }
         assertEquals(counted, buttonCount())
         compose.onNodeWithContentDescription("Open Project").assertExists()
-        assertTrue(ProjectShell.calls.any { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}&includeLanding=1" })
+        assertTrue(ProjectShell.calls.any { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}" })
         assertEquals(listOf("Coordinator", "Coordinate launch", "Today", "Wire tests", "Quota retry", "2–7 days ago", "Shipped docs"), pageLines())
         compose.onNode(hasTestTag("project-sessions-progress-line") and hasText("3/8 done · 1 running")).assertExists()
         // ✕ closes it; the conversation stays, its button still saying what the sheet's head said.
@@ -128,22 +128,12 @@ class ProjectSessionsShellTest {
         compose.onAllNodesWithContentDescription("Project sessions").assertCountEquals(0)
     }
 
-    /** A11-11 (iOS 749d995c5, owner decision 2026-10-11): the landing in flight is a card of its own under the progress card, in the
-     * merged line's anatomy — the ring turning, "Landing", the live clock, the state and the freshness under it — then the task, and
-     * the sentence that takes the reader off the hook. From a server that lists no jobs its press opens the project's page. */
-    @Test fun theLandingInFlightIsACardOfItsOwnUnderTheProgressCard() {
+    @Test fun projectSessionsOmitsLegacyLandingSurfaces() {
         signIn(); openAlpha()
         compose.openProjectSessionsPage(ProjectShell.LAUNCH)
-        await { exists(hasTestTag("landing-card")) }
-        val progress = compose.onNodeWithTag("project-sessions-progress").fetchSemanticsNode().boundsInRoot
-        val card = compose.onNodeWithTag("landing-card").fetchSemanticsNode().boundsInRoot
-        assertTrue("the card is under the progress card: $progress / $card", card.top >= progress.bottom)
-        compose.onNode(hasTestTag("landing-head:title") and hasText("Landing"), useUnmergedTree = true).assertExists()
-        compose.onNode(hasTestTag("landing-head:detail") and hasText("checking · updated just now"), useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("landing-ring:running", useUnmergedTree = true).assertExists()
-        compose.onNode(hasText("Nothing to do — it lands on its own.") and hasAnyAncestor(hasTestTag("landing-card")), useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("landing-card:body").performClick()
-        await { exists(hasTestTag("project-detail")) }
+        await { exists(hasTestTag("project-sessions-progress")) }
+        compose.onNodeWithTag("landing-card").assertDoesNotExist()
+        compose.onNodeWithTag("landings-row").assertDoesNotExist()
     }
 
     /** A11-13: both start sheets of this page draw the plan by the review's rule — the graph whole while it fits at 0.7, the
@@ -316,11 +306,11 @@ class ProjectSessionsShellTest {
     }
 
     /** The drawer's project row: the project's sessions page as its destination's root — the drawer's button, not Back, leads it. */
-    @Test fun theDrawersProjectRowOpensTheSessionsPageAsItsRoot() {
+    @Test fun theDrawersProjectRowOpensTheCoordinatorAsItsRoot() {
         signIn(); openAlpha()
         openDrawer(); await { exists(drawerRow("Launch")) }
         compose.onNode(drawerRow("Launch")).performClick()
-        await { exists(hasTestTag("project-sessions")) && exists(hasText("Shipped docs")) }
+        await { ProjectShell.calls.any { it == "GET sessions/${ProjectShell.COORD}" } && exists(hasContentDescription("Project sessions")) }
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         openDrawer(); compose.onNode(drawerRow("Launch")).assertIsSelected(); compose.onNode(drawerRow("Alpha")).assertIsNotSelected()
     }
@@ -508,7 +498,7 @@ class ProjectSessionsShellTest {
     /** A wait on the fixture or the store, not the screen: it idles the UI on every look, or the store's coroutines (on the main
      * looper) would never run. */
     private fun settled(condition: () -> Boolean) = await { compose.waitForIdle(); condition() }
-    private fun completedReads() = ProjectShell.calls.count { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}&includeLanding=1" }
+    private fun completedReads() = ProjectShell.calls.count { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}" }
     private fun toastShows(text: String) = exists(hasText(text) and hasAnyAncestor(hasTestTag("toast")))
     private fun memberAction(session: String, action: String) {
         compose.onNode(hasRowMenu("Options for $session")).performScrollTo().openRowMenu()

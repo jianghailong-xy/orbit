@@ -13,7 +13,9 @@ import { getSessionPermissionModeChanges } from '../api';
  *
  * What is held outlives the detail's next read: a change that falls out of the newest fifty stays. When a read of the
  * detail no longer reaches what is held (more than a page recorded since the last), what is held is dropped and read
- * back from the detail, so no change in between is missed.
+ * back from the detail, so no change in between is missed. A change the detail reads differently under the same seq is
+ * taken as the detail has it: the server rewrites a row in place when a setconfig's acknowledgement makes Claude's
+ * report of the mode the owner's pick (ENGINE_REPORT → OWNER_PICK, apiserver attributeEngineConfirmation).
  */
 
 export interface ModeChangeHistory {
@@ -26,7 +28,13 @@ export interface ModeChangeHistory {
 
 const NONE: ModeChangeHistory = { sessionId: null, changes: [], hasMore: false };
 
-/** `older` then `newer`, each change once by its seq, in seq order. */
+/** Whether two reads of a change say the same: every field the server sends of it. */
+function sameChange(a: SessionPermissionModeChange, b: SessionPermissionModeChange): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof SessionPermissionModeChange>;
+  return [...keys].every((key) => a[key] === b[key]);
+}
+
+/** `older` then `newer`, each change once by its seq (the newer read's, where both hold it), in seq order. */
 function joined(older: readonly SessionPermissionModeChange[], newer: readonly SessionPermissionModeChange[]): SessionPermissionModeChange[] {
   const bySeq = new Map<number, SessionPermissionModeChange>();
   for (const change of [...older, ...newer]) bySeq.set(change.seq!, change);
@@ -56,10 +64,14 @@ export function adoptDetailChanges(
     return { sessionId, changes: [...detail], hasMore };
   }
   if (detail.length === 0) return held;
-  const known = new Set(held.changes.map((c) => c.seq));
+  const known = new Map(held.changes.map((c) => [c.seq, c] as const));
   // A detail that does not reach what is held, with older changes behind it: start again from it.
   if (hasMore && !known.has(detail[0].seq)) return { sessionId, changes: [...detail], hasMore };
-  if (detail.every((c) => known.has(c.seq)) && (hasMore || !held.hasMore)) return held;
+  const unchanged = (c: SessionPermissionModeChange): boolean => {
+    const was = known.get(c.seq);
+    return was !== undefined && sameChange(was, c);
+  };
+  if (detail.every(unchanged) && (hasMore || !held.hasMore)) return held;
   return { sessionId, changes: joined(held.changes, detail), hasMore: hasMore && held.hasMore };
 }
 

@@ -674,8 +674,19 @@ func TestSessionProcessScopeOtherEngines(t *testing.T) {
 				}
 			}
 		}
-		if len(callers) != 1 || !strings.HasPrefix(callers[0], "cursor_acp.go:") {
-			t.Fatalf("startInSessionScope is called from %v, want the Cursor driver alone", callers)
+		// The Cursor driver, and the Grok driver built on its pattern (an ACP CLI whose commands can
+		// leave the process group), are the only callers.
+		allowed := map[string]bool{"cursor_acp.go": true, "grok_acp.go": true}
+		seenFiles := map[string]bool{}
+		for _, caller := range callers {
+			file := caller[:strings.Index(caller, ":")]
+			if !allowed[file] || seenFiles[file] {
+				t.Fatalf("startInSessionScope is called from %v, want the Cursor and Grok drivers once each", callers)
+			}
+			seenFiles[file] = true
+		}
+		if len(seenFiles) != len(allowed) {
+			t.Fatalf("startInSessionScope is called from %v, want the Cursor and Grok drivers once each", callers)
 		}
 	})
 }

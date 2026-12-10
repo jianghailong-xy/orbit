@@ -2,17 +2,24 @@ import { Logger } from '@nestjs/common';
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject, type webcrypto } from 'node:crypto';
 
 /**
- * Sign in with Apple, as the iOS and macOS apps use it: the app asks Apple for the person's identity
- * with `ASAuthorizationAppleIDProvider` and sends the server the identity token Apple signed, the
- * nonce it hashed into it, and the one-time authorization code. The server verifies the token
- * against Apple's published keys — never trusting what the app says about it — and, when it holds a
- * Sign in with Apple key, trades the code for a refresh token it keeps only to revoke at Apple when
- * the account is deleted (App Store Review Guideline 5.1.1(v)).
+ * Sign in with Apple, for both the native Apple apps and the web login page:
+ *  - Native iOS/macOS apps ask Apple with `ASAuthorizationAppleIDProvider` and send the identity
+ *    token, raw nonce, authorization code and optional first-sign-in name to `POST /auth/apple`.
+ *  - Web browsers run a server-driven OAuth/OIDC flow (`GET /auth/apple/start` → Apple's
+ *    `form_post` to `POST /auth/apple/callback` → `POST /auth/apple/exchange`) using an Apple
+ *    Services ID (`APPLE_SIGN_IN_WEB_CLIENT_ID`), with the same `oauth_login_flow` table, two-layer
+ *    PKCE, binding cookie and one-time ticket pattern as Google sign-in.
  *
- * Apple's three endpoints are fixed: neither a setting nor a request can point a sign-in anywhere else.
+ * In both flows the server verifies the token against Apple's published keys — never trusting what
+ * the client says about it — and, when it holds a Sign in with Apple key, trades the code for a
+ * refresh token it keeps only to revoke at Apple when the account is deleted (App Store Review
+ * Guideline 5.1.1(v)).
+ *
+ * Apple's endpoints are fixed: neither a setting nor a request can point a sign-in anywhere else.
  */
 export const APPLE = 'apple';
 export const APPLE_ISSUER = 'https://appleid.apple.com';
+export const APPLE_AUTHORIZATION_URL = 'https://appleid.apple.com/auth/authorize';
 export const APPLE_KEYS_URL = 'https://appleid.apple.com/auth/keys';
 export const APPLE_TOKEN_URL = 'https://appleid.apple.com/auth/token';
 export const APPLE_REVOKE_URL = 'https://appleid.apple.com/auth/revoke';
@@ -34,8 +41,11 @@ export interface AppleSigningKey {
 
 /**
  * How this deployment offers Sign in with Apple. Read from the environment, and off unless
- * APPLE_SIGN_IN_CLIENT_IDS names the app's bundle id(s): an upgrade never turns it on by itself.
- *  - APPLE_SIGN_IN_CLIENT_IDS: comma-separated bundle ids an identity token may be issued to (`aud`).
+ * APPLE_SIGN_IN_CLIENT_IDS (native bundle ids) or APPLE_SIGN_IN_WEB_CLIENT_ID (web Services ID)
+ * is set: an upgrade never turns it on by itself.
+ *  - APPLE_SIGN_IN_CLIENT_IDS: comma-separated bundle ids a native identity token may be issued to (`aud`).
+ *  - APPLE_SIGN_IN_WEB_CLIENT_ID: Apple Services ID for the web Sign in with Apple flow (registered
+ *    with `${PUBLIC_ORIGIN}/api/auth/apple/callback` as its Return URL).
  *  - APPLE_SIGN_IN_SIGNUP: `open` lets an Apple ID with no Orbit account open one, as Google's OPEN
  *    policy does; anything else signs in only accounts that exist.
  *  - APPLE_SIGN_IN_TEAM_ID, APPLE_SIGN_IN_KEY_ID, APPLE_SIGN_IN_KEY (base64 of the `.p8`, as APNS_KEY):
@@ -44,20 +54,80 @@ export interface AppleSigningKey {
  */
 export interface AppleSignInConfig {
   clientIds: string[];
+  webClientId: string | null;
   signup: boolean;
   signingKey: AppleSigningKey | null;
 }
 
 export function appleSignInConfig(env: NodeJS.ProcessEnv = process.env): AppleSignInConfig | null {
   const clientIds = (env.APPLE_SIGN_IN_CLIENT_IDS ?? '').split(',').map((id) => id.trim()).filter((id) => id !== '');
-  if (clientIds.length === 0) return null;
+  const webClientId = env.APPLE_SIGN_IN_WEB_CLIENT_ID?.trim() || null;
+  if (clientIds.length === 0 && !webClientId) return null;
   const teamId = env.APPLE_SIGN_IN_TEAM_ID?.trim() ?? '';
   const keyId = env.APPLE_SIGN_IN_KEY_ID?.trim() ?? '';
   const keyB64 = env.APPLE_SIGN_IN_KEY?.trim() ?? '';
   const signingKey = teamId && keyId && keyB64
     ? { teamId, keyId, privateKeyPem: Buffer.from(keyB64, 'base64').toString('utf8') }
     : null;
-  return { clientIds, signup: env.APPLE_SIGN_IN_SIGNUP?.trim().toLowerCase() === 'open', signingKey };
+  return { clientIds, webClientId, signup: env.APPLE_SIGN_IN_SIGNUP?.trim().toLowerCase() === 'open', signingKey };
+}
+
+/**
+ * The one address Apple's web `form_post` sends a browser back to: this deployment's PUBLIC_ORIGIN,
+ * read as `googleRedirectUri()` reads it, and the Apple callback route.
+ */
+export function appleRedirectUri(env: NodeJS.ProcessEnv = process.env): string {
+  const origin = (env.PUBLIC_ORIGIN?.trim() || 'http://localhost:2086').replace(/\/+$/, '');
+  return `${origin}/api/auth/apple/callback`;
+}
+
+/**
+ * Apple's web authorization URL: `code id_token` with `form_post` (required whenever `name` or
+ * `email` scope is requested) and the sha256 of the flow's raw nonce, which Apple puts into the
+ * identity token's `nonce` claim verbatim.
+ */
+export function appleAuthorizationUrl(input: {
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  nonceHash: string;
+}): string {
+  const query = new URLSearchParams({
+    response_type: 'code id_token',
+    response_mode: 'form_post',
+    client_id: input.clientId,
+    redirect_uri: input.redirectUri,
+    scope: 'name email',
+    state: input.state,
+    nonce: input.nonceHash,
+  });
+  return `${APPLE_AUTHORIZATION_URL}?${query}`;
+}
+
+/**
+ * Extract the display name from Apple's `form_post` `user` field — sent only on an Apple ID's first
+ * sign-in, as a JSON string `{"name":{"firstName":"...","lastName":"..."},"email":"..."}`. Malformed
+ * or empty input returns undefined and never blocks sign-in.
+ */
+export function parseAppleCallbackName(raw: unknown): string | undefined {
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    if (raw.trim() === '') return undefined;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+  const name = (parsed as { name?: unknown }).name;
+  if (name === null || typeof name !== 'object' || Array.isArray(name)) return undefined;
+  const { firstName, lastName } = name as { firstName?: unknown; lastName?: unknown };
+  const parts = [firstName, lastName]
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim())
+    .filter((value) => value !== '');
+  return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
 /** An Apple identity whose token passed every check. */
@@ -207,17 +277,20 @@ export class AppleSignInClient {
   }
 
   /** Trade a one-time authorization code for Apple's refresh token; null when Apple refuses or does not answer. */
-  async refreshTokenFor(code: string, clientId: string, key: AppleSigningKey): Promise<string | null> {
+  async refreshTokenFor(code: string, clientId: string, key: AppleSigningKey, redirectUri?: string): Promise<string | null> {
     try {
+      const params = new URLSearchParams({
+        client_id: clientId,
+        client_secret: appleClientSecret(key, clientId),
+        code,
+        grant_type: 'authorization_code',
+      });
+      // Web OAuth code exchanges require the exact redirect_uri passed to /auth/authorize.
+      if (redirectUri) params.set('redirect_uri', redirectUri);
       const reply = await this.fetchFn(APPLE_TOKEN_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          client_id: clientId,
-          client_secret: appleClientSecret(key, clientId),
-          code,
-          grant_type: 'authorization_code',
-        }),
+        body: params,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!reply.ok) {

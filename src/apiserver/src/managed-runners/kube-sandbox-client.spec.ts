@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import { KubeAmbiguousError, KubeApiError, sandboxPodState, type KubeExec, type Pod } from './kube-client';
+import { KubeAmbiguousError, KubeApiError, sandboxPodState, type KubeExec, type NetworkPolicy, type Pod } from './kube-client';
 import {
   KubeHttpClient,
   kubeClientFromProfile,
@@ -59,12 +59,18 @@ function recording(body: unknown = {}) {
   return { sent, transport };
 }
 
-test('the sandbox client acts in the sandbox context and namespace: PVCs and Pods, with the sandbox credential, and reads attachments and its two classes', async () => {
+test('the sandbox client acts in the sandbox context and namespace: PVCs, Pods and mount peer policies, with the sandbox credential, and reads attachments and its two classes', async () => {
   const { sent, transport } = recording({ items: [] });
   const kube = sandboxKubeClientFromProfile(PROFILE, { readFile: readProfileFiles, transport });
   assert.equal(kube.namespace, 'orbit-cloud-sandboxes');
   const pvc = { apiVersion: 'v1' as const, kind: 'PersistentVolumeClaim' as const, metadata: { name: 'sandbox-a' }, spec: {} };
   const pod: Pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'sandbox-a' }, spec: {} };
+  const policy: NetworkPolicy = {
+    apiVersion: 'networking.k8s.io/v1',
+    kind: 'NetworkPolicy',
+    metadata: { name: 'mount-peer-a' },
+    spec: { podSelector: {}, policyTypes: ['Ingress'] },
+  };
   await kube.persistentVolumeClaims.create(pvc);
   await kube.persistentVolumeClaims.get('sandbox-a');
   await kube.persistentVolumeClaims.list({ labelSelector: 'orbit.dev/deployment=x' });
@@ -79,8 +85,13 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
   await kube.runtimeClassExists('gvisor');
   await kube.storageClassExists('sandbox-data-xfs');
   await kube.listEvents('involvedObject.uid=u1');
+  await kube.networkPolicies.create(policy);
+  await kube.networkPolicies.get('mount-peer-a');
+  await kube.networkPolicies.list({ labelSelector: 'orbit.dev/deployment=x' });
+  await kube.networkPolicies.delete('mount-peer-a', { uid: 'u2' });
   const claims = '/api/v1/namespaces/orbit-cloud-sandboxes/persistentvolumeclaims';
   const pods = '/api/v1/namespaces/orbit-cloud-sandboxes/pods';
+  const policies = '/apis/networking.k8s.io/v1/namespaces/orbit-cloud-sandboxes/networkpolicies';
   assert.deepEqual(
     sent.map((r) => `${r.method} ${r.url.pathname}${r.url.search}`),
     [
@@ -99,12 +110,32 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
       'GET /apis/storage.k8s.io/v1/storageclasses/sandbox-data-xfs',
       // §16.12: the namespace's events of one Pod, by field selector, in the sandbox namespace only.
       'GET /api/v1/namespaces/orbit-cloud-sandboxes/events?fieldSelector=involvedObject.uid%3Du1',
+      // A mount's peer policy (docs/sandbox-worktree-mount-plan.md §6.13.6), in the sandbox namespace only.
+      `POST ${policies}`,
+      `GET ${policies}/mount-peer-a`,
+      `GET ${policies}?labelSelector=orbit.dev%2Fdeployment%3Dx`,
+      `DELETE ${policies}/mount-peer-a`,
     ],
   );
   assert.ok(sent.every((r) => r.headers.authorization === 'Bearer sandbox-token' && r.url.origin === SANDBOX.apiServer));
-  assert.deepEqual(Object.keys(kube).sort(), ['exec', 'getNode', 'listEvents', 'listVolumeAttachments', 'namespace', 'persistentVolumeClaims', 'pods', 'runtimeClassExists', 'storageClassExists']);
+  assert.deepEqual(Object.keys(kube).sort(), [
+    'exec',
+    'getNode',
+    'listEvents',
+    'listVolumeAttachments',
+    'namespace',
+    'networkPolicies',
+    'persistentVolumeClaims',
+    'pods',
+    'runtimeClassExists',
+    'storageClassExists',
+  ]);
   await assert.rejects(
     kube.pods.create({ ...pod, metadata: { name: 'p', namespace: PROFILE.kubernetes.namespace } }),
+    /outside namespace orbit-cloud-sandboxes/,
+  );
+  await assert.rejects(
+    kube.networkPolicies.create({ ...policy, metadata: { name: 'mount-peer-b', namespace: PROFILE.kubernetes.namespace } }),
     /outside namespace orbit-cloud-sandboxes/,
   );
 });

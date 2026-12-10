@@ -44,8 +44,7 @@ final class MacWindowShrinkLayoutTests: XCTestCase {
                     section: .agents,
                     settingsNav: nil,
                     taskSidebarRoomy: $taskSidebarRoomy,
-                    sidebarVisible: true,
-                    showsCollapsedRail: false
+                    sidebarVisible: true
                 )
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("window")).maxX } action: {

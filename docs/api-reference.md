@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 42 |
-| `user` | 623 |
+| `public` | 48 |
+| `user` | 622 |
 | `admin` | 45 |
-| `runner` | 282 |
+| `runner` | 280 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **996** |
+| **Total** | **999** |
 
 ## Public routes
 
@@ -101,6 +101,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
 | `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
+| `POST` | `/api/auth/apple/callback` | — | `AppleAuthController.callback` |
+| `POST` | `/api/auth/apple/exchange` | body `AppleExchangeDto` | `AppleAuthController.exchange` |
+| `GET` | `/api/auth/apple/start` | query `client`, `code_challenge` | `AppleAuthController.start` |
 | `POST` | `/api/auth/bootstrap` | body `BootstrapDto` | `AuthController.bootstrap` |
 | `GET` | `/api/auth/google/callback` | query `code`, `error`, `state` | `GoogleAuthController.callback` |
 | `POST` | `/api/auth/google/exchange` | body `GoogleExchangeDto` | `GoogleAuthController.exchange` |
@@ -110,6 +113,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/auth/methods` | — | `AuthController.methods` |
 | `POST` | `/api/auth/refresh` | body `RefreshDto` | `AuthController.refresh` |
 | `GET` | `/api/auth/setup-status` | — | `AuthController.setupStatus` |
+| `GET` | `/api/clients/latest` | — | `ClientsController.latest` |
 | `GET` | `/api/documents/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `GET` | `/api/drive/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `ALL` | `/api/gw/anthropic` | — | `AnthropicGatewayController.forward` |
@@ -120,6 +124,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/help` | query `lang` | `HelpController.index` |
 | `GET` | `/api/help/articles/:slug` | path `slug`; query `lang` | `HelpController.article` |
 | `GET` | `/api/help/search` | query `lang`, `q` | `HelpController.search` |
+| `POST` | `/api/integrations/feishu/setup-sessions` | body `StartFeishuSetupDto` | `FeishuSetupSessionsController.start` |
+| `POST` | `/api/integrations/feishu/setup-sessions/poll` | body `PollFeishuSetupDto` | `FeishuSetupSessionsController.poll` |
 | `GET` | `/api/integrations/github/callback` | query `code`, `error`, `setup_action`, `state` | `GithubCallbackController.callback` |
 | `POST` | `/api/integrations/github/webhook` | — | `GithubWebhookController.receive` |
 | `POST` | `/api/runner/device/poll` | body `Object` | `RunnerApiController.devicePoll` |
@@ -277,6 +283,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/guest-sessions/:id/events` | path `id`; query `after`, `before`, `limit`, `maxPayload` | `GuestSessionsController.events` |
 | `GET` | `/api/guest-sessions/:id/events/:seq` | path `id`, `seq` | `GuestSessionsController.event` |
 | `POST` | `/api/guest-sessions/:id/leave` | path `id` | `GuestSessionsController.leave` |
+| `POST` | `/api/guest-sessions/:id/prompt-optimizations` | body `Object`; path `id` | `GuestSessionsController.optimize` |
 | `GET` | `/api/guest-sessions/:id/stream` | path `id`; query `maxPayload`, `sinceSeq` | `GuestSessionsController.stream` |
 | `GET` | `/api/guest-sessions/:id/turns` | path `id` | `GuestSessionsController.ownTurns` |
 | `POST` | `/api/guest-sessions/:id/turns` | body `Object`; path `id` | `GuestSessionsController.turn` |
@@ -296,12 +303,16 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/integrations/feishu` | body `ChangeFeishuAppDto` | `FeishuController.change` |
 | `PUT` | `/api/integrations/feishu` | body `ConnectFeishuAppDto` | `FeishuController.connect` |
 | `PUT` | `/api/integrations/feishu/access` | body `SaveFeishuAccessDto` | `FeishuController.saveAccess` |
+| `POST` | `/api/integrations/feishu/agent-setup` | — | `FeishuController.agentSetupStart` |
 | `GET` | `/api/integrations/feishu/chats` | query `ticket` | `FeishuController.chatRoutes` |
 | `DELETE` | `/api/integrations/feishu/chats/:id` | path `id` | `FeishuController.removeChat` |
 | `PATCH` | `/api/integrations/feishu/chats/:id` | body `ChangeFeishuChatDto`; path `id` | `FeishuController.changeChat` |
 | `POST` | `/api/integrations/feishu/chats/confirm` | body `ConfirmFeishuChatDto` | `FeishuController.confirmChat` |
 | `POST` | `/api/integrations/feishu/connect-codes` | — | `FeishuController.connectCode` |
 | `DELETE` | `/api/integrations/feishu/owner` | — | `FeishuController.disconnectOwner` |
+| `GET` | `/api/integrations/feishu/setup-sessions/:userCode` | path `userCode` | `FeishuSetupSessionsController.lookup` |
+| `POST` | `/api/integrations/feishu/setup-sessions/:userCode/approve` | body `ApproveFeishuSetupDto`; path `userCode` | `FeishuSetupSessionsController.approve` |
+| `POST` | `/api/integrations/feishu/setup-sessions/:userCode/deny` | path `userCode` | `FeishuSetupSessionsController.deny` |
 | `POST` | `/api/integrations/feishu/test` | — | `FeishuController.sendTest` |
 | `DELETE` | `/api/integrations/github` | — | `GithubController.disconnect` |
 | `GET` | `/api/integrations/github` | — | `GithubController.read` |
@@ -597,6 +608,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/sessions/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putSessionLink` |
 | `POST` | `/api/sessions/:id/start-anyway` | path `id` | `SessionsController.startAnyway` |
 | `GET` | `/api/sessions/:id/subagents` | path `id` | `SessionsController.subagentRuns` |
+| `POST` | `/api/sessions/:id/subagents/:runId/stop` | path `id`, `runId` | `SessionsController.stopSubagentRun` |
 | `PUT` | `/api/sessions/:id/tags` | body `SetSessionTagsDto`; path `id` | `SessionsController.setTags` |
 | `GET` | `/api/sessions/:id/task-moves` | path `id` | `SessionTaskMovesController.list` |
 | `POST` | `/api/sessions/:id/task-moves/decision` | body `DecideTaskMoveBatchDto`; path `id` | `SessionTaskMovesController.decide` |
@@ -672,13 +684,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/tasks/model-routing/report` | query `agentId`, `since` | `TaskModelRoutingReportController.read` |
 | `GET` | `/api/tasks/model-routing/report/subagents` | query `agentId`, `since` | `TaskModelRoutingReportController.readSubagents` |
 | `GET` | `/api/tasks/page` | query `assigneeId`, `counts`, `creatorSessionId`, `cursor`, `labels`, `limit`, `listId`, `minPriority`, `projectId`, `q`, `status` | `TasksController.listPage` |
-| `GET` | `/api/terminals` | — | `TerminalsController.list` |
-| `DELETE` | `/api/terminals/:id` | path `id` | `TerminalsController.revoke` |
-| `GET` | `/api/terminals/requests` | — | `TerminalsController.pending` |
-| `POST` | `/api/terminals/requests/:id/approve` | path `id` | `TerminalsController.approve` |
-| `POST` | `/api/terminals/requests/:id/deny` | path `id` | `TerminalsController.deny` |
-| `DELETE` | `/api/terminals/self` | — | `TerminalsController.revokeSelf` |
-| `GET` | `/api/terminals/self` | — | `TerminalsController.self` |
 | `DELETE` | `/api/users/me` | — | `UsersController.closeAccount` |
 | `GET` | `/api/users/me` | — | `UsersController.me` |
 | `PATCH` | `/api/users/me` | body `UpdateProfileDto` | `UsersController.updateProfile` |
@@ -1078,8 +1083,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/tasks/batch-preview` | body `CreateTasksBatchDto` | `RunnerTasksController.previewBatch` |
 | `GET` | `/api/runner/tasks/labels` | query `listId` | `RunnerTasksController.labelSummary` |
 | `GET` | `/api/runner/tasks/page` | query `cursor`, `labels`, `limit`, `listId`, `minPriority`, `projectId`, `status` | `RunnerTasksController.listTaskPage` |
-| `POST` | `/api/runner/terminal-login/poll` | body `PollTerminalLoginDto` | `RunnerTerminalLoginController.poll` |
-| `POST` | `/api/runner/terminal-login/start` | — | `RunnerTerminalLoginController.start` |
 | `GET` | `/api/runner/watches` | query `state` | `RunnerWatchesController.list` |
 | `POST` | `/api/runner/watches` | body `RunnerCreateWatchDto` | `RunnerWatchesController.create` |
 | `GET` | `/api/runner/watches/:id` | path `id` | `RunnerWatchesController.get` |

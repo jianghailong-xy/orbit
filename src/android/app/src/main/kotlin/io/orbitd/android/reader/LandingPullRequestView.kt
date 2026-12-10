@@ -44,7 +44,7 @@ private const val TIP_KEY = "fasterTipHidden"
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LandingPullRequestCard(pullRequest: JsonObject, main: String = "main", sessionId: String? = null, modifier: Modifier = Modifier) {
+internal fun LandingPullRequestCard(pullRequest: JsonObject, main: String = "main", modifier: Modifier = Modifier) {
     val model = LandingPullRequest.card(pullRequest, main)
     val env = LocalLandingPullRequest.current
     val uri = LocalUriHandler.current
@@ -77,9 +77,7 @@ internal fun LandingPullRequestCard(pullRequest: JsonObject, main: String = "mai
         }
         Text(model.detail, Modifier.testTag("pull-request:detail"), style = MaterialTheme.typography.bodyMedium, color = muted)
         val actions = model.actions
-        if (actions.isNotEmpty() || (model.stage == PullRequestStage.CHECK_FAILED && sessionId != null)) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (model.stage == PullRequestStage.CHECK_FAILED && sessionId != null) TextButton(onClick = { env.open(OrbitRoute(Destination.SESSION, sessionId)) },
-                modifier = Modifier.testTag("pull-request:open-session")) { Text(PullRequestWords.OPEN_SESSION, fontWeight = FontWeight.SemiBold) }
+        if (actions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             actions.forEach { action ->
                 TextButton(onClick = { action.href?.let(uri::openUri) ?: env.open(landingSettingsRoute(workspaceId)) },
                     modifier = Modifier.testTag("pull-request:action:${action.label}")) { Text(action.label, fontWeight = FontWeight.SemiBold) }

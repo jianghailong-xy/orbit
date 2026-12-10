@@ -1,9 +1,7 @@
-#if os(iOS)
 import SwiftUI
 import OrbitKit
 
-/// The native iOS counterpart of the web Plan usage reset-credit card. It deliberately lives in
-/// the shared source tree but is compiled only for iOS; macOS keeps its compact usage popover.
+/// The native counterpart of the web Plan usage reset-credit card, shared by macOS and iOS.
 struct CodexResetCreditCard: View {
     let console: ConsoleModel
     @State private var confirmationPresented = false
@@ -93,14 +91,23 @@ struct CodexResetCreditCard: View {
                 HStack {
                     Spacer(minLength: 0)
                     if console.codexResetBusy {
-                        ProgressView().tint(.white)
+                        ProgressView()
+                            #if os(macOS)
+                            .controlSize(.small)
+                            #else
+                            .tint(.white)
+                            #endif
                     } else {
                         Text("Use reset credit")
                             .font(.body.weight(.semibold))
                     }
                     Spacer(minLength: 0)
                 }
+                #if os(iOS)
                 .padding(.vertical, 10)
+                #else
+                .padding(.vertical, 3)
+                #endif
             }
             .buttonStyle(.borderedProminent)
             .tint(.blue)
@@ -162,4 +169,3 @@ private func resetOperationResult(_ operation: CodexRateLimitResetOperation) -> 
 private func formatCodexResetDate(_ iso: String) -> String {
     RunnerPageFormat.resetsWhen(iso, now: Date()) ?? iso
 }
-#endif

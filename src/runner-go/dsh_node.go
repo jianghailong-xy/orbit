@@ -94,11 +94,19 @@ var errDshNodeMissing = errors.New("DSH_NOT_INSTALLED: DeepSeek Harness runs on 
 // line, so there the service PATH's node is named too.
 func dshNode() (string, error) {
 	if path, ok := lookPathIn("node", dshServicePath()); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, path, "--version")
-		cmd.Env = append(windowsProcessEnv(), "PATH="+dshServicePath(), "HOME="+userHome())
-		if out, err := cmd.Output(); err == nil && dshPlatformAdmission(runtime.GOOS, runtime.GOARCH, string(out)) == nil {
+		var nodeVersion string
+		if ver, ok := manifestEngineVersion("node", path); ok {
+			nodeVersion = ver
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, path, "--version")
+			cmd.Env = append(windowsProcessEnv(), "PATH="+dshServicePath(), "HOME="+userHome())
+			if out, err := cmd.Output(); err == nil {
+				nodeVersion = string(out)
+			}
+		}
+		if nodeVersion != "" && dshPlatformAdmission(runtime.GOOS, runtime.GOARCH, nodeVersion) == nil {
 			if runtime.GOOS == "windows" {
 				return path, nil
 			}

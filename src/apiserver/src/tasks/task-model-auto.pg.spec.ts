@@ -493,4 +493,52 @@ test('task create, pin and start keep every task run on a model that has Auto', 
     assert.equal(model, OPUS);
     assert.equal(permissionMode, 'auto');
   });
+
+  await t.test('(10) coordinator model inheritance respects Auto in both directions', async () => {
+    // Coordinator on Opus (has Auto) while runner default is Haiku (no Auto): task keeps Opus, not first Auto row (Sonnet).
+    const a = await agent(h.db, 'coord-auto', {
+      rows: [[HAIKU, WITHOUT_AUTO], [SONNET, WITH_AUTO], [OPUS, WITH_AUTO]], runtimeDefault: HAIKU,
+    });
+    const coordAuto = await h.db.session.create({
+      data: {
+        ownerId: a.ownerId, creatorId: a.ownerId, workspaceId: a.workspaceId, assignedRunnerId: a.runnerId,
+        title: 'Coordinator on Opus', prompt: 'coord', engine: 'claude', provider: 'claude', providerBuiltin: true,
+        model: OPUS, openedBy: 'COORDINATOR',
+      },
+      select: { id: true },
+    });
+    const pAuto = await h.db.project.create({
+      data: { ownerId: a.ownerId, title: 'Coord with Auto', coordinatorSessionId: coordAuto.id, coordinatorWorkspaceId: a.workspaceId },
+      select: { id: true },
+    });
+    const keepCoord = await storedTask(h.db, a, 'coord-keep-opus', { projectId: pAuto.id });
+    await h.tasks.execute(a.ownerId, keepCoord);
+    const keptClaim = await claimed(h, a, keepCoord);
+    assert.equal(keptClaim.run.model, OPUS);
+    assert.equal(keptClaim.model, OPUS);
+    assert.equal(keptClaim.permissionMode, 'auto');
+
+    // Coordinator on Haiku (no Auto) while runner default is Opus (has Auto): task gets Auto-capable Opus instead of Haiku.
+    const b = await agent(h.db, 'coord-no-auto', {
+      rows: [[OPUS, WITH_AUTO], [SONNET, WITH_AUTO], [HAIKU, WITHOUT_AUTO]], runtimeDefault: OPUS,
+    });
+    const coordNoAuto = await h.db.session.create({
+      data: {
+        ownerId: b.ownerId, creatorId: b.ownerId, workspaceId: b.workspaceId, assignedRunnerId: b.runnerId,
+        title: 'Coordinator on Haiku', prompt: 'coord', engine: 'claude', provider: 'claude', providerBuiltin: true,
+        model: HAIKU, openedBy: 'COORDINATOR',
+      },
+      select: { id: true },
+    });
+    const pNoAuto = await h.db.project.create({
+      data: { ownerId: b.ownerId, title: 'Coord without Auto', coordinatorSessionId: coordNoAuto.id, coordinatorWorkspaceId: b.workspaceId },
+      select: { id: true },
+    });
+    const fallback = await storedTask(h.db, b, 'coord-fallback-auto', { projectId: pNoAuto.id });
+    await h.tasks.execute(b.ownerId, fallback);
+    const fallbackClaim = await claimed(h, b, fallback);
+    assert.equal(fallbackClaim.run.model, OPUS);
+    assert.equal(fallbackClaim.model, OPUS);
+    assert.equal(fallbackClaim.permissionMode, 'auto');
+  });
 });

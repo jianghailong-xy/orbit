@@ -15,13 +15,16 @@
 .orbit-image-preview-img { flex: none; max-width: 100%; max-height: 70%; vertical-align: middle; transform: scale3d(1, 1, 1); cursor: grab; }
 .orbit-image-preview-moving .orbit-image-preview-img { cursor: grabbing; }
 .orbit-image-preview-close,
+.orbit-image-preview-fullscreen-exit,
 .orbit-image-preview-switch {
-  position: absolute; display: flex; margin: 0; padding: 12px; border: 0; border-radius: 50%; outline: 0;
+  position: absolute; z-index: 2; display: flex; margin: 0; padding: 12px; border: 0; border-radius: 50%; outline: 0;
   color: #fff; background-color: rgba(0, 0, 0, 0.1); font-family: inherit; font-size: 18px; line-height: inherit; cursor: pointer;
 }
 .orbit-image-preview-close:hover,
+.orbit-image-preview-fullscreen-exit:hover,
 .orbit-image-preview-switch:hover { background-color: rgba(0, 0, 0, 0.2); }
 .orbit-image-preview-close:active,
+.orbit-image-preview-fullscreen-exit:active,
 .orbit-image-preview-switch:active { background-color: rgba(0, 0, 0, 0.1); }
 .orbit-image-preview-close { top: 12px; right: 12px; }
 .orbit-image-preview-switch { top: 50%; transform: translateY(-50%); }
@@ -33,25 +36,78 @@
 .orbit-image-preview-switch[aria-disabled='true']:active { color: rgba(255, 255, 255, 0.25); background: transparent; cursor: not-allowed; }
 .orbit-image-preview-footer {
   position: absolute; bottom: 32px; left: 50%; display: flex; flex-direction: column; align-items: center; gap: 16px;
-  color: rgba(255, 255, 255, 0.65); transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.65); transform: translateX(-50%); pointer-events: none;
 }
-/* A caption is a path and a line of facts, which the 15% of the window under a 70% picture cannot hold: the picture
-   takes the room above the footer instead, and the footer the window's width. It is text to be read, so the page behind
-   it is all but put out. */
+.orbit-image-preview-footer > * { pointer-events: auto; }
+/* A captioned viewer (Drive files, evidence) puts the stage or picture in a flex column directly above a compact
+   floating dock bar so the document gets the full remaining height and clicking any empty dark space closes it. */
+.orbit-image-preview-captioned {
+  display: flex; flex-direction: column; align-items: center;
+}
 .orbit-image-preview-captioned .orbit-image-preview-mask { background: rgba(0, 0, 0, 0.85); }
-.orbit-image-preview-captioned .orbit-image-preview-body { bottom: 196px; top: 56px; }
+.orbit-image-preview-captioned .orbit-image-preview-body {
+  position: relative; inset: auto; flex: 1 1 auto; width: 100%; min-height: 0; margin: 24px 0 12px;
+}
+.orbit-image-preview-captioned.orbit-image-preview-staged .orbit-image-preview-body { margin-top: 16px; }
 .orbit-image-preview-captioned .orbit-image-preview-img { max-height: 100%; }
-.orbit-image-preview-captioned .orbit-image-preview-footer { width: calc(100% - 32px); }
+.orbit-image-preview-captioned .orbit-image-preview-close,
+.orbit-image-preview-captioned .orbit-image-preview-fullscreen-exit,
+.orbit-image-preview-captioned .orbit-image-preview-switch {
+  background-color: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.orbit-image-preview-captioned .orbit-image-preview-close:hover,
+.orbit-image-preview-captioned .orbit-image-preview-fullscreen-exit:hover,
+.orbit-image-preview-captioned .orbit-image-preview-switch:hover {
+  background-color: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.24);
+}
+.orbit-image-preview-captioned .orbit-image-preview-close:active,
+.orbit-image-preview-captioned .orbit-image-preview-fullscreen-exit:active,
+.orbit-image-preview-captioned .orbit-image-preview-switch:active { background-color: rgba(255, 255, 255, 0.14); }
+.orbit-image-preview-captioned .orbit-image-preview-switch[aria-disabled='true'],
+.orbit-image-preview-captioned .orbit-image-preview-switch[aria-disabled='true']:hover,
+.orbit-image-preview-captioned .orbit-image-preview-switch[aria-disabled='true']:active {
+  color: rgba(255, 255, 255, 0.24); background-color: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+.orbit-image-preview-captioned .orbit-image-preview-close { top: 16px; right: 16px; }
+.orbit-image-preview-captioned .orbit-image-preview-switch { top: calc(50% - 28px); }
+.orbit-image-preview-captioned .orbit-image-preview-switch-prev { left: 16px; }
+.orbit-image-preview-captioned .orbit-image-preview-switch-next { right: 16px; }
+.orbit-image-preview-captioned .orbit-image-preview-footer {
+  position: relative; bottom: auto; left: auto; z-index: 1; flex: none; flex-direction: row; flex-wrap: wrap;
+  justify-content: center; gap: 6px 14px; width: auto; max-width: calc(100% - 32px); margin: 0 16px 14px;
+  padding: 7px 10px 7px 14px; border-radius: 14px; background: rgba(24, 24, 27, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(16px); color: rgba(255, 255, 255, 0.72); transform: none; pointer-events: auto;
+}
+.orbit-image-preview-captioned .orbit-image-preview-progress {
+  flex: none; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 18px;
+}
 .orbit-image-preview-caption { max-width: 100%; line-height: 20px; overflow-wrap: anywhere; user-select: text; }
+.orbit-image-preview-captioned .orbit-image-preview-caption {
+  flex: 0 1 auto; min-width: 0; max-width: 480px; text-align: left; font-size: 12.5px; line-height: 18px;
+}
 .orbit-image-preview-actions {
   display: flex; gap: 12px; padding: 0 24px; border-radius: 100px; background-color: rgba(0, 0, 0, 0.1); font-size: 18px;
+}
+.orbit-image-preview-captioned .orbit-image-preview-actions {
+  gap: 2px; padding: 0 0 0 10px; border-left: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0;
+  background-color: transparent; font-size: 17px;
 }
 /* The scale, 100% being the picture's actual size, before the buttons. */
 .orbit-image-preview-scale { display: flex; align-items: center; min-width: 44px; justify-content: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 .orbit-image-preview-action {
   display: flex; margin: 0; padding: 12px; border: 0; color: inherit; background: transparent; font: inherit; cursor: pointer;
 }
+.orbit-image-preview-captioned .orbit-image-preview-action {
+  padding: 8px; border-radius: 8px; color: rgba(255, 255, 255, 0.82);
+}
 .orbit-image-preview-action:not([aria-disabled='true']):hover { color: rgba(255, 255, 255, 0.85); }
+.orbit-image-preview-captioned .orbit-image-preview-action:not([aria-disabled='true']):hover {
+  color: #fff; background-color: rgba(255, 255, 255, 0.14);
+}
 .orbit-image-preview-action[aria-disabled='true'] { color: rgba(255, 255, 255, 0.25); cursor: not-allowed; }
 /* On a phone the pill gives up its gaps, the scale and 2px round each button, so nine buttons (the viewer's seven and
    a caller's two) fit a 393px-wide screen. */
@@ -61,6 +117,7 @@
   .orbit-image-preview-scale { display: none; }
 }
 .orbit-image-preview-close:focus-visible,
+.orbit-image-preview-fullscreen-exit:focus-visible,
 .orbit-image-preview-switch:focus-visible,
 .orbit-image-preview-action:focus-visible {
   outline: var(--orbit-focus-width) solid var(--orbit-focus-color); outline-offset: var(--orbit-focus-offset);
@@ -78,21 +135,24 @@
   .orbit-image-preview-mask { transition: backdrop-filter 0.3s; }
   .orbit-image-preview-img { transition: transform 0.3s cubic-bezier(0.215, 0.61, 0.355, 1); }
   .orbit-image-preview-close,
+  .orbit-image-preview-fullscreen-exit,
   .orbit-image-preview-switch,
   .orbit-image-preview-action { transition: all 0.3s; }
   .orbit-image-preview-close:focus-visible,
+  .orbit-image-preview-fullscreen-exit:focus-visible,
   .orbit-image-preview-switch:focus-visible,
   .orbit-image-preview-action:focus-visible { transition: outline-offset 0s, outline 0s; }
 }
 /* A page in the picture's place (the stage prop): the room above the footer, clear of the arrows, read and selected as
-   text. What the page is, and how wide, is the caller's. */
+   text. What the page is, and how wide, is the caller's. Empty margins beside the page pass clicks through to the mask. */
 .orbit-image-preview-stage {
   display: flex; justify-content: center; height: 100%; max-width: calc(100% - 136px); min-width: 0; flex: 1 1 auto;
-  text-align: left; user-select: text;
+  text-align: left; user-select: text; pointer-events: none;
 }
+.orbit-image-preview-stage > * { pointer-events: auto; }
 /* A panel down the right side (the aside prop): everything else keeps to the room left of it. */
 .orbit-image-preview-aside {
-  position: absolute; top: 0; right: 0; bottom: 0; width: 340px; overflow: auto; text-align: left; user-select: text;
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; width: 340px; overflow: auto; text-align: left; user-select: text;
   background: var(--bg-raised); color: var(--text-1);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
 }
@@ -100,14 +160,67 @@
 .orbit-image-preview-asided .orbit-image-preview-close,
 .orbit-image-preview-asided .orbit-image-preview-switch-next { right: 352px; }
 .orbit-image-preview-asided .orbit-image-preview-footer { left: calc((100% - 340px) / 2); }
-.orbit-image-preview-asided.orbit-image-preview-captioned .orbit-image-preview-footer { width: calc(100% - 340px - 32px); }
+.orbit-image-preview-captioned.orbit-image-preview-asided { padding-right: 340px; box-sizing: border-box; }
+.orbit-image-preview-captioned.orbit-image-preview-asided .orbit-image-preview-body { right: auto; }
+.orbit-image-preview-captioned.orbit-image-preview-asided .orbit-image-preview-close,
+.orbit-image-preview-captioned.orbit-image-preview-asided .orbit-image-preview-switch-next { right: 356px; }
+.orbit-image-preview-captioned.orbit-image-preview-asided .orbit-image-preview-footer { left: auto; max-width: calc(100% - 32px); }
 .orbit-image-preview-action[aria-pressed='true'] { color: #fff; background: rgba(255, 255, 255, 0.18); border-radius: 50%; }
+.orbit-image-preview-captioned .orbit-image-preview-action[aria-pressed='true'] {
+  color: #fff; background: rgba(255, 255, 255, 0.22); border-radius: 8px;
+}
 @media (max-width: 600px) {
   .orbit-image-preview-stage { max-width: 100%; }
+  .orbit-image-preview-captioned .orbit-image-preview-close { top: 10px; right: 12px; padding: 10px; }
+  .orbit-image-preview-captioned.orbit-image-preview-staged .orbit-image-preview-body { margin-top: 58px; }
+  .orbit-image-preview-captioned .orbit-image-preview-footer { padding: 8px 12px; gap: 6px 10px; margin: 0 12px 12px; }
+  .orbit-image-preview-captioned .orbit-image-preview-caption { text-align: center; max-width: 100%; }
+  .orbit-image-preview-captioned .orbit-image-preview-actions { padding-left: 0; border-left: 0; }
   .orbit-image-preview-aside { width: 100%; bottom: auto; height: 50%; }
   .orbit-image-preview-asided .orbit-image-preview-body { right: 0; }
+  .orbit-image-preview-captioned.orbit-image-preview-asided { padding-right: 0; }
   .orbit-image-preview-asided .orbit-image-preview-close,
-  .orbit-image-preview-asided .orbit-image-preview-switch-next { right: 12px; }
+  .orbit-image-preview-asided .orbit-image-preview-switch-next,
+  .orbit-image-preview-captioned.orbit-image-preview-asided .orbit-image-preview-close,
+  .orbit-image-preview-captioned.orbit-image-preview-asided .orbit-image-preview-switch-next { right: 12px; }
   .orbit-image-preview-asided .orbit-image-preview-footer { left: 50%; }
-  .orbit-image-preview-asided.orbit-image-preview-captioned .orbit-image-preview-footer { width: calc(100% - 32px); }
+  .orbit-image-preview-captioned.orbit-image-preview-asided .orbit-image-preview-footer { left: auto; max-width: calc(100% - 24px); }
+}
+/* Full-screen reading mode: document/media fills the entire viewport edge-to-edge with no bottom dock bar covering
+   the page and no top chrome overlapping a PDF viewer's toolbar; only quiet corner exit/close and side nav remain. */
+.orbit-image-preview-fullscreen::backdrop { background: #000; }
+.orbit-image-preview-fullscreen .orbit-image-preview-mask { background: #000; }
+.orbit-image-preview-fullscreen .orbit-image-preview-body,
+.orbit-image-preview-fullscreen.orbit-image-preview-staged .orbit-image-preview-body { margin: 0; }
+.orbit-image-preview-fullscreen .orbit-image-preview-stage { max-width: 100%; width: 100%; height: 100%; }
+.orbit-image-preview-fullscreen .orbit-image-preview-close {
+  top: auto; bottom: 16px; right: 24px; opacity: 0.28;
+}
+.orbit-image-preview-fullscreen .orbit-image-preview-fullscreen-exit {
+  top: auto; bottom: 16px; right: 76px; opacity: 0.28;
+}
+.orbit-image-preview-fullscreen .orbit-image-preview-switch { top: 50%; opacity: 0.22; }
+.orbit-image-preview-fullscreen .orbit-image-preview-switch-next { right: 24px; }
+.orbit-image-preview-fullscreen .orbit-image-preview-close:hover,
+.orbit-image-preview-fullscreen .orbit-image-preview-close:focus-visible,
+.orbit-image-preview-fullscreen .orbit-image-preview-fullscreen-exit:hover,
+.orbit-image-preview-fullscreen .orbit-image-preview-fullscreen-exit:focus-visible,
+.orbit-image-preview-fullscreen .orbit-image-preview-switch:hover,
+.orbit-image-preview-fullscreen .orbit-image-preview-switch:focus-visible { opacity: 1; }
+.orbit-image-preview-fullscreen.orbit-image-preview-asided .orbit-image-preview-close,
+.orbit-image-preview-fullscreen.orbit-image-preview-asided .orbit-image-preview-switch-next { right: 360px; }
+.orbit-image-preview-fullscreen.orbit-image-preview-asided .orbit-image-preview-fullscreen-exit { right: 412px; }
+@media (hover: none) {
+  .orbit-image-preview-fullscreen .orbit-image-preview-close,
+  .orbit-image-preview-fullscreen .orbit-image-preview-fullscreen-exit,
+  .orbit-image-preview-fullscreen .orbit-image-preview-switch { opacity: 0.85; }
+}
+@media (max-width: 600px) {
+  .orbit-image-preview-fullscreen.orbit-image-preview-staged .orbit-image-preview-body { margin-top: 0; }
+  .orbit-image-preview-fullscreen .orbit-image-preview-close { top: auto; bottom: 16px; right: 12px; padding: 10px; }
+  .orbit-image-preview-fullscreen .orbit-image-preview-fullscreen-exit { top: auto; bottom: 16px; right: 60px; padding: 10px; }
+  .orbit-image-preview-fullscreen .orbit-image-preview-switch-next { right: 12px; }
+  .orbit-image-preview-fullscreen.orbit-image-preview-asided .orbit-image-preview-close,
+  .orbit-image-preview-fullscreen.orbit-image-preview-asided .orbit-image-preview-switch-next { right: 12px; }
+  .orbit-image-preview-fullscreen.orbit-image-preview-asided .orbit-image-preview-fullscreen-exit { right: 60px; }
 }

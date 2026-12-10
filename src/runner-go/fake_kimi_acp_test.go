@@ -292,6 +292,20 @@ func (f *fakeKimiEngine) prompts() string {
 	return string(data)
 }
 
+// queuedRan is the prompt_id of a prompt the fake (kimi server) queued behind its own turn and
+// then ran, or "" if none ran.
+func (f *fakeKimiEngine) queuedRan() string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "queued-ran.json"))
+	return string(data)
+}
+
+// aborted is the prompt_id the fake (kimi server) withdrew from its queue on
+// POST .../prompts/{prompt_id}:abort, or "" if none.
+func (f *fakeKimiEngine) aborted() string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "aborted.json"))
+	return string(data)
+}
+
 // newFakeKimi writes a `kimi` shim streaming the scripted session/update entries on each
 // session/prompt, then answering end_turn.
 func newFakeKimiEngine(t *testing.T, updates ...map[string]interface{}) *fakeKimiEngine {
@@ -345,6 +359,8 @@ func runFakeKimiServer(dir string) int {
 	var wsMu sync.Mutex
 	var wsConn *websocket.Conn
 	ownOpen, queued := false, false
+	var ownCancel chan struct{} // closed by :cancel while the own turn runs
+	queuedPromptID := ""        // the prompt_id queued behind the own turn
 	prompts := 0
 	turnNo := 0
 	var activeCancel chan struct{}
@@ -722,15 +738,25 @@ func runFakeKimiServer(dir string) int {
 			writeFakeKimiACPWire(home, []map[string]interface{}{})
 			if ownTurn.Ms > 0 && !ownOpen {
 				ownOpen = true
+				ownCancel = make(chan struct{})
 				writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.prompt", "agentId": "main", "turnId": 50,
 					"origin": map[string]interface{}{"kind": "task", "status": "lost"}}})
-				go func() {
-					time.Sleep(time.Duration(ownTurn.Ms) * time.Millisecond)
+				go func(cancelled <-chan struct{}) {
+					reason := "completed"
+					select {
+					case <-time.After(time.Duration(ownTurn.Ms) * time.Millisecond):
+					case <-cancelled:
+						// :cancel on the own turn: Kimi's cancelActiveTurn aborts the loop with
+						// continue: hasUserContinuation, so a queued user prompt still runs next.
+						reason = "cancelled"
+					}
 					mu.Lock()
 					ownOpen = false
 					wasQueued := queued
-					writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.ended", "agentId": "main", "turnId": 50, "reason": "completed"}})
+					queued = false
+					writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.ended", "agentId": "main", "turnId": 50, "reason": reason}})
 					if wasQueued {
+						_ = os.WriteFile(filepath.Join(dir, "queued-ran.json"), []byte(queuedPromptID), 0o644)
 						writeFakeKimiACPWire(home, []map[string]interface{}{
 							{"type": "turn.prompt", "agentId": "main", "turnId": 51, "origin": map[string]interface{}{"kind": "user"}},
 							{"type": "context.append_loop_event", "agentId": "main", "event": map[string]interface{}{
@@ -757,7 +783,7 @@ func runFakeKimiServer(dir string) int {
 							"turn": map[string]interface{}{"turn_id": "t_fake_queued", "turn_number": 51, "status": "ended", "outcome": "completed", "continuation": "none"},
 						})
 					}
-				}()
+				}(ownCancel)
 			}
 			mu.Unlock()
 			writeOK(w, map[string]interface{}{"id": fakeKimiACPSession})
@@ -816,11 +842,35 @@ func runFakeKimiServer(dir string) int {
 			}
 			writeOK(w, map[string]interface{}{"outcome": "approved", "ended_at": time.Now().UTC().Format(time.RFC3339)})
 
+		case strings.Contains(path, "/prompts/") && strings.HasSuffix(path, ":abort"):
+			// kap-server's abortPromptAction: a queued prompt is dropped from the queue, an
+			// unknown or finished one is prompt.not_found (40402).
+			id := strings.TrimSuffix(path[strings.LastIndex(path, "/prompts/")+len("/prompts/"):], ":abort")
+			mu.Lock()
+			found := queued && id == queuedPromptID
+			if found {
+				queued = false
+				_ = os.WriteFile(filepath.Join(dir, "aborted.json"), []byte(id), 0o644)
+			}
+			mu.Unlock()
+			if !found {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"code": 40402, "msg": "prompt " + id + " not found", "request_id": "fake-req"})
+				return
+			}
+			writeOK(w, map[string]interface{}{"aborted": true})
+
 		case strings.HasSuffix(path, "/prompts"):
+			var body struct {
+				PromptID string `json:"prompt_id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
 			mu.Lock()
 			idx := countPrompt()
 			if ownOpen {
 				queued = true
+				queuedPromptID = body.PromptID
 				mu.Unlock()
 				writeOK(w, map[string]interface{}{"prompt_id": fmt.Sprintf("p-%d", idx), "status": "queued"})
 				return
@@ -833,6 +883,9 @@ func runFakeKimiServer(dir string) int {
 			mu.Lock()
 			ch := activeCancel
 			activeCancel = nil
+			if ownOpen && ownCancel != nil {
+				ch, ownCancel = ownCancel, nil
+			}
 			mu.Unlock()
 			if ch != nil {
 				close(ch)

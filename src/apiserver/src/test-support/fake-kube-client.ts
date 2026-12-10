@@ -14,6 +14,7 @@ import {
   type KubeResource,
   type KubeWatchEvent,
   type ManagedKubeClient,
+  type NetworkPolicy,
   type PersistentVolume,
   type PersistentVolumeClaim,
   type Pod,
@@ -22,6 +23,7 @@ import {
   type VolumeAttachment,
 } from '../managed-runners/kube-client';
 import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
+import type { PolicyAdmissionRequest } from '../managed-runners/sandbox-mount-direct';
 import { quantityUnits } from '../managed-runners/managed-runner-capacity';
 import { podTerminated } from '../managed-runners/managed-runner-resources';
 import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
@@ -54,7 +56,7 @@ import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
  */
 
 /** `drivesecrets`: the Secrets of the files namespace, where the manager writes mount credentials (`driveSecrets`). */
-type Kind = 'persistentvolumeclaims' | 'secrets' | 'drivesecrets' | 'pods' | 'configmaps';
+type Kind = 'persistentvolumeclaims' | 'secrets' | 'drivesecrets' | 'pods' | 'configmaps' | 'networkpolicies';
 export type FakeKubeOp =
   | 'get'
   | 'create'
@@ -88,6 +90,8 @@ export interface FakeExec {
 
 /** The installed admission webhook: refused, it says why. Throwing is the webhook failing. */
 export type FakeAdmissionWebhook = (request: PodAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
+/** The webhook NetworkPolicy creates and deletes pass through (docs/sandbox-worktree-mount-plan.md §6.13.6). */
+export type FakePolicyAdmissionWebhook = (request: PolicyAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
 
 
 /** The sizes a ResourceQuota bounds here: CPU and memory requests over Pods, storage requests over claims. */
@@ -166,6 +170,8 @@ export class FakeKubeCluster {
   kubeletReportsDeletions = true;
   /** The validating admission webhook Pod creates and updates pass through; none until installed. */
   admission?: FakeAdmissionWebhook;
+  /** The one NetworkPolicy creates and deletes pass through; none until installed. */
+  policyAdmission?: FakePolicyAdmissionWebhook;
   /**
    * A ResourceQuota in the namespace: object counts, and sizes as quantities (`requests.cpu` and
    * `requests.memory` over Pods, `requests.storage` over claims), enforced on every create (dry runs
@@ -190,6 +196,7 @@ export class FakeKubeCluster {
     drivesecrets: new Map(),
     pods: new Map(),
     configmaps: new Map(),
+    networkpolicies: new Map(),
   };
   private faults: FakeKubeFault[] = [];
   private version = 1;
@@ -234,10 +241,12 @@ export class FakeKubeCluster {
   /** The sandbox manager's client of this cluster (construct the cluster with the sandbox namespace). */
   sandboxClient(options: { delayMs?: number; username?: string } = {}): SandboxKubeClient {
     const base = this.client(options);
+    const policies = this.resource<NetworkPolicy>('networkpolicies', async () => undefined, options.username ?? TEST_MANAGER_USERNAME);
     return {
       namespace: this.namespace,
       persistentVolumeClaims: base.persistentVolumeClaims,
       pods: base.pods,
+      networkPolicies: { get: policies.get, create: policies.create, list: policies.list, delete: policies.delete },
       exec: async (pod, execOptions) => this.exec(pod, execOptions),
       listVolumeAttachments: base.listVolumeAttachments,
       getNode: async () => null,
@@ -523,7 +532,7 @@ export class FakeKubeCluster {
   /** The ResourceQuota's admission of one more object of `kind`, in the words the API server refuses with. */
   private enforceQuota(kind: Kind, object: KubeObject): void {
     const quota = this.resourceQuota;
-    if (!quota || kind === 'configmaps' || kind === 'drivesecrets') return;
+    if (!quota || kind === 'configmaps' || kind === 'drivesecrets' || kind === 'networkpolicies') return;
     const name = object.metadata.name;
     const counted = [...this.stores[kind].values()].filter((stored) => {
       const phase = kind === 'pods' ? (stored as unknown as Pod).status?.phase : undefined;
@@ -689,6 +698,29 @@ export class FakeKubeCluster {
     }
   }
 
+  private async admitPolicy(operation: 'CREATE' | 'DELETE', name: string, object: NetworkPolicy | null, oldObject: NetworkPolicy | null, username: string): Promise<void> {
+    if (!this.policyAdmission) return;
+    let answer: { allowed: boolean; message?: string };
+    try {
+      answer = await this.policyAdmission({
+        uid: randomUUID(),
+        kind: { group: 'networking.k8s.io', version: 'v1', kind: 'NetworkPolicy' },
+        resource: { group: 'networking.k8s.io', version: 'v1', resource: 'networkpolicies' },
+        operation,
+        namespace: this.namespace,
+        name,
+        userInfo: { username },
+        object,
+        oldObject,
+      });
+    } catch (error) {
+      throw new KubeApiError(500, 'InternalError', `Internal error occurred: failed calling webhook "${FAKE_ADMISSION_WEBHOOK_NAME}": ${(error as Error).message}`);
+    }
+    if (!answer.allowed) {
+      throw new KubeApiError(403, 'Forbidden', `admission webhook "${FAKE_ADMISSION_WEBHOOK_NAME}" denied the request: ${answer.message ?? 'without explanation'}`);
+    }
+  }
+
   private emit(kind: Kind, type: KubeWatchEvent<KubeObject>['type'], object: KubeObject): void {
     for (const watcher of this.watchers) {
       if (watcher.kind === kind && selects(watcher.selector, object)) watcher.onEvent({ type, object: clone(object) });
@@ -718,6 +750,7 @@ export class FakeKubeCluster {
         const fault = this.fault('create', kind);
         if (fault?.mode === 'timeout') throw new KubeAmbiguousError(`injected timeout before ${kind} ${object.metadata.name} committed`);
         if (kind === 'pods') await this.admit('CREATE', clone(object) as unknown as Pod, null, username, false);
+        if (kind === 'networkpolicies') await this.admitPolicy('CREATE', object.metadata.name, clone(object) as unknown as NetworkPolicy, null, username);
         this.enforceQuota(kind, object);
         if (objects.has(object.metadata.name)) {
           throw new KubeApiError(409, 'AlreadyExists', `${kind} "${object.metadata.name}" already exists`);
@@ -736,6 +769,7 @@ export class FakeKubeCluster {
         if (options?.uid && found.metadata.uid !== options.uid) {
           throw new KubeApiError(409, 'Conflict', `Precondition failed: UID in precondition: ${options.uid}, UID in object meta: ${found.metadata.uid}`);
         }
+        if (kind === 'networkpolicies') await this.admitPolicy('DELETE', name, null, clone(found) as unknown as NetworkPolicy, username);
         objects.delete(name);
         if (kind === 'pods') this.detachUnused();
         this.emit(kind, 'DELETED', found);

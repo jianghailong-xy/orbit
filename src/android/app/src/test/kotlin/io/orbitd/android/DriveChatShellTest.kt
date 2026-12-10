@@ -290,7 +290,7 @@ class DriveChatShellTest {
         await { exists("chat-fab") }
         compose.onNodeWithTag("chat-fab").performClick()
         await { exists("drive-chat-scope") && exists("composer-model") }
-        compose.onNodeWithTag("composer-model").performClick()
+        pressModelChip()
         await { compose.onAllNodes(hasTestTag("composer-model-menu")).fetchSemanticsNodes().isNotEmpty() }
         await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
     }
@@ -345,7 +345,7 @@ class DriveChatShellTest {
         compose.onNodeWithTag("composer-mode").assertExists()
         await { exists("drive-chat-scope") }
         compose.onNodeWithText("In all of Drive").assertExists()
-        compose.onNodeWithTag("composer-model").performClick()
+        pressModelChip()
         await { exists("composer-engine-title") }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
         await { compose.onAllNodes(hasText("GPT-6", substring = true) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
@@ -429,6 +429,12 @@ class DriveChatShellTest {
         compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
     }
 
+    /** The chip is drawn before the composer has read its session, and greyed until then: a press on it before that is dropped and no
+     *  menu opens. On a loaded machine that read lands after the chip is there, so wait for the chip to take a press first. */
+    private fun pressModelChip() {
+        await { compose.onAllNodes(hasTestTag("composer-model") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-model").performClick()
+    }
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun drawerRow(text: String) = hasText(text) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private fun openDrive() {

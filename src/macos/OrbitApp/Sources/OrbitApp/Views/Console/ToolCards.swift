@@ -239,7 +239,7 @@ struct ToolCardView: View {
     private var hasResult: Bool { card.result?.isEmpty == false || !card.resultImages.isEmpty || card.resultHasImage }
     private var hasDetail: Bool {
         if isDelegate {
-            return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil || endedRun != nil
+            return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil || endedRun != nil || subagent?.queued == true
         }
         return d.hasBody || hasResult || !nestedItems.isEmpty || taskProgress != nil
     }
@@ -261,7 +261,7 @@ struct ToolCardView: View {
     /// A background SubAgent that has ended: its card draws the end (`SubagentCardEnd`), joined to its end
     /// turn by the run its call's receipt names.
     private var endedRun: SubagentRunView? { isDelegate ? SubagentCardEnd.ended(subagentRun) : nil }
-    private var subagentRunId: String? { isDelegate ? SubagentFinishedText.delegateRunId(result) : nil }
+    private var subagentRunId: String? { isDelegate ? (subagentRun?.runId ?? SubagentFinishedText.delegateRunId(result)) : nil }
     /// Its end turn still on the queue: the agent has not read it, and the reader can keep it back.
     private var dontSend: (@MainActor () -> Void)? {
         guard endedRun != nil, let runId = subagentRunId else { return nil }
@@ -514,7 +514,11 @@ struct ToolCardView: View {
         .padding(.trailing, 10)
         .padding(.vertical, 6)
         .background(isOpen ? Color.gray.opacity(0.06) : Color.clear)
-        .overlay(alignment: .leading) { Rectangle().fill(d.tone.color).frame(width: 3) }
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(subagent?.queued == true ? d.tone.color.opacity(0.45) : d.tone.color)
+                .frame(width: 3)
+        }
         .clipShape(RoundedRectangle(cornerRadius: isOpen ? 8 : 0))
         .overlay {
             // Faded, not inserted: a view appearing is a structural change,
@@ -611,6 +615,8 @@ struct ToolCardView: View {
         if case .replied? = questionOutcome {
             // The engine files "Chat about this" as the call's error; it is the person's reply.
             Image(systemName: "bubble.left.fill").font(.orbitLabel).foregroundStyle(.secondary)
+        } else if isDelegate, let run = subagentRun, run.isQueued {
+            SubagentQueuedStatus()
         } else if isDelegate, let run = subagentRun, !run.isRunning {
             // A SubAgent's end is its run's, not its call's: a background call's receipt is ✓ the moment it
             // starts. ✓ alone for DONE; the mark and a word for every other end, grey for a stop.
@@ -621,10 +627,60 @@ struct ToolCardView: View {
     }
 
     private var detail: some View {
-        // Decoded once here rather than inside each thumbnail: the same images back the full-screen
-        // pager below, and a screenshot is expensive enough that decoding it twice a body pass shows.
-        let previews = previewImages
-        return VStack(alignment: .leading, spacing: 8) {
+        ToolCardDetailView(
+            card: card,
+            d: d,
+            subagent: subagent,
+            taskProgress: taskProgress,
+            isDelegate: isDelegate,
+            questions: questions,
+            shownQuestions: shownQuestions,
+            questionOutcome: questionOutcome,
+            nestedItems: nestedItems,
+            endedRun: endedRun,
+            subagentRunId: subagentRunId,
+            displayResult: displayResult,
+            isLaunchReceipt: isLaunchReceipt,
+            previews: previewImages,
+            fullPayload: fullPayload,
+            whyExpanded: $whyExpanded,
+            scriptExpanded: $scriptExpanded,
+            previewTarget: $previewTarget,
+            previewNS: previewNS
+        )
+    }
+}
+
+/// Extracted from `ToolCardView` so the expanded detail subtree is a single concrete leaf type in
+/// SwiftUI's type graph instead of being duplicated into every folded `ToolCardView`'s generic body.
+private struct ToolCardDetailView: View {
+    let card: ToolCard
+    let d: ToolDisplay
+    let subagent: SubagentBlock?
+    let taskProgress: TaskProgress?
+    let isDelegate: Bool
+    let questions: [AskQuestion]
+    let shownQuestions: [AskQuestion]
+    let questionOutcome: QuestionOutcome?
+    let nestedItems: [TranscriptItem]
+    let endedRun: SubagentRunView?
+    let subagentRunId: String?
+    let displayResult: String?
+    let isLaunchReceipt: Bool
+    let previews: [PreviewImage]
+    let fullPayload: (@MainActor (Int) async -> JSONValue?)?
+    @Binding var whyExpanded: Bool
+    @Binding var scriptExpanded: Bool
+    @Binding var previewTarget: ImagePreviewTarget?
+    let previewNS: Namespace.ID
+    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.subagentWakes) private var subagentWakes
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isDelegate, let wait = subagent?.slotWait, subagent?.running == true {
+                SubagentQueuedDetail(slotWait: wait, runId: subagentRunId)
+            }
             // A SubAgent opens on its router's reasons, then its steps, then the result (board 03).
             // The server's one-line Why, at most two lines; the full reasons sit behind Details.
             if let why = subagent?.why {
@@ -877,12 +933,28 @@ private struct ToolResultImagePlaceholder: View {
     }
 }
 
+extension Color {
+    /// A running tool or job's spinner: the web's brand on the Mac (`OrbitTokens` is macOS-only); the iPhone
+    /// keeps the grey its `ProgressView` drew.
+    static var toolSpinner: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brand
+        #else
+        .secondary
+        #endif
+    }
+}
+
 /// A tool row's tone, as its rail and icon draw it; the Job card (`JobCardView`) draws the shell's.
 extension ToolTone {
     var color: Color {
         switch self {
         case .read:  return .blue
+        #if os(macOS)
+        case .exec:  return OrbitTokens.Palette.toneExec
+        #else
         case .exec:  return .teal
+        #endif
         case .write: return .orange
         case .agent: return .purple
         case .plain: return .secondary
@@ -908,7 +980,7 @@ struct ToolBodyView: View {
         case .code(let code):
             CollapsibleMono(text: code, foldLines: foldLines)
         case .markdown(let md):
-            MarkdownView(source: md)
+            MarkdownView(source: md, base: .aside)
                 .font(.orbitProseAside).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .question(let questions):
@@ -1043,12 +1115,13 @@ struct CollapsibleMono: View {
 }
 
 /// The one glyph a tool row ends on. Shared by a single call and by a folded run of them, so the
-/// two can never drift into saying "done" in two different shapes.
+/// two can never drift into saying "done" in two different shapes. The spinner is self-drawn:
+/// `ProgressView` renders blank once the transcript detaches and reattaches the row (see `SpinnerGlyph`).
 struct ToolStatusGlyph: View {
     let status: ToolStatus
     var body: some View {
         switch status {
-        case .running: ProgressView().controlSize(.small)
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .ok:      Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .error:   Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         }
@@ -1064,25 +1137,37 @@ struct ToolStatusGlyph: View {
 /// moment that call lands — the condition is transient — and a line snapping from N rows back to
 /// one, at the live edge, is the transcript jumping under the reader's eyes. A failure doesn't open
 /// it either: the line says how many failed, in red, and a tap says which.
-struct StepsRowView: View {
+struct StepsRowView: View, Equatable {
     let items: [TranscriptItem]
+    let live: Bool
+    /// Identity of the owning console so `Equatable` can ignore the `fullPayload` closure while
+    /// still invalidating if the row moves to another console.
+    let consoleID: ObjectIdentifier?
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @State private var expanded = false
     /// macOS: the pointer over the line, which shows its caret (web `.chat-steps-line:hover`).
     @State private var hovering = false
-    private let summary: StepsSummary
 
     /// `live`: whether the turn is still running — only then is a call without its answer drawn under
     /// the line as in flight (`StepsSummary.make`).
-    init(items: [TranscriptItem], live: Bool = true, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
+    init(items: [TranscriptItem], live: Bool = true, consoleID: ObjectIdentifier? = nil,
+         fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil) {
         self.items = items
+        self.live = live
+        self.consoleID = consoleID
         self.fullPayload = fullPayload
-        self.summary = StepsSummary.make(items, live: live)
+    }
+
+    static func == (lhs: StepsRowView, rhs: StepsRowView) -> Bool {
+        lhs.live == rhs.live && lhs.consoleID == rhs.consoleID && lhs.items == rhs.items
     }
 
     var body: some View {
+        // Compute in `body` (gated by `.equatable()`) rather than `init` so unchanged folded runs
+        // skip `StepsSummary.make` completely during transcript list diffs.
+        let summary = StepsSummary.make(items, live: live)
         VStack(alignment: .leading, spacing: 6) {
-            if !summary.line.isEmpty { line }
+            if !summary.line.isEmpty { line(summary) }
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(items) { item in
@@ -1108,7 +1193,7 @@ struct StepsRowView: View {
     /// The muted sentence and its failures. Touch has no hover, so the chevron stays, faint, to say
     /// the line opens. The Mac draws the web's line (board docs/mocks/macos-web-alignment, session row "Tool and
     /// card rows"): 13 in `--text-3`, `--text-2` under the pointer, its caret shown only then or while open.
-    private var line: some View {
+    private func line(_ summary: StepsSummary) -> some View {
         HStack(spacing: 6) {
             (Text(summary.line).foregroundColor(lineInk)
                 + Text(summary.failed > 0 ? " · \(summary.failed) failed" : "").foregroundColor(.red))

@@ -18,6 +18,8 @@ export interface WorkspaceProviderPair {
   reason?: string;
   /** The models usable there: the provider's own, else what the runner reports for the engine. Empty when not usable. */
   models: string[];
+  /** Catalog models on a usable pair that are currently refused (e.g. for quota or model health), with why. */
+  withheld?: Array<{ model: string; reason: string }>;
   /** The pair the workspace's sessions start on when none is named. */
   default?: true;
 }
@@ -109,7 +111,7 @@ export async function workspaceProviderView(
         builtin: index < builtinCount,
         ...(verdict.reason !== undefined
           ? { usable: false, reason: verdict.reason, models: [] }
-          : { usable: true, models: verdict.models }),
+          : { usable: true, models: verdict.models, ...(verdict.withheld?.length ? { withheld: verdict.withheld } : {}) }),
       });
     }
   });

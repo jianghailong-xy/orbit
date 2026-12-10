@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CloseOutlined,
   DownloadOutlined,
@@ -6,8 +6,22 @@ import {
   FullscreenOutlined,
   LeftOutlined,
 } from '@ant-design/icons';
+import hljs from 'highlight.js/lib/common';
+import remarkGfm from 'remark-gfm';
+import {
+  codeLanguage,
+  formatSize,
+  isHtml,
+  isMarkdown,
+  isPdf,
+  isText,
+  PDF_PREVIEW_BYTES,
+  TEXT_PREVIEW_BYTES,
+} from '../lib/drive';
+import { fileKind } from '../lib/fileKind';
 import type { HtmlFileRequest } from '../lib/htmlFilePanel';
 import { inertObjectUrl, saveUserFile } from '../lib/userFile';
+import Markdown from './Markdown';
 import { Button } from './ui/Button';
 import { Segmented } from './ui/Segmented';
 import { Tooltip } from './ui/Tooltip';
@@ -20,42 +34,103 @@ import { Tooltip } from './ui/Tooltip';
  */
 const HTML_FRAME_URL = '/html-frame.html';
 
-/** The file's text, read while `active`, again when `key` changes and on `retry`. */
-export function useHtmlText(
+/** Code longer than this is shown uncoloured: colouring a megabyte would hold the page up for seconds. */
+const COLOUR_CHARS = 200_000;
+
+export type FilePreviewKind = 'html' | 'markdown' | 'pdf' | 'text';
+
+/**
+ * How a non-image file in a conversation is previewed in-app, or null when it can only be downloaded.
+ * Images are already drawn inline with their own lightbox, so this covers HTML, Markdown, PDF, and text/code.
+ */
+export function previewFileKind(name: string, mime?: string): FilePreviewKind | null {
+  const clean = (name.split(/[?#]/)[0] ?? name).split(/[\\/]/).pop() ?? '';
+  if (isHtml(clean)) return 'html';
+  if (isMarkdown(clean)) return 'markdown';
+  if (isPdf(clean)) return 'pdf';
+  if (isText(clean)) return 'text';
+  const bare = mime?.split(';')[0].trim().toLowerCase() ?? '';
+  if (bare === 'text/html') return 'html';
+  if (bare === 'text/markdown') return 'markdown';
+  if (bare === 'application/pdf') return 'pdf';
+  if (bare.startsWith('text/') || bare === 'application/json' || bare === 'application/xml') return 'text';
+  return null;
+}
+
+export interface LoadedPreviewFile {
+  kind: FilePreviewKind;
+  blob: Blob;
+  /** Decoded UTF-8 text (for html, markdown, text); head-truncated at TEXT_PREVIEW_BYTES for markdown/text. */
+  text: string | null;
+  truncated: boolean;
+  /** Object URL labelled application/pdf (for pdf, when within PDF_PREVIEW_BYTES). */
+  pdfUrl: string | null;
+  tooLarge: boolean;
+}
+
+/** The file's preview payload, read while `active`, again when `key` or `kind` changes and on `retry`. */
+export function usePreviewFile(
   key: string,
+  kind: FilePreviewKind,
   load: () => Promise<string>,
   onError: ((error: unknown) => void) | undefined,
   active: boolean,
-): { html: string | null; failed: boolean; retry: () => void } {
-  const [page, setPage] = useState<{ key: string; html: string } | 'failed' | null>(null);
+): { data: LoadedPreviewFile | null; failed: boolean; retry: () => void } {
+  const [loaded, setLoaded] = useState<{ key: string; kind: FilePreviewKind; data: LoadedPreviewFile } | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const loadRef = useRef({ load, onError });
   loadRef.current = { load, onError };
   useEffect(() => {
     if (!active) return;
     let live = true;
-    setPage(null);
+    let pdfUrlToRevoke: string | null = null;
+    setLoaded(null);
     loadRef.current.load()
       .then(async (url) => {
         try {
-          const html = await (await fetch(url)).text();
-          if (live) setPage({ key, html });
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`preview: ${res.status}`);
+          const blob = await res.blob();
+          if (!live) return;
+          if (kind === 'html') {
+            const text = await blob.text();
+            if (live) setLoaded({ key, kind, data: { kind, blob, text, truncated: false, pdfUrl: null, tooLarge: false } });
+            return;
+          }
+          if (kind === 'pdf') {
+            if (blob.size > PDF_PREVIEW_BYTES) {
+              setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl: null, tooLarge: true } });
+              return;
+            }
+            const pdfUrl = inertObjectUrl(new Blob([blob], { type: 'application/pdf' }));
+            if (!live) {
+              URL.revokeObjectURL(pdfUrl);
+              return;
+            }
+            pdfUrlToRevoke = pdfUrl;
+            setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl, tooLarge: false } });
+            return;
+          }
+          const truncated = blob.size > TEXT_PREVIEW_BYTES;
+          const text = await (truncated ? blob.slice(0, TEXT_PREVIEW_BYTES) : blob).text();
+          if (live) setLoaded({ key, kind, data: { kind, blob, text, truncated, pdfUrl: null, tooLarge: false } });
         } finally {
           URL.revokeObjectURL(url);
         }
       })
       .catch((error: unknown) => {
         if (!live) return;
-        setPage('failed');
+        setLoaded('failed');
         loadRef.current.onError?.(error);
       });
     return () => {
       live = false;
+      if (pdfUrlToRevoke) URL.revokeObjectURL(pdfUrlToRevoke);
     };
-  }, [key, active, attempt]);
+  }, [key, kind, active, attempt]);
   return {
-    html: page && page !== 'failed' && page.key === key ? page.html : null,
-    failed: page === 'failed',
+    data: active && loaded && loaded !== 'failed' && loaded.key === key && loaded.kind === kind ? loaded.data : null,
+    failed: active && loaded === 'failed',
     retry: () => setAttempt((n) => n + 1),
   };
 }
@@ -81,8 +156,108 @@ export function HtmlFrame({ html, title, className, style }: { html: string; tit
   return <iframe key={html} ref={frameRef} className={className} style={style} sandbox="allow-scripts" src={HTML_FRAME_URL} title={title} />;
 }
 
-export function saveHtml(html: string, name: string): void {
-  saveUserFile(inertObjectUrl(new Blob([html], { type: 'text/html' })), name);
+export function savePreviewFile(blob: Blob, name: string): void {
+  saveUserFile(inertObjectUrl(blob), name);
+}
+
+function TruncatedNote({ size }: { size: number }) {
+  return (
+    <div className="file-preview-note">
+      Showing the first {formatSize(TEXT_PREVIEW_BYTES)} of {formatSize(size)}. Download it to read all of it.
+    </div>
+  );
+}
+
+function TextPreviewBody({
+  name,
+  text,
+  size,
+  truncated,
+  className,
+}: {
+  name: string;
+  text: string;
+  size: number;
+  truncated: boolean;
+  className: string;
+}) {
+  const language = codeLanguage(name);
+  const coloured = useMemo(
+    () =>
+      language && text.length <= COLOUR_CHARS
+        ? hljs.highlight(text, { language, ignoreIllegals: true }).value
+        : null,
+    [text, language],
+  );
+  const lines = text === '' ? 1 : text.replace(/\n$/, '').split('\n').length;
+  return (
+    <div className={`${className} file-preview-text`}>
+      <div className="file-preview-code">
+        <pre className="file-preview-lines" aria-hidden="true">
+          {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
+        </pre>
+        {coloured != null ? (
+          // highlight.js escapes the text it is given; what it adds is its own spans.
+          <pre className="file-preview-source">
+            <code className="hljs" dangerouslySetInnerHTML={{ __html: coloured }} />
+          </pre>
+        ) : (
+          <pre className="file-preview-source">{text}</pre>
+        )}
+      </div>
+      {truncated && <TruncatedNote size={size} />}
+    </div>
+  );
+}
+
+/** Renders the loaded file content inside either the right-hand panel or the fallback dialog. */
+export function FilePreviewBody({
+  name,
+  data,
+  frameClassName,
+  frameStyle,
+  docClassName,
+  stateClassName,
+}: {
+  name: string;
+  data: LoadedPreviewFile;
+  frameClassName: string;
+  frameStyle?: CSSProperties;
+  docClassName: string;
+  stateClassName: string;
+}) {
+  if (data.kind === 'html') {
+    return <HtmlFrame html={data.text ?? ''} title={name} className={frameClassName} style={frameStyle} />;
+  }
+  if (data.kind === 'pdf') {
+    if (data.tooLarge || !data.pdfUrl) {
+      return (
+        <div className={stateClassName}>
+          Too large to preview ({formatSize(data.blob.size)}). Download it to open.
+        </div>
+      );
+    }
+    return <iframe className={frameClassName} src={data.pdfUrl} title={name} />;
+  }
+  if (data.kind === 'markdown') {
+    return (
+      <div className={`${docClassName} file-preview-markdown-wrap`}>
+        <div className="file-preview-markdown md">
+          <Markdown remarkPlugins={[remarkGfm]}>{data.text ?? ''}</Markdown>
+        </div>
+        {data.truncated && <TruncatedNote size={data.blob.size} />}
+      </div>
+    );
+  }
+  return (
+    <TextPreviewBody
+      name={name}
+      text={data.text ?? ''}
+      size={data.blob.size}
+      truncated={data.truncated}
+      className={docClassName}
+    />
+  );
 }
 
 /** The width a page is laid out at before Fit scales it down to the panel: a desktop window's. */
@@ -92,9 +267,9 @@ type Zoom = 'fit' | 'actual';
 
 /**
  * The file in the right panel (docs/mocks/html-preview-panel): the project column's head (title, a grey line
- * naming the file, icon buttons), "‹ project" when it took the project page's place, and the page under it.
- * Fit lays the page out at FIT_PAGE_WIDTH and scales it to the panel, so a board drawn for a desktop keeps
- * its shape; 100% draws it at the panel's own width, 1:1.
+ * naming the file, icon buttons), "‹ project" when it took the project page's place, and the preview under it.
+ * For HTML, Fit lays the page out at FIT_PAGE_WIDTH and scales it to the panel, so a board drawn for a desktop keeps
+ * its shape; 100% draws it at the panel's own width, 1:1. Code, Markdown, and PDF fill the panel directly.
  */
 export function HtmlFilePanel({
   file,
@@ -109,7 +284,8 @@ export function HtmlFilePanel({
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
 }) {
-  const { html, failed, retry } = useHtmlText(file.key, file.load, file.onError, true);
+  const kind = previewFileKind(file.name, file.mime) ?? 'text';
+  const { data, failed, retry } = usePreviewFile(file.key, kind, file.load, file.onError, true);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const bodyRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
@@ -122,11 +298,14 @@ export function HtmlFilePanel({
     measure();
     return () => ro.disconnect();
   }, []);
-  const scale = zoom === 'fit' && box && box.width > 0 && box.width < FIT_PAGE_WIDTH ? box.width / FIT_PAGE_WIDTH : 1;
+  const scale = kind === 'html' && zoom === 'fit' && box && box.width > 0 && box.width < FIT_PAGE_WIDTH
+    ? box.width / FIT_PAGE_WIDTH
+    : 1;
   const frameStyle: CSSProperties | undefined = scale < 1 && box
     ? { width: FIT_PAGE_WIDTH, height: box.height / scale, transform: `scale(${scale})`, transformOrigin: '0 0' }
     : undefined;
-  const subtitle = file.path ? `HTML · ${file.path}` : 'HTML · Attached to this conversation';
+  const kindLabel = fileKind(file.name, file.mime).kind;
+  const subtitle = file.path ? `${kindLabel} · ${file.path}` : `${kindLabel} · Attached to this conversation`;
   return (
     <div className="html-panel">
       <div className="session-col-head session-folder-head html-panel-head">
@@ -142,17 +321,19 @@ export function HtmlFilePanel({
             <span className="session-folder-workspace">{subtitle}</span>
           </Tooltip>
         </span>
-        <Segmented
-          size="small"
-          className="html-panel-zoom"
-          aria-label="Zoom"
-          value={zoom}
-          onValueChange={setZoom}
-          options={[{ value: 'fit', label: 'Fit' }, { value: 'actual', label: '100%' }]}
-        />
+        {kind === 'html' && (
+          <Segmented
+            size="small"
+            className="html-panel-zoom"
+            aria-label="Zoom"
+            value={zoom}
+            onValueChange={setZoom}
+            options={[{ value: 'fit', label: 'Fit' }, { value: 'actual', label: '100%' }]}
+          />
+        )}
         <Tooltip side="bottom" content={`Download ${file.name}`}>
-          <button type="button" className="session-kebab" aria-label={`Download ${file.name}`} disabled={html == null}
-            onClick={() => html != null && saveHtml(html, file.name)}>
+          <button type="button" className="session-kebab" aria-label={`Download ${file.name}`} disabled={data == null}
+            onClick={() => data != null && savePreviewFile(data.blob, file.name)}>
             <DownloadOutlined />
           </button>
         </Tooltip>
@@ -169,9 +350,16 @@ export function HtmlFilePanel({
           </button>
         </Tooltip>
       </div>
-      <div className="html-panel-body" ref={bodyRef} data-zoom={zoom}>
-        {html != null ? (
-          <HtmlFrame html={html} title={file.name} className="html-panel-page" style={frameStyle} />
+      <div className="html-panel-body" ref={bodyRef} data-kind={kind} data-zoom={kind === 'html' ? zoom : undefined}>
+        {data != null ? (
+          <FilePreviewBody
+            name={file.name}
+            data={data}
+            frameClassName="html-panel-page"
+            frameStyle={kind === 'html' ? frameStyle : undefined}
+            docClassName="file-panel-doc"
+            stateClassName="html-panel-state"
+          />
         ) : failed ? (
           <div className="html-panel-state">
             Couldn't load {file.name}.{' '}

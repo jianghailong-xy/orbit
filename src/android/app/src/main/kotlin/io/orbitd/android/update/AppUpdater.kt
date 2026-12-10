@@ -70,7 +70,7 @@ data class UpdateConfig(
         /** Debug builds (.debug) never look for release updates; installed beta builds opt into beta updates until turned off. */
         fun forBuild() = UpdateConfig(
             enabled = !BuildConfig.DEBUG,
-            releasesUrl = "${BuildConfig.UPDATE_API}/repos/${BuildConfig.UPDATE_REPOSITORY}/releases?per_page=${UpdateCatalog.PAGE_SIZE}",
+            releasesUrl = "${BuildConfig.UPDATE_API}${UpdateCatalog.FEED_PATH}",
             applicationId = BuildConfig.APPLICATION_ID,
             versionCode = BuildConfig.VERSION_CODE.toLong(),
             sdk = Build.VERSION.SDK_INT,
@@ -250,45 +250,21 @@ class AppUpdater(
     }
 
     private fun newest(): Outcome {
-        val request = Request.Builder().url(config.releasesUrl).header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28").header("User-Agent", config.userAgent).build()
-        val releases = client.newCall(request).execute().use { response ->
+        val request = Request.Builder().url(config.releasesUrl)
+            .header("Accept", "application/json")
+            .header("User-Agent", config.userAgent).build()
+        val feed = client.newCall(request).execute().use { response ->
             UpdateCatalog.rateLimitedUntil(response.code, { response.header(it) }, clock())?.let { return Outcome.Limited(it) }
             if (!response.isSuccessful) return Outcome.Failed(UpdateFailure.CHECK_FAILED)
-            UpdateCatalog.json.decodeFromString<List<GitHubRelease>>(response.body!!.limited(LIST_LIMIT))
+            UpdateCatalog.json.decodeFromString<AndroidUpdateFeed>(response.body!!.limited(LIST_LIMIT))
         }
         val installed = Installed(config.applicationId, config.versionCode, config.sdk, inspector.installedSigners())
-        var unread: UpdateFailure? = null
-        val updates = UpdateCatalog.candidates(releases, includeBeta = includeBeta.value).mapNotNull { (release, asset) ->
-            val manifest = try {
-                manifest(asset)
-            } catch (e: IOException) {
-                unread = unread ?: UpdateFailure.OFFLINE
-                null
-            } catch (e: ManifestUnavailable) {
-                unread = unread ?: UpdateFailure.CHECK_FAILED
-                null
-            } catch (e: IllegalArgumentException) {
-                null // Not a manifest this app understands; never an update.
-            }
-            manifest?.takeIf { UpdateCatalog.rejection(release, it, installed) == null }
-                ?.let { AppRelease(release.tag, it, prerelease = UpdateCatalog.isPrerelease(release)) }
-        }
-        val newest = updates.maxByOrNull { it.manifest.versionCode }
-        return when {
-            newest != null -> Outcome.Found(newest)
-            unread != null -> Outcome.Failed(unread!!)
-            else -> Outcome.Current
-        }
-    }
-
-    private fun manifest(asset: GitHubAsset): UpdateManifest? {
-        if (asset.size !in 1..MANIFEST_LIMIT) return null
-        val request = Request.Builder().url(asset.url).header("User-Agent", config.userAgent).build()
-        return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw ManifestUnavailable(response.code)
-            UpdateCatalog.json.decodeFromString<UpdateManifest>(response.body!!.limited(MANIFEST_LIMIT))
-        }
+        val allowedOrigin = UpdateCatalog.originOf(config.releasesUrl)
+        val newest = UpdateCatalog.candidates(feed, includeBeta = includeBeta.value)
+            .filter { UpdateCatalog.rejection(it, installed, allowedOrigin) == null }
+            .map { AppRelease(it.tag, it, prerelease = UpdateCatalog.isPrerelease(it)) }
+            .maxByOrNull { it.manifest.versionCode }
+        return if (newest != null) Outcome.Found(newest) else Outcome.Current
     }
 
     private suspend fun download(release: AppRelease) {
@@ -412,8 +388,6 @@ class AppUpdater(
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
 
-    private class ManifestUnavailable(code: Int) : Exception("Manifest HTTP $code")
-
     private sealed interface Outcome {
         data class Found(val release: AppRelease) : Outcome
         data object Current : Outcome
@@ -428,7 +402,6 @@ class AppUpdater(
         const val PENDING = "pendingRelease"
         const val INCLUDE_BETA = "includeBetaUpdates"
         const val LIST_LIMIT = 8L * 1024 * 1024
-        const val MANIFEST_LIMIT = 64L * 1024
         const val PROGRESS_STEP = 256L * 1024
     }
 }

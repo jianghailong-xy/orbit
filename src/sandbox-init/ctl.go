@@ -40,7 +40,9 @@ const ctlUsage = `usage:
   init ctl df
   init ctl mount ID [--read-only]
   init ctl mount-attach ID
-  init ctl unmount [ID]`
+  init ctl mount-direct ID (open the mount daemon's direct listener and print its port)
+  init ctl unmount [ID]
+  init ctl mount-stats     (the mount daemon's latency totals, as JSON)`
 
 func ctlMain(args []string) int {
 	if len(args) == 0 {
@@ -49,7 +51,7 @@ func ctlMain(args []string) int {
 	}
 	op, args := args[0], args[1:]
 	switch {
-	case op == "mount" || op == "mount-attach" || op == "unmount":
+	case op == "mount" || op == "mount-attach" || op == "mount-direct" || op == "unmount":
 		// OPEN carries the attach key. Protect ctl before reading any of its input.
 		if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
 			if op == "unmount" {
@@ -60,6 +62,8 @@ func ctlMain(args []string) int {
 			return exitRefused
 		}
 		return ctlMountCommand(op, args, os.Stdin, os.Stdout, os.Stderr, systemMountCtl{})
+	case op == "mount-stats" && len(args) == 0:
+		return ctlMountStats(volRoot, os.Stdout, os.Stderr)
 	case (op == "status" || op == "df") && len(args) == 0:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)
 	case op == "kill" && len(args) == 1:

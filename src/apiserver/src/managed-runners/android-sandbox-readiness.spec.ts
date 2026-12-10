@@ -100,3 +100,50 @@ test('device, per-image proof and breach gates are independent of Linux runtime 
   assert.equal(fresh.androidWaitingForRoom('api36-phone'), true);
   assert.equal(await fresh.androidRefusal(), null, 'first capacity wait permits queueing');
 });
+
+test('finishing a canary Pod brings an idle sandbox queue retryAt forward to 3 s', async () => {
+  const profile = testManagedRunnerProfile({ sandbox: true });
+  const sandbox = profile.sandbox!;
+  const android = testAndroidProfile();
+  sandbox.android = android;
+  const kube = new FakeKubeCluster(sandbox.context.namespace).sandboxClient();
+  kube.getNode = async name => ({
+    metadata: { name, labels: { 'kubernetes.io/hostname': 'worker' } },
+    status: { conditions: [{ type: 'Ready', status: 'True' }], allocatable: { [android.kvmResourceName]: '1' } },
+  });
+  let created: Pod | null = null;
+  kube.pods.create = async pod => { created = pod; return pod; };
+  kube.pods.get = async () => ({ ...created!, status: { phase: 'Succeeded' } });
+  kube.pods.delete = async () => {};
+
+  const now = new Date('2026-12-08T14:47:30.000Z');
+  const updates: Array<{ where: unknown; data: { retryAt: Date } }> = [];
+  const db = {
+    managedSandbox: { findFirst: async () => null },
+    managedSandboxQueue: {
+      updateMany: async (args: { where: unknown; data: { retryAt: Date } }) => {
+        updates.push(args);
+        return { count: 1 };
+      },
+    },
+  } as unknown as PrismaClient;
+
+  const gate = new SandboxReadiness(db, kube, sandbox, 'dep-1', { now: () => now });
+  await gate.refreshAndroid();
+  assert.equal(updates.length, 2, 'each finished Android canary wakes an idle queue');
+  assert.deepEqual(updates[0], {
+    where: {
+      deploymentId: 'dep-1',
+      retryAt: { gt: new Date('2026-12-08T14:47:33.000Z') },
+      OR: [{ passLeaseUntil: null }, { passLeaseUntil: { lte: now } }],
+    },
+    data: { retryAt: new Date('2026-12-08T14:47:33.000Z') },
+  });
+
+  // A canary refused by quota never held a Pod, so it does not wake the queue.
+  updates.length = 0;
+  kube.pods.create = async () => { throw new KubeApiError(403, 'Forbidden', 'exceeded quota'); };
+  const blocked = new SandboxReadiness(db, kube, sandbox, 'dep-1', { now: () => now });
+  await blocked.refreshAndroid();
+  assert.equal(updates.length, 0);
+});

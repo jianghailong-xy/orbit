@@ -242,14 +242,50 @@ describe('a current landing’s title', () => {
     }];
   };
 
-  it('opens the landing session when the generation names one', () => {
+  it('opens the task even when the generation names a landing session', () => {
     const html = render(view({ landTasks: landings(LANDING) }));
-    expect(html).toMatch(new RegExp(`class="project-land-task-title"[^>]* href="/sessions/${encodeId(LANDING)}"`));
+    expect(html).toContain(projectTaskPath(PROJECT, 'task19'));
+    expect(html).not.toContain('/sessions/');
   });
 
   it('opens the task when it names none', () => {
     const html = render(view({ landTasks: landings(null) }));
     expect(html).toContain(`class="project-land-task-title" href="${projectTaskPath(PROJECT, 'task19')}"`);
     expect(html).not.toContain('/sessions/');
+  });
+});
+
+describe('Agent-First Landing overview strip', () => {
+  it('hides the legacy Last landing check not checked chip when Agent-First Landing policy is active', () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, refetchOnMount: false } },
+    });
+    qc.setQueryData(['project', PROJECT, 'integration'], view({
+      line: 'MAIN',
+      ref: 'main',
+      commitsAheadOfUpstream: null,
+      commitsAheadOfUpstreamAbsentReason: 'NO_LANDING_YET',
+      mergeCheckOnTip: 'UNKNOWN',
+    }));
+    qc.setQueryData(['project-landing-policy', PROJECT], {
+      id: 'pol-1',
+      projectId: PROJECT,
+      authority: 'AUTOMATIC',
+      policyText: 'Run unit and visual checks.',
+      hardGuardrails: [],
+      legacyMergeCheckGuardrail: null,
+      policyRevision: 1,
+      confirmedAt: QUEUED,
+      confirmedByUserId: 'user-1',
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter><ProjectIntegrationLine projectId={PROJECT} started /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('Running jobs');
+    expect(html).toContain('Queued');
+    expect(html).not.toContain('Last landing check');
+    expect(html).not.toContain('not checked');
   });
 });

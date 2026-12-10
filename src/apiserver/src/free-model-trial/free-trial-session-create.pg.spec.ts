@@ -229,4 +229,108 @@ test('POST /sessions freeTrial: a free-model trial session, with consent asked o
       'a workspace and a runner that disagree',
     );
   });
+
+  await t.test('4. managed runner with Cloud trial off: built-in keyless OpenCode is refused MODEL_UNAVAILABLE', async () => {
+    const cloud = await owner('cloud-opencode');
+    await db.runner.update({
+      where: { id: cloud.runnerId },
+      data: { capabilities: ['provider:opencode'] },
+    });
+    await db.managedRunner.create({
+      data: {
+        ownerId: cloud.id,
+        runnerId: cloud.runnerId,
+        clusterKey: `test-cluster-${RUN}`,
+        namespace: 'orbit-cloud',
+        pvcName: `mr-data-${cloud.runnerId}`,
+      },
+    });
+    await refusedWithNothingWritten(
+      cloud,
+      await create(cloud, { engine: 'opencode', provider: 'opencode', model: OPENCODE_FREE_DEFAULT_MODEL }),
+      409,
+      'MODEL_UNAVAILABLE',
+    );
+  });
+
+  await t.test('5. Preparing managed runner with Cloud trial on: eligible, consentable, and queueable before first heartbeat; strict afterwards', async () => {
+    const cloudServer = await startApiserver(url, jwtSecret, { ORBIT_OPENCODE_FREE_TRIAL_CLOUD: 'true' });
+    try {
+      const id = randomUUID();
+      const email = `free-trial-create-preparing-${RUN}-${(n += 1)}@free-trial.invalid`;
+      await db.user.create({ data: { id, email, name: 'free-trial preparing', role: 'MEMBER' } });
+      const runnerId = randomUUID();
+      await db.runner.create({
+        data: {
+          id: runnerId,
+          ownerId: id,
+          name: `free-trial-preparing-${RUN}-${(n += 1)}`,
+          tokenHash: sha256(randomUUID()),
+          status: 'OFFLINE',
+          // Brand-new Preparing managed runner: no heartbeat / engines reported yet.
+          engines: null as never,
+        },
+      });
+      await db.managedRunner.create({
+        data: {
+          ownerId: id,
+          runnerId,
+          clusterKey: `test-cluster-${RUN}`,
+          namespace: 'orbit-cloud',
+          pvcName: `mr-data-${runnerId}`,
+          managementState: 'STARTING',
+        },
+      });
+      const workspaceId = await workspace(id, runnerId, {});
+      const prep: Owner = { id, login: await jwt.signAsync({ sub: id, email }), runnerId, workspaceId };
+
+      const before = await call(cloudServer, 'GET', `/api/free-model-trial?runnerId=${runnerId}&workspaceId=${workspaceId}`, prep.login);
+      assert.equal(before.status, 200, before.text);
+      assert.equal(before.json.eligible, true, before.text);
+      assert.equal(before.json.reason, null);
+      assert.equal(before.json.consented, false);
+
+      // Without consent: refused FREE_TRIAL_CONSENT_REQUIRED, nothing written.
+      await refusedWithNothingWritten(
+        prep,
+        await call(cloudServer, 'POST', '/api/sessions', prep.login, { prompt: 'Hello while preparing', workspaceId, freeTrial: true }),
+        409,
+        'FREE_TRIAL_CONSENT_REQUIRED',
+      );
+
+      // With consent while still Preparing: queued as freeTrial=true and consent recorded.
+      const queued = await call(cloudServer, 'POST', '/api/sessions', prep.login, {
+        prompt: 'Hello while preparing',
+        workspaceId,
+        freeTrial: true,
+        freeTrialConsent: true,
+      });
+      assert.equal(queued.status, 201, queued.text.slice(0, 600));
+      assert.equal(queued.json.freeTrial, true);
+      assert.deepEqual(await sessionRow(queued.json.id), TRIAL_ROW);
+      assert.ok((await consentedAt(prep)) instanceof Date, 'consent recorded while Preparing');
+
+      // Once a heartbeat reports engines without OpenCode, eligibility falls back strictly to OPENCODE_NOT_INSTALLED.
+      await db.runner.update({
+        where: { id: runnerId },
+        data: {
+          status: 'ONLINE',
+          lastHeartbeatAt: new Date(),
+          engines: [{ engine: 'claude', installed: true, version: '2.1.0', auth: 'no' }] as never,
+        },
+      });
+      const afterMissing = await call(cloudServer, 'GET', `/api/free-model-trial?runnerId=${runnerId}&workspaceId=${workspaceId}`, prep.login);
+      assert.equal(afterMissing.status, 200, afterMissing.text);
+      assert.deepEqual([afterMissing.json.eligible, afterMissing.json.reason], [false, 'OPENCODE_NOT_INSTALLED']);
+      const refusedAfter = await call(cloudServer, 'POST', '/api/sessions', prep.login, {
+        prompt: 'Should fail after missing OpenCode',
+        workspaceId,
+        freeTrial: true,
+      });
+      assert.equal(refusedAfter.status, 409, refusedAfter.text.slice(0, 600));
+      assert.deepEqual([refusedAfter.json.code, refusedAfter.json.reason], ['FREE_TRIAL_NOT_ELIGIBLE', 'OPENCODE_NOT_INSTALLED']);
+    } finally {
+      await cloudServer.stop();
+    }
+  });
 });

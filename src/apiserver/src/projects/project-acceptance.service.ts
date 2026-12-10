@@ -381,6 +381,7 @@ export class ProjectAcceptanceService {
       this.logger.warn(`derived project status not re-projected after confirmation: ${
         (error as { message?: string })?.message ?? String(error)}`),
     );
+    this.projectDonePush()?.scheduleBadgeSync(ownerId);
 
     // The same document the read answers, because the web writes this answer straight into the
     // read's cache: a confirmation answered with less would take the card's changes away until the
@@ -441,7 +442,7 @@ export class ProjectAcceptanceService {
       );
     }
     const requestId = input.requestId ?? null;
-    return withTransactionRetry(this.prisma, async (tx) => {
+    const recorded = await withTransactionRetry(this.prisma, async (tx) => {
       const [project] = await tx.$queryRaw<Array<{ status: ProjectStatus }>>(
         Prisma.sql`
         SELECT "status"
@@ -536,13 +537,15 @@ export class ProjectAcceptanceService {
       return {
         projectId,
         status: ProjectStatus.DONE,
-        doneBy: 'OWNER',
+        doneBy: 'OWNER' as const,
         doneAt: at.toISOString(),
         criteriaDigest: version.digest,
         acceptedGaps,
         requestId,
       };
     }, loggedRetry(this.logger, 'projectAcceptance.recordProjectDone'));
+    this.projectDonePush()?.scheduleBadgeSync(ownerId);
+    return recorded;
   }
 
   /**

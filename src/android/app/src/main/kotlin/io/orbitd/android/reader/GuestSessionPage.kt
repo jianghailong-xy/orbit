@@ -39,13 +39,15 @@ import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
 import io.orbitd.android.core.guests.GuestOwnTurn
 import io.orbitd.android.core.guests.GuestQueuedTurn
+import io.orbitd.android.core.guests.GuestReply
+import io.orbitd.android.core.guests.live
+import io.orbitd.android.composer.GuestSessionComposer
 import io.orbitd.android.core.guests.GuestSession
 import io.orbitd.android.core.guests.GuestState
 import io.orbitd.android.core.guests.GuestTone
 import io.orbitd.android.core.guests.SharedWithMe
 import io.orbitd.android.core.guests.completed
 import io.orbitd.android.core.guests.displayFacts
-import io.orbitd.android.core.guests.hint
 import io.orbitd.android.core.guests.marks
 import io.orbitd.android.core.guests.tone
 import io.orbitd.android.core.guests.waiting
@@ -64,7 +66,6 @@ import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.flow.distinctUntilChanged
-import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * The guest view (docs/session-guests-design.md §4; boards docs/mocks/share-links/10-session-guests-3 and 11-guest-one-link-2; web
@@ -138,7 +139,7 @@ private fun NotShared() {
 }
 
 @Composable
-private fun GuestConversationView(model: GuestConversation) {
+internal fun GuestConversationView(model: GuestConversation) {
     val view by model.state.collectAsState()
     val owner = view.ownerName
     val rows = remember(view.events) { ExchangeFold.fold(Steps.group(transcriptRows(view.events, holdsSteers = false))) }
@@ -168,11 +169,17 @@ private fun GuestConversationView(model: GuestConversation) {
                 items(rows, key = { it.key }) { row ->
                     val queued = view.queued[row.event.seq]
                     val held = view.held[row.event.seq]
+                    val quote = guestReplyQuote(row.event)
                     if (held != null) GuestHeldMessage(held, model)
-                    else if (queued == null) TranscriptRowView(row, full, null, {})
-                    else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    else if (queued != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                         TranscriptRowView(row, full, null, {})
-                        GuestQueuedLine(queued) { model.cancelQueued(queued.turnId) }
+                        GuestQueuedLine(queued, steering = queued.turnId in view.steering,
+                            steer = if (view.running) { { model.steerQueued(queued.turnId) } } else null) { model.cancelQueued(queued.turnId) }
+                    }
+                    else if (quote == null) TranscriptRowView(row, full, null, {})
+                    else Column(Modifier.fillMaxWidth(), horizontalAlignment = if (row.event.type == "user") Alignment.End else Alignment.Start) {
+                        TranscriptRowView(row, full, null, {})
+                        GuestReplyButton { model.reply(quote) }
                     }
                 }
                 // The reply as the stream types it out, drawn as the owner's reader draws its live drafts.
@@ -180,7 +187,24 @@ private fun GuestConversationView(model: GuestConversation) {
                 items(view.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { LiveMessage("Assistant", it.key, it.value) {} }
             }
         }
-        GuestComposer(model, owner)
+        GuestComposer(model, view)
+    }
+}
+
+/** What Reply quotes from a row (web `TranscriptReplyCtx`): a message's words — the guest's own, the owner's, another guest's or the
+ * agent's — and none for anything else. A queued or held message offers its own presses instead. */
+internal fun guestReplyQuote(event: io.orbitd.android.core.realtime.RunEvent): GuestReply? {
+    if (event.type != "user" && event.type != "assistant") return null
+    val text = event.body().trim().takeIf { it.isNotEmpty() } ?: return null
+    return GuestReply(text, if (event.type == "assistant") "agent" else null)
+}
+
+/** "↩ Reply" under a message (web's ↩ beside a bubble's time and "↩ Reply" under an agent reply): quotes it into the composer. */
+@Composable
+private fun GuestReplyButton(reply: () -> Unit) {
+    TextButton(onClick = reply, modifier = Modifier.heightIn(min = 32.dp).testTag("guest-reply")
+        .semantics { contentDescription = GuestCopy.REPLY_HELP }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+        Text("↩ ${GuestCopy.REPLY}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -201,14 +225,20 @@ private fun GuestHeldMessage(turn: GuestOwnTurn, model: GuestConversation) {
 }
 
 /** The queue's line under a message the guest sent that the runner has not taken yet (web `QueuedTurnMeta`): `Queued for next turn`
- * and its Cancel, or `Sending…` for one on its way into the running turn, which cannot be taken back. */
+ * with Steer — while a turn runs, into it — and Cancel, or `Sending…` for one on its way into the running turn, which cannot be taken
+ * back. */
 @Composable
-private fun GuestQueuedLine(turn: GuestQueuedTurn, cancel: () -> Unit) {
+private fun GuestQueuedLine(turn: GuestQueuedTurn, steering: Boolean, steer: (() -> Unit)?, cancel: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.testTag("guest-queued"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (turn.steer) Text(GuestCopy.SENDING_INTO_TURN, style = MaterialTheme.typography.labelSmall, color = secondary)
+        if (turn.steer || steering) Text(GuestCopy.SENDING_INTO_TURN, style = MaterialTheme.typography.labelSmall, color = secondary)
         else {
             Text(GuestCopy.QUEUED_FOR_NEXT_TURN, style = MaterialTheme.typography.labelSmall, color = secondary)
+            steer?.let {
+                TextButton(onClick = it, modifier = Modifier.testTag("guest-queued-steer")) {
+                    Text(GuestCopy.STEER, style = MaterialTheme.typography.labelSmall)
+                }
+            }
             TextButton(onClick = cancel, modifier = Modifier.testTag("guest-queued-cancel")) {
                 Text(GuestCopy.CANCEL_QUEUED, style = MaterialTheme.typography.labelSmall)
             }
@@ -258,14 +288,14 @@ private fun GuestBadge(word: String, tag: String) {
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** The staged images, the box with its + (Image, Paste image) and Send, and the line under it — where a message runs, that it waits
- * its turn, or that it restarts the session. The owner's composer's picker, paste and staged rows, uploaded through the guest door. */
+/** The guest's composer (project 3504qZwKVUy7ccEQYo3HR, D1): the owner's composer in a guest role ([GuestSessionComposer]), with the
+ * waiting line over it and, for an ended session, that a message restarts it on the owner's machine under it. The picker, paste and
+ * staged rows are the owner composer's, uploaded through the guest door. */
 @Composable
-private fun GuestComposer(model: GuestConversation, owner: String) {
-    val view by model.state.collectAsState()
+private fun GuestComposer(model: GuestConversation, view: io.orbitd.android.core.guests.GuestView) {
+    val owner = view.ownerName
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var menu by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<GuestImage?>(null) }
     var selectionNotice by remember { mutableStateOf<String?>(null) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
@@ -274,52 +304,21 @@ private fun GuestComposer(model: GuestConversation, owner: String) {
         uris.take(5).forEach { importGuestImage(context, scope, model, it, "photo") }
     }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (view.state.waiting) Row(Modifier.testTag("guest-waiting").semantics { liveRegion = LiveRegionMode.Polite },
+    val clip = clipboard.primaryClip
+    val paste = if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
+        { clip.getItemAt(0).uri?.let { importGuestImage(context, scope, model, it, "paste") }; Unit }
+    } else null
+    Column(Modifier.fillMaxWidth()) {
+        if (view.state.waiting) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("guest-waiting")
+            .semantics { liveRegion = LiveRegionMode.Polite },
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape))
             Text(GuestCopy.waiting(owner), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.needsYou)
         }
-        selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        view.images.forEach { image ->
-            Column(Modifier.testTag("guest-image")) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { preview = image }, modifier = Modifier.weight(1f)) {
-                        Text("${image.name} · ${image.size / 1024} KB", maxLines = 2)
-                    }
-                    TextButton(onClick = { model.removeImage(image.id) }, enabled = !view.sending,
-                        modifier = Modifier.testTag("guest-image-remove")) { Text("Remove") }
-                }
-                if (image.uploading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                image.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                TextButton(enabled = !view.sending, onClick = { menu = true }, modifier = Modifier.testTag("guest-attach")) { Text("+") }
-                OrbitDropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Image") }, onClick = {
-                        menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    })
-                    val clip = clipboard.primaryClip
-                    if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
-                        DropdownMenuItem(text = { Text("Paste image") }, onClick = {
-                            menu = false; clip.getItemAt(0).uri?.let { importGuestImage(context, scope, model, it, "paste") }
-                        })
-                    }
-                }
-            }
-            OutlinedTextField(view.draft, model::edit, Modifier.weight(1f).testTag("guest-composer-input"), enabled = !view.sending,
-                placeholder = { Text(GuestCopy.placeholder(owner), maxLines = 1) }, minLines = 1, maxLines = 4)
-            Spacer(Modifier.width(8.dp))
-            // With images alone it sends too; pressed while one is still uploading, it waits for it.
-            Button(onClick = model::send, enabled = view.canSend, modifier = Modifier.testTag("guest-send")) {
-                Text(if (view.sending && view.uploading) "Uploading…" else if (view.sending) "Sending…" else "Send")
-            }
-        }
-        val error = view.sendError
-        Text(error ?: view.state.hint(owner), Modifier.testTag("guest-hint"), style = MaterialTheme.typography.bodySmall,
-            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        GuestSessionComposer(model, view, pickImage = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            pasteImage = paste, openImage = { preview = it }, notice = selectionNotice)
+        if (!view.state.live) Text(GuestCopy.restarts(owner), Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).testTag("guest-restarts"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     preview?.let { image ->
         val startIndex = view.images.indexOfFirst { it.id == image.id }.coerceAtLeast(0)

@@ -30,7 +30,7 @@ describe('the conversation’s card width', () => {
     const scoped = /\.workspace-scroll-wrap :is\(([^)]*)\)\s*\{([^}]*)\}/u.exec(css);
     expect(scoped, 'the scoped cap is missing').not.toBeNull();
     for (const card of ['.approval-card', '.review-card', '.chat-error-card', '.chat-session-card',
-      '.owner-request-card', '.cu-rc-card', '.session-project-landing']) {
+      '.owner-request-card', '.cu-rc-card']) {
       expect(scoped![1]).toContain(card);
     }
     expect(scoped![2]).toContain('max-width: var(--chat-card-max)');
@@ -38,7 +38,7 @@ describe('the conversation’s card width', () => {
 
   it('is what every card with a width of its own reads', () => {
     for (const card of ['.oic', '.tsc', '.psc', '.crc', '.smc', '.approval-card.evidence-decision-receipt',
-      '.chat-status-card', '.landings-window-card.chat-status-card', '.src']) {
+      '.chat-status-card', '.src']) {
       expect(rule(css, card), card).toMatch(/var\(--chat-card-max, \d+px\)/u);
       // A literal width left beside the variable would be the one that wins.
       expect(rule(css, card), card).not.toMatch(/width: (?:min\()?(?:720|640|560)px/u);

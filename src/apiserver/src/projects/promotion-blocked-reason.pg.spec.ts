@@ -17,7 +17,8 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  *  (1) Each of the four answers a check can block a candidate with, through the queue as the runner
  *      reports it: ALREADY_LANDED, CHECK_FAILED, CONFLICT, ERROR. Each is stored and served.
  *  (2) A re-check asked for through the owner's door clears the reason, since the candidate is asking
- *      again. A clean re-check leaves it READY with no reason.
+ *      again. A clean re-check leaves it READY with no reason. The failed check's item is the
+ *      coordinator's (owner ruling 2026-12-09), so the project's coordinator hands it to the owner first.
  *  (3) The other place a candidate is blocked: a confirmed merge whose landing errored is ERROR.
  *  (4) The column holds only the four (its CHECK), and a candidate blocked before the column existed
  *      reads null, which the card reads the old way (`projectMerge.ts`).
@@ -260,6 +261,20 @@ test('a blocked candidate carries why it is blocked, as its job answered', {
   await t.test('(2) a re-check clears the reason, and a clean one leaves the candidate READY with none',
     async () => {
       const { w, promotionId } = blocked.get('CHECK_FAILED')!;
+      const coordinator = await prisma.session.create({
+        data: {
+          ownerId, creatorId: ownerId, title: 'Review integration items', prompt: 'Review integration items',
+          workspaceId: w.workspaceId, assignedRunnerId: w.runnerId, turnState: null,
+        },
+        select: { id: true },
+      });
+      await prisma.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: coordinator.id } });
+      const failed = await prisma.projectOpenItem.findFirstOrThrow({
+        where: { projectId: w.projectId, promotionId, kind: 'INTEGRATION_CHECK_FAILED', state: 'OPEN' },
+        select: { id: true },
+      });
+      await openItems.handOver(ownerId, w.projectId, failed.id, { note: 'the owner quarantines the flaky suite' },
+        { kind: 'SESSION', sessionId: coordinator.id });
       await openItems.retryPromotionCheckAsOwner(ownerId, w.projectId, promotionId,
         { reason: 'the flaky suite was quarantined; the same tree should pass now' });
       const asking = await candidate(w, promotionId);

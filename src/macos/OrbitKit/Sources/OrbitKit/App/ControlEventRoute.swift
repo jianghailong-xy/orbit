@@ -46,8 +46,6 @@ public enum ControlEventRoute: Equatable, Sendable {
     case folders
     /// `wiki.changed`: what the Wiki has loaded, and the wiki chat.
     case wiki
-    /// `terminals.changed`: the approve card's requests and each machine page's Terminals.
-    case terminals
     /// `translation.status_changed`: the account (`GET /users/me`), whose `translationUnavailableUntil`
     /// the composer's language tag reads.
     case account
@@ -76,7 +74,6 @@ public enum ControlEventRoute: Equatable, Sendable {
         case .watchChanged: return .watches
         case .folderChanged: return .folders
         case .wikiChanged: return .wiki
-        case .terminalsChanged: return .terminals
         case .translationStatusChanged: return .account
         case .driveChanged: return .drive(syncs: false)
         case .driveSync: return .drive(syncs: true)

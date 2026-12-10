@@ -44,6 +44,10 @@ export const OWNER_REQUEST_FIELDS = {
   verifyHint: true,
 } as const satisfies CardFields;
 
+/** A SECRET request asking for several keys: an owner request's fields, and each key's label (`secretKeys[].name`,
+ *  from `secret_spec.keys`). A key's env var and path are never sent: they are names the agent reads back as written. */
+export const SECRET_KEYS_REQUEST_FIELDS = { ...OWNER_REQUEST_FIELDS, secretKeys: [{ name: true }] } as const satisfies CardFields;
+
 /** A PROJECT_REOPEN request's agent-written fields: an owner request's, and the work it plans (`payload.plannedWork`). */
 export const PROJECT_REOPEN_FIELDS = { ...OWNER_REQUEST_FIELDS, plannedWork: true } as const satisfies CardFields;
 

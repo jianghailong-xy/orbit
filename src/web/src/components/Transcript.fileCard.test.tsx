@@ -74,7 +74,7 @@ describe('a file sent with a message', () => {
       { badge: 'LOG', tone: 'is-grey', name: 'build-2026-12-05.log', line: 'Log file' },
       { badge: 'PDF', tone: 'is-red', name: 'Q4 invoice.pdf', line: 'PDF document' },
     ]);
-    expect(cards()[0].getAttribute('aria-label')).toBe('Download build-2026-12-05.log');
+    expect(cards()[0].getAttribute('aria-label')).toBe('Preview build-2026-12-05.log');
   });
 
   it('says Untitled file for a file sent without a name, never the bare word "file"', async () => {
@@ -83,17 +83,17 @@ describe('a file sent with a message', () => {
   });
 
   it('says on its second line that a download failed, and saves it on a retry that works', async () => {
-    read.mockRejectedValueOnce(new Error('attachment log: 500'));
-    await draw([sent([{ id: 'log', mime: 'text/plain', name: 'build.log' }])]);
+    read.mockRejectedValueOnce(new Error('attachment zip: 500'));
+    await draw([sent([{ id: 'zip', mime: 'application/zip', name: 'build.zip' }])]);
     await act(async () => cards()[0].click());
     await settle();
     expect(face(cards()[0]).line).toBe("Couldn't download · Click to retry");
     expect(cards()[0].className).toContain('is-error');
-    read.mockResolvedValueOnce('blob:test/log');
+    read.mockResolvedValueOnce('blob:test/zip');
     await act(async () => cards()[0].click());
     await settle();
-    expect(saved).toHaveBeenCalledWith('blob:test/log', 'build.log');
-    expect(face(cards()[0]).line).toBe('Log file');
+    expect(saved).toHaveBeenCalledWith('blob:test/zip', 'build.zip');
+    expect(face(cards()[0]).line).toBe('Archive');
   });
 
   it('says it expired on its second line once its bytes have gone', async () => {

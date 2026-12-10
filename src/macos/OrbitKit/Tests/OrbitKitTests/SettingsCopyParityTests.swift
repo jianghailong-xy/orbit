@@ -98,9 +98,11 @@ final class SettingsCopyParityTests: XCTestCase {
                    in: Self.settingsIndex)
         // Terminals has no row on the web or the Apple clients: an approved terminal lives on its
         // machine's page (docs/mocks/terminals-on-machine-page).
-        for row in [SettingsHome.Row.general, .storage, .sandboxes, .profile] {
+        for row in [SettingsHome.Row.general, .storage, .sandboxes] {
             assertSays(index, "label: '\(SettingsHome.title(row))' },", in: Self.settingsIndex)
         }
+        assertSays(index, "PROFILE_PAGE = { path: '/settings/profile', label: '\(SettingsHome.title(.profile))' }",
+                   in: Self.settingsIndex)
         // Profile's Change password opens a dialog whose title is the page's name.
         assertSays(try web(Self.passwordDialog), "export const CHANGE_PASSWORD = '\(SettingsPage.changePassword.title)';",
                    in: Self.passwordDialog)

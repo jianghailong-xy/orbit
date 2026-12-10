@@ -680,7 +680,12 @@ private struct StreamingProse: View {
 
     var body: some View {
         let (stable, tail) = splitStreamingMarkdown(text)
-        VStack(alignment: .leading, spacing: 8) {
+        #if os(macOS)
+        let blockSpacing: CGFloat = 12
+        #else
+        let blockSpacing: CGFloat = 8
+        #endif
+        VStack(alignment: .leading, spacing: blockSpacing) {
             if !stable.isEmpty {
                 // `.equatable()`: the tail grows every ~5Hz publish, so this body re-runs constantly —
                 // but the completed prefix only changes when a *new* block completes. Comparing the

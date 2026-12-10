@@ -21,7 +21,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,7 +50,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
@@ -117,6 +115,7 @@ import io.orbitd.android.core.cards.SessionCardPlacement
 import io.orbitd.android.cards.ReaderSide
 import io.orbitd.android.cards.SessionCards
 import io.orbitd.android.cards.SessionRunStartCard
+import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.ProjectDoc
 import io.orbitd.android.projects.ProjectDone
 import io.orbitd.android.schedule.ScheduleConversationInsert
@@ -170,7 +169,6 @@ import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.navigation.*
 import io.orbitd.android.text.*
-import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.dismissKeyboardOnTap
 import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.ui.typingFold
@@ -879,7 +877,19 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val runningSubagentCount = sessionDetail?.let(WorktreeBarLogic::runningSubagents)
     var subagentRuns by remember(handle, route.id) { mutableStateOf<Map<String, SubagentRun>>(emptyMap()) }
     var workflowRuns by remember(handle, route.id) { mutableStateOf<Map<String, WorkflowRun>>(emptyMap()) }
-    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature, runningSubagentCount) {
+    var subagentStopBump by remember(handle, route.id) { mutableStateOf(0) }
+    val stopSubagentAction: (String) -> Unit = { runId ->
+        val sid = route.id
+        if (sid != null) {
+            scope.launch {
+                runCatching {
+                    app.session.request(handle, io.orbitd.android.core.net.ApiRequest(listOf("sessions", sid, "subagents", runId, "stop"), method = HttpMethod.POST, body = "{}".encodeToByteArray()))
+                }
+                subagentStopBump++
+            }
+        }
+    }
+    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature, runningSubagentCount, state.session?.snapshot?.queuedTurns, subagentStopBump) {
         suspend fun rows(path: String) = (Wire.decode(app.session.request(handle, io.orbitd.android.core.net.ApiRequest(listOf("sessions", route.id!!, path))).body,
             JsonElement.serializer()) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         try {
@@ -976,6 +986,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
+        LocalSubagentStopAction provides stopSubagentAction,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
         LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards,
         LocalLandingCandidates provides landingCandidateHost) {
@@ -1016,6 +1027,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         // replacement runs (the owner, 2026-11-15, coordinator-context-actions board 04, A; iOS `handingOverCapsule`).
         // A state the capsule reads, like `offTail`: the bar keeps the content it is first handed.
         val handingOver by rememberUpdatedState(CoordinatorHandoff.outgoing(snapshotDetail)?.locksComposer == true)
+        // The ⋯ and the project button read states too: handed the session as it was at first draw — none yet — the ⋯ stayed
+        // disabled until a later read happened to redraw the bar, a minute on a quiet session.
+        val menuSession by rememberUpdatedState(listed.takeUnless { state.denied })
+        val menuDetail by rememberUpdatedState(snapshotDetail)
+        val menuWritable by rememberUpdatedState(state.session?.fresh == true && data.fresh)
+        val menuProjectId by rememberUpdatedState(projectId)
         if (chat == null) PageBar.Bind(route, title = null, folds = foldsChrome, floats = true, center = {
             // One capsule changing between them (08-motion ⑤): the old words leave upward, the new come in from below.
             val saysWaiting = !handingOver && here != null && (here.side == ReaderSide.ABOVE || offTail)
@@ -1027,9 +1044,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 else if (offTail) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq, highlight = false) } }
             }
         }, actions = {
-            if (projectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }
-            SessionMenu(listed.takeUnless { state.denied }, state.session?.snapshot?.detail, link, state.session?.fresh == true && data.fresh,
-                actions, open, { action = it }, { settings = true }, leave)
+            if (menuProjectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }
+            SessionMenu(menuSession, menuDetail, link, menuWritable, actions, open, { action = it }, { settings = true }, leave)
         })
         if (projectSheet && projectId != null) ProjectSessionsSheet(app, handle, projectId, route.workspaceId, data, api, open,
             close = { projectSheet = false }, onCount = { sheetCount = it }) { next ->
@@ -1447,6 +1463,56 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     SessionPendingTray(composer, state.session, unreadSteers,
                         held = runnerUpdatingGate?.let { gate -> { RunnerUpdatingFoot(gate, runnerUpdatingMachine, later = runnerUpdatingLater, runNow = runNow) } })
                 }
+                val waitingSnap = state.session?.snapshot
+                val waitingMode = remember(waitingSnap?.detail, waitingSnap?.standing) {
+                    CoordinatorWaitingLogic.mode(waitingSnap?.detail, waitingSnap?.standing?.get("project") as? JsonObject)
+                }
+                val waitingEntries = remember(waitingMode, waitingSnap?.standing) {
+                    if (waitingMode == null) emptyList() else CoordinatorWaitingLogic.entries(
+                        waitingSnap?.standing?.get("openItems") as? JsonObject,
+                        waitingSnap?.standing?.get("evidenceDecisions") as? JsonObject,
+                    )
+                }
+                var startingCoordinator by remember(route.id) { mutableStateOf(false) }
+                val waitingProjectId = waitingSnap?.detail?.text("projectId")
+                    ?: waitingSnap?.detail?.obj("projectMembership")?.text("projectId")
+                if (waitingMode != null && route.id != null) {
+                    val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) {
+                        CoordinatorWaitingStrip(
+                            sessionKey = route.id!!,
+                            mode = waitingMode,
+                            entries = waitingEntries,
+                            onOpenTask = { taskId -> open(OrbitRoute(Destination.TASK, taskId)) },
+                            onResumeCoordinator = {
+                                if (waitingMode == CoordinatorWaitingMode.FAILED && console.serverRetryText.isNotEmpty()) {
+                                    console.retryLastMessage()
+                                } else {
+                                    scope.launch { composer.sendMessage(AutoRetryLogic.continueMessage) }
+                                }
+                            },
+                            resumingCoordinator = console.retryInFlight,
+                            onStartNewCoordinator = if (waitingProjectId != null) {
+                                {
+                                    if (!startingCoordinator) {
+                                        startingCoordinator = true
+                                        scope.launch {
+                                            try {
+                                                val created = projectApi.replaceCoordinator(waitingProjectId, "replace:${route.id}")
+                                                val nextId = created?.text("sessionId")
+                                                app.realtime.refreshSession()
+                                                if (!nextId.isNullOrBlank()) open(OrbitRoute(Destination.SESSION, nextId))
+                                            } finally {
+                                                startingCoordinator = false
+                                            }
+                                        }
+                                    }
+                                }
+                            } else null,
+                            startingCoordinator = startingCoordinator,
+                        )
+                    }
+                }
                 // A08-5: a run that never started says why, first of the band's cards under the tray — and stays while a phone types.
                 Box(Modifier.conversationCard()) { SessionRunStartCard(app, handle, state.session?.snapshot?.detail, state.session?.fresh == true, console,
                     chat = {
@@ -1515,9 +1581,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     WorktreeBar(worktree, sending = composerState.waiting || composerState.busy, open = openLink) } }
                 MainCheckoutSheets(mainCheckout, isolated = sessionDetail?.string("isolationStatus") == "worktree", sessionBranch = sessionDetail?.string("branch"),
                     sessionTitle = sessionDetail?.string("title"))
-                // The landing this conversation's work fed, at the session's own bottom (owner 2026-10-19, board v4 06 e).
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SourceLandingChip(queuedDetail ?: detail) {
-                    open(OrbitRoute(Destination.SESSION, it)) } }
                 // Board 02 ② and ⑤: the coordinator's handoff while it is written, and when it failed, right above the composer.
                 val handoff = CoordinatorHandoff.outgoing(detail)
                 // Its next state comes after the note turn has ended, when nothing else reads a session that is not live: read it
@@ -1569,7 +1632,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
         if (!state.denied) CardReviewSheet(cards, reviewStates, openLink, discussCard)
         if (!state.denied) CrossingReviewSheet(crossingStore, coordinated, route.id)
-        if (!state.denied) CardReceiptSheet(cards, openLanding = { open(OrbitRoute(Destination.SESSION, it)) })
+        if (!state.denied) CardReceiptSheet(cards)
         if (!state.denied) EvidenceFilesSheet(cards)
         if (settings && !state.denied) SessionSettingsPage(state.session, api, handle.account.server, data.tags,
             state.session?.fresh == true && data.fresh, openLink, { app.realtime.refreshDirectory(); app.realtime.refreshSession() }) { settings = false }
@@ -1631,35 +1694,6 @@ internal fun Modifier.fadesIntoComposerBand(): Modifier = graphicsLayer { compos
             topLeft = Offset(0f, size.height - fade), size = Size(size.width, fade), blendMode = BlendMode.DstIn)
     }
 
-/**
- * The landing this conversation's work fed, at the session's own bottom (owner 2026-10-19, board v4 06 e): a derived label, not a
- * turn — the source session did the work, the platform lands it, and the label opens the landing session where every attempt is read.
- * `Landing · checking ›`, `On project/x ✓ ›`, `Landing · checks failed ›`. Absent from a session that produced no landing work, and
- * from a server that predates the field.
- */
-@Composable
-internal fun SourceLandingChip(detail: JsonObject?, open: (String) -> Unit) {
-    val source = detail?.obj("sourceLanding") ?: return
-    val summary = SessionProjectLandings.LandingSummary(source.text("landingSessionId").orEmpty(), subject = source.text("subject"),
-        state = source.text("state"), phase = source.text("phase"), settledAs = source.text("settledAs"), targetRef = source.text("targetRef"))
-    if (summary.landingSessionId.isEmpty()) return
-    val label = SessionProjectLandings.sourceLabel(summary) ?: return
-    val ink = when (label.tone) {
-        "run" -> MaterialTheme.colorScheme.primary
-        "landed" -> LocalOrbitColors.current.success
-        "failed" -> LocalOrbitColors.current.needsYou
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
-        Row(Modifier.background(ink.copy(alpha = 0.12f), RoundedCornerShape(50))
-            .clickable(role = Role.Button) { open(summary.landingSessionId) }.padding(horizontal = 10.dp, vertical = 5.dp)
-            .testTag("source-landing"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            // The moving state wears the ring (board 06 e; web's spinner Glyph, iOS's arrow.triangle.2.circlepath): static, and silent to TalkBack.
-            if (label.tone == "run") Icon(painterResource(R.drawable.ic_sync), null, Modifier.size(14.dp).testTag("source-landing:ring"), tint = ink)
-            Text("${label.text} ›", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1)
-        }
-    }
-}
 
 /** Every picture a reader can page through in transcript order: image attachments, Markdown inline images and image-file links,
  * tool-result images, and live streaming drafts (mirrors OrbitKit `SessionPreviewImages`). */

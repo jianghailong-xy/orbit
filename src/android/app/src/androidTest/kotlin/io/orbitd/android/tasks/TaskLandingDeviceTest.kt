@@ -103,7 +103,7 @@ class TaskLandingDeviceTest {
             assertNull(text("task-landing-no-report"))
             for (label in listOf("Target", "Queue wait", "Queued", "Started", "Heartbeat", "Finished")) assertTrue(label, exists(hasText(label)))
             assertTrue(exists(hasText("project/34a0e97BOc6shsNLJbIuM")))
-            assertTrue("the way into the landing session", exists(hasTestTag("task-landing-open")))
+            assertFalse("the ledger link is absent", exists(hasTestTag("task-landing-open")))
             record("checking", "badge=${text("task-landing-badge")} | step=${text("task-landing-step")}")
             capture("01-checking")
             tree("01-checking")
@@ -199,25 +199,6 @@ class TaskLandingDeviceTest {
             compose.waitForIdle()
             SystemClock.sleep(600)
             assertEquals("a landed landing is not reread", count, reads.size)
-        }
-    }
-
-    @Test fun openLandingOpensTheLandingSessionsPage() {
-        setView("RUNNING", "CHECK")
-        journey("open-landing") {
-            openTask()
-            awaitLanding()
-            assertTrue(exists(hasTestTag("task-landing-open")))
-            compose.onNodeWithTag("task-landing-open").performScrollTo().performClick()
-            // `SessionDestination` asks the server what the id is before choosing a page; a landing opens its project's Landings window,
-            // focused on it.
-            await { calls.any { it.matches(Regex("GET /api/sessions/[^/?]+")) } }
-            await { exists(hasTestTag("landings-window")) }
-            // The card's own read draws its head: the destination is the landing, not the reader.
-            await { exists(hasTestTag("landing-head"), unmerged = true) }
-            record("open landing", "task=${text("landing:task-name")} | sub=${text("page-bar-subtitle")}")
-            capture("05-open-landing")
-            tree("05-open-landing")
         }
     }
 

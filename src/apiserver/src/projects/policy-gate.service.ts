@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import {
+  PermissionMode,
   WIKI_VOUCHED_TRUST,
   type AgentInspectionStep,
   type GateVerdict,
@@ -152,7 +153,7 @@ export class PolicyGateService {
     });
     if (!candidate) throw new NotFoundException('landing candidate not found');
 
-    const [project, codebase, policy, tasks] = await Promise.all([
+    const [project, codebase, policy, tasks, persistedPrepareDiff] = await Promise.all([
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
         select: { id: true, title: true },
@@ -166,16 +167,33 @@ export class PolicyGateService {
         ? this.prisma.task.findMany({
             where: { id: { in: candidate.sourceTaskIds }, ownerId },
             orderBy: { id: 'asc' },
-            select: { id: true, title: true, acceptanceCriteria: true },
+            select: { id: true, title: true, acceptanceCriteria: true, deliveredSessionId: true },
           })
         : Promise.resolve([]),
+      this.loadPersistedPrepareDiff(candidate.landingId),
     ]);
     if (!project || !codebase) throw new NotFoundException('project or codebase not found');
 
-    // Collect changed paths deterministically from diffOverride or sourceCommits metadata.
-    const changedPaths = [...new Set(
-      (diffOverride?.changedPaths ?? []).map((p) => p.trim().replace(/^\.?\//u, '')).filter(Boolean),
-    )].sort();
+    // Collect changed paths deterministically from diffOverride, persisted PREPARE_CANDIDATE job
+    // metadata (preserving context across Policy Gate retries), or fallback task sessions'
+    // changedFiles (for older runners that omit changedPaths on PREPARE_CANDIDATE).
+    const explicitPaths = (diffOverride?.changedPaths ?? [])
+      .map((p) => p.trim().replace(/^\.?\//u, ''))
+      .filter(Boolean);
+    const persistedPaths = (persistedPrepareDiff?.changedPaths ?? [])
+      .map((p) => p.trim().replace(/^\.?\//u, ''))
+      .filter(Boolean);
+    let rawChangedPaths = explicitPaths.length > 0 ? explicitPaths : persistedPaths;
+    if (rawChangedPaths.length === 0 && candidate.sourceTaskIds.length > 0) {
+      rawChangedPaths = await this.loadFallbackSessionChangedPaths(
+        ownerId,
+        candidate.sourceTaskIds,
+        tasks.map((t) => t.deliveredSessionId).filter((id): id is string => Boolean(id)),
+      );
+    }
+    const changedPaths = [...new Set(rawChangedPaths)].sort();
+    const resolvedDiffStat = diffOverride?.diffStat ?? persistedPrepareDiff?.diffStat;
+    const resolvedDiffText = diffOverride?.diffText ?? persistedPrepareDiff?.diffExcerpt;
 
     // Query Repo Wiki entries for the repository space and apply §9.1 strict trust fence.
     const repoNorm = normalizeRepoUrl(codebase.canonicalRepoUrl);
@@ -234,9 +252,9 @@ export class PolicyGateService {
       candidateCommitSha: diffOverride?.candidateCommitSha ?? candidate.candidateCommitSha ?? '0'.repeat(40),
       candidateTreeSha: diffOverride?.candidateTreeSha ?? candidate.candidateTreeSha ?? '0'.repeat(40),
       changedPaths,
-      ...(diffOverride?.diffStat ? { diffStat: diffOverride.diffStat } : {}),
+      ...(resolvedDiffStat ? { diffStat: resolvedDiffStat } : {}),
       ...(diffOverride?.diffNameStatus ? { diffNameStatus: diffOverride.diffNameStatus } : {}),
-      ...(diffOverride?.diffText ? { diffText: diffOverride.diffText } : {}),
+      ...(resolvedDiffText ? { diffText: resolvedDiffText } : {}),
       ...(diffOverride?.commitMessages ? { commitMessages: diffOverride.commitMessages } : {}),
       ...(diffOverride?.transitiveDeltas ? { transitiveDeltas: diffOverride.transitiveDeltas } : {}),
     };
@@ -250,7 +268,7 @@ export class PolicyGateService {
       policy,
       effectiveGuardrails,
       diff,
-      tasks,
+      tasks: tasks.map(({ id, title, acceptanceCriteria }) => ({ id, title, acceptanceCriteria })),
       trustedWikiEntries: trustedEntries,
       unverifiedAgentNotes,
       priorReceipts,
@@ -865,6 +883,17 @@ export class PolicyGateService {
         return { action: 'JUDGING' as const };
       }
 
+      // Current stage passed cleanly: if a later stage is already in flight (for example, a second
+      // parallel step in finishedStageIndex completed back-to-back after the first completion already
+      // launched the next stage), wait for that later stage to finish instead of entering JUDGING.
+      const laterStageInFlight = steps.some(
+        (s) => s.stageIndex > finishedStageIndex
+          && (s.status === 'RUNNING' || (s.status === 'INCONCLUSIVE' && s.finishedAt === null)),
+      );
+      if (laterStageInFlight) {
+        return { action: 'WAIT' as const };
+      }
+
       // Current stage passed cleanly: check for next stage with PENDING steps.
       const remainingPending = steps.filter((s) => s.stageIndex > finishedStageIndex && s.status === 'PENDING');
       if (remainingPending.length === 0) {
@@ -1010,6 +1039,7 @@ export class PolicyGateService {
 
     const receipts = await this.buildStepJudgingReceipts(steps);
     const prompt = renderPolicyGateJudgingPrompt({
+      projectId: candidate.projectId,
       candidateId: candidate.id,
       candidateCommitSha: candidate.candidateCommitSha ?? '0'.repeat(40),
       candidateTreeSha: candidate.candidateTreeSha ?? '0'.repeat(40),
@@ -1608,6 +1638,74 @@ export class PolicyGateService {
 
   // ── Internal helpers ───────────────────────────────────────────────────────────────────────────
 
+  private async loadPersistedPrepareDiff(
+    landingId: string,
+  ): Promise<{ changedPaths: string[]; diffStat?: string; diffExcerpt?: string } | null> {
+    const rows = await this.prisma.$queryRaw<Array<{ data: Prisma.JsonValue }>>`
+      SELECT e."data"
+        FROM "project_integration_job_event" e
+        JOIN "project_integration_job" j ON j."id" = e."job_id"
+       WHERE j."landing_id" = ${landingId}::uuid
+         AND j."kind" = 'PREPARE_CANDIDATE'
+         AND e."key" = 'prepare-diff'
+       ORDER BY e."seq" DESC
+       LIMIT 1`;
+    const data = rows[0]?.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const rec = data as Record<string, unknown>;
+    const changedPaths = Array.isArray(rec.changedPaths)
+      ? rec.changedPaths
+          .filter((p): p is string => typeof p === 'string')
+          .map((p) => p.trim().replace(/^\.?\//u, ''))
+          .filter(Boolean)
+      : [];
+    const diffStat = typeof rec.diffStat === 'string' && rec.diffStat.trim() ? rec.diffStat : undefined;
+    const diffExcerpt = typeof rec.diffExcerpt === 'string' && rec.diffExcerpt.trim() ? rec.diffExcerpt : undefined;
+    if (changedPaths.length === 0 && !diffStat && !diffExcerpt) return null;
+    return {
+      changedPaths,
+      ...(diffStat ? { diffStat } : {}),
+      ...(diffExcerpt ? { diffExcerpt } : {}),
+    };
+  }
+
+  private async loadFallbackSessionChangedPaths(
+    ownerId: string,
+    sourceTaskIds: readonly string[],
+    deliveredSessionIds: readonly string[],
+  ): Promise<string[]> {
+    const orFilters: Prisma.SessionWhereInput[] = [];
+    if (sourceTaskIds.length > 0) {
+      orFilters.push({ taskId: { in: [...sourceTaskIds] } });
+    }
+    if (deliveredSessionIds.length > 0) {
+      orFilters.push({ id: { in: [...new Set(deliveredSessionIds)] } });
+    }
+    if (orFilters.length === 0) return [];
+    const sessions = await this.prisma.session.findMany({
+      where: {
+        ownerId,
+        deletedAt: null,
+        OR: orFilters,
+      },
+      select: { changedFiles: true },
+    });
+    const paths: string[] = [];
+    for (const s of sessions) {
+      if (!Array.isArray(s.changedFiles)) continue;
+      for (const entry of s.changedFiles) {
+        const rawPath = typeof entry === 'string'
+          ? entry
+          : entry && typeof entry === 'object' && !Array.isArray(entry) && typeof (entry as { path?: unknown }).path === 'string'
+            ? (entry as { path: string }).path
+            : '';
+        const norm = rawPath.trim().replace(/^\.?\//u, '');
+        if (norm) paths.push(norm);
+      }
+    }
+    return paths;
+  }
+
   private async launchStageInTx(
     tx: Prisma.TransactionClient,
     input: {
@@ -1797,6 +1895,7 @@ export class PolicyGateService {
           workspaceId: input.workspaceId,
           title: input.title,
           prompt: input.prompt,
+          permissionMode: PermissionMode.AUTO,
           ...(input.modelSeed.provider ? { provider: input.modelSeed.provider } : {}),
           ...(input.modelSeed.model ? { model: input.modelSeed.model } : {}),
         },

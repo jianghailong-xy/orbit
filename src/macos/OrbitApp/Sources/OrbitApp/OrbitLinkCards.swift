@@ -226,7 +226,6 @@ extension AppModel {
         switch page {
         case .home:                      route(to: .active)
         case .task(let id):              open(.task(id: id))
-        case .project(let id):           open(.project(id: id))
         case .wikiEntry(let id):         openWikiEntry(id)
         case .machine(let id):           route(to: .runner(id))
         case .newSessionOnMachine(let id):

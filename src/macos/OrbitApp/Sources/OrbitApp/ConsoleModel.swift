@@ -9,6 +9,15 @@ import AppKit
 import UIKit
 #endif
 
+/// One of the runner's other accounts of the session's engine, shown under the windows in the
+/// Plan usage popover (web `PlanUsageOtherAccounts`).
+struct PlanUsageOtherAccount: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let usage: PlanUsageSnapshot?
+    let signedOut: Bool
+}
+
 struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// Stable local id, assigned at pick time so the chip renders immediately — before the upload
     /// returns a server id. Used for `ForEach`/remove; the turn is sent with `remoteID`, not this.
@@ -572,6 +581,9 @@ final class ConsoleModel {
 
     // composer
     var composerText = ""
+    /// Per-session composer prompt history store and shell-style `↑` / `↓` recall cursor.
+    @ObservationIgnored var composerHistoryStore = ComposerHistoryStore()
+    @ObservationIgnored private var composerHistory = ComposerHistoryNavigator()
     var modelID = AgentDefaults.defaultModelID
     /// Async context refreshes may replace only a pristine seed. This explicit revision catches a
     /// user who picks away and then returns to the same model, which a string comparison misses.
@@ -594,16 +606,30 @@ final class ConsoleModel {
     @ObservationIgnored private var loadingOlderModes = false
     private var permissionIntentUpdatedAt: String?
 
-    var modeDisplay: SessionModeDisplay {
-        SessionModeDisplay(intent: permissionMode, actual: actualPermissionMode,
-                           beforeStart: isDraft || sessionStatus == .pending,
-                           latestChange: permissionModeChanges.last,
-                           runsAsRoot: runnerRunsAsRoot == true,
-                           autoStartsInDefault: autoStartHint != nil,
-                           refusal: PermissionModeRefusal.standing(loaded: permissionModeRefusals,
-                                                                   detail: detailModeRefusal,
-                                                                   latest: permissionModeChanges.last,
-                                                                   actual: actualPermissionMode))
+    /// A scheduled task's run (`runSource` SCHEDULE), which Claude Code always runs in Auto.
+    private var isScheduleRun = false
+    /// When this console last picked the running session's mode, while the pick travels to the engine.
+    private var modePickedAt: Date?
+
+    /// What the Mode capsule and the mode-change lines are read from (web `shownModeFacts`).
+    var modeFacts: ModeFacts {
+        ModeFacts(intent: permissionMode, engine: engine,
+                  modelHasAuto: !providerCapabilitiesResolved
+                      || AgentDefaults.supportsAuto(modelID, engine: engine, provider: provider,
+                                                    configured: configuredProviders, catalog: modelCatalog),
+                  modelLabel: AgentDefaults.friendlyName(modelID, engine: engine, provider: provider,
+                                                         catalog: modelCatalog, configured: configuredProviders),
+                  runsAsRoot: runnerRunsAsRoot == true, scheduled: isScheduleRun)
+    }
+
+    /// Whether the session has a recorded mode the capsule reads: a draft or a session not yet claimed shows the mode
+    /// it will start in.
+    var modeStarted: Bool { !isDraft && actualPermissionMode != nil }
+
+    /// The composer's Mode capsule at `now` (web `modeCapsule`): the mode running, with any gap from the intent.
+    func modeCapsule(now: Date = Date()) -> ModeCapsule {
+        ModeCapsule(facts: modeFacts, actual: isDraft ? nil : actualPermissionMode, latest: permissionModeChanges.last,
+                    pickedAt: modePickedAt, refusal: standingRefusal, now: now)
     }
 
     /// Keep every refused correction among `events` (pages and the live stream alike), once each.
@@ -616,40 +642,18 @@ final class ConsoleModel {
         permissionModeRefusals = (permissionModeRefusals + fresh).sorted { $0.seq < $1.seq }
     }
 
-    var autoStartHint: String? {
-        SessionModeDisplay.autoStartHint(model: modelID, engine: engine, provider: provider,
-                                         configured: configuredProviders, catalog: modelCatalog)
-    }
-
+    /// The transcript's mode-change lines (web `modeChangeInserts`), each placed at its moment.
     var permissionModeCards: [DeliveredDecisionCard] {
-        // The report a refusal answers is placed at the refusal's moment, just before it (`answeredChange`).
-        var placedAt: [Int: String] = [:]
-        for refusal in permissionModeRefusals {
-            if let i = refusal.answeredChange(in: permissionModeChanges) { placedAt[i] = refusal.at }
-        }
-        let last = permissionModeChanges.count - 1
-        return permissionModeChanges.enumerated().filter { i, change in
-            change.drawn(isLatest: i == last, intent: permissionMode, actual: actualPermissionMode)
-        }.map { i, change in
-            DeliveredDecisionCard(kind: .permissionModeChange(change), placement: .at(placedAt[i] ?? change.at))
-        } + permissionModeRefusals.map {
-            DeliveredDecisionCard(kind: .permissionModeRefusal($0), placement: .at($0.at))
-        }
+        PermissionModeLine.lines(permissionModeChanges, facts: modeFacts, actual: actualPermissionMode,
+                                 refusals: permissionModeRefusals)
+            .map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
     }
 
     /// The refusal that is the gap the mode control shows now, if one is.
     private var standingRefusal: PermissionModeRefusal? {
-        guard permissionMode.rawValue != actualPermissionMode else { return nil }
-        return PermissionModeRefusal.standing(loaded: permissionModeRefusals, detail: detailModeRefusal,
-                                              latest: permissionModeChanges.last, actual: actualPermissionMode)
+        PermissionModeRefusal.standing(loaded: permissionModeRefusals, detail: detailModeRefusal,
+                                       latest: permissionModeChanges.last, actual: actualPermissionMode)
     }
-
-    func modeChangeShowsGap(_ change: SessionPermissionModeChange) -> Bool {
-        standingRefusal == nil && change == permissionModeChanges.last && change.toMode == actualPermissionMode
-            && modeDisplay.reason != nil
-    }
-
-    func modeRefusalShowsGap(_ refusal: PermissionModeRefusal) -> Bool { refusal == standingRefusal }
     /// True once the user picks a Mode themselves. Only an edited pick is remembered as the account
     /// default (web parity — `modeWasEdited`): the untouched seed is the app floor, and writing that
     /// back would erase what Settings actually asked for.
@@ -1181,6 +1185,31 @@ final class ConsoleModel {
         return SessionProviderChoices.accountChoices(runnerEngines?.first(where: { $0.engine == engine }),
                                                      usage: engineUsage(engine)) ?? []
     }
+    /// The runner's other accounts of this live session's engine, a line each in the Plan usage
+    /// popover (web `planUsageOthers`). Listed even where the runner can't carry the conversation
+    /// across; `canSwitchPlanUsageAccount` gates the Switch action.
+    var planUsageOtherAccounts: [PlanUsageOtherAccount] {
+        guard !isDraft, let engine = accountEngine,
+              let health = runnerEngines?.first(where: { $0.engine == engine }),
+              let accounts = health.accounts, accounts.count >= 2 else { return [] }
+        let current = account(for: engine)
+        let usage = engineUsage(engine)
+        return accounts.filter { $0.id != current }.map { entry in
+            let envKey = RunnerPageFormat.runsOnEnvKey(health, account: entry.id, auth: entry.auth)
+            let signedOut = entry.auth == "no" && !envKey
+            return PlanUsageOtherAccount(
+                id: entry.id,
+                label: CodexAccounts.label(entry.id, accounts: accounts),
+                usage: entry.auth == "yes" ? CodexAccounts.snapshot(usage, account: entry.id) : nil,
+                signedOut: signedOut
+            )
+        }
+    }
+    /// Whether the Plan usage popover's "Other accounts" rows can switch the session there (web
+    /// `planUsageOthers.onSwitch`).
+    var canSwitchPlanUsageAccount: Bool {
+        !isDraft && accountRowsOffered && !cursorMoveBlocked
+    }
     /// The Cursor CLI account (or key) this session ran on, its plan and when its usage comes back, and
     /// another signed-in account with room for a new session: the usage-limit card's words for it
     /// (board iOS 5 ⑧, web `CursorQuotaHelp`). Nil off Cursor CLI.
@@ -1238,6 +1267,8 @@ final class ConsoleModel {
     private(set) var codexResetOperation: CodexRateLimitResetOperation?
     private(set) var codexResetBusy = false
     private(set) var codexResetError: String?
+    /// The account id a `switchAccount` call is currently moving this session to.
+    private(set) var switchingAccountID: String?
     private var codexResetRequestID: String?
     private var codexResetPollTask: Task<Void, Never>?
     private var codexResetPollingOperationID: String?
@@ -1817,7 +1848,13 @@ final class ConsoleModel {
                             // from run_event until leased. The nudge carries no duplicate payload;
                             // reconcile the authoritative REST list without delaying this stream.
                             if ev.type == .queuedTurnsChanged {
-                                Task { [weak self] in await self?.refreshQueuedTurns() }
+                                Task { [weak self] in
+                                    guard let self else { return }
+                                    await self.refreshQueuedTurns()
+                                    if self.subagentRuns.values.contains(where: \.isRunning) {
+                                        self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
+                                    }
+                                }
                                 reconnectPolicy.noteHealthy()
                                 continue
                             }
@@ -2162,6 +2199,17 @@ final class ConsoleModel {
                 let nextFlows = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
                 if nextFlows != self.workflowRuns { self.workflowRuns = nextFlows }
             }
+        }
+    }
+
+    /// Stop a queued or running SubAgent run of this session and refresh the run list.
+    func stopSubagentRun(runID: String) {
+        guard !sessionID.isEmpty, !runID.isEmpty else { return }
+        let sid = sessionID
+        Task { [weak self] in
+            guard let self else { return }
+            try? await self.api.stopSubagentRun(sessionID: sid, runID: runID)
+            self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
         }
     }
 
@@ -2995,6 +3043,7 @@ final class ConsoleModel {
                 syncedConfig = (baseline.model, permissionMode.rawValue, baseline.effort, baseline.fastMode)
             }
         }
+        if let source = session.runSource { isScheduleRun = source == "SCHEDULE" }
         // A list refresh may arrive before the detail refresh, or finish after a newer one.
         guard (session.actualPermissionModeAt ?? "") >= (actualPermissionModeAt ?? "") else { return }
         let changed = session.actualPermissionModeAt != actualPermissionModeAt
@@ -3182,6 +3231,7 @@ final class ConsoleModel {
             return
         }
         permissionModeUpdating = true
+        modePickedAt = Date()
         await applyConfig(permissionMode: mode.rawValue)
         permissionModeUpdating = false
         await refreshPermissionMode()
@@ -3426,6 +3476,8 @@ final class ConsoleModel {
         if account == CodexAccounts.automaticID ? sessionAutomatic : account == self.account(for: engine) && !sessionAutomatic {
             return
         }
+        switchingAccountID = account
+        defer { switchingAccountID = nil }
         do {
             try await api.switchAccount(sessionID: sessionID, account: account)
             _ = await refreshServerStatus()
@@ -3602,6 +3654,40 @@ final class ConsoleModel {
     /// retry is nothing the user just typed, so it must not flash through the input field on its
     /// way out, nor take the draft they are part-way through typing with it — nor the attachments
     /// they have staged (a retry carries its own message's files; see `carried` below).
+    /// Prompt history available for shell-style `↑` / `↓` recall in this session (oldest first).
+    /// New-session drafts have no session ID and therefore no history to recall (web parity).
+    func composerHistoryEntries() -> [String] {
+        guard !isDraft, wikiChat?.create == nil, !sessionID.isEmpty else { return [] }
+        let stored = composerHistoryStore.load(sessionID: sessionID)
+        return ComposerHistory.entries(stored: stored, transcriptItems: reducer.state.items)
+    }
+
+    /// Steps composer history in `direction` when the caret is on the boundary line.
+    func stepComposerHistory(
+        _ direction: StepDirection,
+        caret: EditableTextCaret
+    ) -> ComposerHistoryNavigator.StepResult? {
+        let entries = composerHistoryEntries()
+        guard let result = composerHistory.step(
+            direction,
+            currentText: composerText,
+            caret: caret,
+            history: entries
+        ) else { return nil }
+        composerText = result.text
+        return result
+    }
+
+    /// Exits history recall when `composerText` diverges from the entry last placed by recall.
+    func noteComposerTextChanged(_ text: String) {
+        composerHistory.noteTextChanged(text)
+    }
+
+    /// Resets any active history recall cursor (on session switch, send, or suggestion accept).
+    func resetComposerHistoryNavigation() {
+        composerHistory.reset()
+    }
+
     func send(authoritative: RunStatus? = nil, overrideText: String? = nil,
               overrideAttachments: [TurnAttachment]? = nil, takesStagedAttachments: Bool = false,
               queueForNextTurn: Bool = false,
@@ -3646,7 +3732,7 @@ final class ConsoleModel {
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()
-                if fromComposer { composerText = "" }
+                if fromComposer { composerText = ""; composerHistory.reset() }
                 return
             }
             // Asked of the engine: Codex, OpenCode, Antigravity and DeepSeek Harness take slash text as
@@ -3676,7 +3762,7 @@ final class ConsoleModel {
             // the bar armed rather than sending the context back with no question attached
             // (web: `if (!c) return`).
             if reply.target.needsText, text.isEmpty { return }
-            if fromComposer { composerText = "" }
+            if fromComposer { composerText = ""; composerHistory.reset() }
             replyContext = nil
             switch reply.target {
             // Resolve the pending approval as a deny+message, so claude reads the text as in-turn
@@ -3792,7 +3878,7 @@ final class ConsoleModel {
         awaitingReply = true
         publishStateNow()   // revision bump → the transcript auto-scrolls the new bubble into view
         localSendTick &+= 1 // …and force that scroll even if the user had scrolled up to read history
-        if fromComposer { composerText = "" }
+        if fromComposer { composerText = ""; composerHistory.reset() }
         if takesChips { pendingAttachments = [] }
 
         // Decide the endpoint once, before any retry: a replay has to be the same request, and the
@@ -3837,6 +3923,9 @@ final class ConsoleModel {
             }
             // The server has it: nothing is left to retry, put back or reload.
             forgetUnsent(clientTurnId)
+            if record.fromComposer || record.saved.stopsTurn == true {
+                composerHistoryStore.push(sessionID: sessionID, text: record.saved.text, shell: record.saved.shell)
+            }
             if record.fromComposer { promptOptimizer.sent() }
             // An earlier send's "Couldn't send" is not true any more.
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
@@ -4494,7 +4583,9 @@ final class ConsoleModel {
                 agent, prompt: text, shell: shell, attachmentIds: attachmentIds,
                 skipTranslation: skip, optimizedTranslation: optimizedTranslation))
             promptOptimizer.sent()
+            composerHistoryStore.push(sessionID: session.id, text: text, shell: shell)
             composerText = ""
+            composerHistory.reset()
             pendingAttachments = []
             draftSessionCreated(session)
         } catch {
@@ -4581,6 +4672,7 @@ final class ConsoleModel {
                 try await self.retryingTransientFailures { try await self.api.createSession(request) }
             }
             promptOptimizer.sent()
+            composerHistoryStore.push(sessionID: session.id, text: pending.text, shell: false)
             draftPending = nil
             draftSessionCreated(session)
         } catch {
@@ -4850,6 +4942,7 @@ final class ConsoleModel {
         publishStateNow()
         localSendTick &+= 1
         composerText = ""
+        composerHistory.reset()
         pendingAttachments = []
         // One request, so a refusal or no answer means nothing was queued: its bubble reads
         // `Not sent`, as any send's does.
@@ -5697,8 +5790,7 @@ final class ConsoleModel {
             case .scheduleCard(let requestID):
                 // Create or Allow on the card itself, by pressing.
                 return waiting(scheduleCard(requestID)?.isPending == true, question: false)
-            case .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport, .permissionModeChange,
-                 .permissionModeRefusal:
+            case .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport, .permissionModeLine:
                 return nil
             }
         }
@@ -7441,6 +7533,39 @@ final class ConsoleModel {
             let refused = "No new coordinator was started — \(APIClient.failureReason(error))."
             statusMessage = refused
             return refused
+        }
+    }
+
+    /// Start a new coordinator from an ended or failed coordinator's recovery strip, returning the new session id on success.
+    func startReplacementCoordinator() async -> String? {
+        guard let projectID else { return nil }
+        do {
+            let opened = try await api.replaceProjectCoordinator(projectID)
+            await refreshRulerQuestions(force: true)
+            return opened.sessionId
+        } catch {
+            statusMessage = "No new coordinator was started — \(APIClient.failureReason(error))."
+            return nil
+        }
+    }
+
+    /// Resume a failed or ended coordinator from the recovery strip: re-sends the failed user message
+    /// when one is present, otherwise sends the platform's continue message using the current composer pick.
+    func resumeCoordinator(failed: Bool) async {
+        guard !sending, !retryInFlight else { return }
+        if failed {
+            let readers = retryWordsAreTheReaders
+            let last = lastUserMessage
+            switch RetryRoute.of(loadedText: readers ? last.text : "",
+                                 loadedSender: readers ? last.sessionMessage : nil,
+                                 serverText: serverRetryText, serverSender: serverRetrySender) {
+            case .nothing:
+                await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+            case .serverResend, .send:
+                await retryLastMessage()
+            }
+        } else {
+            await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
         }
     }
 

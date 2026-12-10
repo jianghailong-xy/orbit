@@ -172,10 +172,10 @@ test('the owner channel refuses a personal access token door by door and field b
   for (const requestId of [secretToCancel, secretToRevoke, secretToRevokeByGrant]) {
     ok(await api('POST', `/owner-requests/${requestId}/secret`, login, { value: 'fixture-key' }), 'preparing a secret grant');
   }
-  await db.ownerRequestSecret.update({ where: { requestId: secretToRevoke }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
-  await db.ownerRequestSecret.update({ where: { requestId: secretToRevokeByGrant }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
-  const grantToRevoke = (await db.ownerRequestSecret.findUniqueOrThrow({ where: { requestId: secretToRevokeByGrant } })).id;
-  const grantRow = (requestId: string) => db.ownerRequestSecret.findUnique({ where: { requestId } });
+  await db.ownerRequestSecret.updateMany({ where: { requestId: secretToRevoke }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
+  await db.ownerRequestSecret.updateMany({ where: { requestId: secretToRevokeByGrant }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
+  const grantToRevoke = (await db.ownerRequestSecret.findFirstOrThrow({ where: { requestId: secretToRevokeByGrant } })).id;
+  const grantRow = (requestId: string) => db.ownerRequestSecret.findFirst({ where: { requestId } });
   const savedSecret = await db.accountSecret.create({ data: { ownerId: userId, label: 'door fixture', valueEnc: 'to be replaced' } });
   const savedRow = () => db.accountSecret.findUnique({ where: { id: savedSecret.id } });
 
@@ -232,16 +232,6 @@ test('the owner channel refuses a personal access token door by door and field b
   const chatToRemove = await connectedChat('to-remove');
   const chatRow = (id: string) => db.feishuChatRoute.findUnique({ where: { id } });
 
-  // Two terminal sign-ins waiting on the account's runner: the approve card's doors stood up for real.
-  const terminalRequest = async () => (await db.terminalLogin.create({
-    data: {
-      deviceCodeHash: `owner-channel-${randomUUID()}`, userCode: '7KQ-4MZ', ownerId: userId, runnerId,
-      machineName: 'a runner', expiresAt: new Date(Date.now() + 10 * 60_000),
-    },
-  })).id;
-  const terminalToApprove = await terminalRequest();
-  const terminalToDeny = await terminalRequest();
-  const terminalStatus = async (id: string) => (await db.terminalLogin.findUniqueOrThrow({ where: { id } })).status;
   // Two other accounts: one to invite through the guest door, one already invited for the remove door to take out.
   const guestEmail = `owner-channel-guest-${RUN}@personal-access-token.invalid`;
   await db.user.create({ data: { email: guestEmail, name: 'Invited' } });
@@ -607,16 +597,16 @@ test('the owner channel refuses a personal access token door by door and field b
           app.openMaxRunningTotal, app.openSessionsPerDayTotal, app.updatedAt.toISOString()];
       },
     },
-    // A terminal asking to be approved (docs/terminal-session-design.md): two real requests on the account's runner.
-    { route: 'GET /terminals/requests', path: '/terminals/requests', login: 200 },
+    // Agent-First Feishu setup handoff & one-click Orbit agent setup (docs/design/feishu-agent-setup.md §4.1).
+    { route: 'POST /integrations/feishu/agent-setup', path: '/integrations/feishu/agent-setup', login: 409 },
+    { route: 'GET /integrations/feishu/setup-sessions/:userCode', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3', login: 404 },
     {
-      route: 'POST /terminals/requests/:id/approve', path: `/terminals/requests/${terminalToApprove}/approve`,
-      login: 200, observe: () => terminalStatus(terminalToApprove),
+      route: 'POST /integrations/feishu/setup-sessions/:userCode/approve',
+      path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/approve',
+      body: { appSecret: 'not-used' },
+      login: 404,
     },
-    {
-      route: 'POST /terminals/requests/:id/deny', path: `/terminals/requests/${terminalToDeny}/deny`,
-      login: 200, observe: () => terminalStatus(terminalToDeny),
-    },
+    { route: 'POST /integrations/feishu/setup-sessions/:userCode/deny', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
     // A scheduled task's create cards, pressed for real: the token writes nothing, the login's press decides the card.
     {
       route: 'POST /schedule-requests/:id/allow', path: `/schedule-requests/${cardToAllow}/allow`, body: {},

@@ -8,6 +8,7 @@ import OrbitKit
 struct MacProjectsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
@@ -16,6 +17,7 @@ struct MacProjectsPage: View {
     /// Nil is the open projects; otherwise History's Completed or Cancelled.
     @State private var history: ProjectStatus?
     @State private var folded: Set<ProjectAttentionSection> = []
+    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
         // "2m ago" and the quiet-work lanes are relative to now: redraw between fetches.
@@ -28,9 +30,9 @@ struct MacProjectsPage: View {
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
-                .padding(.top, macSidebarCollapsed ? 44 : 24)
                 .padding(.bottom, 24)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         }
         .task { await store.load() }
     }
@@ -38,7 +40,14 @@ struct MacProjectsPage: View {
     // MARK: header
 
     private var toolbar: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen,
+            containerWidth: panelWidth,
+            maxColumnWidth: 900,
+            horizontalPadding: OrbitTokens.Space.pageSide
+        )
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
                 Text(AppSection.projects.title)
                     .font(.orbitPageTitle)
@@ -52,6 +61,8 @@ struct MacProjectsPage: View {
                 }
                 .buttonStyle(MacWebButtonStyle(kind: .primary))
             }
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.leading, extraLeading)
             MacSearchField(prompt: "Search projects and goals", text: $query)
             HStack(spacing: 12) {
                 Text(history == nil ? "Open projects" : "Project history")

@@ -81,14 +81,17 @@ const ENDED = {
   capabilities: { canSend: false, canResume: false, resumeBlockedReason: 'RUNNER_OFFLINE', canComplete: true, canRestore: false },
 };
 
-const runner = (id: string, name: string, online = false, auth = 'yes', opencode = false) => ({
+const runner = (id: string, name: string, online = false, auth = 'yes', opencode = false, enginesOverride?: unknown) => ({
   id,
   name,
   online,
   status: online ? 'ONLINE' : 'OFFLINE',
   maxConcurrent: 2,
   activeSessions: 0,
-  engines: [{ engine: 'claude', installed: true, auth }, ...(opencode ? [{ engine: 'opencode', installed: true, auth: 'unknown' }] : [])],
+  engines:
+    enginesOverride !== undefined
+      ? enginesOverride
+      : [{ engine: 'claude', installed: true, auth }, ...(opencode ? [{ engine: 'opencode', installed: true, auth: 'unknown' }] : [])],
 });
 
 interface Server {
@@ -97,12 +100,16 @@ interface Server {
   statuses: ManagedRunnerStatus[];
   /** What the managed default workspace says it starts a session on. */
   lastProvider: string;
+  /** Optional model seed on the managed workspace. */
+  lastModel?: string;
   /** The owner's configured providers (GET /providers). */
   providers?: unknown[];
   /** The managed runner's row still reads online (it has just gone to sleep; its last beat is fresh). */
   managedOnline?: boolean;
   /** Claude Code's sign-in on the managed runner. */
   managedAuth?: 'yes' | 'no';
+  /** Override the managed runner's reported engines (e.g. null before first heartbeat). */
+  managedEngines?: unknown;
   /** The account's Completed list: one session unless a test says the account is new. */
   history?: unknown[];
   /** What GET /free-model-trial answers; unanswered when absent. */
@@ -167,7 +174,7 @@ beforeEach(() => {
     }
     if (path === '/runners') {
       return Promise.resolve([
-        runner(MANAGED_RUNNER, 'Managed runner', server.managedOnline, server.managedAuth, !!server.trial),
+        runner(MANAGED_RUNNER, 'Managed runner', server.managedOnline, server.managedAuth, !!server.trial, server.managedEngines),
         runner(OWN_RUNNER, 'mac-01'),
       ]);
     }
@@ -175,7 +182,15 @@ beforeEach(() => {
       workspaceReads += 1;
       return Promise.resolve([
         { id: OWN_WORKSPACE, name: 'orbit', runnerId: OWN_RUNNER, createdAt: '2026-01-01T00:00:00Z', position: 0, lastProvider: 'claude' },
-        { id: MANAGED_WORKSPACE, name: 'Default', runnerId: MANAGED_RUNNER, createdAt: '2026-10-09T00:00:00Z', position: null, lastProvider: server.lastProvider },
+        {
+          id: MANAGED_WORKSPACE,
+          name: 'Default',
+          runnerId: MANAGED_RUNNER,
+          createdAt: '2026-10-09T00:00:00Z',
+          position: null,
+          lastProvider: server.lastProvider,
+          ...(server.lastModel ? { lastModel: server.lastModel } : {}),
+        },
       ]);
     }
     if (path.startsWith('/free-model-trial') && server.trial) return Promise.resolve(server.trial);
@@ -338,6 +353,58 @@ describe('a managed workspace in the console', () => {
     expect(sendButton().disabled).toBe(false);
   });
 
+  it('preparing Orbit Cloud runner with free-model trial eligible: brand-new user composes, accepts FreeModelCard, and queues immediately', async () => {
+    const FREE = 'opencode/deepseek-v4.1-flash-free';
+    server = {
+      capabilities: capability('switched on'),
+      statuses: [{ ...state('preparing: starting'), firstSessionProvider: 'opencode' }],
+      lastProvider: 'opencode',
+      lastModel: FREE,
+      managedOnline: false,
+      managedEngines: null,
+      history: [],
+      trial: {
+        eligible: true,
+        reason: null,
+        consented: false,
+        models: [{ id: FREE, label: 'DeepSeek V4.1 Flash', dataPolicy: 'NONE', isDefault: true }],
+        defaultModel: FREE,
+      },
+    };
+    await open(MANAGED_WORKSPACE);
+    await waitForUi(() => expect(noticeTitle()).toBe('Preparing your managed runner'));
+    expect(mounted().querySelector('.composer-model-chip.is-no-model')).toBeNull();
+    expect(composer().placeholder).toBe('Send this workspace a task…');
+
+    await type('Build a quick hello world script');
+    await waitForUi(() => expect(sendButton().disabled).toBe(false));
+    await act(async () => sendButton().click());
+
+    // Held under FreeModelCard until the user accepts; nothing posted yet.
+    await waitForUi(() => expect(mounted().querySelector('.fmc')).toBeTruthy());
+    expect(mounted().textContent).toContain('Not sent yet');
+    expect(mounted().querySelector('.fmc')?.textContent).toContain('No model is connected yet');
+    expect(posted).toEqual([]);
+
+    const useFree = [...mounted().querySelectorAll<HTMLButtonElement>('.fmc button')].find(
+      (button) => button.textContent === 'Use the free model',
+    )!;
+    expect(useFree).toBeTruthy();
+    await act(async () => useFree.click());
+
+    await waitForUi(() => expect(posted.map(({ path }) => path)).toEqual(['/sessions']));
+    expect(posted[0].body).toMatchObject({
+      prompt: 'Build a quick hello world script',
+      workspaceId: MANAGED_WORKSPACE,
+      assignedRunnerId: MANAGED_RUNNER,
+      engine: 'opencode',
+      provider: 'opencode',
+      model: FREE,
+      freeTrial: true,
+      freeTrialConsent: true,
+    });
+  });
+
   it('waiting for capacity with the owner\'s key named: the first session is offered on it and sent with nothing named', async () => {
     server = {
       capabilities: capability('switched on'),
@@ -431,6 +498,22 @@ describe('a managed workspace in the console', () => {
     await waitForUi(() => expect(document.querySelector('[data-testid="connect-model"]')).toBeTruthy());
     expect(document.body.textContent).toContain('for Orbit Cloud · your message stays here');
     expect(document.body.textContent).not.toContain('DeepSeek V4.1 Flash');
+  });
+
+  it('no signed-in runtime and keyless OpenCode on Orbit Cloud: does not silently fall back to OpenCode', async () => {
+    server = {
+      capabilities: capability('switched on'),
+      statuses: [state('model unavailable: started without a signed-in runtime')],
+      lastProvider: 'claude',
+      managedOnline: true,
+      managedAuth: 'no',
+      trial: { eligible: false, reason: 'MANAGED_RUNNER', consented: false, models: [], defaultModel: 'opencode/deepseek-v4.1-flash-free' },
+    };
+    await open(MANAGED_WORKSPACE);
+    await waitForUi(() => expect(noticeTitle()).toBe('Orbit Cloud needs a model'));
+    expect(mounted().querySelector('.np-card')?.getAttribute('aria-label')).toBe('Engine: Claude Code');
+    await type('hello');
+    expect(sendButton().disabled).toBe(true);
   });
 
   it('failed: Retry calls the server’s retry with the revision it read, and the console follows the answer', async () => {

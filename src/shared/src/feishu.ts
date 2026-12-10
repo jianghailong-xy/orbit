@@ -22,6 +22,9 @@ export type FeishuMessageDetail = (typeof FEISHU_MESSAGE_DETAILS)[number];
 export const FEISHU_APP_ID_MAX_LENGTH = 128;
 export const FEISHU_APP_SECRET_MAX_LENGTH = 256;
 
+/** The App ID format Feishu's SDK and Orbit's link service require: `cli_` followed by 16 hex digits. */
+export const FEISHU_SDK_APP_ID_RE = /^cli_[0-9a-fA-F]{16}$/;
+
 /**
  * The account's app, as `GET /api/integrations/feishu` and every write answer it. Never the App Secret in
  * any form: only whether one is saved, and whether the server can still decrypt it.
@@ -116,6 +119,11 @@ export interface FeishuIntegration {
   allowed: boolean;
   /** The account's app; null while it has none. */
   app: FeishuAppSettings | null;
+  /**
+   * Whether the account has a ready Orbit Cloud managed runner with Cloud Browser enabled and a runnable workspace,
+   * so one-click "Set up with Orbit agent" can drive the Feishu developer console directly (docs/design/feishu-agent-setup.md D1).
+   */
+  agentSetupReady?: boolean;
 }
 
 /** `PUT /api/integrations/feishu`: connect an app, or replace the one connected. Every field is required. */
@@ -347,3 +355,84 @@ export const FEISHU_CHAT_USES_APP_SETTINGS_MESSAGE =
   'This group uses the settings of "Who can use the bot". To give it its own, send "@bot connect" in the group.';
 /** The 404 a route answers for a group the account has not connected. */
 export const FEISHU_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
+
+/**
+ * Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md): secret-free device-code staging.
+ * An agent submits `{ platform, appId }` with no Orbit credential and receives an approval link plus a scoped
+ * read-only `pollToken`. The signed-in owner opens the link, verifies the code and App ID, pastes App Secret directly
+ * into Orbit's masked `OWNER_INTERACTIVE` form, and clicks Approve & connect.
+ */
+export const FEISHU_SETUP_SESSION_STATUSES = ['PENDING', 'APPROVED', 'DENIED', 'EXPIRED'] as const;
+export type FeishuSetupSessionStatus = (typeof FEISHU_SETUP_SESSION_STATUSES)[number];
+
+export const FEISHU_SETUP_POLL_STATUSES = ['PENDING', 'APPROVED', 'DENIED', 'EXPIRED', 'REPLACED'] as const;
+export type FeishuSetupPollStatus = (typeof FEISHU_SETUP_POLL_STATUSES)[number];
+
+export const FEISHU_SETUP_OWNER_CHANNEL_ONLY = 'FEISHU_SETUP_OWNER_CHANNEL_ONLY';
+export const FEISHU_SETUP_REPLACE_CONFIRM_REQUIRED = 'FEISHU_SETUP_REPLACE_CONFIRM_REQUIRED';
+export const FEISHU_AGENT_SETUP_UNAVAILABLE = 'FEISHU_AGENT_SETUP_UNAVAILABLE';
+export const OWNER_SESSION_REQUIRED = 'OWNER_SESSION_REQUIRED';
+
+/** `POST /api/integrations/feishu/setup-sessions`: secret-free staging by an agent (no Orbit credential). */
+export interface FeishuSetupStartRequest {
+  platform: FeishuPlatform;
+  appId: string;
+}
+
+export interface FeishuSetupStartResponse {
+  userCode: string;
+  approveUrl: string;
+  pollToken: string;
+  pollIntervalSeconds: number;
+  approvalExpiresAt: string;
+  pollExpiresAt: string;
+}
+
+/** `POST /api/integrations/feishu/setup-sessions/poll`: scoped read-only status for the staging agent. */
+export interface FeishuSetupPollResponse {
+  status: FeishuSetupPollStatus;
+  platform?: FeishuPlatform;
+  appId?: string;
+  botName?: string | null;
+  connectedReplicas?: number;
+  lastEventAt?: string | null;
+  ownerBound?: boolean;
+  ownerNameReadable?: boolean;
+  lastError?: string | null;
+  pollExpiresAt?: string;
+}
+
+/** Existing app metadata shown on the approval card when the caller already has a Feishu app. */
+export interface FeishuSetupExistingApp {
+  platform: FeishuPlatform;
+  appId: string;
+  botName: string | null;
+  isSameApp: boolean;
+  connectedGroupCount: number;
+}
+
+/** `GET /api/integrations/feishu/setup-sessions/:userCode`: owner approval preview. */
+export interface FeishuSetupLookupResponse {
+  userCode: string;
+  platform: FeishuPlatform;
+  appId: string;
+  requesterIp: string | null;
+  sameNetworkAsBrowser: boolean;
+  status: FeishuSetupSessionStatus;
+  approvalExpiresAt: string;
+  existingApp: FeishuSetupExistingApp | null;
+}
+
+/** `POST /api/integrations/feishu/setup-sessions/:userCode/approve`: owner enters App Secret & approves. */
+export interface FeishuSetupApproveRequest {
+  appSecret: string;
+  confirmReplace?: boolean;
+}
+
+/** `POST /api/integrations/feishu/agent-setup`: launches an Orbit Cloud Browser setup session. */
+export interface FeishuAgentSetupResponse {
+  sessionId: string;
+  workspaceId: string;
+  workspaceName: string;
+  title: string;
+}

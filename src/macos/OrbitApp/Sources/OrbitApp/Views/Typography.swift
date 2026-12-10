@@ -1,4 +1,8 @@
 import SwiftUI
+import OrbitKit
+#if os(macOS)
+import AppKit
+#endif
 
 // The shared type ramp for both clients. Views reference these semantic tokens instead of bare
 // `.system(size:)` / raw text styles, so one table owns every font decision and the two platforms
@@ -43,6 +47,9 @@ import SwiftUI
 // orbitFigureUnit  the `%` beside it                                 .callout med 16       16 med
 // orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
+// orbitCountFigure the menu bar card's waiting count (macOS only)    —                     22 bold
+// orbitTooltipText(Mono) the hover tooltip's text (macOS only)       —                     OrbitTooltipMetrics 14 / 12.5 mono
+// orbitPip … orbitChipLabel  micro marks and chips (both, static)    8/9/9.5/10/10.5/11/11.5 on both platforms
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
 // larger; monospaced content → the mono family; only true glance-metadata may use orbitMeta.
@@ -93,6 +100,9 @@ extension Font {
     /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
     static let orbitProseAside: Font = .system(size: 13)
     static let orbitTableCell: Font = .system(size: 13)
+    /// `**bold**` inside a table cell: web's `<strong>` (700 bold) at 13pt, contrasting crisply against
+    /// semibold (600) headers and regular body text.
+    static let orbitTableCellStrong: Font = .system(size: 13, weight: .bold)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
     // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
@@ -159,11 +169,16 @@ extension Font {
     /// A row's one quiet line under its title (a held task's): 11pt.
     static let orbitRowNote: Font = .system(size: 11)
     static let orbitGlyph: Font = .system(size: 15)
+    /// The composer toolbar's `+` icon (`.composer-attach-btn`, 16px `PlusOutlined`): light stroke matching web.
+    static let orbitComposerPlus: Font = .system(size: 16, weight: .light)
     static let orbitHeroGlyph: Font = .system(size: 44)
     static let orbitGraphTitle: Font = .system(size: 12, weight: .semibold)
     static let orbitGraphMeta: Font = .system(size: 10.5)
     static let orbitFigure: Font = .system(size: 28, weight: .semibold)
     static let orbitFigureUnit: Font = .system(size: 16, weight: .medium)
+    /// Settings → Sandboxes monthly core-hours hero figure and unit (`.sandbox-hero-figure`, `.sandbox-hero-unit`): 34 semi / 15.
+    static let orbitSandboxHeroFigure: Font = .system(size: 34, weight: .semibold)
+    static let orbitSandboxHeroUnit: Font = .system(size: 15)
     // The web's Projects, project and Tasks pages (index.css sizes).
     /// A project page's title (`.project-detail-identity .page-title`): 33 at the Mac's widths.
     static let orbitProjectTitle: Font = .system(size: 33, weight: .semibold)
@@ -179,10 +194,15 @@ extension Font {
     static let orbitMenuItem: Font = .system(size: 15)
     static let orbitMenuIcon: Font = .system(size: 16, weight: .regular)
     static let orbitMenuTrailing: Font = .system(size: 13)
-    static let orbitMenuChevron: Font = .system(size: 12, weight: .medium)
+    static let orbitMenuChevron: Font = .system(size: 12, weight: .regular)
     static let orbitMenuCheck: Font = .system(size: 13, weight: .semibold)
     static let orbitMenuGroupLabel: Font = .system(size: 12.5)
     static let orbitMenuSubtitle: Font = .system(size: 12)
+    /// `.session-scope-menu .anticon`: compact 10pt disclosure chevron beside the view label.
+    static let orbitScopeChevron: Font = .system(size: 10, weight: .regular)
+    /// `.session-completed-mark`: Completed pill beside a completed session's title in `All`.
+    static let orbitCompletedMark: Font = .system(size: 10, weight: .semibold)
+    static let orbitCompletedMarkIcon: Font = .system(size: 9, weight: .semibold)
     // The web's desktop Wiki typography (index.css `.wk-*` sizes, macOS only).
     /// Directory column row label (`.wk-toc-item`): 13.5.
     static let orbitWikiTocLabel: Font = .system(size: 13.5)
@@ -210,6 +230,12 @@ extension Font {
     static let orbitWikiCode: Font = .system(size: 13, design: .monospaced)
     /// Entry/Run drawer title (`.wk-drawer .tdp-title`): 18 semibold.
     static let orbitWikiDrawerTitle: Font = .system(size: 18, weight: .semibold)
+    /// The menu bar card's waiting count (`MenuBarContent`): 22 bold.
+    static let orbitCountFigure: Font = .system(size: 22, weight: .bold)
+    /// The hover tooltip's text and its monospaced variant. The sizes are the layout's
+    /// (`OrbitTooltipMetrics`), which also measures the bubble, so the two can't drift apart.
+    static let orbitTooltipText: Font = .system(size: OrbitTooltipMetrics.fontSize)
+    static let orbitTooltipTextMono: Font = .system(size: OrbitTooltipMetrics.monoFontSize, design: .monospaced)
 
     static func orbitHeading(_ level: Int) -> Font {
         // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
@@ -232,6 +258,62 @@ extension Font {
     }
     #endif
 }
+
+#if os(macOS)
+/// Concrete AppKit font twins of the macOS prose and Wiki reading tokens above, used by
+/// `SelectableText` / `MacAttributedSelectableText` (`NSTextView`) so multi-line selectable prose
+/// uses the exact same type ramp as SwiftUI `Text`.
+extension NSFont {
+    static let orbitProse: NSFont = .systemFont(ofSize: 14)
+    static let orbitProseStrong: NSFont = .systemFont(ofSize: 14, weight: .semibold)
+    static let orbitProseAside: NSFont = .systemFont(ofSize: 13)
+    static let orbitProseAsideStrong: NSFont = .systemFont(ofSize: 13, weight: .semibold)
+    static let orbitTableCellStrong: NSFont = .systemFont(ofSize: 13, weight: .bold)
+    static let orbitLabel: NSFont = .systemFont(ofSize: 12)
+    static let orbitLabelStrong: NSFont = .systemFont(ofSize: 12, weight: .semibold)
+    static let orbitBilingual: NSFont = .systemFont(ofSize: 12.5)
+    static let orbitBilingualStrong: NSFont = .systemFont(ofSize: 12.5, weight: .medium)
+    static let orbitInlineCode: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .regular)
+    static let orbitInlineCodeMedium: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .medium)
+    static let orbitBilingualInlineCode: NSFont = .monospacedSystemFont(ofSize: 11, weight: .regular)
+    static let orbitFileChip: NSFont = .systemFont(ofSize: 12)
+    static let orbitBilingualFileChip: NSFont = .systemFont(ofSize: 11.5)
+    static let orbitMeta: NSFont = .systemFont(ofSize: OrbitTokens.TypeSize.meta)
+    static let orbitBadge: NSFont = .systemFont(ofSize: 11)
+    static let orbitBadgeSemibold: NSFont = .systemFont(ofSize: 11, weight: .semibold)
+    static let orbitWikiProse: NSFont = .systemFont(ofSize: 15.5)
+    static let orbitWikiProseStrong: NSFont = .systemFont(ofSize: 15.5, weight: .semibold)
+    static let orbitWikiSubHeading: NSFont = .systemFont(ofSize: 16, weight: .semibold)
+    static let orbitWikiSectionHeading: NSFont = .systemFont(ofSize: 20, weight: .semibold)
+    static let orbitWikiCode: NSFont = .monospacedSystemFont(ofSize: 13, weight: .regular)
+
+    static func orbitHeading(_ level: Int, weight: NSFont.Weight = .semibold) -> NSFont {
+        switch level {
+        case 1:  return .systemFont(ofSize: 18, weight: weight)
+        case 2:  return .systemFont(ofSize: 16.5, weight: weight)
+        case 3:  return .systemFont(ofSize: 15, weight: weight)
+        default: return .systemFont(ofSize: 14, weight: weight)
+        }
+    }
+
+    static func orbitHeadingInlineCode(_ level: Int) -> NSFont {
+        switch level {
+        case 1:  return .monospacedSystemFont(ofSize: 16, weight: .regular)
+        case 2:  return .monospacedSystemFont(ofSize: 14.5, weight: .regular)
+        case 3:  return .monospacedSystemFont(ofSize: 13, weight: .regular)
+        default: return .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .regular)
+        }
+    }
+
+    func withItalic() -> NSFont {
+        NSFontManager.shared.convert(self, toHaveTrait: .italicFontMask)
+    }
+
+    func withMonospacedDigits() -> NSFont {
+        NSFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .regular)
+    }
+}
+#endif
 
 extension Font {
     /// A tag a step smaller than the `orbitMeta` line it sits on (a turn's "N over limit"). The view
@@ -283,6 +365,25 @@ extension Font {
 
     /// The round button's amber number and green check, in their fixed 20pt badge.
     static let orbitFabBadge: Font = .system(size: 12, weight: .bold)
+
+    // Micro marks and chips: a glyph or word inside a fixed small pill, badge or box (a landing
+    // receipt's stage chips, a file thumbnail's kind badge, the Wrap pill). Their container doesn't
+    // scale, so — like the glyphs above — they are Dynamic-Type-static and identical on both
+    // platforms. Call sites add the weight (`.orbitMicro.weight(.bold)`).
+    /// A decorative pip beside a label (a receipt's purple diamond): 8.
+    static let orbitPip: Font = .system(size: 8)
+    /// A micro badge's word or glyph (AGENT, a stage arrow, a check in a pip): 9.
+    static let orbitMicro: Font = .system(size: 9)
+    /// A file thumbnail's kind badge, the menu bar's pills: 9.5.
+    static let orbitMicroBadge: Font = .system(size: 9.5)
+    /// A small chip's label (a receipt step's SHELL/GITHUB tag, a kicker's or folder row's chevron): 10.
+    static let orbitMicroLabel: Font = .system(size: 10)
+    /// The glyph in a toolbar pill (the output viewer's Wrap): 10.5.
+    static let orbitPillGlyph: Font = .system(size: 10.5)
+    /// A glyph in a small fixed box (the `+` in a 22pt add-agent square): 11.
+    static let orbitSmallGlyph: Font = .system(size: 11)
+    /// A chip's label or glyph (web `.chat-tool-tag`, the output viewer's find pill): 11.5.
+    static let orbitChipLabel: Font = .system(size: 11.5)
 }
 
 /// Additive line leading (points on top of the font's own line height) for transcript prose.

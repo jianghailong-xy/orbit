@@ -119,7 +119,6 @@
                 <data android:path="/settings/providers/routing" />
                 <data android:path="/settings/providers/tiers" />
                 <data android:path="/settings/routing-report" />
-                <data android:path="/settings/terminals" />
                 <data android:pathPrefix="/settings/machines/" />
                 <data android:pathAdvancedPattern="/runners/[^/]+" tools:targetApi="31" />
                 <data android:pathAdvancedPattern="/runners/[^/]+/new" tools:targetApi="31" />

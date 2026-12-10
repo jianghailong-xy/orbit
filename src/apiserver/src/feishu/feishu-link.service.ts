@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import * as lark from '@larksuiteoapi/node-sdk';
-import { FEISHU_OPEN_PLATFORM_ORIGINS, type FeishuPlatform } from '@orbit/shared';
+import { FEISHU_OPEN_PLATFORM_ORIGINS, FEISHU_SDK_APP_ID_RE, type FeishuPlatform } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 import { FeishuAppService } from './feishu-app.service';
@@ -17,7 +17,10 @@ import { backoffMs, feishuTiming, type FeishuTiming } from './feishu-timing';
 export const FEISHU_APP_GONE_CODES: ReadonlySet<number> = new Set([10003, 10013]);
 
 /** The SDK's own check before it connects; an App ID outside it makes `start()` return without a word. */
-const SDK_APP_ID = /^cli_[0-9a-fA-F]{16}$/;
+const SDK_APP_ID = FEISHU_SDK_APP_ID_RE;
+
+/** Minimum interval between retries of `open-apis/bot/v3/info` when an app's `bot_name` is still NULL (pre-publish apps). */
+const BOT_NAME_RETRY_MS = 60_000;
 
 export type FeishuLinkState = 'CONNECTING' | 'CONNECTED' | 'BACKOFF' | 'STOPPED';
 
@@ -186,6 +189,7 @@ export class FeishuLinkService implements OnApplicationBootstrap, OnModuleDestro
   readonly logger = new Logger('FeishuLink');
   private readonly timing: FeishuTiming = feishuTiming();
   private readonly links = new Map<string, Link>();
+  private readonly lastBotNameTryAt = new Map<string, number>();
   private reconcileTimer?: ReturnType<typeof setInterval>;
   private heartbeatTimer?: ReturnType<typeof setInterval>;
   private reconciling?: Promise<void>;
@@ -215,6 +219,11 @@ export class FeishuLinkService implements OnApplicationBootstrap, OnModuleDestro
     await this.prisma.feishuLink.deleteMany({ where: { replicaId: FEISHU_REPLICA_ID } }).catch(() => undefined);
   }
 
+  /** Trigger a reconciliation pass immediately (e.g. right after saving or approving a Feishu app). */
+  wake(): void {
+    this.tick();
+  }
+
   private tick(): void {
     if (this.reconciling || this.stopped) return;
     this.reconciling = this.reconcile()
@@ -230,10 +239,11 @@ export class FeishuLinkService implements OnApplicationBootstrap, OnModuleDestro
     const rows = allowed
       ? await this.prisma.feishuApp.findMany({
           where: { enabled: true },
-          select: { appId: true, platform: true, appSecretEnc: true, ownerId: true },
+          select: { appId: true, platform: true, appSecretEnc: true, ownerId: true, botName: true },
         })
       : [];
     const wanted = new Map<string, Target>();
+    const missingBotName = new Set<string>();
     for (const row of rows) {
       let appSecret: string;
       try {
@@ -248,6 +258,7 @@ export class FeishuLinkService implements OnApplicationBootstrap, OnModuleDestro
         ownerId: row.ownerId,
         fingerprint: `${row.platform}|${row.appSecretEnc}|${row.ownerId}`,
       });
+      if (!row.botName) missingBotName.add(row.appId);
     }
     if (this.stopped) return;
     for (const [appId, link] of this.links) {
@@ -255,11 +266,24 @@ export class FeishuLinkService implements OnApplicationBootstrap, OnModuleDestro
       if (target && target.fingerprint === link.target.fingerprint) continue;
       link.close();
       this.links.delete(appId);
+      this.lastBotNameTryAt.delete(appId);
       await this.prisma.feishuLink.deleteMany({ where: { appId, replicaId: FEISHU_REPLICA_ID } });
       this.logger.log(`feishu app ${appId}: disconnected (${target ? 'its credentials changed' : 'it is off, removed or not allowed'})`);
     }
+    const now = Date.now();
     for (const [appId, target] of wanted) {
-      if (this.links.has(appId)) continue;
+      const existing = this.links.get(appId);
+      if (existing) {
+        // Newly created pre-publish apps often fail `bot/v3/info` on initial connect; retry once per minute until resolved.
+        if (existing.state === 'CONNECTED' && missingBotName.has(appId)) {
+          const lastTry = this.lastBotNameTryAt.get(appId) ?? 0;
+          if (now - lastTry >= BOT_NAME_RETRY_MS) {
+            this.lastBotNameTryAt.set(appId, now);
+            void this.readBotName(target);
+          }
+        }
+        continue;
+      }
       const link = new Link(target, this, this.timing);
       this.links.set(appId, link);
       this.logger.log(`feishu app ${appId}: connecting`);

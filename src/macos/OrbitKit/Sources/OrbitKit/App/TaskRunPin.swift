@@ -19,6 +19,9 @@ public struct TaskRunPin: Equatable, Sendable {
     /// in place of "Engine default" while no engine is pinned. Nil on an engine's own sign-in, under a
     /// pin, and from an older server.
     public let runsWithKey: String?
+    /// The model an unpinned task inherits from its project's coordinator (`runsWith.model`), nil when
+    /// none is set, under an engine/provider pin, or from an older server.
+    public let runsWithModel: String?
     /// The engine its runs use: its own pin, else — under a provider an older client pinned alone — that
     /// provider's default engine, else the assignee's.
     public let runEngine: String
@@ -42,6 +45,7 @@ public struct TaskRunPin: Equatable, Sendable {
             assigneeEngine = assignee?.defaultEngine(configured: configured) ?? "claude"
         }
         runsWithKey = pinnedEngine == nil && unpinned?.providerBuiltin == false ? unpinned?.provider : nil
+        runsWithModel = pinnedEngine == nil && pinnedProvider == nil ? unpinned?.model : nil
         runEngine = pinnedEngine
             ?? pinnedProvider.flatMap { ProviderEngines.defaultEngine(ofProvider: $0, configured: configured) }
             ?? assigneeEngine

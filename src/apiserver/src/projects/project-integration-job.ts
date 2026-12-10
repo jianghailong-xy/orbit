@@ -176,8 +176,29 @@ export const INTEGRATION_ERROR_CODES = [
   // git_identity.go). A task's landing ending so is paused rather than failed: no item is opened, and the account
   // owner is asked for an identity whose answer queues the next generation (owner-requests/git-identity.ts).
   'GIT_IDENTITY_MISSING',
+  // A landing, acceptance, merge, or baseline check was killed by the OS (exit 137 / SIGKILL, or an observed
+  // cgroup / kernel OOM kill) rather than exiting non-zero on its own. Never sets baselineRed; retried
+  // automatically with bounded backoff before falling back to an INTEGRATION_ERROR item.
+  'CHECK_KILLED',
 ] as const;
 export type IntegrationErrorCode = (typeof INTEGRATION_ERROR_CODES)[number];
+
+/** Error code reported when a landing/baseline check was killed by SIGKILL / exit 137 / OOM. */
+export const CHECK_KILLED_ERROR_CODE = 'CHECK_KILLED' as const;
+
+/**
+ * Bounded automatic retry schedule for `ERROR / CHECK_KILLED`: each entry is the backoff delay
+ * (`not_before_at`) before that automatic retry may be claimed, and the array length is the retry
+ * limit before falling back to an `INTEGRATION_ERROR` item.
+ */
+export const CHECK_KILLED_RETRY_BACKOFF_MS = [30_000, 120_000, 300_000] as const;
+export const CHECK_KILLED_AUTO_RETRY_LIMIT = CHECK_KILLED_RETRY_BACKOFF_MS.length;
+
+/** Backoff delay in ms for the Nth consecutive CHECK_KILLED (1-based), or null once retries are exhausted. */
+export function checkKilledBackoffMs(consecutiveKills: number): number | null {
+  if (consecutiveKills < 1 || consecutiveKills > CHECK_KILLED_AUTO_RETRY_LIMIT) return null;
+  return CHECK_KILLED_RETRY_BACKOFF_MS[consecutiveKills - 1] ?? null;
+}
 
 /** The sub-steps a v2 claim names beside `phase` (§2.2 J-T4). */
 export const INTEGRATION_JOB_STEPS = ['WAITING_LOCAL_LOCK', 'PREPARE'] as const;
@@ -310,6 +331,7 @@ export interface IntegrationCheckResult {
   expectedExitCode: number;
   exitCode: number | null;
   timedOut: boolean;
+  killed?: boolean;
   durationMs: number;
   outputTail: string;
 }
@@ -673,6 +695,8 @@ export function integrationItemTitle(
   mainBranch: string | null = null,
   /** A promotion's source (`project_promotion.source_kind`), for the job of a candidate. */
   promotionSourceKind: string | null = null,
+  /** The job's error code (for `state = 'ERROR'`), when the title names a specific machine error. */
+  errorCode: string | null = null,
 ): string {
   // A promotion's failure is not about one task — it is about the branch the owner was going to be
   // asked to merge — so it is named after that rather than after whichever task landed last. An
@@ -685,7 +709,13 @@ export function integrationItemTitle(
   switch (state) {
     case 'CONFLICT': return `Merge conflict: ${subject}`;
     case 'CHECK_FAILED': return `Checks failed on the combined tree: ${subject}`;
-    default: return `Integration error: ${subject}`;
+    default:
+      if (errorCode === CHECK_KILLED_ERROR_CODE) {
+        return kind === 'LAND_TASK' || kind === 'STAGE_TASK'
+          ? `Landing check killed: ${subject}`
+          : `Integration check killed: ${subject}`;
+      }
+      return `Integration error: ${subject}`;
   }
 }
 
@@ -1119,6 +1149,64 @@ export async function queueBaselineHeld(
     ...input, codebase,
     session: { id: input.sessionId, branch: shortBranchName(input.sourceRef), runnerId: input.runnerId },
     cause: 'BASELINE_HELD',
+  });
+}
+
+/**
+ * Count trailing consecutive `ERROR / CHECK_KILLED` generations for a task landing (including the
+ * just-written `currentJobId`), stopping at any non-CHECK_KILLED job or right after a manual retry
+ * (`retryOfJobId != null`) so a coordinator/owner retry gets a fresh bounded retry budget.
+ */
+export async function countConsecutiveCheckKilled(
+  tx: Prisma.TransactionClient,
+  input: { taskId: string; kind: IntegrationJobKind; currentJobId: string },
+): Promise<number> {
+  const rows = await tx.projectIntegrationJob.findMany({
+    where: { taskId: input.taskId, kind: input.kind },
+    orderBy: [{ generation: 'desc' }, { id: 'desc' }],
+    take: CHECK_KILLED_AUTO_RETRY_LIMIT + 2,
+    select: { id: true, state: true, errorCode: true, retryOfJobId: true },
+  });
+  let count = 0;
+  for (const row of rows) {
+    const isKilled = row.id === input.currentJobId
+      || (row.state === 'ERROR' && row.errorCode === CHECK_KILLED_ERROR_CODE);
+    if (!isKilled) break;
+    count++;
+    // A manual retry starts a fresh sequence; do not count failures from before it.
+    if (row.retryOfJobId !== null) break;
+  }
+  return count;
+}
+
+/**
+ * Automatic bounded retry for a task landing whose check was killed by the OS (`ERROR / CHECK_KILLED`).
+ * Queues the next generation with `notBeforeAt` backoff, without opening any item or holding the line.
+ */
+export async function queueCheckKilledRetry(
+  tx: Prisma.TransactionClient,
+  input: {
+    ownerId: string;
+    projectId: string;
+    taskId: string;
+    sessionId: string;
+    sourceRef: string;
+    runnerId: string | null;
+    notBeforeAt: Date;
+  },
+): Promise<{ jobId: string; landingSessionId: string } | null> {
+  const codebase = await tx.projectCodebase.findFirstOrThrow({
+    where: { projectId: input.projectId, slot: 'primary' },
+    select: { id: true, canonicalRepoUrl: true, integrationRef: true, upstreamRef: true },
+  });
+  return queueLandTask(tx, {
+    ownerId: input.ownerId,
+    projectId: input.projectId,
+    taskId: input.taskId,
+    codebase,
+    session: { id: input.sessionId, branch: shortBranchName(input.sourceRef), runnerId: input.runnerId },
+    cause: 'RETRY',
+    notBeforeAt: input.notBeforeAt,
   });
 }
 
@@ -2510,6 +2598,8 @@ async function queueLandTask(
     skipMergeCheck?: LandingSkipMergeCheck;
     /** Which door queued it, for the enqueue event's sentence. */
     cause?: EnqueueCause;
+    /** Optional backoff instant (migration 2272): claimOne skips this row until `not_before_at <= now()`. */
+    notBeforeAt?: Date | null;
   },
 ): Promise<{ jobId: string; landingSessionId: string } | null> {
   const inflight = await tx.projectIntegrationJob.count({
@@ -2565,6 +2655,7 @@ async function queueLandTask(
       sourceRef: `refs/heads/${input.session.branch}`,
       runnerId: input.session.runnerId,
       idempotencyKey,
+      ...(input.notBeforeAt ? { notBeforeAt: input.notBeforeAt } : {}),
       ...(input.retry
         ? {
             retryOfJobId: input.retry.ofJobId,
@@ -2617,6 +2708,7 @@ async function queueLandTask(
       sourceRef: `refs/heads/${input.session.branch}`,
       cause,
       ...(input.skipMergeCheck ? { skippedCheck: true } : {}),
+      ...(input.notBeforeAt ? { notBeforeAt: input.notBeforeAt.toISOString() } : {}),
     },
     text: enqueuedText({
       kind: 'LAND_TASK',
@@ -2625,7 +2717,9 @@ async function queueLandTask(
       cause,
     }),
   });
-  await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.session.id));
+  if (!input.notBeforeAt || input.notBeforeAt.getTime() <= Date.now()) {
+    await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.session.id));
+  }
   // §2.9: the subject's session id travels with the row it was queued under, so a caller that
   // answers with "which landing did I queue" (the retry doors) needs no second read.
   return { jobId: created[0].id, landingSessionId: landing.sessionId };
@@ -3148,6 +3242,8 @@ export async function queuePromotionJob(
     retry?: LandingRetryRequest;
     /** Which door queued it, for the enqueue event's sentence (`enqueuedText`). */
     cause?: EnqueueCause;
+    /** Optional backoff instant (migration 2272): claimOne skips this row until `not_before_at <= now()`. */
+    notBeforeAt?: Date | null;
   },
 ): Promise<string> {
   // Raw SQL, never `projectIntegrationJob.aggregate`: Prisma compiles an aggregate to a MAX over an
@@ -3251,6 +3347,7 @@ export async function queuePromotionJob(
       sourceSha: input.promotion.sourceSha,
       confirmedAutomatically: input.confirmedAutomatically === true,
       idempotencyKey,
+      ...(input.notBeforeAt ? { notBeforeAt: input.notBeforeAt } : {}),
       ...(input.retry
         ? {
             retryOfJobId: input.retry.ofJobId,
@@ -3289,6 +3386,7 @@ export async function queuePromotionJob(
       targetRef: input.promotion.upstreamRef,
       sourceRef: input.promotion.sourceRef,
       ...(input.confirmedAutomatically ? { automatic: true } : {}),
+      ...(input.notBeforeAt ? { notBeforeAt: input.notBeforeAt.toISOString() } : {}),
     },
     text: enqueuedText({
       kind: input.kind,
@@ -3298,6 +3396,8 @@ export async function queuePromotionJob(
       automatic: input.confirmedAutomatically === true,
     }),
   });
-  await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.promotion.sessionId));
+  if (!input.notBeforeAt || input.notBeforeAt.getTime() <= Date.now()) {
+    await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.promotion.sessionId));
+  }
   return created.id;
 }

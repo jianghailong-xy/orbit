@@ -24,7 +24,6 @@ import { Reflector } from '@nestjs/core';
 import { getMetadataStorage } from 'class-validator';
 
 import { patDeclaration } from '../auth/pat-scope.decorator';
-import { TERMINAL_ROUTE } from '../auth/terminal-credentials';
 import { RunnerSchedulesController } from '../runner-api/runner-schedules.controller';
 import { ScheduleRenameDto } from './dto';
 import { SchedulesController, scheduleActorOf } from './schedules.controller';
@@ -99,11 +98,10 @@ test('(a) no other controller serves a path under /schedules or /schedule-*', ()
   assert.deepEqual(offenders, []);
 });
 
-test('(b) Create, Allow and Decline are closed to tokens, not terminal routes, and refuse an acting session', () => {
+test('(b) Create, Allow and Decline are closed to tokens and refuse an acting session', () => {
   for (const handler of ['allow', 'decline'] as const) {
     const fn = SchedulesController.prototype[handler];
     assert.deepEqual(patDeclaration(reflector, fn, SchedulesController), { kind: 'FORBIDDEN', reason: 'OWNER_INTERACTIVE' });
-    assert.equal(Reflect.getMetadata(TERMINAL_ROUTE, fn), undefined, `${handler} must not be open to a terminal`);
   }
   // A request carrying an acting session is that session, whatever credential carried it.
   const user = { userId: '00000000-0000-7000-8000-000000000001', email: 'x', credential: { kind: 'LOGIN' as const } };

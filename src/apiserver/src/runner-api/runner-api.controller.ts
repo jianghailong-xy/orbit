@@ -657,7 +657,7 @@ import {
   runnerPresentAt,
 } from '../runners/runner-presence';
 import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runner-resources';
-import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
+import { ownBackgroundJobSessionIds, ownQueuedSubagentRunIds, sanitizeBackgroundJobSessionIds, sanitizeQueuedSubagentRunIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
   CHECK_ONLY_REFUSED_MESSAGE,
@@ -818,7 +818,7 @@ interface IngestOutcome {
   /** The batch's events not stored because their seq holds another event, and the door they came by. */
   seqConflicts: RunEventSeqConflict[];
   door: RunEventDoor;
-  /** This batch changed the session's starting state or permission semantics. */
+  /** This batch changed the session's starting state or permission semantics, or the mode it runs in. */
   sessionUpdated: boolean;
 }
 /**
@@ -2239,6 +2239,7 @@ export class RunnerApiController {
       ),
     ];
     const digests = linkBeatDigests(dto, { capabilities: headers.capabilities, providers: headers.providerHeader, os: headers.osHeader });
+    const queuedSubagentRunIds = sanitizeQueuedSubagentRunIds(dto?.queuedSubagentRunIds);
     let row: LinkBeatRow | null;
     try {
       row = await readLinkBeat(this.prisma, {
@@ -2253,6 +2254,7 @@ export class RunnerApiController {
         resources: sanitizeRunnerResources(dto?.resources),
         backgroundJobSessionIds: sanitizeBackgroundJobSessionIds(dto?.backgroundJobSessionIds),
         subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
+        queuedSubagentRunIds,
       });
     } catch (error) {
       // Nothing recorded this beat: the reaper must not read the silence it leaves as the runner's.
@@ -2261,6 +2263,7 @@ export class RunnerApiController {
     }
     if (!row || !row.credentialHeld) throw runnerLinkTokenRevoked();
     if (row.ownerDisabled) throw accountDisabled();
+    this.notifySubagentQueueChanged(row.prevQueuedSubagentRunIds ?? [], queuedSubagentRunIds);
     if (row.managed) {
       // A managed runner is admitted with its instance, as RunnerAuthGuard admits it, and reconciles in full.
       const admitted = await readAdmittedLinkRunner(this.prisma, { runnerId, credential: admission.credential });
@@ -2340,6 +2343,24 @@ export class RunnerApiController {
     } catch (error) {
       this.logger.warn(`runner ${runnerId}: executing sets not recorded this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
+  }
+
+  /**
+   * When a runner's FIFO SubAgent queue membership or order moved, nudge the parent sessions owning any
+   * affected run so focused viewers re-read GET /sessions/:id/subagents without waiting for the next event.
+   */
+  private notifySubagentQueueChanged(prev: readonly string[], next: readonly string[]): void {
+    if (prev.length === next.length && prev.every((id, i) => id === next[i])) return;
+    const affected = [...new Set([...prev, ...next])];
+    if (affected.length === 0 || !this.prisma.subagentRun?.findMany) return;
+    void this.prisma.subagentRun.findMany({
+      where: { id: { in: affected } },
+      select: { sessionId: true },
+    }).then((rows) => {
+      for (const sessionId of new Set(rows.map((r) => r.sessionId))) {
+        this.realtime.publishQueuedTurnsChanged(sessionId);
+      }
+    }).catch(() => undefined);
   }
 
   /** What a link heartbeat's answer says waits for the runner: the beat statement's HintState, and this process's own. */
@@ -2578,6 +2599,15 @@ export class RunnerApiController {
       const backgroundJobSessionIds = await ownBackgroundJobSessionIds(
         this.prisma, runner.id, sanitizeBackgroundJobSessionIds(dto?.backgroundJobSessionIds),
       ).catch(() => []);
+      const queuedSubagentRunIds = await ownQueuedSubagentRunIds(
+        this.prisma, runner.id, sanitizeQueuedSubagentRunIds(dto?.queuedSubagentRunIds),
+      ).catch(() => []);
+      const prevPresence = this.prisma.runnerPresence?.findUnique
+        ? await this.prisma.runnerPresence.findUnique({
+            where: { runnerId: runner.id },
+            select: { queuedSubagentRunIds: true },
+          }).catch(() => null)
+        : null;
       await recordRunnerBeat(this.prisma, {
         runnerId: runner.id,
         processId: heartbeatLeaseOwner,
@@ -2585,8 +2615,10 @@ export class RunnerApiController {
         linkState: link ? 'LINK' : 'HTTP',
         backgroundJobSessionIds,
         subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
+        queuedSubagentRunIds,
         at: beatAt,
       }).catch(beatLost);
+      this.notifySubagentQueueChanged(prevPresence?.queuedSubagentRunIds ?? [], queuedSubagentRunIds);
       await this.recordExecuting(runner.id, heartbeatLeaseOwner, dto);
       // The machine's reading, on the row the beat just wrote. Advisory: a reading lost is the page's dash until the next.
       const resources = sanitizeRunnerResources(dto?.resources);
@@ -5166,6 +5198,8 @@ export class RunnerApiController {
         ...workflowClaimFields(workspace),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
         ...(s.scheduleRunId ? { scheduleRun: true } : {}),
+        // cf. the claim path: isolated Agent-First Landing sessions enforce strict role isolation on reclaim too.
+        ...(s.openedBy === 'POLICY_GATE' || s.openedBy === 'LANDING_VERIFIER' ? { openedBy: s.openedBy } : {}),
         // Read, never re-derived (SR29). A session already PINNED comes back on the SHA its first
         // claim froze, whatever the binding's configuration or the ref's tip have done since —
         // that is what makes a runner restart a continuation of the same run rather than a new one
@@ -6255,6 +6289,8 @@ export class RunnerApiController {
     let reloadRefused = false;
     // A turn a runner stop cut before its engine spoke, handed out again: its run's wait restarts here.
     let restartRedelivered = false;
+    // A reload handed out recorded the mode it carries as the one running: the clients read it off the session.
+    let reloadModeRecorded = false;
     // Retried whole. This is the inbox claim: it selects a queued turn under the Session row lock
     // and marks it in flight. A deadlock victim's claim never happened — the row is still queued —
     // so a re-run claims from the state that actually exists rather than reporting a turn it does
@@ -6266,6 +6302,7 @@ export class RunnerApiController {
       dispatchRequeued = false;
       reloadRefused = false;
       restartRedelivered = false;
+      reloadModeRecorded = false;
       // More than one inbox poller can briefly exist around a warm activation or runner
       // restart. Serialize them on the Session row so their NOT EXISTS(in-flight) checks
       // cannot both lease different messages from the same snapshot.
@@ -7025,7 +7062,7 @@ export class RunnerApiController {
         // that names no mode (an account move) leaves the engine in the one it had.
         const payload = configTurnPayload(t.content);
         if (payload.permissionMode !== undefined) {
-          await recordActualPermissionMode(
+          reloadModeRecorded = await recordActualPermissionMode(
             tx, sessionId, payload.permissionMode, causeOfConfigTurn(t.clientTurnId), t.senderClient,
             configTurnSubstitution(payload.permissionModeSubstitution),
           );
@@ -7092,8 +7129,9 @@ export class RunnerApiController {
       // to this generation, so the poll is not answered with it again as a resend.
       return this.dequeueTurn(sessionId, runnerId, leaseGeneration, acceptsSteer, declaredCapabilities, redelivery, resend, draining);
     }
-    // The run's wait moved (restartRedelivered): the clients read it off the session.
-    if (restartRedelivered) this.realtime.publishSessionUpdated(sessionId);
+    // The run's wait moved (restartRedelivered), or the mode it runs in (reloadModeRecorded): the clients read it off
+    // the session.
+    if (restartRedelivered || reloadModeRecorded) this.realtime.publishSessionUpdated(sessionId);
     return outcome ?? null;
   }
 
@@ -7816,22 +7854,25 @@ export class RunnerApiController {
    * held the mode, which no longer says the engine runs in it — a config change hands Auto as asked
    * (claimPermissionMode), and an engine spawned in Auto may have settled lower — so the mode the engine last
    * reported stands. setConfigApplied names a mode it sent as `permission mode "<mode>"`.
+   *
+   * Returns whether a change was recorded or put down to the turn. The turn was answered on delivery, so its
+   * completion settles nothing else and announces nothing: turnComplete announces the session for this alone.
    */
   private async recordSetConfigAck(
     tx: Prisma.TransactionClient,
     sessionId: string,
     turnId: string,
     result: string | undefined,
-  ): Promise<void> {
-    if (typeof result === 'string' && result.startsWith('unreadable payload')) return;
+  ): Promise<boolean> {
+    if (typeof result === 'string' && result.startsWith('unreadable payload')) return false;
     if (typeof result === 'string' && !result.startsWith('fell back to a re-spawn') && !result.includes('permission mode "')) {
-      return;
+      return false;
     }
     const turn = await tx.conversationTurn.findFirst({
       where: { id: turnId, sessionId, kind: 'setconfig' },
       select: { seq: true, content: true, senderClient: true, clientTurnId: true },
     });
-    if (!turn) return;
+    if (!turn) return false;
     const payload = configTurnPayload(turn.content);
     const cause = causeOfConfigTurn(turn.clientTurnId);
     const substitution = configTurnSubstitution(payload.permissionModeSubstitution);
@@ -7840,13 +7881,13 @@ export class RunnerApiController {
     if (await attributeEngineConfirmation(
       tx, sessionId, turnId, payload.permissionMode, cause, turn.senderClient, substitution,
     )) {
-      return;
+      return true;
     }
     const later = await tx.conversationTurn.count({
       where: { sessionId, kind: { in: ['setconfig', 'reload'] }, seq: { gt: turn.seq }, status: 'ANSWERED' },
     });
-    if (later > 0) return;
-    await recordActualPermissionMode(tx, sessionId, payload.permissionMode, cause, turn.senderClient, substitution);
+    if (later > 0) return false;
+    return recordActualPermissionMode(tx, sessionId, payload.permissionMode, cause, turn.senderClient, substitution);
   }
 
   /** A single interactive turn finished; retain or release its active-turn slot. */
@@ -7889,6 +7930,8 @@ export class RunnerApiController {
     // billing accrual — is taken from the Session row read under its own lock inside the closure,
     // so a re-run cannot accrue against a turn the winner already closed. `dto` is outside, so a
     // retry books the same numbers and not a second set.
+    // Whether the committed attempt recorded a setconfig's mode (recordSetConfigAck), announced below.
+    let setConfigModeRecorded = false;
     const settle = (dto: TurnCompleteRequest) => withTransactionRetry(this.prisma, async (tx) => {
       // Go's legacy `omitempty` encoding can omit an empty changedFiles slice. A new runner's
       // baseSha still proves that it computed a worktree snapshot, so normalize that shape to the
@@ -7904,8 +7947,9 @@ export class RunnerApiController {
       // ack below, which a control turn answered on delivery never reaches. The runner settles every setconfig turn
       // as succeeded (runner-go settleSetConfigTurn), so its result, read in recordSetConfigAck, is what says whether
       // anything was applied.
+      setConfigModeRecorded = false;
       if (dto.subtype === TURN_COMPLETE_SETCONFIG) {
-        await this.recordSetConfigAck(tx, sessionId, dto.turnId, dto.result);
+        setConfigModeRecorded = await this.recordSetConfigAck(tx, sessionId, dto.turnId, dto.result);
       }
       const current = await tx.session.findUniqueOrThrow({
         where: { id: sessionId },
@@ -9297,6 +9341,9 @@ export class RunnerApiController {
     // heartbeat records it, so a session this put back in the queue reads runner_updating before the runner is answered,
     // not after its next heartbeat.
     if (dto.draining === true) await this.recordRunnerDraining(runner.id);
+    // A setconfig's mode, recorded or put down to whoever picked it: the clients read the mode and its changes off
+    // the session, and nothing else announces it — the turn was answered on delivery, so its completion is not applied.
+    if (setConfigModeRecorded) this.realtime.publishSessionUpdated(sessionId);
     // A message refused for the region went back in the queue with its session (§10): no turn ended, so nothing a
     // turn's end hands over is owed. The row and its queue changed, and the runner's slot is free for another session.
     if ('regionHeld' in finalized) {
@@ -10506,7 +10553,7 @@ export class RunnerApiController {
       // The session's Agent Tools report (Session.agentTools): the newest one in the batch, kept whole.
       const agentTools = latestAgentToolsReport(durable);
       // And the mode the engine says it runs in, or that the runner corrected it to (actual-permission-mode.ts).
-      await recordEngineReportedModes(tx, sessionId, durable);
+      const modeRecorded = await recordEngineReportedModes(tx, sessionId, durable);
       // What the engine is doing in a stretch where it produces nothing else — see
       // Session.enginePhase. Reduced separately from engineTurnActive above because the two
       // answer different questions off overlapping events: a compaction is not a turn, and the
@@ -10850,7 +10897,7 @@ export class RunnerApiController {
       return {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
-        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted,
+        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || modeRecorded,
       };
     };
     return ingest.call(this);

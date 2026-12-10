@@ -46,6 +46,7 @@ import { CliLoginPage } from './pages/CliLoginPage';
 import { EnrollPage } from './pages/EnrollPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { DownloadPage } from './pages/DownloadPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { SetupPage } from './pages/SetupPage';
 import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
@@ -287,6 +288,8 @@ export function App() {
       {/* The privacy policy, which Google's consent screen and the login page link to: public, and the
           same page signed out or in. */}
       <Route path="/privacy" element={<PrivacyPage />} />
+      {/* Public native client download page (Mac, iPhone/iPad, Android): works signed out or in. */}
+      <Route path="/download" element={<DownloadPage />} />
       {/* The help center (docs/mocks/help-center board 01 §3–4): its own window, drawn as Settings is, and public —
           an article reads signed out (the sign-in page's "Can't sign in?" links to one), with no in-app buttons. */}
       <Route path="/help" element={<HelpLayout />}>
@@ -386,9 +389,6 @@ export function App() {
             <Route path="access-tokens" element={<AccessTokensPage />} />
             {/* Every copy of a secret on a machine, and the saved secrets (project "Secrets management page"). */}
             <Route path="secrets" element={<SecretsPage />} />
-            {/* The account-wide Terminals page is gone: each machine's page lists its own (docs/mocks/terminals-on-machine-page).
-                An old link opens Machines as /infrastructure does: the first machine's page, or General with none. */}
-            <Route path="terminals" element={<InfrastructureRoute />} />
             {/* The Routing report's old address: it is on Providers → Model routing now, its view and filters kept. */}
             <Route path="routing-report" element={<KeepQueryRedirect to="/settings/providers/routing" />} />
             {/* The account's own Feishu or Lark app (docs/feishu-bot-design.md §4.1, §4.2). */}
@@ -669,8 +669,6 @@ export function App() {
               {/* Pre-rename URL, still in people's bookmarks and history. */}
               <Route path="agents/:id/*" element={null} />
               <Route path="sessions/:id" element={null} />
-              {/* A project's Landings window (owner 2026-10-27): the console's right pane. */}
-              <Route path="projects/:id/landings" element={null} />
             </Route>
             {authed && <Route path="*" element={notFound} />}
           </Route>

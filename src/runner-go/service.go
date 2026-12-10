@@ -347,6 +347,14 @@ TimeoutStopSec=180
 # runner's cgroup — must not stop the runner. systemd's default, stop, would drain and tear down
 # every running turn, and the restart would install a deferred release past the turn gate.
 OOMPolicy=continue
+# Priority over the host's batch work (fuse-optimization plan A5, accepted by the owner on
+# 2026-12-09): a sandbox's worktree mount waits on this process for every file it makes, so a host
+# busy with vLLM or Java slowed the mount about 5x. Ten times the default CPU and IO weight, and
+# page cache and memory kept from reclaim up to a tenth of the host. The weights only bite while
+# the host is contended; sessions' processes share this cgroup and share the priority.
+CPUWeight=1000
+IOWeight=1000
+MemoryLow=10%%
 Environment=HOME=%s
 Environment=ORBIT_HOME=%s
 Environment=PATH=%s

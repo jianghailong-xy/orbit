@@ -17,6 +17,36 @@ carried an explicit parent-directory index per record, which v1 dropped). §6.4'
 its path from the root, in CHANGE's record shape. LISTDIR replies are unchanged: their request names the
 directory. The vectors and both codecs were regenerated together; every other layout is byte-identical.
 
+**Amendment 2026-12-10 (fuse-optimization plan A3): MKDIR and SYMLINK may carry the generation.** A MKDIR or
+SYMLINK reply was attributes only, so the daemon sent a LOOKUP for the new object's file id before it could answer
+the kernel: two round trips per directory made. The reply may now carry the new object's generation (§5.3) after its
+attributes. The daemon announces that it reads it by naming `mkdir-generation` in the `features` list of the
+`mounted` control message `ctl mount` sends (§10); a runner adds the generation only on a mount whose daemon named
+it, and a daemon takes a reply with or without it. An older daemon announces nothing and is sent attributes only; an
+older runner sends attributes only and the daemon falls back to the LOOKUP. Two vectors were added
+(`reply-mkdir-generation`, `reply-symlink-generation`); every other layout is byte-identical.
+
+**Amendment 2026-12-10 (fuse-optimization plan W3): Write-behind with bounded journal and DRAIN.** A daemon that
+supports bounded write-behind announces `write-behind` in `features` of the `mounted` control message (§10). When both
+ends support it on a read-write mount, the runner enlarges its mutating id-table window from 128 to **2,048**
+(`IDTableWindow` stays 128 for older peers) and sends `DRAIN` (type **17**, empty body) with `id = 0` to enable
+write-behind on the daemon (and again after each reattach). To drain the daemon's journal (at command end, unmount,
+and turn-end commit), the runner sends `DRAIN` with a nonzero `id`; the daemon replies with `DRAIN` carrying the same
+`id` once every journalled mutation present at receipt has received its runner `REPLY`. One vector was added (`drain`);
+every other layout is byte-identical.
+
+**Amendment 2026-12-10 (fuse-optimization plan W4): batches.** Two mutating ops are added, used only under
+write-behind: **BULKWRITE** (op **20**) carries up to 256 new files of one directory, each a CREATE with its data
+from offset 0 (at most 256 KiB a file) and the SETATTR the daemon folded into it (mode, atime and mtime; a size is
+folded into the data); **BULKUNLINK** (op **21**) carries up to 256 names of one directory, each with its expected file
+id. The runner applies a batch entry by entry, in order, with every check a single CREATE, WRITE, SETATTR or UNLINK
+gets, and answers one result per entry; a batch is not atomic, and one id (one id-table entry) covers the whole
+batch. A runner that accepts them says so by setting the header's `seq` to **2** on the `DRAIN` with `id = 0` that
+enables write-behind (a W3 runner sends 0, and a W3 daemon does not read it); a daemon sends neither op to a runner
+that has not. Six vectors were added (`request-bulkwrite`, `reply-bulkwrite`, `request-bulkunlink`,
+`reply-bulkunlink`, and the protocol errors `malformed-bulk-empty` and `malformed-bulkwrite-file`); the
+`unknown-op-link` vector moved from op 20 to op 22. Every other layout is byte-identical.
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:
@@ -73,12 +103,13 @@ Every message opens with:
 | 14 | PING | daemon → runner | §6.12 |
 | 15 | PONG | runner → daemon | §6.13 |
 | 16 | END | both | §6.14 |
+| 17 | DRAIN | runner → daemon and back | empty; `id = 0` enables write-behind, nonzero `id` drains the journal (amendment 2026-12-10) |
 
 Any other value is `UNKNOWN_TYPE`.
 
 ## 4. Operations (§6.3.5)
 
-Nineteen, and nothing else:
+Twenty-one, and nothing else:
 
 | Value | Op | Mutating | Value | Op | Mutating |
 | --- | --- | --- | --- | --- | --- |
@@ -91,10 +122,11 @@ Nineteen, and nothing else:
 | 7 | READ | no | 17 | FSYNC | no |
 | 8 | BULKREAD | no | 18 | FSYNCDIR | no |
 | 9 | WRITE | yes | 19 | STATFS | no |
-| 10 | CREATE | yes | | | |
+| 10 | CREATE | yes | 20 | BULKWRITE (W4) | yes |
+| | | | 21 | BULKUNLINK (W4) | yes |
 
 Any other op value on REQUEST or REPLY is `UNKNOWN_OP`. The runner has no LINK operation (§6.3.4): a hostile
-daemon's LINK arrives as an op code outside 1–19 and ends the mount through this rule (§6.4.6).
+daemon's LINK arrives as an op code outside 1–21 and ends the mount through this rule (§6.4.6).
 
 ## 5. Shared encodings
 
@@ -206,6 +238,8 @@ makes the object (§6.3.3).
 | SETATTR | path; fileid; valid u32 (bit 0 size, bit 1 mode, bit 2 atime, bit 3 mtime); size u64; mode u32; atime: kind u8 (1 a time, 2 "now") then i64; mtime: kind u8 then i64. Fields the mask does not name carry zero |
 | FSYNC, FSYNCDIR | path; fileid; datasync u8 |
 | STATFS | empty |
+| BULKWRITE | directory path; count u16 (1–256); then per file: name; mode u32; exclusive u8; truncate u8 (as CREATE); valid u32 (bit 1 mode, bit 2 atime, bit 3 mtime; no size); mode u32; atime: kind u8 then i64; mtime: kind u8 then i64 (as SETATTR); data length u32 (≤ 256 KiB); the data, written from offset 0 |
+| BULKUNLINK | directory path; count u16 (1–256); then per name: name; fileid of the target |
 
 ### 6.4 REPLY bodies, per op
 
@@ -225,9 +259,11 @@ name empty), so the daemon can refresh the node (§6.3.7); on every other op EST
 | BULKREAD | count u16, then per name: name, outcome u8 (0 served, 1 changed or vanished, 2 over 256 KiB, 3 not a regular file the mount serves, 4 the prefetch bucket is empty, §6.3.5); served: generation, length u32, the bytes |
 | WRITE | count u32; the generation before; the generation after |
 | CREATE | attributes; generation |
-| MKDIR, SYMLINK | attributes |
+| MKDIR, SYMLINK | attributes; then, to a daemon that announced `mkdir-generation`, the new object's generation (amendment 2026-12-10) |
 | UNLINK, RMDIR, RENAME | empty |
 | SETATTR | attributes; generation |
+| BULKWRITE | count u16 (the request's), then per file in its order: errno u32; on 0, the attributes and generation the file was left with |
+| BULKUNLINK | count u16 (the request's), then per name in its order: errno u32 |
 | FSYNC, FSYNCDIR | empty |
 | STATFS | blocks u64; free blocks u64; files u64; free files u64; name limit u32 |
 
@@ -296,9 +332,9 @@ stream is up, and logs why (§6.3.2, §6.4.2, §4). The codes:
 | --- | --- |
 | BAD_VERSION | version is not 1 (§6.3.2) |
 | UNKNOWN_TYPE | a type outside §3 |
-| UNKNOWN_OP | an op outside 1–19 on REQUEST or REPLY (a LINK included; §6.4.6) |
+| UNKNOWN_OP | an op outside 1–21 on REQUEST or REPLY (a LINK included; §6.4.6) |
 | MALFORMED_PATH | a component `.`, `..`, empty, or holding `/` or NUL (§3.3, E35) |
-| MALFORMED | a message that cannot be parsed, a field out of range (a path over 64 components, a BULKREAD over 256 names, a READ over 1 MiB, WRITE data over max_write, unknown flag bits, nonzero reserved bytes), or a message over 1 MiB + 64 KiB (§6.3.2) |
+| MALFORMED | a message that cannot be parsed, a field out of range (a path over 64 components, a BULKREAD over 256 names, a BULKWRITE or BULKUNLINK of no entries or over 256, a BULKWRITE file over 256 KiB, a READ over 1 MiB, WRITE data over max_write, unknown flag bits, nonzero reserved bytes), or a message over 1 MiB + 64 KiB (§6.3.2) |
 | ID_BELOW_FLOOR | a mutating request id below the daemon's floor (§6.4.2 rule 1) |
 | ID_DIGEST_MISMATCH | an id in the runner's table with a different request digest (§6.4.2 rule 3) |
 | ID_WINDOW_FULL | a new mutating id while the table holds 128 entries (§6.4.2) |
@@ -319,6 +355,7 @@ stream is up, and logs why (§6.3.2, §6.4.2, §4). The codes:
   scenario (an id-table state and the incoming request; a TREE already served; the waiting PINGs) where it is in
   the state.
 - `macVectors`: K, the mount id, an epoch and both nonces, with the MACd and MACr they must produce (§7).
+- `tlsKeyVectors`: K and the mount id, with each end's key seed and the Ed25519 public key it makes (§11).
 
 `gen/` regenerates the file: `go run ./gen` from this directory. It is a third, independent encoder; the two
 modules' tests verify their own encoders and decoders against its bytes.
@@ -382,3 +419,29 @@ where §1–§9 and the plan leave a choice. The daemon reads the stream the sam
 18. **STATFS** counts blocks of 4,096 bytes.
 19. **Modes.** An entry's mode is the type bits and the permission bits as they are on the runner; the daemon shows
     every object as owned by 0:0 (§5.2 of the plan).
+
+## 11. The direct transport (plan §6.13, task T1)
+
+No layout above changes. A Cloud runner in the sandbox's cluster may carry a mount's stream over a TCP connection to
+the daemon instead of the relay. It is used only to reattach (§6.8–§6.11): OPEN, and so K, always crosses the relay.
+
+- **Where**: TCP port **7420** of the sandbox's run Pod. The daemon opens the listener when `ctl mount-direct <id>`
+  asks it to, over the abstract socket `@orbit-mount-direct/<id>`, which answers one JSON line, `{"port": 7420}` or
+  `{"error": "<English text>"}`, and closes.
+- **TLS 1.3 only**, ALPN `orbit-mount/1`, both ends authenticated by keys derived from K:
+  - `seed_d = HMAC-SHA256(K, "orbit-mount/1 tls daemon" ‖ id)` and `seed_r = HMAC-SHA256(K, "orbit-mount/1 tls
+    runner" ‖ id)`, the mount id as its 16 raw bytes, the labels ASCII;
+  - each seed is an Ed25519 private key's seed (RFC 8032). The daemon presents a self-signed X.509 certificate of
+    the key from `seed_d`, the runner one of the key from `seed_r`;
+  - each end accepts exactly one certificate, whose public key is the other end's derived key. Names, dates and
+    the signature chain are not read. A connection whose peer offers another key, or none, is closed before any
+    mount message.
+- **Inside TLS** the bytes are the daemon's local framing: a u32 length, then one whole message of at most
+  1 MiB + 64 KiB. There are no fragments (§1). The first message is HELLO, as on the rendezvous, and the
+  handshake (§6.8–§6.11) and every rule after it are the same.
+- **The daemon's bounds** are the rendezvous's, shared with it: 4 connections that have not finished the handshake,
+  the TLS handshake included; 5 s to HELLO; 10 s to ACCEPT.
+- **The runner** takes the stream as lost when the connection ends, when its kernel declares it dead (TCP
+  keepalive after 2 s idle, every 1 s, 3 probes; `TCP_USER_TIMEOUT` 5 s), or after §6.5's 10 s with no message from
+  the daemon, and reattaches through the relay. A daemon that fails the TLS key check is not a bad proof (§6.11): only a PROVE
+  that fails its MAC counts toward the three.

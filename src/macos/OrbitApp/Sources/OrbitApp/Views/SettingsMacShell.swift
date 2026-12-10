@@ -12,6 +12,18 @@ final class SettingsMacNav {
     var search = ""
     /// The workspace whose page is open (the Workspaces group); nil while `page` is.
     var workspaceID: String?
+
+    /// Handles bare `Esc` inside macOS Settings: clears a visible sidebar search first,
+    /// then leaves Settings back to `back` (matching web's `SettingsLayout`).
+    @discardableResult
+    func handleEscape(sidebarVisible: Bool, leave: (AppSection) -> Void) -> Bool {
+        if sidebarVisible, !search.isEmpty {
+            search = ""
+            return true
+        }
+        leave(back)
+        return true
+    }
 }
 
 /// The web's Settings sidebar (board docs/mocks/macos-web-alignment, Settings): it replaces the app's sidebar while
@@ -22,20 +34,32 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macWindowFullScreen) private var isFullScreen
+    @Environment(\.macSidebarCollapsed) private var isSidebarCollapsed
     let nav: SettingsMacNav
+    var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @State private var addingRunner = false
 
     var body: some View {
         @Bindable var nav = nav
         VStack(alignment: .leading, spacing: 0) {
+            // Top 52pt chrome band (8pt top offset + 44pt row -> center_y = 30pt): aligns the sidebar
+            // toggle to the same top-right edge as `SidebarBrandRow` and keeps "Back to Orbit" at y = 52pt.
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.top, OrbitTokens.Space.panelGap)
+
             Button { model.selectedSection = nav.back } label: {
                 Label("Back to Orbit", systemImage: "chevron.left")
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text2)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 20).padding(.top, isFullScreen ? 16 : 48)
+            .padding(.horizontal, 20)
             Text("Settings")
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -51,9 +75,12 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Storage only while the server has Drive on, as the web's nav leaves it out.
-                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .profile, .sharedLinks,
-                                              .accessTokens, .secrets, .updates].filter { $0 != .storage || model.drive?.shown == true })
+                    // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's nav leaves them out.
+                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks,
+                                              .accessTokens, .secrets, .updates].filter {
+                        ($0 != .storage || model.drive?.shown == true)
+                            && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
+                    })
                     group("Integrations", pages: [.github])
                     machinesGroup
                     providersGroup
@@ -94,8 +121,10 @@ struct SettingsMacSidebar: View {
     @ViewBuilder private var machinesGroup: some View {
         let runners = model.runners?.runners ?? []
         let shown = runners.filter { matches(RunnerPageFormat.displayName($0)) }
-        let overview = matches(SettingsMacPage.machines.title)
-        if overview || !shown.isEmpty {
+        let thisMacMatches = matches(SettingsMacPage.thisMac.title)
+            || matches("proxy")
+            || matches("local runner")
+        if thisMacMatches || !shown.isEmpty {
             HStack {
                 head("Machines")
                 Spacer()
@@ -106,11 +135,18 @@ struct SettingsMacSidebar: View {
                 .help("Add a machine")
                 .padding(.trailing, 20).padding(.top, 14)
             }
-            if overview {
-                row(icon: SettingsMacPage.machines.symbol, title: SettingsMacPage.machines.title,
-                    selected: model.selectedSection == .runners && model.selectedRunnerID == nil) {
-                    model.selectedRunnerID = nil
-                    model.selectedSection = .runners
+            if thisMacMatches {
+                let running = model.runnerControl?.status.running == true
+                row(icon: SettingsMacPage.thisMac.symbol, title: SettingsMacPage.thisMac.title,
+                    selected: inSettings && nav.workspaceID == nil && nav.page == .thisMac,
+                    trailing: AnyView(
+                        Circle()
+                            .fill(running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.45))
+                            .frame(width: 8, height: 8)
+                    )) {
+                    nav.page = .thisMac
+                    nav.workspaceID = nil
+                    model.selectedSection = .settings
                 }
             }
             ForEach(shown, id: \.id) { runner in
@@ -199,36 +235,40 @@ struct SettingsMacSidebar: View {
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let nav: SettingsMacNav
+    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
-        if model.selectedSection == .runners {
-            if model.selectedRunnerID != nil {
-                RunnerDetailView()
-                    .padding(.top, macSidebarCollapsed ? 24 : 0)
+        Group {
+            if model.selectedSection == .runners {
+                if model.selectedRunnerID != nil {
+                    RunnerDetailView()
+                        .centered()
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
+                        RunnersListView()
+                    }
                     .centered()
+                }
+            } else if let id = nav.workspaceID {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let workspace = model.agents?.agent(id) {
+                        head(workspace.name, SettingsMacWorkspacePage.headline(workspace, runners: model.runners?.runners ?? []))
+                    }
+                    SettingsMacWorkspacePage(workspaceID: id)
+                }
+                .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
-                    RunnersListView()
+                    head(nav.page.title, nav.page.subtitle)
+                    page
                 }
                 .centered()
             }
-        } else if let id = nav.workspaceID {
-            VStack(alignment: .leading, spacing: 0) {
-                if let workspace = model.agents?.agent(id) {
-                    head(workspace.name, SettingsMacWorkspacePage.headline(workspace, runners: model.runners?.runners ?? []))
-                }
-                SettingsMacWorkspacePage(workspaceID: id)
-            }
-            .centered()
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                head(nav.page.title, nav.page.subtitle)
-                page
-            }
-            .centered()
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
     }
 
     /// The pages of their own; the rest are sections of the one Settings form, as before.
@@ -242,20 +282,34 @@ struct SettingsMacContent: View {
         case .pools: SettingsMacPoolsPage()
         case .routing: ModelRoutingPage(showsDescription: false)
         case .storage: SettingsMacStoragePage()
+        case .sandboxes: SettingsMacSandboxesPage()
+        case .thisMac: SettingsMacThisMacPage()
         default: SettingsView(macPage: nav.page)
         }
     }
 
     private func head(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
+        let innerPadding = OrbitTokens.Space.paneGutter + 16
+        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen,
+            containerWidth: panelWidth,
+            maxColumnWidth: 860,
+            horizontalPadding: 0,
+            innerLeading: innerPadding
+        )
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.orbitSettingsTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .padding(.leading, extraLeading)
             if !subtitle.isEmpty {
                 Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, macSidebarCollapsed ? 44 : 28).padding(.bottom, 6)
+        .padding(.horizontal, innerPadding)
+        .padding(.top, 8).padding(.bottom, 6)
     }
 }
 

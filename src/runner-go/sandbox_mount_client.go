@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -18,8 +20,13 @@ import (
 
 const sandboxKindMount = 4
 
-// A control message ending a mount is different from the loss of its relay.
-type mountEnd struct{ reason, message string }
+// A control message ending a mount is different from the loss of its relay. unapplied is the list a
+// write-behind daemon left of the changes it had not applied (plan W3): nil when none came with the
+// end, empty when it applied them all.
+type mountEnd struct {
+	reason, message string
+	unapplied       []mountfs.UnappliedEntry
+}
 
 func (e *mountEnd) Error() string {
 	if e.message != "" {
@@ -35,7 +42,8 @@ func requestedMountEnd(err error) bool {
 type mountLink struct {
 	ctx     context.Context
 	conn    *websocket.Conn
-	mounted func()
+	mounted func(features []string)
+	offered func() // the apiserver's `mounted` offered the direct path (plan §6.13)
 	mu      sync.Mutex
 	failure error
 }
@@ -57,15 +65,23 @@ func (l *mountLink) ReadFragment() ([]byte, error) {
 		case sandboxKindMount:
 			return p[1:], nil
 		case sandboxKindControl:
-			var c struct{ Type, Reason, Message, Code string }
+			var c struct {
+				Type, Reason, Message, Code string
+				Features                    []string
+				Direct                      bool
+				Unapplied                   []mountfs.UnappliedEntry
+			}
 			if json.Unmarshal(p[1:], &c) != nil {
 				return nil, l.remember(&mountEnd{reason: "protocol", message: "The mount relay sent an invalid control message."})
 			}
 			switch c.Type {
 			case "mounted":
-				l.mounted()
+				if c.Direct && l.offered != nil {
+					l.offered()
+				}
+				l.mounted(c.Features)
 			case "end":
-				return nil, l.remember(&mountEnd{reason: c.Reason, message: c.Message})
+				return nil, l.remember(&mountEnd{reason: c.Reason, message: c.Message, unapplied: c.Unapplied})
 			case "error":
 				diagnostic = c.Message // A 1011 on attach retries even after an error.
 			}
@@ -114,13 +130,16 @@ func waitMount(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// mountReattachLimit is the runner's L: tests that cut a link shorten it.
+var mountReattachLimit = mountfs.ReattachLimit
+
 // The deadline includes time in an HTTP upgrade and in HELLO/PROVE. A new
 // connection alone never resets L. Only a completed handshake does.
 func retryMount(ctx context.Context, now func() time.Time, wait func(context.Context, time.Duration) error, jitter func(time.Duration) time.Duration, attach func(context.Context) error) error {
 	start := now()
 	delay := 100 * time.Millisecond
 	for {
-		left := mountfs.ReattachLimit - now().Sub(start)
+		left := mountReattachLimit - now().Sub(start)
 		if left <= 0 {
 			return &mountEnd{reason: "timeout", message: "The mount could not reattach within 60 s."}
 		}
@@ -133,7 +152,7 @@ func retryMount(ctx context.Context, now func() time.Time, wait func(context.Con
 		if err == nil || !mountRetryable(err) {
 			return err
 		}
-		left = mountfs.ReattachLimit - now().Sub(start)
+		left = mountReattachLimit - now().Sub(start)
 		if err := wait(ctx, min(max(left, 0), jitter(delay))); err != nil {
 			return err
 		}
@@ -147,6 +166,17 @@ type mountClient struct {
 	id, mode  string
 	ready     chan struct{}
 	readyOnce sync.Once
+	key       [32]byte // K and the mount id: the direct path's TLS keys come from them (contract §11)
+	mountID   [16]byte
+	offered   atomic.Bool
+	// directDial opens the TCP connection of the direct path; nil is a net.Dialer. Tests replace it.
+	directDial func(ctx context.Context, addr string) (net.Conn, error)
+}
+
+// mountTransport is the link that carries the mount's stream now: the relay's or the direct one.
+type mountTransport interface {
+	lostError() error
+	report(unwatched int) error
 }
 
 func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mountLink, <-chan struct{}, error) {
@@ -163,7 +193,10 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 		return nil, nil, err
 	}
 	ws.SetReadLimit(mountfs.MaxFragmentData + 2)
-	l := &mountLink{ctx: ctx, conn: ws, mounted: func() { c.readyOnce.Do(func() { close(c.ready) }) }}
+	l := &mountLink{ctx: ctx, conn: ws, mounted: func(features []string) {
+		c.server.PeerFeatures(features)
+		c.readyOnce.Do(func() { close(c.ready) })
+	}, offered: func() { c.offered.Store(true) }}
 	stop := context.AfterFunc(attempt, func() { l.Close() })
 	var lost <-chan struct{}
 	if reattach {
@@ -179,7 +212,7 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 	} else if reattach {
 		// ctl mount-attach sends no `mounted`, and ctl mount's can be lost with its relay. The handshake
 		// reached the daemon that holds K, which ctl leaves running only once its mount and binds are in place.
-		l.mounted()
+		l.mounted(nil)
 	}
 	return l, lost, err
 }
@@ -194,6 +227,14 @@ func (c *mountClient) run(ctx context.Context) error {
 	reports := time.NewTicker(time.Second)
 	defer reports.Stop()
 	lastReport := -1
+	var cur mountTransport = link
+	// The direct path (plan §6.13), once the tree is in and the apiserver offered it: directLoop
+	// offers streams and new control sockets; only this loop attaches, claims and falls back.
+	var direct, lastDirect *directStream
+	var streams chan *directStream
+	var regrants chan *directRegrant
+	dctx, stopDirect := context.WithCancel(ctx)
+	defer stopDirect()
 	for {
 		if err == nil {
 			select {
@@ -201,29 +242,75 @@ func (c *mountClient) run(ctx context.Context) error {
 				return ctx.Err()
 			case <-c.server.Done():
 				reason, why := c.server.Ended()
+				end := &mountEnd{reason: "ended", message: why}
 				if reason == mountfs.EndUnmount {
-					return &mountEnd{"unmounted", why}
+					end.reason = "unmounted"
 				}
-				return &mountEnd{"ended", why}
+				if c.server.WriteBehind() {
+					// ctl's `end`, after the daemon's END, carries the list of the changes the daemon had
+					// not applied: the stream goes once the reader has it, or after 2 s (Server.end).
+					select {
+					case <-lost:
+					case <-ctx.Done():
+					}
+					var said *mountEnd
+					if errors.As(cur.lostError(), &said) {
+						end.unapplied = said.unapplied
+					}
+				}
+				return end
 			case <-tree:
 				tree = nil
 			case <-reports.C:
+			case ds := <-streams:
+				// Going direct is a reattach: the server detaches the relay's link once the
+				// handshake has passed, and resends what the daemon has not applied.
+				l, e := c.server.Attach(ds.link)
+				if e == nil {
+					direct, lastDirect, cur, lost, lastReport = ds, ds, ds, l, -1
+					ds.claim()
+				}
+				ds.result <- e
+			case r := <-regrants:
+				if r.stream == direct && direct != nil {
+					direct.setControl(r.ctl)
+					direct.claim()
+					r.taken <- true
+				} else {
+					r.ctl.close()
+					r.taken <- false
+				}
 			case <-lost:
-				err = link.lostError()
+				if direct != nil {
+					close(direct.lost) // directLoop stops claiming before the relay is asked
+					direct = nil
+				}
+				err = cur.lostError()
 				if err == nil {
 					err = io.ErrUnexpectedEOF
 				}
 			}
 			if err == nil {
 				if tree == nil {
+					if streams == nil && c.offered.Load() {
+						streams, regrants = make(chan *directStream), make(chan *directRegrant)
+						go c.directLoop(dctx, streams, regrants)
+					}
 					n, _, _ := c.server.Unwatched()
 					if n != lastReport {
-						if link.report(n) == nil {
+						if cur.report(n) == nil {
 							lastReport = n
 						}
 					}
 				}
 				continue
+			}
+		}
+		if lastDirect != nil {
+			// The direct stream's control socket may have said why it went: the sandbox stopped, or the
+			// mount was unmounted.
+			if end := lastDirect.ended(); end != nil {
+				return end
 			}
 		}
 		if !mountRetryable(err) {
@@ -245,8 +332,14 @@ func (c *mountClient) run(ctx context.Context) error {
 			return e
 		})
 		if err != nil {
+			if lastDirect != nil {
+				if end := lastDirect.ended(); end != nil {
+					return end
+				}
+			}
 			return err
 		}
+		cur = link
 	}
 }
 func newMountClient(c *sandboxExecClient, s *mountfs.Server, cfg mountfs.Config) *mountClient {
@@ -254,38 +347,43 @@ func newMountClient(c *sandboxExecClient, s *mountfs.Server, cfg mountfs.Config)
 	if cfg.ReadOnly {
 		mode = "read-only"
 	}
-	return &mountClient{exec: c, server: s, id: hex.EncodeToString(cfg.MountID[:]), mode: mode, ready: make(chan struct{})}
+	return &mountClient{exec: c, server: s, id: hex.EncodeToString(cfg.MountID[:]), mode: mode, ready: make(chan struct{}),
+		key: cfg.K, mountID: cfg.MountID}
 }
 
 // Any session or the owner can unmount. Cleanup and recovery always name their
-// own mount id so a late teardown cannot end its replacement.
-func unmountSandbox(ctx context.Context, c *sandboxExecClient, id string) (string, error) {
+// own mount id so a late teardown cannot end its replacement. The entries are the list a
+// write-behind daemon left of the changes it had not applied: nil when ctl had none to give.
+func unmountSandbox(ctx context.Context, c *sandboxExecClient, id string) (string, []mountfs.UnappliedEntry, error) {
 	q := url.Values{"v": {sandboxExecProtocol}, "op": {"unmount"}}
 	if id != "" {
 		q.Set("id", id)
 	}
 	conn, err := c.dial(ctx, q, nil)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer conn.CloseNow()
 	for {
 		typ, p, err := conn.Read(ctx)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if typ != websocket.MessageBinary || len(p) < 2 || p[0] != sandboxKindControl {
 			continue
 		}
-		var ctl struct{ Type, ID, Message string }
+		var ctl struct {
+			Type, ID, Message string
+			Unapplied         []mountfs.UnappliedEntry
+		}
 		if err := json.Unmarshal(p[1:], &ctl); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		switch ctl.Type {
 		case "unmounted":
-			return ctl.ID, nil
+			return ctl.ID, ctl.Unapplied, nil
 		case "error":
-			return "", fmt.Errorf("unmount: %s", ctl.Message)
+			return "", nil, fmt.Errorf("unmount: %s", ctl.Message)
 		}
 	}
 }

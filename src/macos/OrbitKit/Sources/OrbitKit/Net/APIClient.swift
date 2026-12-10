@@ -75,8 +75,6 @@ public final class APIClient: @unchecked Sendable {
         self.decoder = JSONDecoder()
     }
 
-    private var token: String? { tokenStore.token(for: baseURL) }
-
     // MARK: auth
 
     public func setupStatus() async throws -> SetupStatus {
@@ -216,7 +214,17 @@ public final class APIClient: @unchecked Sendable {
         do {
             let sessions = try await listSessions(queryValue: view.queryValue, runnerId: runnerId,
                                                   projectId: projectId, includeLanding: includeLanding)
-            if view == .open || sessions.allSatisfy({ $0.effectiveLifecycleState == view.lifecycleState }) {
+            let matchesScope: Bool
+            if view == .open {
+                matchesScope = true
+            } else if view == .all {
+                matchesScope = sessions.allSatisfy { $0.effectiveLifecycleState != .trash }
+            } else if let expected = view.lifecycleState {
+                matchesScope = sessions.allSatisfy { $0.effectiveLifecycleState == expected }
+            } else {
+                matchesScope = true
+            }
+            if matchesScope {
                 return sessions
             }
         } catch APIError.http(let status, _) where [400, 404, 422].contains(status) {
@@ -435,6 +443,12 @@ public final class APIClient: @unchecked Sendable {
         try await get("sessions/\(sessionID)/subagents")
     }
 
+    /// Stop a queued or running SubAgent run of this session (POST /sessions/:id/subagents/:runId/stop).
+    public func stopSubagentRun(sessionID: String, runID: String) async throws {
+        _ = try await send(makeRequest("sessions/\(sessionID)/subagents/\(runID)/stop",
+                                       method: "POST", body: Optional<Empty>.none))
+    }
+
     /// The session's Orbit workflows, oldest first (GET /sessions/:id/workflows): what each
     /// `mcp__orbit__workflow` call's block shows — its phases, counts, cost and how it ended.
     public func sessionWorkflows(sessionID: String) async throws -> [WorkflowRunView] {
@@ -537,6 +551,21 @@ public final class APIClient: @unchecked Sendable {
     /// Every sandbox this account has had, newest first, a deleted one included (Settings → Sandboxes, §9).
     public func accountSandboxes() async throws -> [AccountSandbox] {
         try await get("sandboxes/account")
+    }
+
+    /// Cursor-paginated account sandboxes (`GET /sandboxes/account/page`, Settings → Sandboxes, §9).
+    public func accountSandboxesPage(
+        cursor: String? = nil,
+        limit: Int? = nil,
+        scope: String? = nil,
+        month: String? = nil
+    ) async throws -> AccountSandboxPage {
+        var query: [URLQueryItem] = []
+        if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+        if let scope, !scope.isEmpty { query.append(URLQueryItem(name: "scope", value: scope)) }
+        if let month, !month.isEmpty { query.append(URLQueryItem(name: "month", value: month)) }
+        return try await get("sandboxes/account/page", query: query)
     }
 
     /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
@@ -810,12 +839,36 @@ public final class APIClient: @unchecked Sendable {
     /// A guest's message — text, images uploaded through `uploadGuestAttachment`, or both — a turn of
     /// the owner's session, which restarts it when it has ended. No images omits `attachmentIds`.
     /// Web parity: `sendGuestTurn`.
+    /// `nextTurn` queues it behind a running turn (`intent: NEXT_TURN`, the guest's Queue); left out,
+    /// the server puts it into the running turn when it can. `skipTranslation` / `optimizedTranslation`
+    /// carry an unedited ✦ result (D2), as on the owner's send.
     @discardableResult
     public func sendGuestTurn(_ sessionID: String, clientTurnId: String, content: String,
-                              attachmentIds: [String] = []) async throws -> GuestTurnAccepted {
+                              attachmentIds: [String] = [], nextTurn: Bool = false,
+                              skipTranslation: Bool = false,
+                              optimizedTranslation: String? = nil) async throws -> GuestTurnAccepted {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
-                                              attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+                                              attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds,
+                                              intent: nextTurn ? "NEXT_TURN" : nil,
+                                              skipTranslation: skipTranslation ? true : nil,
+                                              optimizedTranslation: optimizedTranslation))
+    }
+
+    /// Send one of the guest's own queued messages into the turn running now. With no turn left to
+    /// join it is refused 409 `CURRENT_WORK_UNAVAILABLE` (with its `reason`) and stays queued; a 404
+    /// is "no longer shared". Web parity: `steerGuestTurn`.
+    @discardableResult
+    public func steerGuestTurn(_ sessionID: String, turnId: String) async throws -> GuestTurnAccepted {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/steer")
+    }
+
+    /// A guest's ✦ Optimize: the draft improved from the shared transcript's turns only. Refused 404
+    /// (no live invitation), 409 `PROMPT_OPTIMIZER_OFF`, 400, 429 `PROMPT_OPTIMIZER_DAILY_LIMIT` and 422.
+    /// Web parity: `optimizeGuestPrompt`.
+    public func optimizeGuestPrompt(_ sessionID: String, draft: String) async throws -> PromptOptimization {
+        try await post("guest-sessions/\(sessionID)/prompt-optimizations",
+                       body: GuestPromptOptimizationRequest(draft: draft))
     }
 
     /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
@@ -859,35 +912,6 @@ public final class APIClient: @unchecked Sendable {
     @discardableResult
     public func revokeAccessToken(_ id: String) async throws -> RevokedAccessToken {
         try await delete("access-tokens/\(id)")
-    }
-
-    // MARK: terminals — the approve card and the machine page's Terminals (docs/terminal-session-design.md)
-
-    /// The terminal sign-ins waiting for this owner. Web parity: `terminalRequestsQuery`.
-    public func terminalRequests() async throws -> [TerminalRequest] {
-        let list: TerminalRequestList = try await get("terminals/requests")
-        return list.requests
-    }
-
-    /// Approve: the terminal's next poll collects a credential bound to this account and that machine, for 30 days.
-    public func approveTerminalRequest(_ id: String) async throws {
-        _ = try await postRaw("terminals/requests/\(id)/approve", body: Optional<Empty>.none)
-    }
-
-    /// Deny: the terminal is told so, and nothing is minted.
-    public func denyTerminalRequest(_ id: String) async throws {
-        _ = try await postRaw("terminals/requests/\(id)/deny", body: Optional<Empty>.none)
-    }
-
-    /// The live terminals, newest first. Web parity: `terminalsQuery`.
-    public func terminals() async throws -> [Terminal] {
-        let list: TerminalList = try await get("terminals")
-        return list.terminals
-    }
-
-    /// Revoke one terminal at once: its next request is 401.
-    public func revokeTerminal(_ id: String) async throws {
-        try await deleteRaw("terminals/\(id)")
     }
 
     // MARK: approvals
@@ -2903,8 +2927,9 @@ public final class APIClient: @unchecked Sendable {
     }
 
     /// The person's first words: opens the change conversation, or says them in the one another device opened.
-    public func openScheduleChange(_ id: String, text: String) async throws -> ScheduleChangeAnswer {
-        try await post("schedules/\(id)/change", body: ScheduleChangeBody(text: text))
+    public func openScheduleChange(_ id: String, text: String,
+                                   picks: ScheduleChangeBody.Picks = .init()) async throws -> ScheduleChangeAnswer {
+        try await post("schedules/\(id)/change", body: ScheduleChangeBody(text: text, picks: picks))
     }
 
     /// The Scheduled page's chat (docs/scheduled-chat-design.md §3, §4.1): the account's open one, and Orbit's opening
@@ -3229,7 +3254,6 @@ public final class APIClient: @unchecked Sendable {
         if let timeout { req.timeoutInterval = timeout }
         req.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
         if let device = Self.deviceHeader { req.setValue(device, forHTTPHeaderField: "X-Orbit-Device") }
-        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try encoder.encode(body)
@@ -3246,6 +3270,10 @@ public final class APIClient: @unchecked Sendable {
     private func sendResponse(_ original: URLRequest,
                               cancellationAware: Bool = false) async throws -> (data: Data, response: HTTPURLResponse) {
         var req = original
+        if req.value(forHTTPHeaderField: "Authorization") == nil,
+           let token = await tokenStore.tokenAsync(for: baseURL) {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         var didRefresh = false
         while true {
             let (data, response) = try await rawResponse(req, cancellationAware: cancellationAware)
@@ -3263,7 +3291,9 @@ public final class APIClient: @unchecked Sendable {
                         baseURL: baseURL, tokenStore: tokenStore, session: session)
                     if await refresher.refresh() {
                         didRefresh = true
-                        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                        if let token = await tokenStore.tokenAsync(for: baseURL) {
+                            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                        }
                         continue
                     }
                 }
