@@ -1886,6 +1886,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		default:
 		}
 	}
+	pool.onSubagentQueueChange = beatNow
 	// The merges and commits a beat left for later because their session's reclaim start had not ended.
 	var reclaimDeferred reclaimDeferredOps
 	// The sessions heartbeat answers named for this process to attach (attachSessionIds), which the claim loop takes.
@@ -2456,8 +2457,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			if attachments.add(resp.AttachSessionIDs) && t.link != nil {
 				t.link.gates.markClaim()
 			}
+			// Local SubAgents the owner asked to stop; anything not hosted locally falls through to remoteSubagents.
+			var remoteStops []string
+			for _, id := range resp.StopSubagentRunIDs {
+				if !stopLocalSubagentForOwner(id) {
+					remoteStops = append(remoteStops, id)
+				}
+			}
 			// Remote SubAgents this runner is the target of: claimed while it takes work, stopped whenever asked.
-			remoteSubagents.onHeartbeat(t, resp.RemoteSubagentRuns, resp.StopSubagentRunIDs, draining, pool)
+			remoteSubagents.onHeartbeat(t, resp.RemoteSubagentRuns, remoteStops, draining, pool)
 			// The owner's stop of single bg_run jobs, carried out as bg_kill does under its own reason.
 			stopBackgroundJobsForOwner(resp.StopBackgroundJobs)
 			if loopCtx.Err() != nil {
