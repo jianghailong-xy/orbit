@@ -976,7 +976,6 @@ struct DiffSheet: View {
     /// branch, never the commit list (web parity: the drawer opens on All changes).
     var startOnAllChanges = false
     @Environment(\.dismiss) private var dismiss
-    @State private var branchCopied = false
     /// The tab chosen by hand; nil until then, which reads as the opening tab.
     @State private var chosenTab: WorktreeBarLogic.DiffTab?
 
@@ -992,9 +991,6 @@ struct DiffSheet: View {
     @ViewBuilder private var list: some View {
         let files = console.worktree.detail?.changedFiles ?? []
         let detail = console.worktree.detail
-        let branch = detail?.projectMembership?.role == .coordinator
-            ? (detail?.projectIntegrationRef ?? detail?.branch)
-            : detail?.branch
         // Commits first (board session-commits-first/02-native B): the sheet opens on the branch's commits
         // when the runner reports any, with the file list one tab away; without them it is today's list.
         let commits = detail?.branchCommits ?? []
@@ -1051,15 +1047,6 @@ struct DiffSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                // An explicit, always-visible copy affordance backs up the bar's long-press menu.
-                if let branch {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { copyBranch(branch) } label: {
-                            Label(branchCopied ? "Copied" : "Copy branch",
-                                  systemImage: branchCopied ? "checkmark" : "doc.on.doc")
-                        }
-                    }
-                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
@@ -1073,16 +1060,6 @@ struct DiffSheet: View {
 
     private func commitsTabTitle(_ n: Int) -> String {
         n >= WorktreeBarLogic.commitsMax ? "Commits \(WorktreeBarLogic.commitsMax)+" : "Commits \(n)"
-    }
-
-    private func copyBranch(_ branch: String) {
-        PlatformPasteboard.copyString(branch)
-        PlatformHaptics.success()
-        branchCopied = true
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            branchCopied = false
-        }
     }
 }
 
