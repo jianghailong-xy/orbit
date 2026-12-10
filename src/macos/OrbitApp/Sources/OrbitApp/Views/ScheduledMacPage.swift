@@ -30,10 +30,6 @@ struct ScheduledMacPage: View {
             }
         }
         .navigationTitle(SC.Page.title)
-        // The chat's button at the toolbar's end (board scheduled-chat 01 ①, 4): a third column beside the panel.
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { ScheduledChatButton() }
-        }
     }
 
     private func content(_ scheduled: ScheduledModel) -> some View {
@@ -53,7 +49,9 @@ struct ScheduledMacPage: View {
                     ScheduleWaitingCardView(item: item).padding(.vertical, 6)
                 }
                 if empty {
-                    // Empty (board ⑤): the lead, the line, and three examples a click puts on the line.
+                    // Empty (board ⑤): the tools row holds the Chat button alone, then the lead, the line, and three
+                    // examples a click puts on the line.
+                    HStack { Spacer(); chatButton }.padding(.top, 6)
                     Text(SC.Empty.lead)
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .padding(.top, 10).padding(.bottom, 14)
@@ -174,9 +172,27 @@ struct ScheduledMacPage: View {
             .fixedSize()
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
+            chatButton
         }
         .padding(.top, 6)
     }
+
+    /// The chat's button at the tools row's far right, as the web's (board scheduled-chat 01 ①, 4): it opens the third
+    /// column beside the panel. In the page, not the window's toolbar: main's unified-titlebar hook owns that toolbar,
+    /// and a SwiftUI toolbar item beside it traps the app.
+    private var chatButton: some View {
+        ScheduledChatButton()
+            .buttonStyle(.plain)
+            .font(.orbitLabel)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(chatOpen ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgRaised))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(chatOpen ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border))
+            .fixedSize()
+    }
+
+    private var chatOpen: Bool { model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false }
 
     /// "Today  Fri, Nov 14"; Paused grey (web board ① 2–3).
     private func groupHeader(_ group: ScheduleDisplay.TimelineGroup) -> some View {
