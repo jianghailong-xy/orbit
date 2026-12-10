@@ -22,8 +22,6 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-raised`: a raised surface: a card, a popover, the wiki chat's panel.
         static let bgRaised = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x2B2B2E))
-        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`); a table's day heading, a quiet tag.
-        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
         /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.
@@ -68,10 +66,10 @@ enum OrbitTokens {
         static let warningBorder = Color(light: OrbitTokens.hex(0xFFD591), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.38))
         /// `--error`: words that refuse: the Drive full.
         static let error = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
+        /// `--bg-subtle`: a table's day heading, a quiet tag.
+        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--dot-idle`: an idle project or status dot.
         static let dotIdle = Color(light: OrbitTokens.hex(0xC0C4CC), dark: OrbitTokens.hex(0x4A4E56))
-        /// `.chat-tone-exec`'s `--tone`: a shell or job card's rail, icon and kind chip.
-        static let toneExec = Color(light: OrbitTokens.hex(0x0D9488), dark: OrbitTokens.hex(0x2DD4BF))
         /// `--canvas`: the window behind the panel, which the sidebar sits on.
         static let canvas = Color(light: OrbitTokens.hex(0xF4F4F4), dark: OrbitTokens.hex(0x17171A))
     }
@@ -151,7 +149,7 @@ enum OrbitTokens {
 
     enum ListRow {
         /// `.session-row` `min-height`: A session row: title and preview.
-        static let sessionHeight: CGFloat = 64
+        static let sessionHeight: CGFloat = 52
         /// `.session-folder-row` `height`: A session folder row.
         static let folderHeight: CGFloat = 44
         /// `.task-row` `height`: A task row (one line in the web's table).
@@ -196,6 +194,9 @@ enum OrbitTokens {
 // value was not changed (the board's measurements of the built web at 1100×720 are the Mac's reference).
 
 extension OrbitTokens.Palette {
+    /// `.chat-tone-exec`'s `--tone`: a shell or job card's rail, icon and kind chip (a scoped rule, not `:root`,
+    /// which the generator does not read; main 3e28479fef had written it inside the generated region).
+    static let toneExec = Color(light: OrbitTokens.hex(0x0D9488), dark: OrbitTokens.hex(0x2DD4BF))
     /// The web `Badge`'s warning, `--orbit-badge-warning` and `-bg` (components/ui/foundation.css, which the
     /// generator does not read).
     static let badgeWarning = Color(light: OrbitTokens.hex(0xFF8800), dark: OrbitTokens.hex(0xC18D35))

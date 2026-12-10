@@ -84,7 +84,7 @@ struct SessionListRow<Content: View>: View {
         .tag(subject.id)
         .contextMenu { LazyContextMenu(build: menu) }
         .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
-        // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
+        // The web's session row: 52 tall (main 59acdc1847), 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
         // and a faint full-row-width hairline inside the 20pt pane gutter.
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
