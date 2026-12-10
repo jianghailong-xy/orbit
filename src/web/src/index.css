@@ -1548,13 +1548,11 @@ button.toast--pill:focus-visible {
 .tp-account-machine-dot[data-online='true'] {
   background: var(--success-solid);
 }
-/* Orbit Cloud, pinned first in that level (docs/mocks/orbit-cloud-pinned, A): its cloud in the brand colour and
-   its name in semibold. */
+/* Orbit Cloud, pinned first in that level: its cloud in the brand colour, name at the same weight as other machines. */
 .tp-account-machine-cloud {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
 }
 .tp-account-machine-cloud > .anticon {
   color: var(--brand);

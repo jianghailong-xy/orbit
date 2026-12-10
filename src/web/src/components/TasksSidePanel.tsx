@@ -1335,14 +1335,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     </span>
                   ),
                   children: [
-                    ...machineList.flatMap((runner, index) => {
+                    ...machineList.map((runner, index) => {
                       // The managed runner's own state stands for Online/Offline; Ready says no more than its green dot.
                       const managedRow = managedRowOf(accountManaged, runner.id);
                       const ready = managedRow ? managedRow.tone === 'ready' : runner.online;
-                      // Orbit Cloud, pinned first: its cloud and a semibold name, then a line before your own machines
-                      // (docs/mocks/orbit-cloud-pinned, A).
+                      // Orbit Cloud, pinned first with its blue cloud icon, no divider before your own machines.
                       const cloud = index === 0 && !!managedRunnerId && routeId(runner.id) === routeId(managedRunnerId);
-                      const row = {
+                      return {
                         key: `machine-${runner.id}`,
                         textValue: machineName(runner, managedRunnerId),
                         icon: (
@@ -1372,9 +1371,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         ),
                         onSelect: () => navigate(`/settings/machines/${encodeId(runner.id)}`),
                       };
-                      return cloud && machineList.length > 1
-                        ? [row, { type: 'separator' as const, key: 'machines-cloud-separator' }]
-                        : [row];
                     }),
                     { type: 'separator' as const, key: 'machines-add-separator' },
                     {
