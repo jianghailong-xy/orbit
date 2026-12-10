@@ -3,7 +3,6 @@ import type { IntegrationTimelineEntry, IntegrationTimelineSection, ProjectOpenI
 import {
   LANDING_FIX_COPY,
   landingFixAgainSha,
-  landingFixColumnCards,
   landingFixEventSub,
   landingFixEvents,
   landingFixFailureWords,
@@ -180,15 +179,4 @@ describe('open items and the left column', () => {
     expect(openItemFixLine(row({}), NOW)).toBe('The task’s session is on it · 4m · round 1 of 2 · nothing was pushed');
   });
 
-  it('draws a Fixing card per held item not already landing again, then a Not landed card per hand-back', () => {
-    const cards = landingFixColumnCards({
-      withWorkSession: [row({}), row({ itemId: 'i2', handling: { jobId: 'j2' } as never })],
-      withCoordinator: [row({ itemId: 'i3', workSession: { sessionId: 'S3', offeredAt: '2026-11-20T02:02:30Z', returnedAt: '2026-11-20T02:06:10Z', returnReason: 'NO_NEW_COMMIT', rounds: 0 } }),
-        row({ itemId: 'i4', workSession: null })],
-    }, NOW);
-    expect(cards.map((card) => [card.itemId, card.state, card.detail, card.target, card.line])).toEqual([
-      ['i1', 'FIXING', 'conflict · its own session is on it', 'project/x', 'The task’s session is fixing it · 4m · round 1 of 2'],
-      ['i3', 'RETURNED', 'conflict · nothing was pushed', 'project/x', 'Coordinator has it · just now'],
-    ]);
-  });
 });

@@ -3,7 +3,6 @@ package io.orbitd.android.cards
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,7 +20,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -49,16 +47,15 @@ import kotlinx.serialization.json.JsonObject
 /**
  * A failed landing handed to this task's own session (contract revision 42, §12.5 W6; board docs/mocks/landing-fix-own-session ② b,
  * ruled 2026-11-22): `From Orbit · Landing` with what failed on its chip, what Orbit could not land and where, the files that conflicted
- * (or the lines the check printed), the turn's three steps, and its last paragraph with the way into the landing. Under it, once this
+ * (or the lines the check printed), the turn's three steps, and its footer. Under it, once this
  * session's fix has been queued to land again, the line that says so (② b ③), read from the landing's own record.
  */
 @Composable
-internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?, open: (String) -> Unit) {
+internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?) {
     val turn = remember(card.key) { LandingFixTurns.parse(card.source.text("text")) } ?: return
     val key = card.key
     val tone = LocalOrbitColors.current.needsYou
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val link = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(12.dp)
     val landing = turn.landingSessionId
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -139,22 +136,19 @@ internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?, open: (
                 }
             }
             HorizontalDivider(color = tone.copy(alpha = 0.25f))
-            Text(buildAnnotatedString {
-                append(LandingFixCopy.footer(turn.targetWords))
-                if (landing != null) { append(" · "); withStyle(SpanStyle(color = link, fontWeight = FontWeight.SemiBold)) { append("${LandingFixCopy.OPEN_LANDING} ›") } }
-            }, Modifier.testTag("$key:foot").then(if (landing != null) Modifier.clickable(role = Role.Button) { open("orbit-session:$landing") } else Modifier),
+            Text(LandingFixCopy.footer(turn.targetWords), Modifier.testTag("$key:foot"),
                 style = MaterialTheme.typography.bodySmall, color = secondary)
         }
-        landing?.let { LandingAgainLine(it, event, key, open) }
+        landing?.let { LandingAgainLine(it, event, key) }
     }
 }
 
 /**
- * `↻ Landing 4be19c2 again · Open landing ›` (board ② b ③): this session's fix, landing again — the first fix this session made after the
+ * `↻ Landing 4be19c2 again` (board ② b ③): this session's fix, landing again — the first fix this session made after the
  * card's turn, as the landing's record says it (`FIXED_BY_SESSION`). Nothing until there is one.
  */
 @Composable
-private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String, open: (String) -> Unit) {
+private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String) {
     val resources = LocalReaderResources.current
     val app = LocalContext.current.applicationContext as? OrbitApplication
     val live = app?.realtime?.state?.collectAsState()?.value
@@ -169,7 +163,7 @@ private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String, o
     val sha = LandingFix.fixLandingAgain(LandingSessionModel.view(detail), resources?.sessionId, event?.ts) ?: return
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(Modifier.background(muted.copy(alpha = 0.1f), CircleShape).clickable(role = Role.Button) { open("orbit-session:$landingId") }
+        Row(Modifier.background(muted.copy(alpha = 0.1f), CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp).testTag("$key:again"), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
@@ -178,8 +172,6 @@ private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String, o
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)) { append(sha) }
                 append(LandingFixCopy.landingAgain(sha).substringAfter(sha))
             }, style = MaterialTheme.typography.bodySmall, color = muted)
-            Text("${LandingFixCopy.OPEN_LANDING} ›", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary)
         }
     }
 }

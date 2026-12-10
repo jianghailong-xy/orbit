@@ -161,13 +161,5 @@ class LandingStepsTest {
             "PUSH" to LandingStepCopy.PUSH, "MERGE" to LandingStepCopy.MERGE, "RESULT" to LandingStepCopy.RESULT).forEach { (key, copy) ->
             assertTrue("landingSteps.ts no longer says $key: '$copy'", steps.contains("$key: '$copy',"))
         }
-        val window = File(root, "src/web/src/components/ProjectLandingsWindow.tsx").readText()
-        listOf("CHECK" to LandingStepCopy.CHECK, "DETAILS" to LandingStepCopy.DETAILS, "WORKING_FOR" to LandingStepCopy.WORKING_FOR).forEach { (key, copy) ->
-            assertTrue("ProjectLandingsWindow.tsx no longer says $key: '$copy'", window.contains("$key: '$copy',"))
-        }
-        val chatRow = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/reader/ToolCardView.kt").readText()
-        listOf(LandingStepWords.COMPLETE, LandingStepWords.FAILED, LandingStepWords.RUNNING).forEach { word ->
-            assertTrue("the chat's tool row no longer says \"$word\"", chatRow.contains("\"$word\""))
-        }
     }
 }

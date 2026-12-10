@@ -800,30 +800,6 @@ class TasksProjectsDeviceTest {
         capture("a11c-run-press-started")
     }
 
-    /** A11-10: a timed-out landing reads as one on the row; the row opens the jobs in flight, and Retry ends the silent generation. */
-    @Test fun a11cLandingJobsAndRetry() = journey("a11c-landing-jobs") {
-        login(); http("/__control", """{"landingJobs":true}""")
-        open("orbit-project:$projectId"); awaitIn("project-detail", "A11 Android launch")
-        awaitScrollTo("project-detail", hasTestTag("landing-card"))
-        compose.onNodeWithTag("landing-card:body").assertTextContains("2 jobs · 1 timed out", substring = true).assertTextContains("Timed out", substring = true)
-            .assertTextContains("limit 10m", substring = true)
-        compose.onNodeWithTag("landing-head:timed-out", useUnmergedTree = true).assertExists()
-        capture("a11c-landing-card-timed-out")
-        tap("landing-card:body", "project-detail"); awaitTag("landing-jobs-sheet")
-        compose.onNodeWithTag("landing-jobs-title").assertTextEquals("2 jobs in flight")
-        compose.onNodeWithTag("landing-job:34cJobStuck:detail", useUnmergedTree = true)
-            .assertTextContains("Runner workstation-gpu took it at ", substring = true).assertTextContains(" · stopped at fetching · no push recorded", substring = true)
-        compose.onAllNodesWithTag("landing-job:34cJobMerge:retry").assertCountEquals(0)
-        capture("a11c-landing-jobs-sheet")
-        val mark = journal().size
-        tap("landing-job:34cJobStuck:retry")
-        compose.waitUntil(20_000) { journal().drop(mark).any { it.text("path") == "/api/projects/$projectId/integration/jobs/34cJobStuck/retry" && it["status"]?.toString() == "200" } }
-        awaitText("Generation 2 · retried by you at")
-        val retried = http("/__stats").obj("integration")!!.objects("inFlightJobs").first()
-        assertEquals("OWNER", retried.text("retriedBy")); assertEquals(2, retried.number("generation"))
-        capture("a11c-landing-jobs-retried")
-    }
-
     /** A11-3: the crossings this project is an end of, answered in two presses; a refusal stays on its row with the door's code. */
     @Test fun a11cCrossingsAnswered() = journey("a11c-crossings") {
         login(); http("/__control", """{"crossings":true,"mode":"landing-in-flight"}""")

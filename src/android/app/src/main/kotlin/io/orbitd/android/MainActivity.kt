@@ -44,7 +44,6 @@ import io.orbitd.android.auth.openInSignInBrowser
 import io.orbitd.android.core.BuildIdentity
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.reader.LastPageMarks
-import io.orbitd.android.reader.ProjectLandingsWindow
 import io.orbitd.android.reader.SESSION_HEADER_BAR_HEIGHT
 import io.orbitd.android.reader.SessionDestination
 import io.orbitd.android.reader.SessionFloatingHeaderBar
@@ -607,9 +606,6 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                             replaceTop(OrbitRoute(Destination.SESSION, coordinator.id, coordinator.workspace ?: route.workspaceId, origin = Origin.DRAWER))
                                         }
                                     } else null)
-                                Destination.LANDINGS -> route.id?.let { project ->
-                                    ProjectLandingsWindow(app, signedIn.handle, route, api, project, route.recordId, ::open)
-                                }
                                 Destination.SEARCH -> SearchScreen(api, ::open)
                                 // A member picked from a conversation's project sheet takes that conversation's place: Back returns
                                 // to the list it was opened from, or stays at the drawer project root when the drawer opened it
@@ -731,7 +727,6 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (r
     // The workspace the draft will run in names the page, as iOS's bar does (`WorkspaceTitle`); a machine's setup card has none yet.
     Destination.DRAFT -> route.workspaceId?.let { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.name } ?: "New session"
     Destination.PROJECT_SESSIONS -> "Project"
-    Destination.LANDINGS -> SessionLandingsCopy.title
     Destination.WIKI, Destination.WIKI_ENTRY -> "Wiki"
     Destination.WIKI_BROWSE -> "Browse"
     Destination.WIKI_INDEX -> "Index"
