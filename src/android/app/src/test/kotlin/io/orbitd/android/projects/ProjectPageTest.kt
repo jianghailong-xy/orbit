@@ -285,9 +285,6 @@ class ProjectPageTest {
         assertEquals(listOf("L1", "L2"), lines.map { it.landingSessionId })
         assertEquals(listOf(false, true), lines.map { it.mergeJob })
         assertNull("a merge job lands no single task", lines[1].line.what)
-        val card = ProjectPage.landingCard(view, now, now, false)!!
-        assertEquals(listOf("L1", "L2"), card.jobs.map { it.landingSessionId })
-        assertEquals(listOf(false, true), card.jobs.map { it.mergeJob })
         // A server that names no landing leaves the slot out, which draws the grey sentence rather than a link.
         assertNull(ProjectPage.landingJobLines(integration(0, 1, inFlight(started = 30), listOf(job("j"))), now, now, false).single().landingSessionId)
     }

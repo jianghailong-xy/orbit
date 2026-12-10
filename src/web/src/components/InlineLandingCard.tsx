@@ -1,14 +1,12 @@
 import { type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ProjectLandingCandidateDto } from '@orbit/shared';
-import { encodeId } from '../lib/idCodec';
 import {
   INLINE_LANDING_COPY as COPY,
   isCandidateTerminal,
   projectLandingsQuery,
 } from '../lib/landingPolicy';
 import { mainBranchName } from '../lib/projectStart';
-import { AppLink } from './AppLink';
 import { CandidateReceiptCard } from './CandidateReceiptCard';
 import { Spinner } from './ui/Spinner';
 import './LandingPolicy.css';
@@ -23,7 +21,6 @@ import './LandingPolicy.css';
 export function InlineLandingCard({
   projectId,
   candidateId,
-  landingSessionId = null,
   initialTaskCount = 1,
   initialUpstreamRef = 'refs/heads/main',
   initialCandidate = null,
@@ -31,7 +28,6 @@ export function InlineLandingCard({
 }: {
   projectId: string | null;
   candidateId: string | null;
-  landingSessionId?: string | null;
   initialTaskCount?: number;
   initialUpstreamRef?: string;
   initialCandidate?: ProjectLandingCandidateDto | null;
@@ -49,16 +45,10 @@ export function InlineLandingCard({
   });
 
   const candidate = initialCandidate ?? query.data?.candidates?.[0] ?? null;
-  const effectiveSessionId = candidate?.landingSessionId ?? landingSessionId;
   const effectiveTaskCount = candidate
     ? Math.max(1, candidate.sourceTaskIds.length || candidate.sourceCommits.length)
     : initialTaskCount;
   const branch = mainBranchName(candidate?.upstreamRef ?? initialUpstreamRef);
-  const landingsHref = effectiveSessionId
-    ? `/sessions/${encodeId(effectiveSessionId)}`
-    : projectId
-      ? `/projects/${encodeId(projectId)}`
-      : null;
 
   return (
     <div className="inline-landing-wrap" data-inline-landing-card={candidateId ?? 'pending'}>
@@ -67,21 +57,6 @@ export function InlineLandingCard({
           <span className="inline-landing-tool-name">{COPY.TOOL_LABEL}</span>
           {` · ${effectiveTaskCount} ${effectiveTaskCount === 1 ? 'task' : 'tasks'}`}
         </span>
-        {landingsHref ? (
-          effectiveSessionId && onOpenSession ? (
-            <button
-              type="button"
-              className="candidate-link-btn"
-              onClick={() => onOpenSession(effectiveSessionId)}
-            >
-              {`${COPY.OPEN_LANDINGS} ›`}
-            </button>
-          ) : (
-            <AppLink className="candidate-link-btn" to={landingsHref}>
-              {`${COPY.OPEN_LANDINGS} ›`}
-            </AppLink>
-          )
-        ) : null}
       </div>
 
       {candidate && projectId ? (

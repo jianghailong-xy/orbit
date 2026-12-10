@@ -271,6 +271,36 @@ test('3. the closes: 1000 when the mount is over, 1011 when the connection to th
   });
 });
 
+test("3b. a write-behind daemon's list of the changes it had not applied reaches the runner whenever ctl gives one, an empty one too", async (t) => {
+  const lists: Array<[string, unknown[]]> = [['a list', [{ id: 7, path: 'a/b' }, { path: 'c' }]], ['an empty list', []]];
+  for (const [name, unapplied] of lists) {
+    await t.test(`the end of a mount, with ${name}`, async (t) => {
+      const r = await rig(t, { op: 'mount-attach', mountId: MOUNT });
+      const exec = await r.exec;
+      exec.out(control({ mounted: { id: MOUNT } }));
+      exec.out(control({ end: { reason: 'lost', message: 'The mount ended.', unapplied } }));
+      exec.exit(0);
+      assert.equal((await r.closed).code, 1000);
+      assert.deepEqual(r.controls().at(-1), { type: 'end', reason: 'lost', message: 'The mount ended.', unapplied });
+    });
+    await t.test(`an unmount, with ${name}`, async (t) => {
+      const r = await rig(t, { op: 'unmount', mountId: MOUNT });
+      const exec = await r.exec;
+      exec.out(Buffer.from(`${JSON.stringify({ unapplied })}\n`));
+      exec.exit(0);
+      assert.equal((await r.closed).code, 1000);
+      assert.deepEqual(r.controls(), [{ type: 'unmounted', id: MOUNT, unapplied }, { type: 'exit', code: 0 }]);
+    });
+  }
+  await t.test('no list from ctl: none is made up', async (t) => {
+    const r = await rig(t, { op: 'unmount', mountId: MOUNT });
+    const exec = await r.exec;
+    exec.exit(0);
+    assert.equal((await r.closed).code, 1000);
+    assert.deepEqual(r.controls(), [{ type: 'unmounted', id: MOUNT }, { type: 'exit', code: 0 }]);
+  });
+});
+
 test("4. an older image's ctl (status 2 and not a word) is refused in the plan's words; a refusal in ctl's own words is told in them", async (t) => {
   const requests: ExecRequest[] = [{ op: 'mount', mountId: MOUNT, readOnly: false }, { op: 'mount-attach', mountId: MOUNT }, { op: 'unmount', mountId: MOUNT }];
   for (const request of requests) {

@@ -93,7 +93,7 @@ class ProjectSessionsDeviceTest {
                 await { exists(hasTestTag("project-sessions-button-count") and hasText("4"), unmerged = true) }
                 capture("03-coordinator-with-button")
                 compose.onNodeWithContentDescription("Project sessions").performClick(); settle()
-                await { exists(hasTestTag("project-sessions-sheet")) && exists(hasTestTag("landing-card")) }
+                await { exists(hasTestTag("project-sessions-sheet")) }
                 await { exists(hasText("Launch") and hasText("Project · 4 sessions")) }
                 assertTrue(exists(hasTestTag("project-sessions-button-count") and hasText("4"), unmerged = true))
                 compose.onNodeWithContentDescription("Open Project").assertExists()

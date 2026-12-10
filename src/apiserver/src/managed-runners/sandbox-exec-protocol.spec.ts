@@ -118,13 +118,24 @@ test('mount, mount-attach and unmount: the id, the mode, and the ctl each become
     refused([['v', '1'], ['op', 'unmount'], ['id', id]], 'SANDBOX_EXEC_BAD_REQUEST', /32 lowercase hexadecimal digits/);
   }
   refused([['v', '1'], ['op', 'mount'], ['id', MOUNT], ['mode', 'rw']], 'SANDBOX_EXEC_BAD_REQUEST', /mode is read-write or read-only/);
-  refused([['v', '1'], ['op', 'remount'], ['id', MOUNT]], 'SANDBOX_EXEC_BAD_REQUEST', /mount, mount-attach or unmount/);
+  refused([['v', '1'], ['op', 'remount'], ['id', MOUNT]], 'SANDBOX_EXEC_BAD_REQUEST', /mount, mount-attach, mount-direct or unmount/);
 
   const image = { env: ['PATH=/usr/bin:/bin'], workingDir: '/srv' };
   assert.deepEqual(ctlCommand({ op: 'mount', mountId: MOUNT, readOnly: false }, image), ['/.orbit/init', 'ctl', 'mount', MOUNT]);
   assert.deepEqual(ctlCommand({ op: 'mount', mountId: MOUNT, readOnly: true }, image), ['/.orbit/init', 'ctl', 'mount', MOUNT, '--read-only']);
   assert.deepEqual(ctlCommand({ op: 'mount-attach', mountId: MOUNT }, image), ['/.orbit/init', 'ctl', 'mount-attach', MOUNT]);
   assert.deepEqual(ctlCommand({ op: 'unmount', mountId: MOUNT }, image), ['/.orbit/init', 'ctl', 'unmount', MOUNT]);
+});
+
+test('mount-direct: the mount\'s id, and the one ctl it becomes (plan §6.13.3)', () => {
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'mount-direct'], ['id', MOUNT]])), { op: 'mount-direct', mountId: MOUNT });
+  // A mode means nothing here: the mount's own is kept.
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'mount-direct'], ['id', MOUNT], ['mode', 'read-only']])), { op: 'mount-direct', mountId: MOUNT });
+  refused([['v', '1'], ['op', 'mount-direct']], 'SANDBOX_EXEC_BAD_REQUEST', /mount-direct needs the mount's id/);
+  for (const id of ['abc', MOUNT.toUpperCase(), `${MOUNT}0`, '--port=1', `../${MOUNT.slice(3)}`]) {
+    refused([['v', '1'], ['op', 'mount-direct'], ['id', id]], 'SANDBOX_EXEC_BAD_REQUEST', /32 lowercase hexadecimal digits/);
+  }
+  assert.deepEqual(ctlCommand({ op: 'mount-direct', mountId: MOUNT }, { env: [], workingDir: null }), ['/.orbit/init', 'ctl', 'mount-direct', MOUNT]);
 });
 
 test('a kind-4 frame of the largest fragment is cut out of the stream whole, and one byte more is refused', () => {

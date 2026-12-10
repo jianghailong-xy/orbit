@@ -857,8 +857,7 @@ class ExceptionCardsTest {
         assertEquals("Merge conflict · Retry failed webhook deliveries", ExceptionCards.whoFixesSubline(conflict(), null))
         assertEquals("Opens the task session. Fix the conflict there and push to the task branch.", ExceptionCards.fixItMyselfLine(conflict()))
         assertEquals("Opens the task session.", ExceptionCards.fixItMyselfLine(conflict(kind = "TASK_FAILED")))
-        assertEquals("Details · 9 files · Open landing", ExceptionCards.detailsSummary(conflict(), landing = true))
-        assertEquals("Details · 9 files", ExceptionCards.detailsSummary(conflict(), landing = false))
+        assertEquals("Details · 9 files", ExceptionCards.detailsSummary(conflict()))
         val rows = ExceptionCards.detailRows(conflict(), "Checkout v2")
         assertEquals(listOf("Into", "Files (9)", "Came to you"), rows.map { it.label })
         // web `shortRef`: the first 16 characters (`name.slice(0, 16)`), so the project id is cut after 8.
@@ -903,7 +902,7 @@ class ExceptionCardsTest {
             ExceptionCards.startNewCoordinator, ExceptionCards.setUpCoordinator, ExceptionCards.chatFirstLink, ExceptionCards.askAgainOnceBack,
             ExceptionCards.runnerDownSentence, ExceptionCards.coordinatorEndedSentence, ExceptionCards.noCoordinatorSentence, ExceptionCards.handedOverSentence, ExceptionCards.handoverNoteCaption,
             ExceptionCards.closesByItself, ExceptionCards.alreadySettled, ExceptionCards.markHandledSettledConsequence, ExceptionCards.cancelTaskSettledConsequence,
-            ExceptionCards.detailsLabel, ExceptionCards.openLandingDetail, ExceptionCards.escalatedUnreachableHeading, ExceptionCards.escalatedReachableHeading,
+            ExceptionCards.detailsLabel, ExceptionCards.escalatedUnreachableHeading, ExceptionCards.escalatedReachableHeading,
             ExceptionCards.coordinatorEndedHeading, ExceptionCards.handedOverHeading, ExceptionCards.noCoordinatorHeading,
             ExceptionCards.cameToYouLabel, "Kept the judgment method Orbit questioned", "Changed files it didn’t declare", "Git refused to merge it",
         ).forEach { assertTrue("ProjectProgressStatus.tsx no longer says '$it'", web.contains("'$it'") || web.contains("\"$it\"")) }

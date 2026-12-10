@@ -1,6 +1,5 @@
 package io.orbitd.android.tasks
 
-import io.orbitd.android.navigation.Destination
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.serialization.json.*
@@ -73,7 +72,6 @@ class TaskLandingTest {
         assertEquals(60_000L, job.waitMs)
         assertEquals("refs/heads/project/P1", job.targetRef)
         assertEquals("Task acceptance exited 1 (expected 0).", job.blockingReason)
-        assertEquals("L1", job.landingSessionId)
     }
 
     @Test fun baselineWaitHasOnlyItsApprovedHeadingAndKeepsTheSummary() {
@@ -97,13 +95,6 @@ class TaskLandingTest {
         assertEquals(TaskLandingCopy.waitingNotQueued, queued.reason)
         assertTrue(queued.facts.isEmpty())
         assertNull(queued.generation)
-        // A job row with no landingSessionId still draws the section, with no way in.
-        val noSession = status(buildJsonObject {
-            put("state", "RUNNING")
-            put("landTask", buildJsonObject { put("jobId", "j1"); put("state", "RUNNING"); put("heartbeatAt", at(0)) })
-        })!!
-        assertNull(noSession.landingSessionId)
-        assertNull(TaskLandingLogic.route(noSession))
     }
 
     // MARK: badge and words
@@ -204,19 +195,6 @@ class TaskLandingTest {
         assertEquals("0s", status(integration("RUNNING", job(waitMs = null)))!!.facts[1].value)
         assertEquals("", status(integration("RUNNING", job(targetRef = null)))!!.facts[0].value)
         assertTrue(status(integration("ON_INTEGRATION_LINE", landTask = null))!!.facts.isEmpty())
-    }
-
-    // MARK: the way in and the cadence
-
-    @Test fun openLandingIsOnlyDrawnWhenTheServerNamesASession() {
-        val withSession = status(integration("RUNNING", job(landingSessionId = "L1")))!!
-        assertEquals("L1", withSession.landingSessionId)
-        assertEquals(Destination.SESSION, TaskLandingLogic.route(withSession)?.destination)
-        assertEquals("L1", TaskLandingLogic.route(withSession)?.id)
-        // An empty id is no page, exactly as the web's `landingEntry` reads it.
-        assertNull(TaskLandingLogic.route(status(integration("RUNNING", job(landingSessionId = "")))!!))
-        assertNull(TaskLandingLogic.route(status(integration("RUNNING", job(landingSessionId = null)))!!))
-        assertNull(TaskLandingLogic.route(status(integration("QUEUED", landTask = null))!!))
     }
 
     @Test fun thePageFollowsALiveLandingAtTwoCadences() {

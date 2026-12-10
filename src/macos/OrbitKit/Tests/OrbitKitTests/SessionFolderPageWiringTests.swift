@@ -216,7 +216,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the ✎ composes for the folder's own workspace")
 
         // The page's list is the list outside: Pinned then the recency sections, the same rows.
-        XCTAssertTrue(page.contains("SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,"))
+        XCTAssertTrue(page.contains("SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view.isDrawnAsOpen && inputs.tagFilter == nil,"))
         XCTAssertTrue(page.contains("SessionFolderGrouping.sessions(inputs.shownSessions, inFolder: inputs.folderID ?? \"\","))
     }
 
@@ -384,7 +384,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "a folder column resolves its own workspace")
 
         let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macHeader.contains("if let folder {\n                macFolderHead(folder)"),
+        XCTAssertTrue(macHeader.contains("if let folder {\n                macFolderHead(folder, leadingPadding: headerLeading)"),
                       "the unified Mac header swaps only its top row for a folder")
         XCTAssertTrue(macHeader.contains("app.startComposingSession(inFolder: folder.folderID, of: agent.id)"),
                       "the shared New session button files into the open folder on macOS")
@@ -458,15 +458,18 @@ final class SessionFolderPageWiringTests: XCTestCase {
                      "@State private var namingFolder = false", "private func createFolderFromMenu() {"] {
             XCTAssertEqual(try branches(of: part, in: agents), [], "`\(part)` is every platform's")
         }
-        // The Mac's New Folder… is an item of the list head's view menu ("Open ⌄"), beside the workspace's settings,
-        // where the web has it (docs/mocks/macos-web-alignment, shell row "Session column header").
+        // The Mac's scope menu mirrors web's `.session-scope-menu` / `.session-scope-popup`:
+        // All / Open / Completed / Trash, Filter by Tag / Group by Tag, and New Folder… where folders show.
         XCTAssertEqual(try branches(of: "private var scopeMenu: some View {", in: agents), ["os(macOS)"])
         let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
-        XCTAssertTrue(macMenu.contains("if folder == nil {"),
-                      "workspace-level menu items stay at the workspace root")
-        XCTAssertTrue(macMenu.contains("if view != .trash {\n                        OrbitMenuAction(SessionFolderCopy.newFolder, systemImage: \"folder.badge.plus\") {\n                            namingFolder = true"),
-                      "no folder row is drawn in Trash, so no New Folder… there")
-        XCTAssertTrue(macMenu.contains("OrbitMenuAction(\"Workspace Settings…\", systemImage: \"gearshape\") {\n                        showSettings = true"))
+        XCTAssertTrue(macMenu.contains("if folder == nil, listShowsFolders {"),
+                      "New Folder… appears only at the workspace root where folders show (not in Trash or tag filters)")
+        XCTAssertTrue(macMenu.contains("OrbitMenuAction(SessionFolderCopy.newFolder) {\n                        namingFolder = true"),
+                      "New Folder… sits flush with the other scope menu labels, matching web")
+        XCTAssertTrue(macMenu.contains("\"Filter by Tag\"") && macMenu.contains("\"Group by Tag\""),
+                      "tag filter and grouping live in the macOS scope menu, matching web")
+        XCTAssertFalse(macMenu.contains("\"Workspace Settings…\""),
+                       "Workspace Settings stays on the sidebar context menu rather than the scope menu, matching web")
         XCTAssertFalse(agents.contains("ForEach(agents.agentSessions) { s in"),
                        "the Mac's flat list is gone: it draws the folder rows and sections")
 

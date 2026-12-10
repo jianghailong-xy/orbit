@@ -124,6 +124,8 @@ let pools: unknown[] = [{ id: 'p1', name: 'Team', members: [] }];
 let runners: typeof RUNNERS = RUNNERS;
 /** What GET /users/me answers: an account on a server with no sandboxes, unless a test says otherwise. */
 let account: Record<string, unknown> = {};
+/** What GET /auth/capabilities answers: Drive on unless a test turns it off. */
+let capabilities: Record<string, unknown> = {};
 /** What POST /runners/reorder answers: the runners in the order asked, unless a test says otherwise. */
 let reorder: (ids: string[]) => Promise<unknown> = async (ids) => {
   runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
@@ -140,6 +142,7 @@ beforeEach(() => {
   pools = [{ id: 'p1', name: 'Team', members: [] }];
   runners = RUNNERS;
   account = {};
+  capabilities = {};
   reorder = async (ids) => {
     runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
     return runners;
@@ -152,6 +155,7 @@ beforeEach(() => {
     if (path === '/providers/mine') return keys;
     if (path === '/providers/pools') return pools;
     if (path === '/users/me') return account;
+    if (path === '/auth/capabilities') return capabilities;
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -258,11 +262,13 @@ describe('the Settings window', () => {
     expect(page()).toBe('/settings/general');
   });
 
-  it('has the five groups, and a + in the heading of Machines, Providers and Workspaces only', async () => {
+  it('has the settings groups, and a + in the heading of Machines, Providers and Workspaces only', async () => {
     await visit('/settings/general');
     const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(titles).toEqual(['Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
+    expect(titles).toEqual(['Profile', 'Personal', 'Resources', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
+    expect(group('Profile').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Personal').querySelector('.settings-nav-add')).toBeNull();
+    expect(group('Resources').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Integrations').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Machines').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Add a machine');
     expect(group('Providers').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Connect a provider');
@@ -288,18 +294,21 @@ describe('the Settings window', () => {
     }
   });
 
-  it('lists Personal, each machine with its status dot, API keys and Account pools, and each workspace with its machine', async () => {
+  it('lists Profile card, Personal, Resources, each machine with its status dot, API keys and Account pools, and each workspace with its machine', async () => {
+    account = { name: 'Ada Lovelace', email: 'ada@orbit.dev' };
     await visit('/settings/general');
+    const profileLink = group('Profile').querySelector<HTMLAnchorElement>('a.settings-nav-profile');
+    expect(profileLink?.getAttribute('href')).toBe('/settings/profile');
+    expect(profileLink?.querySelector('.settings-nav-label')?.textContent).toBe('Ada Lovelace');
     expect(rows('Personal').map((r) => [r.label, r.href])).toEqual([
       ['General', '/settings/general'],
       ['Notifications', '/settings/notifications'],
       ['Appearance', '/settings/appearance'],
-      ['Storage', '/settings/storage'],
-      ['Profile', '/settings/profile'],
       ['Shared links', '/settings/shared-links'],
       ['Access tokens', '/settings/access-tokens'],
       ['Secrets', '/settings/secrets'],
     ]);
+    expect(rows('Resources').map((r) => [r.label, r.href])).toEqual([['Storage', '/settings/storage']]);
     expect(rows('Integrations').map((r) => [r.label, r.href])).toEqual([
       ['Feishu', '/settings/integrations/feishu'],
       ['GitHub', '/settings/integrations/github'],
@@ -349,32 +358,30 @@ describe('the Settings window', () => {
 
   it('has no Sandboxes row, and no page at its address, on a server without sandboxes', async () => {
     await visit('/settings/sandboxes');
-    expect(rows('Personal').map((r) => r.label)).not.toContain('Sandboxes');
+    expect(rows('Resources').map((r) => r.label)).not.toContain('Sandboxes');
     expect(page()).toBeUndefined();
     expect(container.textContent).toContain('Page not found');
   });
 
-  it('lists Sandboxes after Storage where the server has sandboxes, and the row opens its page', async () => {
+  it('lists Sandboxes after Storage in Resources where the server has sandboxes, and the row opens its page', async () => {
     account = { sandboxesAvailable: true };
     await visit('/settings/general');
-    const labels = rows('Personal').map((r) => r.label);
-    expect(labels.indexOf('Sandboxes')).toBe(labels.indexOf('Storage') + 1);
+    expect(rows('Resources').map((r) => [r.label, r.href])).toEqual([
+      ['Storage', '/settings/storage'],
+      ['Sandboxes', '/settings/sandboxes'],
+    ]);
     await click(nav().querySelector('a[href="/settings/sandboxes"]'));
     expect(addressBar()).toBe('/settings/sandboxes');
     expect(page()).toBe('/settings/sandboxes');
     expect(nav().querySelector('a.active')?.getAttribute('href')).toBe('/settings/sandboxes');
   });
 
-  it('opens Machines from the old /settings/terminals address: the first machine’s page', async () => {
-    await visit('/settings/terminals');
-    expect(addressBar()).toBe('/settings/machines/gpuBox');
-    expect(page()).toBe('machine:gpuBox:');
-  });
-
-  it('opens General from the old /settings/terminals address when there is no machine', async () => {
-    runners = [];
-    await visit('/settings/terminals');
-    expect(addressBar()).toBe('/settings/general');
+  it('hides the Resources group when neither Drive nor Sandboxes is available', async () => {
+    capabilities = { documents: { enabled: false } };
+    account = { sandboxesAvailable: false };
+    await visit('/settings/general');
+    const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
+    expect(titles).toEqual(['Profile', 'Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
   });
 
   it('draws Providers as the one way to connect a provider while there is no key and no pool', async () => {
@@ -731,13 +738,13 @@ describe('reordering machines in the nav', () => {
       };
     });
 
-    it('pins it first with its cloud, no grip, and a line before the machines you drag', async () => {
+    it('pins it first with its cloud, no grip, and no divider line', async () => {
       await visit('/settings/general');
       expect(machineOrder()).toEqual(['Orbit Cloud', 'gpu-box', 'old-laptop', 'Studio Mac']);
       const pinned = group('Machines').querySelector('.settings-nav-cloud')!;
       expect(pinned.querySelector('.settings-nav-label')!.textContent).toBe('Orbit Cloud');
       expect(pinned.querySelector('.settings-nav-icon .anticon-cloud')).not.toBeNull();
-      expect(pinned.querySelector('.settings-nav-divider')).not.toBeNull();
+      expect(pinned.querySelector('.settings-nav-divider')).toBeNull();
       expect(pinned.closest('.settings-nav-sortable')).toBeNull();
       expect([...group('Machines').querySelectorAll('button.settings-nav-grip')].map((g) => g.getAttribute('aria-label'))).toEqual([
         'Reorder gpu-box',
@@ -751,13 +758,6 @@ describe('reordering machines in the nav', () => {
       await dragRow('gpu-box', 2 * ROW_HEIGHT);
       expect(reorderCalls()).toEqual([{ method: 'POST', body: { ids: ['cloud', 'oldLaptop', 'studioMac', 'gpuBox'] } }]);
       expect(machineOrder()).toEqual(['Orbit Cloud', 'old-laptop', 'Studio Mac', 'gpu-box']);
-    });
-
-    it('draws no line when Orbit Cloud is the only machine', async () => {
-      runners = [WITH_CLOUD[1]] as typeof RUNNERS;
-      await visit('/settings/general');
-      expect(machineOrder()).toEqual(['Orbit Cloud']);
-      expect(group('Machines').querySelector('.settings-nav-divider')).toBeNull();
     });
   });
 

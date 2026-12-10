@@ -64,6 +64,15 @@ func TestIntegrateCandidatePrepareCleanSingleAndBatch(t *testing.T) {
 		if got := r.originRev(candRef); got != res.TestedSha {
 			t.Fatalf("origin %s = %q, want %s", candRef, got, res.TestedSha)
 		}
+		if len(res.ChangedPaths) != 1 || res.ChangedPaths[0] != "t1.txt" {
+			t.Fatalf("changedPaths = %v, want [t1.txt]", res.ChangedPaths)
+		}
+		if !strings.Contains(res.DiffStat, "t1.txt") {
+			t.Fatalf("diffStat = %q, want mention of t1.txt", res.DiffStat)
+		}
+		if !strings.Contains(res.DiffExcerpt, "+task 1") || !strings.Contains(res.DiffExcerpt, "diff --git") {
+			t.Fatalf("diffExcerpt = %q, want unified diff containing +task 1", res.DiffExcerpt)
+		}
 	})
 
 	t.Run("multi-task batch merges project branch and task ref cleanly", func(t *testing.T) {
@@ -95,6 +104,66 @@ func TestIntegrateCandidatePrepareCleanSingleAndBatch(t *testing.T) {
 		}
 		if res.FilesChanged == nil || *res.FilesChanged != 2 {
 			t.Fatalf("filesChanged = %v, want 2", res.FilesChanged)
+		}
+		if strings.Join(res.ChangedPaths, ",") != "t1.txt,t2.txt" {
+			t.Fatalf("changedPaths = %v, want [t1.txt t2.txt]", res.ChangedPaths)
+		}
+		if !strings.Contains(res.DiffStat, "t1.txt") || !strings.Contains(res.DiffStat, "t2.txt") {
+			t.Fatalf("diffStat = %q, want both t1.txt and t2.txt", res.DiffStat)
+		}
+		if !strings.Contains(res.DiffExcerpt, "+task 1") || !strings.Contains(res.DiffExcerpt, "+task 2") {
+			t.Fatalf("diffExcerpt = %q, want both +task 1 and +task 2", res.DiffExcerpt)
+		}
+	})
+
+	t.Run("redacts secrets and bounds large diffExcerpt within 24 KiB", func(t *testing.T) {
+		const fakeSecret = "prepare_secret_token_987654321"
+		r.checkoutNew("orbit/task/t-big", "main")
+		var big strings.Builder
+		big.WriteString("token=" + fakeSecret + "\n")
+		for i := 0; i < 1200; i++ {
+			big.WriteString(fmt.Sprintf("line-%04d: 0123456789abcdef0123456789abcdef\n", i))
+		}
+		r.write("large.txt", big.String())
+		r.commit("large diff with secret")
+		bigSha := r.rev("HEAD")
+		r.push("orbit/task/t-big")
+		r.checkout("main")
+
+		candRef := "refs/heads/orbit/candidate/cand-big"
+		cmd := IntegrationJobCommand{
+			JobID:           "job-prep-big",
+			Kind:            "PREPARE_CANDIDATE",
+			ClaimGeneration: "1",
+			LeaseOwner:      "lease-1",
+			WorkDir:         r.work,
+			RemoteName:      "origin",
+			RefAuthority:    "REMOTE",
+			UpstreamRef:     "refs/heads/main",
+			TargetRef:       "refs/heads/main",
+			CandidateID:     "cand-big",
+			CandidateRef:    candRef,
+			CandidateSourceCommits: []IntegrationCandidateSourceCommit{
+				{TaskID: "task-big", Sha: bigSha, Ref: "refs/heads/orbit/task/t-big"},
+			},
+			outputRedactor: newIntegrationOutputRedactor(fakeSecret),
+			scratchRoot:    t.TempDir(),
+		}
+		res := runIntegrationJob(cmd, silent)
+		if res.State != "READY" {
+			t.Fatalf("result = %s/%s %s %v, want READY", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		if len(res.ChangedPaths) != 1 || res.ChangedPaths[0] != "large.txt" {
+			t.Fatalf("changedPaths = %v, want [large.txt]", res.ChangedPaths)
+		}
+		if len(res.DiffExcerpt) > prepareCandidateMaxDiffExcerpt {
+			t.Fatalf("diffExcerpt length = %d, exceeds %d", len(res.DiffExcerpt), prepareCandidateMaxDiffExcerpt)
+		}
+		if !strings.HasSuffix(res.DiffExcerpt, prepareCandidateTruncatedMarker) {
+			t.Fatalf("expected truncated diffExcerpt to end with %q", prepareCandidateTruncatedMarker)
+		}
+		if strings.Contains(res.DiffExcerpt, fakeSecret) || !strings.Contains(res.DiffExcerpt, integrationOutputRedacted) {
+			t.Fatalf("diffExcerpt failed to redact secret: %q", res.DiffExcerpt[:min(300, len(res.DiffExcerpt))])
 		}
 	})
 }

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { GIT_IDENTITY_COPY, gitIdentityValueError, type GitIdentityPayload, type OwnerCardTranslation } from '@orbit/shared';
 import {
   CheckCircleFilled,
+  CheckOutlined,
   CloseCircleFilled,
   ClockCircleOutlined,
   DownOutlined,
@@ -25,6 +26,7 @@ import {
   deviceLabel,
   expiryText,
   isTaskHeld,
+  multiSecretKeys,
   openableLink,
   pastDeadline,
   snoozeChoices,
@@ -34,6 +36,7 @@ import {
   type AgentRequestKind,
   type OwnerRequest,
   type OwnerRequestSecretGrant,
+  type OwnerRequestSecretKey,
   type OwnerRequestSecretSpec,
   type OwnerRequestStep,
   RESOLUTION_PROGRESS_COPY,
@@ -109,6 +112,9 @@ function shownRequest(request: OwnerRequest, t: OwnerCardTranslation | undefined
       return { ...o, label: to.label || o.label, ...(o.description !== undefined ? { description: to.description || o.description } : {}) };
     }) : request.options,
     steps: request.steps ? request.steps.map((step, i) => ({ ...step, text: t.steps?.[i]?.text || step.text })) : request.steps,
+    secretSpecs: request.secretSpecs
+      ? request.secretSpecs.map((key, i) => ({ ...key, name: t.secretKeys?.[i]?.name || key.name }))
+      : request.secretSpecs,
   };
 }
 
@@ -324,6 +330,42 @@ function secretNotice(spec: OwnerRequestSecretSpec, runner: string): string {
   return `${where} Use a key you can revoke.`;
 }
 
+/** The notice under a multi-key card's keys: one for all of them. */
+function secretKeysNotice(keys: OwnerRequestSecretKey[], runner: string): string {
+  const where = keys.some((key) => key.filePath)
+    ? `Goes straight to ${runner}. Orbit keeps these keys out of this conversation, but any program running as the runner’s user on ${runner} can read a key written to a file until it is removed.`
+    : `Goes straight to ${runner}. Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them.`;
+  return `${where} Use keys you can revoke.`;
+}
+
+/** `A`, `A and B`, `A, B and C`. */
+function listed(items: string[]): string {
+  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** Where every key goes, as the outcome line says it: "as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY". */
+function keysTargets(keys: OwnerRequestSecretKey[]): string {
+  // "as" once for a run of env vars: "as A and B", "as A, at ~/k and as C".
+  return listed(keys.map((key, index) => (key.filePath
+    ? `at ${key.filePath}`
+    : index > 0 && !keys[index - 1].filePath ? `${key.envVar}` : `as ${key.envVar}`)));
+}
+
+function keysDestination(keys: OwnerRequestSecretKey[], runner: string): JSX.Element {
+  return (
+    <>
+      Runner <strong>{runner}</strong>{' '}
+      {keys.map((key, index) => (
+        <span key={key.name}>
+          {index > 0 ? ', ' : ''}
+          {key.filePath ? 'at ' : index === 0 || keys[index - 1].filePath ? 'as ' : ''}
+          <code>{key.filePath ?? key.envVar}</code>
+        </span>
+      ))}
+    </>
+  );
+}
+
 function destination(spec: OwnerRequestSecretSpec, runner: string): JSX.Element {
   return (
     <>
@@ -340,10 +382,32 @@ interface SecretDraft {
   savedId: string | null;
 }
 
-const emptyDraft = (spec: OwnerRequestSecretSpec | null): SecretDraft =>
+const emptyDraft = (spec: { name: string } | null): SecretDraft =>
   ({ value: '', save: false, saveAs: spec?.name ?? '', savedId: null });
 
-type SecretBody = { value: string; saveAs?: string } | { savedSecretId: string };
+/** The server's note on a key that was not delivered only because another key of its request failed. */
+const SIBLING_NOT_DELIVERED = 'Not delivered: another key of this request did not reach the runner.';
+/** A multi-key request whose delivery failed: which key did not reach the runner, and that none was delivered. */
+function keysDidNotReach(grant: OwnerRequestSecretGrant, runner: string, keys: OwnerRequestSecretKey[]): string {
+  return `${grant.failedKey ?? 'A key'} did not reach ${runner}, so ${keys.length === 2 ? 'neither key was' : 'none of the keys were'} delivered`;
+}
+/** The runner's reason, when it gave one (a sibling's own note says only that another key failed). */
+function keysFailureNote(grant: OwnerRequestSecretGrant): string {
+  return grant.removalNote && grant.removalNote !== SIBLING_NOT_DELIVERED ? `${grant.removalNote} ` : '';
+}
+
+/** One key's part of a multi-key Provide, by the key's name as the agent filed it. */
+type SecretKeyBody = { name: string; value?: string; saveAs?: string; savedSecretId?: string };
+
+type SecretBody = { value: string; saveAs?: string } | { savedSecretId: string } | { keys: SecretKeyBody[] };
+
+/** Whether a key's draft is enough to send: a saved secret, or a typed key (and, to save it, a name). */
+const draftReady = (draft: SecretDraft): boolean =>
+  draft.savedId !== null || (draft.value.trim() !== '' && (!draft.save || draft.saveAs.trim() !== ''));
+
+const keyBody = (name: string, draft: SecretDraft): SecretKeyBody => (draft.savedId
+  ? { name, savedSecretId: draft.savedId }
+  : { name, value: draft.value, ...(draft.save ? { saveAs: draft.saveAs.trim() } : {}) });
 
 /**
  * A secret request's own doors: submit, cancel before delivery, revoke after. Not a mutation, because
@@ -375,19 +439,27 @@ function useSecretDoor(request: OwnerRequest) {
 }
 
 /** The key's input, a saved secret to use instead, and whether to keep this one for later. */
-function SecretEntry({ spec, runner, draft, onDraft }: {
-  spec: OwnerRequestSecretSpec;
+function SecretEntry({ spec, runner, draft, onDraft, inList = false }: {
+  spec: OwnerRequestSecretSpec | OwnerRequestSecretKey;
   runner: string;
   draft: SecretDraft;
   onDraft: (draft: SecretDraft) => void;
+  /** One key of a multi-key card: its env var or path beside its label, a tick once filled, and no notice of its own. */
+  inList?: boolean;
 }): JSX.Element {
   const saved = useQuery(accountSecretsQuery()).data?.secrets ?? [];
   const using = draft.savedId ? saved.find((secret) => secret.id === draft.savedId) : undefined;
+  const label = inList ? (
+    <span className="owner-request-key-label">
+      {spec.name} <code>{spec.envVar ?? spec.filePath}</code>
+      {draftReady(draft) ? <CheckOutlined className="owner-request-key-ready" aria-label="Filled" /> : null}
+    </span>
+  ) : <span>{spec.name}</span>;
   return (
-    <div className="owner-request-secret">
+    <div className={inList ? 'owner-request-secret owner-request-key' : 'owner-request-secret'}>
       {draft.savedId ? (
         <div className="owner-request-field">
-          <span>{spec.name}</span>
+          {label}
           <span className="owner-request-saved">
             {`Using saved “${using?.label ?? 'secret'}”`}
             <button type="button" className="owner-request-link" onClick={() => onDraft({ ...draft, savedId: null })}>
@@ -398,7 +470,7 @@ function SecretEntry({ spec, runner, draft, onDraft }: {
       ) : (
         <>
           <label className="owner-request-field">
-            <span>{spec.name}</span>
+            {label}
             <PasswordInput
               value={draft.value}
               autoComplete="off"
@@ -437,8 +509,38 @@ function SecretEntry({ spec, runner, draft, onDraft }: {
           ) : null}
         </>
       )}
+      {inList ? null : (
+        <p className="owner-request-notice">
+          <LockOutlined aria-hidden="true" /> {secretNotice(spec as OwnerRequestSecretSpec, runner)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A multi-key card's keys: one entry per key in one box, then one notice for all of them. */
+function SecretKeysEntry({ keys, runner, drafts, onDrafts }: {
+  keys: OwnerRequestSecretKey[];
+  runner: string;
+  drafts: SecretDraft[];
+  onDrafts: (drafts: SecretDraft[]) => void;
+}): JSX.Element {
+  return (
+    <div className="owner-request-secret">
+      <div className="owner-request-keys">
+        {keys.map((key, index) => (
+          <SecretEntry
+            key={key.name}
+            spec={key}
+            runner={runner}
+            inList
+            draft={drafts[index] ?? emptyDraft(key)}
+            onDraft={(draft) => onDrafts(keys.map((k, i) => (i === index ? draft : drafts[i] ?? emptyDraft(k))))}
+          />
+        ))}
+      </div>
       <p className="owner-request-notice">
-        <LockOutlined aria-hidden="true" /> {secretNotice(spec, runner)}
+        <LockOutlined aria-hidden="true" /> {secretKeysNotice(keys, runner)}
       </p>
     </div>
   );
@@ -452,13 +554,17 @@ function SecretOnItsWay({ grant, runner, expiresAt, now }: {
   now: number;
 }): JSX.Element {
   const until = expiresAt ? `, until ${decisionReceiptTime(expiresAt, new Date(now))}` : '';
+  const several = (grant.keyCount ?? 1) > 1;
   return (
     <div className="owner-request-secret">
       <p className="owner-request-delivery">
-        <ClockCircleOutlined aria-hidden="true" /> {`Key is on its way to ${runner}.`}
+        <ClockCircleOutlined aria-hidden="true" />{' '}
+        {several ? `${grant.keyCount} keys are on their way to ${runner}.` : `Key is on its way to ${runner}.`}
       </p>
       {grant.runnerOnline ? null : (
-        <p className="owner-request-notice">{`${runner} is offline. Orbit will deliver this when it comes back${until}.`}</p>
+        <p className="owner-request-notice">
+          {`${runner} is offline. Orbit will deliver ${several ? 'these' : 'this'} when it comes back${until}.`}
+        </p>
       )}
     </div>
   );
@@ -532,6 +638,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
   const translated = useOwnerCardTranslation(door.current.translation);
   const request = shownRequest(door.current, translated.shown);
   const [draft, setDraft] = useState<SecretDraft>(() => emptyDraft(request.secretSpec));
+  const keys = multiSecretKeys(request);
+  const [keyDrafts, setKeyDrafts] = useState<SecretDraft[]>(() => (keys ?? []).map(emptyDraft));
   const [chosen, setChosen] = useState<Choice>(request.recommendedOption ?? null);
   const [text, setText] = useState('');
   const [declining, setDeclining] = useState(false);
@@ -561,8 +669,10 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
   // An earlier key the runner fetched and never confirmed is still being removed (§2, §6.4): no new one until it is.
   const removing = grant?.state === 'REMOVING';
   const failed = grant?.state === 'REMOVED' && grant.endReason === 'DELIVERY_FAILED';
-  const ready = request.kind === 'SECRET'
-    ? draft.savedId !== null || (draft.value.trim() !== '' && (!draft.save || draft.saveAs.trim() !== ''))
+  const ready = keys
+    ? keys.every((key, index) => draftReady(keyDrafts[index] ?? emptyDraft(key)))
+    : request.kind === 'SECRET'
+    ? draftReady(draft)
     : request.kind === 'DECISION'
       ? chosenOption !== null || trimmed !== ''
       : request.kind === 'CHANGE'
@@ -572,6 +682,14 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
           : true;
   const expiry = expiryText(request, now);
   const pressPrimary = () => {
+    if (keys) {
+      // Each key by the name the agent filed it under, not the translated label the card shows.
+      const filed = door.current.secretSpecs ?? keys;
+      const body: SecretBody = { keys: keys.map((key, index) => keyBody(filed[index]?.name ?? key.name, keyDrafts[index] ?? emptyDraft(key))) };
+      setKeyDrafts(keys.map(emptyDraft));
+      void door.post('secret', body);
+      return;
+    }
     if (request.kind === 'SECRET') {
       const body: SecretBody = draft.savedId
         ? { savedSecretId: draft.savedId }
@@ -649,7 +767,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             ) : null}
             {request.secretSpec ? (
               <>
-                <Fact label="Delivered to">{destination(request.secretSpec, runner)}</Fact>
+                <Fact label="Delivered to">{keys ? keysDestination(keys, runner) : destination(request.secretSpec, runner)}</Fact>
                 <Fact label="Removed">
                   {request.secretScope === 'SESSION' ? 'When the session ends, or after 7 days' : 'When the task ends, or after 7 days'}
                 </Fact>
@@ -663,19 +781,41 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {request.kind === 'SECRET' && request.secretSpec ? (
           delivering ? (
             <SecretOnItsWay grant={grant!} runner={runner} expiresAt={request.expiresAt} now={now} />
+          ) : removing && keys && grant!.endReason === 'DELIVERY_FAILED' ? (
+            // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
+            <Alert
+              type="error"
+              title={keysDidNotReach(grant!, runner, keys)}
+              description={`${keysFailureNote(grant!)}You can enter ${keys.length === 2 ? 'both' : 'them all'} again once ${runner} confirms the one it received is gone.`}
+            />
           ) : removing ? (
             <div className="owner-request-secret">
               <p className="owner-request-delivery">
                 <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now)}
               </p>
-              <p className="owner-request-notice">{`You can enter a key again once ${runner} confirms the earlier one is gone.`}</p>
+              <p className="owner-request-notice">
+                {keys
+                  ? `You can enter the keys again once ${runner} confirms the earlier ones are gone.`
+                  : `You can enter a key again once ${runner} confirms the earlier one is gone.`}
+              </p>
             </div>
           ) : (
             <>
-              {removalToTell(grant) ? (
+              {failed && keys ? (
+                // Above the keys it asks for again, as the board draws frame 6.
+                <Alert
+                  type="error"
+                  title={keysDidNotReach(grant, runner, keys)}
+                  description={`${keysFailureNote(grant)}Enter ${keys.length === 2 ? 'both' : 'them all'} again.`}
+                />
+              ) : removalToTell(grant) ? (
                 <p className="owner-request-notice">{grantLine(grant!, runner, now)}</p>
               ) : null}
-              <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+              {keys ? (
+                <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
+              ) : (
+                <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+              )}
             </>
           )
         ) : null}
@@ -701,7 +841,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {request.verifyHint ? <p className="owner-request-hint">{`How to check: ${request.verifyHint}`}</p> : null}
         {translated.foot}
 
-        {failed ? (
+        {failed && !keys ? (
           <Alert type="error" title={`The key did not reach ${runner}`} description={grant.removalNote ?? 'Enter it again.'} />
         ) : null}
         {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' && end.variables.to !== 'apply' && end.variables.to !== 'git-identity' ? (
@@ -795,7 +935,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
                 disabled={!ready || end.isPending || door.busy || closed}
                 onClick={pressPrimary}
               >
-                {PRIMARY[request.kind as AgentRequestKind]}
+                {keys ? `Provide ${keys.length} keys` : PRIMARY[request.kind as AgentRequestKind]}
               </CardActionButton>
             )}
             {onChat && !closed ? (
@@ -825,6 +965,8 @@ function outcomeLine(request: OwnerRequest, runner: string): string {
   if (request.state === 'DECLINED') return note ? `Declined: “${note}”` : 'Declined';
   if (request.state === 'EXPIRED') return 'Expired before anyone answered';
   if (request.state === 'WITHDRAWN') return note ? `Withdrawn: “${note}”` : 'Withdrawn';
+  const keys = multiSecretKeys(request);
+  if (keys) return `Delivered to ${runner} ${keysTargets(keys)}`;
   if (request.kind === 'SECRET' && request.secretSpec) {
     const { envVar, filePath } = request.secretSpec;
     return `Delivered to ${runner} ${filePath ? 'at' : 'as'} ${filePath ?? envVar}`;
@@ -882,7 +1024,7 @@ function removalToTell(grant: OwnerRequestSecretGrant | null | undefined): boole
 /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
 function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number): string | null {
   const at = (iso: string) => decisionReceiptTime(iso, new Date(now));
-  if (grant.state === 'ACTIVE') return `Key is in · expires ${at(grant.expiresAt)}`;
+  if (grant.state === 'ACTIVE') return `${(grant.keyCount ?? 1) > 1 ? 'Keys are' : 'Key is'} in · expires ${at(grant.expiresAt)}`;
   if (grant.state === 'REMOVING') {
     return !grant.runnerOnline && grant.runnerLastSeenAt
       ? `Removal pending: ${runner} has not been online since ${at(grant.runnerLastSeenAt)}`

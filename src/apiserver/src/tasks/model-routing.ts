@@ -1359,7 +1359,7 @@ function ownStanding(
       ? { removed: { provider: credential, engine: own, model: null, effort: null, reason: verdict.reason, health: verdict.health } }
       : {};
   }
-  const model = input.task.model ?? null;
+  const model = input.task.model ?? input.baseline.model ?? null;
   const modelOut = model ? verdict.modelHealth.get(model) : undefined;
   if (model && modelOut) {
     return { removed: { provider: credential, engine: own, model, effort: null, reason: healthLine(modelOut, own), health: modelOut } };
@@ -2656,6 +2656,8 @@ export interface SubagentPairVerdict {
   reason?: string;
   /** Every model it lists, tier or no tier: its own model space, else the runner-reported catalogue. */
   models: string[];
+  /** Catalog models on a usable pair that are currently refused (e.g. for quota or model health). */
+  withheld?: Array<{ model: string; reason: string }>;
 }
 
 /**
@@ -2678,20 +2680,27 @@ export function subagentPairVerdicts(input: SubagentRoutingInput): SubagentPairV
         continue;
       }
       // Antigravity quotas are per model group (gemini vs 3p vs model-own): keep models whose group
-      // still has room, and refuse the pair only when every listed model (or every group) is at the limit.
+      // still has room, surface withheld models with their reason, and refuse the pair only when every
+      // listed model (or every group) is at the limit.
       if (engine.engine === AgentProvider.ANTIGRAVITY && verdict.buckets?.length) {
         if (models.length > 0) {
           const usable: string[] = [];
-          const reasons: string[] = [];
+          const withheld: Array<{ model: string; reason: string }> = [];
           for (const model of models) {
             const at = rowAccount(verdict, engine.engine, model, true, now);
-            if ('reason' in at) reasons.push(at.reason);
+            if ('reason' in at) withheld.push({ model, reason: at.reason });
             else usable.push(model);
           }
           if (usable.length === 0) {
+            const reasons = withheld.map((entry) => entry.reason);
             out.push({ provider: provider.slug, engine: engine.engine, reason: [...new Set(reasons)].join('; '), models });
           } else {
-            out.push({ provider: provider.slug, engine: engine.engine, models: usable });
+            out.push({
+              provider: provider.slug,
+              engine: engine.engine,
+              models: usable,
+              ...(withheld.length > 0 ? { withheld } : {}),
+            });
           }
           continue;
         }

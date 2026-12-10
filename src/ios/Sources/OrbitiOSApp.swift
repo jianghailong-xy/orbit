@@ -81,6 +81,10 @@ struct OrbitiOSApp: App {
                         model.consoleRegistry?.persistAll()
                         model.persistLaunchSnapshot()
                     case .active:
+                        // An APNs alert or silent push while away can change the icon badge or
+                        // Notification Center behind AppModel's cached values; force the next
+                        // server-answered Open list to reconcile both down.
+                        model.invalidateOSBadge()
                         // Share to Orbit: opened within ten minutes of a share, Orbit goes to it
                         // (docs/share-to-orbit-design.md §3.1) — after a banner pass too, since a
                         // share sheet over another app is exactly such a trip.

@@ -73,7 +73,18 @@ export const FEISHU_INFRASTRUCTURE = [
   // The alert cards' own machinery (push/feishu-transport.ts): a click draws the card it was made on (§7.4).
   'FeishuTransport',
   'ControlPlaneLeader',
+  // The Agent-First setup handoff (docs/design/feishu-agent-setup.md): the module's own services, reached only from
+  // the owner's JwtAuthGuard routes and the device-code poll, never from a Feishu event.
+  'FeishuSetupSessionsService',
+  'FeishuAgentSetupService',
 ] as const;
+
+/**
+ * Sources of the feishu module that act for the owner signed in to Orbit (JwtAuthGuard routes), not for a Feishu
+ * event: what they call is the owner's own action, so they handle no FEISHU_ACTIONS entry. feishu-actions.spec.ts
+ * holds them to it — the router never reaches them.
+ */
+export const FEISHU_OWNER_ROUTE_SOURCES = ['feishu-agent-setup.service.ts'] as const;
 
 /**
  * Every action a Feishu event can take (docs/feishu-bot-design.md §1.3 2, §7.2; task F3-6): what it is, the branch the

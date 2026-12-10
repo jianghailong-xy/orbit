@@ -121,7 +121,7 @@ describe('Model routing in the account menu', () => {
     serve({});
     await visit('/projects');
     await openAccountMenu();
-    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Help center', 'Settings', 'Log out']);
+    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Log out']);
   });
 
   it('says the Optimize For the account chose, and Off while Route by tier is off', async () => {

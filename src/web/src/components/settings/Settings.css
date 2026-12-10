@@ -118,6 +118,42 @@
   }
 }
 
+.settings-nav-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 14px;
+  text-decoration: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.settings-nav-profile:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.settings-nav-profile.active {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.settings-nav-profile:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--brand-border);
+}
+.settings-nav-profile-arrow {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.settings-nav-profile.active .settings-nav-profile-arrow {
+  color: var(--brand);
+}
+
 .settings-nav-row {
   display: flex;
   align-items: center;
@@ -1300,11 +1336,6 @@
 }
 .settings-nav-cloud .settings-nav-label {
   font-weight: 600;
-}
-.settings-nav-divider {
-  height: 1px;
-  margin: 6px 8px;
-  background: var(--border-subtle);
 }
 
 /* Workspace landing setting (docs/mocks/protected-branch-landing 01). */

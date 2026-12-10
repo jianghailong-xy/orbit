@@ -37,15 +37,20 @@ const ANCHOR_SESSION_SELECT = {
 
 type AnchorSessionRow = Prisma.SessionGetPayload<{ select: typeof ANCHOR_SESSION_SELECT }>;
 
-async function anchorOf(db: Prisma.TransactionClient, row: AnchorSessionRow, role: string): Promise<AnchorSeed> {
+async function anchorOf(
+  db: Prisma.TransactionClient,
+  row: AnchorSessionRow,
+  role: string,
+  inheritModel = false,
+): Promise<AnchorSeed> {
   // The engine it ran on: recorded, else derived by the rules a seed is (workspace-provider.ts).
   const engine = recordedEngine(row.engine) ?? await legacySessionEngine(db, row);
   return {
     engine,
     provider: row.provider,
     providerBuiltin: row.providerBuiltin,
-    model: row.model ?? null,
-    anchor: { role, sessionId: row.id, title: row.title },
+    model: row.model?.trim() || null,
+    anchor: { role, sessionId: row.id, title: row.title, ...(inheritModel ? { inheritModel: true } : {}) },
   };
 }
 
@@ -80,7 +85,7 @@ export async function taskRunAnchors(
     });
     for (const row of rows) {
       const session = row.project?.coordinatorSession;
-      if (session) anchors.set(row.id, await anchorOf(db, session, ANCHOR_ROLE.coordinator));
+      if (session) anchors.set(row.id, await anchorOf(db, session, ANCHOR_ROLE.coordinator, true));
     }
   }
   return anchors;
@@ -99,7 +104,7 @@ export async function projectTaskRunAnchor(db: Prisma.TransactionClient, project
     select: { coordinatorSession: { select: ANCHOR_SESSION_SELECT } },
   });
   const session = project?.coordinatorSession;
-  return session ? anchorOf(db, session, ANCHOR_ROLE.coordinator) : null;
+  return session ? anchorOf(db, session, ANCHOR_ROLE.coordinator, true) : null;
 }
 
 /** What a task's unpinned run starts on: its anchor, else its workspace's seed. */
@@ -107,7 +112,7 @@ export async function taskRunSeed(
   db: Prisma.TransactionClient,
   taskId: string | null | undefined,
   workspaceId: string,
-): Promise<AgentProviderSeed> {
+): Promise<AgentProviderSeed & { anchor?: EngineProviderSeedAnchor }> {
   return (taskId ? await taskRunAnchor(db, taskId) : null) ?? agentProviderSeed(db, workspaceId);
 }
 
@@ -154,6 +159,9 @@ export interface TaskRunsWith {
   engine: string | null;
   provider: string | null;
   providerBuiltin: boolean;
+  /** The model a fresh run starts on (the task's pin, or derived from the project's coordinator),
+   *  or null when left to the provider/runner default. */
+  model: string | null;
   source: 'TASK_PIN' | 'PROJECT_COORDINATOR' | 'WORKSPACE' | 'DEFAULT';
   /** The coordinator session, when source is PROJECT_COORDINATOR. */
   anchorSessionId: string | null;

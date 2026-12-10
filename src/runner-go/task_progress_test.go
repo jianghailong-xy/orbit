@@ -361,3 +361,5 @@ func TestTaskProgressAgentTextSaysWhatProgressIs(t *testing.T) {
 		t.Error("orbit task progress is not pre-approved for the sessions its instructions send to it")
 	}
 }
+
+func boolPtr(v bool) *bool { return &v }

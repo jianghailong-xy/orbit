@@ -421,4 +421,31 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(parseMarkdownBlocks("打开 https://orbitd.io，也就是"), [.paragraph(text: "打开 <https://orbitd.io>，也就是")])
         XCTAssertEqual(parseMarkdownBlocks("地址 **http://a.com:2087**（IPv4"), [.paragraph(text: "地址 **<http://a.com:2087>**（IPv4")])
     }
+
+    func testLooseListItemKeepsContinuationParagraphsAndNestedBlocks() {
+        let md = """
+        1. First paragraph
+
+           Second paragraph in same item
+
+           ```sh
+           echo hello
+           ```
+
+           > Quoted note inside item
+
+        2. Next item
+        """
+        XCTAssertEqual(parseMarkdownBlocks(md), [
+            .list(items: [
+                MarkdownListItem(indent: 0, ordered: true, number: 1, text: "First paragraph"),
+                MarkdownListItem(indent: 0, ordered: true, number: nil, text: "Second paragraph in same item", continuation: true),
+            ]),
+            .code(language: "sh", code: "echo hello"),
+            .quote(text: "Quoted note inside item"),
+            .list(items: [
+                MarkdownListItem(indent: 0, ordered: true, number: 2, text: "Next item"),
+            ]),
+        ])
+    }
 }

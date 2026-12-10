@@ -338,8 +338,6 @@ model User {
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
-  terminalLogins   TerminalLogin[] // terminal sign-ins asked for on this user's runners (0660)
-  terminalCredentials TerminalCredential[] // the terminals this user approved (0660)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
   clientVersions   ClientVersion[] // which build of each client this user is running
@@ -514,56 +512,6 @@ model PersonalAccessToken {
 ///
 /// `pat_device_login_status_chk` (status from the list below; decided ⇔ `decidedById` and
 /// `decidedAt` set) and `pat_device_login_expires_in_days_chk` live only in the migration.
-/// A terminal on a runner's machine asking the account's owner to approve it (docs/terminal-session-design.md
-/// "The terminal credential", 0660). Started with the machine's runner credential, so it is bound to that runner and
-/// to the runner's owner from the start; the owner approves or denies it in the app (an owner-channel act), and the
-/// CLI, polling with the device code only it holds, collects the TERMINAL credential once. No credential is kept here.
-model TerminalLogin {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  /// sha256 hex of the device code the CLI polls with.
-  deviceCodeHash String    @unique @map("device_code_hash")
-  /// The short code the terminal and the approve card both show (`7KQ-4MZ`). Never looked up: the card is the owner's.
-  userCode       String    @map("user_code")
-  ownerId        String    @map("owner_id") @db.Uuid
-  owner          User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  runnerId       String    @map("runner_id") @db.Uuid
-  runner         Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade)
-  /// The machine as the app names its runner, when the request started.
-  machineName    String    @map("machine_name")
-  /// `PENDING` | `APPROVED` | `DENIED` | `DELIVERED` (a poll collected the credential).
-  status         String    @default("PENDING")
-  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
-  /// The request's own end, ten minutes after it starts.
-  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@index([ownerId, status])
-  @@index([runnerId])
-  @@map("terminal_login")
-}
-
-/// A TERMINAL credential (0660): what `orbit` in a terminal acts with, minted only by the owner's approval of a
-/// TerminalLogin, bound to the account and to one runner, and ending 30 days after that approval. Only its sha256 is kept.
-model TerminalCredential {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  tokenHash   String    @unique @map("token_hash")
-  ownerId     String    @map("owner_id") @db.Uuid
-  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  runnerId    String    @map("runner_id") @db.Uuid
-  runner      Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade)
-  machineName String    @map("machine_name")
-  /// The approval that minted it.
-  approvedAt  DateTime  @map("approved_at") @db.Timestamptz(3)
-  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
-  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
-  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@index([ownerId])
-  @@index([runnerId])
-  @@map("terminal_credential")
-}
-
 model PatDeviceLogin {
   id             String    @id @default(uuid(7)) @db.Uuid
   /// sha256 hex of the device code the CLI polls with.
@@ -1138,10 +1086,6 @@ model Runner {
   /// check at or after it reaches the route, which clears it. NULL: nobody asked.
   regionCheckRequestedAt DateTime? @map("region_check_requested_at")
 
-  // Terminal sign-ins on this machine, and the TERMINAL credentials bound to it (0660): they go with it.
-  terminalLogins         TerminalLogin[]
-  terminalCredentials    TerminalCredential[]
-
   // Browser-less sign-in relay for this machine's built-in runtime CLI. The runner drives the CLI
   // on its own machine while the user approves in their own browser, so a machine with no
   // terminal access can still be signed in. State, not history: one sign-in at a time per
@@ -1378,6 +1322,8 @@ model RunnerPresence {
   /// How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner) currently hold
   /// beyond active session turns, as its last beat reported (migration 2254, RunnerHeartbeatRequest.subagentSlots).
   subagentSlots           Int      @default(0) @map("subagent_slots")
+  /// SubAgent run IDs waiting in FIFO order for a slot on this runner (migration 2267, RunnerHeartbeatRequest.queuedSubagentRunIds).
+  queuedSubagentRunIds    String[] @default([]) @map("queued_subagent_run_ids") @db.Uuid
 
   @@map("runner_presence")
 }
@@ -3248,9 +3194,6 @@ model Approval {
   /// Settings › Translation (0550, @orbit/shared ApprovalTranslation): what the card shows the owner, in
   /// their language. `input` stays the engine's English. NULL when translation was not involved.
   translation  Json?
-  /// The machine name of the TERMINAL credential that decided it (0663), when `decidedCredentialKind` is `TERMINAL`,
-  /// and only then (approval_decided_via_chk). Copied, so it outlives a revoked or expired credential.
-  decidedTerminalMachineName String? @map("decided_terminal_machine_name")
   createdAt    DateTime  @default(now()) @map("created_at")
   decidedAt    DateTime? @map("decided_at")
 
@@ -3555,6 +3498,8 @@ model SubagentRun {
   costUsd          Float     @default(0) @map("cost_usd")
   usage            Json?
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// When execution actually began (remote claim or local slot admission); null while queued or on older rows (migration 2267).
+  startedAt        DateTime? @map("started_at") @db.Timestamptz(3)
   endedAt          DateTime? @map("ended_at") @db.Timestamptz(3)
   /// The delegate call's own 3-to-8-word description, which the wake for its end names.
   description      String?
@@ -4860,6 +4805,9 @@ model ProjectIntegrationJob {
   idempotencyKey String @unique(map: "project_integration_job_idempotency_key") @map("idempotency_key")
 
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Backoff instant for a QUEUED automatic retry (e.g. ERROR / CHECK_KILLED, migration 2272).
+  /// NULL claims immediately; non-null is skipped by claimOne until `not_before_at <= now()`.
+  notBeforeAt DateTime? @map("not_before_at") @db.Timestamptz(3)
   startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -9142,7 +9090,7 @@ model OwnerRequest {
   /// The one delivery of its ending to the asking session (migration 0504), written with the ending.
   deliveries          WatchDelivery[]
   /// SECRET: the value's grant to one runner (migration 0506), once the owner has entered one.
-  secretGrant         OwnerRequestSecret?
+  secretGrants        OwnerRequestSecret[]
 
   @@unique([askedBySessionId, clientRequestId], map: "owner_request_session_client_key")
   @@index([ownerId, state, createdAt], map: "owner_request_owner_state_idx")
@@ -9159,8 +9107,11 @@ model OwnerRequestSecret {
   id          String       @id @default(uuid(7)) @db.Uuid
   ownerId     String       @map("owner_id") @db.Uuid
   owner       User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  requestId   String       @unique(map: "owner_request_secret_request_key") @map("request_id") @db.Uuid
+  requestId   String       @map("request_id") @db.Uuid
   request     OwnerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  /// Which key of its request this grant holds: its index in `secret_spec.keys`, 0 for a single-key request
+  /// (migration 2271, board docs/mocks/owner-request-multi-secret).
+  keyIndex    Int          @default(0) @map("key_index")
   runnerId    String?      @map("runner_id") @db.Uuid
   sessionId   String       @map("session_id") @db.Uuid
   taskId      String?      @map("task_id") @db.Uuid
@@ -9177,6 +9128,9 @@ model OwnerRequestSecret {
   /// When the runner first fetched the value: a grant ended before its ack is REMOVING once fetched (§2).
   fetchedAt   DateTime?    @map("fetched_at") @db.Timestamptz(3)
   deliveredAt DateTime?    @map("delivered_at") @db.Timestamptz(3)
+  /// When the runner acknowledged holding it (migration 2271). A key of a request asking for several stays
+  /// PENDING_DELIVERY with this set until every key of the request is acknowledged; then all become ACTIVE at once.
+  ackedAt     DateTime?    @map("acked_at") @db.Timestamptz(3)
   removedAt   DateTime?    @map("removed_at") @db.Timestamptz(3)
   removalNote String?      @map("removal_note")
   /// The saved secret "Use saved" made this grant from (migration 1400); NULL once that saved secret is deleted.
@@ -9189,6 +9143,7 @@ model OwnerRequestSecret {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  @@unique([requestId, keyIndex], map: "owner_request_secret_request_key_index_key")
   @@index([runnerId, state], map: "owner_request_secret_runner_state_idx")
   @@map("owner_request_secret")
 }
@@ -11135,6 +11090,10 @@ model SessionGuest {
   turnDay       DateTime? @map("turn_day") @db.Date
   /// Messages the guest sent on turnDay: the daily cap's count, taken by one conditional UPDATE.
   turnsOnDay    Int       @default(0) @map("turns_on_day")
+  /// The UTC day optimizerUsesOnDay counts (1150); null until the guest's first ✦ Optimize.
+  optimizerDay       DateTime? @map("optimizer_day") @db.Date
+  /// ✦ Optimize uses the guest started on optimizerDay: the 100-a-day cap's count (D4), one conditional UPDATE.
+  optimizerUsesOnDay Int       @default(0) @map("optimizer_uses_on_day")
 
   @@map("session_guest")
 }

@@ -146,4 +146,27 @@ final class SessionProjectNavigationTests: XCTestCase {
 
         XCTAssertEqual(nav.projectSessionsPage, project)
     }
+
+    func testDrawerProjectCoordinatorIsDestinationRootAndPreservedAcrossSheetSwitch() {
+        var nav = NavState(section: .agents)
+        nav.path = [.console(sessionID: "coord1", origin: .projectDestination(projectID: "p1"))]
+
+        XCTAssertEqual(nav.drawerDestination(agentID: "a1"), .project(projectID: "p1"))
+        XCTAssertTrue(nav.atDestinationRoot)
+        XCTAssertEqual(nav.focusedConsoleSessionID, "coord1")
+
+        // Switching to another project member from the sheet keeps the drawer project root.
+        nav.switchConsole(to: .console(sessionID: "member1", origin: .list))
+        XCTAssertEqual(nav.path, [.console(sessionID: "member1", origin: .projectDestination(projectID: "p1"))])
+        XCTAssertEqual(nav.drawerDestination(agentID: "a1"), .project(projectID: "p1"))
+        XCTAssertTrue(nav.atDestinationRoot)
+        XCTAssertEqual(nav.focusedConsoleSessionID, "member1")
+
+        // Pushing a page over the conversation turns off atDestinationRoot while keeping the project selected.
+        nav.push(.taskDetail(taskID: "t1"))
+        XCTAssertFalse(nav.atDestinationRoot)
+        XCTAssertEqual(nav.drawerDestination(agentID: "a1"), .project(projectID: "p1"))
+        nav.pop()
+        XCTAssertTrue(nav.atDestinationRoot)
+    }
 }

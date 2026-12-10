@@ -160,8 +160,8 @@ export type ProjectStartRequestBody = Omit<
  * - `START_CRITERION_CODELESS_UNDECLARED` — no longer produced (P-M2); kept so an old request that
  *   carries it still reads.
  * - `START_TASKS_START_BY_HAND` (warn) — tasks set `autoRunWhenReady=false`.
- * - `START_NO_MERGE_CHECK` (warn) — Automatic on a project branch with no merge check: the branch
- *   would merge into main with nothing run on the combined tree.
+ * - `START_NO_MERGE_CHECK` (warn) — a project branch with no landing policy and no merge check: the
+ *   branch would merge into main with nothing run on the combined tree.
  */
 export type ProjectStartCheckCode =
   | 'START_NO_CRITERIA'

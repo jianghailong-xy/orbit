@@ -22,6 +22,7 @@ import {
   MAX_OWNER_REQUEST_IF_UNANSWERED,
   MAX_OWNER_REQUEST_NOTE,
   MAX_OWNER_REQUEST_OPTIONS,
+  MAX_OWNER_REQUEST_SECRET_KEYS,
   MAX_OWNER_REQUEST_STEPS,
   MAX_OWNER_REQUEST_TITLE,
   MAX_OWNER_REQUEST_VERIFY_HINT,
@@ -70,6 +71,10 @@ export class FileOwnerRequestDto {
   @ValidateNested({ each: true }) @Type(() => OwnerRequestStepDto)
   steps?: OwnerRequestStepDto[];
   @IsOptional() @ValidateNested() @Type(() => OwnerRequestSecretSpecDto) secretSpec?: OwnerRequestSecretSpecDto;
+  /** SECRET: several keys on one card, instead of `secretSpec` (`normalizeOwnerRequest` holds them to one runner). */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_OWNER_REQUEST_SECRET_KEYS)
+  @ValidateNested({ each: true }) @Type(() => OwnerRequestSecretSpecDto)
+  secretSpecs?: OwnerRequestSecretSpecDto[];
   /**
    * CHANGE: `{ runnerId, maxConcurrent }`. Kept whole rather than validated as a nested DTO, which the global whitelist
    * would strip a setting v1 does not allow from in silence: `normalizeOwnerRequest` refuses that setting by name.
@@ -124,6 +129,19 @@ export class WithdrawOwnerRequestDto {
  * label, or a saved secret's id. Validation messages here never quote what was sent.
  */
 export class SubmitOwnerSecretDto {
+  @IsOptional() @IsString({ message: 'value must be a string' }) @MaxLength(16_384, { message: 'the key may be at most 16384 characters' })
+  value?: string;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(100) saveAs?: string;
+  @IsOptional() @IsPublicId() savedSecretId?: string;
+  /** A request asking for several keys: one entry per key, each naming the key (its `name` as filed). */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_OWNER_REQUEST_SECRET_KEYS)
+  @ValidateNested({ each: true }) @Type(() => SubmitOwnerSecretKeyDto)
+  keys?: SubmitOwnerSecretKeyDto[];
+}
+
+/** One key of a multi-key SECRET request's submit: a value (optionally saved under a label) or a saved secret's id. */
+export class SubmitOwnerSecretKeyDto {
+  @IsString() @MinLength(1) @MaxLength(200) name!: string;
   @IsOptional() @IsString({ message: 'value must be a string' }) @MaxLength(16_384, { message: 'the key may be at most 16384 characters' })
   value?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(100) saveAs?: string;

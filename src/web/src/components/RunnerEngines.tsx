@@ -77,6 +77,7 @@ import {
   RUNNER_ENGINE_NO_READING,
   RUNNER_ENGINE_RENEW,
   RUNNER_ENGINE_UPDATE_DISMISS,
+  RUNNER_ENGINE_USES_API_KEYS,
   runnerEngineAccountsUnchecked,
   runnerEngineCouldntCheckAccounts,
   runnerEngineCouldntCheckNote,
@@ -289,20 +290,13 @@ function versionOf(engine: RowEngine, health?: RunnerEngineHealth): string {
 }
 
 /** The sub-line under an engine's name: what is on this machine, or what would be. */
-function metaFor(kind: RowKind, engine: RowEngine, health?: RunnerEngineHealth, signIn = true): string {
+function metaFor(kind: RowKind, engine: RowEngine, health?: RunnerEngineHealth): string {
   if (kind === 'installing') return health?.installed ? 'Reinstalling' : 'Not installed yet';
   if (kind === 'installed') return 'Waiting for this runner to check in';
   if (!health?.installed) {
     // After a failed attempt the offer has already been made (and the panel below says how it
     // went), so this just states the fact.
     return kind === 'missing' ? 'Not installed — Orbit can install it here' : 'Not installed';
-  }
-  // With a sign-in, the badge says the check failed and the line keeps the version alone rather
-  // than saying it twice. Without one (OpenCode), the line says what the Unknown is about — the
-  // sign-in, not the version beside it — and, when the CLI listed no key at all, that it found none.
-  if (kind === 'unknown') {
-    if (signIn) return versionOf(engine, health);
-    return `${versionOf(engine, health)} · ${health.openCodeNoKey ? RUNNER_ENGINE_NO_PROVIDER_KEY : 'sign-in unknown'}`;
   }
   // Which of Kimi's two sites the login is on: the same CLI signs in to either, and a session spends
   // that site's subscription.
@@ -432,17 +426,28 @@ function quotaOf(kind: RowKind, snapshot: PlanUsageSnapshot | null, online: bool
 
 /** What a row's tag says: whether that login can run a session now — and if its quota is spent, when
  *  it can — in the words the account pools use for theirs. */
-function statusOf(kind: RowKind, quota: Quota, now: number, signIn = true): { color: string; label: string } {
+function statusOf(
+  kind: RowKind,
+  quota: Quota,
+  now: number,
+  signIn = true,
+  health?: RunnerEngineHealth,
+): { color: string; label: string } {
   // A Cursor CLI account is spent when a turn on it met Cursor's limit, which no reading says.
   const spent = kind === 'in' ? quota.cursor?.spent : null;
   if (spent) return { color: 'orange', label: spent.resetsAt ? `Spent · resets ${formatResetTime(spent.resetsAt, now)}` : 'Spent' };
   const binding = bindingPlanUsageRow(quota.windows);
-  // Signed in with nothing read: the sign-in is all there is to say. An engine Orbit signs no one
-  // in (OpenCode) has no sign-in check to have failed, so its unknown keeps the neutral word.
+  // Signed in with nothing read: the sign-in is all there is to say. For OpenCode (no Orbit sign-in),
+  // Orbit-configured keys take precedence over local no-key/probe-unknown status.
   if (kind !== 'in' || !binding) {
-    return kind === 'unknown' && signIn
-      ? { color: 'default', label: RUNNER_ENGINE_COULDNT_CHECK }
-      : STATUS_TAG[kind];
+    if (kind === 'unknown') {
+      if (!signIn) {
+        if (health?.openCodeOrbitKeys) return { color: 'default', label: RUNNER_ENGINE_USES_API_KEYS };
+        if (health?.openCodeNoKey) return { color: 'default', label: RUNNER_ENGINE_NO_PROVIDER_KEY };
+      }
+      return { color: 'default', label: RUNNER_ENGINE_COULDNT_CHECK };
+    }
+    return STATUS_TAG[kind];
   }
   if (binding.window.utilization < 100) return { color: 'green', label: 'Available' };
   const resetsAt = binding.window.resetsAt;
@@ -787,13 +792,18 @@ function EngineRow({
   // Add account and Sign in would — the accounts stay as they are, and run again once a check passes.
   const regionBlocked = engine === 'claude' && claudeRegionBlocked(runner);
   const regionCheck = useClaudeRegionCheckAgain(runner);
-  // Nothing here signs OpenCode in, so the row says what does. Only once there is a CLI on the
-  // machine to run it against: an install that hasn't happened yet has no sign-in to point at.
-  const openCodeHint = loginEngine === null && health?.installed
-    ? <>
-        Run <code>opencode auth login</code> on that machine, or use a configured key — OpenCode's
-        sign-in is provider-specific, so it can't be driven from here.
-      </>
+  // Nothing here signs OpenCode in, so the row explains how it runs. Hidden once local `opencode auth`
+  // is signed in, and before a CLI is installed on the machine.
+  const openCodeHint = loginEngine === null && health?.installed && kind !== 'in'
+    ? health.openCodeOrbitKeys
+      ? <>
+          Runs on your configured API keys. For OpenCode&apos;s own providers, run{' '}
+          <code>opencode auth login</code> on that machine.
+        </>
+      : <>
+          Add a provider API key, or run <code>opencode auth login</code> on that machine — OpenCode&apos;s
+          sign-in is provider-specific, so it can&apos;t be driven from here.
+        </>
     : null;
   const offline = !runner.online;
   const navigate = useNavigate();
@@ -977,7 +987,7 @@ function EngineRow({
         </>
       ) : (
         // A build Orbit doesn't run says which it is; nothing it would answer about a sign-in matters.
-        <>{cursorBlocked ? versionOf(engine, health) : metaFor(kind, engine, health, loginEngine !== null)}</>
+        <>{cursorBlocked ? versionOf(engine, health) : metaFor(kind, engine, health)}</>
       )}
       {/* Whether this CLI is being kept current, next to what it currently is — the two
           halves of the same question, and useless apart. */}
@@ -1071,7 +1081,7 @@ function EngineRow({
           {signOut.pending ? (
             <div className="re-status"><Badge tone="info" icon={<LoadingOutlined />}>{RUNNER_DEFAULT_SIGNING_OUT}</Badge></div>
           ) : (
-            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? 'Signed in' : undefined} status={antigravity?.supported === false ? { color: 'orange', label: 'Update runner' } : statusOf(kind, quota, now, loginEngine !== null)} />
+            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? 'Signed in' : undefined} status={antigravity?.supported === false ? { color: 'orange', label: 'Update runner' } : statusOf(kind, quota, now, loginEngine !== null, health)} />
           )}
           {envKey ? <div className="re-quota re-meta">env key · runs on your Gemini key</div> : <QuotaCell kind={kind} quota={quota} signIn={loginEngine !== null} />}
         </>

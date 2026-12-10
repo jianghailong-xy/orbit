@@ -34,8 +34,8 @@ final class MenuBarWiringTests: XCTestCase {
                       && content.contains("Open Orbitd") && content.contains("New Session…")
                       && content.contains("Search Sessions…") && content.contains("Quit Orbitd"),
                       "MenuBarContent must expose the Orbitd brand title and core launch/quit actions")
-        XCTAssertTrue(content.contains("Start Runner") && content.contains("Restart") && content.contains("Stop"),
-                      "RunnerTraySection must expose context-aware runner controls")
+        XCTAssertTrue(content.contains("Connect this Mac") && content.contains("Restart") && content.contains("Stop"),
+                      "RunnerTraySection must expose context-aware local-Mac controls")
         XCTAssertTrue(content.contains("private enum MenuBarPalette"),
                       "Dynamic colors must stay hoisted as static constants in MenuBarPalette")
     }

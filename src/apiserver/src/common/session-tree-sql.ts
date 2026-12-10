@@ -127,6 +127,18 @@ export function runnerSubagentSlots(runnerIdSql: Prisma.Sql): Prisma.Sql {
   )`;
 }
 
+/**
+ * How many SubAgents are currently waiting in FIFO order for a slot on this runner,
+ * reported on each beat into runner_presence.queued_subagent_run_ids (migration 2267).
+ */
+export function runnerQueuedSubagents(runnerIdSql: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`COALESCE(
+    (SELECT cardinality(p."queued_subagent_run_ids")::int FROM "runner_presence" p
+      WHERE p."runner_id" = ${runnerIdSql}),
+    0
+  )`;
+}
+
 /** Active turns already held by a batch run. Same active-turn semantics, user-chosen cap. */
 export function batchActiveTurns(sessionAlias: string): Prisma.Sql {
   const s = Prisma.raw(sessionAlias);

@@ -173,6 +173,8 @@ test('runner presence: an UNLOGGED table every heartbeat upserts, and the one so
       ['last_heard_at', 'timestamp without time zone', 'YES'],
       // 2254: how many runner maxConcurrent slots executing SubAgents currently hold (runners/runner-subagent-slots.spec.ts).
       ['subagent_slots', 'integer', 'NO'],
+      // 2267: SubAgent run IDs waiting in FIFO order for a slot on this runner.
+      ['queued_subagent_run_ids', 'ARRAY', 'NO'],
     ]);
     const { rows: [pk] } = await sql.query(
       `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'runner_presence_pkey'`,

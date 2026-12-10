@@ -204,7 +204,7 @@ struct CollapsedRailWorkspaceItem: View {
                     .frame(width: OrbitTokens.Sidebar.railAvatarSize, height: OrbitTokens.Sidebar.railAvatarSize)
                     .overlay(
                         Text(CollapsedRailLogic.monogram(for: name))
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.orbitLabel.weight(.semibold))
                             .foregroundStyle(selected ? Color.white : OrbitTokens.Palette.text2)
                     )
             }
@@ -248,7 +248,7 @@ struct CollapsedRailWorkspaceItem: View {
                 .accessibilityLabel("Session running")
         case .offline:
             Image(systemName: "wifi.slash")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.orbitMicroLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .padding(2)
                 .background(OrbitTokens.Palette.canvas, in: Circle())
@@ -257,7 +257,7 @@ struct CollapsedRailWorkspaceItem: View {
                 .accessibilityLabel(runnerLabel.isEmpty ? "Runner offline" : "\(runnerLabel) is offline")
         case .diskHeld:
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.warningSolid)
                 .background(OrbitTokens.Palette.canvas, in: Circle())
                 .padding(.trailing, 2)
@@ -289,7 +289,7 @@ struct CollapsedRailNeedsYouBadge: View {
 
     var body: some View {
         Text("\(count)")
-            .font(.system(size: 11, weight: .semibold))
+            .font(.orbitBadge.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(Color.white)
             .padding(.horizontal, 4)

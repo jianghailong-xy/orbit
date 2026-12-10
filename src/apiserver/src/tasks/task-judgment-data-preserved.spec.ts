@@ -3924,7 +3924,27 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
       // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
       // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
-      '2255_retire_v1_landing_checks'],
+      '2255_retire_v1_landing_checks',
+      // 2265 creates the new feishu_setup_session table (device-code staging) with its indexes and a
+      // foreign key to "user"; 2266 re-adds oauth_login_flow_provider_chk admitting 'apple' beside
+      // 'google'. Neither writes a row or names a preserved relation, trigger, function or DONE fence.
+      '2265_feishu_setup_session',
+      '2266_apple_web_login_flow',
+      // 2267 adds `runner_presence.queued_subagent_run_ids` (UUID[] NOT NULL DEFAULT '{}') and
+      // nullable `subagent_run.started_at` (TIMESTAMPTZ(3)); catalog-only on `runner_presence` and
+      // `subagent_run`, no task row, preserved relation, trigger, function, or DONE fence is named.
+      '2267_subagent_slot_queue',
+      // 2270 adds two columns to `session_guest` (a guest's daily ✦ Optimize count); no preserved relation,
+      // trigger, function or DONE fence changes.
+      '2270_session_guest_optimizer_uses',
+      // 2271 lets a SECRET owner request hold one grant per key: `owner_request_secret` gains `key_index` (INTEGER NOT
+      // NULL DEFAULT 0) and the nullable `acked_at`, and its unique key moves from (request_id) to (request_id,
+      // key_index). Only that table is altered; no row is written, no function, trigger or type is created, replaced or
+      // dropped, and no preserved relation or DONE fence is named.
+      '2271_owner_request_secret_keys',
+      // 2272 adds nullable `not_before_at` (TIMESTAMPTZ(3)) to `project_integration_job` for automatic CHECK_KILLED
+      // retry backoff; catalog-only, no row is written, no function, trigger or preserved relation is named.
+      '2272_integration_job_not_before'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

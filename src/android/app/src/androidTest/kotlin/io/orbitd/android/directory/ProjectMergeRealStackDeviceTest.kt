@@ -189,20 +189,6 @@ class ProjectMergeRealStackDeviceTest {
             record("GET promotions/merged (the merge)", "${merged.brief()} merged=${merged.obj("merged")}")
             assertEquals("the merge is the candidate pressed, at the SHA the card carried", second.text("sourceSha"), merged.text("sourceSha"))
 
-            // The merge in the project's Landings window (owner 2026-10-27), which the page's Landings row opens: one row with its round,
-            // opening in place to its receipt — the server's own record.
-            await(90_000) { runCatching { compose.onNodeWithTag("project-sessions-list").performScrollToNode(hasTestTag("landings-row")) }.isSuccess }
-            compose.onNodeWithTag("landings-row").performClick()
-            val row = SemanticsMatcher("a Landings window row") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("landing-row:") == true } and
-                hasText(PromotionCards.timelineDetail(merged), substring = true)
-            await(90_000) { runCatching { compose.onNodeWithTag("landings-window-list").performScrollToNode(row) }.isSuccess }
-            capture("a11d-stack-05-landings-window")
-            compose.onNode(row).performClick()
-            await { exists(hasTestTag("landing:receipt")) }
-            capture("a11d-stack-06-receipt")
-            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            await { exists(hasTestTag("project-sessions-list")) }
-
             // The coordinator conversation: the same merge as one line.
             compose.onNodeWithTag("project-sessions-list").performScrollToIndex(0)
             val coordinator = (api("GET", "/sessions/${main.text("coordinatorSessionId")}") as JsonObject).text("title")!!

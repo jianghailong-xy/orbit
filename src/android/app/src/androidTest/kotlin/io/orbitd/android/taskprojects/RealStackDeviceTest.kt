@@ -695,31 +695,6 @@ class RealStackDeviceTest {
         capture("stack-run-press-1-ran")
     }
 
-    /** A11-10: the landing row opens the jobs in flight, and the landing whose runner stopped reporting is retried from its row —
-     * the server ends that generation and queues the next, retried by the owner. Needs `setup.sh stuck` first (it leaves the
-     * stack runner stopped until `setup.sh unstick`). */
-    @Test fun s20_aLandingThatStoppedReportingIsRetriedFromItsJob() = journey("stack-landing-retry") {
-        val stuck = project("landingStuck"); val id = stuck.text("id")!!; val jobId = stuck.text("jobId")!!
-        fun inFlight() = get("/projects/$id/integration").jsonObject.objects("inFlightJobs")
-        record("GET /projects/$id/integration → inFlightJobs", inFlight().map {
-            "${it.text("jobId")} ${it.text("kind")} ${it.text("state")} ${it.text("phase")} timedOut=${it["timedOut"]} retryable=${it["retryable"]} generation=${it["generation"]} limit=${it["limitSeconds"]}s"
-        })
-        assertEquals(true, inFlight().single { it.text("jobId") == jobId }.flag("retryable"))
-        signIn(); open("orbit-project:$id"); awaitTag("project-detail"); awaitIn("project-detail", stuck.text("title")!!)
-        awaitScrollTo("project-detail", hasTestTag("landing-card"), 60_000)
-        compose.onNodeWithTag("landing-head:timed-out", useUnmergedTree = true).assertExists()
-        capture("stack-landing-0-card")
-        tap("landing-card:body", "project-detail"); awaitTag("landing-jobs-sheet")
-        compose.onNodeWithTag("landing-job:$jobId:retry").assertTextEquals(ProjectPage.landingRetry)
-        capture("stack-landing-1-jobs")
-        tap("landing-job:$jobId:retry")
-        compose.waitUntil(60_000) { inFlight().none { it.text("jobId") == jobId } }
-        val next = inFlight().single { it.text("kind") == "LAND_TASK" }
-        record("after Retry", "${next.text("jobId")} ${next.text("state")} generation=${next["generation"]} retriedBy=${next.text("retriedBy")}")
-        assertEquals("OWNER", next.text("retriedBy")); assertEquals(2, next.number("generation"))
-        awaitText("Generation 2 · retried by you at"); capture("stack-landing-2-retried")
-    }
-
     // MARK: A08c · a batch create's review and a merge-check change, answered on cards the stack runner's own doors filed
     // (scripts/a11-stack/seed-a08c.mjs, from the main project's coordinator session). The answer is read back from the server here;
     // finish-a08c.mjs then plays the runner's part (the batch created, the check written) and reads that back.

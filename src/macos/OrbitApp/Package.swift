@@ -20,9 +20,9 @@ let package = Package(
                 .product(name: "OrbitKit", package: "OrbitKit"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
-            // The Mermaid build src/web/package.json pins, which draws a wiki document's diagrams (Views/WikiDiagram.swift),
+            // The beautiful-mermaid build src/web/package.json pins, which draws a wiki document's diagrams (Views/WikiDiagram.swift),
             // and its license. build-dmg.sh copies both into the app; the iOS project takes them in with the shared sources.
-            resources: [.copy("Resources/mermaid.min.js"), .copy("Resources/mermaid-LICENSE.txt")]
+            resources: [.copy("Resources/beautiful-mermaid.min.js"), .copy("Resources/beautiful-mermaid-LICENSE.txt")]
         ),
         // Share to Orbit's macOS Share-menu extension (docs/share-to-orbit-design.md §3.3). SPM has no
         // app-extension product, so this is an executable whose main hands over to Foundation's

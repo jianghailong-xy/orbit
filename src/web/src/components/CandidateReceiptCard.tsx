@@ -213,7 +213,6 @@ export function CandidateReceiptCard({
   projectId,
   variant,
   onOpenSession,
-  onOpenLog,
   onSettled,
   now = Date.now(),
   defaultExpanded,
@@ -222,7 +221,6 @@ export function CandidateReceiptCard({
   projectId: string;
   variant: 'inline' | 'window';
   onOpenSession?: (sessionId: string) => void;
-  onOpenLog?: (jobId: string) => void;
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
@@ -307,10 +305,6 @@ export function CandidateReceiptCard({
   const hasVerifiedWiki = Boolean(candidate.plan?.wikiSourcesUsed.some((w) => w.verified));
   const isHighRisk = candidate.plan?.riskLevel === 'HIGH';
 
-  const landingsHref = candidate.landingSessionId
-    ? `/sessions/${encodeId(candidate.landingSessionId)}`
-    : `/projects/${encodeId(projectId)}`;
-
   // ── Auto-collapsed compact settled receipt in Coordinator Chat (§11.3) ───────────────────────
   if (variant === 'inline' && isLanded && !expanded) {
     const summaryParts = [
@@ -347,19 +341,6 @@ export function CandidateReceiptCard({
             <button type="button" className="candidate-link-btn" onClick={() => setExpanded(true)}>
               {`${COPY.EXPAND} ⌄`}
             </button>
-            {candidate.landingSessionId && onOpenSession ? (
-              <button
-                type="button"
-                className="candidate-link-btn"
-                onClick={() => onOpenSession(candidate.landingSessionId!)}
-              >
-                {`${COPY.LANDINGS} ›`}
-              </button>
-            ) : (
-              <AppLink className="candidate-link-btn" to={landingsHref}>
-                {`${COPY.LANDINGS} ›`}
-              </AppLink>
-            )}
           </span>
         </div>
         {summaryParts.length > 0 ? (
@@ -558,23 +539,6 @@ export function CandidateReceiptCard({
                 </div>
                 <div className="candidate-step-right">
                   {stepDur ? <span>{stepDur}</span> : null}
-                  {step.kind === 'SHELL' && step.integrationJobId ? (
-                    onOpenLog ? (
-                      <button
-                        type="button"
-                        className="candidate-link-btn"
-                        onClick={() => onOpenLog(step.integrationJobId!)}
-                      >
-                        {`${COPY.LOG} ›`}
-                      </button>
-                    ) : candidate.landingSessionId ? (
-                      <SessionLinkAction
-                        sessionId={candidate.landingSessionId}
-                        label={`${COPY.LOG} ›`}
-                        onOpenSession={onOpenSession}
-                      />
-                    ) : null
-                  ) : null}
                   {step.kind === 'AGENT_CHECK' && step.verifierSessionId ? (
                     <SessionLinkAction
                       sessionId={step.verifierSessionId}
@@ -642,11 +606,6 @@ export function CandidateReceiptCard({
                   {`${COPY.COLLAPSE} ⌃`}
                 </button>
               ) : null}
-              {variant === 'inline' ? (
-                <AppLink className="candidate-link-btn" to={landingsHref}>
-                  {`${COPY.LANDINGS} ›`}
-                </AppLink>
-              ) : null}
             </span>
           </>
         ) : isAwaiting ? (
@@ -703,11 +662,6 @@ export function CandidateReceiptCard({
         ) : (
           <>
             <span>{treeSha7 ? `candidate tree ${treeSha7} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch)}</span>
-            {variant === 'inline' ? (
-              <AppLink className="candidate-link-btn" to={landingsHref}>
-                {`${COPY.OPEN_LANDINGS} ›`}
-              </AppLink>
-            ) : null}
           </>
         )}
       </div>

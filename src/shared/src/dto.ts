@@ -956,6 +956,9 @@ export interface RunnerHeartbeatRequest {
    *  currently occupy beyond active session turns (sessionPool.subagentSlots). Kept on the runner's
    *  presence row with each beat and counted against runner.maxConcurrent; absent (0) on older runners. */
   subagentSlots?: number;
+  /** SubAgent run IDs currently waiting in FIFO order for a concurrency slot on this runner
+   *  (sessionPool.queuedSubagentRunIDs). Kept on the runner's presence row; absent when empty or on older runners. */
+  queuedSubagentRunIds?: string[];
   /** For each session this process supervises, what is executing in it right now, stated whole (plan step 1.6): the
    *  control plane replaces the session's inferred sets with the ones an entry gives, for sessions assigned to this
    *  runner, open and leased to this process (runners/runner-executing-sets.ts). A set an entry leaves out, a session
@@ -2703,8 +2706,12 @@ export interface RunnerEngineHealth {
   kimiRegion?: KimiRegion;
   /** OpenCode only: `opencode auth list` listed no provider key, neither in its auth store nor in its
    *  environment. `auth` stays `unknown`: OpenCode runs its own free models without a key, and a key in
-   *  its config file is not listed. Absent otherwise, and from an older runner. */
+   *  its config file is not listed. Absent otherwise, when the owner has Orbit keys that run on OpenCode,
+   *  and from an older runner. */
   openCodeNoKey?: true;
+  /** OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
+   *  (set by the server on runner views when local `auth` is not `yes`; never sent by runners or stored). */
+  openCodeOrbitKeys?: true;
   /** Codex, Claude Code, Antigravity, Kimi Code and Cursor CLI: the Default the owner removed from
    *  Orbit on this runner (`DELETE /runners/:id/accounts/:engine/default`), which `POST
    *  /runners/:id/accounts/:engine/default/restore` brings back. Present only while the runner reports
@@ -3297,6 +3304,22 @@ export interface SubagentFallbackResponse {
   exec: AgentExecConfig;
 }
 
+/** A RUNNING SubAgent run currently waiting in a runner's FIFO slot queue before starting. */
+export interface SubagentSlotWait {
+  /** The runner's display name (or workspace name) holding the queue. */
+  runnerName: string | null;
+  /** Currently occupied slots on that runner (active turns + bg jobs + executing SubAgents). */
+  active: number;
+  /** The runner's maxConcurrent limit. */
+  limit: number;
+  /** 1-based FIFO position in the runner's subagent queue; null when position is not yet known. */
+  position: number | null;
+  /** Total SubAgents currently queued on that runner (at least 1 when queued). */
+  queuedTotal: number;
+  /** ISO timestamp when the run entered the queue (the run's createdAt). */
+  since: string;
+}
+
 /**
  * One SubAgent run as a client reads it (`GET /sessions/:id/subagents`), keyed by the `delegate` call it
  * belongs to: what the transcript's SubAgent block shows beside the call — tier, model, Why, time and cost.
@@ -3348,7 +3371,12 @@ export interface SubagentRunView {
   label: string | null;
   phase: string | null;
   createdAt: string;
+  /** When execution actually started (claimedAt for remote runs, or when a queued local run got a slot).
+   *  Absent or null on older rows and while still waiting for a slot. */
+  startedAt?: string | null;
   endedAt: string | null;
+  /** Non-null while status === 'RUNNING' and the run is waiting for a free slot in the runner's FIFO pool. */
+  slotWait?: SubagentSlotWait | null;
 }
 
 /**
@@ -3884,6 +3912,8 @@ export interface SubagentRunUpdateRequest {
   status: SubagentRunStatus;
   /** The parent is owed a wake when the run ends; the server files it (`<orbit-subagent-finished>`). */
   wake?: boolean;
+  /** Local SubAgent left the runner's FIFO slot queue and began executing (with status === 'RUNNING'). */
+  started?: boolean;
   /** What was handed back to the parent, truncated by the server. */
   resultSummary?: string;
   /** Paths the child's edit tools wrote, as the runner collected them. */
@@ -4427,6 +4457,8 @@ export interface SessionSlotWait {
   active: number;
   heldByJobs: number;
   limit: number;
+  /** How many SubAgents are waiting ahead in FIFO on the runner; absent or 0 when none. */
+  queuedSubagents?: number;
 }
 
 /** The session's status after a slot return: RUNNING when a turn in flight kept the slot, which the runner keeps too. */
@@ -5286,6 +5318,8 @@ export interface IntegrationCheckResult extends Omit<IntegrationCheckSpec, 'time
   reason?: string;
   exitCode: number | null;
   timedOut: boolean;
+  /** True when the check (or a process in its tree) ended by SIGKILL / exit 137 or an observed OOM kill. */
+  killed?: boolean;
   durationMs: number;
   /** The last 16 KB of combined output — what a person reads to know why it is red. */
   outputTail: string;
@@ -5573,6 +5607,12 @@ export interface IntegrationJobResultRequest {
   sourceFullyApplied?: boolean | null;
   /** How many files the merge would change, for the card the owner reads (§3.2). */
   filesChanged?: number | null;
+  /** With PREPARE_CANDIDATE READY: repo-relative changed file paths between baseSha and candidateCommitSha. */
+  changedPaths?: string[];
+  /** With PREPARE_CANDIDATE READY: bounded git diff --stat summary. */
+  diffStat?: string | null;
+  /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
+  diffExcerpt?: string | null;
   checks?: IntegrationCheckResult[];
   conflicts?: string[];
   errorCode?: string | null;
@@ -5928,6 +5968,22 @@ export interface ProjectLandingPolicyDto {
   updatedAt: string | null;
 }
 
+/**
+ * The project's landing policy row as `project_get` and `project_landing_get` serve it beside
+ * their own facts: null when the project has no `ProjectLandingPolicy` row. `confirmedAt` null is
+ * a draft not yet sealed at Start. The full view stays on `GET /projects/:id/landing-policy`.
+ */
+export interface ProjectLandingPolicySummary {
+  policyRevision: number;
+  authority: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails: HardGuardrailSpec[];
+  /** Effective upstream ref, resolved as `ProjectLandingPolicyDto.upstreamRef` is. */
+  upstreamRef: string;
+  confirmedAt: string | null;
+  updatedAt: string;
+}
+
 /** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
 export interface ShellInspectionStep {
   kind: 'SHELL';
@@ -6070,6 +6126,8 @@ export interface DeclineOrCancelLandingCandidateBody {
 /** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
 export interface ProjectLandingsResponse {
   projectId: string;
+  /** The project's current landing policy, the ruler these candidates are judged against. */
+  landingPolicy: ProjectLandingPolicySummary | null;
   candidates: ProjectLandingCandidateDto[];
 }
 

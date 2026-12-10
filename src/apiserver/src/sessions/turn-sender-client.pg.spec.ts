@@ -175,10 +175,6 @@ test('each turn says which client sent it, on the events page and the SSE, and n
   );
 
   const login: AuthUser = { userId: ownerId, email: 'owner@x.invalid', credential: { kind: 'LOGIN' } };
-  const terminal: AuthUser = {
-    userId: ownerId, email: 'owner@x.invalid',
-    credential: { kind: 'TERMINAL', terminalId: randomUUID(), runnerId, machineName: 'build-box' },
-  };
 
   /** `POST /sessions/:id/turns` as Express hands it the credential, the body and the two headers. */
   async function ownerSend(
@@ -336,10 +332,6 @@ test('each turn says which client sent it, on the events page and the SSE, and n
     { door: 'iOS without a device header', send: (to) => ownerSend(login, to, 'ios/1.7.0', undefined), want: { client: 'ios' } },
     { door: 'Mac', send: (to) => ownerSend(login, to, 'macos/1.8.0', undefined), want: { client: 'macos' } },
     { door: 'Android', send: (to) => ownerSend(login, to, 'android/1.8.0', undefined), want: { client: 'android' } },
-    {
-      door: 'TERMINAL credential', send: (to) => ownerSend(terminal, to, undefined, undefined),
-      want: { client: 'terminal', machineName: 'build-box' },
-    },
     {
       door: 'session_send',
       send: async (to) => {

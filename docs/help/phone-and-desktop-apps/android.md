@@ -2,18 +2,18 @@
 title: Orbit on Android
 summary: Install the APK, sign in to your server, and follow your agents from an Android phone.
 category: phone-and-desktop-apps
-routes: []
+routes: [/download]
 errors: []
 platforms: [android]
 common: false
-updated: 2026-11-17
+updated: 2026-12-10
 ---
 
 The Android app shows the same account as the web: workspaces and sessions, projects, tasks and lists, the wiki, watches and machines. It needs Android 10 or later.
 
 ## Install it
 
-Each Orbit release attaches a signed APK, `orbit-android-<version>.apk`, to its GitHub Release. Download it on the phone and open it; Android asks you to allow installing apps from that source once. After that, the app offers new versions itself.
+Open [Download Orbit](orbit:/download) on your phone — or scan the QR code from a computer — to download the latest signed stable APK (`orbit-android-<version>.apk`). Open it to install; Android asks you to allow installing apps from that source once. After that, the app offers new versions itself.
 
 ## Sign in
 
@@ -22,7 +22,7 @@ Each Orbit release attaches a signed APK, `orbit-android-<version>.apk`, to its 
 
 ## Settings
 
-**Settings** starts with **Machines & models**, then **Preferences** (Sessions, Notifications, Appearance), **Account** (Email, Instance, Shared links, Access tokens, Change password, Admin for administrators), **About** and **Sign out**. Terminals asking to sign in are approved on their machine's page under **Machines & models**, where approved terminals are listed with **Revoke**; a new request shows a one-time **Approve a terminal** toast.
+**Settings** starts with **Machines & models**, then **Preferences** (Sessions, Notifications, Appearance), **Account** (Email, Instance, Shared links, Access tokens, Change password, Admin for administrators), **About** and **Sign out**.
 
 ::: platform android
 

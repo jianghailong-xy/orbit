@@ -5,6 +5,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -135,6 +136,7 @@ const (
 	typePing    = 14
 	typePong    = 15
 	typeEnd     = 16
+	typeDrain   = 17
 )
 
 const (
@@ -157,6 +159,8 @@ const (
 	opFsync    = 17
 	opFsyncdir = 18
 	opStatfs   = 19
+	opBulkwrite  = 20
+	opBulkunlink = 21
 )
 
 const (
@@ -170,13 +174,14 @@ var opNames = map[int]string{
 	opWrite: "WRITE", opCreate: "CREATE", opMkdir: "MKDIR", opSymlink: "SYMLINK",
 	opUnlink: "UNLINK", opRmdir: "RMDIR", opRename: "RENAME", opSetattr: "SETATTR",
 	opFsync: "FSYNC", opFsyncdir: "FSYNCDIR", opStatfs: "STATFS",
+	opBulkwrite: "BULKWRITE", opBulkunlink: "BULKUNLINK",
 }
 
 var typeNames = map[int]string{
 	typeOpen: "OPEN", typeReady: "READY", typeRequest: "REQUEST", typeReply: "REPLY",
 	typeChange: "CHANGE", typeTrust: "TRUST", typeMode: "MODE", typeBarrier: "BARRIER",
 	typeCancel: "CANCEL", typeHello: "HELLO", typeProve: "PROVE", typeAccept: "ACCEPT",
-	typeRefuse: "REFUSE", typePing: "PING", typePong: "PONG", typeEnd: "END",
+	typeRefuse: "REFUSE", typePing: "PING", typePong: "PONG", typeEnd: "END", typeDrain: "DRAIN",
 }
 
 func msg(typ, op int, flags uint32, id, floor, seq uint64, body *buf) []byte {
@@ -277,11 +282,24 @@ type macVec struct {
 	Macr    string `json:"macr"`
 }
 
+// tlsKeyVec is the direct transport's key derivation (README §11): each seed, and the Ed25519
+// public key it makes.
+type tlsKeyVec struct {
+	Name         string `json:"name"`
+	K            string `json:"k"`
+	MountID      string `json:"mountId"`
+	DaemonSeed   string `json:"daemonSeed"`
+	DaemonPublic string `json:"daemonPublic"`
+	RunnerSeed   string `json:"runnerSeed"`
+	RunnerPublic string `json:"runnerPublic"`
+}
+
 type vectorFile struct {
 	Version        int          `json:"version"`
 	Messages       []messageVec `json:"messages"`
 	ProtocolErrors []errorVec   `json:"protocolErrors"`
 	MACVectors     []macVec     `json:"macVectors"`
+	TLSKeyVectors  []tlsKeyVec  `json:"tlsKeyVectors"`
 }
 
 func flagNames(flags uint32) []string {
@@ -596,6 +614,10 @@ func main() {
 	b = &buf{}
 	b.attrs(fileAttrs(0o40755, 2, 4096))
 	addReply("reply-mkdir", "REPLY MKDIR: attributes.", 0, opMkdir, 0, 14, b, nil)
+	b = &buf{}
+	b.attrs(fileAttrs(0o40755, 2, 4096))
+	b.gen(unsettledGen(0x801, 1008, 4096))
+	addReply("reply-mkdir-generation", "REPLY MKDIR to a daemon that announced mkdir-generation (README, amendment 2026-12-10): attributes and the new directory's (unsettled) generation.", 0, opMkdir, 0, 14, b, &expectVec{Settled: boolp(false)})
 
 	// REQUEST / REPLY SYMLINK
 	b = &buf{}
@@ -607,6 +629,10 @@ func main() {
 	b = &buf{}
 	b.attrs(fileAttrs(0o120777, 1, 7))
 	addReply("reply-symlink", "REPLY SYMLINK: attributes.", 0, opSymlink, 0, 15, b, nil)
+	b = &buf{}
+	b.attrs(fileAttrs(0o120777, 1, 7))
+	b.gen(unsettledGen(0x801, 1009, 7))
+	addReply("reply-symlink-generation", "REPLY SYMLINK to a daemon that announced mkdir-generation (README, amendment 2026-12-10): attributes and the new link's (unsettled) generation.", 0, opSymlink, 0, 15, b, &expectVec{Settled: boolp(false)})
 
 	// REQUEST / REPLY UNLINK
 	b = &buf{}
@@ -616,6 +642,60 @@ func main() {
 	add("request-unlink", "REQUEST UNLINK: parent, name, the target's expected file id.",
 		typeRequest, opUnlink, 0, 16, 16, 0, b, nil)
 	addReply("reply-unlink", "REPLY UNLINK: empty success body.", 0, opUnlink, 0, 16, &buf{}, nil)
+
+	// REQUEST / REPLY BULKWRITE (W4 amendment 2026-12-10): two new files of one directory, the second
+	// with a folded SETATTR (a mode and a literal mtime); the reply refuses the first.
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(2)
+	b.u8str("a.txt")
+	b.u32(0o100644)
+	b.u8(0) // exclusive
+	b.u8(1) // truncate
+	b.u32(0)
+	b.u32(0)
+	b.u8(0)
+	b.i64(0)
+	b.u8(0)
+	b.i64(0)
+	b.u32(5)
+	b.raw([]byte("hello"))
+	b.u8str("b.sh")
+	b.u32(0o100644)
+	b.u8(1) // exclusive
+	b.u8(0)
+	b.u32(0x2 | 0x8) // mode | mtime
+	b.u32(0o755)
+	b.u8(0)
+	b.i64(0)
+	b.u8(1) // mtime: a time
+	b.i64(1700000500_000000000)
+	b.u32(0)
+	add("request-bulkwrite", "REQUEST BULKWRITE: a directory and up to 256 new files, each with CREATE's mode and flags, a folded SETATTR (valid mask of mode, atime and mtime) and its data from offset 0 (README, amendment W4).",
+		typeRequest, opBulkwrite, 0, 22, 22, 0, b, &expectVec{DataBytes: 5})
+	b = &buf{}
+	b.u16(2)
+	b.u32(13) // EACCES
+	b.u32(0)
+	b.attrs(fileAttrs(0o100755, 1, 0))
+	b.gen(unsettledGen(0x801, 1010, 0))
+	addReply("reply-bulkwrite", "REPLY BULKWRITE: one result per file in the request's order: an errno, and for a written file its attributes and generation.", 0, opBulkwrite, 0, 22, b, &expectVec{Settled: boolp(false)})
+
+	// REQUEST / REPLY BULKUNLINK (W4 amendment 2026-12-10)
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(2)
+	b.u8str("old.go")
+	b.fileid(fidA)
+	b.u8str("older.go")
+	b.fileid(fidB)
+	add("request-bulkunlink", "REQUEST BULKUNLINK: a directory and up to 256 names, each with the target's expected file id (README, amendment W4).",
+		typeRequest, opBulkunlink, 0, 23, 23, 0, b, nil)
+	b = &buf{}
+	b.u16(2)
+	b.u32(0)
+	b.u32(2) // ENOENT
+	addReply("reply-bulkunlink", "REPLY BULKUNLINK: one errno per name in the request's order.", 0, opBulkunlink, 0, 23, b, nil)
 
 	// REQUEST / REPLY RMDIR
 	b = &buf{}
@@ -743,6 +823,10 @@ func main() {
 	add("barrier", "BARRIER with id 7: empty body; the daemon answers with the same id (README §3).",
 		typeBarrier, 0, 0, 7, 0, 0, &buf{}, nil)
 
+	// DRAIN (write-behind amendment 2026-12-10: empty body, id 0 enables, nonzero drains).
+	add("drain", "DRAIN with id 3: empty body; the daemon answers with the same id once drained.",
+		typeDrain, 0, 0, 3, 0, 0, &buf{}, nil)
+
 	// CANCEL
 	add("cancel", "CANCEL of request 19 (README §6.4.4 of the plan).",
 		typeCancel, 0, 0, 19, 19, 46, &buf{}, nil)
@@ -807,8 +891,8 @@ func main() {
 	unk[0] = 99
 	addErr("unknown-type", "UNKNOWN_TYPE", unk)
 
-	// UNKNOWN_OP: a REQUEST with op 20 — how a hostile daemon's LINK arrives (README §4).
-	addErr("unknown-op-link", "UNKNOWN_OP", msg(typeRequest, 20, 0, 30, 30, 46, &buf{}))
+	// UNKNOWN_OP: a REQUEST with op 22 — how a hostile daemon's LINK arrives (README §4).
+	addErr("unknown-op-link", "UNKNOWN_OP", msg(typeRequest, 22, 0, 30, 30, 46, &buf{}))
 
 	// MALFORMED_PATH: a component "..".
 	b = &buf{}
@@ -824,6 +908,30 @@ func main() {
 	}
 	b.fileid(fidA)
 	addErr("malformed-path-count", "MALFORMED", msg(typeRequest, opGetattr, 0, 32, 32, 46, b))
+
+	// MALFORMED: a BULKUNLINK of no names (a batch carries 1 to 256 entries, W4).
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(0)
+	addErr("malformed-bulk-empty", "MALFORMED", msg(typeRequest, opBulkunlink, 0, 33, 33, 46, b))
+
+	// MALFORMED: a BULKWRITE file over 256 KiB (W4).
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(1)
+	b.u8str("big.bin")
+	b.u32(0o100644)
+	b.u8(0)
+	b.u8(0)
+	b.u32(0)
+	b.u32(0)
+	b.u8(0)
+	b.i64(0)
+	b.u8(0)
+	b.i64(0)
+	b.u32(256<<10 + 1)
+	b.raw(make([]byte, 256<<10+1))
+	addErr("malformed-bulkwrite-file", "MALFORMED", msg(typeRequest, opBulkwrite, 0, 34, 34, 46, b))
 
 	// Id-table scenarios (README §8, plan §6.4.2).
 	scen := func(name, code string, floor, highest uint64, tableN int, incoming uint64, sameDigest bool) {
@@ -880,6 +988,20 @@ func main() {
 		})
 	}
 
+	// ---- The direct transport's keys (README §11) ----
+	for i, k := range [][]byte{vecK, bytes32(0xa0)} {
+		ds, rs := keySeed(k, "orbit-mount/1 tls daemon", vecMountID), keySeed(k, "orbit-mount/1 tls runner", vecMountID)
+		vf.TLSKeyVectors = append(vf.TLSKeyVectors, tlsKeyVec{
+			Name:         fmt.Sprintf("tls-keys-%d", i+1),
+			K:            hex.EncodeToString(k),
+			MountID:      hex.EncodeToString(vecMountID),
+			DaemonSeed:   hex.EncodeToString(ds),
+			DaemonPublic: hex.EncodeToString(ed25519.NewKeyFromSeed(ds).Public().(ed25519.PublicKey)),
+			RunnerSeed:   hex.EncodeToString(rs),
+			RunnerPublic: hex.EncodeToString(ed25519.NewKeyFromSeed(rs).Public().(ed25519.PublicKey)),
+		})
+	}
+
 	out, err := json.MarshalIndent(vf, "", "  ")
 	if err != nil {
 		panic(err)
@@ -891,8 +1013,16 @@ func main() {
 	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
 		panic(err)
 	}
-	fmt.Printf("wrote %s: %d messages, %d protocol errors, %d MAC vectors\n",
-		path, len(vf.Messages), len(vf.ProtocolErrors), len(vf.MACVectors))
+	fmt.Printf("wrote %s: %d messages, %d protocol errors, %d MAC vectors, %d TLS key vectors\n",
+		path, len(vf.Messages), len(vf.ProtocolErrors), len(vf.MACVectors), len(vf.TLSKeyVectors))
+}
+
+// keySeed computes HMAC-SHA256(K, label ‖ id), the seed of one end's Ed25519 key (README §11).
+func keySeed(k []byte, label string, id []byte) []byte {
+	h := hmac.New(sha256.New, k)
+	h.Write([]byte(label))
+	h.Write(id)
+	return h.Sum(nil)
 }
 
 // hmacSum computes HMAC-SHA256(K, label ‖ id ‖ epoch ‖ a ‖ b) with the epoch as a big-endian u64

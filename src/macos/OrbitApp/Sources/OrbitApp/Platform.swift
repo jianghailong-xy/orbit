@@ -382,6 +382,33 @@ extension View {
         #endif
     }
 
+    #if os(macOS)
+    /// macOS: handles bare `Esc` in the hosting window, yielding to attached sheets, modal windows,
+    /// visible interactive child panels (such as `OrbitMenu` or popovers), menu tracking loops,
+    /// and active IME compositions.
+    func onMacEscape(
+        isEnabled: @escaping () -> Bool,
+        onEscape: @escaping (NSWindow) -> Bool
+    ) -> some View {
+        self.background(MacEscapeKeyHook(isEnabled: isEnabled, onEscape: onEscape))
+    }
+
+    /// macOS: handles bare `↑` / `↓` in a focused composer field for shell-style history recall,
+    /// yielding when suppressed (e.g. slash menu open), during IME composition, with active text
+    /// selection, or when an overlay panel / menu owns arrows.
+    func onMacComposerHistoryArrow(
+        isFocused: @escaping () -> Bool,
+        isSuppressed: @escaping () -> Bool,
+        onStep: @escaping (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+    ) -> some View {
+        self.background(MacComposerHistoryKeyHook(
+            isFocused: isFocused,
+            isSuppressed: isSuppressed,
+            onStep: onStep
+        ))
+    }
+    #endif
+
     /// Pin a `Menu`'s label to a neutral tint on iOS. Because `borderlessMenuStyle()` is a no-op there
     /// (iOS has no borderless menu style), the fallback tints the whole label with the accent color
     /// like a button — which turned the composer's footer pickers and the `+` into a patchwork of
@@ -430,6 +457,19 @@ extension View {
     @ViewBuilder func dismissesKeyboardOnBackgroundTap() -> some View {
         #if os(iOS)
         self.background(KeyboardDismissInstaller())
+        #else
+        self
+        #endif
+    }
+
+    /// iOS: taps inside this view's bounds do not trigger the window-level background-tap keyboard
+    /// dismiss (`KeyboardDismissInstaller`). Attach to composer toolbar controls that present an
+    /// anchored menu or popover (`addMenu`, `modeMenu`, `modelMenu`) so touch-up does not lower the
+    /// keyboard out from under the presentation and leave it stranded at pre-collapse coordinates.
+    /// No-op on macOS.
+    @ViewBuilder func keepsKeyboardOpen() -> some View {
+        #if os(iOS)
+        self.background(KeyboardKeepOpenInstaller())
         #else
         self
         #endif
@@ -510,23 +550,37 @@ private struct WebWindowChrome: NSViewRepresentable {
     }
 
     private final class HookView: NSView {
+        /// Matches `MacChromeLayout`: places the three traffic lights at x = 20, 40, 60pt and
+        /// center_y = 30pt (the exact centerline of the 8pt-inset card's 44pt header band) so they
+        /// sit cleanly inside the flat interior of the 12pt-rounded card in both expanded and collapsed states.
+        private static let trafficLightLeadingX: CGFloat = 20
+        private static let trafficLightSpacing: CGFloat = 20
+        private static let trafficLightCenterYFromTop: CGFloat = 30
+        private static let unifiedToolbarID = NSToolbar.Identifier("orbit.unifiedTitlebar")
+
         var onFullScreenChange: ((Bool) -> Void)?
         var onFullScreenTransition: ((Bool) -> Void)?
         private weak var configuredWindow: NSWindow?
         private weak var cachedSplit: NSSplitView?
-        private let fullScreenObservers = ObserverBag()
+        private weak var observedTitlebarView: NSView?
+        private let windowObservers = ObserverBag()
+        private let titlebarObservers = ObserverBag()
         private var lastReportedFullScreen: Bool?
+        private var enteringFullScreen = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
-            // The split view is put in the window in the same pass; reach it once it is.
+            // The split view and titlebar subviews are put in the window in the same pass; reach them once they are.
             DispatchQueue.main.async { [weak self] in self?.apply() }
         }
 
         func apply() {
             guard let window else {
-                fullScreenObservers.clear()
+                windowObservers.clear()
+                titlebarObservers.clear()
+                observedTitlebarView = nil
+                enteringFullScreen = false
                 return
             }
             if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
@@ -536,48 +590,161 @@ private struct WebWindowChrome: NSViewRepresentable {
             if configuredWindow !== window {
                 configuredWindow = window
                 cachedSplit = nil
+                observedTitlebarView = nil
+                enteringFullScreen = false
                 window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
-                installFullScreenObservers(for: window)
+                installWindowObservers(for: window)
                 reportFullScreen(window.styleMask.contains(.fullScreen))
             }
+            let fullScreen = window.styleMask.contains(.fullScreen) || enteringFullScreen
+            syncUnifiedToolbar(for: window, fullScreen: fullScreen)
             if cachedSplit == nil, let content = window.contentView {
                 cachedSplit = Self.firstSplitView(in: content)
             }
             if let split = cachedSplit {
                 SplitDividerHiding.apply(to: split)
             }
+            positionTrafficLights(in: window)
         }
 
-        private func installFullScreenObservers(for window: NSWindow) {
+        /// Keeps the empty unified `NSToolbar` attached only in windowed mode, where it expands the
+        /// titlebar so traffic lights at `center_y = 30pt` are never clipped. In native fullscreen,
+        /// AppKit hoists any attached `NSToolbar` into a permanent opaque white `NSToolbarFullScreenWindow`
+        /// strip across the top of the window; detaching it lets macOS use its auto-hiding fullscreen
+        /// titlebar sheet with zero reserved top bar.
+        private func syncUnifiedToolbar(for window: NSWindow, fullScreen: Bool) {
+            if fullScreen {
+                if window.toolbar?.identifier == Self.unifiedToolbarID {
+                    window.toolbar = nil
+                }
+                return
+            }
+            if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
+            if window.toolbar == nil {
+                let toolbar = NSToolbar(identifier: Self.unifiedToolbarID)
+                toolbar.displayMode = .iconOnly
+                toolbar.showsBaselineSeparator = false
+                toolbar.allowsUserCustomization = false
+                window.toolbar = toolbar
+            } else if window.toolbar?.showsBaselineSeparator == true {
+                window.toolbar?.showsBaselineSeparator = false
+            }
+        }
+
+        private func installWindowObservers(for window: NSWindow) {
             let nc = NotificationCenter.default
-            fullScreenObservers.replace(with: [
-                nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+            windowObservers.replace(with: [
+                nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = true
+                        if let window {
+                            self?.syncUnifiedToolbar(for: window, fullScreen: true)
+                        }
                         self?.onFullScreenTransition?(true)
                         self?.reportFullScreen(true)
                     }
                 },
                 nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = false
                         self?.onFullScreenTransition?(false)
                         guard let window else { return }
-                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                        let fullScreen = window.styleMask.contains(.fullScreen)
+                        self?.syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+                        self?.reportFullScreen(fullScreen)
+                        if !fullScreen {
+                            self?.positionTrafficLights(in: window)
+                        }
                     }
                 },
                 nc.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = false
                         self?.onFullScreenTransition?(true)
                         self?.reportFullScreen(false)
                     }
                 },
                 nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.enteringFullScreen = false
                         self?.onFullScreenTransition?(false)
                         guard let window else { return }
-                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                        let fullScreen = window.styleMask.contains(.fullScreen)
+                        self?.syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+                        self?.reportFullScreen(fullScreen)
+                        self?.positionTrafficLights(in: window)
+                        DispatchQueue.main.async { [weak self, weak window] in
+                            guard let window else { return }
+                            self?.positionTrafficLights(in: window)
+                        }
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
                     }
                 }
             ])
+        }
+
+        private func installTitlebarObserver(for titlebarView: NSView, window: NSWindow) {
+            guard observedTitlebarView !== titlebarView else { return }
+            observedTitlebarView = titlebarView
+            titlebarView.postsFrameChangedNotifications = true
+            let nc = NotificationCenter.default
+            titlebarObservers.replace(with: [
+                nc.addObserver(forName: NSView.frameDidChangeNotification, object: titlebarView, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                }
+            ])
+        }
+
+        /// Anchors the three standard window buttons at `(x = 20, 40, 60; center_y = 30pt)` in windowed mode.
+        /// Skips repositioning in native fullscreen so macOS owns the hover-revealed fullscreen titlebar sheet.
+        private func positionTrafficLights(in window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            guard !enteringFullScreen else { return }
+            let buttons = [
+                window.standardWindowButton(.closeButton),
+                window.standardWindowButton(.miniaturizeButton),
+                window.standardWindowButton(.zoomButton)
+            ].compactMap { $0 }
+            guard buttons.count == 3, let superview = buttons[0].superview else { return }
+            installTitlebarObserver(for: superview, window: window)
+            guard superview.bounds.height >= 40 else { return }
+            for (index, button) in buttons.enumerated() {
+                let x = Self.trafficLightLeadingX + CGFloat(index) * Self.trafficLightSpacing
+                let height = button.frame.height
+                let y = superview.isFlipped
+                    ? Self.trafficLightCenterYFromTop - height / 2
+                    : superview.bounds.height - Self.trafficLightCenterYFromTop - height / 2
+                let origin = CGPoint(x: x, y: y.rounded())
+                if button.frame.origin != origin {
+                    button.setFrameOrigin(origin)
+                }
+            }
         }
 
         private func reportFullScreen(_ fullScreen: Bool) {
@@ -610,6 +777,79 @@ extension EnvironmentValues {
     var macWindowFullScreen: Bool {
         get { self[MacWindowFullScreenKey.self] }
         set { self[MacWindowFullScreenKey.self] = newValue }
+    }
+}
+
+/// Keeps every `NSScrollView` in Orbit on macOS's `.overlay` scroller style even when the host Mac
+/// has System Settings → "Show scroll bars" set to Always or has an external scroll-wheel mouse
+/// attached (under "Automatically based on mouse or trackpad", AppKit drops
+/// `NSScroller.preferredScrollerStyle` to `.legacy`, which stamps a 15pt opaque gray track and
+/// permanent thumb down every list, transcript, and side drawer).
+///
+/// Matches the web client's `.autohide-scrollbar` behavior: zero gutter at rest so list rows align
+/// flush with column headers, fading in a translucent overlay pill while scrolling or hovering.
+@MainActor
+enum MacOverlayScrollbars {
+    private static var installed = false
+
+    /// Installs the app-wide `.overlay` scroller policy (idempotent).
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let cls: AnyClass = NSScrollView.self
+        swizzle(
+            cls,
+            original: #selector(setter: NSScrollView.scrollerStyle),
+            replacement: #selector(NSScrollView.orbit_setScrollerStyle(_:))
+        )
+        swizzle(
+            cls,
+            original: #selector(NSView.viewDidMoveToWindow),
+            replacement: #selector(NSScrollView.orbit_viewDidMoveToWindow)
+        )
+    }
+
+    private static func swizzle(_ cls: AnyClass, original: Selector, replacement: Selector) {
+        guard let origMethod = class_getInstanceMethod(cls, original),
+              let replMethod = class_getInstanceMethod(cls, replacement) else { return }
+        // Add the original selector directly to `NSScrollView` if it was inherited from `NSView`
+        // so we never mutate `NSView`'s own implementation.
+        let added = class_addMethod(
+            cls,
+            original,
+            method_getImplementation(replMethod),
+            method_getTypeEncoding(replMethod)
+        )
+        if added {
+            class_replaceMethod(
+                cls,
+                replacement,
+                method_getImplementation(origMethod),
+                method_getTypeEncoding(origMethod)
+            )
+        } else {
+            method_exchangeImplementations(origMethod, replMethod)
+        }
+    }
+}
+
+private extension NSScrollView {
+    @objc func orbit_setScrollerStyle(_ style: NSScroller.Style) {
+        orbit_setScrollerStyle(.overlay)
+    }
+
+    @objc func orbit_viewDidMoveToWindow() {
+        orbit_viewDidMoveToWindow()
+        guard window != nil else { return }
+        if scrollerStyle != .overlay {
+            scrollerStyle = .overlay
+        }
+        if let v = verticalScroller, v.scrollerStyle != .overlay {
+            v.scrollerStyle = .overlay
+        }
+        if let h = horizontalScroller, h.scrollerStyle != .overlay {
+            h.scrollerStyle = .overlay
+        }
     }
 }
 
@@ -692,8 +932,22 @@ private struct TableHighlightRemover: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            // The list's own views are attached in the same pass; look once they are.
-            DispatchQueue.main.async { [weak self] in self?.apply() }
+            // Apply synchronously first so `selectionHighlightStyle = .none` is set before
+            // SwiftUI's OutlineListCoordinator populates and selects rows — flipping the style
+            // afterwards triggers AppKit's `_reloadTableForStyleDataChange`, re-firing
+            // `outlineViewSelectionDidChange` and forcing a redundant full-graph layout pass.
+            apply()
+            if cachedTable == nil, window != nil {
+                // Fallback when the list's own table attaches later in the same pass.
+                DispatchQueue.main.async { [weak self] in self?.apply() }
+            }
+        }
+
+        override func layout() {
+            super.layout()
+            if cachedTable == nil {
+                apply()
+            }
         }
 
         func apply() {
@@ -1042,7 +1296,645 @@ private struct MacArrowKeyHook: NSViewRepresentable {
         }
     }
 }
+
+/// Window-scoped AppKit key-event rules for bare `Esc` in macOS Settings (both the main window's
+/// in-app Settings shell and the native Settings window). Exposed internally so `OrbitAppTests`
+/// can verify real `NSEvent`, `NSWindow`, `NSPanel`, and `NSTextView` interactions directly.
+enum MacEscapeKeyHandling {
+    /// Virtual key code for the hardware Escape key (`kVK_Escape`).
+    static let escapeKeyCode: UInt16 = 53
+
+    /// Whether `event` is a non-repeating bare Escape key-down (no Command/Control/Option/Shift).
+    static func isBareEscape(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              !event.isARepeat,
+              event.keyCode == escapeKeyCode else { return false }
+        return event.modifierFlags.intersection(MacArrowKeyHandling.relevantModifiers).isEmpty
+    }
+
+    /// Whether `window` currently has an overlay (sheet, modal, interactive child panel like
+    /// `OrbitMenu` or a popover, or menu event-tracking loop) or an active IME composition that
+    /// owns Escape first. Non-interactive hover tooltips (`ignoresMouseEvents == true`) do not block.
+    @MainActor
+    static func shouldDeferEscape(
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode
+    ) -> Bool {
+        if runLoopMode == .eventTracking { return true }
+        if window.attachedSheet != nil || NSApp?.modalWindow != nil { return true }
+        if let children = window.childWindows,
+           children.contains(where: { $0 is NSPanel && $0.isVisible && !$0.ignoresMouseEvents }) {
+            return true
+        }
+        if let inputClient = window.firstResponder as? NSTextInputClient,
+           inputClient.hasMarkedText() {
+            return true
+        }
+        return false
+    }
+
+    /// Handles one bare Escape `keyDown` event in `window`.
+    @MainActor
+    static func handleEscape(
+        _ event: NSEvent,
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode,
+        isEnabled: () -> Bool,
+        onEscape: (NSWindow) -> Bool
+    ) -> Bool {
+        guard isBareEscape(event),
+              event.window === window,
+              !shouldDeferEscape(in: window, runLoopMode: runLoopMode),
+              isEnabled() else { return false }
+        return onEscape(window)
+    }
+}
+
+/// Installs a local `keyDown` monitor for bare `Esc` scoped to the hosting `NSWindow`, cleaning
+/// it up when the view leaves the window or is dismantled.
+private struct MacEscapeKeyHook: NSViewRepresentable {
+    let isEnabled: () -> Bool
+    let onEscape: (NSWindow) -> Bool
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(isEnabled: isEnabled, onEscape: onEscape)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.isEnabled = isEnabled
+        nsView.onEscape = onEscape
+        nsView.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class HookView: NSView {
+        var isEnabled: () -> Bool
+        var onEscape: (NSWindow) -> Bool
+        private var monitor: Any?
+
+        init(isEnabled: @escaping () -> Bool, onEscape: @escaping (NSWindow) -> Bool) {
+            self.isEnabled = isEnabled
+            self.onEscape = onEscape
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window else { return event }
+                    let handled = MacEscapeKeyHandling.handleEscape(
+                        event,
+                        in: window,
+                        isEnabled: self.isEnabled,
+                        onEscape: self.onEscape
+                    )
+                    return handled ? nil : event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+    }
+}
+
+/// Holds the inner horizontal `NSScrollView` located by `InnerHorizontalScrollProbe` so
+/// `VerticalScrollWheelPassthrough` targets its own horizontal scroller even when several code
+/// blocks or tables share one hosting view.
+private final class InnerHorizontalScrollBox {
+    weak var inner: NSScrollView?
+}
+
+/// Inert probe placed inside `HorizontalScrollView`'s content so AppKit's superview chain names
+/// that exact horizontal `NSScrollView` unambiguously.
+private struct InnerHorizontalScrollProbe: NSViewRepresentable {
+    let box: InnerHorizontalScrollBox
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView(box: box) }
+
+    func updateNSView(_ view: ProbeView, context: Context) {
+        view.box = box
+        view.capture()
+    }
+
+    final class ProbeView: NSView {
+        var box: InnerHorizontalScrollBox
+
+        init(box: InnerHorizontalScrollBox) {
+            self.box = box
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            capture()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            capture()
+        }
+
+        func capture() {
+            if let scroll = enclosingScrollView {
+                box.inner = scroll
+                return
+            }
+            var node = superview
+            while let current = node {
+                if let scroll = current as? NSScrollView {
+                    box.inner = scroll
+                    return
+                }
+                node = current.superview
+            }
+        }
+    }
+}
+
+/// Overlay on a nested macOS horizontal `ScrollView` that intercepts only `.scrollWheel` events:
+/// clicks, hover, text selection, links, and copy buttons pass straight through untouched.
+/// Vertical wheel ticks (and all wheel ticks when the content does not overflow horizontally) are
+/// forwarded to the enclosing vertical `NSScrollView`; horizontal swipes and Shift+wheel stay on
+/// the inner horizontal `NSScrollView`.
+private struct VerticalScrollWheelPassthrough: NSViewRepresentable {
+    let box: InnerHorizontalScrollBox
+
+    func makeNSView(context: Context) -> PassthroughView { PassthroughView(box: box) }
+
+    func updateNSView(_ view: PassthroughView, context: Context) {
+        view.box = box
+    }
+
+    final class PassthroughView: NSView {
+        var box: InnerHorizontalScrollBox
+        private var router = HorizontalScrollWheelRouter()
+        private var pendingEvents: [NSEvent] = []
+        private var forwarding = false
+
+        init(box: InnerHorizontalScrollBox) {
+            self.box = box
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard NSApp.currentEvent?.type == .scrollWheel else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            guard !forwarding else {
+                nextResponder?.scrollWheel(with: event)
+                return
+            }
+            forwarding = true
+            defer { forwarding = false }
+
+            let kind = Self.eventKind(for: event)
+            if kind == .discrete || event.phase.contains(.mayBegin) {
+                pendingEvents.removeAll(keepingCapacity: true)
+            }
+
+            let inner = resolveInnerScrollView()
+            let outer = resolveOuterVerticalScrollView(skipping: inner)
+            let decision = router.route(
+                kind: kind,
+                deltaX: Double(event.scrollingDeltaX),
+                deltaY: Double(event.scrollingDeltaY),
+                canScrollHorizontally: Self.canScrollHorizontally(inner)
+            )
+
+            switch decision {
+            case .pending:
+                pendingEvents.append(event)
+            case .drop:
+                pendingEvents.removeAll(keepingCapacity: true)
+            case .outerVertical:
+                let batch = pendingEvents + [event]
+                pendingEvents.removeAll(keepingCapacity: true)
+                if let outer {
+                    for item in batch { outer.scrollWheel(with: item) }
+                } else {
+                    for item in batch { nextResponder?.scrollWheel(with: item) }
+                }
+            case .innerHorizontal:
+                let batch = pendingEvents + [event]
+                pendingEvents.removeAll(keepingCapacity: true)
+                if let inner {
+                    for item in batch { inner.scrollWheel(with: item) }
+                } else if let outer {
+                    for item in batch { outer.scrollWheel(with: item) }
+                } else {
+                    for item in batch { nextResponder?.scrollWheel(with: item) }
+                }
+            }
+        }
+
+        private static func eventKind(for event: NSEvent) -> HorizontalScrollWheelRouter.EventKind {
+            if event.phase.isEmpty && event.momentumPhase.isEmpty {
+                return .discrete
+            }
+            if event.phase.contains(.mayBegin) || event.phase.contains(.began) {
+                return .began
+            }
+            if event.phase.contains(.cancelled)
+                || event.momentumPhase.contains(.ended)
+                || event.momentumPhase.contains(.cancelled) {
+                return .ended
+            }
+            if event.phase.contains(.ended) {
+                return .gestureEnded
+            }
+            return .active
+        }
+
+        private static func canScrollHorizontally(_ scrollView: NSScrollView?) -> Bool {
+            guard let scrollView, let doc = scrollView.documentView else { return false }
+            return doc.frame.width > scrollView.contentView.bounds.width + 0.5
+        }
+
+        private func resolveInnerScrollView() -> NSScrollView? {
+            if let inner = box.inner { return inner }
+            guard let superview, window != nil else { return nil }
+            let selfRect = convert(bounds, to: nil)
+            for sibling in superview.subviews where sibling !== self {
+                if let scroll = Self.matchingScrollView(in: sibling, matchingWindowRect: selfRect) {
+                    box.inner = scroll
+                    return scroll
+                }
+            }
+            return nil
+        }
+
+        private static func matchingScrollView(in view: NSView, matchingWindowRect target: NSRect) -> NSScrollView? {
+            if let scroll = view as? NSScrollView {
+                let rect = scroll.convert(scroll.bounds, to: nil)
+                if abs(rect.minX - target.minX) <= 2,
+                   abs(rect.minY - target.minY) <= 2,
+                   abs(rect.width - target.width) <= 2,
+                   abs(rect.height - target.height) <= 2 {
+                    return scroll
+                }
+            }
+            for sub in view.subviews {
+                if let found = matchingScrollView(in: sub, matchingWindowRect: target) {
+                    return found
+                }
+            }
+            return nil
+        }
+
+        private func resolveOuterVerticalScrollView(skipping inner: NSScrollView?) -> NSScrollView? {
+            var node = (inner ?? self).superview
+            var fallbackVertical: NSScrollView?
+            while let current = node {
+                if let scroll = current as? NSScrollView, scroll !== inner {
+                    if let doc = scroll.documentView,
+                       doc.frame.height > scroll.contentView.bounds.height + 1 {
+                        return scroll
+                    }
+                    if fallbackVertical == nil && scroll.hasVerticalScroller {
+                        fallbackVertical = scroll
+                    }
+                }
+                node = current.superview
+            }
+            return fallbackVertical
+        }
+    }
+}
+
+/// Non-observable box holding recent discrete mouse-wheel activity on macOS so `ScrollTracker`
+/// can read `isActive` during `onScrollGeometryChange` without triggering SwiftUI view updates.
+final class MacWheelActivity {
+    private var state = DiscreteWheelActivity()
+
+    func record(at now: Date = Date()) {
+        state.record(at: now)
+    }
+
+    func isActive(at now: Date = Date()) -> Bool {
+        state.isActive(at: now)
+    }
+}
+
+/// Passive `.scrollWheel` observer hung behind the macOS transcript `List` so discrete mouse-wheel
+/// notches — which do not reliably drive SwiftUI's `.onScrollPhaseChange(.interacting)` — still
+/// release `TranscriptLanding` and mark `ScrollTracker.readerIsMoving` true during the tick.
+struct MacTranscriptWheelObserver: NSViewRepresentable {
+    let activity: MacWheelActivity
+    let onWheel: () -> Void
+
+    func makeNSView(context: Context) -> ObserverView {
+        ObserverView(activity: activity, onWheel: onWheel)
+    }
+
+    func updateNSView(_ view: ObserverView, context: Context) {
+        view.activity = activity
+        view.onWheel = onWheel
+        view.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ view: ObserverView, coordinator: ()) {
+        view.removeMonitor()
+    }
+
+    final class ObserverView: NSView {
+        var activity: MacWheelActivity
+        var onWheel: () -> Void
+        private var monitor: Any?
+
+        init(activity: MacWheelActivity, onWheel: @escaping () -> Void) {
+            self.activity = activity
+            self.onWheel = onWheel
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, event.window === window,
+                          !self.isHiddenOrHasHiddenAncestor else { return event }
+                    guard event.momentumPhase.isEmpty, abs(event.scrollingDeltaY) > 0 else { return event }
+                    let visible = self.visibleRect
+                    guard !visible.isEmpty,
+                          self.convert(visible, to: nil).contains(event.locationInWindow) else {
+                        return event
+                    }
+                    if event.phase.isEmpty {
+                        self.activity.record(at: Date())
+                    }
+                    self.onWheel()
+                    return event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+    }
+}
+
+/// Window-scoped AppKit key-event rules for bare `↑` / `↓` composer history recall on macOS.
+/// Exposed internally so `OrbitAppTests` can verify real `NSEvent`, `NSWindow`, `NSPanel`, and
+/// `NSTextView` interactions directly.
+enum MacComposerHistoryKeyHandling {
+    /// Whether `window` currently has an overlay (sheet, modal, interactive child panel like
+    /// `OrbitMenu` or a popover, or menu event-tracking loop) that owns arrow keys before the
+    /// composer does. Non-interactive hover tooltips (`ignoresMouseEvents == true`) do not block.
+    @MainActor
+    static func shouldDeferArrow(
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode
+    ) -> Bool {
+        if runLoopMode == .eventTracking { return true }
+        if window.attachedSheet != nil || NSApp?.modalWindow != nil { return true }
+        if let children = window.childWindows,
+           children.contains(where: { $0 is NSPanel && $0.isVisible && !$0.ignoresMouseEvents }) {
+            return true
+        }
+        return false
+    }
+
+    /// Parks the field editor's caret at the start (`↑`) or end (`↓`) once SwiftUI flushes
+    /// `expectedText` into `textView`, so repeated presses keep stepping through multi-line entries.
+    @MainActor
+    static func scheduleCaretPlacement(
+        in textView: NSTextView,
+        window: NSWindow,
+        expectedText: String,
+        caretPosition: ComposerHistoryNavigator.CaretPosition,
+        retriesRemaining: Int = 2
+    ) {
+        DispatchQueue.main.async { [weak textView, weak window] in
+            guard let textView, let window, window.firstResponder === textView else { return }
+            if textView.string == expectedText {
+                let length = (textView.string as NSString).length
+                let location = caretPosition == .start ? 0 : length
+                textView.setSelectedRange(NSRange(location: location, length: 0))
+            } else if retriesRemaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16)) { [weak textView, weak window] in
+                    guard let textView, let window else { return }
+                    scheduleCaretPlacement(
+                        in: textView,
+                        window: window,
+                        expectedText: expectedText,
+                        caretPosition: caretPosition,
+                        retriesRemaining: retriesRemaining - 1
+                    )
+                }
+            }
+        }
+    }
+
+    /// Handles one bare `↑` / `↓` `keyDown` event for a focused macOS composer in `window`.
+    /// Returns true (swallowing the event) only when history recall actually stepped.
+    @MainActor
+    static func handleArrow(
+        _ event: NSEvent,
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode,
+        isFocused: () -> Bool,
+        isSuppressed: () -> Bool,
+        onStep: (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?,
+        placeCaret: ((NSTextView, ComposerHistoryNavigator.StepResult) -> Void)? = nil
+    ) -> Bool {
+        guard let direction = MacArrowKeyHandling.direction(for: event, requiredModifiers: []) else {
+            return false
+        }
+        guard event.window === window,
+              !shouldDeferArrow(in: window, runLoopMode: runLoopMode),
+              isFocused(),
+              !isSuppressed(),
+              let caret = MacArrowKeyHandling.editableCaret(for: window.firstResponder) else {
+            return false
+        }
+        guard let result = onStep(direction, caret) else { return false }
+        if let textView = window.firstResponder as? NSTextView, textView.isEditable {
+            if let placeCaret {
+                placeCaret(textView, result)
+            } else {
+                scheduleCaretPlacement(
+                    in: textView,
+                    window: window,
+                    expectedText: result.text,
+                    caretPosition: result.caretPosition
+                )
+            }
+        }
+        return true
+    }
+}
+
+/// Installs a local `keyDown` monitor for bare `↑` / `↓` composer history recall scoped to the
+/// hosting `NSWindow`, cleaning it up when the view leaves the window or is dismantled.
+private struct MacComposerHistoryKeyHook: NSViewRepresentable {
+    let isFocused: () -> Bool
+    let isSuppressed: () -> Bool
+    let onStep: (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(isFocused: isFocused, isSuppressed: isSuppressed, onStep: onStep)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.isFocused = isFocused
+        nsView.isSuppressed = isSuppressed
+        nsView.onStep = onStep
+        nsView.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class HookView: NSView {
+        var isFocused: () -> Bool
+        var isSuppressed: () -> Bool
+        var onStep: (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+        private var monitor: Any?
+
+        init(
+            isFocused: @escaping () -> Bool,
+            isSuppressed: @escaping () -> Bool,
+            onStep: @escaping (StepDirection, EditableTextCaret) -> ComposerHistoryNavigator.StepResult?
+        ) {
+            self.isFocused = isFocused
+            self.isSuppressed = isSuppressed
+            self.onStep = onStep
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window else { return event }
+                    let handled = MacComposerHistoryKeyHandling.handleArrow(
+                        event,
+                        in: window,
+                        isFocused: self.isFocused,
+                        isSuppressed: self.isSuppressed,
+                        onStep: self.onStep
+                    )
+                    return handled ? nil : event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+    }
+}
 #endif
+
+/// A horizontal `ScrollView` that forwards vertical mouse-wheel and vertical trackpad scrolls to
+/// the enclosing vertical scroll view on macOS instead of stalling on the inner `NSScrollView`.
+/// On iOS it is a plain horizontal `ScrollView`.
+struct HorizontalScrollView<Content: View>: View {
+    let showsIndicators: Bool
+    let content: Content
+    #if os(macOS)
+    @State private var scrollBox = InnerHorizontalScrollBox()
+    #endif
+
+    init(showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {
+        self.showsIndicators = showsIndicators
+        self.content = content()
+    }
+
+    var body: some View {
+        #if os(macOS)
+        ScrollView(.horizontal, showsIndicators: showsIndicators) {
+            content
+                .background { InnerHorizontalScrollProbe(box: scrollBox) }
+        }
+        .overlay { VerticalScrollWheelPassthrough(box: scrollBox) }
+        #else
+        ScrollView(.horizontal, showsIndicators: showsIndicators) {
+            content
+        }
+        #endif
+    }
+}
 
 #if os(iOS)
 /// Adds a single window-level tap recognizer that lowers the keyboard on a tap outside any text
@@ -1093,17 +1985,102 @@ private struct KeyboardDismissInstaller: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-        // Ignore taps that land inside a text input, so tapping the composer field to move the cursor
-        // keeps focus instead of dismissing-then-refocusing (a keyboard flicker).
+        // Ignore taps inside a text input (so tapping the composer field to move the cursor keeps
+        // focus instead of flickering) or on a primary-action menu control (`Menu` — `+`, model
+        // picker, guest attach): touch-down opens the context menu anchored to the control's
+        // keyboard-up frame, so resigning first responder on touch-up collapses the keyboard out
+        // from under the open menu and strands it mid-screen. Anchored popover triggers in the
+        // composer toolbar (`modeMenu`) opt out via `.keepsKeyboardOpen()` for the same reason.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             // Every tap: the session search spots a press of its X with this (`BottomSearchMode`).
             SearchCloseTap.record(touch)
             var view = touch.view
             while let current = view {
                 if current is UITextField || current is UITextView { return false }
+                if let control = current as? UIControl, control.showsMenuAsPrimaryAction { return false }
                 view = current.superview
             }
+            if KeyboardKeepOpenRegion.contains(touch) { return false }
             return true
+        }
+    }
+}
+
+/// Tracks live views whose bounds should not trigger `KeyboardDismissInstaller` (e.g. composer
+/// toolbar popovers and menus). Stored weakly so dismantling or deallocating a view cleans up
+/// automatically.
+private enum KeyboardKeepOpenRegion {
+    private struct Entry { weak var view: UIView? }
+    private static var entries: [Entry] = []
+
+    static func register(_ view: UIView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+        entries.append(Entry(view: view))
+    }
+
+    static func unregister(_ view: UIView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+    }
+
+    static func contains(_ touch: UITouch) -> Bool {
+        entries.removeAll { $0.view == nil }
+        guard let touchWindow = touch.window, let touchView = touch.view else { return false }
+        for entry in entries {
+            guard let region = entry.view,
+                  region.window === touchWindow,
+                  isVisible(region),
+                  !region.bounds.isEmpty,
+                  region.bounds.contains(touch.location(in: region)) else { continue }
+            // Keep the match within the same presentation hierarchy so a composer occluded behind
+            // a presented sheet never suppresses keyboard dismissal inside the sheet.
+            if let hostView = nearestControllerView(of: region), !touchView.isDescendant(of: hostView) {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func isVisible(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let v = current {
+            if v.isHidden || v.alpha <= 0.01 { return false }
+            current = v.superview
+        }
+        return true
+    }
+
+    private static func nearestControllerView(of view: UIView) -> UIView? {
+        var responder: UIResponder? = view.next
+        while let current = responder {
+            if let vc = current as? UIViewController { return vc.view }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+private struct KeyboardKeepOpenInstaller: UIViewRepresentable {
+    func makeUIView(context: Context) -> RegionView { RegionView() }
+    func updateUIView(_ uiView: RegionView, context: Context) {}
+    static func dismantleUIView(_ uiView: RegionView, coordinator: ()) {
+        KeyboardKeepOpenRegion.unregister(uiView)
+    }
+
+    final class RegionView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                KeyboardKeepOpenRegion.register(self)
+            } else {
+                KeyboardKeepOpenRegion.unregister(self)
+            }
         }
     }
 }

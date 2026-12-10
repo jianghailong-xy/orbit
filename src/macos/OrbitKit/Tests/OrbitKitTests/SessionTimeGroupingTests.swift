@@ -116,4 +116,21 @@ final class SessionTimeGroupingTests: XCTestCase {
         XCTAssertTrue(try needsYou(#""endReason":"user_ended""#))
         XCTAssertFalse(try needsYou(#""retryAt":"2026-07-08T13:00:00Z""#))
     }
+
+    func testQueuedSessionsSortBelowRunningOnesInWorking() throws {
+        func row(_ id: String, status: String, phase: String, listedAt: String) throws -> Session {
+            try JSONDecoder().decode(Session.self, from: Data(
+                #"{"id":"\#(id)","title":"\#(id)","status":"\#(status)","phase":"\#(phase)","listedAt":"\#(listedAt)","createdAt":"2026-07-08T01:00:00Z"}"#.utf8))
+        }
+        let rows = [
+            try row("q-newer", status: "PENDING", phase: "PENDING", listedAt: "2026-07-08T11:00:00Z"),
+            try row("r-older", status: "RUNNING", phase: "RUNNING", listedAt: "2026-07-08T08:00:00Z"),
+            try row("bg-older", status: "AWAITING_INPUT", phase: "RUNNING", listedAt: "2026-07-08T07:00:00Z"),
+            try row("q-older", status: "PENDING", phase: "PENDING", listedAt: "2026-07-08T09:00:00Z"),
+            try row("r-newer", status: "RUNNING", phase: "RUNNING", listedAt: "2026-07-08T10:00:00Z"),
+        ]
+        let out = sections(rows)
+        XCTAssertEqual(out.map(\.title), ["Working"])
+        XCTAssertEqual(out[0].sessions.map(\.id), ["r-newer", "r-older", "bg-older", "q-newer", "q-older"])
+    }
 }

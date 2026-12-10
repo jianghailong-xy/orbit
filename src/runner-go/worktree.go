@@ -1276,6 +1276,8 @@ func finalizeWorktree(wt *Worktree, checkpoint bool) ([]ChangedFile, []FilePatch
 type mountCommitState struct {
 	mu     sync.Mutex
 	active int
+	nextID uint64
+	drains map[uint64]func(context.Context) mountfs.DrainResult
 }
 
 var mountCommitStates sync.Map
@@ -1287,6 +1289,9 @@ func worktreeMountMark(session, path string) (*mountCommitState, string) {
 	return state.(*mountCommitState), mark
 }
 func beginWorktreeMount(session, path string) (func(), error) {
+	return beginWorktreeMountWithDrain(session, path, nil)
+}
+func beginWorktreeMountWithDrain(session, path string, drain func(context.Context) mountfs.DrainResult) (func(), error) {
 	state, mark := worktreeMountMark(session, path)
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -1297,7 +1302,46 @@ func beginWorktreeMount(session, path string) (func(), error) {
 		return nil, err
 	}
 	state.active++
-	return func() { state.mu.Lock(); state.active--; state.mu.Unlock() }, nil
+	var id uint64
+	if drain != nil {
+		state.nextID++
+		id = state.nextID
+		if state.drains == nil {
+			state.drains = make(map[uint64]func(context.Context) mountfs.DrainResult)
+		}
+		state.drains[id] = drain
+	}
+	return func() {
+		state.mu.Lock()
+		state.active--
+		if id != 0 {
+			delete(state.drains, id)
+		}
+		state.mu.Unlock()
+	}, nil
+}
+
+// drainWorktreeMounts flushes every active read-write mount's write-behind journal for (session,
+// path) before staging or committing the worktree.
+func drainWorktreeMounts(session, path string) {
+	state, _ := worktreeMountMark(session, path)
+	state.mu.Lock()
+	fns := make([]func(context.Context) mountfs.DrainResult, 0, len(state.drains))
+	for _, fn := range state.drains {
+		fns = append(fns, fn)
+	}
+	state.mu.Unlock()
+	if len(fns) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, fn := range fns {
+		dr := fn(ctx)
+		for _, note := range mountfs.FormatDrainNotes(dr) {
+			logln("turn-end mount drain:", note)
+		}
+	}
 }
 func automaticWorktreeCommit(path, session, msg string) error {
 	state, mark := worktreeMountMark(session, path)
@@ -1322,6 +1366,8 @@ func automaticWorktreeCommit(path, session, msg string) error {
 }
 
 func commitForFinalize(wt *Worktree, checkpoint bool) error {
+	// Flush any active read-write sandbox mount's write-behind journal before staging.
+	drainWorktreeMounts(wt.Session, wt.Path)
 	// A failed stage can leave the index empty even while the checkout still holds work.
 	// Report the failure before treating an empty index as nothing to commit.
 	if err := stageForFinalize(wt.Path); err != nil {
@@ -1376,6 +1422,7 @@ func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
 	if err != nil || branch == "" {
 		return "", fmt.Errorf("the checkout of session %s is on no branch; its work is left uncommitted", sessionID)
 	}
+	drainWorktreeMounts(sessionID, path)
 	if err := stageForFinalize(path); err != nil {
 		return "", fmt.Errorf("staging the work of released session %s failed: %w", sessionID, err)
 	}

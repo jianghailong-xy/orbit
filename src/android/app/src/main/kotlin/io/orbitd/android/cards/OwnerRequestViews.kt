@@ -40,6 +40,8 @@ import io.orbitd.android.core.cards.GitIdentityCopy
 import io.orbitd.android.core.cards.GitIdentityRequest
 import io.orbitd.android.core.cards.OwnerCardTranslation
 import io.orbitd.android.core.cards.OwnerRequest
+import io.orbitd.android.core.cards.OwnerRequestSecretGrant
+import io.orbitd.android.core.cards.OwnerRequestSecretKey
 import io.orbitd.android.core.cards.OwnerRequestStep
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.cards.OwnerReview
@@ -91,6 +93,9 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
     var save by remember(request.id) { mutableStateOf(false) }
     var saveAs by remember(request.id) { mutableStateOf(request.secretSpec?.name.orEmpty()) }
     var savedId by remember(request.id) { mutableStateOf<String?>(null) }
+    // A request asking for several keys: one draft per key, held the same way (docs/mocks/owner-request-multi-secret).
+    val keys = OwnerRequests.multiSecretKeys(request)
+    var keyDrafts by remember(request.id) { mutableStateOf(keys.orEmpty().map { OwnerRequests.SecretKeyDraft(saveAs = it.name) }) }
     var chosen by remember(request.id) { mutableStateOf(request.recommendedOption) }
     var text by remember(request.id) { mutableStateOf("") }
     // CHANGE: the number the owner would apply, starting at the one asked for.
@@ -114,7 +119,8 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
     val delivering = grant?.state == "PENDING_DELIVERY"
     val removing = grant?.state == "REMOVING"
     val failed = grant?.state == "REMOVED" && grant.endReason == "DELIVERY_FAILED"
-    val ready = OwnerRequests.ready(request, value, save, saveAs, savedId, chosen, text, gitName, gitEmail)
+    val ready = if (keys != null) OwnerRequests.keysReady(keyDrafts, keys.size)
+        else OwnerRequests.ready(request, value, save, saveAs, savedId, chosen, text, gitName, gitEmail)
     fun press(door: suspend io.orbitd.android.core.cards.OwnerRequestsApi.() -> OwnerRequest) {
         busy = true; failure = null; untranslated = null
         scope.launch { failure = store.act(door); busy = false }
@@ -133,6 +139,15 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
         send(false)
     }
     fun pressPrimary() {
+        if (keys != null) {
+            // Each key by the name the agent filed it under, not the translated label the card draws.
+            val filed = asked.secretSpecs.orEmpty()
+            val parts = keys.indices.map { i -> (filed.getOrNull(i)?.name ?: keys[i].name) to keyDrafts[i] }
+            // Cleared before the press goes: nothing typed outlives it on screen.
+            keyDrafts = keys.map { OwnerRequests.SecretKeyDraft(saveAs = it.name) }
+            press { provideKeys(request.id, parts) }
+            return
+        }
         when (request.kind) {
             OwnerRequests.SECRET -> {
                 val typed = value; val saved = savedId; val name = saveAs.trim().takeIf { save }
@@ -192,7 +207,10 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 }
             }
             request.secretSpec?.let { spec ->
-                Fact(OwnerRequests.deliveredTo, "$tag:delivered-to") { Text(OwnerRequests.destination(spec, runnerName), style = MaterialTheme.typography.bodySmall) }
+                Fact(OwnerRequests.deliveredTo, "$tag:delivered-to") {
+                    Text(keys?.let { OwnerRequests.keysDestination(it, runnerName) } ?: OwnerRequests.destination(spec, runnerName),
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 Fact(OwnerRequests.removed, "$tag:removed") { Text(OwnerRequests.removedFact(request), style = MaterialTheme.typography.bodySmall) }
             }
         }
@@ -205,7 +223,40 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             GitIdentityForm(facts, gitName, { gitName = it }, gitEmail, { gitEmail = it }, !busy && !closed, focus, tag)
         }
         if (request.kind == OwnerRequests.MANUAL_STEP) Steps(request.steps.orEmpty(), tag, open)
-        if (request.kind == OwnerRequests.SECRET) request.secretSpec?.let { spec ->
+        if (keys != null) when {
+            delivering -> {
+                Text(OwnerRequests.keysOnItsWay(keys.size, runnerName), Modifier.testTag("$tag:on-its-way"), style = MaterialTheme.typography.bodyMedium)
+                if (grant?.runnerOnline == false) Text(OwnerRequests.offlineKeys(runnerName, request.expiresAt?.let { OwnerReview.receiptTime(it, now) }),
+                    style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
+            // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
+            removing && grant?.endReason == "DELIVERY_FAILED" -> KeysFailed(grant, runnerName, keys.size,
+                OwnerRequests.keysFailedWhileRemoving(grant, runnerName, keys.size), "$tag:failed")
+            removing -> {
+                grant?.let { OwnerRequests.grantLine(it, runnerName, now) }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                Text(OwnerRequests.enterKeysAgain(runnerName), style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
+            else -> {
+                if (failed && grant != null) KeysFailed(grant, runnerName, keys.size, OwnerRequests.keysFailedDetail(grant, keys.size), "$tag:failed")
+                else if (OwnerRequests.removalToTell(grant)) grant?.let { OwnerRequests.grantLine(it, runnerName, now) }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+                Column(Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .testTag("$tag:keys")) {
+                    keys.forEachIndexed { index, key ->
+                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        SecretKeyEntry(key, keyDrafts.getOrNull(index) ?: OwnerRequests.SecretKeyDraft(saveAs = key.name),
+                            { draft -> keyDrafts = keys.indices.map { i -> if (i == index) draft else keyDrafts.getOrNull(i) ?: OwnerRequests.SecretKeyDraft(saveAs = keys[i].name) } },
+                            state.savedSecrets, enabled = !busy && !closed, tag = "$tag:key:$index",
+                            modifier = if (index == 0) Modifier.focusRequester(focus) else Modifier)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(14.dp).padding(top = 2.dp), tint = secondary)
+                    Text(OwnerRequests.secretKeysNotice(keys, runnerName), Modifier.testTag("$tag:notice"), style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+            }
+        } else if (request.kind == OwnerRequests.SECRET) request.secretSpec?.let { spec ->
             when {
                 delivering -> {
                     Text(OwnerRequests.onItsWay(runnerName), Modifier.testTag("$tag:on-its-way"), style = MaterialTheme.typography.bodyMedium)
@@ -272,7 +323,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 minLines = 2, maxLines = 8)
         }
         request.verifyHint?.let { Text(OwnerRequests.verifyHint(it), style = MaterialTheme.typography.bodySmall, color = secondary) }
-        if (failed) Text("${OwnerRequests.didNotReach(runnerName)}. ${grant?.removalNote ?: "Enter it again."}", Modifier.testTag("$tag:failed"),
+        if (failed && keys == null) Text("${OwnerRequests.didNotReach(runnerName)}. ${grant?.removalNote ?: "Enter it again."}", Modifier.testTag("$tag:failed"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         failure?.let { Text("${OwnerRequests.notRecorded}: $it", Modifier.testTag("$tag:error"), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error) }
@@ -296,7 +347,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 Text(OwnerRequests.cancel)
             } else Button(onClick = ::pressPrimary, (if (request.kind == OwnerRequests.MANUAL_STEP || request.kind == OwnerRequests.CONFIRM)
                 Modifier.focusRequester(focus) else Modifier).testTag("$tag:primary"), enabled = ready && !busy && !closed && !removing) {
-                Text(OwnerRequests.primary(request.kind))
+                Text(keys?.let { OwnerRequests.provideKeys(it.size) } ?: OwnerRequests.primary(request.kind))
             }
             if (discuss != null && !closed) OutlinedButton(onClick = { discuss(OwnerRequests.chatContext(request) + "\n\n") },
                 Modifier.testTag("$tag:chat")) { Text(OwnerRequests.chatAction) }
@@ -318,6 +369,57 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
         request.ifUnanswered?.let {
             Text(AnnotatedString(OwnerRequests.ifNobodyAnswers + " " + it), Modifier.testTag("$tag:if-unanswered"),
                 style = MaterialTheme.typography.bodySmall, color = secondary)
+        }
+    }
+}
+
+/** The red box of a multi-key delivery that failed: which key did not reach the runner, then the reason and what to do. */
+@Composable
+private fun KeysFailed(grant: OwnerRequestSecretGrant, runner: String, count: Int, detail: String, tag: String) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(10.dp)).padding(10.dp).testTag(tag)) {
+        Text(OwnerRequests.keysDidNotReach(grant.failedKey, runner, count), style = MaterialTheme.typography.bodySmall
+            .copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onErrorContainer)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+    }
+}
+
+/** One key of a multi-key SECRET card: its label and env var (a tick once filled), its field or the saved secret used, the saved
+ * secrets to choose from, and whether to keep the typed one. */
+@Composable
+private fun SecretKeyEntry(key: OwnerRequestSecretKey, draft: OwnerRequests.SecretKeyDraft, onDraft: (OwnerRequests.SecretKeyDraft) -> Unit,
+    saved: List<io.orbitd.android.core.cards.AccountSecret>, enabled: Boolean, tag: String, modifier: Modifier = Modifier) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(key.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(key.envVar ?: key.filePath.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = secondary)
+            if (draft.ready) Text("✓", Modifier.testTag("$tag:ready"), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = LocalOrbitColors.current.success)
+        }
+        val using = draft.savedId
+        if (using != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(OwnerRequests.usingSaved(saved.firstOrNull { it.id == using }?.label), Modifier.weight(1f).testTag("$tag:using-saved"))
+            TextButton(onClick = { onDraft(draft.copy(savedId = null)) }) { Text(OwnerRequests.enterKeyInstead) }
+        } else {
+            OutlinedTextField(draft.value, { onDraft(draft.copy(value = it)) }, modifier.fillMaxWidth().testTag("$tag:secret"),
+                placeholder = { Text(OwnerRequests.keyPlaceholder) }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next))
+            if (saved.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(OwnerRequests.useSaved, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall, color = secondary)
+                saved.forEach { secret ->
+                    AssistChip(onClick = { onDraft(draft.copy(value = "", save = false, savedId = secret.id)) }, label = { Text(secret.label) },
+                        modifier = Modifier.testTag("$tag:saved:${secret.id}"))
+                }
+            }
+            Row(Modifier.fillMaxWidth().toggleable(draft.save, role = Role.Switch) { onDraft(draft.copy(save = it)) }.testTag("$tag:save"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(draft.save, null)
+                Text(OwnerRequests.saveToAccount, style = MaterialTheme.typography.bodySmall)
+            }
+            if (draft.save) OutlinedTextField(draft.saveAs, { onDraft(draft.copy(saveAs = it.take(100))) }, Modifier.fillMaxWidth().testTag("$tag:save-as"),
+                label = { Text(OwnerRequests.saveAsLabel) }, singleLine = true)
         }
     }
 }

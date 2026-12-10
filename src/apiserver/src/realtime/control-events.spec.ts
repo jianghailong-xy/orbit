@@ -35,7 +35,6 @@ test('controlTypeFor maps the synthesized lifecycle signals', () => {
   assert.equal(controlTypeFor(RunEventType.PROJECT_CHANGED), ControlEventType.PROJECT_CHANGED);
   assert.equal(controlTypeFor(RunEventType.WATCH_CHANGED), ControlEventType.WATCH_CHANGED);
   assert.equal(controlTypeFor(RunEventType.WIKI_CHANGED), ControlEventType.WIKI_CHANGED);
-  assert.equal(controlTypeFor(RunEventType.TERMINALS_CHANGED), ControlEventType.TERMINALS_CHANGED);
   assert.equal(controlTypeFor(RunEventType.TRANSLATION_STATUS_CHANGED), ControlEventType.TRANSLATION_STATUS_CHANGED);
   assert.equal(controlTypeFor(RunEventType.DRIVE_CHANGED), ControlEventType.DRIVE_CHANGED);
 });
@@ -56,8 +55,6 @@ test('only the owner-library events are user-scoped', () => {
     // A wiki space belongs to the account, not to the session that proposed into it — and the
     // owner's own writes in Review arrive from no session at all — so it rides the owner key too.
     ControlEventType.WIKI_CHANGED,
-    // A terminal sign-in or credential belongs to the account; the request comes from a runner, not a session.
-    ControlEventType.TERMINALS_CHANGED,
     // The translator's breaker is the server's, the same for every account: it rides the every-user key.
     ControlEventType.TRANSLATION_STATUS_CHANGED,
     // The drive belongs to the account; its writes come from the owner, a runner or the mount, not from a session.

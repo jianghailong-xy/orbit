@@ -208,6 +208,13 @@ export interface ManagedRunnerSandboxProfile {
    * applies. It holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin.
    */
   sizes?: SandboxSizeProfile;
+  /**
+   * A Cloud runner's worktree mount goes straight to the sandbox's run Pod, the relay its fallback
+   * (docs/sandbox-worktree-mount-plan.md §6.13). Absent or false, every mount stays on the relay. The operator turns it
+   * on once runner Pods and sandbox Pods share one pod network and the direct path's kit is applied
+   * (deploy/managed-runner/mount-direct/README.md).
+   */
+  mountDirect?: boolean;
 }
 
 /**
@@ -601,6 +608,9 @@ function sandboxOf(
       sandbox.clusterDns = clusterDns as string;
     }
   }
+  const mountDirect = at('sandbox.mountDirect');
+  if (mountDirect !== undefined && typeof mountDirect !== 'boolean') problems.push('sandbox.mountDirect must be true or false');
+  else if (mountDirect === true) sandbox.mountDirect = true;
   const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
   // The sandboxes' totals are the namespace's ResourceQuota, which the operator sets and Orbit never reads (§5): a
   // budget left in the profile would look like a limit Orbit keeps, and it keeps none.

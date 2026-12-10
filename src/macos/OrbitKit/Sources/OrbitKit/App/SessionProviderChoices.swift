@@ -275,7 +275,7 @@ public enum SessionProviderChoices {
     /// A window's name short enough for a row beside an account's: "5h", "Weekly", "Weekly Opus" —
     /// Codex's "5h limit" and Claude's "5-hour limit" and "Weekly · all models" alike (web
     /// `compactWindowLabel`).
-    static func compactWindowLabel(_ label: String) -> String {
+    public static func compactWindowLabel(_ label: String) -> String {
         var short = label.hasSuffix(" limit") ? String(label.dropLast(" limit".count)) : label
         if short == "5-hour" { short = "5h" }
         if short.hasSuffix(" · all models") { short = String(short.dropLast(" · all models".count)) }

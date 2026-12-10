@@ -137,3 +137,37 @@ test('a row with a UUID id exposes its base62 runId for matching fallback toolUs
   const view = subagentRunView({ ...base, id, decision: { applied: true, reasons: [] } });
   assert.equal(view.runId, uuidToBase62(id));
 });
+
+test('subagentRunView exposes startedAt (or claimedAt) and slotWait when queued', () => {
+  const slotWait = {
+    runnerName: 'orbit-ws05',
+    active: 2,
+    limit: 2,
+    position: 1,
+    queuedTotal: 2,
+    since: '2026-11-11T10:00:00.000Z',
+  };
+  const queued = subagentRunView(
+    { ...base, status: 'RUNNING', endedAt: null, decision: { applied: true, reasons: [] } },
+    labels,
+    slotWait,
+  );
+  assert.equal(queued.startedAt, undefined);
+  assert.deepEqual(queued.slotWait, slotWait);
+
+  const startedAt = new Date('2026-11-11T10:00:24.000Z');
+  const running = subagentRunView(
+    { ...base, status: 'RUNNING', startedAt, endedAt: null, decision: { applied: true, reasons: [] } },
+    labels,
+    null,
+  );
+  assert.equal(running.startedAt, '2026-11-11T10:00:24.000Z');
+  assert.equal(running.slotWait, undefined);
+
+  const claimedAt = new Date('2026-11-11T10:00:15.000Z');
+  const remoteFallback = subagentRunView(
+    { ...base, status: 'RUNNING', claimedAt, endedAt: null, decision: { applied: true, reasons: [] } },
+    labels,
+  );
+  assert.equal(remoteFallback.startedAt, '2026-11-11T10:00:15.000Z');
+});

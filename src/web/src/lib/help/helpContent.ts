@@ -63,6 +63,7 @@ export function resolveOrbitLink(href: string, account: HelpLinkAccount | null):
   if (!href.startsWith(ORBIT_LINK_PREFIX)) return null;
   const article = helpArticleLink(href);
   if (article) return article;
+  if (href === `${ORBIT_LINK_PREFIX}download`) return '/download';
   if (!account) return null;
   const [pathPart, hash = ''] = href.slice(ORBIT_LINK_PREFIX.length - 1).split('#', 2);
   const segments = pathPart.split('/');

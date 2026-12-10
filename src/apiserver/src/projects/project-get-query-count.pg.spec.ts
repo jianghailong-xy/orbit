@@ -68,7 +68,7 @@ const sha = (nibble: string) => nibble.repeat(40);
 /**
  * What one project detail read costs, whatever is in the project.
  *
- * Thirty-six statements, and every one of them is per RELATION rather than per row:
+ * Thirty-seven statements, and every one of them is per RELATION rather than per row:
  *
  *   4  the project document — the row, its coordinator members, its runtime, its criteria;
  *   1  the per-status task tally, read from `project_task_status_count` by project id. It replaced
@@ -145,6 +145,9 @@ const sha = (nibble: string) => nibble.repeat(40);
  *      criterion: the stored row holds every criterion's text, and whether it is still current is a
  *      digest computed from the criteria the project query above already read. With translation off,
  *      as here, nothing is queued, so no statement is sent after the read returns.
+ *   1  the landing policy, added 2026-12-09 with `landingPolicy` (Agent-First Landing §10.3): one
+ *      `findUnique` of project_landing_policy by its unique project id. Its upstream is resolved off
+ *      the binding the landing lane already reads, so it costs no second codebase statement.
  *
  * Measured, not asserted from the code: the derivations are each written as ONE `findMany` (two,
  * for the lane below), and Prisma resolves a nested `select` with one statement per relation
@@ -180,7 +183,7 @@ const sha = (nibble: string) => nibble.repeat(40);
  * and fourth would BOTH be five statements at the large fixture and one at the small one if they
  * were written per criterion, and the equality assertion is what sees the difference.
  */
-const STATEMENTS_PER_READ = 36;
+const STATEMENTS_PER_READ = 37;
 
 test('the project detail read costs the same number of statements at either size', {
   skip, concurrency: 1, timeout: 300_000,

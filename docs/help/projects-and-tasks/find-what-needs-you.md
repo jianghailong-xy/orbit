@@ -27,10 +27,6 @@ A session that had completed returns to **Open** while one of its requests is un
 
 A request to move tasks into another project is approved on one card. The card shows in the target project's coordinator session and in the session that asked. Answer it in either place; the other settles too.
 
-## Terminals asking to sign in
-
-A terminal asking to act as you waits on its machine's page, under **Settings → Machines**, in **Terminals to approve**. On the web and on the Mac, the session list shows a **Needs you** line that opens that page. On iPhone, iPad and Android, a new request shows a one-time **Approve a terminal** toast, and its notification opens the machine page. Approved terminals are listed on each machine's page, where **Revoke** signs one out.
-
 ## Scheduled tasks
 
 A scheduled run that failed, was held or stopped for your approval waits on the [Scheduled](orbit:/scheduled) page and in that run's session.

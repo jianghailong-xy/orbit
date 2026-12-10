@@ -1,5 +1,4 @@
 import { AgentFixButton, AgentFixLine } from '../AgentFix';
-import { MachineTerminalsSection, TerminalRequestsSection } from '../TerminalRequests';
 import { HelpLearnMore } from '../help/HelpLearnMore';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
 import { ENGINE_UPDATE_FIX_TARGET, agentFixView, attentionFixTarget } from '../../lib/agentFix';
@@ -789,8 +788,6 @@ export function MachineSettingsPage() {
         )}
       </header>
 
-      {/* Terminals on this machine asking to be approved, under the title (docs/mocks/waiting-on-you-removal/02 ①). */}
-      <TerminalRequestsSection runnerId={runner.id} />
       {/* The managed runner's own state, Retry and the way to a model included; none while it is ready. */}
       {managed && managed.display.kind !== 'available' && (
         <ManagedRunnerNotice managed={managed} className="machine-managed-notice" />
@@ -1109,10 +1106,6 @@ export function MachineSettingsPage() {
       {/* What worktree GC may never remove: finished sessions' checkouts that still hold uncommitted
           work. Renders nothing while there are none. */}
       <AbandonedCheckouts runnerId={runner.id} canDiscard={runner.capabilities?.includes('abandoned-checkout-v1') === true} />
-
-      {/* The terminals approved on this machine, with Revoke (docs/mocks/terminals-on-machine-page). Renders nothing
-          while there are none. */}
-      <MachineTerminalsSection runnerId={runner.id} />
 
       <SettingsSection title={RUNNER_ABOUT} className="machine-section-about">
         <SettingsCard>

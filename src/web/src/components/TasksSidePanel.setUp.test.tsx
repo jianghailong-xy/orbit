@@ -179,17 +179,18 @@ describe('the sidebar’s Set up rows', () => {
 });
 
 describe('the Workspaces head', () => {
-  it('stands over a Set up row with no workspace yet, with nothing to count or arrange', async () => {
+  it('stands over a Set up row with no workspace yet, with nothing to count and + to add', async () => {
     await visit('/', { runners: [runner(AUSTIN, 'orbit@austin')], workspaces: [] });
     expect(head()).toBeTruthy();
     expect(head()!.querySelector('.tp-count')).toBeNull();
-    expect(head()!.querySelector('.tp-group-action')).toBeNull();
+    expect(head()!.querySelector('.tp-group-add')?.getAttribute('aria-label')).toBe('New workspace');
   });
 
-  it('counts workspaces only', async () => {
+  it('counts workspaces only and shows + instead of Edit', async () => {
     await visit(`/workspaces/${WORKSPACE}`, { runners: [runner(HPC, 'hpc'), runner(AUSTIN, 'orbit@austin')], workspaces: [orbit] });
     expect(head()!.querySelector('.tp-count')?.textContent).toBe('1');
-    expect(head()!.querySelector('.tp-group-action')?.textContent).toBe('Edit');
+    expect(head()!.querySelector('.tp-group-action')).toBeNull();
+    expect(head()!.querySelector('.tp-group-add')?.getAttribute('aria-label')).toBe('New workspace');
   });
 
   it('is not there with neither: a machine that is offline is no reason for it', async () => {

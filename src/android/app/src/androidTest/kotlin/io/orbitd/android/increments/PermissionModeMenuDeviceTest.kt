@@ -10,11 +10,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The composer's Mode capsule and its menu on the emulator, beside the board docs/mocks/permission-mode-actual (frames 03-android-01,
- * 02, 04 and 09): the capsule is a bordered pill with ▾ — amber-bordered with its dot where a gap stands — and its menu lists Default,
- * Plan, Accept Edits, Auto, Don't Ask and Bypass, Bypass greyed with why on this root runner, the ticked row tinted, opening at the
- * toolbar's left above the capsule. The runner's catalogue and the sessions' mode facts are the ones a real apiserver answered
- * (core/src/test/resources/wire/permission-mode, root-runner and no-auto-model).
+ * The composer's Mode capsule and its menu on the emulator: a borderless label aligned with iOS (`modeCapsuleLabel`, amber with a dot
+ * where a gap stands), and its menu listing Default, Plan, Accept Edits, Auto, Don't Ask and Bypass, Bypass greyed with why on this
+ * root runner, the ticked row tinted, opening at the toolbar's left above the capsule. The runner's catalogue and the sessions' mode
+ * facts are the ones a real apiserver answered (core/src/test/resources/wire/permission-mode, root-runner and no-auto-model).
  */
 @RunWith(AndroidJUnit4::class)
 class PermissionModeMenuDeviceTest : IncrementDeviceTest() {
@@ -93,7 +92,7 @@ class PermissionModeMenuDeviceTest : IncrementDeviceTest() {
         open("orbit-session:$running")
         await("the capsule reads Auto") { exists(hasTestTag("composer-mode") and hasText("Auto")) }
         awaitText("Ran it against staging", substring = true)
-        verify("the capsule is a pill with ▾", exists(hasTestTag("composer-mode-pill"), true) && exists(hasTestTag("composer-mode-arrow"), true))
+        verify("the capsule is borderless with no ▾", exists(hasTestTag("composer-mode-pill"), true) && !exists(hasTestTag("composer-mode-arrow"), true))
         verify("no gap dot", !exists(hasTestTag("composer-mode-gap"), true))
         capture("01-auto-closed")
         openMenu()
@@ -108,8 +107,7 @@ class PermissionModeMenuDeviceTest : IncrementDeviceTest() {
         awaitTag("composer-mode-gap")
         val pill = bounds("composer-mode-pill")
         val dot = bounds("composer-mode-gap")
-        val arrow = bounds("composer-mode-arrow")
-        verify("the dot and ▾ sit inside the amber pill", dot.left >= pill.left && arrow.right <= pill.right && dot.left < arrow.left)
+        verify("the dot sits inside the capsule with no ▾", dot.left >= pill.left && dot.right <= pill.right && !exists(hasTestTag("composer-mode-arrow"), true))
         capture("04-gap-closed")
         openMenu()
         awaitTag("composer-mode-head")

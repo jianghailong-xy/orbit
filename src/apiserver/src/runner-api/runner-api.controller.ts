@@ -657,7 +657,7 @@ import {
   runnerPresentAt,
 } from '../runners/runner-presence';
 import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runner-resources';
-import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
+import { ownBackgroundJobSessionIds, ownQueuedSubagentRunIds, sanitizeBackgroundJobSessionIds, sanitizeQueuedSubagentRunIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
   CHECK_ONLY_REFUSED_MESSAGE,
@@ -2239,6 +2239,7 @@ export class RunnerApiController {
       ),
     ];
     const digests = linkBeatDigests(dto, { capabilities: headers.capabilities, providers: headers.providerHeader, os: headers.osHeader });
+    const queuedSubagentRunIds = sanitizeQueuedSubagentRunIds(dto?.queuedSubagentRunIds);
     let row: LinkBeatRow | null;
     try {
       row = await readLinkBeat(this.prisma, {
@@ -2253,6 +2254,7 @@ export class RunnerApiController {
         resources: sanitizeRunnerResources(dto?.resources),
         backgroundJobSessionIds: sanitizeBackgroundJobSessionIds(dto?.backgroundJobSessionIds),
         subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
+        queuedSubagentRunIds,
       });
     } catch (error) {
       // Nothing recorded this beat: the reaper must not read the silence it leaves as the runner's.
@@ -2261,6 +2263,7 @@ export class RunnerApiController {
     }
     if (!row || !row.credentialHeld) throw runnerLinkTokenRevoked();
     if (row.ownerDisabled) throw accountDisabled();
+    this.notifySubagentQueueChanged(row.prevQueuedSubagentRunIds ?? [], queuedSubagentRunIds);
     if (row.managed) {
       // A managed runner is admitted with its instance, as RunnerAuthGuard admits it, and reconciles in full.
       const admitted = await readAdmittedLinkRunner(this.prisma, { runnerId, credential: admission.credential });
@@ -2340,6 +2343,24 @@ export class RunnerApiController {
     } catch (error) {
       this.logger.warn(`runner ${runnerId}: executing sets not recorded this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
+  }
+
+  /**
+   * When a runner's FIFO SubAgent queue membership or order moved, nudge the parent sessions owning any
+   * affected run so focused viewers re-read GET /sessions/:id/subagents without waiting for the next event.
+   */
+  private notifySubagentQueueChanged(prev: readonly string[], next: readonly string[]): void {
+    if (prev.length === next.length && prev.every((id, i) => id === next[i])) return;
+    const affected = [...new Set([...prev, ...next])];
+    if (affected.length === 0 || !this.prisma.subagentRun?.findMany) return;
+    void this.prisma.subagentRun.findMany({
+      where: { id: { in: affected } },
+      select: { sessionId: true },
+    }).then((rows) => {
+      for (const sessionId of new Set(rows.map((r) => r.sessionId))) {
+        this.realtime.publishQueuedTurnsChanged(sessionId);
+      }
+    }).catch(() => undefined);
   }
 
   /** What a link heartbeat's answer says waits for the runner: the beat statement's HintState, and this process's own. */
@@ -2578,6 +2599,15 @@ export class RunnerApiController {
       const backgroundJobSessionIds = await ownBackgroundJobSessionIds(
         this.prisma, runner.id, sanitizeBackgroundJobSessionIds(dto?.backgroundJobSessionIds),
       ).catch(() => []);
+      const queuedSubagentRunIds = await ownQueuedSubagentRunIds(
+        this.prisma, runner.id, sanitizeQueuedSubagentRunIds(dto?.queuedSubagentRunIds),
+      ).catch(() => []);
+      const prevPresence = this.prisma.runnerPresence?.findUnique
+        ? await this.prisma.runnerPresence.findUnique({
+            where: { runnerId: runner.id },
+            select: { queuedSubagentRunIds: true },
+          }).catch(() => null)
+        : null;
       await recordRunnerBeat(this.prisma, {
         runnerId: runner.id,
         processId: heartbeatLeaseOwner,
@@ -2585,8 +2615,10 @@ export class RunnerApiController {
         linkState: link ? 'LINK' : 'HTTP',
         backgroundJobSessionIds,
         subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
+        queuedSubagentRunIds,
         at: beatAt,
       }).catch(beatLost);
+      this.notifySubagentQueueChanged(prevPresence?.queuedSubagentRunIds ?? [], queuedSubagentRunIds);
       await this.recordExecuting(runner.id, heartbeatLeaseOwner, dto);
       // The machine's reading, on the row the beat just wrote. Advisory: a reading lost is the page's dash until the next.
       const resources = sanitizeRunnerResources(dto?.resources);

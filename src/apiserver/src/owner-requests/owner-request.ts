@@ -196,6 +196,40 @@ export interface OwnerRequestSecretSpec {
 /** A filing's secretSpec, as the caller sends it: `runnerId` only as an assertion of the session's own runner. */
 export type OwnerRequestSecretSpecFiling = Omit<OwnerRequestSecretSpec, 'runnerId'> & { runnerId?: string };
 
+/** One key of a SECRET request: its label and where it goes. A request asking for several keys lists them in order. */
+export interface OwnerRequestSecretKey {
+  name: string;
+  envVar?: string;
+  filePath?: string;
+}
+
+/**
+ * A SECRET request's stored `secret_spec` (board docs/mocks/owner-request-multi-secret): its first key at the top level,
+ * as a single-key request has always stored it, and, when it asks for several, every key in order under `keys`. The
+ * keys share the runner and the removal rule.
+ */
+export type StoredOwnerRequestSecretSpec = OwnerRequestSecretSpec & { keys?: OwnerRequestSecretKey[] };
+
+/** At most this many keys on one SECRET request. */
+export const MAX_OWNER_REQUEST_SECRET_KEYS = 8;
+
+/** Every key a stored `secret_spec` asks for, in order: its `keys`, or the one at its top level. */
+export function secretKeysOf(spec: unknown): OwnerRequestSecretKey[] {
+  const stored = (spec ?? {}) as Partial<StoredOwnerRequestSecretSpec>;
+  const one = (k: Partial<OwnerRequestSecretKey>): OwnerRequestSecretKey => ({
+    name: k.name ?? '',
+    ...(k.envVar ? { envVar: k.envVar } : {}),
+    ...(k.filePath ? { filePath: k.filePath } : {}),
+  });
+  if (Array.isArray(stored.keys) && stored.keys.length > 0) return stored.keys.map(one);
+  return stored.name || stored.envVar || stored.filePath ? [one(stored)] : [];
+}
+
+/** Where a key goes, as the owner and the agent read it: its env var or its file path. */
+export function secretKeyTarget(key: Pick<OwnerRequestSecretKey, 'envVar' | 'filePath'>): string {
+  return key.envVar ?? key.filePath ?? '';
+}
+
 /** A filing as the caller sent it, after DTO validation. */
 export interface OwnerRequestFiling {
   kind: OwnerRequestKind;
@@ -208,6 +242,11 @@ export interface OwnerRequestFiling {
   recommendedOption?: number;
   steps?: OwnerRequestStep[];
   secretSpec?: OwnerRequestSecretSpecFiling;
+  /**
+   * SECRET: several keys on one card (a key ID and its secret), instead of `secretSpec`. Every key goes to the same
+   * runner, the asking session's, and is removed by the same rule.
+   */
+  secretSpecs?: OwnerRequestSecretSpecFiling[];
   /** CHANGE: the one setting asked for. v1: `{ runnerId, maxConcurrent }`. */
   change?: OwnerRequestChangeFiling;
   verifyHint?: string;
@@ -225,7 +264,7 @@ export class OwnerRequestNotFileable extends Error {}
  * `clientRequestId` and the `projectId` it is filed under.
  */
 const NOT_FOR_WIKI_CREATE = [
-  'title', 'blocksTaskIds', 'options', 'recommendedOption', 'steps', 'secretSpec', 'change', 'verifyHint', 'expiresAt',
+  'title', 'blocksTaskIds', 'options', 'recommendedOption', 'steps', 'secretSpec', 'secretSpecs', 'change', 'verifyHint', 'expiresAt',
 ] as const satisfies readonly (keyof OwnerRequestFiling)[];
 
 /** A secret's environment variable (design §3.2). */
@@ -294,6 +333,7 @@ export function normalizeOwnerRequest(filing: OwnerRequestFiling, now: Date): Ow
   only('recommendedOption', 'DECISION');
   only('steps', 'MANUAL_STEP');
   only('secretSpec', 'SECRET');
+  only('secretSpecs', 'SECRET');
   only('change', 'CHANGE');
 
   const options = filing.options?.map((option) => {
@@ -320,32 +360,43 @@ export function normalizeOwnerRequest(filing: OwnerRequestFiling, now: Date): Ow
   }
 
   let secretSpec: OwnerRequestSecretSpecFiling | undefined;
+  let secretSpecs: OwnerRequestSecretSpecFiling[] | undefined;
   if (kind === 'SECRET') {
-    const spec = filing.secretSpec;
-    const name = trimmed(spec?.name);
-    if (!spec || !name) {
-      throw new OwnerRequestNotFileable('a SECRET request needs secretSpec with a name');
+    if (filing.secretSpec !== undefined && filing.secretSpecs !== undefined) {
+      throw new OwnerRequestNotFileable('send secretSpec for one key or secretSpecs for several, not both');
     }
-    const envVar = trimmed(spec.envVar);
-    const filePath = trimmed(spec.filePath);
-    if (Boolean(envVar) === Boolean(filePath)) {
-      throw new OwnerRequestNotFileable('secretSpec names exactly one destination: envVar or filePath');
+    if (filing.secretSpecs !== undefined) {
+      const given = filing.secretSpecs;
+      if (!Array.isArray(given) || given.length === 0) {
+        throw new OwnerRequestNotFileable('secretSpecs lists at least one key');
+      }
+      if (given.length > MAX_OWNER_REQUEST_SECRET_KEYS) {
+        throw new OwnerRequestNotFileable(`secretSpecs lists at most ${MAX_OWNER_REQUEST_SECRET_KEYS} keys`);
+      }
+      const specs = given.map((spec, at) => normalizeSecretSpec(spec, `secretSpecs[${at}]`));
+      const unique = (what: string, values: Array<string | undefined>): void => {
+        const seen = new Set<string>();
+        for (const value of values) {
+          if (value === undefined) continue;
+          if (seen.has(value)) throw new OwnerRequestNotFileable(`secretSpecs names ${what} ${value} twice; each key needs its own`);
+          seen.add(value);
+        }
+      };
+      unique('the name', specs.map((spec) => spec.name));
+      unique('the envVar', specs.map((spec) => spec.envVar));
+      unique('the filePath', specs.map((spec) => spec.filePath));
+      const runners = new Set(specs.map((spec) => spec.runnerId).filter((id): id is string => id !== undefined));
+      if (runners.size > 1) {
+        throw new OwnerRequestNotFileable('every key of secretSpecs goes to the same runner, the one this session runs on');
+      }
+      // One key is a single-key request, stored and drawn exactly as one filed with secretSpec. A runner any key
+      // names is checked against the session's as the first key's would be, so a later key cannot name another.
+      const [claimed] = runners;
+      secretSpec = claimed ? { ...specs[0], runnerId: claimed } : specs[0];
+      if (specs.length > 1) secretSpecs = specs;
+    } else {
+      secretSpec = normalizeSecretSpec(filing.secretSpec, 'secretSpec');
     }
-    if (envVar && !SECRET_ENV_VAR.test(envVar)) {
-      throw new OwnerRequestNotFileable('secretSpec.envVar must match ^[A-Z][A-Z0-9_]{0,63}$');
-    }
-    if (envVar && reservedSecretEnvVar(envVar)) {
-      throw new OwnerRequestNotFileable(`secretSpec.envVar ${envVar} is reserved; choose another name`);
-    }
-    const pathError = filePath ? secretFilePathShapeError(filePath) : undefined;
-    if (pathError) throw new OwnerRequestNotFileable(pathError);
-    const runnerId = trimmed(spec.runnerId);
-    secretSpec = {
-      name,
-      ...(runnerId ? { runnerId } : {}),
-      ...(envVar ? { envVar } : {}),
-      ...(filePath ? { filePath } : {}),
-    };
   }
 
   let change: OwnerRequestChangeFiling | undefined;
@@ -368,12 +419,43 @@ export function normalizeOwnerRequest(filing: OwnerRequestFiling, now: Date): Ow
     recommendedOption: filing.recommendedOption,
     steps,
     secretSpec,
+    secretSpecs,
     change,
     verifyHint: trimmed(filing.verifyHint),
     expiresAt: filing.expiresAt,
     clientRequestId: trimmed(filing.clientRequestId),
     projectId: filing.projectId,
     expiresAtDate,
+  };
+}
+
+/** One key's spec, checked and trimmed. `at` names it in a refusal: `secretSpec`, or `secretSpecs[1]`. */
+function normalizeSecretSpec(spec: OwnerRequestSecretSpecFiling | undefined, at: string): OwnerRequestSecretSpecFiling {
+  const name = trimmed(spec?.name);
+  if (!spec || !name) {
+    throw new OwnerRequestNotFileable(at === 'secretSpec'
+      ? 'a SECRET request needs secretSpec with a name'
+      : `${at} needs a name`);
+  }
+  const envVar = trimmed(spec.envVar);
+  const filePath = trimmed(spec.filePath);
+  if (Boolean(envVar) === Boolean(filePath)) {
+    throw new OwnerRequestNotFileable(`${at} names exactly one destination: envVar or filePath`);
+  }
+  if (envVar && !SECRET_ENV_VAR.test(envVar)) {
+    throw new OwnerRequestNotFileable(`${at}.envVar must match ^[A-Z][A-Z0-9_]{0,63}$`);
+  }
+  if (envVar && reservedSecretEnvVar(envVar)) {
+    throw new OwnerRequestNotFileable(`${at}.envVar ${envVar} is reserved; choose another name`);
+  }
+  const pathError = filePath ? secretFilePathShapeError(filePath) : undefined;
+  if (pathError) throw new OwnerRequestNotFileable(pathError.replace(/^secretSpec/, at));
+  const runnerId = trimmed(spec.runnerId);
+  return {
+    name,
+    ...(runnerId ? { runnerId } : {}),
+    ...(envVar ? { envVar } : {}),
+    ...(filePath ? { filePath } : {}),
   };
 }
 
@@ -455,8 +537,8 @@ export interface EndedOwnerRequest {
   answer: unknown;
   resolutionNote: string | null;
   resolvedAt: Date | null;
-  /** SECRET: the grant the owner's value became, if any. Only what never changes once it was delivered. */
-  secretGrant?: { exposure: string; expiresAt: Date } | null;
+  /** SECRET: the grants the owner's values became, one per key, if any. Only what never changes once delivered. */
+  secretGrants?: Array<{ exposure: string; expiresAt: Date }>;
   /** WIKI_CREATE: the repository the wiki was asked for. */
   repoUrlNorm?: string | null;
   /** CHANGE: `{ runnerId, field, requested, before }`, as the server wrote it at filing. */
@@ -551,9 +633,13 @@ export function ownerRequestResolutionPayload(request: EndedOwnerRequest): Recor
     resolvedAt: request.resolvedAt?.toISOString() ?? null,
     reason: request.state === 'DECLINED' && translated !== undefined ? translated : request.resolutionNote,
   };
+  if (request.kind === 'SECRET' && secretKeysOf(request.secretSpec).length > 1) {
+    secretKeysResolution(request, payload);
+    return payload;
+  }
   if (request.kind === 'SECRET') {
     const spec = (request.secretSpec ?? {}) as Partial<OwnerRequestSecretSpec>;
-    const grant = request.state === 'DONE' ? request.secretGrant : null;
+    const grant = request.state === 'DONE' ? request.secretGrants?.[0] : null;
     if (grant) {
       // Delivered (design §7.2): where it is and until when, and how to use it. Never the value or anything of it.
       payload.secret = {
@@ -608,6 +694,47 @@ export function ownerRequestResolutionPayload(request: EndedOwnerRequest): Recor
   }
   if (answer.text !== undefined) payload.answerText = translated ?? answer.text;
   return payload;
+}
+
+/**
+ * A SECRET request that asked for several keys, in its resolution turn: every key's name and where it is, and, once all
+ * of them were delivered, how to use them together. Never a value or anything of one.
+ */
+function secretKeysResolution(request: EndedOwnerRequest, payload: Record<string, unknown>): void {
+  const spec = (request.secretSpec ?? {}) as Partial<OwnerRequestSecretSpec>;
+  const keys = secretKeysOf(request.secretSpec);
+  const grant = request.state === 'DONE' ? request.secretGrants?.[0] : undefined;
+  if (!grant) {
+    payload.secret = {
+      keys: keys.map((key) => ({
+        name: key.name,
+        ...(key.envVar ? { envVar: key.envVar } : {}),
+        ...(key.filePath ? { filePath: key.filePath } : {}),
+      })),
+    };
+    return;
+  }
+  payload.secret = {
+    state: 'ACTIVE',
+    runner: spec.runnerId,
+    expiresAt: grant.expiresAt.toISOString(),
+    keys: keys.map((key) => ({
+      name: key.name,
+      exposure: key.envVar ? 'ENV' : 'FILE',
+      ...(key.envVar ? { envVar: key.envVar } : {}),
+      ...(key.filePath ? { path: key.filePath } : {}),
+    })),
+  };
+  const envVars = keys.map((key) => key.envVar).filter((v): v is string => Boolean(v));
+  const files = keys.map((key) => key.filePath).filter((v): v is string => Boolean(v));
+  payload.usage = [
+    envVars.length > 0
+      ? `Run the command that needs them as: orbit secret exec ${envVars.join(' ')} -- <command>. They are not in your own environment.`
+      : undefined,
+    files.length > 0
+      ? `${files.join(', ')} ${files.length === 1 ? 'is' : 'are'} there (mode 0600) until removed. Do not print or copy their contents.`
+      : undefined,
+  ].filter(Boolean).join(' ');
 }
 
 /**

@@ -181,6 +181,9 @@ type integrationResult struct {
 	// tell them apart — see J-S4 below.
 	SourceFullyApplied *bool
 	FilesChanged       *int
+	ChangedPaths       []string
+	DiffStat           string
+	DiffExcerpt        string
 	Checks             []IntegrationCheckResult
 	Conflicts          []string
 	ErrorCode          string
@@ -638,11 +641,15 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 			}
 		}
 		for index, spec := range cmd.Checks {
-			outcome, stopErr := runIntegrationCheckTracked(stop, scratch, spec, index+1, len(cmd.Checks), progress)
+			outcome, kill, stopErr := runIntegrationCheckTracked(stop, scratch, spec, index+1, len(cmd.Checks), progress)
 			if stopErr != nil {
 				return integrationStepEnded(stopErr, "CHECK")
 			}
 			result.Checks = append(result.Checks, outcome)
+			if kill != nil {
+				markCheckKilled(&result, outcome, "COMBINED", kill)
+				return result
+			}
 			if outcome.ExitCode == nil || *outcome.ExitCode != spec.ExpectedExitCode {
 				// Nothing is pushed. The branch a person is looking at is untouched, which is what the
 				// item says (§4.2's `branchUnchanged`).
@@ -688,13 +695,17 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 					if err != nil {
 						return result
 					}
-					attribution, err := runIntegrationCheckTracked(stop, baseline, spec, len(result.Checks)+1, len(cmd.Checks)+1, progress)
+					attribution, baselineKill, err := runIntegrationCheckTracked(stop, baseline, spec, len(result.Checks)+1, len(cmd.Checks)+1, progress)
 					if err != nil {
 						return integrationStepEnded(err, "CHECK")
 					}
 					attribution.Scope = "BASELINE"
 					attribution.TreeSha = strings.TrimSpace(baselineTree)
 					result.Checks = append(result.Checks, attribution)
+					if baselineKill != nil {
+						markCheckKilled(&result, attribution, "BASELINE", baselineKill)
+						return result
+					}
 					result.BaselineRed = !attribution.TimedOut && attribution.ExitCode != nil && *attribution.ExitCode != spec.ExpectedExitCode
 				}
 				return result
@@ -736,8 +747,9 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 	// a session's own "merge to main" moves, and the two must not interleave.
 	// A landing that would publish an owner-request secret is refused (secret_wire.go).
 	// The landed result and the source it was made from: a rebase rewrites the commits, so what the source holds is
-	// asked of the source too (secret_taint.go). Excluded is only what the target already has.
-	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, targetSha); refusal != "" {
+	// asked of the source too (secret_taint.go). Excluded is what the target already has, and what origin's upstream
+	// and default branch already publish (landingSecretPushRefusal).
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{tested, sourceSha}, targetSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -947,7 +959,7 @@ func stageTaskHoldingRefOnce(stop context.Context, cmd IntegrationJobCommand, re
 		return stopped
 	}
 	exclude := firstNonEmpty(targetSha, cmd.SessionBaseSha, upstreamSha)
-	if refusal := secretPushRefusalOf(repoRoot, []string{sourceSha}, exclude); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{sourceSha}, exclude); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -1057,7 +1069,7 @@ func pushMainSync(stop context.Context, cmd IntegrationJobCommand, repoRoot, scr
 	}); !ok {
 		return stopped
 	}
-	if refusal := secretPushRefusalOf(repoRoot, []string{sync}, targetSha); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, result.UpstreamSha, []string{sync}, targetSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -1358,11 +1370,15 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 			}
 		}
 		for index, spec := range cmd.Checks {
-			outcome, stopErr := runIntegrationCheckTracked(stop, scratch, spec, index+1, len(cmd.Checks), progress)
+			outcome, kill, stopErr := runIntegrationCheckTracked(stop, scratch, spec, index+1, len(cmd.Checks), progress)
 			if stopErr != nil {
 				return integrationStepEnded(stopErr, "CHECK")
 			}
 			result.Checks = append(result.Checks, outcome)
+			if kill != nil {
+				markCheckKilled(&result, outcome, "COMBINED", kill)
+				return result
+			}
 			if outcome.ExitCode == nil || *outcome.ExitCode != spec.ExpectedExitCode {
 				result.State, result.Phase = "CHECK_FAILED", "CHECK"
 				return result
@@ -1405,7 +1421,7 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 			})
 		}
 	}
-	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, upstreamSha); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{tested, sourceSha}, upstreamSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -1705,6 +1721,111 @@ func markUnprepared(result *integrationResult, err error) {
 	}
 }
 
+const integrationCheckKilledCode = "CHECK_KILLED"
+
+// Hooks for OOM kill inspection; overridden in tests.
+var (
+	readIntegrationCgroupOOMKills     = defaultIntegrationCgroupOOMKills
+	findIntegrationKernelLogOOMKill   = defaultFindIntegrationKernelLogOOMKill
+)
+
+type integrationCheckKill struct {
+	Signal     string
+	ExitCode   *int
+	OOM        bool
+	VictimPID  int
+	VictimName string
+	Reason     string
+}
+
+// detectIntegrationCheckKill distinguishes a check killed by SIGKILL (direct signal or shell exit 137)
+// or an observed cgroup/kernel OOM kill from a check that exited non-zero on its own.
+func detectIntegrationCheckKill(
+	exitErr *exec.ExitError,
+	exitCode *int,
+	started time.Time,
+	oomBefore uint64,
+	hasOOMBefore bool,
+	pids map[int]struct{},
+) *integrationCheckKill {
+	sigkill := isSigkillExit(exitErr)
+	exit137 := exitCode != nil && *exitCode == 137
+	cgroupOOM := false
+	if hasOOMBefore {
+		if oomAfter, ok := readIntegrationCgroupOOMKills(); ok && oomAfter > oomBefore {
+			cgroupOOM = true
+		}
+	}
+	var victimPID int
+	var victimName string
+	kernelOOM := false
+	if !cgroupOOM {
+		victimPID, victimName, kernelOOM = findIntegrationKernelLogOOMKill(started, pids)
+	}
+	if !sigkill && !exit137 && !cgroupOOM && !kernelOOM {
+		return nil
+	}
+	kill := &integrationCheckKill{
+		Signal:     "SIGKILL",
+		ExitCode:   exitCode,
+		OOM:        cgroupOOM || kernelOOM,
+		VictimPID:  victimPID,
+		VictimName: victimName,
+	}
+	switch {
+	case cgroupOOM:
+		kill.Reason = "cgroup OOM kill"
+	case kernelOOM:
+		if victimName != "" && victimPID > 0 {
+			kill.Reason = fmt.Sprintf("kernel OOM kill of %s (pid %d)", victimName, victimPID)
+		} else {
+			kill.Reason = "kernel OOM kill"
+		}
+	case sigkill:
+		kill.Reason = "killed by SIGKILL"
+	default:
+		kill.Reason = "exit 137 (SIGKILL)"
+	}
+	return kill
+}
+
+// markCheckKilled turns a killed landing or baseline check into a machine ERROR / CHECK_KILLED
+// result and clears BaselineRed so the control plane never treats an OOM/SIGKILL as a red baseline.
+func markCheckKilled(result *integrationResult, outcome IntegrationCheckResult, scope string, kill *integrationCheckKill) {
+	result.BaselineRed = false
+	result.State, result.Phase = "ERROR", "CHECK"
+	result.ErrorCode = integrationCheckKilledCode
+	detail := map[string]any{
+		"check":   outcome.Name,
+		"scope":   scope,
+		"command": outcome.Command,
+		"reason":  kill.Reason,
+	}
+	if kill.Signal != "" {
+		detail["signal"] = kill.Signal
+	}
+	if outcome.ExitCode != nil {
+		detail["exitCode"] = *outcome.ExitCode
+	}
+	if kill.OOM {
+		detail["oom"] = true
+	}
+	if kill.VictimPID > 0 {
+		detail["victimPid"] = kill.VictimPID
+	}
+	if kill.VictimName != "" {
+		detail["victimName"] = kill.VictimName
+	}
+	msg := fmt.Sprintf("%s (%s) was killed (%s)", outcome.Name, strings.ToLower(scope), kill.Reason)
+	if kill.OOM {
+		msg += " — out of memory"
+	} else {
+		msg += " — likely out of memory"
+	}
+	detail["detail"] = msg
+	result.ErrorDetail = detail
+}
+
 // errIntegrationInterrupted is what a step answers when the runner's stop ended it
 // (runIntegrationJobUntil): not a fact about the work, so never reported as one. The claim is handed
 // back (J-T11) and the next process runs the job again.
@@ -1806,14 +1927,14 @@ func runIntegrationCheck(scratch string, spec IntegrationCheckSpec) IntegrationC
 // the stop: `bash -lc` forks, and a check ended by its parent's PID alone left its children running in
 // the very worktree that is about to be removed.
 func runIntegrationCheckUntil(stop context.Context, scratch string, spec IntegrationCheckSpec) (IntegrationCheckResult, bool) {
-	result, stopErr := runIntegrationCheckTracked(stop, scratch, spec, 1, 1, nil)
+	result, _, stopErr := runIntegrationCheckTracked(stop, scratch, spec, 1, 1, nil)
 	return result, stopErr != nil
 }
 
 // runIntegrationCheckTracked is runIntegrationCheckUntil with the v2 progress protocol: index and
 // count place this check in the run, and progress carries it, its budget and its output silence to
 // the control plane while the check runs (§2.2 J-T4).
-func runIntegrationCheckTracked(stop context.Context, scratch string, spec IntegrationCheckSpec, index, count int, progress *integrationProgress) (IntegrationCheckResult, error) {
+func runIntegrationCheckTracked(stop context.Context, scratch string, spec IntegrationCheckSpec, index, count int, progress *integrationProgress) (IntegrationCheckResult, *integrationCheckKill, error) {
 	budget := time.Duration(spec.TimeoutSeconds) * time.Second
 	if spec.TimeoutSeconds <= 0 {
 		budget = time.Hour
@@ -1821,6 +1942,7 @@ func runIntegrationCheckTracked(stop context.Context, scratch string, spec Integ
 	ctx, cancel := context.WithTimeout(stop, budget)
 	defer cancel()
 	started := time.Now()
+	oomBefore, hasOOMBefore := readIntegrationCgroupOOMKills()
 	check := &IntegrationJobCurrentCheck{
 		Name:          spec.Name,
 		Index:         index,
@@ -1828,12 +1950,12 @@ func runIntegrationCheckTracked(stop context.Context, scratch string, spec Integ
 		BudgetSeconds: int(budget / time.Second),
 		StartedAt:     started.UTC().Format(time.RFC3339Nano),
 	}
-	output, runErr, stopErr := runIntegrationCommand(ctx, scratch, spec.Command, func(out *integrationOutput) {
+	output, runErr, stopErr, pids := runIntegrationCommandWithPIDs(ctx, scratch, spec.Command, func(out *integrationOutput) {
 		if progress != nil {
 			progress.beginStep("CHECK", "", check, out)
 			progress.uploadOutput(out, IntegrationJobOutputCheck{Name: spec.Name, Index: index})
 		}
-	})
+	}, true)
 	if progress != nil {
 		progress.endStep()
 	}
@@ -1845,14 +1967,15 @@ func runIntegrationCheckTracked(stop context.Context, scratch string, spec Integ
 		OutputTail:       output.text(progress.redactor()),
 	}
 	if stopErr != nil {
-		return result, stopErr
+		return result, nil, stopErr
 	}
 	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		result.TimedOut = true
 		addFailureLines(&result, output, index, progress)
-		return result, nil
+		return result, nil, nil
 	}
 	var exitErr *exec.ExitError
+	var kill *integrationCheckKill
 	switch {
 	case runErr == nil:
 		zero := 0
@@ -1864,13 +1987,19 @@ func runIntegrationCheckTracked(stop context.Context, scratch string, spec Integ
 		if code >= 0 {
 			result.ExitCode = &code
 		}
+		if result.ExitCode == nil || *result.ExitCode != spec.ExpectedExitCode {
+			kill = detectIntegrationCheckKill(exitErr, result.ExitCode, started, oomBefore, hasOOMBefore, pids)
+			if kill != nil {
+				result.Killed = true
+			}
+		}
 	default:
 		// Could not start at all (no bash, no such directory). No exit code, and the output tail
 		// carries the reason.
 		result.OutputTail = tailOf(result.OutputTail+"\n"+runErr.Error(), integrationOutputTail)
 	}
 	addFailureLines(&result, output, index, progress)
-	return result, nil
+	return result, kill, nil
 }
 
 // addFailureLines ends a failed check's tail and log with the lines of its output that name the
@@ -2138,6 +2267,11 @@ func (s *integrationFailureScan) section(redactor *integrationOutputRedactor) st
 // ErrWaitDelay is then reported as the zero exit it is (contract §1.6 V6: a healthy tree or check
 // that leaves a child holding the output is not a failure).
 func runIntegrationCommand(ctx context.Context, dir, command string, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
+	out, runErr, stopErr, _ := runIntegrationCommandWithPIDs(ctx, dir, command, onStart, false)
+	return out, runErr, stopErr
+}
+
+func runIntegrationCommandWithPIDs(ctx context.Context, dir, command string, onStart func(*integrationOutput), trackPIDs bool) (*integrationOutput, error, error, map[int]struct{}) {
 	output := newIntegrationOutput()
 	cmd := exec.CommandContext(ctx, agentBash(), "-lc", command)
 	cmd.Dir = dir
@@ -2148,8 +2282,16 @@ func runIntegrationCommand(ctx context.Context, dir, command string, onStart fun
 		onStart(output)
 	}
 	runErr := startSessionProcessTree(cmd)
+	var tracker *integrationProcessTracker
+	if runErr == nil && trackPIDs && cmd.Process != nil {
+		tracker = startIntegrationProcessTracker(cmd.Process.Pid)
+	}
 	if runErr == nil {
 		runErr = cmd.Wait()
+	}
+	var pids map[int]struct{}
+	if tracker != nil {
+		pids = tracker.stop()
 	}
 	// Normal end or not, what the command left behind in its process group goes now, and the
 	// uploader sends what the command printed before the next step starts.
@@ -2162,12 +2304,12 @@ func runIntegrationCommand(ctx context.Context, dir, command string, onStart fun
 	case errIntegrationCancelled, errIntegrationClaimLost:
 		// A stop request is honoured even when the command happened to exit as it arrived: nothing
 		// is pushed after one (§2.2 J-T4).
-		return output, runErr, cause
+		return output, runErr, cause, pids
 	}
 	if stoppedByTheRunner(ctx, runErr) {
-		return output, runErr, errIntegrationInterrupted
+		return output, runErr, errIntegrationInterrupted, pids
 	}
-	return output, runErr, nil
+	return output, runErr, nil, pids
 }
 
 // integrationProgressEvery is how often a v2 claim says it is still working: the contract asks for
@@ -2674,6 +2816,98 @@ func integrationTip(repoRoot, remote, ref string, local bool) (string, error) {
 		"refs/remotes/"+remote+"/"+branch+"^{commit}")
 }
 
+// secretPushExcludes is what a landing's secret guard leaves out of what it reads: the target the push moves, and,
+// when the refs are origin's, the upstream tip this job fetched from origin a moment ago. A landing onto a project
+// line carries the main it synced, and a value already published on origin's main gains no exposure by being pushed
+// again (2026-12-09: the platform's own merge commits on main, recorded while the owner's email was a secret, refused
+// two project landings). The tip, not the remote-tracking ref: a checkout's session may move that ref, never what this
+// job's fetch read. A RUNNER_LOCAL upstream is a local branch, published nowhere, so it is not left out.
+func secretPushExcludes(local bool, upstreamSha string, target ...string) []string {
+	if local || upstreamSha == "" {
+		return target
+	}
+	for _, ref := range target {
+		if ref == upstreamSha {
+			return target
+		}
+	}
+	return append(append([]string(nil), target...), upstreamSha)
+}
+
+// landingSecretPushRefusal checks tips before any landing push, excluding what target already holds and, when refs
+// are remote-authoritative, what the fetched upstream tip and the remote's published default branch already publish.
+// The remote's default branch is queried directly from the remote (never from an unfetched local tracking ref) and
+// only when the initial check would refuse, so ordinary landings add no network round-trip.
+func landingSecretPushRefusal(repoRoot, remote string, local bool, upstreamSha string, tips []string, target ...string) string {
+	excludes := secretPushExcludes(local, upstreamSha, target...)
+	refusal := secretPushRefusalOf(repoRoot, tips, excludes...)
+	if refusal == "" || local {
+		return refusal
+	}
+	if remote == "" {
+		remote = "origin"
+	}
+	defaultSha := remoteDefaultBranchTip(repoRoot, remote)
+	if defaultSha == "" {
+		return refusal
+	}
+	for _, ref := range excludes {
+		if ref == defaultSha {
+			return refusal
+		}
+	}
+	return secretPushRefusalOf(repoRoot, tips, append(append([]string(nil), excludes...), defaultSha)...)
+}
+
+// remoteDefaultBranchTip returns the commit SHA that remote's published HEAD currently points to, fetching its target
+// branch into repoRoot if that commit is not yet in the local object store. Returns "" on any error so callers fail
+// closed.
+func remoteDefaultBranchTip(repoRoot, remote string) string {
+	out, err := networkGit(repoRoot, networkGitTimeout, "ls-remote", "--symref", remote, "HEAD")
+	if err != nil {
+		return ""
+	}
+	var defaultRef, headSha string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "ref:") {
+			fields := strings.Fields(strings.TrimPrefix(line, "ref:"))
+			if len(fields) >= 2 && fields[1] == "HEAD" && strings.HasPrefix(fields[0], "refs/heads/") {
+				defaultRef = fields[0]
+			}
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == "HEAD" {
+			sha := strings.ToLower(fields[0])
+			if fullSha.MatchString(sha) {
+				headSha = sha
+			}
+		}
+	}
+	if headSha == "" {
+		return ""
+	}
+	if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", headSha+"^{commit}"); err == nil {
+		return headSha
+	}
+	if defaultRef != "" {
+		if err := integrationFetch(repoRoot, remote, defaultRef); err != nil {
+			return ""
+		}
+		if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", headSha+"^{commit}"); err == nil {
+			return headSha
+		}
+		if tip, err := integrationTip(repoRoot, remote, defaultRef, false); err == nil {
+			return strings.ToLower(strings.TrimSpace(tip))
+		}
+	}
+	return ""
+}
+
 func isAncestor(dir, ancestor, descendant string) bool {
 	if ancestor == "" || descendant == "" {
 		return false
@@ -2897,6 +3131,9 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		SourceOnUpstream:     result.SourceOnUpstream,
 		SourceFullyApplied:   result.SourceFullyApplied,
 		FilesChanged:         result.FilesChanged,
+		ChangedPaths:         result.ChangedPaths,
+		DiffStat:             result.DiffStat,
+		DiffExcerpt:          result.DiffExcerpt,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,
 		Conflicts:            result.Conflicts,

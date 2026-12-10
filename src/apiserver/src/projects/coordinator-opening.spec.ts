@@ -127,6 +127,23 @@ test('every form of the coordinator role says the start is the owner’s, and ho
   }
 });
 
+// A coordinator that is not told about the Landing Policy starts a repository-backed project on the
+// legacy merge check (observed on project 35BY2xy0Zp0pcGHjpnpRP): every form says to suggest one at
+// Start, what governs landing, and how a change is asked for once it is sealed.
+test('every form of the coordinator role says to suggest a landing policy at Start, and how to change it later', () => {
+  for (const form of EVERY_FORM) {
+    assert.match(form, /For a project backed by a repository, include a landingPolicy in project_request_start/);
+    assert.match(form, /wiki_search/);
+    assert.match(form, /plain-English policyText/);
+    assert.match(form, /authority \(AUTOMATIC to land when the policy passes, ASK_OWNER to ask the account owner before merging\)/);
+    assert.match(form, /hardGuardrails/);
+    assert.match(form, /reviews it on the Start card and seals it by pressing Start/);
+    assert.match(form, /Policy Gate then governs landing into the target branch by that sealed Landing Policy, not by a fixed merge-check string/);
+    assert.match(form, /Once the project has started, the Landing Policy is sealed and the account owner’s alone to edit/);
+    assert.match(form, /landing_policy_propose_change, which puts a LANDING_POLICY_CHANGE card in front of the account owner/);
+  }
+});
+
 // Every project is Automatic: the owner has authorized every project to move by itself, so a
 // coordinator that asks the owner to settle each task — or declares OWNER_CONFIRMED to have them do
 // it — puts back exactly the confirmations Automatic took away.

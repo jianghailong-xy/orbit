@@ -90,7 +90,7 @@ export function CardActionButton({
   // The span takes the pointer: a disabled button gets none, and the tip would never open on it.
   return (
     <Tooltip content={title}>
-      <span style={{ display: 'inline-flex' }}>{button}</span>
+      <span className="card-action-wrap">{button}</span>
     </Tooltip>
   );
 }

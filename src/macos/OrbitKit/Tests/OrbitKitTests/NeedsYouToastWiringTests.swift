@@ -59,10 +59,9 @@ final class NeedsYouToastWiringTests: XCTestCase {
         XCTAssertTrue(notice.contains("announced: Set(needsYouAnnounced))"))
         XCTAssertTrue(notice.contains("UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)"))
         XCTAssertTrue(model.contains("UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []"))
-        // A conversation's notice goes when it stops waiting; a terminal's is the other look's to
-        // clear (`noticeNewlyWaitingTerminals`, in `TerminalsTests`).
-        XCTAssertTrue(notice.contains("needsYouToasts.removeAll { $0.terminal == nil && !keys.contains($0.id) }"))
-        XCTAssertTrue(model.contains("func retakeNeedsYouStock() {\n        needsYouSeen = nil\n        terminalsSeen = nil\n    }"))
+        // A conversation's notice goes when it stops waiting.
+        XCTAssertTrue(notice.contains("needsYouToasts.removeAll { !keys.contains($0.id) }"))
+        XCTAssertTrue(model.contains("func retakeNeedsYouStock() {\n        needsYouSeen = nil\n    }"))
         let app = try String(contentsOf: repoFile("src/ios/Sources/OrbitiOSApp.swift"), encoding: .utf8)
         XCTAssertTrue(app.contains("model.retakeNeedsYouStock()"), "a return to the foreground is not news")
         XCTAssertTrue(model.contains("static let needsYouToastLimit = 3"))

@@ -1452,16 +1452,6 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The owner's terminals changed (docs/terminal-session-design.md): a terminal asked to be approved, a request was
-   * decided or collected, or a credential was revoked. THE PAYLOAD IS THE REQUEST'S OR CREDENTIAL'S ID AND NOTHING
-   * ELSE — never the user code or the machine name. An accelerant only: the approve card and Settings → Terminals
-   * re-read their lists, and a dropped one costs latency. Published after the write commits.
-   */
-  publishTerminalsChanged(ownerId: string, id: string): void {
-    this.publishForUser(ownerId, RunEventType.TERMINALS_CHANGED, id);
-  }
-
-  /**
    * An agent's directory sync into the owner's Drive started, reported progress or ended
    * (docs/drive-directory-sync-design.md S4). THE PAYLOAD IS THE SYNC'S ID AND NOTHING ELSE: the tray reads
    * `GET /drive/syncs`, and re-reads it on focus and reconnect. Published after the write commits, and only to the

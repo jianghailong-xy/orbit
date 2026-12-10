@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2670,54 +2669,18 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 					delivery.uuid = resp.TurnID
 				}
 				// Build the claude user message by dispatching each attachment on its MIME
-				// type: images and PDFs are inlined as base64 content blocks; anything else is
-				// written to the session's uploads dir outside the worktree for claude to read
-				// with its tools (its path is announced in the text below, kept out of git so it
-				// isn't auto-committed or merged). The runner fetches each blob (runner-scoped); a
-				// fetch/write failure drops just that one so the turn still goes through rather
-				// than stalling. attRefs (id+mime+name) ride on the `user` event so the web can
-				// render the attachments (image thumbnails / file chips) after a reload.
-				content := []map[string]interface{}{}
-				var attRefs []map[string]interface{}
-				var writtenPaths []string
-				for _, att := range resp.Attachments {
-					data, ferr := t.fetchAttachment(procCtx, job.SessionID, att.ID)
-					if ferr != nil {
-						logln("attachment fetch failed for", job.SessionID, att.ID+":", ferr)
-						continue
-					}
-					switch {
-					// Only the media types Claude accepts as image blocks; other image/* (svg,
-					// bmp, tiff) and every non-image, non-PDF type fall through to disk.
-					case att.MimeType == "image/png" || att.MimeType == "image/jpeg" ||
-						att.MimeType == "image/webp" || att.MimeType == "image/gif":
-						content = append(content, map[string]interface{}{
-							"type": "image",
-							"source": map[string]interface{}{
-								"type":       "base64",
-								"media_type": att.MimeType,
-								"data":       base64.StdEncoding.EncodeToString(data),
-							},
-						})
-					case att.MimeType == "application/pdf":
-						content = append(content, map[string]interface{}{
-							"type": "document",
-							"source": map[string]interface{}{
-								"type":       "base64",
-								"media_type": att.MimeType,
-								"data":       base64.StdEncoding.EncodeToString(data),
-							},
-						})
-					default:
-						abs, werr := writeUpload(job.SessionID, att.FileName, att.ID, data)
-						if werr != nil {
-							logln("attachment write failed for", job.SessionID, att.ID+":", werr)
-							continue
-						}
-						writtenPaths = append(writtenPaths, abs)
-					}
-					attRefs = append(attRefs, map[string]interface{}{"id": att.ID, "mime": att.MimeType, "name": att.FileName})
-				}
+				// type: images are inlined as base64 image blocks; PDFs are inlined as base64
+				// document blocks only for endpoints that accept them (Anthropic/Bedrock/Vertex)
+				// and otherwise written to the session's uploads dir alongside every other file
+				// type (outside the worktree so uploads aren't auto-committed or merged). The
+				// runner fetches each blob (runner-scoped); a fetch/write failure drops just that
+				// one so the turn still goes through rather than stalling. attRefs (id+mime+name)
+				// ride on the `user` event so the web can render the attachments after a reload.
+				attRes := buildClaudeAttachmentContent(job.SessionID, resp.Attachments, claudeSupportsBase64PDF(job.Agent.Env), func(attID string) ([]byte, error) {
+					return t.fetchAttachment(procCtx, job.SessionID, attID)
+				})
+				content := attRes.Content
+				attRefs := attRes.AttRefs
 				// Prepend any buffered `!`-shell output as context - claude sees the
 				// command+output with this message (CLI `!` semantics), no turn spent on it.
 				// The CLI runs a slash command only when the text starts with it: nothing goes in front of one,
@@ -2739,9 +2702,7 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// Tell claude where the written-to-disk uploads landed (absolute paths outside
 				// the worktree), so it reads them with its tools instead of expecting inline
 				// content it never received.
-				if len(writtenPaths) > 0 {
-					note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
-						len(writtenPaths), strings.Join(writtenPaths, ", "))
+				if note := claudeUploadNote(attRes.WrittenPaths, attRes.WrittenPDFs); note != "" {
 					if feedText != "" {
 						feedText = note + "\n\n" + feedText
 					} else {

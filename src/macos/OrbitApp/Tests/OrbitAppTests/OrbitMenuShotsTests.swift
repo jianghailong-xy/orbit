@@ -186,6 +186,159 @@ final class OrbitMenuShotsTests: XCTestCase {
         XCTAssertEqual(parent.childWindows?.count ?? 0, 0, "child panel removed on close")
     }
 
+    func testOpeningMenuDismissesAndSuppressesWindowTooltips() {
+        _ = NSApplication.shared
+        defer { OrbitTooltipController.shared.hide() }
+
+        let parent = NSWindow(
+            contentRect: NSRect(x: 120, y: 120, width: 640, height: 480),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        let scopeTrigger = NSView(frame: NSRect(x: 480, y: 420, width: 58, height: 22))
+        let folderMoreTrigger = NSView(frame: NSRect(x: 544, y: 420, width: 24, height: 24))
+        parent.contentView?.addSubview(scopeTrigger)
+        parent.contentView?.addSubview(folderMoreTrigger)
+        parent.makeKeyAndOrderFront(nil)
+
+        let tipConfig = OrbitTooltipConfig(text: "Rename or delete this folder")
+        XCTAssertNotNil(OrbitTooltipController.shared.showImmediately(for: folderMoreTrigger, config: tipConfig, animated: false))
+        XCTAssertNotNil(OrbitTooltipController.shared.activePanel)
+
+        let controller = MacOrbitMenuController()
+        controller.open(
+            from: scopeTrigger,
+            side: .bottom,
+            align: .trailing,
+            minWidth: 0,
+            maxWidth: 340,
+            maxHeight: 460,
+            compact: false,
+            wrapLabels: false,
+            itemsProvider: {
+                [
+                    .action(OrbitMenuAction("Open", trailing: .check(true)) {}),
+                    .action(OrbitMenuAction("Completed", trailing: .check(false)) {}),
+                    .action(OrbitMenuAction("Trash", trailing: .check(false)) {}),
+                ]
+            },
+            onClose: {}
+        )
+
+        XCTAssertTrue(MacOrbitMenuController.isAnyMenuOpen)
+        XCTAssertNil(OrbitTooltipController.shared.activePanel, "opening an OrbitMenu dismisses any active tooltip")
+        XCTAssertNil(
+            OrbitTooltipController.shared.showImmediately(for: folderMoreTrigger, config: tipConfig, animated: false),
+            "hovering an adjacent main-window control while a menu is open must not paint a tooltip over the menu"
+        )
+        XCTAssertNil(OrbitTooltipController.shared.activePanel)
+
+        controller.close()
+        XCTAssertFalse(MacOrbitMenuController.isAnyMenuOpen)
+        XCTAssertNotNil(
+            OrbitTooltipController.shared.showImmediately(for: folderMoreTrigger, config: tipConfig, animated: false),
+            "tooltips resume once the menu closes"
+        )
+    }
+
+    func testScopeMenuHugsContentAndKeepsStableWidthAcrossSelections() throws {
+        func measure(selected: String) -> CGFloat {
+            let entries = normalizeOrbitMenuNodes([
+                .action(OrbitMenuAction("All", trailing: .check(selected == "All")) {}),
+                .action(OrbitMenuAction("Open", trailing: .check(selected == "Open")) {}),
+                .action(OrbitMenuAction("Completed", trailing: .check(selected == "Completed")) {}),
+                .action(OrbitMenuAction("Trash", trailing: .check(selected == "Trash")) {}),
+            ])
+            let state = MacOrbitMenuLevelState(entries: entries)
+            let probe = NSHostingView(rootView: MacOrbitMenuCard(
+                state: state,
+                minWidth: 0,
+                maxWidth: 340,
+                cardWidth: nil,
+                onHoverItem: { _ in },
+                onSelectAction: { _ in },
+                onOpenSubmenu: { _, _ in },
+                onHoverCard: { _ in }
+            ))
+            return ceil(probe.fittingSize.width)
+        }
+
+        let allWidth = measure(selected: "All")
+        let openWidth = measure(selected: "Open")
+        let completedWidth = measure(selected: "Completed")
+        let trashWidth = measure(selected: "Trash")
+
+        XCTAssertEqual(allWidth, openWidth, "reserved trailing check slot keeps width stable")
+        XCTAssertEqual(openWidth, completedWidth, "reserved trailing check slot keeps width stable")
+        XCTAssertEqual(openWidth, trashWidth, "reserved trailing check slot keeps width stable")
+        XCTAssertGreaterThanOrEqual(openWidth, 120)
+        XCTAssertLessThan(openWidth, 175, "scope menu hugs content like web instead of stretching to 200pt")
+
+        let fullEntries = normalizeOrbitMenuNodes([
+            .section(header: nil, items: [
+                .action(OrbitMenuAction("All", trailing: .check(false)) {}),
+                .action(OrbitMenuAction("Open", trailing: .check(true)) {}),
+                .action(OrbitMenuAction("Completed", trailing: .check(false)) {}),
+                .action(OrbitMenuAction("Trash", trailing: .check(false)) {}),
+            ]),
+            .section(header: nil, items: [
+                .submenu(OrbitMenuSubmenu("Filter by Tag") {}),
+                .action(OrbitMenuAction("Group by Tag", trailing: .check(false)) {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(SessionFolderCopy.newFolder) {}),
+            ]),
+        ])
+        let fullProbe = NSHostingView(rootView: MacOrbitMenuCard(
+            state: MacOrbitMenuLevelState(entries: fullEntries),
+            minWidth: 0,
+            maxWidth: 340,
+            cardWidth: nil,
+            onHoverItem: { _ in },
+            onSelectAction: { _ in },
+            onOpenSubmenu: { _, _ in },
+            onHoverCard: { _ in }
+        ))
+        let fullWidth = ceil(fullProbe.fittingSize.width)
+        XCTAssertGreaterThanOrEqual(fullWidth, 150)
+        XCTAssertLessThan(fullWidth, 210, "full scope menu stays compact like web")
+
+        for scheme in [ColorScheme.light, .dark] {
+            let state = MacOrbitMenuLevelState(entries: fullEntries)
+            let scene = VStack(alignment: .trailing, spacing: OrbitTokens.Menu.anchorGap) {
+                HStack(spacing: 4) {
+                    Text("Open")
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                    Image(systemName: "chevron.down")
+                        .font(.orbitScopeChevron)
+                        .foregroundStyle(OrbitTokens.Palette.text4)
+                }
+                .font(.orbitListSubtitle)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                MacOrbitMenuCard(
+                    state: state,
+                    minWidth: fullWidth,
+                    maxWidth: fullWidth,
+                    cardWidth: fullWidth,
+                    onHoverItem: { _ in },
+                    onSelectAction: { _ in },
+                    onOpenSubmenu: { _, _ in },
+                    onHoverCard: { _ in }
+                )
+            }
+            .padding(24)
+
+            try write(
+                scheme == .dark ? "scope-menu-dark" : "scope-menu-light",
+                scene,
+                size: CGSize(width: fullWidth + 48, height: 390),
+                scheme: scheme
+            )
+        }
+    }
+
     // MARK: - Visual Snapshot Captures (Light & Dark)
 
     func testSessionHeaderMenuShots() throws {
@@ -330,6 +483,125 @@ final class OrbitMenuShotsTests: XCTestCase {
                 scheme == .dark ? "composer-cascade-dark" : "composer-cascade-light",
                 scene,
                 size: CGSize(width: 580, height: 390),
+                scheme: scheme
+            )
+        }
+    }
+
+    func testWebAlignedAccountMenuShots() throws {
+        let applePath = MachineOSMark.path("darwin")!
+        let linuxPath = MachineOSMark.path("linux")!
+
+        let accountEntries = normalizeOrbitMenuNodes([
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(
+                    "jianghailong.rd",
+                    id: "profile",
+                    boldTitle: true,
+                    subtitle: "jianghailong.rd@gmail.com",
+                    subtitleTone: .secondary,
+                    icon: .avatar(photo: nil, name: "jianghailong.rd"),
+                    minHeight: 64
+                ) {}),
+            ]),
+            .section(header: nil, items: [
+                .submenu(OrbitMenuSubmenu(
+                    "Appearance",
+                    id: "appearance",
+                    systemImage: "paintpalette",
+                    trailing: .text("System", tone: .secondary)
+                ) {}),
+                .submenu(OrbitMenuSubmenu(
+                    "Machines",
+                    id: "machines",
+                    systemImage: "desktopcomputer",
+                    trailing: .text("2 of 3 online", tone: .secondary)
+                ) {}),
+                .action(OrbitMenuAction(
+                    "Model routing",
+                    id: "model-routing",
+                    systemImage: "list.number",
+                    trailing: .text("Balance", tone: .secondary)
+                ) {}),
+                .action(OrbitMenuAction("Help center", id: "help", systemImage: "questionmark.circle") {}),
+                .action(OrbitMenuAction("Settings", id: "settings", systemImage: "gearshape") {}),
+                .action(OrbitMenuAction("Admin", id: "admin", systemImage: "person.2") {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction("Sign out", id: "sign-out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {}),
+            ]),
+        ])
+
+        let machinesEntries = normalizeOrbitMenuNodes([
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(
+                    "Orbit Cloud",
+                    id: "machine-cloud",
+                    boldTitle: true,
+                    icon: .system("cloud", tone: .brand),
+                    trailing: .trailingDot(.ok)
+                ) {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction(
+                    "MacBook Pro",
+                    id: "machine-mbp",
+                    icon: .vectorPath(applePath, tone: .quiet),
+                    trailing: .trailingDot(.ok)
+                ) {}),
+                .action(OrbitMenuAction(
+                    "build-box",
+                    id: "machine-linux",
+                    icon: .vectorPath(linuxPath, tone: .quiet),
+                    trailing: .trailingDot(.quiet, label: "Offline")
+                ) {}),
+            ]),
+            .section(header: nil, items: [
+                .action(OrbitMenuAction("Add a machine", id: "machines-add", icon: .system("plus", tone: .quiet)) {}),
+            ]),
+        ])
+
+        for scheme in [ColorScheme.light, .dark] {
+            let mainState = MacOrbitMenuLevelState(entries: accountEntries)
+            if let machinesEntry = accountEntries.first(where: {
+                if case .submenu(_, let s) = $0 { return s.title == "Machines" }
+                return false
+            }) {
+                mainState.openSubmenuID = machinesEntry.id
+            }
+            let subState = MacOrbitMenuLevelState(entries: machinesEntries)
+
+            let scene = HStack(alignment: .top, spacing: -4) {
+                MacOrbitMenuCard(
+                    state: mainState,
+                    minWidth: 280,
+                    maxWidth: 280,
+                    cardWidth: 280,
+                    itemMinHeight: 44,
+                    onHoverItem: { _ in },
+                    onSelectAction: { _ in },
+                    onOpenSubmenu: { _, _ in },
+                    onHoverCard: { _ in }
+                )
+                MacOrbitMenuCard(
+                    state: subState,
+                    minWidth: 240,
+                    maxWidth: 240,
+                    cardWidth: 240,
+                    itemMinHeight: 44,
+                    onHoverItem: { _ in },
+                    onSelectAction: { _ in },
+                    onOpenSubmenu: { _, _ in },
+                    onHoverCard: { _ in }
+                )
+                .padding(.top, 124)
+            }
+            .padding(28)
+
+            try write(
+                scheme == .dark ? "account-menu-dark" : "account-menu-light",
+                scene,
+                size: CGSize(width: 600, height: 500),
                 scheme: scheme
             )
         }

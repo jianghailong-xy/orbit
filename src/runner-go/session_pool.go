@@ -257,8 +257,9 @@ type sessionPool struct {
 	reclaiming map[string]bool
 	// subagents is runID → slot entry for every local or remote SubAgent queued or executing on this runner;
 	// subagentQueue holds the ones still waiting for a slot in FIFO order.
-	subagents     map[string]*subagentSlot
-	subagentQueue []*subagentSlot
+	subagents             map[string]*subagentSlot
+	subagentQueue         []*subagentSlot
+	onSubagentQueueChange func()
 	changed       chan struct{}
 	// capacityClaims: the control plane takes a full runner's claim scope (fullScope, claimScope) and gives back a
 	// claim the runner has no slot for (return-slot reason runner_full). Set from each heartbeat answer; false for an
@@ -1014,6 +1015,38 @@ func (p *sessionPool) subagentSlots() int {
 	return p.subagentSlotsLocked()
 }
 
+// maxQueuedSubagentRunIDs caps the FIFO queue list reported on each heartbeat.
+const maxQueuedSubagentRunIDs = 64
+
+// queuedSubagentRunIDs returns the run IDs waiting in FIFO order for a slot on this runner.
+func (p *sessionPool) queuedSubagentRunIDs() []string {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.subagentQueue) == 0 {
+		return nil
+	}
+	n := len(p.subagentQueue)
+	if n > maxQueuedSubagentRunIDs {
+		n = maxQueuedSubagentRunIDs
+	}
+	ids := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		if id := p.subagentQueue[i].id; id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (p *sessionPool) notifySubagentQueueChangeLocked() {
+	if p.onSubagentQueueChange != nil {
+		p.onSubagentQueueChange()
+	}
+}
+
 // parentHasExemptForegroundSubagentLocked reports whether sessionID already has a granted foreground
 // SubAgent reusing its active turn slot.
 func (p *sessionPool) parentHasExemptForegroundSubagentLocked(sessionID string) bool {
@@ -1045,11 +1078,13 @@ func (p *sessionPool) drainSubagentQueueLocked() {
 	if len(p.subagentQueue) == 0 {
 		return
 	}
+	admitted := false
 	kept := p.subagentQueue[:0]
 	for _, sa := range p.subagentQueue {
 		if p.canAdmitSubagentLocked(sa) {
 			sa.granted = true
 			close(sa.ready)
+			admitted = true
 		} else {
 			kept = append(kept, sa)
 		}
@@ -1058,31 +1093,40 @@ func (p *sessionPool) drainSubagentQueueLocked() {
 		p.subagentQueue[i] = nil
 	}
 	p.subagentQueue = kept
+	if admitted {
+		p.notifySubagentQueueChangeLocked()
+	}
 }
 
 // acquireSubagentSlot waits until runID holds a concurrency slot in this runner's shared pool, or ctx ends.
 // A nil pool admits immediately (for unit tests without a pool).
 func (p *sessionPool) acquireSubagentSlot(ctx context.Context, runID, sessionID string, foreground bool) error {
+	_, err := p.acquireSubagentSlotTracked(ctx, runID, sessionID, foreground)
+	return err
+}
+
+// acquireSubagentSlotTracked is acquireSubagentSlot and also reports whether the run had to wait in subagentQueue.
+func (p *sessionPool) acquireSubagentSlotTracked(ctx context.Context, runID, sessionID string, foreground bool) (bool, error) {
 	if p == nil {
-		return nil
+		return false, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	p.mu.Lock()
 	if existing := p.subagents[runID]; existing != nil {
 		if existing.granted {
 			p.mu.Unlock()
-			return nil
+			return false, nil
 		}
 		ready := existing.ready
 		p.mu.Unlock()
 		select {
 		case <-ready:
-			return nil
+			return true, nil
 		case <-ctx.Done():
 			p.releaseSubagentSlot(runID)
-			return ctx.Err()
+			return true, ctx.Err()
 		}
 	}
 	sa := &subagentSlot{
@@ -1096,16 +1140,17 @@ func (p *sessionPool) acquireSubagentSlot(ctx context.Context, runID, sessionID 
 		sa.granted = true
 		close(sa.ready)
 		p.mu.Unlock()
-		return nil
+		return false, nil
 	}
 	p.subagentQueue = append(p.subagentQueue, sa)
+	p.notifySubagentQueueChangeLocked()
 	p.mu.Unlock()
 	select {
 	case <-sa.ready:
-		return nil
+		return true, nil
 	case <-ctx.Done():
 		p.releaseSubagentSlot(runID)
-		return ctx.Err()
+		return true, ctx.Err()
 	}
 }
 
@@ -1122,11 +1167,16 @@ func (p *sessionPool) releaseSubagentSlot(runID string) {
 	}
 	delete(p.subagents, runID)
 	wasGranted := sa.granted
+	removedQueued := false
 	for i, q := range p.subagentQueue {
 		if q == sa {
 			p.subagentQueue = append(p.subagentQueue[:i], p.subagentQueue[i+1:]...)
+			removedQueued = true
 			break
 		}
+	}
+	if removedQueued {
+		p.notifySubagentQueueChangeLocked()
 	}
 	if wasGranted {
 		p.markActivityLocked()

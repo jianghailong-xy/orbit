@@ -1,19 +1,17 @@
-# CI for both native client shells (src/macos + src/ios). They share OrbitKit and the OrbitApp
-# SwiftUI sources (the iOS app reuses them in place — Structure B), so changes to either shell
-# compile both platforms here:
+# Static audits and opt-in probes for the native Apple client shells (src/macos + src/ios).
+# They share OrbitKit and the OrbitApp SwiftUI sources (the iOS app reuses them in place —
+# Structure B).
 #
-#   • macos — macOS compile gate: `swift test`s OrbitKit on macOS (builds the `#if os(macOS)`
-#     Keychain + URLSession-SSE paths) and `swift build`s OrbitApp (SwiftUI; can't build on Linux).
-#   • ios — iOS compile gate: XcodeGen + `xcodebuild` for the Simulator (no signing). Surfaces
-#     iOS-only SDK nits in the shared SwiftUI surface.
+#   • font-tokens / nav-push — fast Linux static audits on every push and pull request.
+#   • macOS and iOS compile/test gates (`swift test` in src/macos/OrbitKit, `swift build` in
+#     src/macos/OrbitApp, and `xcodegen generate` + Simulator `xcodebuild` + Share Extension
+#     check in src/ios) run on the Mac mini workspace (`orbit-ws05`), NOT on GitHub Actions.
 #
 # OrbitKit's platform-agnostic Linux tests run for every pull request in ci.yml, where they can be
 # a required check without path-filter deadlocks.
 #
-# Signed/distributable builds live in release.yml (tag-triggered). macOS runners bill at 10×, so the
-# two Xcode jobs run only on pull_request or an explicit workflow_dispatch — never plain pushes. A
-# PR touching the shared OrbitKit/OrbitApp exercises both compile gates (correct — the code is
-# shared); a PR touching only one client's own dir still runs both, which is a small, safe overpay.
+# Signed/distributable builds live in release.yml (tag-triggered). The dispatch-only probe jobs
+# below remain off by default and run only when explicitly requested via workflow_dispatch inputs.
 name: Client CI (macOS + iOS)
 
 permissions:
@@ -39,12 +37,8 @@ on:
       - "scripts/ci/nav-push-gate.sh"
       - "scripts/gen-mac-tokens.mjs"
       - "src/web/src/index.css"
-  # Manual trigger to compile a branch on the Mac runners without opening a throwaway PR, e.g.
-  # `gh workflow run client.yml --ref <branch>`.
-  #
-  # `source_refused_probe` is the evidence probe's own switch (see the job below): off by default,
-  # so an ordinary dispatch compiles a branch and takes no pictures. `macos_runtime_probe` is the
-  # macOS runtime crash gate's switch, off for the same reason.
+  # Manual trigger for the opt-in probe jobs below (all off by default). Do not use GitHub
+  # Actions to run routine macOS/iOS build or test gates — run those on `orbit-ws05`.
   workflow_dispatch:
     inputs:
       source_refused_probe:
@@ -99,78 +93,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Gate a second push mechanism
         run: bash scripts/ci/nav-push-gate.sh
-
-  macos:
-    name: macOS (build + test)
-    # macOS runners bill at 10× — only on PRs or an explicit dispatch, not every branch push.
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The SwiftUI app relies on newer-Swift MainActor-isolation inference; pin latest stable
-      # Xcode so the runner's Swift compiles it (the default image's Swift rejects it).
-      - name: Select latest Xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: latest-stable
-      - name: Toolchain
-        run: swift --version && xcodebuild -version
-      # Compiles the macOS-only code in OrbitKit (Keychain token store, URLSession SSE transport)
-      # that the Linux job's `#if` guards skip.
-      - name: Test OrbitKit (macOS)
-        working-directory: src/macos/OrbitKit
-        run: swift test
-      # First real compile of the SwiftUI layer (views, @Observable models, MenuBarExtra,
-      # UNUserNotificationCenter, launchctl glue). If this surfaces SDK nits, that's its job.
-      - name: Build OrbitApp
-        working-directory: src/macos/OrbitApp
-        run: swift build
-
-  ios:
-    name: iOS (generate + build)
-    # macOS runners bill at 10× — only on PRs or an explicit dispatch, not every branch push.
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Select latest Xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: latest-stable
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Toolchain
-        run: swift --version && xcodebuild -version && xcodegen --version
-      - name: Generate Xcode project
-        working-directory: src/ios
-        run: xcodegen generate
-      # First real compile of the iOS app: shared SwiftUI views + @Observable models + OrbitKit,
-      # built for the simulator so no signing is needed. Surfaces any iOS-availability nits.
-      - name: Build for iOS Simulator
-        working-directory: src/ios
-        run: |
-          xcodebuild \
-            -project Orbit.xcodeproj \
-            -scheme Orbit \
-            -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            -derivedDataPath build/dd \
-            build
-      # Share to Orbit: the OrbitShare extension is built and embedded, and every target's
-      # entitlements (app Release + Debug, extension) carry the App Group they hand off through.
-      - name: Check the Share Extension is embedded with its App Group
-        working-directory: src/ios
-        run: |
-          set -euo pipefail
-          app=build/dd/Build/Products/Debug-iphonesimulator/Orbit.app
-          test -d "$app/PlugIns/OrbitShare.appex" || { echo "::error::OrbitShare.appex is not embedded in Orbit.app"; exit 1; }
-          plutil -extract NSExtension.NSExtensionPointIdentifier raw "$app/PlugIns/OrbitShare.appex/Info.plist" | grep -qx com.apple.share-services
-          for f in Support/Orbit.entitlements Support/Orbit.Debug.entitlements OrbitShare/OrbitShare.entitlements; do
-            /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$f" | grep -qx group.io.orbitd.app \
-              || { echo "::error::$f lacks the App Group group.io.orbitd.app"; exit 1; }
-          done
-          echo "OrbitShare.appex embedded; App Group on all three entitlements"
 
   # Whether the iPhone app can sign in to a self-hosted server at an address the operator types in
   # (http://<ip>) is not a question a compile can answer: the exceptions that decide it live in

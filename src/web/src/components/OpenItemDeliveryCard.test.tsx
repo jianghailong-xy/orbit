@@ -217,14 +217,11 @@ describe('an exception item delivered to the coordinator', () => {
 describe('an exception item’s landing', () => {
   const LANDING = '0198f0e2-1c4a-7b31-9a5e-0d2f3c4b5b77';
 
-  it('adds Open the landing after the failed session, pointing at the landing session', async () => {
+  it('keeps the task and failed-session links when the delivery names a landing', async () => {
     await mount([delivered({ ...CARD, landingSessionId: LANDING })]);
     const links = [...(card()?.querySelectorAll('.oic-links a') ?? [])];
     expect(links.map((anchor) => anchor.textContent))
-      .toEqual(['Open the task ↗', 'Open the failed session ↗', 'Open the landing ↗']);
-    // The id goes through the normalizing codec, so either spelling of it lands on the right page.
-    expect(new URL(links[2]!.getAttribute('href')!, 'http://x').pathname).toMatch(/^\/sessions\/[0-9A-Za-z]+$/);
-    expect(links[2]!.getAttribute('href')).not.toBe(links[1]!.getAttribute('href'));
+      .toEqual(['Open the task ↗', 'Open the failed session ↗']);
   });
 
   it('draws no such link on a delivery whose item recorded no landing', async () => {

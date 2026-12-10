@@ -7,6 +7,23 @@
 FROM golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5 AS go
 FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
 
+# gVisor returns ENOSYS for mmap on FUSE files (docs/sandbox-worktree-mount-plan.md §3.4, §6.8.5), and stock git maps
+# .git/index, packfiles and working-tree files. Build Debian's git with NO_MMAP=YesPlease so git reads over
+# /mnt/worktree without mmap.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS git-build
+ENV DEBIAN_FRONTEND=noninteractive
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential dpkg-dev gettext libcurl4-openssl-dev libexpat1-dev libpcre2-dev zlib1g-dev \
+ && mkdir -p /tmp/git-build \
+ && cd /tmp/git-build \
+ && apt-get source git \
+ && cd git-* \
+ && make -j"$(nproc)" CFLAGS="-O2" prefix=/usr/local NO_MMAP=YesPlease NO_TCLTK=YesPlease USE_LIBPCRE2=YesPlease install DESTDIR=/out \
+ && (strip /out/usr/local/bin/git /out/usr/local/libexec/git-core/git-* 2>/dev/null || true) \
+ && rm -rf /tmp/git-build /var/lib/apt/lists/*
+
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -14,6 +31,8 @@ RUN apt-get update \
       build-essential ca-certificates curl git openssh-client procps python3 python3-pip python3-venv \
       postgresql postgresql-client redis-server redis-tools \
  && rm -rf /var/lib/apt/lists/*
+COPY --from=git-build /out/usr/local /usr/local
+RUN ln -sf /usr/local/bin/git /usr/bin/git
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules

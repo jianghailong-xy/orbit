@@ -55,12 +55,12 @@ class TranscriptDeliveryCardTest {
         compose.waitForIdle()
     }
 
-    @Test fun theDeliveryCardNamesTheTaskTheFailedSessionAndItsLanding() {
+    @Test fun theDeliveryCardLinksToTheTaskAndFailedSession() {
         show(delivery())
         compose.onNodeWithText(OpenItemDeliveryCopy.openTask).assertExists().performClick()
         compose.onNodeWithText(OpenItemDeliveryCopy.openSession).assertExists().performClick()
-        compose.onNodeWithText(OpenItemDeliveryCopy.openLanding).assertExists().performClick()
-        assertEquals(listOf("orbit-task:$taskId", "orbit-session:$sessionId", "orbit-session:L1"), opened)
+        compose.onNodeWithText(OpenItemDeliveryCopy.openLanding).assertDoesNotExist()
+        assertEquals(listOf("orbit-task:$taskId", "orbit-session:$sessionId"), opened)
     }
 
     @Test fun aPayloadAnOlderServerRecordedNamesNeitherLink() {

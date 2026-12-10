@@ -175,6 +175,31 @@
   font: inherit;
   cursor: pointer;
 }
+/* A multi-key card's keys, in one box, one row per key (docs/mocks/owner-request-multi-secret). */
+.owner-request-keys {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+.owner-request-keys .owner-request-key {
+  padding: 10px 12px;
+}
+.owner-request-keys .owner-request-key + .owner-request-key {
+  border-top: 1px solid var(--border);
+}
+.owner-request-key-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.owner-request-key-label code {
+  font-weight: 400;
+  color: var(--text-2);
+}
+.owner-request-key-ready {
+  margin-left: auto;
+  color: var(--success);
+}
 .owner-request-delivery {
   margin: 0;
   color: var(--text-1);
@@ -355,41 +380,6 @@
   .owner-request-later {
     margin-left: 0;
   }
-}
-
-/* Terminals asking to be approved (TerminalApproveCard), on their machine's page (TerminalRequests.tsx): one card
-   per request, oldest first. Opened from the Needs you row, the oldest card's outline is lit for a moment. */
-.machine-terminal-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.machine-terminal-cards .owner-request-card {
-  margin: 0;
-}
-.owner-request-card.is-lit {
-  animation: terminal-request-lit 2s ease-out;
-}
-@keyframes terminal-request-lit {
-  0%,
-  60% {
-    border-color: var(--warning-solid);
-    box-shadow: 0 0 0 3px var(--warning-bg);
-  }
-  100% {
-    box-shadow: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .owner-request-card.is-lit {
-    animation: none;
-    border-color: var(--warning-solid);
-  }
-}
-/* The session list's Needs you row (TerminalsNeedsYouRow): the Landings row's circle, in the needs-you amber. */
-.session-project-landing-mark.terminal-needs-you-mark {
-  background: var(--warning-bg);
-  color: var(--warning-solid);
 }
 
 /* GIT_IDENTITY: the name and email git commits with in the paused repository. */

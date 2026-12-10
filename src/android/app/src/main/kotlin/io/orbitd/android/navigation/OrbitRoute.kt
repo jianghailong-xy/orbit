@@ -8,10 +8,6 @@ import kotlinx.serialization.Serializable
 enum class Destination { WORKSPACES, WORKSPACE, FOLDER, SEARCH, SESSION, DRAFT, PROJECTS, PROJECT, TASKS, TASK, LIST, WIKI, WIKI_ENTRY, WATCH, RUNNER, SETTINGS, BUILD,
     /** A project's sessions page (A05-7): `id` the project, `workspaceId` the workspace it was entered over. */
     PROJECT_SESSIONS,
-    /** A project's Landings window (owner 2026-10-27, contract §2.9 LS6 revision 28): `id` the project, `recordId` the landing session it
-     *  is focused on, if any. The sessions page's Landings row opens it at its bottom; a landing session id opens it focused, through
-     *  `SESSION` (reader/LandingSessionPage.kt's `SessionDestination`). */
-    LANDINGS,
     WIKI_BROWSE, WIKI_INDEX, WIKI_ARTICLE, WIKI_DOC, WIKI_REVIEW, WIKI_SETTINGS, WIKI_RUN, WIKI_JOB, WIKI_PLAN, WIKI_PLAN_DOC, WIKI_PLAN_SECTION,
     WIKI_ACTIVITY, WIKI_TRASH,
     /** Scheduled tasks (docs/scheduled-tasks-design.md §9.2): account-wide, in the drawer only. `id` the schedule whose detail sheet
@@ -310,7 +306,6 @@ object OrbitLinks {
                 "integrations/github" -> settings("github")
                 "providers" -> settings("providers")
                 "providers/routing", "providers/tiers", "routing-report" -> settings("model-routing")
-                "terminals" -> to(Destination.RUNNER)
                 else -> to(Destination.RUNNER, parts.last())
                     .takeIf { parts.size == 3 && parts[1] == "machines" && parts[2] !in setOf("new", "managed") }
             }
@@ -343,12 +338,6 @@ object OrbitLinks {
             return OrbitRoute(Destination.DRIVE, recordId = uri.path.orEmpty().trim('/').takeIf { it == "uploads" }, origin = origin)
         } else if (scheme == "orbit") {
             val parts = uri.path.orEmpty().trim('/').split('/')
-            // `orbit://terminal-login/<id>`, a terminal asking to be approved: Settings › Machines & models, on its Needs you section,
-            // that request's card lit (docs/mocks/waiting-on-you-removal/02 ④). One answered or expired opens the page all the same.
-            if (uri.host.equals("terminal-login", ignoreCase = true)) {
-                val request = parts.singleOrNull()?.takeIf { it.isNotEmpty() }?.let(ObjectId::canonical) ?: return null
-                return OrbitRoute(Destination.RUNNER, recordId = "terminal:$request", origin = origin)
-            }
             kind = deepLinks[uri.host?.lowercase()]
             if (parts.size == 1) id = parts.first()
         } else if (scheme in setOf("https", "http") && server != null) {

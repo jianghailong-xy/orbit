@@ -1,137 +1,504 @@
 import SwiftUI
 import OrbitKit
 
-/// Content of the runner-manager `Window` (opened from the menu-bar tray). Binds to the app's
-/// shared `RunnerControl`; before sign-in there's no instance, so it prompts to sign in.
-struct RunnerManagerWindow: View {
+/// Settings → Machines → This Mac: manages this Mac's local Orbit runner service, network proxy,
+/// and logs inside the main Settings shell.
+struct SettingsMacThisMacPage: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if let control = model.runnerControl {
-            RunnerControlPane(control: control)
+            RunnerControlPane(
+                control: control,
+                accountEmail: model.user?.email,
+                onOpenMachinePage: { runnerID in
+                    model.selectedRunnerID = runnerID
+                    model.selectedSection = .runners
+                }
+            )
         } else {
-            ContentUnavailableView("Sign in to manage the runner",
+            ContentUnavailableView("Sign in to manage this Mac",
                                    systemImage: "desktopcomputer")
-                .frame(minWidth: 540, minHeight: 480)
         }
     }
 }
 
-/// The local-runner pane (Phase 4): detect → status + Start/Stop/Restart + live log, or enroll
-/// this Mac if no runner is configured here. Shown in the runner-manager window, opened from the
-/// menu-bar tray; drives the shared `RunnerControl` so its state stays in sync with the tray.
-struct RunnerControlPane: View {
-    let control: RunnerControl
-    @State private var enrollName = Host.current().localizedName ?? "My Mac"
+/// Fallback standalone "This Mac" `Window` (opened from the menu-bar tray only when no main Orbit
+/// window is currently open). Shares the exact same `RunnerControlPane` and `RunnerControl`.
+struct RunnerManagerWindow: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            Group {
-                if control.hasLocalRunner { detected(control) } else { notDetected(control) }
-            }
-            .navigationTitle("Local runner")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            SettingsMacThisMacPage()
+                .navigationTitle("This Mac")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .frame(minWidth: 540, minHeight: 480)
-        .task { await control.refresh() }
+        .frame(minWidth: 640, minHeight: 540)
+    }
+}
+
+/// The "This Mac" Settings body: local runner service status + Start/Stop/Restart/Disconnect +
+/// LaunchAgent network proxy configuration + live log tail, or one-click Connect this Mac (with
+/// optional pre-connect proxy configuration).
+struct RunnerControlPane: View {
+    let control: RunnerControl
+    let accountEmail: String?
+    var onOpenMachinePage: ((String) -> Void)? = nil
+
+    @State private var enrollName: String
+    @State private var proxyURL: String
+    @State private var noProxy: String
+    @State private var bypassOrbitServer: Bool
+    @State private var systemProxy: RunnerProxyConfig?
+    @State private var confirmingDisconnect = false
+
+    init(control: RunnerControl, accountEmail: String? = nil,
+         onOpenMachinePage: ((String) -> Void)? = nil) {
+        self.control = control
+        self.accountEmail = accountEmail
+        self.onOpenMachinePage = onOpenMachinePage
+        _enrollName = State(initialValue: control.defaultRunnerName)
+        _proxyURL = State(initialValue: control.proxyConfig.url)
+        _noProxy = State(initialValue: control.proxyConfig.noProxy)
+        _bypassOrbitServer = State(initialValue: control.proxyConfig.bypassOrbitServer)
     }
 
+    private var draftProxy: RunnerProxyConfig {
+        RunnerProxyConfig(url: proxyURL, noProxy: noProxy, bypassOrbitServer: bypassOrbitServer)
+    }
+
+    private var proxyDirty: Bool {
+        draftProxy.trimmedURL != control.proxyConfig.trimmedURL
+            || draftProxy.trimmedNoProxy != control.proxyConfig.trimmedNoProxy
+            || draftProxy.bypassOrbitServer != control.proxyConfig.bypassOrbitServer
+    }
+
+    var body: some View {
+        SettingsMacPageBody {
+            if control.hasLocalRunner {
+                connectedSections
+            } else {
+                connectSections
+            }
+        }
+        .task {
+            await control.refresh()
+            syncDraftFromControl()
+            systemProxy = control.detectSystemProxy()
+        }
+        .onChange(of: control.proxyConfig) { _, _ in
+            syncDraftFromControl()
+        }
+        .onChange(of: proxyURL) { _, _ in control.clearProxyError() }
+        .onChange(of: noProxy) { _, _ in control.clearProxyError() }
+        .onChange(of: bypassOrbitServer) { _, _ in control.clearProxyError() }
+        .orbitConfirmation(
+            "Disconnect “\(control.config?.name ?? "this Mac")”?",
+            isPresented: $confirmingDisconnect
+        ) {
+            Button("Disconnect", role: .destructive) { Task { await control.unregister() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Stops the background service, removes ~/.orbit/config.json, and removes this Mac from your Orbit account.")
+        }
+    }
+
+    private func syncDraftFromControl() {
+        proxyURL = control.proxyConfig.url
+        noProxy = control.proxyConfig.noProxy
+        bypassOrbitServer = control.proxyConfig.bypassOrbitServer
+    }
+
+    private func applySystemProxy(_ detected: RunnerProxyConfig) {
+        proxyURL = detected.url
+        noProxy = detected.noProxy
+        bypassOrbitServer = detected.bypassOrbitServer
+        control.clearProxyError()
+    }
+
+    // MARK: - Connected state
+
     @ViewBuilder
-    private func detected(_ c: RunnerControl) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    Circle().fill(c.status.running ? .green : .secondary).frame(width: 10, height: 10)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(c.config?.name ?? "runner").font(.headline)
-                        Text(c.config?.serverUrl ?? "").font(.caption).foregroundStyle(.secondary)
+    private var connectedSections: some View {
+        if !control.matchesCurrentServer {
+            warningBanner(
+                title: "Connected to a different Orbit server",
+                detail: "This Mac is configured for \(control.config?.serverUrl ?? "another server"), not \(control.serverURLString). Disconnect it first to connect here."
+            )
+        } else if control.serverRunnerMissing {
+            warningBanner(
+                title: "Removed from your account",
+                detail: "Your Orbit server no longer has a record for this Mac. Disconnect to connect fresh."
+            )
+        }
+
+        serviceSection
+        proxySection(forConnect: false)
+        logSection
+        disconnectSection
+
+        if let m = control.message {
+            Text(m)
+                .font(.orbitNote)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+        }
+    }
+
+    private var serviceSection: some View {
+        SettingsMacSection(
+            title: "Local runner",
+            action: AnyView(statusPill)
+        ) {
+            SettingsMacCard {
+                SettingsMacRow(
+                    title: control.config?.name ?? control.defaultRunnerName,
+                    description: runnerMetaLine,
+                    first: true
+                ) {
+                    HStack(spacing: 7) {
+                        Button { Task { await control.start() } } label: {
+                            Label("Start", systemImage: "play.fill")
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                        .disabled(control.status.running || control.isBusy)
+
+                        Button { Task { await control.stop() } } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                        .disabled(!control.status.running || control.isBusy)
+
+                        Button { Task { await control.restart() } } label: {
+                            Label("Restart", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                        .disabled(!control.serviceInstalled || control.isBusy)
+
+                        Button {
+                            Task {
+                                await control.refresh()
+                                systemProxy = control.detectSystemProxy()
+                            }
+                        } label: {
+                            Image(systemName: "arrow.clockwise.circle")
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                        .help("Refresh")
+                        .disabled(control.isBusy)
                     }
-                    Spacer()
-                    Text(LocalRunnerStatus.line(hasConfig: c.hasLocalRunner, installed: c.serviceInstalled, status: c.status))
-                        .font(.callout).foregroundStyle(.secondary)
                 }
 
-                if let r = c.serverRunner {
-                    HStack(spacing: 16) {
-                        Label(r.online == true ? "Online" : "Offline",
-                              systemImage: "dot.radiowaves.left.and.right")
-                        if let v = r.version { Text("v\(v)").foregroundStyle(.secondary) }
-                        if let mc = r.maxConcurrent { Text("\(mc) slots").foregroundStyle(.secondary) }
-                    }
-                    .font(.caption)
-                }
-
-                if c.installing {
+                if control.installing {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Downloading and installing the runner…")
+                        Text(control.enrollStage ?? "Setting up background service…")
+                            .font(.orbitNote)
+                            .foregroundStyle(OrbitTokens.Palette.text2)
                     }
-                    .font(.callout).foregroundStyle(.secondary)
-                } else if let failure = c.installError {
+                    .padding(.vertical, 12)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                    }
+                } else if let failure = control.installError {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Text(failure).textSelection(.enabled)
+                        Text(failure)
+                            .font(.orbitNote)
+                            .textSelection(.enabled)
                         Spacer(minLength: 8)
-                        Button("Try Again") { Task { await c.installService() } }
+                        Button("Try Again") { Task { await control.installService() } }
+                            .buttonStyle(MacWebButtonStyle(small: true))
                     }
-                    .font(.callout)
+                    .padding(.vertical, 12)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                    }
                 }
 
-                HStack {
-                    Button { Task { await c.start() } } label: { Label("Start", systemImage: "play.fill") }
-                        .disabled(c.status.running || c.installing)
-                    Button { Task { await c.stop() } } label: { Label("Stop", systemImage: "stop.fill") }
-                        .disabled(!c.status.running)
-                    Button { Task { await c.restart() } } label: { Label("Restart", systemImage: "arrow.clockwise") }
-                        .disabled(!c.serviceInstalled)
-                    Spacer()
-                    Button { Task { await c.refresh() } } label: { Image(systemName: "arrow.clockwise.circle") }
-                        .help("Refresh")
+                if control.matchesCurrentServer, !control.serverRunnerMissing,
+                   let runnerID = control.config?.runnerId,
+                   let openMachine = onOpenMachinePage {
+                    SettingsMacRow(
+                        title: "Machine page",
+                        description: "View resources, coding engines, capacity limits, and workspaces for this Mac."
+                    ) {
+                        Button { openMachine(runnerID) } label: {
+                            HStack(spacing: 4) {
+                                Text("Open \(control.config?.name ?? control.defaultRunnerName)")
+                                Image(systemName: "chevron.right").font(.orbitChevronFine)
+                            }
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                    }
                 }
-
-                Divider()
-                Text("Log").font(.headline)
-                ScrollView {
-                    Text(c.logLines.isEmpty ? "(no log yet)" : c.logLines.joined(separator: "\n"))
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(6)
-                }
-                .frame(maxHeight: 220)
-                .background(.gray.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-
-                if let m = c.message { Text(m).font(.caption).foregroundStyle(.secondary) }
             }
-            .padding()
         }
     }
 
-    @ViewBuilder
-    private func notDetected(_ c: RunnerControl) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: "desktopcomputer").font(.orbitHeroGlyph).foregroundStyle(.secondary)
-            Text("No runner on this Mac").font(.headline)
-            Text("Enroll this Mac to run agents here. Enrollment fetches a credential, downloads the "
-                 + "runner from your Orbit server and installs it as a background service — no Terminal needed.")
-                .font(.callout).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).frame(maxWidth: 400)
-            TextField("Runner name", text: $enrollName).textFieldStyle(.roundedBorder).frame(width: 240)
-            if let code = c.enrollUserCode {
-                Text("Approval code: \(code)").font(.callout.monospaced())
+    private var statusPill: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(control.status.running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.5))
+                .frame(width: 8, height: 8)
+            Text(LocalRunnerStatus.line(hasConfig: control.hasLocalRunner,
+                                        installed: control.serviceInstalled,
+                                        status: control.status))
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(OrbitTokens.Palette.fillMuted, in: Capsule())
+    }
+
+    private var runnerMetaLine: String {
+        var parts: [String] = []
+        if let url = control.config?.serverUrl, !url.isEmpty { parts.append(url) }
+        if let r = control.serverRunner {
+            parts.append(r.online == true ? "Online" : "Offline")
+            if let v = r.version, !v.isEmpty { parts.append("v\(v)") }
+            if let mc = r.maxConcurrent { parts.append("\(mc) slots") }
+        }
+        if control.config?.autoInstallEngines == true {
+            parts.append("Auto-install CLIs: On")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Network proxy (shared between connected and pre-connect states)
+
+    private func proxySection(forConnect: Bool) -> some View {
+        let host = control.orbitServerHost ?? "this Orbit server"
+        return SettingsMacSection(
+            title: forConnect ? "Network proxy (optional)" : "Network proxy",
+            note: "Baked into ~/Library/LaunchAgents/com.orbit.runner.plist so the runner and coding CLIs (Claude, Codex, Cursor, etc.) inherit it.",
+            action: systemProxy.map { detected in
+                AnyView(
+                    Button("Use macOS Proxy") { applySystemProxy(detected) }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                        .disabled(control.isBusy)
+                )
             }
-            Button { Task { await c.enroll(name: enrollName) } } label: {
-                Text(c.enrolling ? "Enrolling…" : "Enroll this Mac").frame(width: 180)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(c.enrolling || enrollName.isEmpty)
-            if let m = c.message {
-                Text(m).font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).frame(maxWidth: 400)
+        ) {
+            SettingsMacCard {
+                SettingsMacRow(
+                    title: "Proxy URL",
+                    description: "HTTP, HTTPS, or SOCKS5 proxy address. Leave blank to disable.",
+                    first: true
+                ) {
+                    TextField("http://127.0.0.1:7890", text: $proxyURL)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.orbitInlineCode)
+                        .frame(width: 280)
+                        .disabled(control.isBusy)
+                        .onSubmit {
+                            if !forConnect, proxyDirty {
+                                Task { await control.saveProxy(draftProxy) }
+                            }
+                        }
+                }
+
+                SettingsMacRow(
+                    title: "No proxy",
+                    description: "Optional comma-separated hosts, domains, or CIDRs that bypass the proxy."
+                ) {
+                    TextField("*.corp.local, 10.0.0.0/8", text: $noProxy)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.orbitInlineCode)
+                        .frame(width: 280)
+                        .disabled(control.isBusy)
+                }
+
+                SettingsMacRow(
+                    title: "Bypass proxy for Orbit server",
+                    description: "Keep runner traffic to \(host) direct (matches orbit register --proxy)."
+                ) {
+                    SettingsMacSwitch(label: "Bypass proxy for Orbit server", isOn: $bypassOrbitServer)
+                        .disabled(control.isBusy)
+                }
+
+                if let error = control.proxyError {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                        Text(error)
+                            .font(.orbitNote)
+                            .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 10)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                    }
+                }
+
+                if !forConnect {
+                    HStack(alignment: .center, spacing: 12) {
+                        if control.savingProxy {
+                            ProgressView().controlSize(.small)
+                            Text("Applying proxy settings…")
+                                .font(.orbitNote)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                        } else {
+                            Text(control.status.loaded
+                                 ? "Saving reloads the background service while active sessions finish (up to 1 minute)."
+                                 : "Changes take effect the next time the service starts.")
+                                .font(.orbitNote)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        if control.proxyConfig.isEnabled || !proxyURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("Clear Proxy") {
+                                if control.proxyConfig.isEnabled {
+                                    Task {
+                                        if await control.saveProxy(.disabled) {
+                                            syncDraftFromControl()
+                                        }
+                                    }
+                                } else {
+                                    proxyURL = ""
+                                    noProxy = ""
+                                    bypassOrbitServer = true
+                                    control.clearProxyError()
+                                }
+                            }
+                            .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
+                            .disabled(control.isBusy)
+                        }
+                        Button(control.status.loaded ? "Save & Restart" : "Save") {
+                            Task { await control.saveProxy(draftProxy) }
+                        }
+                        .buttonStyle(MacWebButtonStyle(kind: .primary, small: true))
+                        .disabled(control.isBusy || !proxyDirty)
+                    }
+                    .padding(.vertical, 12)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                    }
+                }
             }
         }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var logSection: some View {
+        SettingsMacSection(
+            title: "Log",
+            action: AnyView(
+                Button("Refresh") { Task { await control.refresh() } }
+                    .buttonStyle(MacWebButtonStyle(small: true))
+                    .disabled(control.isBusy)
+            )
+        ) {
+            SettingsMacCard {
+                ScrollView {
+                    Text(control.logLines.isEmpty ? "(no log yet)" : control.logLines.joined(separator: "\n"))
+                        .font(.orbitMonoCompact)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(minHeight: 110, maxHeight: 220)
+                .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+                .padding(.vertical, 12)
+            }
+        }
+    }
+
+    private var disconnectSection: some View {
+        SettingsMacCard {
+            SettingsMacRow(
+                title: "Disconnect this Mac",
+                description: "Stops the background service, removes ~/.orbit/config.json, and removes this Mac from your Orbit account.",
+                first: true
+            ) {
+                Button("Disconnect…") { confirmingDisconnect = true }
+                    .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
+                    .disabled(control.isBusy)
+            }
+        }
+    }
+
+    // MARK: - Not connected state
+
+    @ViewBuilder
+    private var connectSections: some View {
+        let trimmedName = enrollName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        SettingsMacSection(
+            title: "Connect this Mac",
+            note: "Let Orbit run coding agents on this Mac using the CLIs signed in here. Runs quietly in the background."
+        ) {
+            SettingsMacCard {
+                SettingsMacRow(title: "Machine name", first: true) {
+                    TextField("Name", text: $enrollName)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 260)
+                        .disabled(control.isStarting)
+                }
+                SettingsMacRow(
+                    title: "Details",
+                    description: connectDetailsLine
+                ) {
+                    Button {
+                        let target = trimmedName.isEmpty ? control.defaultRunnerName : trimmedName
+                        let proxyToUse = draftProxy.isEnabled ? draftProxy : nil
+                        Task { await control.enroll(name: target, proxy: proxyToUse) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if control.isStarting {
+                                ProgressView().controlSize(.small)
+                                Text(control.enrollStage ?? "Connecting…")
+                            } else {
+                                Label("Connect this Mac", systemImage: "power")
+                            }
+                        }
+                    }
+                    .buttonStyle(MacWebButtonStyle(kind: .primary))
+                    .disabled(control.isStarting || trimmedName.isEmpty)
+                }
+                if let m = control.message {
+                    Text(m)
+                        .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                        .padding(.vertical, 10)
+                        .overlay(alignment: .top) {
+                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                        }
+                }
+            }
+        }
+
+        proxySection(forConnect: true)
+    }
+
+    private var connectDetailsLine: String {
+        var parts = [control.serverURLString]
+        if let accountEmail, !accountEmail.isEmpty { parts.append(accountEmail) }
+        parts.append("\(control.hostName) · \(control.processorCount) cores")
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Banners
+
+    @ViewBuilder
+    private func warningBanner(title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.orbitListTitle.weight(.semibold))
+                Text(detail).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

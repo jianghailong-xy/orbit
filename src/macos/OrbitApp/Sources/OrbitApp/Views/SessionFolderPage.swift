@@ -63,7 +63,7 @@ struct SessionFolderRowView: View {
                 NeedsYouCountCapsule(count: count)
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.orbitMicroLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text4)
                 .frame(width: 16)
                 .opacity(folderRowHovered ? 0 : 1)
@@ -337,8 +337,8 @@ struct SessionFolderPage: View {
                                       line: { lines.line(for: $0, watching: inputs.watch(for: $0.id)) })
     }
     private static func timeSections(_ sessions: [Session], _ inputs: SessionListInputs) -> [SessionTimeSection] {
-        SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,
-                                     attention: inputs.view == .open)
+        SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view.isDrawnAsOpen && inputs.tagFilter == nil,
+                                     attention: inputs.view.isDrawnAsOpen)
     }
     private var query: String {
         searchQuery?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -635,11 +635,11 @@ struct SessionFolderPage: View {
 
     /// What an empty page says: the folder, and the view or tag that emptied it.
     private var emptyTitle: String {
-        let kind = view == .open ? "" : "\(view.title.lowercased()) "
+        let kind = view.isDrawnAsOpen ? "" : "\(view.title.lowercased()) "
         if let tag = app.sessionTags.first(where: { $0.id == tagFilter }) {
             return "No \(kind)sessions tagged \u{201C}\(tag.name)\u{201D} in this folder"
         }
-        return view == .open ? "Nothing in this folder" : "No \(kind)sessions in this folder"
+        return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
     }
 
     #if os(iOS)

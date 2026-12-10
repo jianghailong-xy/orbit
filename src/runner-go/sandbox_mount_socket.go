@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"orbit/mountfs"
@@ -110,14 +112,28 @@ func (s *bgJobService) mountOperation(op string, args map[string]any) (any, erro
 	case "sandbox_unmount":
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		id, err := m.unmountLocked(true)
-		return map[string]string{"unmounted": id}, err
+		id, notes, err := m.unmountLocked(true)
+		if err != nil {
+			return nil, err
+		}
+		result := map[string]any{"unmounted": id}
+		if len(notes) > 0 {
+			result["notes"] = notes
+		}
+		return result, nil
 	}
 	return nil, errors.New("Unknown mount operation.")
 }
 
-// A per-call mount's holder and the pre-command barrier share this one
-// exchange. EOF releases only this caller, even if the CLI was killed.
+type mountDrainResponse struct {
+	mountfs.DrainResult
+	Notes []string `json:"notes,omitempty"`
+}
+
+// A per-call mount's holder, the pre-command barrier, and the post-command write-behind drain
+// share this one exchange. EOF without a drain line releases only this caller (e.g. if the CLI
+// was killed). A command on a standing mount is held whenever the slot exists, even while no
+// mount serves it: a remount during the command is drained at its end too.
 func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 	_ = conn.SetDeadline(time.Time{})
 	stop := context.AfterFunc(s.mountCtx, func() { conn.Close() })
@@ -128,40 +144,108 @@ func (s *bgJobService) serveMountCall(conn net.Conn, args map[string]any) {
 		return
 	}
 	id := getString(args, "id")
+	var m *sessionMount
+	var live *liveMount
+	var result mountResult
 	if opts.Mode == "" {
 		if v, ok := s.mounts.Load(id); ok {
-			m := v.(*sessionMount)
-			live := m.serving.Load()
-			if live != nil && !live.server.Barrier(s.mountCtx) {
-				writeBgResponse(conn, bgSocketResponse{OK: true, Result: mountResult{Notes: []string{mountfs.BarrierNote}}})
-				return
-			}
+			m = v.(*sessionMount)
 		}
-		writeBgResponse(conn, bgSocketResponse{OK: true})
-		return
+		if m == nil {
+			writeBgResponse(conn, bgSocketResponse{OK: true})
+			return
+		}
+	} else {
+		m, err = s.mountSlot(id)
+		if err != nil {
+			writeBgResponse(conn, bgSocketResponse{Error: err.Error()})
+			return
+		}
+		result, live, err = m.acquire(opts, false)
+		if err != nil {
+			writeBgResponse(conn, bgSocketResponse{Error: err.Error()})
+			return
+		}
+		defer m.release(live)
 	}
-	m, err := s.mountSlot(id)
-	if err != nil {
-		writeBgResponse(conn, bgSocketResponse{Error: err.Error()})
-		return
+	cmd, done := m.beginCommand(live, getString(args, "command"))
+	defer done()
+	cursor := 0
+	if len(cmd.lives) > 0 {
+		live = cmd.lives[0]
+		cursor = live.server.RefusalCursor()
+		if !live.server.Barrier(s.mountCtx) {
+			result.Notes = append(result.Notes, mountfs.BarrierNote)
+		}
 	}
-	result, live, err := m.acquire(opts, false)
-	if err != nil {
-		writeBgResponse(conn, bgSocketResponse{Error: err.Error()})
-		return
-	}
-	defer m.release(live)
-	if !live.server.Barrier(s.mountCtx) {
-		result.Notes = append(result.Notes, mountfs.BarrierNote)
-	}
+	result.Holding = true
 	writeBgResponse(conn, bgSocketResponse{OK: true, Result: result})
-	var eof [1]byte
-	_, _ = conn.Read(eof[:])
+
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != "drain" {
+		return
+	}
+	dr := m.drainCommand(s.mountCtx, cmd, cursor)
+	writeBgResponse(conn, bgSocketResponse{
+		OK:     true,
+		Result: mountDrainResponse{DrainResult: dr, Notes: mountfs.FormatDrainNotes(dr)},
+	})
+}
+
+// commandMountHold holds a sandbox command's mount across its run and drains write-behind changes
+// before the command's exit is reported.
+type commandMountHold struct {
+	conn    net.Conn
+	holding bool
+	closed  bool
+}
+
+func (h *commandMountHold) Close() error {
+	if h == nil || h.closed {
+		return nil
+	}
+	h.closed = true
+	if h.conn != nil {
+		return h.conn.Close()
+	}
+	return nil
+}
+
+// Drain asks the runner's job service to drain the mount's write-behind journal and prints any
+// refused or unapplied change notes to notes. Returns lost=true when unapplied changes were lost
+// or the mount ended before it could be drained.
+func (h *commandMountHold) Drain(notes io.Writer) (lost bool, err error) {
+	if h == nil || h.closed || h.conn == nil {
+		return false, nil
+	}
+	defer h.Close()
+	if !h.holding {
+		return false, nil
+	}
+	_ = h.conn.SetDeadline(time.Time{})
+	if _, err := h.conn.Write([]byte("drain\n")); err != nil {
+		return false, err
+	}
+	var resp struct {
+		OK     bool
+		Error  string
+		Result mountDrainResponse
+	}
+	if err := json.NewDecoder(h.conn).Decode(&resp); err != nil {
+		return false, err
+	}
+	if !resp.OK {
+		return false, errors.New(resp.Error)
+	}
+	for _, n := range resp.Result.Notes {
+		fmt.Fprintln(notes, n)
+	}
+	return len(resp.Result.Lost) > 0 || (!resp.Result.Drained && resp.Result.LostUnknown), nil
 }
 
 // The command's shell runs in the sandbox. Only the local CLI receives the
 // session socket and token.
-func holdCommandMount(opts sandboxExecOptions, notes io.Writer) (io.Closer, error) {
+func holdCommandMount(opts sandboxExecOptions, notes io.Writer) (*commandMountHold, error) {
 	sock, token := os.Getenv(envBgSocket), os.Getenv(envBgToken)
 	if sock == "" || token == "" {
 		if opts.mount != "" {
@@ -182,7 +266,7 @@ func holdCommandMount(opts sandboxExecOptions, notes io.Writer) (io.Closer, erro
 		}
 		return nil, err
 	}
-	args := map[string]any{"id": opts.id}
+	args := map[string]any{"id": opts.id, "command": sandboxCommandLabel(opts)}
 	if opts.mount != "" {
 		args["mount"] = opts.mount
 	} else {
@@ -213,5 +297,18 @@ func holdCommandMount(opts sandboxExecOptions, notes io.Writer) (io.Closer, erro
 	for _, n := range resp.Result.Notes {
 		fmt.Fprintln(notes, n)
 	}
-	return conn, nil
+	if !resp.Result.Holding {
+		conn.Close()
+		return nil, nil
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return &commandMountHold{conn: conn, holding: true}, nil
+}
+
+// sandboxCommandLabel is the command as a later notice about it names it.
+func sandboxCommandLabel(opts sandboxExecOptions) string {
+	if len(opts.argv) == 0 {
+		return "orbit sandbox exec " + opts.id
+	}
+	return strings.Join(opts.argv, " ")
 }

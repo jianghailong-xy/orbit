@@ -215,6 +215,23 @@ func checkSecretFilePath(raw string, workDirs []string) (*secretFileTarget, erro
 }
 
 // checkSecretSpec is what `orbit mcp` checks of a SECRET request's destination before filing it.
+// checkSecretSpecs checks a filing's secretSpec, or each key of its secretSpecs, on the machine the keys would go to.
+func checkSecretSpecs(body map[string]interface{}) error {
+	if spec, ok := body["secretSpec"]; ok {
+		if err := checkSecretSpec(spec); err != nil {
+			return err
+		}
+	}
+	if specs, ok := body["secretSpecs"].([]interface{}); ok {
+		for at, spec := range specs {
+			if err := checkSecretSpec(spec); err != nil {
+				return fmt.Errorf("secretSpecs[%d]: %w", at, err)
+			}
+		}
+	}
+	return nil
+}
+
 func checkSecretSpec(spec interface{}) error {
 	fields, ok := spec.(map[string]interface{})
 	if !ok {
