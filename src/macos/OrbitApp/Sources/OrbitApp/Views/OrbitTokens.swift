@@ -204,7 +204,17 @@ extension OrbitTokens.TypeSize {
 
 extension OrbitTokens.Space {
     /// A list's inset from the panel's edge: no single web rule sets it.
+    /// macOS `List(.plain)` places `SwiftUI.ListTableCellView` inside `NSTableView`'s
+    /// `intercellSpacing.width` (17pt → 8pt leading, 9pt trailing) even with `.listRowInsets(EdgeInsets())`.
     static let listInset: CGFloat = 8
+    /// Trailing half of macOS `List(.plain)`'s 17pt `intercellSpacing.width` (8pt leading + 9pt trailing).
+    static let listTrailingInset: CGFloat = 9
+    /// Leading padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
+    /// headers outside the table (`macListHeader`, `macColumnHeader`): `20 - 8 = 12pt`.
+    static let listRowPaneLeading: CGFloat = paneGutter - listInset
+    /// Trailing padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
+    /// headers outside the table: `20 - 9 = 11pt`.
+    static let listRowPaneTrailing: CGFloat = paneGutter - listTrailingInset
 }
 
 extension OrbitTokens.Radius {
