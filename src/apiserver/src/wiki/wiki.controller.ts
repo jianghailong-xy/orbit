@@ -318,11 +318,23 @@ export class WikiController {
     return this.wiki.confirmEntry(user.userId, user.userId, id, actingSession(request.headers));
   }
 
-  /** What waits for the owner, newest first, across every space or one of them. */
+  /** What waits for the owner, newest first, across every space or one of them. Supports cursor/offset pagination. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('review')
-  review(@CurrentUser() user: AuthUser, @Query('space', PublicIdPipe) space?: string) {
-    return this.wiki.listReview(user.userId, space);
+  review(
+    @CurrentUser() user: AuthUser,
+    @Query('space', PublicIdPipe) space?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    const parsedLimit = limit !== undefined && limit.trim() !== '' ? Number(limit) : undefined;
+    const parsedOffset = offset !== undefined && offset.trim() !== '' ? Number(offset) : undefined;
+    return this.wiki.listReview(user.userId, space, {
+      limit: parsedLimit !== undefined && Number.isFinite(parsedLimit) ? Math.trunc(parsedLimit) : undefined,
+      offset: parsedOffset !== undefined && Number.isFinite(parsedOffset) ? Math.trunc(parsedOffset) : undefined,
+      cursor,
+    });
   }
 
   /**

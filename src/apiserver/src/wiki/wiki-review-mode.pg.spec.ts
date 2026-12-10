@@ -34,7 +34,7 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { KIND_SPECS, WIKI_KINDS, WIKI_LIMITS, WIKI_REVIEW_RULES, toUuid, type WikiKind } from '@orbit/shared';
+import { KIND_SPECS, WIKI_KINDS, WIKI_LIMITS, WIKI_REVIEW_RULES, toUuid, uuidToBase62, type WikiKind } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -1222,4 +1222,56 @@ test('review modes · Automatic verifies a tool_use_id source from its call, and
   const second = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: entry.id, revision: 2 } });
   const sources = await h.prisma.wikiSource.findMany({ where: { revisionId: second.id }, select: { kind: true, ref: true, quoteVerified: true } });
   assert.deepEqual(sources, [{ kind: 'event', ref: await resultOf(h, proposer, useId), quoteVerified: true }]);
+});
+
+test('answerChallenge preserves machine trust (auto/unreviewed) on Keep and Amend until the owner explicitly confirms', { skip, concurrency: 1, timeout: 300_000 }, async () => {
+  const h = await boot();
+  const owner = await account(h, 'challenge-trust-guard');
+  const machine = await runner(h, owner.id);
+  const ws = await workspace(h, owner.id);
+  const proposer = await session(h, owner.id, ws, machine);
+  const space = await modeSpace(h, owner, 'tiered', ws);
+  const cited = await toolCall(h, proposer, 'Bash', 'machine trust guard evidence');
+  const as = agent(owner.id, proposer);
+
+  const autoId = await machineEntry(h, owner.id, space, 'pitfall', 'Auto entry challenged and kept', { trust: 'auto', sourceSession: proposer });
+  const unreviewedKeepId = await machineEntry(h, owner.id, space, 'pitfall', 'Unreviewed entry challenged and kept', { trust: 'unreviewed', sourceSession: proposer });
+  const autoAmendId = await machineEntry(h, owner.id, space, 'pitfall', 'Auto entry challenged and amended', { trust: 'auto', sourceSession: proposer });
+
+  const fileChallenge = async (entryId: string, reason: string) => {
+    const res = await h.service.submitChangeset(as, space, {
+      rationale: reason,
+      ops: [{ op: 'challenge', entryId: uuidToBase62(entryId), reason, sources: [{ kind: 'tool_call', ref: cited, quote: 'machine trust guard' }] }],
+      idempotencyKey: `chal-${randomUUID()}`,
+    });
+    return { changesetId: uuidToBase62(res.changesetId as string), opId: uuidToBase62((res.ops as Outcome[])[0].opId!) };
+  };
+
+  // 1. Keep (reconfirm) on an `auto` entry clears challenged and preserves `auto` (no silent promotion to `confirmed`).
+  const c1 = await fileChallenge(autoId, 'check auto keep');
+  expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/changesets/${c1.changesetId}/decide`, {
+    decisions: [{ opId: c1.opId, action: 'reconfirm' }],
+  }), 200, 'reconfirm auto');
+  const autoAfter = await entryRow(h, autoId);
+  assert.deepEqual([autoAfter.challenged, autoAfter.trust], [false, 'auto'], 'Keep on auto preserves auto trust');
+
+  // 2. Keep (reconfirm) on an `unreviewed` entry clears challenged and preserves `unreviewed`.
+  const c2 = await fileChallenge(unreviewedKeepId, 'check unreviewed keep');
+  expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/changesets/${c2.changesetId}/decide`, {
+    decisions: [{ opId: c2.opId, action: 'reconfirm' }],
+  }), 200, 'reconfirm unreviewed');
+  const unreviewedAfter = await entryRow(h, unreviewedKeepId);
+  assert.deepEqual([unreviewedAfter.challenged, unreviewedAfter.trust], [false, 'unreviewed'], 'Keep on unreviewed preserves unreviewed trust');
+
+  // 3. Amend on an `auto` entry writes the owner's revision and clears challenged while preserving `auto`.
+  const c3 = await fileChallenge(autoAmendId, 'check auto amend');
+  expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/changesets/${c3.changesetId}/decide`, {
+    decisions: [{ opId: c3.opId, action: 'amend', edited: { summary: 'Clarified wording without confirming.' } }],
+  }), 200, 'amend auto');
+  const amendedAfter = await entryRow(h, autoAmendId);
+  assert.deepEqual([amendedAfter.challenged, amendedAfter.trust, amendedAfter.currentRevision], [false, 'auto', 2], 'Amend on auto preserves auto trust');
+
+  // 4. Explicit Confirm still promotes machine trust to confirmed.
+  expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/entries/${uuidToBase62(autoId)}/confirm`), 200, 'explicit confirm');
+  assert.equal((await entryRow(h, autoId)).trust, 'confirmed');
 });

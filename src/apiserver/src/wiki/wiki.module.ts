@@ -23,6 +23,7 @@ import { WikiService } from './wiki.service';
 import { WikiSystemModelReads } from './wiki-system-model';
 import { WikiSystemModelController } from './wiki-system-model.controller';
 import { WikiTrashPurge } from './wiki-trash';
+import { WikiExpirySweeper } from './wiki-expiry';
 import { WikiMaintenanceController } from './wiki-maintenance.controller';
 
 /**
@@ -62,9 +63,11 @@ import { WikiMaintenanceController } from './wiki-maintenance.controller';
   // it), as ProvidersModule does for its admin controller.
   // WikiTrashPurge deletes for good, a batch at a time, the wikis whose time in Trash is up or whose owner asked for it
   // (contract `space.trash.purge`), on the process that runs the singleton sweeps, through Prisma alone.
+  // WikiExpirySweeper expires non-challenge pending ops whose changeset expires_at <= now() and settles emptied
+  // changesets on the same singleton sweep process, delegating writes to WikiService.expirePendingOps.
   // WikiChatDrafts keeps a wiki chat's cards and the owner's presses (contract `chat.drafts`, `chat.presses`): it writes
   // through WikiService and WikiDocs, and the runner door and the chat's own module reach it through this module's export.
-  providers: [WikiService, WikiRetrieval, WikiMaintenance, WikiArticles, WikiMaintenanceTrigger, WikiRunReads, WikiHealth, WikiPlans, WikiDocs, WikiSystemModelReads, WikiJobReads, WikiChatDrafts, WikiTrashPurge, AdminRoleGuard],
+  providers: [WikiService, WikiRetrieval, WikiMaintenance, WikiArticles, WikiMaintenanceTrigger, WikiRunReads, WikiHealth, WikiPlans, WikiDocs, WikiSystemModelReads, WikiJobReads, WikiChatDrafts, WikiTrashPurge, WikiExpirySweeper, AdminRoleGuard],
   exports: [WikiService, WikiRetrieval, WikiMaintenance, WikiArticles, WikiPlans, WikiDocs, WikiChatDrafts],
 })
 export class WikiModule {}

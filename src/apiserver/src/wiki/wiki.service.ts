@@ -1695,9 +1695,16 @@ export class WikiService {
       mode,
       autoAcceptReinforce: settings.autoAcceptReinforce !== false,
       // The queue is what waits on the owner's DECISION: a spot check does not take one of its places
-      // (`reviewModes.spotChecks.card`), and an op waiting for its verification is not pending at all.
+      // (`reviewModes.spotChecks.card`), an op waiting for its verification is not pending at all, and
+      // an open challenge is excluded so anchor/agent challenges cannot 429-starve ordinary proposals.
       pendingInSpace: await tx.wikiChangesetOp.count({
-        where: { ownerId: principal.ownerId, decision: 'pending', spotCheck: false, changeset: { spaceId: space.id } },
+        where: {
+          ownerId: principal.ownerId,
+          decision: 'pending',
+          spotCheck: false,
+          op: { not: 'challenge' },
+          changeset: { spaceId: space.id },
+        },
       }),
       waitingInRequest: 0,
       // What waited for the owner is what the effect policy held back: every op a session recorded
@@ -1790,7 +1797,7 @@ export class WikiService {
         const waits = prepared.waitsForOwner || prepared.spotCheck;
         if (outcome.status === 'pending' || (outcome.status === 'applied' && waits)) {
           pending += 1;
-          if (prepared.waitsForOwner) budget.pendingInSpace += 1;
+          if (prepared.waitsForOwner && prepared.op !== 'challenge') budget.pendingInSpace += 1;
         }
         // The quotas count what the POLICY held back; a spot check is the server's own draw.
         if (prepared.waitsForOwner) budget.waitingInRequest += 1;
@@ -2242,7 +2249,15 @@ export class WikiService {
             if (seq >= WIKI_LIMITS.opsPerChangeset) {
               return refuse('WIKI_QUOTA', `a card holds at most ${WIKI_LIMITS.opsPerChangeset} ops: draft the rest on another card`);
             }
-            const prepared = await this.prepareOp(tx, drafting, space.id, seq, ops[seq], budget, literals, lookups);
+            const rawOp = ops[seq];
+            if (rawOp !== null && typeof rawOp === 'object' && !Array.isArray(rawOp) && (rawOp as { op?: unknown }).op === 'challenge') {
+              return refuse(
+                'WIKI_SCHEMA',
+                'chat drafts do not allow op "challenge": draft retire, amend, or supersede directly so Apply settles the entry in one press',
+                [{ path: `ops[${seq}].op`, message: 'challenge is not allowed in chat drafts; draft retire, amend, or supersede directly' }],
+              );
+            }
+            const prepared = await this.prepareOp(tx, drafting, space.id, seq, rawOp, budget, literals, lookups);
             const similar = prepared.similar.length > 0 ? prepared.similar : undefined;
             checked.push({
               seq,
@@ -4412,7 +4427,6 @@ export class WikiService {
       if (rebaselined.changed) changes.anchors = rebaselined.anchors as unknown as WikiAnchorInput[];
     }
     const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, changesetOpId: op.id };
-    const machine = WIKI_MACHINE_TRUST.includes(entry.trust as WikiTrust);
     let revision: number | null = null;
     if (Object.keys(changes).length > 0) {
       try {
@@ -4424,7 +4438,6 @@ export class WikiService {
           payload: { changes },
           sources: await this.liveSourcesOf(tx, ownerId, entry),
           tainted: false,
-          ...(machine ? { trustAfter: 'confirmed' as const } : {}),
         }, owner);
         revision = written.revision;
       } catch (error) {
@@ -4432,10 +4445,6 @@ export class WikiService {
         await this.writeOpDecision(tx, ownerId, op.id, { decision: 'conflict', decisionNote: null });
         return false;
       }
-    } else if (machine) {
-      await this.applyOp(tx, ownerId, changeset.spaceId, {
-        op: 'confirm', entryId: entry.id, draft: null, changes: null, payload: {}, sources: [], tainted: false,
-      }, owner);
     }
     await this.writeOpDecision(tx, ownerId, op.id, {
       decision: answer === 'amend' ? 'edited' : 'accepted',
@@ -4513,6 +4522,104 @@ export class WikiService {
       where: { id: changesetId, ownerId },
       data: { status: 'settled', decidedAt: new Date(), expiresAt: null },
     });
+  }
+
+  /**
+   * Expire pending non-challenge ops whose parent changeset has reached `expires_at <= now`
+   * (contract `states.op`: `pending -> expired`), rejecting any `proposed` lineage created by an
+   * expired non-spot-check add/supersede and calling `settleChangeset` on each affected changeset.
+   *
+   * NEVER expires `op = 'challenge'`: clearing `challenged` on a clock would trigger an infinite
+   * 14-day anchor-rechallenge loop.
+   */
+  async expirePendingOps(options?: {
+    now?: Date;
+    batchSize?: number;
+    passBudgetMs?: number;
+    stopped?: () => boolean;
+  }): Promise<{ expiredOps: number; settledChangesets: number }> {
+    const now = options?.now ?? new Date();
+    const batchSize = Math.min(Math.max(options?.batchSize ?? 50, 1), 200);
+    const deadline = options?.passBudgetMs !== undefined ? Date.now() + options.passBudgetMs : null;
+    const candidates = await this.prisma.wikiChangeset.findMany({
+      where: {
+        status: 'pending',
+        expiresAt: { lte: now },
+        ops: { some: { decision: 'pending', op: { not: 'challenge' } } },
+      },
+      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+      take: batchSize,
+      select: { id: true, ownerId: true, spaceId: true },
+    });
+    let expiredOps = 0;
+    let settledChangesets = 0;
+    const changedSpaces = new Map<string, { ownerId: string; spaceId: string }>();
+    for (const candidate of candidates) {
+      if (options?.stopped?.()) break;
+      if (deadline !== null && Date.now() >= deadline) break;
+      const result = await withTransactionRetry(
+        this.prisma,
+        async (tx) => {
+          const locked = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id"::text AS "id" FROM "wiki_changeset"
+             WHERE "id" = ${candidate.id}::uuid
+               AND "owner_id" = ${candidate.ownerId}::uuid
+               AND "status" = 'pending'
+               AND "expires_at" <= ${now}
+             FOR UPDATE SKIP LOCKED`;
+          if (locked.length === 0) return { expiredOps: 0, settled: false };
+          const ops = await tx.wikiChangesetOp.findMany({
+            where: {
+              changesetId: candidate.id,
+              ownerId: candidate.ownerId,
+              decision: 'pending',
+              op: { not: 'challenge' },
+            },
+            orderBy: { seq: 'asc' },
+            select: { id: true, op: true, spotCheck: true, resultEntryId: true, tainted: true },
+          });
+          if (ops.length === 0) return { expiredOps: 0, settled: false };
+          const updated = await tx.wikiChangesetOp.updateMany({
+            where: {
+              id: { in: ops.map((op) => op.id) },
+              ownerId: candidate.ownerId,
+              decision: 'pending',
+              op: { not: 'challenge' },
+            },
+            data: { decision: 'expired', decidedAt: now },
+          });
+          for (const op of ops) {
+            if (!op.spotCheck && (op.op === 'add' || op.op === 'supersede') && op.resultEntryId) {
+              await this.applyOp(tx, candidate.ownerId, candidate.spaceId, {
+                op: 'reject',
+                entryId: op.resultEntryId,
+                draft: null,
+                changes: null,
+                payload: {},
+                sources: [],
+                tainted: op.tainted,
+              }, { authorKind: 'system', authorUserId: null, authorSessionId: null, changesetOpId: op.id });
+            }
+          }
+          await this.settleChangeset(tx, candidate.ownerId, candidate.id);
+          const after = await tx.wikiChangeset.findFirst({
+            where: { id: candidate.id, ownerId: candidate.ownerId },
+            select: { status: true },
+          });
+          return { expiredOps: updated.count, settled: after?.status === 'settled' };
+        },
+        loggedRetry(this.logger, 'wiki.expirePendingOps', { transaction: CHANGESET_TRANSACTION }),
+      );
+      if (result.expiredOps > 0) {
+        expiredOps += result.expiredOps;
+        changedSpaces.set(`${candidate.ownerId}:${candidate.spaceId}`, { ownerId: candidate.ownerId, spaceId: candidate.spaceId });
+      }
+      if (result.settled) settledChangesets += 1;
+    }
+    for (const { ownerId, spaceId } of changedSpaces.values()) {
+      this.realtime?.publishWikiChanged(ownerId, spaceId);
+    }
+    return { expiredOps, settledChangesets };
   }
 
   // ── applyOp: the ONE writer of an entry's state (design §3) ───────────────────────────────────
@@ -5753,7 +5860,28 @@ export class WikiService {
    * pages' own entry reads are windows — the home's is the 200 newest — so a challenge or a retire of
    * an entry older than that window was a card that said "An entry".
    */
-  async listReview(ownerId: string, spaceId?: string): Promise<Array<Record<string, unknown>>> {
+  async listReview(
+    ownerId: string,
+    spaceId?: string,
+    options?: { limit?: number; offset?: number; cursor?: string },
+  ): Promise<Array<Record<string, unknown>>> {
+    const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200);
+    const offset = options?.offset !== undefined && options.offset > 0 ? Math.trunc(options.offset) : 0;
+    const rawCursor = options?.cursor?.trim();
+    let anchor: { id: string; createdAt: Date } | null = null;
+    if (rawCursor) {
+      let cursorUuid: string;
+      try {
+        cursorUuid = toUuid(rawCursor);
+      } catch {
+        return [];
+      }
+      anchor = await this.prisma.wikiChangeset.findFirst({
+        where: { id: cursorUuid, ownerId },
+        select: { id: true, createdAt: true },
+      });
+      if (!anchor) return [];
+    }
     const rows = await this.prisma.wikiChangeset.findMany({
       where: {
         ownerId,
@@ -5762,9 +5890,18 @@ export class WikiService {
         // A wiki in Trash waits for nobody (contract `space.trash`): named or not, its changesets are not listed.
         space: { deletedAt: null },
         ...(spaceId ? { spaceId } : {}),
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
       },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(anchor === null && offset > 0 ? { skip: offset } : {}),
+      take: limit,
       select: CHANGESET_SELECT,
     });
     const named = [...new Set(rows.flatMap((row) => row.ops.flatMap((op) => (op.entryId ? [op.entryId] : []))))];
