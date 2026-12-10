@@ -34,9 +34,10 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
 /// and nothing of its own.
 ///
 /// The groups and rows are the web Settings nav's (`SettingsLayout.tsx`, `settingsIndex.ts`):
-/// Personal — General, Notifications, Appearance, Storage, Profile, Shared links, Access tokens — then
-/// Machines, then Integrations' GitHub (docs/github-workspace-design.md §8), then Providers.
-/// Machines comes up to second (owner, 2026-11-25): a machine is what a person opens Settings for
+/// Personal — General, Notifications, Appearance, Profile, Shared links, Access tokens — then
+/// Resources — Storage, Sandboxes — then Machines, then Integrations' GitHub
+/// (docs/github-workspace-design.md §8), then Providers.
+/// Machines comes up to third (owner, 2026-11-25): a machine is what a person opens Settings for
 /// most, so the group lists the machines themselves, each opening its own page, and ends in Add
 /// machine — as the web nav lists them; it holds no fixed rows, and the view draws it from the
 /// machines. Providers stays one row opening its page. Terminals has no row: an approved terminal
@@ -45,7 +46,7 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
 /// web; it is Drive's Storage page, and Drive's Trash opens from it (docs/mocks/drive-ios-files-native ⑥).
 public enum SettingsHome {
     public enum Group: String, CaseIterable, Sendable {
-        case personal, machines, integrations, providers
+        case personal, resources, machines, integrations, providers
     }
 
     public enum Row: String, CaseIterable, Sendable {
@@ -59,20 +60,22 @@ public enum SettingsHome {
     /// it would say it twice.
     public static func header(_ group: Group) -> String? {
         switch group {
-        case .personal:  return "Personal"
+        case .personal:     return "Personal"
+        case .resources:    return "Resources"
         case .integrations: return GithubCopy.INTEGRATIONS
-        case .machines:  return MachinesAndModels.machines
-        case .providers: return nil
+        case .machines:     return MachinesAndModels.machines
+        case .providers:    return nil
         }
     }
 
     /// The rows a group shows, in order. Machines has none of its own: its rows are the machines.
     public static func rows(_ group: Group) -> [Row] {
         switch group {
-        case .personal:  return [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks, .accessTokens]
+        case .personal:     return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]
+        case .resources:    return [.storage, .sandboxes]
         case .integrations: return [.github]
-        case .machines:  return []
-        case .providers: return [.providers]
+        case .machines:     return []
+        case .providers:    return [.providers]
         }
     }
 

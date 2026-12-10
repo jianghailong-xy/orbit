@@ -125,17 +125,20 @@ struct SettingsHomeView: View {
                 if group == .machines {
                     SettingsMachinesSection()
                 } else {
-                    Section {
-                        // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
-                        ForEach(SettingsHome.rows(group).filter { row in
-                            if row == .storage { return model.drive?.shown == true }
-                            if row == .sandboxes { return model.user?.sandboxesAvailable == true }
-                            return true
-                        }, id: \.self) { row in
-                            self.row(row)
+                    // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
+                    let shownRows = SettingsHome.rows(group).filter { row in
+                        if row == .storage { return model.drive?.shown == true }
+                        if row == .sandboxes { return model.user?.sandboxesAvailable == true }
+                        return true
+                    }
+                    if !shownRows.isEmpty {
+                        Section {
+                            ForEach(shownRows, id: \.self) { row in
+                                self.row(row)
+                            }
+                        } header: {
+                            if let header = SettingsHome.header(group) { SettingsHeader(header) }
                         }
-                    } header: {
-                        if let header = SettingsHome.header(group) { SettingsHeader(header) }
                     }
                 }
             }
