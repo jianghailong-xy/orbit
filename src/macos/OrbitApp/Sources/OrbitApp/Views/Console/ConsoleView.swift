@@ -1438,7 +1438,8 @@ struct TranscriptView: View {
     /// The bar was tapped open; the reader's next drag folds the band again.
     var bandOpened: Binding<Bool> = .constant(false)
     /// macOS: the "state · lifecycle · when" band over the transcript. A session's console heads itself
-    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off; a wiki chat keeps it.
+    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off, as does a wiki chat's
+    /// panel, whose head is the web's (`WikiChatPanel`).
     var showsStatusBar = true
     #if os(macOS)
     /// Where the jump-up pill's state goes: the console's header draws it, as the web's header row does.
@@ -3583,6 +3584,8 @@ extension TranscriptView {
     init(wikiChat console: ConsoleModel) {
         self.console = console
         self.hidesStickyQuestion = true
+        // The web's chat panel has no state band: its head is the title and its buttons alone.
+        self.showsStatusBar = false
     }
 }
 
