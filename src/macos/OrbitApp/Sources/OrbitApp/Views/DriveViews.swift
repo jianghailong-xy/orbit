@@ -65,6 +65,8 @@ private struct DriveListColumn: View {
     @State private var columns = TableColumnCustomization<DriveEntry>()
     /// The list's width, for whether Last written by fits (board drive-mac-web-list ②).
     @State private var listWidth: CGFloat = 0
+    /// The whole pane's width (tree and list), for the tree's.
+    @State private var paneWidth: CGFloat = 0
     /// The row under the pointer: its Download and ⋯ show (board ①②).
     @State private var hoveredRow: String?
     /// The rows whose Download is under way: their button turns to a spinner.
@@ -75,9 +77,12 @@ private struct DriveListColumn: View {
         VStack(spacing: 0) {
             header
             HStack(spacing: 0) {
-                DriveTreeColumn(model: model, drag: rowDrag)
-                    .frame(width: 220)
-                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                // The tree gives way as the web's does (≤ 1500 narrower, ≤ 960 gone): a narrow pane keeps the list.
+                if treeWidth > 0 {
+                    DriveTreeColumn(model: model, drag: rowDrag)
+                        .frame(width: treeWidth)
+                    Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                }
                 VStack(spacing: 0) {
                     table
                     if dropTargeted { dropBand }
@@ -85,6 +90,9 @@ private struct DriveListColumn: View {
                 }
             }
         }
+        // The pane's width as offered, not as its content would make it: what the tree's width follows.
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { paneWidth = $0 }
         // While the Drive chat holds the third column, a file's details overlay the list's right side (board
         // drive-chat 02 ③): 280 wide, with a shadow, closed by ✕ or Esc with the selection kept; never for a
         // multiple selection, and at 1760 or wider they stand beside the chat instead (`DriveChatColumn`).
@@ -175,6 +183,10 @@ private struct DriveListColumn: View {
         guard let chat = app.driveChat, chat.presented else { return true }
         if chat.asSheet { return false }
         return overlaysDetails || !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))
+    }
+
+    private var treeWidth: CGFloat {
+        paneWidth > 0 ? CGFloat(DriveLogic.treeWidth(paneWidth: Double(paneWidth))) : 220
     }
 
     private var showsWriter: Bool {
@@ -619,6 +631,8 @@ private struct DriveListColumn: View {
             crumbRow(whole, cut: false)
             crumbRow(short, cut: false)
             crumbRow(short, cut: true)
+            // A narrow pane: the folder's name alone, cut short.
+            crumbRow(Array(whole.suffix(1)), cut: true)
         }
         .font(.orbitPageTitle)
         .accessibilityElement(children: .contain)

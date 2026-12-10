@@ -554,6 +554,13 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertFalse(cloud.agentGlyph)
     }
 
+    func testTreeGivesWayInANarrowPane() {
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 1200), 220)
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 760), 220)
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 700), 196)
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 531), 0)
+    }
+
     func testWriterColumnGivesWayAsOnTheWeb() {
         XCTAssertTrue(DriveLogic.showsWriterColumn(listWidth: 780, detailsShown: false, searching: false))
         XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 779, detailsShown: false, searching: false))

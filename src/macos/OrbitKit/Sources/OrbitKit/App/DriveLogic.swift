@@ -220,6 +220,15 @@ public enum DriveLogic {
         return (true, sessionTitle.flatMap(firstLine) ?? "a session")
     }
 
+    /// The folder tree's width in a Drive pane this wide: the web's 220 pane, its 196 where the window is 1500 or
+    /// narrower, and none where the list would fall under its own minimum (the web drops the tree at 960). A file's
+    /// details at 1100 leave the pane about 530, too narrow for a tree and the list's Name, Size, Modified and buttons.
+    public static func treeWidth(paneWidth: Double) -> Double {
+        if paneWidth >= 760 { return 220 }
+        if paneWidth >= 600 { return 196 }
+        return 0
+    }
+
     /// Below this list width the Last written by column goes first, as the web's `@container (max-width: 687px)` plus
     /// the Mac table's gaps between columns (about 17 each): at 688 it left Name at its minimum.
     public static let writerColumnMinListWidth: Double = 780
