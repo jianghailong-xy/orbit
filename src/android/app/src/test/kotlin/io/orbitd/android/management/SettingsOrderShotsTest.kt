@@ -105,8 +105,7 @@ class SettingsOrderShotsTest {
             MachinesAndModels.MACHINES, MachinesAndModels.ADD_MACHINE, GithubCopy.INTEGRATIONS, SETTINGS_PROVIDERS, "Sign out")
         val tops = order.map(::top)
         assertEquals("top to bottom: $order", tops.sorted(), tops)
-        // No Terminals row: each machine's page lists its own terminals (docs/mocks/terminals-on-machine-page).
-        listOf("Preferences", "Account", "Instance", "Admin", "Email", "Change password", MachinesAndModels.TITLE, SESSION_RECAPS, Terminals.TITLE)
+        listOf("Preferences", "Account", "Instance", "Admin", "Email", "Change password", MachinesAndModels.TITLE, SESSION_RECAPS, "Terminals")
             .forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
         compose.onAllNodesWithText("Orbit ", substring = true).assertCountEquals(0)
         shot("settings-home")

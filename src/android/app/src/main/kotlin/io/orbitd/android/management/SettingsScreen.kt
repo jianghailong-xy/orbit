@@ -82,9 +82,6 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
         "sandboxes" -> SandboxesSettingsPage(api, revision, open)
         "access-tokens" -> AccessTokensSettings(api, revision)
-        // The account-wide Terminals page is gone (docs/mocks/terminals-on-machine-page): each machine's page lists its own, so an old
-        // route to it opens Machines & models.
-        "terminals" -> MachinesAndModelsSettings(api, revision, null, open, back)
         "share" -> route.recordId?.split(':', limit = 2)?.takeIf { it.size == 2 }?.let { (kind, id) -> ShareResourceSettings(api, revision, kind, id) }
         "admin" -> AdminSettings(api, revision, route.recordId, open, back)
         "notifications" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -126,7 +123,7 @@ fun settingsTitle(page: String?, record: String? = null): String = when (page) {
     } ?: MachinesAndModels.TITLE
     "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS; "model-routing" -> ModelRouting.TITLE
     "sessions" -> GENERAL; "workspace" -> "Workspace settings"; "sharing" -> "Shared links"; "access-tokens" -> AccessTokens.TITLE
-    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "sandboxes" -> AccountSandboxes.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
+    "github" -> GithubCopy.TITLE; "sandboxes" -> AccountSandboxes.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
 }
 
 /** SettingsHome.runnersValue: "3 of 4 online" — how many of the account's machines can take work right now. */
@@ -251,7 +248,6 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         machines.load()
         managed.shown?.status?.runnerId?.let { open(OrbitRoute(Destination.RUNNER, it)) }
     }
-    val terminalRequests = rememberLiveTerminalRequests(remember(api) { TerminalRequestStore.of(api) })
     var sharedLinks by remember(api) { mutableStateOf<String?>(null) }
     var accessTokens by remember(api) { mutableStateOf<String?>(null) }
     var sandboxes by remember(api) { mutableStateOf<List<AccountSandbox>?>(null) }
@@ -339,8 +335,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.
-        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine } +
-            terminalRequests.size
+        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine }
         SettingsGroup(MachinesAndModels.MACHINES, trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it) },
             trailingColor = if (needsYou > 0) Ink.amber else null) {
             managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->

@@ -306,7 +306,6 @@ object OrbitLinks {
                 "integrations/github" -> settings("github")
                 "providers" -> settings("providers")
                 "providers/routing", "providers/tiers", "routing-report" -> settings("model-routing")
-                "terminals" -> to(Destination.RUNNER)
                 else -> to(Destination.RUNNER, parts.last())
                     .takeIf { parts.size == 3 && parts[1] == "machines" && parts[2] !in setOf("new", "managed") }
             }
@@ -339,12 +338,6 @@ object OrbitLinks {
             return OrbitRoute(Destination.DRIVE, recordId = uri.path.orEmpty().trim('/').takeIf { it == "uploads" }, origin = origin)
         } else if (scheme == "orbit") {
             val parts = uri.path.orEmpty().trim('/').split('/')
-            // `orbit://terminal-login/<id>`, a terminal asking to be approved: Settings › Machines & models, on its Needs you section,
-            // that request's card lit (docs/mocks/waiting-on-you-removal/02 ④). One answered or expired opens the page all the same.
-            if (uri.host.equals("terminal-login", ignoreCase = true)) {
-                val request = parts.singleOrNull()?.takeIf { it.isNotEmpty() }?.let(ObjectId::canonical) ?: return null
-                return OrbitRoute(Destination.RUNNER, recordId = "terminal:$request", origin = origin)
-            }
             kind = deepLinks[uri.host?.lowercase()]
             if (parts.size == 1) id = parts.first()
         } else if (scheme in setOf("https", "http") && server != null) {

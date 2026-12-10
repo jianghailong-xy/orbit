@@ -114,7 +114,7 @@ class PushNotifications(private val context: Context) {
     }
     fun channel(message: PushMessage) = when {
         message.payload.isReminder || message.payload.kind == "confirmation-problems" || message.payload.isOwnerRequest ||
-            message.payload.isTerminalLogin || message.payload.isOwnerDecision ||
+            message.payload.isOwnerDecision ||
             // A scheduled task's failure or hold files a Waiting on you item; the push names it.
             (message.payload.kind == PushPayload.SCHEDULE && message.payload.ownerRequestId != null) ||
             // A condition that cannot be read files its can't-read card in Waiting on you (§5.3).
