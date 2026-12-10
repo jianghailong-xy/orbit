@@ -879,9 +879,15 @@ private struct DriveTableFit: NSViewRepresentable {
             // Name takes what the other columns leave, as the web's list; the list never scrolls sideways.
             table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
             table.enclosingScrollView?.hasHorizontalScroller = false
+            let clip = table.enclosingScrollView?.contentView.bounds.width ?? table.frame.width
+            // The columns after Name start at the web's widths (Size 96, Modified 120; Last written by
+            // clamp(160px, 100cqw - 528px, 340px)); SwiftUI left them at their minimums.
+            for column in table.tableColumns.dropFirst() where !column.isHidden && column.maxWidth < 10_000 {
+                column.width = column.title == "Last written by"
+                    ? min(column.maxWidth, max(column.minWidth, clip - 528)) : column.maxWidth
+            }
             table.sizeToFit()
             // Name stops at its minimum; the columns after it then give way, so nothing scrolls sideways.
-            let clip = table.enclosingScrollView?.contentView.bounds.width ?? table.frame.width
             var over = table.frame.width - clip
             for column in table.tableColumns.dropFirst() where !column.isHidden && over > 0 {
                 let cut = min(over, column.width - column.minWidth)
