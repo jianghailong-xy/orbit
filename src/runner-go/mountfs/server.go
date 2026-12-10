@@ -130,6 +130,7 @@ type stream struct {
 type ping struct {
 	clock int64
 	epoch uint64
+	at    time.Time // when it arrived, for the PONG's lag (stats.go)
 }
 
 // A flight is a non-mutating request in progress, for CANCEL (§6.4.4).
@@ -181,7 +182,9 @@ type Server struct {
 	offset    time.Duration // the sandbox's clock minus the runner's (§6.7.8)
 
 	out      [][]byte
+	outAt    []time.Time // when each of out was queued (stats.go)
 	outBytes int
+	stats    serverStats
 
 	pings        []ping
 	pingsWaiting int
@@ -281,6 +284,7 @@ func New(cfg Config) (*Server, error) {
 		pending: map[string]bool{}, dirty: map[string]int{}, settleDue: map[string]int64{},
 	}
 	s.outCond = sync.NewCond(&s.mu)
+	s.stats.started = time.Now()
 	// §4: a mount takes at most 65,536 watches and at most a quarter of the user's limit, read at
 	// mount; the runner's mounts together take at most half (RunnerLimits).
 	s.watchLimit = cfg.Runner.watchesLimit()
@@ -378,6 +382,7 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 			}
 			<-s.loopDone
 			s.wg.Wait()
+			s.logStats()
 			s.mu.Lock()
 			held := s.watches
 			s.watches = 0
@@ -552,7 +557,8 @@ func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan 
 	ctx, cancel := context.WithCancel(s.ctx)
 	st := &stream{link: link, epoch: epoch, ctx: ctx, cancel: cancel, lost: make(chan struct{})}
 	s.cur, s.accepted, s.badProofs = st, epoch, 0
-	s.out, s.outBytes, s.pings, s.pingsWaiting = nil, 0, nil, 0
+	s.out, s.outAt, s.outBytes, s.pings, s.pingsWaiting = nil, nil, 0, nil, 0
+	s.stats.queued(0, time.Now())
 	if again && daemonSeq < s.seq {
 		if len(s.log) == 0 || s.log[0].seq > daemonSeq+1 {
 			// The gap makes the daemon discard its tree. Republish the watched
@@ -594,8 +600,9 @@ func (s *Server) detach(st *stream) {
 		s.mu.Unlock()
 		return
 	}
-	s.cur, s.out, s.outBytes, s.pings, s.pingsWaiting = nil, nil, 0, nil, 0
+	s.cur, s.out, s.outAt, s.outBytes, s.pings, s.pingsWaiting = nil, nil, nil, 0, nil, 0
 	s.mu.Unlock()
+	s.stats.queued(0, time.Now())
 	st.cancel()
 	st.link.Close()
 	s.outCond.Broadcast()
@@ -615,8 +622,11 @@ func (s *Server) enqueueLocked(wire []byte) {
 	if s.cur == nil {
 		return
 	}
+	now := time.Now()
 	s.out = append(s.out, wire)
+	s.outAt = append(s.outAt, now)
 	s.outBytes += len(wire)
+	s.stats.queued(s.outBytes, now)
 	s.outCond.Broadcast()
 }
 
@@ -680,13 +690,16 @@ func (s *Server) writer(st *stream) {
 			s.detach(st)
 			return
 		}
-		wire := s.out[0]
+		wire, at := s.out[0], s.outAt[0]
 		s.out[0] = nil
-		s.out = s.out[1:]
+		s.out, s.outAt = s.out[1:], s.outAt[1:]
 		before := s.outBytes
 		s.outBytes -= len(wire)
 		crossed := before >= outHighWater && s.outBytes < outHighWater
+		now := time.Now()
+		s.stats.queued(s.outBytes, now)
 		s.mu.Unlock()
+		s.stats.sent(wire, now.Sub(at))
 		if crossed {
 			s.outCond.Broadcast()
 			s.kick()
@@ -792,7 +805,7 @@ func (s *Server) dispatch(st *stream, m *Message, wire []byte) error {
 	case MsgTypePing:
 		s.ids.noteFloor(m.Floor)
 		s.mu.Lock()
-		s.pings = append(s.pings, ping{m.Body.(*PingBody).Clock, st.epoch})
+		s.pings = append(s.pings, ping{m.Body.(*PingBody).Clock, st.epoch, time.Now()})
 		s.pingsWaiting++
 		waiting := s.pingsWaiting
 		s.mu.Unlock()
@@ -819,6 +832,7 @@ func (s *Server) dispatch(st *stream, m *Message, wire []byte) error {
 // request is §6.7.2's steps 1 and 2 and the bound on requests in progress (§6.4.3): at 32 the
 // reader takes no further frame.
 func (s *Server) request(st *stream, m *Message, wire []byte) error {
+	arrived := time.Now()
 	s.ids.noteFloor(m.Floor)
 	if err := checkNames(m); err != nil {
 		return err
@@ -849,7 +863,7 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 			defer s.wg.Done()
 			defer release()
 			defer cancel()
-			s.runMutating(ctx, m)
+			s.runMutating(ctx, m, arrived)
 		}()
 		return nil
 	}
@@ -879,7 +893,7 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 		defer s.wg.Done()
 		defer release()
 		defer cancel()
-		s.runPlain(ctx, st, f, m)
+		s.runPlain(ctx, st, f, m, arrived)
 		s.mu.Lock()
 		if s.flying[m.ID] == f {
 			delete(s.flying, m.ID)
@@ -936,7 +950,7 @@ func (s *Server) tokens(ctx context.Context, m *Message) error {
 
 // runPlain runs a request that changes nothing. Its reply belongs to the stream it came on: after
 // a reattach the daemon asks again, and the request is run again from its start.
-func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message) {
+func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message, arrived time.Time) {
 	epoch := st.epoch
 	err := s.tokens(ctx, m)
 	f.started.Store(true)
@@ -944,6 +958,9 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 		s.reply(epoch, m, fail(EINTR), false) // cancelled before it began (§6.4.4)
 		return
 	}
+	started := time.Now()
+	var locked time.Duration // waiting for viewMu is queueing, not work
+	defer func() { s.stats.op(m.Op, started.Sub(arrived)+locked, time.Since(started)-locked) }()
 	switch m.Op {
 	case OpTree:
 		s.opTree(ctx, epoch, m)
@@ -959,6 +976,7 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 	default: // LOOKUP, GETATTR, READLINK, OPEN: an answer the daemon keeps, so under the view
 		s.viewMu.RLock()
+		locked = time.Since(started)
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 		s.viewMu.RUnlock()
 	}
@@ -966,7 +984,7 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 
 // runMutating runs a request that changes the worktree, at most once (§6.4): its reply is entered
 // in the id table before it is sent, and goes to the stream that last asked for it.
-func (s *Server) runMutating(ctx context.Context, m *Message) {
+func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time) {
 	finish := func(body *ReplyBody) {
 		wire := s.encodeReply(m, body, false)
 		if asked, ok := s.ids.finish(m.ID, wire); ok {
@@ -977,6 +995,9 @@ func (s *Server) runMutating(ctx context.Context, m *Message) {
 	s.mutateMu.Lock()
 	defer s.mutateMu.Unlock()
 	defer s.lim.finishReservation()
+	started := time.Now()
+	var locked time.Duration // waiting for viewMu is queueing, not work
+	defer func() { s.stats.op(m.Op, started.Sub(arrived)+locked, time.Since(started)-locked) }()
 	if err != nil || !s.ids.begin(m.ID, ctx) {
 		finish(fail(EINTR)) // cancelled before it was applied (§6.4.4), or the mount ended
 		return
@@ -1001,7 +1022,9 @@ func (s *Server) runMutating(ctx context.Context, m *Message) {
 	case OpUnlink, OpRmdir, OpRename: // their replies carry nothing the daemon keeps
 		finish(s.perform(ctx, m, computed))
 	default:
+		t := time.Now()
 		s.viewMu.RLock()
+		locked = time.Since(t)
 		finish(s.perform(ctx, m, computed))
 		s.viewMu.RUnlock()
 	}
@@ -1124,7 +1147,10 @@ func (s *Server) loop() {
 				owedBars, s.barrierAsk = append(owedBars, s.barrierAsk...), nil
 				s.mu.Unlock()
 			}
-			s.applyEvents(s.w.drain())
+			drainStart := time.Now()
+			events := s.w.drain()
+			s.applyEvents(events)
+			s.stats.drained(time.Since(drainStart), len(events))
 			s.mu.Lock()
 			overflow := s.wantRescan && produce
 			if overflow {
@@ -1256,6 +1282,7 @@ func (s *Server) answer(pings []ping, bars []uint64) {
 		s.pingsWaiting--
 		if wire, err := EncodeMessage(&Message{Type: MsgTypePong, Body: &PingBody{Clock: p.clock}}); err == nil {
 			s.enqueueLocked(wire)
+			s.stats.ponged(time.Since(p.at))
 		}
 	}
 	for _, id := range bars {

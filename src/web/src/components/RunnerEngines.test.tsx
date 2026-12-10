@@ -429,8 +429,8 @@ describe("a machine's engine rows", () => {
 
   it('points an installed OpenCode at the machine instead of a sign-in it cannot relay', () => {
     // OpenCode authenticates per provider and the runner refuses a login relayed from here, so the
-    // row offers no sign-in at all. What it says instead is the command to run on that machine —
-    // beside the version and update state every row here carries.
+    // row offers no sign-in at all. When the local check failed and no Orbit key is configured, the
+    // badge says Couldn’t check and the row keeps the version clean without repeating "sign-in unknown".
     const html = render([
       runner({
         engines: [
@@ -448,19 +448,44 @@ describe("a machine's engine rows", () => {
     expect(row).toContain('updated 6h ago');
     expect(row).not.toContain('>Sign in<');
     expect(row).toContain('opencode auth login');
-    // The Unknown is about the sign-in, and the line says so, so the version beside it never reads
-    // as the thing in doubt.
-    expect(row).toContain('1.18.16 · sign-in unknown');
+    expect(row).toContain('Couldn’t check');
+    expect(row).not.toContain('sign-in unknown');
+    expect(row).not.toContain('>Unknown<');
   });
 
-  it('says so when OpenCode listed no provider key at all', () => {
+  it('shows Uses API keys for OpenCode when Orbit keys are configured without local auth', () => {
+    const html = render([
+      runner({ engines: [health({ engine: 'opencode', version: '1.19.6', auth: 'unknown', openCodeOrbitKeys: true })] }),
+    ]);
+    const row = html.slice(html.indexOf('data-engine="opencode"'));
+    expect(row).toContain('1.19.6');
+    expect(row).toContain('Uses API keys');
+    expect(row).toContain('Runs on your configured API keys.');
+    expect(row).toContain('opencode auth login');
+    expect(row).not.toContain('sign-in unknown');
+    expect(row).not.toContain('>Unknown<');
+  });
+
+  it('shows No provider key when OpenCode has neither local auth nor Orbit keys', () => {
     const html = render([
       runner({ engines: [health({ engine: 'opencode', version: '1.19.5', auth: 'unknown', openCodeNoKey: true })] }),
     ]);
     const row = html.slice(html.indexOf('data-engine="opencode"'));
-    expect(row).toContain('1.19.5 · no provider key found');
-    expect(row).toContain('Unknown');
+    expect(row).toContain('1.19.5');
+    expect(row).toContain('No provider key');
+    expect(row).toContain('Add a provider API key, or run');
+    expect(row).not.toContain('>Unknown<');
     expect(row).not.toContain('Signed in');
+  });
+
+  it('hides the OpenCode setup note once local auth is signed in', () => {
+    const html = render([
+      runner({ engines: [health({ engine: 'opencode', version: '1.19.6', auth: 'yes' })] }),
+    ]);
+    const row = html.slice(html.indexOf('data-engine="opencode"'));
+    expect(row).toContain('1.19.6');
+    expect(row).toContain('Signed in');
+    expect(row).not.toContain('opencode auth login');
   });
 
 

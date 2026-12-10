@@ -12,6 +12,18 @@ final class SettingsMacNav {
     var search = ""
     /// The workspace whose page is open (the Workspaces group); nil while `page` is.
     var workspaceID: String?
+
+    /// Handles bare `Esc` inside macOS Settings: clears a visible sidebar search first,
+    /// then leaves Settings back to `back` (matching web's `SettingsLayout`).
+    @discardableResult
+    func handleEscape(sidebarVisible: Bool, leave: (AppSection) -> Void) -> Bool {
+        if sidebarVisible, !search.isEmpty {
+            search = ""
+            return true
+        }
+        leave(back)
+        return true
+    }
 }
 
 /// The web's Settings sidebar (board docs/mocks/macos-web-alignment, Settings): it replaces the app's sidebar while

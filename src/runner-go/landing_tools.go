@@ -21,8 +21,9 @@ import (
 //
 // Runner-side MCP allowlists (enforced on BOTH tools/list and tools/call):
 //   - POLICY_GATE:      wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, policy_gate_record_verdict
+//     (plus Claude Code's permission_prompt bridge when ORBIT_MCP_PERMISSION_PROMPT is enabled)
 //   - LANDING_VERIFIER: file_upload, file_list, file_fetch, browser_* (excluding browser_request_sign_in),
-//     sandbox_*, bg_*, verifier_report_step_result
+//     sandbox_*, bg_*, verifier_report_step_result (plus permission_prompt when enabled for Claude Code)
 //   - Ordinary sessions: cannot list or invoke policy_gate_submit_plan, policy_gate_record_verdict,
 //     or verifier_report_step_result.
 
@@ -62,19 +63,24 @@ func isLandingInternalTool(name string) bool {
 
 // landingRoleAllowsTool reports whether a session with role (POLICY_GATE, LANDING_VERIFIER, or "")
 // is allowed to list and invoke the Orbit MCP tool named by name.
+//
+// "permission_prompt" is allowed for POLICY_GATE and LANDING_VERIFIER because Claude Code is
+// spawned with `--permission-prompt-tool mcp__orbit__permission_prompt`. Non-Claude engines spawn
+// with ORBIT_MCP_PERMISSION_PROMPT=0, so toolDescriptors(false, ...) never lists it and mcp.go
+// refuses calls to it; agent_tools_report.go ignores it because its family is "".
 func landingRoleAllowsTool(role, name string) bool {
 	name = canonicalToolName(name)
 	switch role {
 	case openedByPolicyGate:
 		switch name {
-		case "wiki_search", "wiki_read", "wiki_get", policyGateSubmitPlanTool, policyGateRecordVerdictTool:
+		case "permission_prompt", "wiki_search", "wiki_read", "wiki_get", policyGateSubmitPlanTool, policyGateRecordVerdictTool:
 			return true
 		default:
 			return false
 		}
 	case openedByLandingVerifier:
 		switch name {
-		case "file_upload", "file_list", "file_fetch", verifierReportStepResultTool:
+		case "permission_prompt", "file_upload", "file_list", "file_fetch", verifierReportStepResultTool:
 			return true
 		case "browser_request_sign_in":
 			return false
@@ -86,6 +92,52 @@ func landingRoleAllowsTool(role, name string) bool {
 		// Ordinary sessions must not see or invoke internal POLICY_GATE / LANDING_VERIFIER tools.
 		return !isLandingInternalTool(name)
 	}
+}
+
+// landingRoleReadOnlyBuiltinTools are the read-only Claude Code built-in tools that unattended
+// POLICY_GATE and LANDING_VERIFIER sessions may call without prompting an interactive owner.
+var landingRoleReadOnlyBuiltinTools = []string{"ToolSearch", "Read", "Grep", "Glob"}
+
+// landingRoleClaudeAllowedTools returns the Claude Code --allowedTools entries for an unattended
+// POLICY_GATE or LANDING_VERIFIER session: read-only inspection built-ins plus every Orbit MCP
+// tool allowed for role (excluding permission_prompt itself).
+func landingRoleClaudeAllowedTools(role string) []string {
+	if role != openedByPolicyGate && role != openedByLandingVerifier {
+		return nil
+	}
+	allowed := append([]string{}, landingRoleReadOnlyBuiltinTools...)
+	for _, op := range operationCatalog().Ops {
+		if op.Tool == "" || op.Tool == "permission_prompt" {
+			continue
+		}
+		if landingRoleAllowsTool(role, op.Tool) {
+			allowed = appendUnique(allowed, claudeToolName(op.Tool))
+		}
+	}
+	return allowed
+}
+
+// landingRolePermissionDecision answers Claude Code's permission_prompt bridge for non-Orbit tools
+// inside unattended POLICY_GATE / LANDING_VERIFIER sessions so allowlisted read-only tools never
+// block on an interactive owner card and forbidden interactive/edit tools are refused immediately.
+func landingRolePermissionDecision(role, toolName string) (allow bool, denyReason string, handled bool) {
+	if role != openedByPolicyGate && role != openedByLandingVerifier {
+		return false, "", false
+	}
+	switch toolName {
+	case "ToolSearch", "Read", "Grep", "Glob":
+		return true, "", true
+	case "AskUserQuestion", "ExitPlanMode":
+		return false, role + " is an unattended system session and cannot prompt the owner interactively", true
+	}
+	if role == openedByPolicyGate {
+		for _, editTool := range subagentReadonlyDisallowed {
+			if toolName == editTool {
+				return false, "POLICY_GATE sessions are strictly read-only and may not modify repository files", true
+			}
+		}
+	}
+	return false, "", false
 }
 
 // filterToolsForSessionRole projects the MCP tools/list payload for role.

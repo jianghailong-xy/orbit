@@ -206,6 +206,12 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   'exceeded retry limit, last status: 429 too many requests',
   // Antigravity losing the connection to Google before the model answered: DROPPED_CONNECTION_ERROR_PREFIX.
   'agent executor error: generating and executing: request failed: ',
+  // Antigravity (agy) refusing to start on the model and effort it was given: `invalid model selection
+  // (--model "gemini-4-neon" --effort "high"): --effort is not supported for model "gemini-4-neon"`.
+  // agy checks the flags against the model list Google returns at sign-in, not its own; on production
+  // on 2026-12-09 one such list briefly showed gemini-4-neon without thinking levels, and the same
+  // flags started 12 seconds later. agy stops before any model request, so nothing ran.
+  'invalid model selection (',
 ];
 
 /**

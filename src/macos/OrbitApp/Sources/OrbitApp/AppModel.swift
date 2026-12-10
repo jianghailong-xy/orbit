@@ -652,13 +652,11 @@ final class AppModel {
     /// Keychain item was removed outside the app.
     private func verifyKeychainTokenOffMain(for url: URL) {
         let store = tokenStore
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let hasToken = store.token(for: url) != nil
+        Task(priority: .userInitiated) { [weak self] in
+            let hasToken = await store.tokenAsync(for: url) != nil
             guard !hasToken else { return }
-            await MainActor.run { [weak self] in
-                guard let self, self.signedIn, self.baseURL == url else { return }
-                self.logout()
-            }
+            guard let self, self.signedIn, self.baseURL == url else { return }
+            self.logout()
         }
     }
 
@@ -1192,6 +1190,8 @@ final class AppModel {
         sessionsLoadPending = false
         openListReader = api.map { OpenListReader(api: $0) }
         controlPlaneLive = false
+        launchSnapshotRestore?.cancel()
+        launchSnapshotRestore = nil
         consoleRegistry?.reset()   // persist open transcripts, drop the warm cache
         // The account's lists leave with it: the next launch here may be someone else's.
         launchSnapshots?.remove()
@@ -1864,7 +1864,7 @@ final class AppModel {
                 }
             }
         case .sessionRow:
-            if let console = consoleRegistry?.peek(ev.sessionId) {
+            if let console = consoleRegistry?.existing(ev.sessionId) {
                 Task { await console.refreshPermissionMode() }
             }
             if let summary = ev.payload(ControlSessionSummary.self) {
@@ -1995,7 +1995,7 @@ final class AppModel {
         }
         if let cached = sessionDetails.resolve(summary.id) {
             sessionDetails.store(cached.applyingCoordinatorHandoff(summary))
-        } else if consoleRegistry?.peek(summary.id) != nil {
+        } else if consoleRegistry?.existing(summary.id) != nil {
             let id = summary.id
             whenSeen("unlisted-session:\(id)") { $0.refreshUnlistedSession(id, adoptingAgent: false) }
         }
@@ -2166,7 +2166,7 @@ final class AppModel {
             // response into the newly configured instance's cache or console registry.
             guard apiGeneration == generation, self.api === api else { return }
             sessionDetails.store(resolved)
-            consoleRegistry?.peek(id)?.adoptServerSnapshot(resolved)
+            consoleRegistry?.existing(id)?.adoptServerSnapshot(resolved)
         } catch APIError.http(let status, _) where status == 404 {
             guard apiGeneration == generation, self.api === api else { return }
             discardMissingSession(id)
@@ -4835,18 +4835,28 @@ final class AppModel {
         nav.leaveFolder(folderID)
     }
 
-    /// The Open / Completed / Trash a workspace's session list shows, which its folders' pages share
-    /// (docs/mocks/ios-folder-page-scope, owner 2026-12-03, as web does): Completed picked inside a
-    /// folder is the list's view after Back, and the other way round. Held here rather than by the
-    /// list, which a wide shell takes down while a folder's page has its column. One workspace's at a
-    /// time: another workspace's list opens on Open, as it always has.
+    /// The All / Open / Completed / Trash a workspace's session list shows, which its folders' pages share
+    /// (docs/mocks/ios-folder-page-scope, docs/mocks/session-scope-all, as web does): Completed picked inside a
+    /// folder is the list's view after Back, and the other way round. Choosing All is remembered across launches;
+    /// choosing Open resets to Open; Completed and Trash are temporary visits.
+    private static let sessionListViewDefaultsKey = "orbit.sessionListView"
+
+    private static var defaultSessionListView: SessionView {
+        UserDefaults.standard.string(forKey: sessionListViewDefaultsKey) == SessionView.all.rawValue ? .all : .open
+    }
+
     private(set) var sessionListScope: (workspaceID: String, view: SessionView)?
 
     func sessionListView(for workspaceID: String) -> SessionView {
-        sessionListScope.flatMap { $0.workspaceID == workspaceID ? $0.view : nil } ?? .open
+        sessionListScope.flatMap { $0.workspaceID == workspaceID ? $0.view : nil } ?? Self.defaultSessionListView
     }
 
     func setSessionListView(_ view: SessionView, for workspaceID: String) {
+        if view == .all {
+            UserDefaults.standard.set(SessionView.all.rawValue, forKey: Self.sessionListViewDefaultsKey)
+        } else if view == .open {
+            UserDefaults.standard.removeObject(forKey: Self.sessionListViewDefaultsKey)
+        }
         if let scope = sessionListScope, scope.workspaceID == workspaceID, scope.view == view { return }
         sessionListScope = (workspaceID, view)
     }
@@ -5451,7 +5461,7 @@ final class AppModel {
                 self.sessionDetails.store(resolved)
                 // Feed an already-hydrated console immediately too; ComposerView observes the
                 // same cache, while this closes the race where its initial observation ran first.
-                self.consoleRegistry?.peek(id)?.adoptServerSnapshot(resolved)
+                self.consoleRegistry?.existing(id)?.adoptServerSnapshot(resolved)
                 guard self.selectedSection == .agents,
                       self.selectedAgentSessionID == id else { return } // stale navigation resolve
                 if adoptingAgent { self.selectedAgentID = resolved.agent?.id ?? resolved.agentId }
@@ -5556,7 +5566,26 @@ final class AppModel {
         launchSnapshotRestore = Task { [weak self] in
             let snapshot = await store.loadOffMain()
             guard !Task.isCancelled, let self, let snapshot else { return }
+            #if os(macOS)
+            // Adopt the workspace and sidebar rows first so the first content frame never waits on
+            // transcript decoding; then pre-decode the provisional session's transcript off-main
+            // before opening it, dropping any leftover preload if provisional landing declines.
+            self.adoptLaunchSnapshot(snapshot, deferProvisionalSession: true)
+            let preloadedID = self.provisionalLandingCandidateID()
+            if let preloadedID, let registry = self.consoleRegistry {
+                await registry.preloadOffMain(preloadedID)
+                guard !Task.isCancelled else {
+                    registry.dropPreloaded(preloadedID)
+                    return
+                }
+            }
+            self.landProvisionalSession()
+            if let preloadedID {
+                self.consoleRegistry?.dropPreloaded(preloadedID)
+            }
+            #else
             self.adoptLaunchSnapshot(snapshot)
+            #endif
         }
     }
 
@@ -5571,7 +5600,7 @@ final class AppModel {
     /// already have answered — and that answer is newer than a file written as the previous run left
     /// the foreground. `fillIn` is what keeps the two apart: what the launch already has is not
     /// adopted, so the previous run's rows can never land on top of this run's.
-    private func adoptLaunchSnapshot(_ snapshot: LaunchSnapshot) {
+    private func adoptLaunchSnapshot(_ snapshot: LaunchSnapshot, deferProvisionalSession: Bool = false) {
         guard signedIn, let agents else { return }
         let fillIn = snapshot.fillIn(accountAnswered: user != nil,
                                      workspacesAnswered: agents.loadState.hasLoaded,
@@ -5598,11 +5627,24 @@ final class AppModel {
             agents.applyOpenSnapshot(sessions)
         }
         #if os(macOS)
-        landProvisionalSession()
+        if !deferProvisionalSession {
+            landProvisionalSession()
+        }
         #endif
     }
 
     #if os(macOS)
+    private func provisionalLandingCandidateID() -> String? {
+        guard !didResolveDefaultLanding,
+              let landing = provisionalLandingAgentID,
+              selectedSection == .agents,
+              selectedAgentID == landing,
+              selectedAgentSessionID == nil,
+              !composingAgentSession,
+              nav.sectionAtRoot,
+              let newest = SessionFilter.forAgent(sessions, agentID: landing, view: .open).first else { return nil }
+        return newest.id
+    }
     /// On a snapshot-backed cold launch, open the landed workspace's newest Open session right away
     /// so the detail pane hydrates from its local transcript instead of waiting on the workspace fetch.
     private func landProvisionalSession() {

@@ -142,6 +142,9 @@ export interface CandidateJobSettledEvent {
   errorDetail?: unknown;
   conflicts?: string[];
   checks?: unknown;
+  changedPaths?: string[];
+  diffStat?: string | null;
+  diffExcerpt?: string | null;
 }
 
 /**
@@ -890,6 +893,35 @@ export class LandingCandidateService {
           },
           select: { id: true },
         });
+        // Persist prepare-diff metadata on the PREPARE_CANDIDATE job ledger (idempotent ON CONFLICT DO NOTHING)
+        // so Policy Gate retries can reconstruct the exact diff context even without a caller-supplied diffOverride.
+        const diffOverridePaths = input.diffOverride?.changedPaths?.filter((p) => p.trim().length > 0) ?? [];
+        if (diffOverridePaths.length > 0 || input.diffOverride?.diffStat || input.diffOverride?.diffText) {
+          const prepareJob = await tx.projectIntegrationJob.findFirst({
+            where: { landingId: candidate.landingId, kind: 'PREPARE_CANDIDATE' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { id: true, claimGeneration: true },
+          });
+          if (prepareJob) {
+            await appendIntegrationJobEvent(tx, {
+              jobId: prepareJob.id,
+              key: 'prepare-diff',
+              kind: 'RESULT',
+              claim: prepareJob.claimGeneration,
+              phase: 'VERIFY',
+              actor: { type: 'RUNNER' },
+              data: {
+                changedPaths: diffOverridePaths,
+                ...(input.diffOverride?.diffStat ? { diffStat: input.diffOverride.diffStat } : {}),
+                ...(input.diffOverride?.diffText ? { diffExcerpt: input.diffOverride.diffText } : {}),
+              },
+              text: diffOverridePaths.length > 0
+                ? `Prepared candidate diff (${diffOverridePaths.length} ${diffOverridePaths.length === 1 ? 'file' : 'files'} changed).`
+                : 'Prepared candidate diff.',
+              at: now,
+            });
+          }
+        }
         return {
           alreadyTerminal: false,
           candidate,
@@ -2200,6 +2232,16 @@ export class LandingCandidateService {
         : event.state === 'CONFLICT'
           ? 'CONFLICT'
           : 'FAILED';
+      const hasPreparedDiff = (event.changedPaths?.length ?? 0) > 0
+        || Boolean(event.diffStat)
+        || Boolean(event.diffExcerpt);
+      const diffOverride: Partial<PolicyGateDiffMetadata> | undefined = outcome === 'READY' && hasPreparedDiff
+        ? {
+            ...(event.changedPaths?.length ? { changedPaths: event.changedPaths } : {}),
+            ...(event.diffStat ? { diffStat: event.diffStat } : {}),
+            ...(event.diffExcerpt ? { diffText: event.diffExcerpt } : {}),
+          }
+        : undefined;
       await this.onPrepareCompleted({
         ownerId: event.ownerId,
         candidateId: candidate.id,
@@ -2209,6 +2251,7 @@ export class LandingCandidateService {
         candidateTreeSha: event.testedTreeSha ?? null,
         conflicts: event.conflicts ?? [],
         errorDetail: event.errorCode ?? undefined,
+        ...(diffOverride ? { diffOverride } : {}),
       });
       return;
     }

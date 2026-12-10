@@ -75,8 +75,6 @@ public final class APIClient: @unchecked Sendable {
         self.decoder = JSONDecoder()
     }
 
-    private var token: String? { tokenStore.token(for: baseURL) }
-
     // MARK: auth
 
     public func setupStatus() async throws -> SetupStatus {
@@ -216,7 +214,17 @@ public final class APIClient: @unchecked Sendable {
         do {
             let sessions = try await listSessions(queryValue: view.queryValue, runnerId: runnerId,
                                                   projectId: projectId, includeLanding: includeLanding)
-            if view == .open || sessions.allSatisfy({ $0.effectiveLifecycleState == view.lifecycleState }) {
+            let matchesScope: Bool
+            if view == .open {
+                matchesScope = true
+            } else if view == .all {
+                matchesScope = sessions.allSatisfy { $0.effectiveLifecycleState != .trash }
+            } else if let expected = view.lifecycleState {
+                matchesScope = sessions.allSatisfy { $0.effectiveLifecycleState == expected }
+            } else {
+                matchesScope = true
+            }
+            if matchesScope {
                 return sessions
             }
         } catch APIError.http(let status, _) where [400, 404, 422].contains(status) {
@@ -3250,7 +3258,6 @@ public final class APIClient: @unchecked Sendable {
         if let timeout { req.timeoutInterval = timeout }
         req.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
         if let device = Self.deviceHeader { req.setValue(device, forHTTPHeaderField: "X-Orbit-Device") }
-        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try encoder.encode(body)
@@ -3267,6 +3274,10 @@ public final class APIClient: @unchecked Sendable {
     private func sendResponse(_ original: URLRequest,
                               cancellationAware: Bool = false) async throws -> (data: Data, response: HTTPURLResponse) {
         var req = original
+        if req.value(forHTTPHeaderField: "Authorization") == nil,
+           let token = await tokenStore.tokenAsync(for: baseURL) {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         var didRefresh = false
         while true {
             let (data, response) = try await rawResponse(req, cancellationAware: cancellationAware)
@@ -3284,7 +3295,9 @@ public final class APIClient: @unchecked Sendable {
                         baseURL: baseURL, tokenStore: tokenStore, session: session)
                     if await refresher.refresh() {
                         didRefresh = true
-                        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                        if let token = await tokenStore.tokenAsync(for: baseURL) {
+                            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                        }
                         continue
                     }
                 }

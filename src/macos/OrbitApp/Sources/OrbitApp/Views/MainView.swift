@@ -214,6 +214,16 @@ struct MainView: View {
                 isEnabled: { !model.searchOpen && !model.settingsPresented },
                 onStep: { model.stepWorkspace($0) }
             )
+            // Esc in Settings (or one of its machine pages): clears a visible sidebar search first,
+            // then returns to the section Settings was opened from — matching web's SettingsLayout.
+            .onMacEscape(
+                isEnabled: { inSettings && !model.searchOpen },
+                onEscape: { _ in
+                    settingsNav.handleEscape(sidebarVisible: sidebarOpen || macSidebarPeek) { back in
+                        model.selectedSection = back
+                    }
+                }
+            )
             // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
             .environment(\.liveRowCues, model.windowVisible)
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.

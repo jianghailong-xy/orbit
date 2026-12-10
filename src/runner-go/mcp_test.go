@@ -2139,7 +2139,7 @@ func TestMCPProviderAndAgentDescriptionsFollowTheDecoupledModel(t *testing.T) {
 		}
 	}
 	list := description("provider_list")
-	for _, want := range []string{"`engines`", "credential", "antigravity", "dsh", "DeepSeek Harness on the owner's first enabled DeepSeek key"} {
+	for _, want := range []string{"`engines`", "credential", "antigravity", "dsh", "DeepSeek Harness on the owner's first enabled DeepSeek key", "`withheld`", "out of quota"} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("provider_list does not say %q: %q", want, list)
 		}

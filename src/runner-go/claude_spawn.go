@@ -32,6 +32,10 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	a := job.Agent
 	// --max-turns / --max-budget-usd are process-wide (Phase 0), so they are
 	// intentionally NOT passed for a long-lived interactive session.
+	permissionMode := a.PermissionMode
+	if isLandingReadOnlySession(job) && strings.TrimSpace(permissionMode) == "" {
+		permissionMode = "auto"
+	}
 	args := []string{
 		"-p",
 		"--input-format", "stream-json",
@@ -40,7 +44,7 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 		"--replay-user-messages",
 		"--verbose",
 		"--model", a.Model,
-		"--permission-mode", a.PermissionMode,
+		"--permission-mode", permissionMode,
 	}
 	if a.Effort != "" {
 		args = append(args, "--effort", claudeEffortFlag(a.Effort))
@@ -55,7 +59,11 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	// always join the append prompt rather than replacing the provider's defaults.
 	orbitExe := orbitCLIExecutable()
 	shape := job.sessionShape(orbitExe)
-	args = appendClaudeAgentInstructionArgs(args, job.instructionAgent(), shape)
+	instructionAgent := job.instructionAgent()
+	if isLandingReadOnlySession(job) {
+		instructionAgent.AllowedTools = appendUnique(instructionAgent.AllowedTools, landingRoleClaudeAllowedTools(job.OpenedBy)...)
+	}
+	args = appendClaudeAgentInstructionArgsWithCLI(args, instructionAgent, shape, !a.ScheduledCheckOnly && !isLandingReadOnlySession(job))
 	// Orbit ships its own task tools via the `orbit` MCP server (mcp__orbit__task_*).
 	// Claude's built-in Task* tools collide by intent: an agent told to "create tasks"
 	// reaches for them, but those entries are session-local todos that never reach
@@ -65,6 +73,10 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	if a.ScheduledCheckOnly {
 		// A scheduled CHECK_ONLY run: the Orbit CLI denied by this runner's own path (schedule_check_only.go).
 		configuredDisallowed = checkOnlyDisallowedTools(configuredDisallowed, orbitExe)
+	}
+	if job.OpenedBy == openedByPolicyGate {
+		// POLICY_GATE is strictly read-only and must not mutate repository files.
+		configuredDisallowed = appendUnique(configuredDisallowed, subagentReadonlyDisallowed...)
 	}
 	if shape.serves([]string{delegateToolName}) && shape.delegates() {
 		// Where Orbit's delegate is served, Claude's own sub-agent tool is the wrong door for the same request: its

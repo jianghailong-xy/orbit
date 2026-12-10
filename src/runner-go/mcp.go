@@ -3196,6 +3196,12 @@ func (s *mcpServer) permissionPrompt(args map[string]interface{}) map[string]int
 	if answer, decided := s.answerOrbitToolPrompt(args); decided {
 		return answer
 	}
+	if allow, denyReason, handled := landingRolePermissionDecision(s.sessionRole, getString(args, "tool_name")); handled {
+		if allow {
+			return toolResult(allowJSON(args["input"], nil), false)
+		}
+		return toolResult(denyJSON(denyReason), false)
+	}
 	if s.planDriveWritePrompt(args) {
 		return toolResult(denyJSON(planDriveRefusal), false)
 	}
@@ -3270,6 +3276,13 @@ func (s *mcpServer) answerOrbitToolPrompt(args map[string]interface{}) (map[stri
 	// of it, and asks nobody (schedule_check_only.go).
 	if scheduledCheckOnlyFromEnv() {
 		return toolResult(denyJSON(checkOnlyOrbitToolRefusal), false), true
+	}
+	// Restricted landing roles (POLICY_GATE / LANDING_VERIFIER): refuse disallowed Orbit MCP tools
+	// immediately without raising an approval card.
+	if s.sessionRole != "" {
+		if refusal := landingRoleToolRefusal(s.sessionRole, tool); refusal != "" {
+			return toolResult(denyJSON(refusal), false), true
+		}
 	}
 	if entry, declared := planGateTable()[tool]; !declared || !entry.mcp {
 		return nil, false

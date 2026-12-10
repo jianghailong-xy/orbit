@@ -2303,6 +2303,40 @@ async function taskFixesOpenBaselineItem(tx: Prisma.TransactionClient, taskId: s
   return item?.state === 'OPEN' && !!item.dedupeKey?.startsWith(`ICB:${serialKey}:`);
 }
 
+const PREPARE_CANDIDATE_MAX_CHANGED_PATHS = 500;
+const PREPARE_CANDIDATE_MAX_PATH_CHARS = 512;
+const PREPARE_CANDIDATE_MAX_DIFF_STAT_CHARS = 8 * 1024;
+const PREPARE_CANDIDATE_MAX_DIFF_EXCERPT_CHARS = 24 * 1024;
+
+interface PreparedCandidateDiffPayload {
+  changedPaths: string[];
+  diffStat?: string;
+  diffExcerpt?: string;
+}
+
+function sanitizePreparedCandidateDiff(body: IntegrationJobResultRequest): PreparedCandidateDiffPayload | null {
+  const changedPaths = Array.isArray(body.changedPaths)
+    ? [...new Set(
+        body.changedPaths
+          .filter((p): p is string => typeof p === 'string')
+          .map((p) => p.trim().replace(/^\.?\//u, ''))
+          .filter((p) => p.length > 0 && p.length <= PREPARE_CANDIDATE_MAX_PATH_CHARS),
+      )].sort().slice(0, PREPARE_CANDIDATE_MAX_CHANGED_PATHS)
+    : [];
+  const rawStat = typeof body.diffStat === 'string' && body.diffStat.trim()
+    ? redactCheckOutput(body.diffStat).slice(0, PREPARE_CANDIDATE_MAX_DIFF_STAT_CHARS)
+    : undefined;
+  const rawExcerpt = typeof body.diffExcerpt === 'string' && body.diffExcerpt.trim()
+    ? redactCheckOutput(body.diffExcerpt).slice(0, PREPARE_CANDIDATE_MAX_DIFF_EXCERPT_CHARS)
+    : undefined;
+  if (changedPaths.length === 0 && !rawStat && !rawExcerpt) return null;
+  return {
+    changedPaths,
+    ...(rawStat ? { diffStat: rawStat } : {}),
+    ...(rawExcerpt ? { diffExcerpt: rawExcerpt } : {}),
+  };
+}
+
 /**
  * Apply one finished job (J-T5, J-T6, J-T7).
  *
@@ -2825,6 +2859,30 @@ export async function applyIntegrationJobResult(
         });
       }
 
+      const preparedDiff = job.kind === 'PREPARE_CANDIDATE' && state === 'READY'
+        ? sanitizePreparedCandidateDiff(body)
+        : null;
+      if (preparedDiff) {
+        const count = preparedDiff.changedPaths.length;
+        await appendIntegrationJobEvent(tx, {
+          jobId: job.id,
+          key: 'prepare-diff',
+          kind: 'RESULT',
+          claim: job.claimGeneration,
+          phase: body.phase ?? 'VERIFY',
+          actor: { type: 'RUNNER' },
+          data: {
+            changedPaths: preparedDiff.changedPaths,
+            ...(preparedDiff.diffStat ? { diffStat: preparedDiff.diffStat } : {}),
+            ...(preparedDiff.diffExcerpt ? { diffExcerpt: preparedDiff.diffExcerpt } : {}),
+          },
+          text: count > 0
+            ? `Prepared candidate diff (${count} ${count === 1 ? 'file' : 'files'} changed).`
+            : 'Prepared candidate diff.',
+          at: now,
+        });
+      }
+
       await resolveLeaseExpiredItems(tx, job.id);
       return {
         answer: {
@@ -2857,6 +2915,13 @@ export async function applyIntegrationJobResult(
             errorDetail: body.errorDetail,
             conflicts: Array.isArray(body.conflicts) ? body.conflicts : [],
             checks,
+            ...(preparedDiff
+              ? {
+                  changedPaths: preparedDiff.changedPaths,
+                  diffStat: preparedDiff.diffStat ?? null,
+                  diffExcerpt: preparedDiff.diffExcerpt ?? null,
+                }
+              : {}),
           },
         },
       };

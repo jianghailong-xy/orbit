@@ -382,6 +382,18 @@ extension View {
         #endif
     }
 
+    #if os(macOS)
+    /// macOS: handles bare `Esc` in the hosting window, yielding to attached sheets, modal windows,
+    /// visible interactive child panels (such as `OrbitMenu` or popovers), menu tracking loops,
+    /// and active IME compositions.
+    func onMacEscape(
+        isEnabled: @escaping () -> Bool,
+        onEscape: @escaping (NSWindow) -> Bool
+    ) -> some View {
+        self.background(MacEscapeKeyHook(isEnabled: isEnabled, onEscape: onEscape))
+    }
+    #endif
+
     /// Pin a `Menu`'s label to a neutral tint on iOS. Because `borderlessMenuStyle()` is a no-op there
     /// (iOS has no borderless menu style), the fallback tints the whole label with the accent color
     /// like a button — which turned the composer's footer pickers and the `+` into a patchwork of
@@ -1146,6 +1158,132 @@ private struct MacArrowKeyHook: NSViewRepresentable {
                 queue.append(contentsOf: next.subviews)
             }
             return nil
+        }
+    }
+}
+
+/// Window-scoped AppKit key-event rules for bare `Esc` in macOS Settings (both the main window's
+/// in-app Settings shell and the native Settings window). Exposed internally so `OrbitAppTests`
+/// can verify real `NSEvent`, `NSWindow`, `NSPanel`, and `NSTextView` interactions directly.
+enum MacEscapeKeyHandling {
+    /// Virtual key code for the hardware Escape key (`kVK_Escape`).
+    static let escapeKeyCode: UInt16 = 53
+
+    /// Whether `event` is a non-repeating bare Escape key-down (no Command/Control/Option/Shift).
+    static func isBareEscape(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              !event.isARepeat,
+              event.keyCode == escapeKeyCode else { return false }
+        return event.modifierFlags.intersection(MacArrowKeyHandling.relevantModifiers).isEmpty
+    }
+
+    /// Whether `window` currently has an overlay (sheet, modal, interactive child panel like
+    /// `OrbitMenu` or a popover, or menu event-tracking loop) or an active IME composition that
+    /// owns Escape first. Non-interactive hover tooltips (`ignoresMouseEvents == true`) do not block.
+    @MainActor
+    static func shouldDeferEscape(
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode
+    ) -> Bool {
+        if runLoopMode == .eventTracking { return true }
+        if window.attachedSheet != nil || NSApp?.modalWindow != nil { return true }
+        if let children = window.childWindows,
+           children.contains(where: { $0 is NSPanel && $0.isVisible && !$0.ignoresMouseEvents }) {
+            return true
+        }
+        if let inputClient = window.firstResponder as? NSTextInputClient,
+           inputClient.hasMarkedText() {
+            return true
+        }
+        return false
+    }
+
+    /// Handles one bare Escape `keyDown` event in `window`.
+    @MainActor
+    static func handleEscape(
+        _ event: NSEvent,
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode,
+        isEnabled: () -> Bool,
+        onEscape: (NSWindow) -> Bool
+    ) -> Bool {
+        guard isBareEscape(event),
+              event.window === window,
+              !shouldDeferEscape(in: window, runLoopMode: runLoopMode),
+              isEnabled() else { return false }
+        return onEscape(window)
+    }
+}
+
+/// Installs a local `keyDown` monitor for bare `Esc` scoped to the hosting `NSWindow`, cleaning
+/// it up when the view leaves the window or is dismantled.
+private struct MacEscapeKeyHook: NSViewRepresentable {
+    let isEnabled: () -> Bool
+    let onEscape: (NSWindow) -> Bool
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(isEnabled: isEnabled, onEscape: onEscape)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.isEnabled = isEnabled
+        nsView.onEscape = onEscape
+        nsView.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class HookView: NSView {
+        var isEnabled: () -> Bool
+        var onEscape: (NSWindow) -> Bool
+        private var monitor: Any?
+
+        init(isEnabled: @escaping () -> Bool, onEscape: @escaping (NSWindow) -> Bool) {
+            self.isEnabled = isEnabled
+            self.onEscape = onEscape
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window else { return event }
+                    let handled = MacEscapeKeyHandling.handleEscape(
+                        event,
+                        in: window,
+                        isEnabled: self.isEnabled,
+                        onEscape: self.onEscape
+                    )
+                    return handled ? nil : event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
         }
     }
 }
