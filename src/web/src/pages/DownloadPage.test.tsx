@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GITHUB_RELEASES_URL, IOS_APP_STORE_URL, type LatestClientsResponse } from '@orbit/shared';
+import { IOS_APP_STORE_URL, type LatestClientsResponse } from '@orbit/shared';
 import { App } from '../App';
 import { BootGate } from '../components/BootGate';
 import { ThemeProvider } from '../lib/theme';
@@ -20,13 +20,12 @@ const MANIFEST_ANSWER: LatestClientsResponse = {
     version: '0.2.1',
     tag: 'v0.2.1',
     publishedAt: '2026-12-08T10:00:00Z',
-    releaseNotesUrl: 'https://github.com/jianghailong-xy/orbit/releases/tag/v0.2.1',
     macos: {
       version: '0.2.1',
       tag: 'v0.2.1',
       url: 'https://dl.orbitd.io/macos/v0.2.1/Orbitd-v0.2.1-arm64.dmg',
       filename: 'Orbitd-v0.2.1-arm64.dmg',
-      sizeBytes: 19_293_798,
+      sizeBytes: 48_710_106,
       sha256: 'a'.repeat(64),
       arch: 'arm64',
       minOs: 'macOS 14+',
@@ -41,7 +40,6 @@ const MANIFEST_ANSWER: LatestClientsResponse = {
       minOs: 'Android 10+',
     },
   },
-  releasesUrl: GITHUB_RELEASES_URL,
 };
 
 let container: HTMLDivElement;
@@ -138,14 +136,14 @@ describe('DownloadPage helpers', () => {
   });
 
   it('formats artifact sizes cleanly', () => {
-    expect(formatBytes(19_293_798)).toBe('18.4 MB');
+    expect(formatBytes(48_710_106)).toBe('46.5 MB');
     expect(formatBytes(14_889_779)).toBe('14.2 MB');
     expect(formatBytes(2048)).toBe('2 KB');
   });
 });
 
 describe('/download public route and entry points', () => {
-  it('opens signed out without setup redirect and renders stable Mac, App Store iOS, and Android APK links', async () => {
+  it('renders without top bar or GitHub links, serving Mac and Android from dl.orbitd.io and iOS from App Store', async () => {
     mountAt('/download');
     await act(async () => {
       await Promise.resolve();
@@ -154,6 +152,12 @@ describe('/download public route and entry points', () => {
 
     expect(window.location.pathname).toBe('/download');
     expect(requests).not.toContain('/api/auth/setup-status');
+    // No top bar or duplicate logo (only the single hero icon).
+    expect(container.querySelector('.download-topbar')).toBeNull();
+    expect(container.querySelectorAll('.login-icon').length).toBe(1);
+    expect(container.textContent).not.toContain('Back to Orbit');
+    expect(container.textContent).not.toContain('GitHub');
+
     expect(container.textContent).toContain('Download Orbit');
     expect(container.textContent).toContain('Stable · v0.2.1');
     expect(container.textContent).toContain('Orbitd-v0.2.1-arm64.dmg');
@@ -163,14 +167,13 @@ describe('/download public route and entry points', () => {
     expect(links.some((a) => a.getAttribute('href') === 'https://dl.orbitd.io/macos/v0.2.1/Orbitd-v0.2.1-arm64.dmg')).toBe(true);
     expect(links.some((a) => a.getAttribute('href') === IOS_APP_STORE_URL)).toBe(true);
     expect(links.some((a) => a.getAttribute('href') === 'https://dl.orbitd.io/android/v0.2.1/orbit-android-0.2.1.apk')).toBe(true);
-    expect(links.some((a) => a.getAttribute('href') === GITHUB_RELEASES_URL)).toBe(true);
+    expect(links.some((a) => a.getAttribute('href')?.includes('github.com'))).toBe(false);
     // Desktop shows both iOS App Store and Android APK QR codes.
     expect(container.querySelectorAll('.download-qr-svg').length).toBe(2);
-    // Self-hosted callout is shown because jsdom runs on localhost, not orbitd.io.
     expect(container.textContent).toContain('Signing in to this server?');
   });
 
-  it('falls back cleanly to App Store + GitHub Releases when manifest is unavailable', async () => {
+  it('never links to GitHub when manifest artifacts are unavailable', async () => {
     clientsPayload = null;
     mountAt('/download');
     await act(async () => {
@@ -179,10 +182,11 @@ describe('/download public route and entry points', () => {
     });
 
     expect(container.textContent).toContain('Download Orbit');
-    expect(container.textContent).not.toContain('Stable · v');
+    expect(container.textContent).not.toContain('GitHub');
     const links = Array.from(container.querySelectorAll('a'));
     expect(links.some((a) => a.getAttribute('href') === IOS_APP_STORE_URL)).toBe(true);
-    expect(links.filter((a) => a.getAttribute('href') === GITHUB_RELEASES_URL).length).toBeGreaterThanOrEqual(2);
+    expect(links.some((a) => a.getAttribute('href')?.includes('github.com'))).toBe(false);
+    expect(container.textContent).toContain('Coming soon');
   });
 
   it('links to /download from the login page footer beside Privacy', async () => {

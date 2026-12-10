@@ -5,13 +5,10 @@ import {
   CopyOutlined,
   DesktopOutlined,
   DownloadOutlined,
-  ExportOutlined,
-  LeftOutlined,
   MobileOutlined,
 } from '@ant-design/icons';
 import {
   ANDROID_MIN_OS,
-  GITHUB_RELEASES_URL,
   IOS_APP_STORE_URL,
   IOS_MIN_OS,
   MACOS_MIN_OS,
@@ -19,10 +16,8 @@ import {
 } from '@orbit/shared';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
-import { getToken } from '../api';
 import { Button, LinkButton } from '../components/ui/Button';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
-import { settingsReturnPath } from '../lib/settingsReturn';
 import { OrbitAppIcon } from './LoginPage';
 import './DownloadPage.css';
 
@@ -74,17 +69,16 @@ const DEFAULT_CLIENTS: LatestClientsResponse = {
   source: 'fallback',
   ios: { appStoreUrl: IOS_APP_STORE_URL, minOs: IOS_MIN_OS },
   stable: null,
-  releasesUrl: GITHUB_RELEASES_URL,
 };
 
 /**
  * Public client download page (`/download`): works signed out or signed in, outside the auth gate.
- * Shows the latest stable release from `GET /api/clients/latest` (backed by `dl.orbitd.io/clients.json`),
- * and degrades cleanly to the App Store + GitHub Releases when the manifest is unavailable.
+ * All Mac and Android binaries download directly from `dl.orbitd.io` (stable channel by default),
+ * and iPhone/iPad links to the Apple App Store.
  */
 export function DownloadPage() {
-  const signedIn = !!getToken();
   const [data, setData] = useState<LatestClientsResponse>(DEFAULT_CLIENTS);
+  const [loaded, setLoaded] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const visitor = useMemo(
@@ -117,7 +111,10 @@ export function DownloadPage() {
           setData(payload);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (live) setLoaded(true);
+      });
     return () => {
       live = false;
     };
@@ -139,8 +136,6 @@ export function DownloadPage() {
   const macos = stable?.macos ?? null;
   const android = stable?.android ?? null;
   const releaseDate = stable?.publishedAt ? formatReleaseDate(stable.publishedAt) : null;
-  const androidQrTarget = android?.url ?? (origin ? `${origin}/download` : data.releasesUrl);
-  const backPath = signedIn ? settingsReturnPath() : '/login';
 
   const platformOrder: Array<'macos' | 'ios' | 'android'> =
     visitor === 'ios'
@@ -184,32 +179,25 @@ export function DownloadPage() {
                 Download for Mac
               </LinkButton>
               <div className="download-file-meta">
-                <code>{macos.filename}</code> · {formatBytes(macos.sizeBytes)}
+                <code>{macos.filename}</code>
+                {macos.sizeBytes ? ` · ${formatBytes(macos.sizeBytes)}` : ''}
               </div>
             </>
           ) : (
             <>
-              <LinkButton
-                href={data.releasesUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant={visitor === 'macos' ? 'primary' : 'default'}
-                size="large"
-                className="download-cta"
-                icon={<ExportOutlined />}
-              >
-                Download on GitHub
-              </LinkButton>
-              <div className="download-file-meta">Stable disk image on GitHub Releases</div>
+              <Button disabled size="large" className="download-cta" icon={<DownloadOutlined />}>
+                {loaded ? 'Coming soon' : 'Loading…'}
+              </Button>
+              <div className="download-file-meta">Stable disk image hosted on dl.orbitd.io</div>
             </>
           )}
           <div className="download-card-foot">
-            {macos && (
+            {macos?.sha256 && (
               <>
                 <button
                   type="button"
                   className="download-sha-btn"
-                  onClick={() => void copyText('macos-sha', macos.sha256)}
+                  onClick={() => void copyText('macos-sha', macos.sha256!)}
                 >
                   {copiedKey === 'macos-sha' ? 'SHA-256 copied' : 'Copy SHA-256'}
                 </button>
@@ -282,16 +270,19 @@ export function DownloadPage() {
           </div>
           <h2 id="download-card-android">Orbit for Android</h2>
           <p className="download-card-req">{android?.minOs ?? ANDROID_MIN_OS} · Signed APK</p>
-          {visitor !== 'android' && (
+          {visitor !== 'android' && android && (
             <div className="download-qr">
-              <QrCode value={androidQrTarget} label="QR code to download Orbit for Android" />
+              <QrCode value={android.url} label="QR code to download Orbit for Android" />
               <div className="download-qr-copy">
                 <strong>Scan on your phone</strong>
-                {android
-                  ? `Downloads the v${android.version} APK directly.`
-                  : 'Opens this page on your phone to install the APK.'}
+                Downloads the v{android.version} APK directly from dl.orbitd.io.
               </div>
             </div>
+          )}
+          {!android && (
+            <p className="download-card-desc">
+              Signed Android package hosted directly on dl.orbitd.io. Future stable updates arrive inside the app.
+            </p>
           )}
         </div>
         <div>
@@ -307,32 +298,25 @@ export function DownloadPage() {
                 Download APK
               </LinkButton>
               <div className="download-file-meta">
-                <code>{android.filename}</code> · {formatBytes(android.sizeBytes)}
+                <code>{android.filename}</code>
+                {android.sizeBytes ? ` · ${formatBytes(android.sizeBytes)}` : ''}
               </div>
             </>
           ) : (
             <>
-              <LinkButton
-                href={data.releasesUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant={visitor === 'android' ? 'primary' : 'default'}
-                size="large"
-                className="download-cta"
-                icon={<ExportOutlined />}
-              >
-                Download on GitHub
-              </LinkButton>
-              <div className="download-file-meta">Signed APK on GitHub Releases</div>
+              <Button disabled size="large" className="download-cta" icon={<DownloadOutlined />}>
+                {loaded ? 'Coming soon' : 'Loading…'}
+              </Button>
+              <div className="download-file-meta">Stable APK hosted on dl.orbitd.io</div>
             </>
           )}
           <div className="download-card-foot">
-            {android && (
+            {android?.sha256 && (
               <>
                 <button
                   type="button"
                   className="download-sha-btn"
-                  onClick={() => void copyText('android-sha', android.sha256)}
+                  onClick={() => void copyText('android-sha', android.sha256!)}
                 >
                   {copiedKey === 'android-sha' ? 'SHA-256 copied' : 'Copy SHA-256'}
                 </button>
@@ -349,17 +333,6 @@ export function DownloadPage() {
   return (
     <main className="download-page">
       <div className="download-shell">
-        <header className="download-topbar">
-          <Link className="download-brand" to={signedIn ? '/' : '/login'}>
-            <OrbitAppIcon />
-            <span>Orbit</span>
-          </Link>
-          <Link className="download-back" to={backPath}>
-            <LeftOutlined />
-            <span>{signedIn ? 'Back to Orbit' : 'Sign in'}</span>
-          </Link>
-        </header>
-
         <section className="download-hero">
           <OrbitAppIcon />
           <h1>Download Orbit</h1>
@@ -399,18 +372,6 @@ export function DownloadPage() {
         )}
 
         <footer className="download-footer">
-          {stable && (
-            <>
-              <a href={stable.releaseNotesUrl} target="_blank" rel="noopener noreferrer">
-                Release notes (v{stable.version})
-              </a>
-              <span aria-hidden="true">·</span>
-            </>
-          )}
-          <a href={data.releasesUrl} target="_blank" rel="noopener noreferrer">
-            Beta builds &amp; older versions on GitHub
-          </a>
-          <span aria-hidden="true">·</span>
           <Link to="/help">Help center</Link>
           <span aria-hidden="true">·</span>
           <Link to="/privacy">Privacy</Link>

@@ -13,7 +13,7 @@ The Mac app is a native window onto your Orbit account: projects, tasks, workspa
 
 ## Install it
 
-Open [Download Orbit](orbit:/download) to download the latest stable disk image (`Orbitd-v<version>-arm64.dmg`), which is signed and notarized. Open it and drag Orbit to Applications. The app needs an Apple silicon Mac (M1 or later). Older versions and beta builds are listed on GitHub Releases.
+Open [Download Orbit](orbit:/download) to download the latest stable disk image (`Orbitd-v<version>-arm64.dmg`), which is signed and notarized. Open it and drag Orbit to Applications. The app needs an Apple silicon Mac (M1 or later).
 
 ## Update it
 

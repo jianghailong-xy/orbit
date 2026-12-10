@@ -13,7 +13,7 @@ The Android app shows the same account as the web: workspaces and sessions, proj
 
 ## Install it
 
-Open [Download Orbit](orbit:/download) on your phone — or scan the QR code from a computer — to download the latest signed stable APK (`orbit-android-<version>.apk`). Open it to install; Android asks you to allow installing apps from that source once. After that, the app offers new versions itself. Older versions and beta builds are listed on GitHub Releases.
+Open [Download Orbit](orbit:/download) on your phone — or scan the QR code from a computer — to download the latest signed stable APK (`orbit-android-<version>.apk`). Open it to install; Android asks you to allow installing apps from that source once. After that, the app offers new versions itself.
 
 ## Sign in
 
