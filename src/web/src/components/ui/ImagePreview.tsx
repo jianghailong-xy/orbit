@@ -261,6 +261,8 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   const enterFullscreen = useCallback(() => {
     setFullscreen(true);
     const node = popupNode.current;
+    // Move focus off the footer button before the footer unmounts, keeping Esc/F/arrows active with no focus ring.
+    node?.focus({ preventScroll: true });
     if (node?.requestFullscreen && typeof document !== 'undefined' && document.fullscreenElement !== node) {
       void node.requestFullscreen().then(
         () => { enteredNativeFullscreen.current = true; },
@@ -605,6 +607,18 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
             )}
           </div>
           <OverlayScope>
+            {fullscreen && (
+              <button
+                type="button"
+                className="orbit-image-preview-fullscreen-exit"
+                aria-label="Exit full screen"
+                aria-pressed="true"
+                title="Exit full screen (F)"
+                onClick={exitFullscreen}
+              >
+                <FullscreenExitOutlined aria-hidden />
+              </button>
+            )}
             <button ref={closeButton} type="button" className="orbit-image-preview-close" aria-label="Close" title="Close (Esc)" onClick={handleClose}>
               <CloseOutlined aria-hidden />
             </button>
@@ -638,33 +652,35 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
               </>
             )}
           </OverlayScope>
-          <div ref={footer} className="orbit-image-preview-footer">
-            {group && (
-              <div className="orbit-image-preview-progress">
-                <bdi>{position ? position(current + 1, count) : `${current + 1} / ${count}`}</bdi>
-              </div>
-            )}
-            {caption != null && <div className="orbit-image-preview-caption">{caption}</div>}
-            <OverlayScope>
-              <div className="orbit-image-preview-actions">
-                {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
-                {actions.map((action) => (
-                  <Tooltip key={action.key} side="top" content={action.tooltip ?? action.label} disabled={action.disabled}>
-                    <button
-                      type="button"
-                      className="orbit-image-preview-action"
-                      aria-label={action.label}
-                      aria-disabled={action.disabled || undefined}
-                      aria-pressed={action.pressed}
-                      onClick={action.disabled ? undefined : action.onClick}
-                    >
-                      {action.icon}
-                    </button>
-                  </Tooltip>
-                ))}
-              </div>
-            </OverlayScope>
-          </div>
+          {!fullscreen && (
+            <div ref={footer} className="orbit-image-preview-footer">
+              {group && (
+                <div className="orbit-image-preview-progress">
+                  <bdi>{position ? position(current + 1, count) : `${current + 1} / ${count}`}</bdi>
+                </div>
+              )}
+              {caption != null && <div className="orbit-image-preview-caption">{caption}</div>}
+              <OverlayScope>
+                <div className="orbit-image-preview-actions">
+                  {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
+                  {actions.map((action) => (
+                    <Tooltip key={action.key} side="top" content={action.tooltip ?? action.label} disabled={action.disabled}>
+                      <button
+                        type="button"
+                        className="orbit-image-preview-action"
+                        aria-label={action.label}
+                        aria-disabled={action.disabled || undefined}
+                        aria-pressed={action.pressed}
+                        onClick={action.disabled ? undefined : action.onClick}
+                      >
+                        {action.icon}
+                      </button>
+                    </Tooltip>
+                  ))}
+                </div>
+              </OverlayScope>
+            </div>
+          )}
           {aside != null && (
             <div ref={asideRef} className="orbit-image-preview-aside">
               {aside}
