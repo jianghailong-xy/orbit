@@ -14,6 +14,7 @@
 TestMountMacRefusalReachesTool | not Windows | macOS-only file: asserts the macOS-specific worktree mount refusal [sandbox_mount_darwin_test.go]
 TestSelfHostedWatchdogOnlyRaisesToolOOMScores | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [self_hosted_watchdog_linux_test.go]
 TestSelfHostedWatchdogRaisesARealEngineChild | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [self_hosted_watchdog_linux_test.go]
+TestParseKernelOOMLogForPIDs | not Windows | not built on Windows: parses the Linux kernel log's OOM-kill lines, which Windows does not write [integrate_oom_linux_test.go]
 
 # Built on Windows, and not passing there.
 TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
