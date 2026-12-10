@@ -25,6 +25,7 @@ import { shownQuestions } from '../lib/translation';
 import type { HeldDecision } from '../lib/approvalDecisions';
 import { CardTranslationFoot, UntranslatedDecisionFoot } from './TranslationParts';
 import { CONDITION_COPY } from '../lib/conditions';
+import { Tooltip } from './ui/Tooltip';
 import { ToolCallBody, toolCallHeading, toolCallSummary } from './ToolCallBody';
 
 /**
@@ -689,18 +690,62 @@ export function rememberRulesFor(a: ApprovalInfo): PermissionRule[] {
   return [{ toolName: a.toolName }];
 }
 
+/** Maximum individual rule chips shown inline in the footer before collapsing the rest into "+N more". */
+const MAX_SHOWN_RULES = 6;
+
+/** Compact monochrome icon for a plain tool call's header. */
+function ToolCallIcon({ toolName, hasCommand }: { toolName: string | null | undefined; hasCommand: boolean }): JSX.Element {
+  if (toolName === 'Bash' || (hasCommand && !['Edit', 'MultiEdit', 'Write'].includes(toolName ?? ''))) {
+    return (
+      <svg className="approval-head-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M4.5 6.25L6.75 8.25L4.5 10.25M8.25 10.25H11.25" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (toolName === 'Edit' || toolName === 'MultiEdit' || toolName === 'Write' || toolName === 'NotebookEdit') {
+    return (
+      <svg className="approval-head-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M11.2 2.4a1.6 1.6 0 0 1 2.26 2.26L6.1 12.02l-3.1.84.84-3.1 7.36-7.36Z" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (toolName === 'Read') {
+    return (
+      <svg className="approval-head-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M4 2.25h5.25L12.5 5.5v8.25a.75.75 0 0 1-.75.75H4a.75.75 0 0 1-.75-.75V3a.75.75 0 0 1 .75-.75Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+        <path d="M9.25 2.25V5.5h3.25" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (toolName === 'WebFetch' || toolName === 'WebSearch') {
+    return (
+      <svg className="approval-head-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="5.75" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M2.5 8h11M8 2.25c1.6 1.55 2.4 3.55 2.4 5.75S9.6 12.2 8 13.75C6.4 12.2 5.6 10.2 5.6 8S6.4 3.8 8 2.25Z" stroke="currentColor" strokeWidth="1.3" />
+      </svg>
+    );
+  }
+  if (toolName === 'Grep' || toolName === 'Glob') {
+    return (
+      <svg className="approval-head-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="7.25" cy="7.25" r="4.5" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M10.7 10.7l2.8 2.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="approval-head-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M9.8 2.5a3.5 3.5 0 0 0-4.3 4.3L2.6 9.7a1.4 1.4 0 1 0 2 2l2.9-2.9a3.5 3.5 0 0 0 4.3-4.3L10 6.3 8.7 5l1.1-2.5Z" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 // The command prefixes (or tool name for non-Bash) behind a set of remember rules.
 function ruleNames(rules: PermissionRule[]): string[] {
   return rules.map((r) =>
     r.toolName === 'Bash' && r.ruleContent ? r.ruleContent.replace(/:\*$/, '') : r.toolName,
   );
-}
-
-// The human-readable scope shown on the "remember" button, capped so a long compound
-// line stays readable (the full list rides along in the button's title).
-function rememberLabel(rules: PermissionRule[]): string {
-  const names = ruleNames(rules);
-  return names.length <= 4 ? names.join(', ') : `${names.slice(0, 4).join(', ')} +${names.length - 4}`;
 }
 
 type OnDecide = (
@@ -905,17 +950,30 @@ export function ApprovalPanel({
       {keys && tone === 'primary' && <span className="approval-kbd">{ENTER_HINT}</span>}
     </CardActionButton>
   );
+  const allRuleNames = ruleNames(rules);
+  const shownRuleNames = allRuleNames.slice(0, MAX_SHOWN_RULES);
+  const hiddenRuleNames = allRuleNames.slice(MAX_SHOWN_RULES);
+  const hasCommand = Boolean(
+    approval.input && typeof approval.input === 'object' && typeof (approval.input as { command?: unknown }).command === 'string' && (approval.input as { command: string }).command.trim(),
+  );
   return (
     <ReviewCard enabled={compact} title={heading}
       summary={plainCall ? toolCallSummary(approval.toolName, approval.input) : markdownToPlainLines(plan || create?.prose || '')}
       meta={!answerable ? 'No longer waiting for an answer' : undefined}
       open={reviewOpen} onOpenChange={setReviewOpen}>
-    <div ref={anchor} className="approval-card">
+    <div ref={anchor} className={plainCall ? 'approval-card is-tool-call' : 'approval-card'}>
       {subagent !== null && (
         <div className="approval-subagent">{subagent ? `Agent · ${subagent}` : 'Agent'}</div>
       )}
       <div className="approval-head">
-        {heading}
+        {plainCall ? (
+          <>
+            <ToolCallIcon toolName={approval.toolName} hasCommand={hasCommand} />
+            <span className="approval-head-title">{heading}</span>
+          </>
+        ) : (
+          heading
+        )}
         {plainCall && approval.toolName && <span className="approval-tool-chip">{approval.toolName}</span>}
       </div>
       {/* A create is read top to bottom like a plan, so it grows instead of scrolling. */}
@@ -956,7 +1014,7 @@ export function ApprovalPanel({
       </div>
       {!answerable && <UnanswerableNote />}
       {untranslated && answerable && <UntranslatedFoot id={approval.id} held={untranslated} onDecide={onDecide} />}
-      <CardActions className="approval-actions">
+      <CardActions className={rules.length > 0 ? 'approval-actions has-remember-scope' : 'approval-actions'}>
         {startLeads && createAndStartButton('primary')}
         <CardActionButton
           tone={startLeads ? 'accent' : 'primary'}
@@ -994,10 +1052,10 @@ export function ApprovalPanel({
           <CardActionButton
             tone="accent"
             disabled={!answerable}
-            title={`Stop asking about calls like this — here and in this workspace's other sessions: ${ruleNames(rules).join(', ')}. Revocable in the workspace's settings.`}
+            title={`Stop asking about calls like this — here and in this workspace's other sessions: ${allRuleNames.join(', ')}. Revocable in the workspace's settings.`}
             onClick={() => onDecide(approval.id, 'allow', undefined, undefined, rules)}
           >
-            Always allow <code className="approval-rule">{rememberLabel(rules)}</code>
+            Always allow
             {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
           </CardActionButton>
         )}
@@ -1022,6 +1080,19 @@ export function ApprovalPanel({
           {isPlan(approval) ? 'Keep planning' : declineSubject !== null ? '💬 Chat about this' : 'Reject'}
         </CardActionButton>
       </CardActions>
+      {rules.length > 0 && (
+        <div className={`approval-remember-scope${answerable ? '' : ' is-disabled'}`}>
+          <span className="approval-remember-label">Always allow remembers:</span>
+          {shownRuleNames.map((name, idx) => (
+            <code key={`${name}-${idx}`} className="approval-rule">{name}</code>
+          ))}
+          {hiddenRuleNames.length > 0 && (
+            <Tooltip content={hiddenRuleNames.join(', ')} mono>
+              <span className="approval-rule-more">+{hiddenRuleNames.length} more</span>
+            </Tooltip>
+          )}
+        </div>
+      )}
     </div>
     </ReviewCard>
   );

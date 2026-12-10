@@ -94,24 +94,6 @@ class PushNotificationsTest {
         assertTrue(manager.activeNotifications.any { it.notification.extras.getString(Notification.EXTRA_TITLE) == "Ceph capacity guard" })
     }
 
-    /** The server's terminal-login send (the shared fixture's sample): it rings on the needs-you channel, and its tap opens Settings ›
-     * Machines & models, whose Needs you section holds the approve card (docs/mocks/waiting-on-you-removal/02 ④). */
-    @Test fun aTerminalAskingToBeApprovedRingsAsNeedsYouAndOpensMachinesAndModels() {
-        val root = generateSequence(java.io.File(System.getProperty("user.dir"))) { it.parentFile }
-            .first { java.io.File(it, "src/shared/src/android-push.fixture.json").isFile }
-        val data = Wire.json.parseToJsonElement(java.io.File(root, "src/shared/src/android-push.fixture.json").readText())
-            .jsonObject["samples"]!!.jsonArray.map { it.jsonObject }.single { it["name"]!!.jsonPrimitive.content == "terminal-login" }
-            .getValue("data").jsonObject.mapValues { it.value.jsonPrimitive.content }
-        val message = PushMessage.parse(data)!!
-        assertTrue(notifications.show(message, data))
-        val notification = manager.activeNotifications.single().notification
-        assertEquals(PushNotifications.NEEDS_YOU, notification.channelId)
-        val route = OrbitLinks.parse(shadowOf(notification.contentIntent).savedIntent.dataString!!)!!
-        assertEquals(Destination.RUNNER, route.destination)
-        assertNull("Machines & models, not one machine", route.id)
-        assertTrue(route.recordId!!.startsWith("terminal:"))
-    }
-
     /** The decisions only the owner makes that are no owner item (a crossing request, a coordinator's confirmation raise, a decision card) ring on
      * the needs-you channel; a schedule alert follows the session rule: the sessions channel with its run, updates without one,
      * unless it names the Waiting on you item it filed, which rings on the needs-you channel. */

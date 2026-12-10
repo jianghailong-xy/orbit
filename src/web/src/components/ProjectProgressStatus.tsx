@@ -301,7 +301,6 @@ export const ACTION_LABEL: Partial<Record<OpenItemAction, string>> = {
   RETRY: 'Retry',
   CANCEL_TASK: 'Cancel task',
   ASK_COORDINATOR_AGAIN: 'Ask the coordinator again',
-  OPEN_LANDING: 'Open landing',
   ABANDON: 'Abandon',
   ACCEPT: 'Accept',
   OBSERVE: 'Observe again',
@@ -335,7 +334,6 @@ export const ACTION_CONSEQUENCES: Readonly<Record<string, string>> = {
   RETRY: 'A new integration attempt is queued with your reason.',
   CANCEL_TASK: 'The task is cancelled and its open item closes.',
   ASK_COORDINATOR_AGAIN: 'It goes back to the coordinator with a fresh escalation clock.',
-  OPEN_LANDING: 'Open the landing: every attempt, step by step.',
   ABANDON: 'Ends this attempt. Nothing was pushed, and nothing is queued again.',
   ACCEPT: 'You accept the work as it landed, and this item closes.',
   OBSERVE: 'An observation of the line is queued with your reason.',
@@ -449,12 +447,6 @@ function actionHref(
         : row.taskId
           ? `/tasks/${encodeURIComponent(encodeId(row.taskId))}`
           : null;
-    case 'OPEN_LANDING':
-      // The landing this item is about (§2.9 LS6). Rows an older build opened carry none, and the
-      // door is then not drawn at all rather than pointed at nothing.
-      return row.landingSessionId
-        ? `/sessions/${encodeURIComponent(encodeId(row.landingSessionId))}`
-        : null;
     default:
       return null;
   }
@@ -2276,7 +2268,6 @@ export const ALREADY_SETTLED = 'Already settled?';
 export const MARK_HANDLED_SETTLED_CONSEQUENCE = 'The work landed another way. Your reason goes on the record.';
 export const CANCEL_TASK_SETTLED_CONSEQUENCE = 'Stops the task. This item closes with it.';
 export const DETAILS_LABEL = 'Details';
-export const OPEN_LANDING_DETAIL = 'every attempt, step by step';
 /** How many files Details lists before "and N more". */
 export const DETAIL_FILES_SHOWN = 5;
 
@@ -2536,13 +2527,11 @@ export function whoFixesSubline(row: ProjectOpenItemRow, projectName: string | n
   return projectName ? `${kind} · ${task} → ${projectName}` : `${kind} · ${task}`;
 }
 
-/** The folded Details summary: "Details · 9 files · Open landing". */
-export function detailsSummary(row: ProjectOpenItemRow, landing: boolean): string {
+export function detailsSummary(row: ProjectOpenItemRow): string {
   const files = row.facts?.files.length ?? 0;
   return [
     DETAILS_LABEL,
     files > 0 ? `${files} file${files === 1 ? '' : 's'}` : null,
-    landing ? ACTION_LABEL.OPEN_LANDING! : null,
   ].filter(Boolean).join(' · ');
 }
 
@@ -2691,12 +2680,10 @@ function WhoFixesDetails({
   row,
   heading,
   projectName,
-  landingHref,
 }: {
   row: ProjectOpenItemRow;
   heading: string;
   projectName: string | null;
-  landingHref: string | null;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const came = cameToYouLine(row);
@@ -2709,18 +2696,12 @@ function WhoFixesDetails({
         onClick={() => setOpen((o) => !o)}
       >
         <span aria-hidden="true" className="project-open-item-details-caret">{open ? '▾' : '▸'}</span>
-        {open ? DETAILS_LABEL : detailsSummary(row, landingHref != null)}
+        {open ? DETAILS_LABEL : detailsSummary(row)}
       </button>
       {open ? (
         <div className="project-open-item-details-body">
           <ItemFactRows row={row} heading={heading} folded={{ projectName }} />
           {came ? <FactRow label="Came to you">{came}</FactRow> : null}
-          {landingHref ? (
-            <FactRow label="Landing">
-              <Link to={landingHref}>{ACTION_LABEL.OPEN_LANDING}</Link>
-              {` — ${OPEN_LANDING_DETAIL}`}
-            </FactRow>
-          ) : null}
         </div>
       ) : null}
     </div>
@@ -2769,7 +2750,6 @@ export function WhoFixesItCard({
   // The coordinator's hand-over note is agent text: drawn translated with the card's one flip.
   const translated = useOwnerCardTranslation(row.translation?.handoverNote ? row.translation : null);
   const handover = handoverNoteShown(row, reading, translated.shown);
-  const landingHref = actions.includes('OPEN_LANDING') ? actionHref(row, 'OPEN_LANDING') : null;
   const fixMyself = actions.includes('OPEN_TASK_SESSION');
   // The owner's other ways onto the work the server listed (a failed task's Retry, say): drawn in the
   // You row after "Fix it myself", in the second weight.
@@ -2889,7 +2869,7 @@ export function WhoFixesItCard({
           </p>
         ) : null}
         <ItemHandlingRows row={row} now={now} main={main} />
-        <WhoFixesDetails row={row} heading={heading} projectName={name} landingHref={landingHref} />
+        <WhoFixesDetails row={row} heading={heading} projectName={name} />
         {handClosable || cancellable ? (
           <div className="project-open-item-settled">
             <div className="project-open-item-settled-label">{ALREADY_SETTLED}</div>

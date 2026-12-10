@@ -8,6 +8,8 @@ import { SessionListWindow, type SessionListWindowHandle } from './SessionListWi
 // the viewport are mounted. jsdom has no layout, so the column's height is given here and every item measures at
 // the window's estimate (64px).
 
+const ROW = 64;
+
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
@@ -71,13 +73,13 @@ describe('SessionListWindow', () => {
     expect(shown.length).toBeGreaterThanOrEqual(10);
     expect(shown.length).toBeLessThanOrEqual(2 * 10 + 2);
     expect(shown[0]).toBe(0);
-    expect(host.querySelector<HTMLElement>('.session-list-window')!.style.height).toBe(`${1500 * 64}px`);
+    expect(host.querySelector<HTMLElement>('.session-list-window')!.style.height).toBe(`${1500 * ROW}px`);
   });
 
   it('follows the scroll, and keeps the items it is asked to keep mounted', async () => {
     await act(async () => root.render(<Column count={1500} height={640} keep={[0, 3]} />));
     await act(async () => {
-      list().scrollTop = 64 * 700;
+      list().scrollTop = ROW * 700;
       list().dispatchEvent(new Event('scroll'));
     });
     const shown = mountedIndexes();
@@ -88,7 +90,7 @@ describe('SessionListWindow', () => {
     expect(shown).not.toContain(4);
     expect(shown.length).toBeLessThanOrEqual(2 * 10 + 2 + 2);
     // Each item sits at its offset in the column.
-    expect(host.querySelector<HTMLElement>('[data-index="700"]')!.style.transform).toBe(`translateY(${700 * 64}px)`);
+    expect(host.querySelector<HTMLElement>('[data-index="700"]')!.style.transform).toBe(`translateY(${700 * ROW}px)`);
   });
 
   it('says which item a scroll brought to the end of the view, and scrolls an item into view by its index', async () => {
@@ -107,7 +109,7 @@ describe('SessionListWindow', () => {
     });
     expect(scrollTo).toHaveBeenCalled();
     // `auto`: by as little as it takes, so the item ends the viewport.
-    expect(scrollTo.mock.calls.at(-1)![0].top).toBe(301 * 64 - 640);
+    expect(scrollTo.mock.calls.at(-1)![0].top).toBe(301 * ROW - 640);
     expect(mountedIndexes()).toContain(300);
     // The last item in view is the one scrolled to (the window counts one starting at its edge too).
     const last = onScrolled.mock.calls.at(-1)![0];
@@ -119,8 +121,8 @@ describe('SessionListWindow', () => {
     await act(async () => root.render(<Column count={1500} height={0} hidden />));
     const shown = mountedIndexes();
     expect(shown[0]).toBe(0);
-    expect(shown.length).toBeLessThanOrEqual(Math.ceil(window.innerHeight / 64) * 2 + 2);
-    expect(host.querySelector<HTMLElement>('.session-list-window')!.style.height).toBe(`${1500 * 64}px`);
+    expect(shown.length).toBeLessThanOrEqual(Math.ceil(window.innerHeight / ROW) * 2 + 2);
+    expect(host.querySelector<HTMLElement>('.session-list-window')!.style.height).toBe(`${1500 * ROW}px`);
   });
 
   it('draws every item where the column has no height to window by', async () => {

@@ -62,7 +62,7 @@ class GuestDeviceTest {
 
             // (b) Running.
             compose.onNodeWithText("Fix the login redirect").performClick()
-            await { exists(hasText("Runs on Ana’s machine")) }
+            await { exists(hasText("Ana approves risky steps", substring = true)) }
             assertTrue(exists(hasText("Running")) && exists(hasText(GuestCopy.GUEST_BADGE)) && exists(hasText("Shared by Ana")))
             assertTrue(exists(hasText("From Cy")))
             capture("b-running")
@@ -70,7 +70,7 @@ class GuestDeviceTest {
             // (c) Waiting on the owner.
             openDrawer(); compose.onNodeWithText("Upgrade the payment SDK").performScrollTo().performClick()
             await { exists(hasText("Waiting for Ana to approve")) }
-            assertTrue(exists(hasText("Your message waits its turn")) && exists(hasText("Awaiting reply")))
+            assertTrue(exists(hasText("Awaiting reply")))
             capture("c-waiting-on-owner")
 
             // (d) Ended: sending restarts it on Ana's machine.
@@ -95,7 +95,7 @@ class GuestDeviceTest {
                         .setClass(activity, MainActivity::class.java))
                 activity.intent = original
             }
-            await { exists(hasText("Runs on Ana’s machine")) && exists(hasText("From Cy")) }
+            await { exists(hasText("Ana approves risky steps", substring = true)) && exists(hasText("From Cy")) }
             capture("g-link-opens-guest-view")
 
             // (e) Taken away: the next read says so.

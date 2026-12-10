@@ -50,6 +50,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { type CoordinatorPendingWait, pendingWaitLabel } from './coordinator-pending-waits';
 import { settlePendingLandingPolicyChanges } from '../owner-requests/landing-policy-change';
 import {
+  landingPolicySummary,
   readProjectLandingPolicy,
   updateProjectLandingPolicy,
 } from './project-landing-policy';
@@ -2260,6 +2261,7 @@ export class ProjectsService {
     this.realtime?.publishForUser(
       ownerId, RunEventType.PROJECT_CRITERIA_DECISIONS_CHANGED, projectId,
     );
+    this.push?.scheduleBadgeSync(ownerId);
 
     // After the commit, and outside it, for `confirmStandardSet`'s reason: the projection reads
     // committed rows, it decides nothing about whether this decision was allowed, and a projection
@@ -2920,6 +2922,7 @@ export class ProjectsService {
       rulings,
       langs,
       storedTextTranslation,
+      landingPolicyRow,
     ] = await Promise.all([
       // One lookup by primary key, not a tally of this project's tasks.
       //
@@ -2988,6 +2991,10 @@ export class ProjectsService {
       // configured), and the stored translation of the title and criteria, one statement by primary key.
       translationLanguages(this.prisma, ownerId),
       this.prisma.projectTextTranslation.findUnique({ where: { projectId: id }, select: { translation: true } }),
+      // The landing policy row (Agent-First Landing §10.3), one statement by its unique project id:
+      // the ruler a coordinator reads before it proposes a change. Its upstream comes off the
+      // binding read above.
+      this.prisma.projectLandingPolicy.findUnique({ where: { projectId: id } }),
     ]);
     // Served only in the owner's current language and while made from the words the project has now; otherwise one
     // is queued (decision 1A), and this read serves none.
@@ -3055,6 +3062,8 @@ export class ProjectsService {
       // The title and criteria in the owner's language (ProjectTextTranslation); absent with translation off.
       ...(textTranslation ? { translation: textTranslation } : {}),
       blockers,
+      // The project's current landing policy, or null when it has none (`GET /landing-policy` serves the full view).
+      landingPolicy: landingPolicySummary(landingPolicyRow, codebase),
       integration: {
         ...projectIntegrationView(codebase, project.exceptionEscalationSeconds, project),
         lastMainBranch: lastMainBranchView(mainBranchMemory),
@@ -4173,6 +4182,9 @@ export class ProjectsService {
         // And the same applied edit may have reworded or deleted a criterion some task's unanswered
         // evidence is bound to: told to whoever can file it again, after the commit.
         await this.tellUndecidableEvidenceOfProject(ownerId, id);
+      }
+      if (dto.status === ProjectStatus.DONE || dto.status === ProjectStatus.CANCELLED) {
+        this.push?.scheduleBadgeSync(ownerId);
       }
       // Spread rather than nested, and only when there IS one: a caller whose edit was applied
       // sees exactly the response it saw before this existed, and a caller whose edit was held

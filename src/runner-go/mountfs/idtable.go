@@ -14,6 +14,7 @@ type idEntry struct {
 	digest  [32]byte
 	started bool // applying: a CANCEL no longer stops it
 	done    bool
+	errno   Errno              // reply errno once done: OK means applied, EINTR means cancelled/not applied
 	reply   []byte             // the encoded REPLY once done: an errno and attributes, never data
 	asked   uint64             // the attach epoch that last asked for the reply
 	cancel  context.CancelFunc // ends the wait of a request not yet applying
@@ -25,10 +26,19 @@ type idTable struct {
 	digests map[uint64][32]byte
 	floor   uint64
 	highest uint64
+	window  int
 }
 
 func newIDTable() *idTable {
-	return &idTable{entries: map[uint64]*idEntry{}, digests: map[uint64][32]byte{}}
+	return &idTable{entries: map[uint64]*idEntry{}, digests: map[uint64][32]byte{}, window: IDTableWindow}
+}
+
+func (t *idTable) setWindow(n int) {
+	t.mu.Lock()
+	if n > t.window {
+		t.window = n
+	}
+	t.mu.Unlock()
 }
 
 // requestDigest is the SHA-256 of a request as sent, without the header's floor and seq, which a
@@ -80,7 +90,7 @@ func (t *idTable) highestSeen() uint64 {
 func (t *idTable) admit(id uint64, digest [32]byte, epoch uint64, cancel context.CancelFunc) (isNew bool, stored []byte, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	duplicate, err := CheckMutatingID(id, t.floor, t.highest, t.digests, digest)
+	duplicate, err := checkMutatingIDWindow(id, t.floor, t.highest, t.digests, digest, t.window)
 	if err != nil {
 		return false, nil, err
 	}
@@ -123,13 +133,28 @@ func (t *idTable) cancelRequest(id uint64) {
 
 // finish enters a request as done with its reply and returns the epoch that is waiting for it.
 // ok is false when the daemon's floor has passed the id: nobody waits for the reply any more.
-func (t *idTable) finish(id uint64, reply []byte) (asked uint64, ok bool) {
+func (t *idTable) finish(id uint64, reply []byte, errno Errno) (asked uint64, ok bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	e := t.entries[id]
 	if e == nil {
 		return 0, false
 	}
-	e.done, e.reply = true, reply
+	e.done, e.reply, e.errno = true, reply, errno
 	return e.asked, true
+}
+
+// status reports whether a mutating id finished on the runner and with what errno. An id below the
+// daemon's floor was already acknowledged to the daemon before the mount ended.
+func (t *idTable) status(id uint64) (done bool, errno Errno) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id < t.floor {
+		return true, OK
+	}
+	e := t.entries[id]
+	if e == nil || !e.done {
+		return false, OK
+	}
+	return true, e.errno
 }

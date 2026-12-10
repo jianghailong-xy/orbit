@@ -7,6 +7,8 @@ import Foundation
 
 public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
+    public let kind: String?
+    public let profile: String?
     public let state: String
     public let purpose: String?
     public let imageRef: String
@@ -28,15 +30,21 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
     public let queuePosition: Int?
     public let queuedAt: String?
     public let queueEndsAt: String?
+    /// Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`).
+    public let coreHours: Double?
 
-    public init(id: String, state: String, purpose: String? = nil, imageRef: String, imageDigest: String? = nil,
+    public init(id: String, kind: String? = nil, profile: String? = nil, state: String, purpose: String? = nil,
+                imageRef: String, imageDigest: String? = nil,
                 cpuMillis: Int = 1000, memoryMiB: Int? = nil, diskGiB: Int = 10,
                 runsForSessionId: String? = nil, runsForSessionTitle: String? = nil,
                 createdAt: String, stopsAt: String? = nil, stopReason: String? = nil,
                 purgeAt: String? = nil, purgedAt: String? = nil, purgeReason: String? = nil,
                 diskUsedBytes: String? = nil, failure: String? = nil, seedFailure: String? = nil,
-                queuePosition: Int? = nil, queuedAt: String? = nil, queueEndsAt: String? = nil) {
+                queuePosition: Int? = nil, queuedAt: String? = nil, queueEndsAt: String? = nil,
+                coreHours: Double? = nil) {
         self.id = id
+        self.kind = kind
+        self.profile = profile
         self.state = state
         self.purpose = purpose
         self.imageRef = imageRef
@@ -58,9 +66,24 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
         self.queuePosition = queuePosition
         self.queuedAt = queuedAt
         self.queueEndsAt = queueEndsAt
+        self.coreHours = coreHours
     }
 
     public var deleted: Bool { state == "PURGED" }
+    public var isAndroid: Bool { kind == "ANDROID" }
+}
+
+/// One page of an account's sandboxes (`GET /sandboxes/account/page`, §9).
+public struct AccountSandboxPage: Decodable, Equatable, Sendable {
+    public let items: [AccountSandbox]
+    public let nextCursor: String?
+    public let total: Int
+
+    public init(items: [AccountSandbox], nextCursor: String? = nil, total: Int) {
+        self.items = items
+        self.nextCursor = nextCursor
+        self.total = total
+    }
 }
 
 public struct SandboxEvent: Decodable, Identifiable, Equatable, Sendable {
@@ -170,8 +193,10 @@ public enum AccountSandboxes {
     public static let stopTitle = "Stop this sandbox?"
     public static let stopDescription =
         "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
+    public static let androidStopCopy = "The Android device and its data are discarded. It cannot be woken."
     public static let stopConfirm = "Stop"
     public static let turnOffConfirm = "Turn off"
+    public static let showMoreButton = "Show more"
     public static let historyButton = "History"
     public static let hideHistoryButton = "Hide history"
     public static let historyLoadFailed = "Couldn't load the history. Close and open it to try again."
@@ -182,6 +207,14 @@ public enum AccountSandboxes {
     public static let untitledConversation = "Untitled conversation"
     public static let couldNotLoad = "Couldn't load sandboxes."
 
+    public static func showingCount(_ shown: Int, of total: Int) -> String {
+        "Showing \(shown) of \(total)"
+    }
+
+    public static func stopDescription(for row: AccountSandbox) -> String {
+        row.isAndroid ? "It stops adding core-hours. \(androidStopCopy)" : stopDescription
+    }
+
     // MARK: - State classification & ordering
 
     public enum DotKind: Equatable, Sendable {
@@ -190,6 +223,8 @@ public enum AccountSandboxes {
 
     public static let settledStates: Set<String> = ["RUNNING", "STOPPED", "FAILED", "PURGED"]
     public static let meteredStates: Set<String> = ["RUNNING", "SEEDING"]
+    /// Starting/waking rows list their requested size inline on their facts line.
+    public static let startingStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING"]
     public static let pendingStates: Set<String> = [
         "RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING", "STOPPING", "QUEUED",
     ]
@@ -289,6 +324,14 @@ public enum AccountSandboxes {
         return parts.digest.map { "\(parts.image) @\($0)" } ?? parts.image
     }
 
+    public static func androidLabel(_ row: AccountSandbox) -> String? {
+        guard row.isAndroid else { return nil }
+        if let profile = row.profile, !profile.isEmpty {
+            return "Android · \(profile)"
+        }
+        return "Android"
+    }
+
     public static func billName(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {
         if let purpose = purposeLine(row) { return purpose }
         let day: String
@@ -301,7 +344,7 @@ public enum AccountSandboxes {
         } else {
             day = ""
         }
-        return "\(imageParts(row).image), made \(day)"
+        return "\(androidLabel(row) ?? imageParts(row).image), made \(day)"
     }
 
     public static func diskLine(_ row: AccountSandbox) -> String {
@@ -314,11 +357,18 @@ public enum AccountSandboxes {
         return "\(size) of \(total)"
     }
 
-    public static func accountDiskLine(_ row: AccountSandbox) -> String {
-        row.deleted ? "\(row.diskGiB) GB disk" : diskLine(row)
+    public static func accountDiskLine(_ row: AccountSandbox) -> String? {
+        if row.isAndroid { return nil }
+        return row.deleted ? "\(row.diskGiB) GB disk" : diskLine(row)
     }
 
     public static func stateLine(_ row: AccountSandbox) -> String {
+        if row.isAndroid && row.state == "PURGED" {
+            if let reason = row.stopReason {
+                return "Stopped: \(stopWords[reason] ?? reason) · Device discarded"
+            }
+            return "Device discarded"
+        }
         let word = stateWords[row.state] ?? row.state
         if row.state == "STOPPED", let reason = row.stopReason {
             return "\(word): \(stopWords[reason] ?? reason)"
@@ -348,7 +398,7 @@ public enum AccountSandboxes {
             let m = minutes % 60
             return h > 0 ? "\(h)h \(m)m left" : "\(m)m left"
         }
-        if row.state == "STOPPED", let at = row.purgeAt.flatMap(RelativeTime.parse) {
+        if !row.isAndroid, row.state == "STOPPED", let at = row.purgeAt.flatMap(RelativeTime.parse) {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US")
             f.timeZone = timeZone
@@ -378,6 +428,9 @@ public enum AccountSandboxes {
             on = " on \(f.string(from: date))"
         } else {
             on = ""
+        }
+        if row.isAndroid {
+            return "\(stateLine(row))\(on)"
         }
         let reason = row.purgeReason.map { ": \(purgeWords[$0] ?? $0)" } ?? ""
         return "Deleted\(on)\(reason)"
@@ -463,18 +516,23 @@ public enum AccountSandboxes {
         return queued > 0 ? "\(running) · \(queued) waiting for room" : running
     }
 
-    public static func turnOffQuestion(running: Int) -> (title: String, description: String) {
+    public static func turnOffQuestion(running: Int, android: Int = 0) -> (title: String, description: String) {
         let stops: String
-        if running == 0 {
+        if android > 0 {
+            let head = running == 1 ? "1 sandbox" : "\(running) sandboxes"
+            let linuxTail = running > android ? " Linux disks are kept for 30 days." : ""
+            stops = "\(head) will stop. Android devices are discarded.\(linuxTail)"
+        } else if running == 0 {
             stops = "No sandbox is running."
         } else if running == 1 {
             stops = "1 running sandbox will stop. It keeps its disk for 30 days."
         } else {
             stops = "\(running) running sandboxes will stop. Each keeps its disk for 30 days."
         }
+        let actions = android > 0 ? "create a sandbox or wake a Linux sandbox" : "create or wake a sandbox"
         return (
             title: "Turn sandboxes off?",
-            description: "\(stops) Agents cannot create or wake a sandbox until you turn this on again."
+            description: "\(stops) Agents cannot \(actions) until you turn this on again."
         )
     }
 
@@ -484,6 +542,70 @@ public enum AccountSandboxes {
         return (
             title: "Delete this sandbox (\(image))?",
             description: "This deletes \(used) and everything on it now, not after 30 days. It cannot be undone."
+        )
+    }
+
+    // MARK: - Requested resources strip (parity with src/web/src/lib/sandboxRows.ts)
+
+    private static let resourceWarnPercent = 90
+    private static let gib: Double = 1_073_741_824
+
+    private static func fmtOneDecimal(_ value: Double) -> String {
+        formatNumber((value * 10).rounded() / 10, maxDecimals: 1)
+    }
+
+    /// A sandbox's requested size on a starting/waking row: "2 cores · 8 GB · 20 GB disk".
+    public static func sandboxSizeLine(_ row: AccountSandbox) -> String {
+        let cores = Double(row.cpuMillis) / 1000.0
+        var parts = ["\(fmtOneDecimal(cores)) \(cores == 1 ? "core" : "cores")"]
+        if let memMiB = row.memoryMiB {
+            let memGB = Double(memMiB) / 1024.0
+            parts.append("\(fmtOneDecimal(memGB)) GB")
+        }
+        if !row.isAndroid {
+            parts.append("\(row.diskGiB) GB disk")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    public struct SandboxResourceStrip: Equatable, Sendable {
+        public struct Disk: Equatable, Sendable {
+            public let detail: String
+            public let percent: Int?
+            public let warn: Bool
+        }
+
+        public let cpu: String
+        public let memory: String?
+        public let disk: Disk
+    }
+
+    /// Requested CPU and memory from the row, plus disk used of its volume size from the sweep's persisted reading.
+    public static func sandboxResourceStrip(_ row: AccountSandbox) -> SandboxResourceStrip {
+        let cores = Double(row.cpuMillis) / 1000.0
+        let memory: String? = row.memoryMiB.map { memMiB in
+            "\(fmtOneDecimal(Double(memMiB) / 1024.0)) GB"
+        }
+        let diskTotalBytes = Double(row.diskGiB) * gib
+        let diskUsed = row.diskUsedBytes.flatMap(Double.init)
+        let diskPercent: Int? = {
+            guard let diskUsed, diskUsed.isFinite, diskTotalBytes > 0 else { return nil }
+            return min(100, max(0, Int(((diskUsed / diskTotalBytes) * 100.0).rounded())))
+        }()
+        let diskDetail: String = {
+            if diskPercent != nil, let diskUsed {
+                return "\(fmtOneDecimal(diskUsed / gib)) / \(row.diskGiB) GB"
+            }
+            return "\(row.diskGiB) GB"
+        }()
+        return SandboxResourceStrip(
+            cpu: "\(fmtOneDecimal(cores)) \(cores == 1 ? "core" : "cores")",
+            memory: memory,
+            disk: .init(
+                detail: diskDetail,
+                percent: diskPercent,
+                warn: diskPercent.map { $0 >= resourceWarnPercent } ?? false
+            )
         )
     }
 

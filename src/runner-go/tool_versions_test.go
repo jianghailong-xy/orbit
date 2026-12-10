@@ -450,6 +450,8 @@ func TestManagedStartupEngineProbeTimingUnder500ms(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux managed image startup probe timing test")
 	}
+	prevCursorReady := cursorInstallReady.Load()
+	t.Cleanup(func() { noteCursorInstallReady(prevCursorReady) })
 	clearManagedEnvKeys(t)
 	t.Setenv("ORBIT_NO_ENGINE_UPDATE", "1")
 

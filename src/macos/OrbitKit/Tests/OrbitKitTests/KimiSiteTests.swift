@@ -76,15 +76,21 @@ final class KimiSiteTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(RunnerPageFormat.accountLines(RunnerEngineHealth(engine: "kimi", auth: "no")).first).subtitle)
     }
 
-    /// OpenCode's row says after its version that its CLI listed no provider key (web's
-    /// `1.19.5 · no provider key found`) — only for OpenCode, and never beside a yes.
-    func testOpenCodeRowSaysItFoundNoKey() throws {
+    /// OpenCode's row status matches web parity: Signed in for local credentials, Uses API keys when
+    /// Orbit has OpenCode-capable keys, No provider key when neither exists, and Couldn’t check otherwise.
+    func testOpenCodeRowStatusMatchesWeb() throws {
+        let orbitKeys = try JSONDecoder().decode(RunnerEngineHealth.self, from: Data(
+            #"{"engine":"opencode","installed":true,"version":"1.19.6","auth":"unknown","openCodeOrbitKeys":true}"#.utf8))
+        XCTAssertEqual(RunnerPageFormat.engineStatus(orbitKeys),
+                       RunnerPageFormat.Status(text: "Uses API keys", tone: .muted))
         let noKey = try JSONDecoder().decode(RunnerEngineHealth.self, from: Data(
             #"{"engine":"opencode","installed":true,"version":"1.19.5","auth":"unknown","openCodeNoKey":true}"#.utf8))
-        XCTAssertEqual(RunnerPageFormat.engineKeyNote(noKey), "no provider key found")
-        XCTAssertNil(RunnerPageFormat.engineKeyNote(RunnerEngineHealth(engine: "opencode", installed: true, auth: "unknown")))
-        XCTAssertNil(RunnerPageFormat.engineKeyNote(RunnerEngineHealth(engine: "opencode", installed: true, auth: "yes", openCodeNoKey: true)))
-        XCTAssertNil(RunnerPageFormat.engineKeyNote(RunnerEngineHealth(engine: "codex", installed: true, auth: "unknown", openCodeNoKey: true)))
+        XCTAssertEqual(RunnerPageFormat.engineStatus(noKey),
+                       RunnerPageFormat.Status(text: "No provider key", tone: .muted))
+        XCTAssertEqual(RunnerPageFormat.engineStatus(RunnerEngineHealth(engine: "opencode", installed: true, auth: "unknown")),
+                       RunnerPageFormat.Status(text: "Couldn’t check", tone: .muted))
+        XCTAssertEqual(RunnerPageFormat.engineStatus(RunnerEngineHealth(engine: "opencode", installed: true, auth: "yes", openCodeNoKey: true)),
+                       RunnerPageFormat.Status(text: "Signed in", tone: .ok))
     }
 
     // MARK: the web's words

@@ -37,11 +37,11 @@ const DEAD_SHARE = 'k3Qx9vR2mT7wLpN8sYdF0aBcE1gHjKuZ';
 /** Every address of the app, as a signed-out visitor might have kept one. */
 const APP_ADDRESSES = [
   '/tasks', `/tasks/${ID}`, `/lists/${ID}`,
-  '/settings', '/settings/profile', '/settings/account', '/settings/shared-links', '/settings/access-tokens', '/settings/terminals',
+  '/settings', '/settings/profile', '/settings/account', '/settings/shared-links', '/settings/access-tokens',
   '/admin', '/admin/sign-in', '/admin/providers',
   '/infrastructure', '/providers', '/providers/new', '/providers/new/deepseek', `/providers/${ID}`, `/providers/pools/${ID}`,
   '/following',
-  '/projects', `/projects/${ID}`, `/projects/${ID}/tasks/${ID}`, `/projects/${ID}/landings`,
+  '/projects', `/projects/${ID}`, `/projects/${ID}/tasks/${ID}`,
   '/wiki', '/wiki/review', '/wiki/s', '/wiki/s/review', '/wiki/s/activity', '/wiki/s/t/x', '/wiki/s/t/x/y', '/wiki/s/d/x',
   '/wiki/s/plan', '/wiki/s/plan/d/x', '/wiki/s/plan/d/x/y', '/wiki/s/browse', '/wiki/s/az', '/wiki/s/e/x', '/wiki/s/settings',
   '/wiki/s/run/x',
@@ -50,7 +50,7 @@ const APP_ADDRESSES = [
   `/workspaces/${ID}/sessions/${ID}`, `/agents/${ID}/sessions/${ID}`,
   '/enroll', '/cli-login',
 ];
-const UNKNOWN_ADDRESSES = ['/no-such-page', '/no/such/page', `/projects/${ID}/nope`, '/settings/nope', `/runners/${ID}/nope`, '/s'];
+const UNKNOWN_ADDRESSES = [`/projects/${ID}/landings`, '/no-such-page', '/no/such/page', `/projects/${ID}/nope`, '/settings/nope', `/runners/${ID}/nope`, '/s'];
 
 let container: HTMLDivElement;
 let root: Root | null = null;
@@ -227,7 +227,7 @@ describe('what the page must not take over', { timeout: 60_000 }, () => {
 
   it('signed in, an address of the app is not called missing', async () => {
     signIn();
-    for (const path of ['/', `/workspaces/${WORKSPACE.id}`, `/projects/${ID}/landings`, `/sessions/${ID}`]) {
+    for (const path of ['/', `/workspaces/${WORKSPACE.id}`, `/sessions/${ID}`]) {
       await visit(path);
       expect(notFound(), path).toBe(false);
       expect(container.textContent, path).toContain('the console');
@@ -245,7 +245,6 @@ describe('what the page must not take over', { timeout: 60_000 }, () => {
     `/agents/${ID}`,
     `/sessions/${ID}`,
     `/runners/${ID}/new`,
-    `/projects/${ID}/landings`,
   ])('signed in, %s draws the console without a leaf-route warning', async (path) => {
     signIn();
     const warn = vi.spyOn(console, 'warn');

@@ -1,4 +1,11 @@
-import { INTEGRATION_PAGES, MODEL_ROUTING_PAGE, PERSONAL_PAGES, PERSONAL_SETTINGS } from '../../pages/settings/settingsIndex';
+import {
+  INTEGRATION_PAGES,
+  MODEL_ROUTING_PAGE,
+  PERSONAL_PAGES,
+  PERSONAL_SETTINGS,
+  PROFILE_PAGE,
+  RESOURCE_PAGES,
+} from '../../pages/settings/settingsIndex';
 import { vendorName, vendorOf } from '../ProviderGallery';
 import { machineName } from '../../lib/machineSetup';
 
@@ -18,7 +25,7 @@ export type SettingsHit = {
 };
 
 export type SettingsHitGroup = {
-  title: 'Personal' | 'Integrations' | 'Machines' | 'Providers' | 'Workspaces';
+  title: 'Profile' | 'Personal' | 'Resources' | 'Integrations' | 'Machines' | 'Providers' | 'Workspaces';
   hits: SettingsHit[];
 };
 
@@ -58,24 +65,47 @@ export function around(text: string, query: string): string {
 export function searchSettings(query: string, sources: SettingsSearchSources): SettingsHitGroup[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const pageLabel = new Map<string, string>(PERSONAL_PAGES.map((page) => [page.path, page.label]));
-  pageLabel.set(MODEL_ROUTING_PAGE.path, MODEL_ROUTING_PAGE.label);
+  const pageLabel = new Map<string, string>([
+    [PROFILE_PAGE.path, PROFILE_PAGE.label],
+    ...PERSONAL_PAGES.map((page) => [page.path, page.label] as const),
+    ...RESOURCE_PAGES.map((page) => [page.path, page.label] as const),
+    [MODEL_ROUTING_PAGE.path, MODEL_ROUTING_PAGE.label],
+  ]);
+  const resourcePaths = new Set<string>(RESOURCE_PAGES.map((page) => page.path));
   // A row on Model routing is found under Providers, where that page is.
   const routingRows: SettingsHit[] = [];
 
-  const storageOff = (path: string) =>
+  const resourceOff = (path: string) =>
     (path === '/settings/storage' && !sources.drive) || (path === '/settings/sandboxes' && !sources.sandboxes);
-  const personal: SettingsHit[] = PERSONAL_PAGES.filter((page) => !storageOff(page.path) && has(page.label, q)).map((page) => ({
+  const profile: SettingsHit[] = has(PROFILE_PAGE.label, q)
+    ? [{ key: PROFILE_PAGE.path, label: PROFILE_PAGE.label, to: PROFILE_PAGE.path }]
+    : [];
+  const personal: SettingsHit[] = PERSONAL_PAGES.filter((page) => has(page.label, q)).map((page) => ({
     key: page.path,
     label: page.label,
     to: page.path,
   }));
+  const resources: SettingsHit[] = RESOURCE_PAGES.filter((page) => !resourceOff(page.path) && has(page.label, q)).map(
+    (page) => ({
+      key: page.path,
+      label: page.label,
+      to: page.path,
+    }),
+  );
   for (const s of Object.values(PERSONAL_SETTINGS)) {
     if (s === PERSONAL_SETTINGS.browserNotifications && !sources.webPush) continue;
-    if (storageOff(s.path)) continue;
+    if (resourceOff(s.path)) continue;
     const description = 'description' in s ? s.description : undefined;
     if (!has(s.title, q) && !has(description, q)) continue;
-    (s.path === MODEL_ROUTING_PAGE.path ? routingRows : personal).push({
+    const bucket =
+      s.path === MODEL_ROUTING_PAGE.path
+        ? routingRows
+        : s.path === PROFILE_PAGE.path
+          ? profile
+          : resourcePaths.has(s.path)
+            ? resources
+            : personal;
+    bucket.push({
       key: `${s.path}#${s.anchor}`,
       label: s.title,
       detail: description && has(description, q) ? around(description, q) : pageLabel.get(s.path),
@@ -159,7 +189,9 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
   }
 
   const groups: SettingsHitGroup[] = [
+    { title: 'Profile', hits: profile },
     { title: 'Personal', hits: personal },
+    { title: 'Resources', hits: resources },
     { title: 'Integrations', hits: integrations },
     { title: 'Machines', hits: machines },
     { title: 'Providers', hits: providers },

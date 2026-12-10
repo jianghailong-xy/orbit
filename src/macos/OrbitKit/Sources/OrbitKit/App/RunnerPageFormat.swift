@@ -363,7 +363,7 @@ public enum RunnerPageFormat {
         if health.engine == "dsh" {
             let state = runner.map { DshRuntime.state(of: $0) }
                 ?? DshRuntime.state(capabilities: [DshRuntime.runnerCapability], engines: [health])
-            guard let label = state.label else { return Status(text: "Uses API keys", tone: .muted) }
+            guard let label = state.label else { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
             return Status(text: label, tone: state == .notInstalled ? .muted : .warn)
         }
         // A runner that predates Cursor CLI, a platform its pinned build doesn't run on, or a build other
@@ -378,6 +378,12 @@ public enum RunnerPageFormat {
         }
         guard health.installed == true else {
             return Status(text: RunnerPageCopy.RUNNER_ENGINE_NOT_INSTALLED, tone: .muted)
+        }
+        if health.engine == "opencode" {
+            if health.auth == "yes" { return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok) }
+            if health.openCodeOrbitKeys == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
+            if health.openCodeNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }
+            return Status(text: RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK, tone: .muted)
         }
         guard loginEngine(health.engine) != nil else { return nil }
         let accounts = health.accounts ?? []
@@ -413,13 +419,6 @@ public enum RunnerPageFormat {
     public static func engineSite(_ health: RunnerEngineHealth) -> String? {
         guard (health.accounts ?? []).count < 2 else { return nil }
         return KimiSite.current(of: health)?.domain
-    }
-
-    /// OpenCode's note after its version when its CLI listed no provider key (web's
-    /// `1.19.5 · no provider key found`): its Unknown is about a key, never the version. Nil otherwise.
-    public static func engineKeyNote(_ health: RunnerEngineHealth) -> String? {
-        health.engine == "opencode" && health.openCodeNoKey == true && health.auth != "yes"
-            ? RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY : nil
     }
 
     /// Whether the Engines row offers Sign In: an engine Orbit signs in, installed, with a login
@@ -1325,6 +1324,14 @@ public enum RunnerPageFormat {
         let time = formatDate(at, "h:mm a", timeZone)
         if sameDay(at, now, timeZone) { return time }
         return formatDate(at, "EEE, MMM d", timeZone) + " at " + time
+    }
+
+    /// Short reset clock for an account row under Plan usage (web `resetsShort`): `10:59 AM` today,
+    /// `Oct 2` on another day.
+    public static func resetsShort(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
+        guard let at = RelativeTime.parse(iso) else { return nil }
+        if sameDay(at, now, timeZone) { return formatDate(at, "h:mm a", timeZone) }
+        return formatDate(at, "MMM d", timeZone)
     }
 
     /// Under a quota window's gauge: `Resets 10:59 AM`.

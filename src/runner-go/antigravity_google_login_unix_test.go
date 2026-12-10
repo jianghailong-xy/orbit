@@ -103,6 +103,10 @@ while true; do
   # agy 1.5.23: the code prompt is gone, and any key leads back to the menu and a new link.
   printf '\x1b[2J\x1b[H\x1b[31mGot an error: token exchange failed: oauth2: "invalid_grant" "Bad Request"\x1b[0m\r\n\r\nPress any key to go back.'
   sleep 30
+ elif [[ "$GOOGLE_REPLAY_MODE" == network_error_page ]]; then
+  # agy 1.5.27: non-invalid_grant token exchange failure (network/proxy/TLS) uses the same error page.
+  printf '\r\x1b[7d\x1b[11M\x1b[K\n \x1b[31mGot an error:\x1b[m token exchange failed: Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: network is unreachable\r\n\x1b[K\n Press any key to go back.'
+  sleep 30
  elif [[ "$GOOGLE_REPLAY_MODE" == hang ]]; then sleep 30
  else
   mkdir -p "$gd/antigravity-cli"
@@ -352,7 +356,7 @@ func TestAntigravityGoogleOSC8ChunksAndProtection(t *testing.T) {
 				t.Fatal("fragmented OSC target or recorded prompt was lost")
 			}
 			out.url = progress.URL
-			if !out.protect() {
+			if !out.protect(googleReplayCode) {
 				t.Fatal("code protection did not start")
 			}
 			for _, fragment := range []string{googleReplayCode[:8], "\b\x1b[2K", googleReplayCode[8:], antigravityGoogleInvalidCodeMarker} {
@@ -396,6 +400,42 @@ func TestAntigravityGoogleLoginReplayErrorPageEndsTheAttempt(t *testing.T) {
 	failed := h.wait(t, loginFailed)
 	if failed.Message != "That code wasn't accepted — start the sign-in again." {
 		t.Fatalf("message = %q", failed.Message)
+	}
+}
+
+func TestAntigravityGoogleLoginReplayErrorPageSurfacesReason(t *testing.T) {
+	h := newGoogleLoginHarness(t, "network_error_page")
+	logs, err := os.CreateTemp(t.TempDir(), "runner-log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldLog, oldOut, oldErr := log.Writer(), os.Stdout, os.Stderr
+	log.SetOutput(logs)
+	os.Stdout, os.Stderr = logs, logs
+	t.Cleanup(func() { log.SetOutput(oldLog); os.Stdout, os.Stderr = oldOut, oldErr; _ = logs.Close() })
+	h.start()
+	h.wait(t, loginAwaitingCode)
+	h.code()
+	failed := h.wait(t, loginFailed)
+	h.relay.stop()
+	wantSubstr := `token exchange failed: Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: network is unreachable`
+	if !strings.HasPrefix(failed.Message, "Google sign-in failed — Antigravity answered: ") || !strings.Contains(failed.Message, wantSubstr) {
+		t.Fatalf("message = %q, want agy's reason", failed.Message)
+	}
+	if _, err := logs.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	logBytes, err := io.ReadAll(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logBytes), wantSubstr) {
+		t.Fatalf("runner log missing sanitized error: %q", string(logBytes))
+	}
+	for _, output := range []string{failed.Message, string(logBytes)} {
+		if strings.Contains(output, googleReplayCode) || strings.Contains(output, googleReplayCode[:8]) || strings.Contains(output, googleReplayCode[8:]) {
+			t.Fatalf("authorization code leaked: %q", output)
+		}
 	}
 }
 

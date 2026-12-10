@@ -134,6 +134,49 @@ public enum DriveLogic {
         return folder.name
     }
 
+    /// One part of the page title's path, "Drive / Video / MP4" (board drive-mac-web-list ③).
+    public struct TitleCrumb: Equatable, Sendable {
+        public enum Target: Equatable, Sendable {
+            /// Opens the drive's root: "Drive".
+            case root
+            /// Opens the folder above the one on show.
+            case parent
+            /// Grey words that open nothing: the folders further up, the "…" of a short title, and the folder on show.
+            case none
+        }
+
+        public let text: String
+        public let target: Target
+        /// The folder on show: drawn in the title's own colour, the others grey.
+        public let current: Bool
+
+        public init(text: String, target: Target, current: Bool) {
+            self.text = text
+            self.target = target
+            self.current = current
+        }
+    }
+
+    /// The web's title (DrivePage.tsx `crumbs`): "Drive" at the root; inside, "Drive" and each folder down to the one
+    /// on show. Only "Drive" and the folder one up open, as there; the one up is "Drive" itself just under the root.
+    /// `path` is the folder's own, `/a/b` (nil or `/` for the root).
+    public static func titleCrumbs(_ path: String?) -> [TitleCrumb] {
+        let names = (path ?? "").split(separator: "/").map(String.init)
+        guard !names.isEmpty else { return [TitleCrumb(text: title, target: .none, current: true)] }
+        var crumbs = [TitleCrumb(text: title, target: .root, current: false)]
+        for (i, name) in names.enumerated() {
+            let last = i == names.count - 1
+            crumbs.append(TitleCrumb(text: name, target: !last && i == names.count - 2 ? .parent : .none, current: last))
+        }
+        return crumbs
+    }
+
+    /// The title where the whole path does not fit: "Drive / … / parent / here", the folders between gone.
+    public static func shortTitleCrumbs(_ crumbs: [TitleCrumb]) -> [TitleCrumb] {
+        guard crumbs.count > 3 else { return crumbs }
+        return [crumbs[0], TitleCrumb(text: "…", target: .none, current: false)] + crumbs.suffix(2)
+    }
+
     /// "Orbit UI migration": the folder a path ends in; the drive's root (`/`) is "Drive".
     public static func folderLabel(_ path: String) -> String {
         path.split(separator: "/").last.map(String.init) ?? title
@@ -168,6 +211,39 @@ public enum DriveLogic {
         return title.map { "Agent in \($0)" } ?? "Agent in a session"
     }
 
+    /// The list's Last written by cell, as the web's (`DriveWriterName glyph`): "You"; an agent glyph and the session's
+    /// title where the session was checked (the cell opens it), "a session" before the title is read; otherwise "An agent
+    /// on Orbit Cloud".
+    public static func writerCell(_ writer: DriveWriter, sessionTitle: String? = nil) -> (agentGlyph: Bool, text: String) {
+        if writer.isOwner { return (false, you) }
+        guard writer.sessionId != nil else { return (false, uncheckedAgent) }
+        return (true, sessionTitle.flatMap(firstLine) ?? "a session")
+    }
+
+    /// The folder tree's width in a Drive pane this wide: the web's 220 pane, its 196 where the window is 1500 or
+    /// narrower, and none where the list would fall under its own minimum (the web drops the tree at 960). A file's
+    /// details at 1100 leave the pane about 530, too narrow for a tree and the list's Name, Size, Modified and buttons.
+    public static func treeWidth(paneWidth: Double) -> Double {
+        if paneWidth >= 760 { return 220 }
+        if paneWidth >= 600 { return 196 }
+        return 0
+    }
+
+    /// Below this list width the Last written by column goes first, as the web's `@container (max-width: 687px)` plus
+    /// the Mac table's gaps between columns (about 17 each): at 688 it left Name at its minimum.
+    public static let writerColumnMinListWidth: Double = 780
+
+    /// Whether the list shows Last written by: not in a search (its Folder column stands there), not while a file's
+    /// details are on screen (the web's `no-writer`; the details say it), and not in a list too narrow for it.
+    public static func showsWriterColumn(listWidth: Double, detailsShown: Bool, searching: Bool) -> Bool {
+        !searching && !detailsShown && listWidth >= writerColumnMinListWidth
+    }
+
+    /// What the Modified column reads, as the web's: when it was last written, else the entry's mtime.
+    public static func modifiedAt(_ entry: DriveEntry) -> String {
+        entry.lastWriter.at ?? entry.mtime
+    }
+
     /// The session a writer's name opens, or nil where there is none to follow.
     public static func writerSession(_ writer: DriveWriter) -> String? {
         writer.isOwner ? nil : writer.sessionId
@@ -185,6 +261,7 @@ public enum DriveLogic {
     public enum Preview: Equatable, Sendable {
         case picture
         case markdown
+        case html
         case text
         case pdf
         /// A video, streamed from a play link (board drive-video-player 02); one Apple's player can't open says so.
@@ -233,7 +310,7 @@ public enum DriveLogic {
     private static let texts: Set<String> = Set(
         ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
          "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
-         "diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt html htm").split(separator: " ").map(String.init))
+         "diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt").split(separator: " ").map(String.init))
 
     /// Which preview a file gets, by its name and size (the store answers every file as bytes).
     public static func preview(name: String, size: Int) -> Preview {
@@ -242,6 +319,7 @@ public enum DriveLogic {
         if videos.contains(e) { return .video }
         if e == "pdf" { return size <= picturePreviewBytes ? .pdf : .none }
         if e == "md" || e == "markdown" { return .markdown }
+        if e == "html" || e == "htm" { return .html }
         if texts.contains(e) || texts.contains(name.lowercased()) { return .text }
         return .none
     }
@@ -249,7 +327,7 @@ public enum DriveLogic {
     /// How many bytes a preview reads: all of a picture or PDF, the start of a text.
     public static func previewBytes(_ preview: Preview, size: Int) -> Int? {
         switch preview {
-        case .markdown, .text: return size > textPreviewBytes ? textPreviewBytes : nil
+        case .markdown, .html, .text: return size > textPreviewBytes ? textPreviewBytes : nil
         default: return nil
         }
     }
@@ -260,6 +338,7 @@ public enum DriveLogic {
         switch preview(name: entry.name, size: 0) {
         case .picture: return "photo"
         case .markdown, .text: return "doc.text"
+        case .html: return "globe"
         case .pdf: return "doc.richtext"
         case .video: return "film"
         case .none:

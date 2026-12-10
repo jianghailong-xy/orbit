@@ -4,10 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { LandingPullRequestView, ProjectIntegrationView, SessionLandingView } from '@orbit/shared';
+import type { LandingPullRequestView, SessionLandingView } from '@orbit/shared';
 import views from '../lib/landingBoardServerViews.json';
 import { LandingPullRequest, pullRequestCard } from './LandingPullRequest';
-import { landingCard } from './ProjectPanoramaHeader';
 import { landingAttemptCard } from '../lib/landingSession';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,7 +18,6 @@ import { landingAttemptCard } from '../lib/landingSession';
  */
 const landing = (key: string) => views.landing[key as keyof typeof views.landing] as unknown as SessionLandingView;
 const pr = (key: string) => landing(key).pullRequest as LandingPullRequestView;
-const integration = (key: string) => views.integration[key as keyof typeof views.integration] as unknown as ProjectIntegrationView;
 
 describe('pullRequestCard, from the server\'s own pull request blocks (board 02)', () => {
   it('a: opened, checks running', () => {
@@ -62,13 +60,6 @@ describe('pullRequestCard, from the server\'s own pull request blocks (board 02)
 });
 
 describe('the cards read the same block', () => {
-  it('the project landing card carries the in-flight pull request (a, b, d, f)', () => {
-    for (const key of ['a', 'b', 'd', 'f']) {
-      const card = landingCard(integration(key), Date.now());
-      expect(card?.pullRequest?.number, key).toBe(pr(key).number);
-      expect(card?.state, key).toBe('waiting for GitHub');
-    }
-  });
   it('an attempt held on its pull request is not drawn as a stopped one', () => {
     const attempt = landing('b').currentAttempt!;
     const card = landingAttemptCard(landing('b'), Date.now(), {}, { stepStartedAt: null, typicalMs: null, main: 'main' });

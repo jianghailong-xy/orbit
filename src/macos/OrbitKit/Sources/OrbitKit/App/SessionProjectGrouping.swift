@@ -45,7 +45,7 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
     /// Whether the row's menu leads with Complete (design §4.3, owner 2026-11-07): only a DONE or
     /// CANCELLED project, and only in Open, where there is something left to move to Completed.
     public func offersComplete(in view: SessionView) -> Bool {
-        view == .open && (status == .done || status == .cancelled)
+        view.isDrawnAsOpen && (status == .done || status == .cancelled)
     }
 
     /// The row's one state action (§4.3): Complete for a finished project in Open; otherwise, for a
@@ -428,7 +428,7 @@ public enum SessionProjectGrouping {
         let entries = (loose.map(SessionProjectEntry.session) + rows.map(SessionProjectEntry.project))
             .map { ($0, instant($0.listedAt ?? $0.createdAt), instant($0.createdAt)) }
             .sorted { a, b in
-                if view == .open, (a.0.pinnedAt != nil) != (b.0.pinnedAt != nil) { return a.0.pinnedAt != nil }
+                if view.isDrawnAsOpen, (a.0.pinnedAt != nil) != (b.0.pinnedAt != nil) { return a.0.pinnedAt != nil }
                 if a.1 != b.1 { return a.1 > b.1 }
                 if a.2 != b.2 { return a.2 > b.2 }
                 return a.0.id < b.0.id

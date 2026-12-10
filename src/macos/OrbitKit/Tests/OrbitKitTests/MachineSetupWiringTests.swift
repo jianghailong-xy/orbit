@@ -260,17 +260,19 @@ final class MachineSetupWiringTests: XCTestCase {
                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in",
                                    "model.openNewWorkspace(runnerID)", "close()"], "the drawer's +")
         let sidebar = try slice(try app("Views/MainView.swift"), from: "SidebarGroup(title: AppSection.agents.title", to: "if !spaces.isEmpty {")
-        try assertInOrder(sidebar, ["expanded: $workspacesExpanded", "workspaceRows(", "} trailing: {",
-                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { model.openNewWorkspace($0) }"],
-                          "the sidebar's +")
+        try assertInOrder(sidebar, ["expanded: $workspacesExpanded", "workspaceRows(", "} trailing: { hovering in",
+                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }"],
+                          "the sidebar's + reveals on header hover")
         let page = try slice(try app("Views/SkillsRunnersView.swift"), from: "private func workspacesSection(", to: "} header: {")
         try assertInOrder(page, ["ForEach(workspaces)", "if !workspaces.isEmpty {", "Button { newWorkspace() }",
                                  "NewWorkspaceCopy.NEW_WORKSPACE"], "the machine page's row, after its workspaces")
         XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("model.openNewWorkspace(runner.id)"))
         let button = try app("Views/NewWorkspaceButton.swift")
-        try assertInOrder(button, ["if machines.count == 1, let only = machines.first {", "open(only.id)", "OrbitMenu(",
-                                   "NewWorkspaceCopy.NEW_WORKSPACE_ON", "for machine in machines", "open(machine.id)"],
-                          "one machine goes straight to its page, more are a menu")
+        try assertInOrder(button, ["var visible: Bool = true", "if machines.count == 1, let only = machines.first {",
+                                   "open(only.id)", "plus.opacity(visible ? 1 : 0)", "OrbitMenu(",
+                                   "NewWorkspaceCopy.NEW_WORKSPACE_ON", "for machine in machines", "open(machine.id)",
+                                   "plus.opacity(visible || isOpen ? 1 : 0)"],
+                          "one machine goes straight to its page, more are a menu, and hover or open menu reveals +")
     }
 
     /// The page opened as New workspace makes one more: it doesn't move on to the first, its hint says a full path,

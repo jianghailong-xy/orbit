@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -84,11 +83,6 @@ internal const val TOOLBAR_SEND = 44f
 internal const val TOOLBAR_RING = 32f
 internal const val TOOLBAR_CAPSULE = 60f
 internal const val TOOLBAR_TEXT_PAD = 12f
-/** The mode pill's chrome beside its words (board permission-mode-actual `.a-chip`): 10 dp inside a 1 dp border on each side, 6 dp
- * before the ▾, and 3 dp outside it on each side. */
-internal const val TOOLBAR_MODE_PILL = 2 * (10f + 1f + 3f) + 6f
-/** The mode pill's arrow. */
-internal const val MODE_ARROW = "▾"
 /** The mode menu's width (board `.a-menu`). */
 internal const val MODE_MENU_WIDTH = 280f
 internal const val TOOLBAR_EDGE = 8f
@@ -120,12 +114,13 @@ internal fun rememberToolbarMeasure(): (String, TextStyle) -> Float {
     }
 }
 
-/** The `+` at the toolbar's left end: a 40 dp cell whose target reaches 48 dp into the room beside it. */
+/** The `+` at the toolbar's left end: a 40 dp cell whose target reaches 48 dp into the room beside it. [description] is what it is
+ * called aloud: the guest's holds images only. */
 @Composable
-internal fun ToolbarPlus(enabled: Boolean, open: () -> Unit) {
+internal fun ToolbarPlus(enabled: Boolean, description: String = "Add a command, skill, shell command, or attachment", open: () -> Unit) {
     Box(Modifier.size(width = TOOLBAR_PLUS.dp, height = 48.dp).clip(CircleShape)
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Add", onClick = open)
-        .semantics { contentDescription = "Add a command, skill, shell command, or attachment" }.testTag("composer-plus"),
+        .semantics { contentDescription = description }.testTag("composer-plus"),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(24.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
@@ -173,33 +168,28 @@ internal fun ComposerAddMenuDivider() {
 
 /** The width the mode's mark takes before its name, with the space after it: [ToolbarMode]'s spinner or dot. */
 internal fun modeMarkWidth(gap: ModeCapsule.Gap?): Float = when (gap) {
-    ModeCapsule.Gap.CORRECTING -> 12f + 6f
-    ModeCapsule.Gap.STANDING -> 6f + 6f
+    ModeCapsule.Gap.CORRECTING -> 12f + 5f
+    ModeCapsule.Gap.STANDING -> 6f + 5f
     null -> 0f
 }
 
-/** The permission mode on the toolbar (iOS `modeMenu`): the mode the session runs in, by its name, which never truncates, in a
- * bordered pill with ▾ (board permission-mode-actual `.a-chip`) — amber-bordered on an amber wash where it is not the one asked for,
- * after a spinner while the runner switches Claude back ("Default → Auto") and after a dot while the gap stands (A1); filled while
- * its menu is [open]. Said aloud with why. Pressed, the modes this engine offers. */
+/** The permission mode on the toolbar (iOS `modeCapsuleLabel` / `menuLabel`): the mode the session runs in, by its name, which
+ * never truncates — borderless with no chevron, medium weight, muted grey at rest, amber beside a spinner while the runner switches
+ * Claude back ("Default → Auto") or beside an amber dot while a gap stands, and a subtle rounded highlight only while its menu is
+ * [open]. Said aloud with why. Pressed, the modes this engine offers. */
 @Composable
 internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: Boolean = false, onOpen: () -> Unit) {
     val amber = io.orbitd.android.ui.LocalOrbitColors.current.needsYou
     val gap = capsule.gap != null
     val alpha = if (enabled) 1f else 0.38f
     val ink = (if (gap) amber else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha)
-    val edge = (if (gap) amber.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant).copy(alpha = alpha)
-    val fill = when {
-        open -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        gap -> amber.copy(alpha = 0.10f)
-        else -> Color.Transparent
-    }
-    val pill = RoundedCornerShape(8.dp)
-    Box(Modifier.height(48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+    val fill = if (open) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent
+    val shape = RoundedCornerShape(8.dp)
+    Box(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
         .semantics { contentDescription = "Permission mode ${capsule.spoken}" + (capsule.head?.let { ". ${it.sentence}" } ?: "") }
-        .testTag("composer-mode").padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.height(32.dp).clip(pill).background(fill).border(1.dp, edge, pill).testTag("composer-mode-pill")
-            .padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        .testTag("composer-mode"), contentAlignment = Alignment.Center) {
+        Row(Modifier.clip(shape).background(fill).testTag("composer-mode-pill")
+            .padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             when (capsule.gap) {
                 // On a faint track: at this size the turning arc alone, caught short, reads as a comma.
                 ModeCapsule.Gap.CORRECTING -> CircularProgressIndicator(Modifier.size(12.dp).testTag("composer-mode-correcting"),
@@ -208,9 +198,6 @@ internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: Boolean =
                 null -> Unit
             }
             Text(capsule.label, style = toolbarTextStyle(), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = ink)
-            // Drawn, not said: the capsule reads as its mode alone.
-            Text(MODE_ARROW, Modifier.clearAndSetSemantics { testTag = "composer-mode-arrow" }, style = toolbarTextStyle(), maxLines = 1, softWrap = false,
-                color = ink.copy(alpha = ink.alpha * 0.8f))
         }
     }
 }

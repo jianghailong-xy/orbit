@@ -24,15 +24,11 @@ import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.SettingsScreen
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
-import io.orbitd.android.projects.ProjectLandingCardView
-import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.reader.LandingPullRequestCard
 import io.orbitd.android.reader.LandingPullRequestEnv
-import io.orbitd.android.reader.LandingSessionModel
 import io.orbitd.android.reader.LocalLandingPullRequest
 import io.orbitd.android.ui.OrbitTheme
 import java.io.File
-import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
@@ -80,7 +76,7 @@ class LandingPullRequestShellTest {
         val expected = listOf("a" to "OPENED", "b" to "WAITING_FOR_REVIEW", "c" to "CHECK_FAILED", "d" to "CATCHING_UP", "e" to "MERGED", "f" to "FELL_BACK",
             "closed" to "CLOSED")
         for ((key, stage) in expected) {
-            draw { LandingPullRequestCard(pr(key), "main", "session-1") }
+            draw { LandingPullRequestCard(pr(key), "main") }
             compose.onNodeWithTag("pull-request:$stage").assertIsDisplayed()
             compose.onNodeWithTag("pull-request:head", useUnmergedTree = true).assertExists()
         }
@@ -88,10 +84,9 @@ class LandingPullRequestShellTest {
         compose.onNodeWithTag("pull-request:head", useUnmergedTree = true).assertTextEquals("Pull request open")
         compose.onNodeWithTag("pull-request:right", useUnmergedTree = true).assertTextEquals("2 of 6")
         compose.onNodeWithTag("pull-request:detail", useUnmergedTree = true).assertTextEquals("main requires a pull request. Waiting for the required checks.")
-        draw { LandingPullRequestCard(pr("c"), "main", "session-1") }
+        draw { LandingPullRequestCard(pr("c"), "main") }
         compose.onNodeWithTag("pull-request:head", useUnmergedTree = true).assertTextEquals("Check failed: PostgreSQL specs")
-        compose.onNodeWithTag("pull-request:open-session", useUnmergedTree = true).performClick()
-        assertEquals(OrbitRoute(Destination.SESSION, "session-1"), opened.last())
+        compose.onNodeWithTag("pull-request:open-session", useUnmergedTree = true).assertDoesNotExist()
         draw { LandingPullRequestCard(pr("f"), "main") }
         compose.onNodeWithTag("pull-request:right", useUnmergedTree = true).assertTextEquals("Push refused")
         compose.onNodeWithTag("pull-request:action:${PullRequestWords.SETTINGS}", useUnmergedTree = true).performClick()
@@ -118,31 +113,6 @@ class LandingPullRequestShellTest {
         compose.onAllNodesWithTag("pull-request:tip", useUnmergedTree = true).assertCountEquals(0)
         draw(mapOf(workspace to "PULL_REQUEST")) { LandingPullRequestCard(pr("b"), "main") }
         compose.onAllNodesWithTag("pull-request:tip", useUnmergedTree = true).assertCountEquals(0)
-    }
-
-    @Test fun theProjectLandingCardCarriesTheInFlightPullRequest() {
-        val now = Instant.parse("2026-11-23T23:40:00Z")
-        for (key in listOf("a", "b", "d", "f")) {
-            val card = ProjectPage.landingCard(integration(key), now, now, false)!!
-            assertEquals(key, pr(key)["number"], card.pullRequest!!["number"])
-            assertEquals(key, "waiting for GitHub", card.state)
-            draw { ProjectLandingCardView(card, null, null, {}, { null }, { null }) }
-            compose.onNodeWithTag("pull-request:head", useUnmergedTree = true).assertExists()
-        }
-    }
-
-    @Test fun anAttemptHeldOnItsPullRequestIsNotDrawnAsStopped() {
-        val view = LandingSessionModel.read(landing("b"))
-        assertEquals("PULL_REQUEST", view.currentAttempt!!.state)
-        assertEquals(pr("b"), view.pullRequest)
-        val card = LandingSessionModel.attemptCard(view, Instant.parse("2026-11-23T23:40:00Z"))!!
-        assertEquals(PullRequestWords.WAITING_FOR_GITHUB, card.state)
-        assertNull(card.failure)
-    }
-
-    @Test fun aFailedGitHubCheckIsLabelledWithItsName() {
-        val card = LandingSessionModel.attemptCard(LandingSessionModel.read(landing("c")), Instant.parse("2026-11-23T23:40:00Z"))!!
-        assertTrue(card.failure, card.failure!!.contains("Check failed: PostgreSQL specs"))
     }
 
     // ── the workspace's Landing section ──────────────────────────────────────────────────────────────────────────

@@ -10,18 +10,17 @@ import UniformTypeIdentifiers
 // MARK: - Settings
 
 #if os(macOS)
-/// macOS Settings: account info, theme/default permission preferences, session orchestration,
-/// change-password, access tokens and the update channel, as one grouped form — in the Settings
-/// window (⌘,) and in the main window's middle column. iOS presents Settings as a sheet with a list
+/// macOS Settings: account info, default permission preferences, session orchestration,
+/// change-password, access tokens and the update channel, as one grouped form inside the main
+/// window's Settings shell (`SettingsMacShell`). iOS presents Settings as a sheet with a list
 /// and pages of its own instead (`SettingsSheet`), in the same words (`SettingsCopy`).
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @EnvironmentObject private var updater: UpdaterModel   // Sparkle; iOS updates via the App Store
-    /// Drawn in the Settings window (⌘,) rather than the main window's middle column: a row that opens
-    /// a page of the main window closes this one, so the page is what is left in front.
-    var inSettingsWindow = false
 
-    @State private var theme = "system"
+    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`).
+    let macPage: SettingsMacPage
+
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
@@ -49,16 +48,12 @@ struct SettingsView: View {
     /// What the last photo or name write went wrong with, under the account's rows.
     @State private var accountMessage: String?
 
-    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`); nil shows every section, as the Settings window does.
-    var macPage: SettingsMacPage? = nil
-
     var body: some View {
         form
         // The photo is cut to its middle square and scaled down here, then sent at once — a form
         // takes effect as it is used, as the web Profile page's photo does.
         .fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)
         .task { await model.accessTokens?.load() }
-        .task { await model.runners?.load() }
         .onAppear(perform: loadPreferences)
         .onChange(of: name) { accountMessage = nil }
     }
@@ -81,7 +76,6 @@ struct SettingsView: View {
         guard !loaded else { return }
         loaded = true
         let p = model.user?.preferences
-        theme = p?.theme ?? "system"
         // An unset preference is the server's floor (Auto), not Default — showing Default here
         // would name a mode the account isn't actually running.
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "")
@@ -102,16 +96,15 @@ struct SettingsView: View {
     /// run 43775274262).
     private var form: some View {
         Form {
-            accountSection.macPage(.profile, shown: visiblePage)
-            machinesSection.macPage(.machines, shown: visiblePage)
+            accountSection.macPage(.profile, shown: macPage)
             // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
-            GithubSettingsSections().macPage(.github, shown: visiblePage)
-            preferencesSection.macPage(.general, shown: visiblePage)
-            translationSection.macPage(.general, shown: visiblePage)
-            orchestrationSection.macPage(.general, shown: visiblePage)
-            passwordSection.macPage(.profile, shown: visiblePage)
-            AccessTokensSection().macPage(.accessTokens, shown: visiblePage)
-            updatesSection.macPage(.updates, shown: visiblePage)
+            GithubSettingsSections().macPage(.github, shown: macPage)
+            preferencesSection.macPage(.general, shown: macPage)
+            translationSection.macPage(.general, shown: macPage)
+            orchestrationSection.macPage(.general, shown: macPage)
+            passwordSection.macPage(.profile, shown: macPage)
+            AccessTokensSection().macPage(.accessTokens, shown: macPage)
+            updatesSection.macPage(.updates, shown: macPage)
         }
         .orbitRevealSurface()   // reveal the unified `orbitSurface` behind the grouped form
         .formStyle(.grouped)
@@ -131,8 +124,6 @@ struct SettingsView: View {
         // Another client changed it: follow the account.
         .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
     }
-    /// The page the main window's Settings shows; nil in the Settings window (⌘,), which lists every section.
-    private var visiblePage: SettingsMacPage? { inSettingsWindow ? nil : macPage }
 
     @ViewBuilder
     private var accountSection: some View {
@@ -171,49 +162,8 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var machinesSection: some View {
-    // Where agents run and whose quota they spend (docs/mocks/machines-and-models, 02): the page left
-    // the sidebar for this row, as the phone reaches it from Settings, and the row says what the
-    // phone's says — what needs a person there, or how many machines are online.
-    Section {
-        Button {
-            model.selectedSection = .runners
-            if inSettingsWindow { NSApp.keyWindow?.close() }
-        } label: {
-            LabeledContent {
-                HStack(spacing: 6) {
-                    if let value = machinesValue {
-                        Text(value.text).foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)
-                    }
-                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                }
-            } label: {
-                Label(AppSection.runners.title, systemImage: AppSection.runners.systemImage)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    } footer: {
-        Text(MachinesAndModels.subtitle)
-    }
-    }
-
-    @ViewBuilder
     private var preferencesSection: some View {
     Section("Preferences") {
-        Group {
-            // Appearance is a page of its own in the main window's Settings, as on the web; the Settings window (⌘,),
-            // which lists every section, keeps the picker here.
-            if visiblePage == nil {
-                Picker("Theme", selection: $theme) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-                .settingRow("theme")
-                SettingChangedLineView(key: "theme")
-            }
-        }
         Group {
             Picker("Default permission", selection: $permMode) {
                 ForEach(AgentDefaults.permissionModes, id: \.self) { Text(AgentDefaults.label($0)).tag($0) }
@@ -225,7 +175,6 @@ struct SettingsView: View {
         // Providers: this row opens it there.
         Button {
             model.openModelRouting()
-            if inSettingsWindow { NSApp.keyWindow?.close() }
         } label: {
             LabeledContent {
                 HStack(spacing: 6) {
@@ -369,14 +318,6 @@ struct SettingsView: View {
     }
 
 
-    /// What the Machines & models row says, as the phone's does (`SettingsSheet`): how many lines the page's
-    /// Needs you holds, or with none how many machines are online — only once the server has answered.
-    private var machinesValue: (text: String, needsYou: Bool)? {
-        guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
-        let needsYou = MachinesAndModelsLists(model).needsYouCount
-        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
-    }
-
     private func saveName() {
         guard ProfileEdit.canSave(name, saved: model.user?.name) else { return }
         Task {
@@ -388,10 +329,7 @@ struct SettingsView: View {
     /// Every preference this form owns, as one partial patch — the server shallow-merges, so the
     /// keys not named here keep their value.
     private var preferencesPatch: UpdatePreferencesRequest {
-        // The main window's General has no theme picker (Appearance writes it): sending the value read on appear would
-        // undo a pick made there since.
-        UpdatePreferencesRequest(theme: visiblePage == nil ? theme : nil, defaultPermissionMode: permMode.rawValue,
-                                 enableOrchestration: orchestration)
+        UpdatePreferencesRequest(defaultPermissionMode: permMode.rawValue, enableOrchestration: orchestration)
     }
 
     /// Write just this one key — the server shallow-merges, so a half-edited theme picker sitting
@@ -660,7 +598,7 @@ struct NewUserSheet: View {
 #if os(macOS)
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
-    case general, notifications, appearance, storage, profile, sharedLinks, accessTokens, secrets, updates, github, machines
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, updates, github, machines, thisMac
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
     var id: String { rawValue }
@@ -671,6 +609,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .notifications: return "Notifications"
         case .appearance: return "Appearance"
         case .storage: return SettingsHome.title(.storage)
+        case .sandboxes: return SettingsHome.title(.sandboxes)
         case .sharedLinks: return "Shared links"
         case .secrets: return "Secrets"
         case .apiKeys: return "API keys"
@@ -680,6 +619,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .accessTokens: return "Access tokens"
         case .github: return "GitHub"
         case .machines: return "Machines & models"
+        case .thisMac: return "This Mac"
         case .updates: return "Updates"
         }
     }
@@ -690,6 +630,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .notifications: return "bell"
         case .appearance: return "sun.max"
         case .storage: return SettingsHome.systemImage(.storage)
+        case .sandboxes: return SettingsHome.systemImage(.sandboxes)
         case .sharedLinks: return "link"
         case .secrets: return "lock"
         case .apiKeys: return "cloud"
@@ -699,6 +640,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .accessTokens: return "key"
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .machines: return "desktopcomputer"
+        case .thisMac: return "laptopcomputer"
         case .updates: return "arrow.down.circle"
         }
     }
@@ -709,6 +651,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .general: return "How new sessions start, account-wide."
         // The web's Notifications and Appearance pages have a title and no line under it.
         case .notifications, .appearance, .storage: return ""
+        case .sandboxes: return AccountSandboxes.pageDescription
         case .sharedLinks: return SharedLinksList.subtitle
         case .secrets: return "Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."
         case .apiKeys: return "Keys on your account, usable from every machine and billed per token."
@@ -718,6 +661,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .accessTokens: return "Tokens that let scripts and other tools use your account."
         case .github: return "Clone your repositories into workspaces, and land work back to them."
         case .machines: return "Where your agents run, and whose model quota they spend."
+        case .thisMac: return "Manage the background Orbit runner on this Mac, its network proxy, and local logs."
         case .updates: return "How this app keeps itself up to date."
         }
     }
@@ -731,9 +675,9 @@ extension View {
             .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
     }
 
-    /// Draws this section only while its page is the one showing (`shown` nil shows every page).
-    @ViewBuilder func macPage(_ own: SettingsMacPage, shown: SettingsMacPage?) -> some View {
-        if shown == nil || shown == own { self }
+    /// Draws this section only while its page is the one showing.
+    @ViewBuilder func macPage(_ own: SettingsMacPage, shown: SettingsMacPage) -> some View {
+        if shown == own { self }
     }
 }
 

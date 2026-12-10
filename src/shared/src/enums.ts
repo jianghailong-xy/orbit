@@ -433,11 +433,6 @@ export enum RunEventType {
   // Nothing depends on it (contract `realtime.correctness`): the wiki pages re-read on focus and on
   // reconnect, so a dropped one costs latency and nothing else.
   WIKI_CHANGED = 'wiki_changed',
-  // The owner's terminals changed: a terminal asked to be approved, a request was approved, denied or
-  // collected, or a terminal credential was revoked (docs/terminal-session-design.md). Owner-scoped like
-  // the libraries above, and only a nudge carrying the request's or credential's id: the approve card
-  // and Settings → Terminals re-read `GET /terminals/requests` and `GET /terminals`.
-  TERMINALS_CHANGED = 'terminals_changed',
   // Owner → agent translation became temporarily unavailable or available again: the apiserver's translator
   // circuit breaker opened, opened again or closed (MeTranslation.translationUnavailableUntil, @orbit/shared
   // translation.ts). The breaker is per process and the same for every account, so it reaches every user; only a
@@ -474,7 +469,6 @@ export function isLifecycleType(t: RunEventType): boolean {
     t === RunEventType.PROJECT_CHANGED ||
     t === RunEventType.WATCH_CHANGED ||
     t === RunEventType.WIKI_CHANGED ||
-    t === RunEventType.TERMINALS_CHANGED ||
     t === RunEventType.TRANSLATION_STATUS_CHANGED ||
     t === RunEventType.DRIVE_CHANGED ||
     t === RunEventType.DRIVE_SYNC ||

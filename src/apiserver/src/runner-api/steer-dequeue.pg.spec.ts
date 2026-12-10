@@ -286,7 +286,8 @@ function dequeue(
   const controller = new RunnerApiController(
     prisma,
     {} as never,
-    {} as never,
+    // A reload that records its mode announces the session (b2d4327304); nobody here listens.
+    { publishSessionUpdated: () => undefined } as never,
     {} as never,
     {} as never,
     {} as never,

@@ -171,6 +171,11 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.preview(name: "sign-in-v3.png", size: 1_200_000), .picture)
         XCTAssertEqual(DriveLogic.preview(name: "huge.png", size: 31 * 1024 * 1024), .none)
         XCTAssertEqual(DriveLogic.preview(name: "migration-notes.md", size: 18_000), .markdown)
+        XCTAssertEqual(DriveLogic.preview(name: "01-board.html", size: 42_000), .html)
+        XCTAssertEqual(DriveLogic.preview(name: "index.HTM", size: 42_000), .html)
+        XCTAssertEqual(DriveLogic.systemImage(DriveEntry(id: "h", parentId: "r", kind: "FILE", name: "01-board.html", sizeBytes: 10)), "globe")
+        XCTAssertEqual(DriveLogic.previewBytes(.html, size: 5_000_000), DriveLogic.textPreviewBytes)
+        XCTAssertNil(DriveLogic.previewBytes(.html, size: 5_000))
         XCTAssertEqual(DriveLogic.preview(name: "route-inventory.csv", size: 96_000), .text)
         XCTAssertEqual(DriveLogic.preview(name: "Dockerfile", size: 10), .text)
         XCTAssertEqual(DriveLogic.preview(name: "spec.pdf", size: 10), .pdf)
@@ -504,5 +509,70 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.syncRate(previous: a, previousRate: nil, now: b), 1000)
         XCTAssertEqual(DriveLogic.syncRate(previous: b, previousRate: 1000, now: b), 1000)
         XCTAssertNil(DriveLogic.syncRate(previous: nil, previousRate: nil, now: b))
+    }
+
+    // MARK: the Mac list follows the web (board drive-mac-web-list)
+
+    func testTitleCrumbsFollowTheWeb() {
+        typealias C = DriveLogic.TitleCrumb
+        XCTAssertEqual(DriveLogic.titleCrumbs(nil), [C(text: "Drive", target: .none, current: true)])
+        XCTAssertEqual(DriveLogic.titleCrumbs("/"), [C(text: "Drive", target: .none, current: true)])
+        // Just under the root, the one up is "Drive" itself.
+        XCTAssertEqual(DriveLogic.titleCrumbs("/Video"), [
+            C(text: "Drive", target: .root, current: false),
+            C(text: "Video", target: .none, current: true),
+        ])
+        // Deeper, only "Drive" and the folder one up open.
+        XCTAssertEqual(DriveLogic.titleCrumbs("/Video/Show/MP4"), [
+            C(text: "Drive", target: .root, current: false),
+            C(text: "Video", target: .none, current: false),
+            C(text: "Show", target: .parent, current: false),
+            C(text: "MP4", target: .none, current: true),
+        ])
+    }
+
+    func testShortTitleDropsTheFoldersBetween() {
+        let four = DriveLogic.titleCrumbs("/Video/Show/MP4")
+        XCTAssertEqual(DriveLogic.shortTitleCrumbs(four).map(\.text), ["Drive", "…", "Show", "MP4"])
+        XCTAssertEqual(DriveLogic.shortTitleCrumbs(four)[2].target, .parent)
+        let five = DriveLogic.titleCrumbs("/a/b/c/d")
+        XCTAssertEqual(DriveLogic.shortTitleCrumbs(five).map(\.text), ["Drive", "…", "c", "d"])
+        // Nothing to drop: the title stays whole.
+        let three = DriveLogic.titleCrumbs("/Video/Show")
+        XCTAssertEqual(DriveLogic.shortTitleCrumbs(three), three)
+    }
+
+    func testWriterCellFollowsTheWeb() {
+        XCTAssertEqual(DriveLogic.writerCell(DriveWriter(kind: "OWNER")).text, "You")
+        XCTAssertFalse(DriveLogic.writerCell(DriveWriter(kind: "OWNER")).agentGlyph)
+        let agent = DriveWriter(kind: "AGENT", sessionId: "s1")
+        XCTAssertTrue(DriveLogic.writerCell(agent).agentGlyph)
+        XCTAssertEqual(DriveLogic.writerCell(agent).text, "a session")
+        XCTAssertEqual(DriveLogic.writerCell(agent, sessionTitle: "Sort the videos\nmore").text, "Sort the videos")
+        let cloud = DriveLogic.writerCell(DriveWriter(kind: "AGENT"))
+        XCTAssertEqual(cloud.text, "An agent on Orbit Cloud")
+        XCTAssertFalse(cloud.agentGlyph)
+    }
+
+    func testTreeGivesWayInANarrowPane() {
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 1200), 220)
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 760), 220)
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 700), 196)
+        XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 531), 0)
+    }
+
+    func testWriterColumnGivesWayAsOnTheWeb() {
+        XCTAssertTrue(DriveLogic.showsWriterColumn(listWidth: 780, detailsShown: false, searching: false))
+        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 779, detailsShown: false, searching: false))
+        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 1200, detailsShown: true, searching: false))
+        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 1200, detailsShown: false, searching: true))
+    }
+
+    func testModifiedReadsWhenItWasLastWritten() {
+        let written = DriveEntry(id: "1", parentId: "r", kind: "FILE", name: "a", mtime: "2026-11-01T00:00:00.000Z",
+                                 lastWriter: DriveWriter(kind: "OWNER", at: "2026-12-04T00:00:00.000Z"))
+        XCTAssertEqual(DriveLogic.modifiedAt(written), "2026-12-04T00:00:00.000Z")
+        let bare = DriveEntry(id: "2", parentId: "r", kind: "FILE", name: "b", mtime: "2026-11-01T00:00:00.000Z")
+        XCTAssertEqual(DriveLogic.modifiedAt(bare), "2026-11-01T00:00:00.000Z")
     }
 }

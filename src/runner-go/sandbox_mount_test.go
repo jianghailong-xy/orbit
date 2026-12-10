@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -87,14 +89,21 @@ func TestMountModeGate(t *testing.T) {
 // acknowledged before the relay announces mounted, just as ctl does.
 type mountTestPeer struct {
 	conn    *websocket.Conn
+	direct  net.Conn // the direct path's connection (plan §6.13) when the peer is on it, and conn is nil
 	id      string
 	open    mountfs.OpenBody
 	replies chan *mountfs.Message
+	mu      sync.Mutex
+	onDrain func(p *mountTestPeer, id uint64)
 }
 
 func (p *mountTestPeer) send(m *mountfs.Message) error {
 	wire, err := mountfs.EncodeMessage(m)
 	if err != nil {
+		return err
+	}
+	if p.direct != nil {
+		_, err := p.direct.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(wire))), wire...))
 		return err
 	}
 	for _, f := range mountfs.SplitMessage(wire) {
@@ -105,6 +114,17 @@ func (p *mountTestPeer) send(m *mountfs.Message) error {
 	return nil
 }
 func (p *mountTestPeer) read() (*mountfs.Message, error) {
+	if p.direct != nil {
+		var n [4]byte
+		if _, err := io.ReadFull(p.direct, n[:]); err != nil {
+			return nil, err
+		}
+		wire := make([]byte, binary.BigEndian.Uint32(n[:]))
+		if _, err := io.ReadFull(p.direct, wire); err != nil {
+			return nil, err
+		}
+		return mountfs.DecodeMessage(wire)
+	}
 	var fragments [][]byte
 	for {
 		_, f, err := p.conn.Read(context.Background())
@@ -144,6 +164,40 @@ func (p *mountTestPeer) reply(t *testing.T, req *mountfs.Message) *mountfs.Reply
 	return nil
 }
 
+// serve answers the runner's barriers and collects its replies until the stream is gone.
+func (p *mountTestPeer) serve() {
+	for {
+		m, err := p.read()
+		if err != nil {
+			return
+		}
+		switch m.Type {
+		case mountfs.MsgTypeBarrier:
+			if err := p.send(m); err != nil {
+				return
+			}
+		case mountfs.MsgTypeDrain:
+			if m.ID == 0 {
+				continue
+			}
+			p.mu.Lock()
+			fn := p.onDrain
+			p.mu.Unlock()
+			if fn != nil {
+				fn(p, m.ID)
+				continue
+			}
+			if err := p.send(&mountfs.Message{Type: mountfs.MsgTypeDrain, ID: m.ID, Body: &struct{}{}}); err != nil {
+				return
+			}
+		case mountfs.MsgTypeReply:
+			p.replies <- m
+		case mountfs.MsgTypeEnd:
+			return
+		}
+	}
+}
+
 type mountTestRelay struct {
 	*fakeRelay
 	accepted          chan *mountTestPeer
@@ -157,6 +211,10 @@ type mountTestRelay struct {
 	dropBeforeMounted int  // op=mount relays lost after the tree loads and before `mounted`
 	dropAttaches      bool // accept every op=mount-attach upgrade and close it at once
 	attachDrops       int
+	direct            *mountDirectDouble // offers and grants the direct path (plan §6.13) when set
+	writeBehind       bool               // announce FeatureWriteBehind in mounted
+	onDrain           func(p *mountTestPeer, id uint64)
+	unappliedOnEnd    []mountfs.UnappliedEntry
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
@@ -215,14 +273,21 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	if dropAttach {
 		return
 	}
-	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8)}
+	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8), onDrain: f.onDrain}
 	switch op {
 	case "unmount":
 		if id != "" && prev != nil && id != prev.id {
 			t.Errorf("unmounted %s while holding %s", id, prev.id)
 		}
+		f.mu.Lock()
+		unapplied := slices.Clone(f.unappliedOnEnd)
+		f.mu.Unlock()
 		f.row("", "")
-		relayControl(conn, map[string]any{"type": "unmounted", "id": id})
+		msg := map[string]any{"type": "unmounted", "id": id}
+		if len(unapplied) > 0 {
+			msg["unapplied"] = unapplied
+		}
+		relayControl(conn, msg)
 		return
 	case "run":
 		relayControl(conn, map[string]any{"type": "started", "id": "cmd", "offset": 0})
@@ -231,6 +296,9 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 		// while the client's stdin end is still unread here, and Windows then drops the exit the client has
 		// not read yet: the client sees a lost command and reattaches with op=attach.
 		_ = conn.Close(websocket.StatusNormalClosure, "")
+		return
+	case "mount-direct":
+		f.direct.grant(t, conn)
 		return
 	case "mount", "mount-attach":
 	default:
@@ -329,25 +397,14 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	f.last = p
 	f.mu.Unlock()
 	if op == "mount" { // as the supervisor: ctl mount-attach sends no `mounted`
-		relayControl(conn, map[string]any{"type": "mounted"})
+		features := []string{mountfs.FeatureMkdirGeneration}
+		if f.writeBehind {
+			features = append(features, mountfs.FeatureWriteBehind)
+		}
+		relayControl(conn, map[string]any{"type": "mounted", "direct": f.direct != nil, "features": features})
 	}
 	f.accepted <- p
-	for {
-		m, err := p.read()
-		if err != nil {
-			return
-		}
-		switch m.Type {
-		case mountfs.MsgTypeBarrier:
-			if err := p.send(m); err != nil {
-				return
-			}
-		case mountfs.MsgTypeReply:
-			p.replies <- m
-		case mountfs.MsgTypeEnd:
-			return
-		}
-	}
+	p.serve()
 }
 func (f *mountTestRelay) next(t *testing.T) *mountTestPeer {
 	t.Helper()
@@ -398,6 +455,11 @@ func TestMountRelayReattach(t *testing.T) {
 	first := p.reply(t, req)
 	if first.Errno != 0 {
 		t.Fatal(first.Errno)
+	}
+	// ctl's `mounted` named mkdir-generation, so MKDIR answers with the new directory's id (one round trip).
+	made := p.reply(t, &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpMkdir, ID: 3, Floor: 2, Body: &mountfs.RequestBody{Name: "made", Mode: 0o755}})
+	if made.Errno != 0 || made.Gen == nil || made.Gen.ID == (mountfs.FileID{}) {
+		t.Fatalf("MKDIR after mkdir-generation: %+v", made)
 	}
 	f.mu.Lock()
 	f.attachRefusals = []int{429, 408, 503}

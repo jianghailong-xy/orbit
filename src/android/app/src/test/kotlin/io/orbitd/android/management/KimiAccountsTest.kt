@@ -91,14 +91,17 @@ class KimiAccountsTest {
         assertNull("before Kimi's first sign-in", RunnerPage.engineSite(json("""{"engine":"kimi","installed":true,"auth":"no"}""")))
     }
 
-    /** OpenCode's row says after its version that its CLI listed no provider key, so its unknown sign-in never reads as the
-     * version in doubt — only for OpenCode, and never beside a yes. */
-    @Test fun theEnginesRowSaysOpenCodeFoundNoKey() {
-        assertEquals("no provider key found",
-            RunnerPage.engineKeyNote(json("""{"engine":"opencode","installed":true,"auth":"unknown","openCodeNoKey":true}""")))
-        assertNull(RunnerPage.engineKeyNote(json("""{"engine":"opencode","installed":true,"auth":"unknown"}""")))
-        assertNull(RunnerPage.engineKeyNote(json("""{"engine":"opencode","installed":true,"auth":"yes","openCodeNoKey":true}""")))
-        assertNull(RunnerPage.engineKeyNote(json("""{"engine":"codex","installed":true,"auth":"unknown","openCodeNoKey":true}""")))
+    /** OpenCode's row status matches web parity: Signed in for local credentials, Uses API keys when Orbit has
+     * OpenCode-capable keys, No provider key when neither exists, and Couldn’t check otherwise. */
+    @Test fun theEnginesRowShowsOpenCodeStatus() {
+        assertEquals("Uses API keys" to "muted",
+            RunnerPage.engineStatus(json("""{"engine":"opencode","installed":true,"auth":"unknown","openCodeOrbitKeys":true}""")))
+        assertEquals("No provider key" to "muted",
+            RunnerPage.engineStatus(json("""{"engine":"opencode","installed":true,"auth":"unknown","openCodeNoKey":true}""")))
+        assertEquals("Couldn’t check" to "muted",
+            RunnerPage.engineStatus(json("""{"engine":"opencode","installed":true,"auth":"unknown"}""")))
+        assertEquals("Signed in" to "ok",
+            RunnerPage.engineStatus(json("""{"engine":"opencode","installed":true,"auth":"yes","openCodeNoKey":true}""")))
     }
 
     // three windows each, the month once

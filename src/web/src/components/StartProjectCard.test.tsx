@@ -12,7 +12,7 @@ import type {
   StartProjectRequestBody,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
-import { START_LANDING_POLICY_COPY } from '../lib/landingPolicy';
+import { START_ADD_LANDING_POLICY, START_LANDING_POLICY_COPY } from '../lib/landingPolicy';
 import { MOBILE_QUERY } from '../lib/useMediaQuery';
 import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/startCardSystem';
 import { meQuery } from '../lib/queries';
@@ -1931,5 +1931,38 @@ describe('the settings, one row each', () => {
         policyText: 'Run web typecheck, copy check, and visual check on touched screens.',
       },
     });
+  });
+
+  // An older runner sends no landing policy: the owner can still write one on the card and seal it.
+  it('offers + Add landing policy on a repository-backed request that sent none, and sends what the owner writes', async () => {
+    server.integration = integrationOf({ deliveryMode: 'PLATFORM' });
+    const { card } = await delivered();
+    expect(card().querySelector('[data-start-landing-policy]')).toBeNull();
+    const add = [...card().querySelectorAll('button')].find((b) => b.textContent === START_ADD_LANDING_POLICY);
+    expect(add, 'the add action is on the card').toBeTruthy();
+    await act(async () => { add!.click(); });
+
+    expect(card().querySelector('[data-start-landing-policy]')).not.toBeNull();
+    expect(valueOf(card(), 'Into main')).toBe(START_LANDING_POLICY_COPY.AUTHORITY_ASK_OWNER_VALUE);
+    const editor = card().querySelector<HTMLElement>('[data-start-policy-editor]');
+    expect(editor, 'the policy editor opens with the action').not.toBeNull();
+    await type(editor!.querySelector('textarea')!, 'Run the payments suite before anything lands.');
+    expect(valueOf(card(), 'Landing policy')).toBe('Custom');
+
+    await act(async () => {
+      action(card(), START_PROJECT_ACTION).click();
+    });
+    await until(() => bodies.length === 1, 'the start POST');
+    expect(bodies[0]).toMatchObject({
+      line: 'PROJECT_BRANCH',
+      mergeCheckCommand: 'cd src/web && npx tsc -b && npx vitest run',
+      landingPolicy: { authority: 'ASK_OWNER', policyText: 'Run the payments suite before anything lands.' },
+    });
+  });
+
+  it('offers no add action on a request with no repository behind it', async () => {
+    server.integration = integrationOf({ deliveryMode: 'PLATFORM', repository: null });
+    const { card } = await delivered();
+    expect([...card().querySelectorAll('button')].some((b) => b.textContent === START_ADD_LANDING_POLICY)).toBe(false);
   });
 });

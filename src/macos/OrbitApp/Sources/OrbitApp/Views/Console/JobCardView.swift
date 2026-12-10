@@ -220,8 +220,9 @@ struct JobCardView: View {
                     ? chip(end, fg: .secondary, bg: Color.gray.opacity(0.14))
                     : chip(end, fg: .red, bg: Color.red.opacity(0.1))
             }
-            Spacer(minLength: 0)
+            // Web `.chat-tool-row` has no spacer: the mark follows the chips, not the card's right edge.
             mark(look.phase)
+            Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
         .onTapGesture { open.toggle() }
@@ -232,7 +233,7 @@ struct JobCardView: View {
     /// Web `.chat-tool-tag`: 11.5 semibold prose in the card's tone, not a mono meta pill.
     private func kindChip(_ look: BgJobCard.Look) -> some View {
         Text(look.kind)
-            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(ToolTone.exec.color)
+            .font(.orbitChipLabel.weight(.semibold)).foregroundStyle(ToolTone.exec.color)
             .lineLimit(1).fixedSize()
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(ToolTone.exec.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
@@ -256,7 +257,7 @@ struct JobCardView: View {
     /// blank once the transcript detaches and reattaches the row (see `SpinnerGlyph`).
     @ViewBuilder private func mark(_ phase: BgJobCard.Phase) -> some View {
         switch phase {
-        case .running: SpinnerGlyph(color: OrbitTokens.Palette.brand).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .done: Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .failed: Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         case .killed: Image(systemName: "stop.circle.fill").font(.orbitLabel).foregroundStyle(.gray)

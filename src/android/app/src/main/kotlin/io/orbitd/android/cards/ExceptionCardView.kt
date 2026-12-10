@@ -87,8 +87,6 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                 else submit(verb, CardInput(triggerId = if (verb == CardVerb.RETRY_TASK) UUID.randomUUID().toString() else null))
             })
             action == "OPEN_TASK_SESSION" -> ExceptionCards.openTaskSessionLink(row)?.let { link -> { open(link) } }
-            // §2.9 LS6's reading door: the landing this item is about, opened where the reader is.
-            action == "OPEN_LANDING" -> row.text("landingSessionId")?.takeIf { it.isNotEmpty() }?.let { id -> { open("orbit-session:$id") } }
             action == "OPEN_COORDINATOR" -> row.obj("delivery")?.text("sessionId")?.let { id -> { open("orbit-session:$id") } }
             action == "REVIEW" -> row.text("promotionId")?.let { id -> { review(id) } }
             else -> null
@@ -595,25 +593,15 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     }
 
     // Details, folded (board ② 4): the facts, how long the coordinator had it, and the landing.
-    val landing = if ("OPEN_LANDING" in drawn) pressFor("OPEN_LANDING") else null
     var unfolded by rememberSaveable(key) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("${if (unfolded) "⌄" else "›"} ${if (unfolded) ExceptionCards.detailsLabel else ExceptionCards.detailsSummary(row, landing != null)}",
+        Text("${if (unfolded) "⌄" else "›"} ${if (unfolded) ExceptionCards.detailsLabel else ExceptionCards.detailsSummary(row)}",
             Modifier.clickable(role = Role.Button) { unfolded = !unfolded }.padding(vertical = 6.dp).testTag("$key:details"),
             style = MaterialTheme.typography.bodySmall, color = secondary)
         if (unfolded) Column(Modifier.testTag("$key:details-body"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ExceptionCards.detailRows(row, projectName).forEach { fact ->
                 FactRowView(key, fact, labelWidth = 76.dp)
                 fact.logTail?.let { LogTail(key, it) }
-            }
-            landing?.let { go ->
-                Row(Modifier.fillMaxWidth().testTag("$key:fact:${ExceptionCards.landingFactLabel}"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ExceptionCards.landingFactLabel, Modifier.width(76.dp), style = MaterialTheme.typography.bodySmall, color = secondary)
-                    Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(ExceptionCards.openLanding) }
-                        append(" — ${ExceptionCards.openLandingDetail}")
-                    }, Modifier.weight(1f).clickable(role = Role.Button, onClick = go).testTag("$key:OPEN_LANDING"), style = MaterialTheme.typography.bodySmall)
-                }
             }
         }
     }

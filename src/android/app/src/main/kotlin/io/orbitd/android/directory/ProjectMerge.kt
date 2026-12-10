@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.orbitd.android.core.cards.*
-import io.orbitd.android.projects.LandingCard
 import io.orbitd.android.projects.LandingLine
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.ProjectDoc
@@ -17,10 +16,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
-
-// A11-9 (iOS 6b4bef713, 39adc7561): the merge into main lives on the project's sessions page — its card under the progress card; the
-// merges already made are rows of the project's Landings window (owner 2026-10-27) — and the coordinator conversation keeps one line
-// per moment.
 
 /** What the project's sessions page draws under its progress card about main (OrbitKit `ProjectMergeCard`): the candidate's own card
  * while it asks, merges or is blocked, and the merge check's live line before any of that. Nothing at all when none applies. */
@@ -43,24 +38,9 @@ object ProjectMergeCard {
         PromotionStage.MERGED, null -> if (isMergeJob(integration?.obj("inFlight"))) Shape.CHECKING else null
     }
 
-    /** A task landing on the project branch, as the card the sessions page draws under its progress card (iOS `taskLandingCard`, owner
-     * decision 2026-10-11) — [ProjectPage.landingCard], minus a merge job: that one is drawn in the merge card. */
-    fun taskLandingCard(view: JsonObject, now: Instant, updatedAt: Instant?, refreshFailed: Boolean): LandingCard? =
-        if (isMergeJob(view.obj("inFlight"))) null else ProjectPage.landingCard(view, now, updatedAt, refreshFailed)
-
     /** The merge job's live line, for the merge card — null when the job in flight is not one. */
     fun mergeLandingLine(view: JsonObject, now: Instant, updatedAt: Instant?, refreshFailed: Boolean): LandingLine? =
         if (isMergeJob(view.obj("inFlight"))) ProjectPage.landingLine(view, now, updatedAt, refreshFailed) else null
-
-    /** The round's landing session (§2.9 LS6): the candidate's own, or the merge job's while the candidate row does not carry one
-     * (iOS `roundLandingSessionId`). The checking and merging cards' whole head row opens it. */
-    fun roundLandingSessionId(promotion: JsonObject?, view: JsonObject?): String? =
-        promotion?.text("landingSessionId")?.takeIf { it.isNotEmpty() }
-            ?: view?.let { ProjectPage.inFlightJobs(it) }.orEmpty().firstOrNull { it.text("kind") in mergeJobKinds }
-                ?.text("landingSessionId")?.takeIf { it.isNotEmpty() }
-
-    /** The landing a MERGED round's receipt opens from its foot (方案 A): the round's, recorded on the candidate. */
-    fun receiptLandingSessionId(promotion: JsonObject?): String? = promotion?.text("landingSessionId")?.takeIf { it.isNotEmpty() }
 
     /** The merge job in flight, if one is — the round's job, for the timed-out card's doors and its detail. */
     fun mergeJob(view: JsonObject?): JsonObject? = view?.let { ProjectPage.inFlightJobs(it) }.orEmpty().firstOrNull { it.text("kind") in mergeJobKinds }
@@ -107,37 +87,26 @@ object ProjectTimeline {
     }
 }
 
-/** Which of the merge's side reads one poll makes (iOS `ProjectMergeModel.load`): the candidate every time, since it is what the card
- * is; then the merges when the candidate moved and otherwise once a minute; the open items every 20 seconds while one is blocked,
- * because its holder is on the card; the criteria once a minute while one is asking. */
+/** Refresh the facts shown alongside the current merge candidate. */
 object ProjectMergePolls {
-    data class Due(val merged: Boolean, val items: Boolean, val criteria: Boolean)
+    data class Due(val items: Boolean, val criteria: Boolean)
 
-    fun due(force: Boolean, moved: Boolean, stage: PromotionStage?, now: Instant, mergedReadAt: Instant?, itemsReadAt: Instant?,
+    fun due(force: Boolean, moved: Boolean, stage: PromotionStage?, now: Instant, itemsReadAt: Instant?,
         criteriaReadAt: Instant?): Due {
         fun older(at: Instant?, seconds: Long) = at == null || now.toEpochMilli() - at.toEpochMilli() > seconds * 1_000
-        return Due(merged = force || moved || older(mergedReadAt, 60),
+        return Due(
             items = force || (stage == PromotionStage.BLOCKED && (moved || older(itemsReadAt, 20))),
             criteria = stage == PromotionStage.ASKING_YOU && (force || older(criteriaReadAt, 60)))
     }
 }
 
-/**
- * The merge into main as the project's sessions page shows it (iOS `ProjectMergeModel`): the candidate on offer, for the card under
- * the progress card; the merges already made, which the Landings row counts; and the three presses. The page polls it beside its sessions every
- * 4 s, and the review the card's Details opens reads it. A read that fails leaves what it last read: the card says what it last read,
- * not that the merge vanished.
- */
 @Stable
 class ProjectMergeModel(private val api: ProjectApi, val projectId: String, private val clock: () -> Instant = Instant::now) {
     /** The candidate on offer, or null while the project is asking nothing. */
     var current by mutableStateOf<JsonObject?>(null); private set
-    /** The merges already made, newest first — what the Landings row counts today's of. */
-    var merged by mutableStateOf<List<JsonObject>>(emptyList()); private set
     /** The project's open items, or null until read: a blocked candidate's holder is one of them. */
     var openItems by mutableStateOf<JsonObject?>(null); private set
     private var criteria by mutableStateOf<List<JsonObject>>(emptyList())
-    private var mergedReadAt: Instant? = null
     private var itemsReadAt: Instant? = null
     private var criteriaReadAt: Instant? = null
     /** Bumped by every read and press, so an older poll that lands after a press cannot put back the state the press moved the
@@ -159,13 +128,11 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { if (mine != generation) return }
         val moved = before?.text("promotionId") != current?.text("promotionId") || before?.text("state") != current?.text("state")
-        val due = ProjectMergePolls.due(force, moved, PromotionCards.stage(current), clock(), mergedReadAt, itemsReadAt, criteriaReadAt)
+        val due = ProjectMergePolls.due(force, moved, PromotionCards.stage(current), clock(), itemsReadAt, criteriaReadAt)
         suspend fun <T> attempt(read: suspend () -> T): T? = try { read() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         coroutineScope {
-            val mergedRead = if (due.merged) async { attempt { api.mergedPromotions(projectId) } } else null
             val itemsRead = if (due.items) async { attempt { api.openItems(projectId) } } else null
             val criteriaRead = if (due.criteria) async { attempt { api.document(projectId) } } else null
-            mergedRead?.await()?.let { if (mine == generation) { merged = it; mergedReadAt = clock() } }
             itemsRead?.await()?.let { if (mine == generation) { openItems = it; itemsReadAt = clock() } }
             criteriaRead?.await()?.let { if (mine == generation) {
                 criteria = it.objects("acceptanceCriteriaItems")

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { PushService } from '../push/push.service';
 import { SessionsService } from '../sessions/sessions.service';
-import { FEISHU_ACTIONS, FEISHU_ALLOWED_ACTIONS, FEISHU_INFRASTRUCTURE } from './feishu-actions';
+import { FEISHU_ACTIONS, FEISHU_ALLOWED_ACTIONS, FEISHU_INFRASTRUCTURE, FEISHU_OWNER_ROUTE_SOURCES } from './feishu-actions';
 import { classify } from './feishu-router';
 
 // The census of what a Feishu event may call (docs/feishu-bot-design.md §7.2, decision 1), pinned both ways, as
@@ -137,10 +137,29 @@ test('(4) every handler exists, and the router reaches every event handler', () 
 
 test('(4) the allowlisted calls each source makes are exactly those of the actions it handles', () => {
   const allowed = new Set(FEISHU_ALLOWED_ACTIONS.map((a) => `${a.service}.${a.method}`));
+  const ownerRoutes = new Set<string>(FEISHU_OWNER_ROUTE_SOURCES);
   for (const { file, text } of sources()) {
+    if (ownerRoutes.has(file)) continue;
     const made = [...new Set(serviceCalls(text).filter((c) => allowed.has(c)))].sort();
     const listed = [...new Set(FEISHU_ACTIONS.filter((a) => a.handler.startsWith(`${file}#`)).flatMap((a) => a.calls))].sort();
     assert.deepEqual(made, listed, `${file}: the allowlisted calls it makes, against the actions FEISHU_ACTIONS gives it`);
+  }
+});
+
+test('(4) a source that acts for the owner signed in to Orbit is never reached from a Feishu event', () => {
+  const byFile = new Map(sources().map(({ file, text }) => [file, text]));
+  for (const file of FEISHU_OWNER_ROUTE_SOURCES) {
+    const text = byFile.get(file);
+    assert.ok(text, `${file} is not a source of the feishu module`);
+    const services = [...text.matchAll(/export class (\w+)/g)].map((match) => match[1]!);
+    assert.ok(services.length > 0, `${file} exports no class`);
+    for (const [other, body] of byFile) {
+      // The controllers are the owner's JWT routes, the module wires it, and feishu-actions.ts names it above.
+      if (other === file || other === 'feishu-actions.ts' || other.endsWith('.controller.ts') || other.endsWith('.module.ts')) continue;
+      for (const service of services) {
+        assert.ok(!body.includes(service), `${other} reaches ${service}, which acts only for the signed-in owner`);
+      }
+    }
   }
 });
 

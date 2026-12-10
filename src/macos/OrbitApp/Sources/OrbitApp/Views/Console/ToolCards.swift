@@ -239,7 +239,7 @@ struct ToolCardView: View {
     private var hasResult: Bool { card.result?.isEmpty == false || !card.resultImages.isEmpty || card.resultHasImage }
     private var hasDetail: Bool {
         if isDelegate {
-            return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil || endedRun != nil
+            return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil || endedRun != nil || subagent?.queued == true
         }
         return d.hasBody || hasResult || !nestedItems.isEmpty || taskProgress != nil
     }
@@ -261,7 +261,7 @@ struct ToolCardView: View {
     /// A background SubAgent that has ended: its card draws the end (`SubagentCardEnd`), joined to its end
     /// turn by the run its call's receipt names.
     private var endedRun: SubagentRunView? { isDelegate ? SubagentCardEnd.ended(subagentRun) : nil }
-    private var subagentRunId: String? { isDelegate ? SubagentFinishedText.delegateRunId(result) : nil }
+    private var subagentRunId: String? { isDelegate ? (subagentRun?.runId ?? SubagentFinishedText.delegateRunId(result)) : nil }
     /// Its end turn still on the queue: the agent has not read it, and the reader can keep it back.
     private var dontSend: (@MainActor () -> Void)? {
         guard endedRun != nil, let runId = subagentRunId else { return nil }
@@ -514,7 +514,11 @@ struct ToolCardView: View {
         .padding(.trailing, 10)
         .padding(.vertical, 6)
         .background(isOpen ? Color.gray.opacity(0.06) : Color.clear)
-        .overlay(alignment: .leading) { Rectangle().fill(d.tone.color).frame(width: 3) }
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(subagent?.queued == true ? d.tone.color.opacity(0.45) : d.tone.color)
+                .frame(width: 3)
+        }
         .clipShape(RoundedRectangle(cornerRadius: isOpen ? 8 : 0))
         .overlay {
             // Faded, not inserted: a view appearing is a structural change,
@@ -611,6 +615,8 @@ struct ToolCardView: View {
         if case .replied? = questionOutcome {
             // The engine files "Chat about this" as the call's error; it is the person's reply.
             Image(systemName: "bubble.left.fill").font(.orbitLabel).foregroundStyle(.secondary)
+        } else if isDelegate, let run = subagentRun, run.isQueued {
+            SubagentQueuedStatus()
         } else if isDelegate, let run = subagentRun, !run.isRunning {
             // A SubAgent's end is its run's, not its call's: a background call's receipt is ✓ the moment it
             // starts. ✓ alone for DONE; the mark and a word for every other end, grey for a stop.
@@ -672,6 +678,9 @@ private struct ToolCardDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if isDelegate, let wait = subagent?.slotWait, subagent?.running == true {
+                SubagentQueuedDetail(slotWait: wait, runId: subagentRunId)
+            }
             // A SubAgent opens on its router's reasons, then its steps, then the result (board 03).
             // The server's one-line Why, at most two lines; the full reasons sit behind Details.
             if let why = subagent?.why {
@@ -924,12 +933,28 @@ private struct ToolResultImagePlaceholder: View {
     }
 }
 
+extension Color {
+    /// A running tool or job's spinner: the web's brand on the Mac (`OrbitTokens` is macOS-only); the iPhone
+    /// keeps the grey its `ProgressView` drew.
+    static var toolSpinner: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brand
+        #else
+        .secondary
+        #endif
+    }
+}
+
 /// A tool row's tone, as its rail and icon draw it; the Job card (`JobCardView`) draws the shell's.
 extension ToolTone {
     var color: Color {
         switch self {
         case .read:  return .blue
+        #if os(macOS)
         case .exec:  return OrbitTokens.Palette.toneExec
+        #else
+        case .exec:  return .teal
+        #endif
         case .write: return .orange
         case .agent: return .purple
         case .plain: return .secondary
@@ -955,7 +980,7 @@ struct ToolBodyView: View {
         case .code(let code):
             CollapsibleMono(text: code, foldLines: foldLines)
         case .markdown(let md):
-            MarkdownView(source: md)
+            MarkdownView(source: md, base: .aside)
                 .font(.orbitProseAside).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .question(let questions):
@@ -1096,7 +1121,7 @@ struct ToolStatusGlyph: View {
     let status: ToolStatus
     var body: some View {
         switch status {
-        case .running: SpinnerGlyph(color: OrbitTokens.Palette.brand).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .ok:      Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .error:   Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         }

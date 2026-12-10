@@ -152,6 +152,38 @@ test('a Pod with the profile\'s host aliases is admitted, and an update that lea
   );
 });
 
+test("the runner-id label a mount's peer policy selects by is the mapping's runner, and on its Pod alone", () => {
+  const pod = authorizedPod();
+  assert.equal(pod.metadata.labels?.['orbit.dev/runner-id'], RUNNER);
+  const mislabelled = authorizedPod();
+  mislabelled.metadata.labels = { ...mislabelled.metadata.labels, 'orbit.dev/runner-id': OTHER_RUNNER };
+  refusedWith(decide(create(mislabelled)), 'NOT_THE_OWNER', "another runner's label");
+  // An update may not move it to another runner, nor take it off.
+  const before = { ...pod, metadata: { ...pod.metadata, uid: 'pod-uid' } };
+  const recorded = reserved({ podUid: 'pod-uid', managementState: 'READY', resourceOperationState: 'COMPLETED' });
+  const update = (after: Pod): PodAdmissionRequest => ({
+    ...create(after, 'system:serviceaccount:kube-system:generic-garbage-collector'),
+    operation: 'UPDATE',
+    oldObject: before,
+  });
+  const moved = structuredClone(before);
+  moved.metadata.labels!['orbit.dev/runner-id'] = OTHER_RUNNER;
+  refusedWith(decide(update(moved), recorded), 'IMMUTABLE_IDENTITY', 'the label moved to another runner');
+  const stripped = structuredClone(before);
+  delete stripped.metadata.labels!['orbit.dev/runner-id'];
+  refusedWith(decide(update(stripped), recorded), 'IMMUTABLE_IDENTITY', 'the label taken off');
+  // No other Pod of the namespace carries it: not on create, by anyone, and not set by an update.
+  const tenant = 'system:serviceaccount:orbit-cloud-test:default';
+  const plain: Pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'impostor', namespace: NS }, spec: { containers: [{ name: 'shell', image: 'busybox' }] } };
+  const impostor: Pod = { ...plain, metadata: { ...plain.metadata, labels: { 'orbit.dev/runner-id': RUNNER } } };
+  refusedWith(decide(create(impostor, tenant)), 'RUNNER_LABEL_NOT_MANAGED', 'a Pod of no runner with the label');
+  refusedWith(decide(create(impostor)), 'RUNNER_LABEL_NOT_MANAGED', 'the same, by the manager');
+  refusedWith(decide({ ...create(impostor, tenant), operation: 'UPDATE', oldObject: plain }), 'RUNNER_LABEL_NOT_MANAGED', 'the label set by an update');
+  assert.deepEqual(decide(create(plain, tenant)), { allowed: true, reason: 'NOT_MANAGED' });
+  // Another namespace's Pods are not this guard's.
+  assert.deepEqual(decide({ ...create(impostor, tenant), namespace: 'elsewhere' }), { allowed: true, reason: 'NOT_MANAGED' });
+});
+
 test('any other Pod using the volume is refused: another name, no labels, a Job, a read-only mount, on the same node or another', () => {
   const tenant = 'system:serviceaccount:orbit-cloud-test:default';
   const cases: Array<[string, PodAdmissionRequest, string]> = [

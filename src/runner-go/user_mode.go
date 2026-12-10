@@ -82,6 +82,12 @@ var userModeActions = map[string]string{
 		"and recording a project done is the owner's own press in the Orbit app",
 	"project request-reopen": "it asks the account owner as the session it runs in (ORBIT_SESSION_ID), " +
 		"and reopening a project is the owner's own press in the Orbit app",
+	"project landing-policy": "",
+	"project landings":       "",
+	"project landing-propose": "it proposes as the project's coordinating session (ORBIT_SESSION_ID), and the " +
+		"account owner edits the landing policy themselves in the project's settings in the Orbit app",
+	"project landing-submit": "it submits as the project's coordinating session (ORBIT_SESSION_ID); submit as " +
+		"yourself with `orbit api -X POST /api/projects/PROJECT_ID/landings/candidates`",
 
 	"session list":           "",
 	"session search":         "",
@@ -434,6 +440,10 @@ type projectTransport interface {
 	// (the coordinator) and the card the owner answered, and the user side ignores both — that caller
 	// IS the owner, so it has no session to act as and no card to name.
 	skipIntegrationMergeCheck(sessionID, id, taskID, reason, approvalID string) (json.RawMessage, error)
+	// The landing reads (Agent-First Landing): the person's routes answer without a session, the
+	// runner's read the policy off project_get and the candidates as the session in the project.
+	getProjectLandingPolicy(id string) (json.RawMessage, error)
+	getProjectLandings(sessionID, id, candidateID, state string) (json.RawMessage, error)
 }
 
 // cliProjectTransport is where a project command sends its requests, as cliTaskTransport is for a task

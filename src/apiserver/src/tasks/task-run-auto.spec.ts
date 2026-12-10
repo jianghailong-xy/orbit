@@ -144,6 +144,10 @@ test("an unpinned run gets the runner's first model with Auto only when its defa
   assert.equal(autoModelForUnpinnedRun(null), null, 'no runner in view: the built-in default has Auto');
   const nothing = runner([['claude-haiku-4-5', NO_AUTO]], 'claude-haiku-4-5');
   assert.equal(autoModelForUnpinnedRun(nothing), null, 'nothing to give: a start has already refused it');
+  // Inherited coordinator model with Auto is kept even when the runner's default has no Auto.
+  assert.equal(autoModelForUnpinnedRun(defaultWithout, 'claude-opus-5-5'), null);
+  // Inherited coordinator model without Auto falls back to the runner's first Auto model even when runner default has Auto.
+  assert.equal(autoModelForUnpinnedRun(HPC, 'claude-haiku-4-5'), 'claude-opus-5-5');
 });
 
 test('autoModelsOn lists the Auto models in catalogue order, once each', () => {

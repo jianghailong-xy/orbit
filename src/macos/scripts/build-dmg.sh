@@ -41,8 +41,8 @@ cp "$bin" "$app/Contents/MacOS/$APP_NAME"
 iconset="$out/AppIcon.iconset"; rm -rf "$iconset"; mkdir -p "$iconset"
 cp "$here/../Assets.xcassets/AppIcon.appiconset/"icon_*.png "$iconset/"
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
-# The Mermaid build that draws a wiki document's diagrams (WikiDiagram.swift), and its license: the package's resources.
-cp "$pkg/Sources/OrbitApp/Resources/mermaid.min.js" "$pkg/Sources/OrbitApp/Resources/mermaid-LICENSE.txt" "$app/Contents/Resources/"
+# The beautiful-mermaid build that draws a wiki document's diagrams (WikiDiagram.swift), and its license: the package's resources.
+cp "$pkg/Sources/OrbitApp/Resources/beautiful-mermaid.min.js" "$pkg/Sources/OrbitApp/Resources/beautiful-mermaid-LICENSE.txt" "$app/Contents/Resources/"
 # The web's brand blue as the app's accent (board docs/mocks/macos-web-alignment, Shared foundation: Brand colour): the
 # asset catalog's AccentColor (#3370FF, dark #5B8CFF), compiled where Xcode's actool is. Without actool (a
 # Command Line Tools-only Mac) the app keeps the reader's system accent, as before.

@@ -38,7 +38,7 @@ Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
-  orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--json]
+  orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--summary] [--json]
   orbit sandbox extend <id> --minutes N [--json]
   orbit sandbox stop <id> [--json]
   orbit sandbox delete <id> [--json]
@@ -106,7 +106,7 @@ Refused in Plan and Don't Ask modes.
 	"list": `orbit sandbox list — this account's sandboxes, running and stopped, each with its purpose
 
 Usage:
-  orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--json]
+  orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--summary] [--json]
 
 Lists this session's sandboxes first, then other active/queued, then stopped (wakeable), then failed, newest first
 within each group. A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and "waiting since"
@@ -119,6 +119,7 @@ Flags:
   --mine           Only sandboxes running for this session.
   --limit N        Maximum sandboxes to return (default 20, max 100).
   --cursor TOKEN   Opaque cursor from a previous page's nextCursor.
+  --summary        Compact rows, the page held to the size sandbox_list answers with by default.
   --json           Compact JSON.
 `,
 	"extend": `orbit sandbox extend — add minutes to a running sandbox's time to live
@@ -204,8 +205,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:      "sandbox_list",
 		Argv:      []string{"orbit", "sandbox", "list"},
-		Usage:     "orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--json]",
-		Arguments: []string{"--query <text>", "--state <state>", "--mine", "--limit <n>", "--cursor <token>", "--json"},
+		Usage:     "orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--summary] [--json]",
+		Arguments: []string{"--query <text>", "--state <state>", "--mine", "--limit <n>", "--cursor <token>", "--summary (compact rows held under the tool result budget, as sandbox_list answers by default)", "--json"},
 	},
 	{
 		Tool:      "sandbox_extend",
@@ -281,6 +282,16 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 			defer hold.Close()
 		}
 		code := runSandboxExec(newSandboxExecClient(t, opts.id, in, out, errW), opts)
+		if hold != nil {
+			if lost, derr := hold.Drain(errW); derr != nil {
+				fmt.Fprintln(errW, "orbit sandbox exec: draining the worktree mount failed:", derr)
+				if code == 0 {
+					code = sandboxExecFailed
+				}
+			} else if lost && code == 0 {
+				code = sandboxExecFailed
+			}
+		}
 		if code == 0 {
 			return nil
 		}
@@ -317,6 +328,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	mine := fs.Bool("mine", false, "")
 	limit := fs.Int("limit", 0, "")
 	cursor := fs.String("cursor", "", "")
+	summary := fs.Bool("summary", false, "")
 	mount := fs.String("mount", "", "")
 	ro := fs.Bool("read-only", false, "")
 	var excludes, locals stringList
@@ -328,7 +340,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
 		"create": {"json", "purpose", "kind", "profile", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
 		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
-		"list":   {"json", "query", "state", "mine", "limit", "cursor"},
+		"list":   {"json", "query", "state", "mine", "limit", "cursor", "summary"},
 		"extend": {"json", "minutes"},
 		"stop":   {"json"},
 		"delete": {"json"},
@@ -436,6 +448,15 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	}
 	t, err := cliTransport()
 	if err != nil {
+		return err
+	}
+	if *summary {
+		// The page sandbox_list answers by default: compact rows held under the tool result budget.
+		text, _, err := boundedSandboxList(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), toolArgs)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, strings.TrimRight(text, "\n"))
 		return err
 	}
 	data, err := runSandboxTool(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), "sandbox_"+action, toolArgs)

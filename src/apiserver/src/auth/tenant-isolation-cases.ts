@@ -54,6 +54,8 @@ export interface Tenant {
   approvalId: string;
   /** A queued turn of the session. */
   turnId: string;
+  /** An ended SubAgent run of the session. */
+  subagentRunId: string;
   /** An event of the session's transcript: its id, which a page around it names, and its seq. */
   eventId: string;
   eventSeq: number;
@@ -838,6 +840,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /sessions/:id/background/jobs/:jobId/stop': {
     request: (of) => ({ params: { id: of.sessionId, jobId: TENANT_ISOLATION_BG_JOB_ID }, body: {} }),
   },
+  'POST /sessions/:id/subagents/:runId/stop': {
+    request: (of) => ({ params: { id: of.sessionId, runId: of.subagentRunId }, body: {} }),
+  },
   'GET /sessions/:id/events': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/page': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/permission-mode-changes': { request: (of) => ({ params: { id: of.sessionId } }) },
@@ -1172,6 +1177,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts:407)",
   'POST /guest-sessions/:id/turns/:turnId/steer':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts:407)",
+  'POST /guest-sessions/:id/prompt-optimizations':
+    "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:313) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests-optimizer.pg.spec.ts sends a stranger's, a removed guest's, a guest who left and a guest of a session in the Trash; the day's count is then written on that guest's own row only, and the optimizer reads only that session's shared turns (getSharedTurnEvents)",
   'POST /guest-sessions/:id/turns/:turnId/translation/retry':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (3) sends another guest's, the owner's and a removed guest's; the turn is then looked up as the guest's own (session-guests/session-guests.service.ts ownTurn)",
   'POST /guest-sessions/:id/turns/:turnId/translation/send-as-written':
@@ -1182,12 +1189,6 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /projects/:id/criteria/:criterionId/confirmations': 'the criterion is read by (id, the project, the caller as the project\'s owner) before anything is read or written, so another account\'s project or criterion answers 404 (projects/project-criterion-confirmation.service.ts:244); project-criterion-confirmation.spec.ts reads the door',
   'POST /projects/:id/criteria/:criterionId/confirmations/withdraw': 'the criterion is read by (id, the project, the caller as the project\'s owner) before anything is read or written, so another account\'s project or criterion answers 404 (projects/project-criterion-confirmation.service.ts:244), and the UPDATE is keyed by that definition id',
   'POST /projects/:id/criteria/:criterionId/checks': 'the criterion is read by (id, the project, the caller as the project\'s owner) before anything is read or written, so another account\'s project or criterion answers 404 (projects/project-criterion-confirmation.service.ts:244); the check task is then filed through TasksService.create under the same owner',
-  'POST /terminals/requests/:id/approve':
-    'the sign-in is read by (id, the caller) and nothing else, 404 for another account\'s id (terminals/terminal-login.service.ts:236), and the write is a compare-and-set on (id, the caller, PENDING) (terminals/terminal-login.service.ts:136); terminal-credential.pg.spec.ts (b) sends another account\'s',
-  'POST /terminals/requests/:id/deny':
-    'the same read and compare-and-set as approve (terminals/terminal-login.service.ts:236, :136); terminal-credential.pg.spec.ts (b) sends another account\'s',
-  'DELETE /terminals/:id':
-    'written by (id, the caller, not revoked) and read back by (id, the caller), 404 when that finds nothing (terminals/terminal-login.service.ts:162); terminal-credential.pg.spec.ts (e) sends another account\'s',
   'GET /owner-requests/:id':
     'the request is read by (id, the caller) and nothing else, so another account\'s id answers 404 (owner-requests/owner-requests.service.ts:193); owner-requests.pg.spec.ts (f) sends it',
   'POST /owner-requests/:id/done':
@@ -1803,6 +1804,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'refused 403 whatever it names: the browser door has no calling session, and a fork is only ever of the session making the call (tasks/task-fork.ts:117); task-session-fork.pg.spec.ts sends one from the owner door',
   'POST /owner-requests/:id/secret body savedSecretId':
     'read by (id, the caller) before anything is written, so another account\'s saved secret is the 404 of one that does not exist (owner-requests/owner-secrets.service.ts:222); owner-secrets.pg.spec.ts (h) sends another account\'s',
+  'POST /owner-requests/:id/secret body keys[].savedSecretId':
+    'each key\'s, read by (id, the caller) as the single-key savedSecretId is, before anything is locked or written, so another account\'s saved secret is the 404 of one that does not exist (owner-requests/owner-secrets.service.ts:402); owner-secrets.pg.spec.ts (l) sends another account\'s on the second key and counts no grant written',
   'POST /tasks/:id/execute body triggerId':
     'an idempotency key the caller makes up for one press, not a thing it names: it keys only the caller\'s own '
     + 'run receipt, (owner_id, action_kind, request_token) — tasks.service.ts:12779',

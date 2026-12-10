@@ -17,7 +17,6 @@ import { listPollMs } from './listBudget';
 import { projectIntegrationQuery, sessionCreatedTasksQuery, sessionQuery } from './queries';
 import { sessionScheduleCardsQuery } from './schedules';
 import { ProjectIntegrationLine } from '../components/ProjectIntegrationLine';
-import { LandingJobsSheet } from '../components/LandingJobsSheet';
 import * as scheduleCards from '../components/ScheduleCards';
 
 /**
@@ -326,9 +325,7 @@ describe('one read serves the page', () => {
       return (
         <>
           <ProjectIntegrationLine projectId="P1" started />
-          <LandingJobsSheet projectId="P1" open={false} onClose={() => {}} />
           {more ? <ProjectIntegrationLine projectId="P1" started /> : null}
-          {more ? <LandingJobsSheet projectId="P1" open={false} onClose={() => {}} /> : null}
         </>
       );
     }

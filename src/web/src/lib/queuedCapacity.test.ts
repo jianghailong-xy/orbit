@@ -122,6 +122,13 @@ describe('a queued message a full runner, run or batch holds', () => {
       legend: [],
       when: 'Sent as soon as one of its sessions finishes.',
     });
+    // SubAgents queued ahead in FIFO on a full runner appear in the popover legend.
+    expect(capacityHeldPop({ ...hpc, queuedActive: 2, queuedLimit: 2, queuedHeldByJobs: 0, queuedSubagents: 2 }, 'orbit-ws05')).toEqual({
+      headline: 'orbit-ws05 is running 2 of 2 sessions',
+      meter: { turns: 2, jobs: 0, limit: 2 },
+      legend: ['2 agents waiting ahead in FIFO'],
+      when: 'Sent as soon as one finishes.',
+    });
   });
 
   it('counts the wait from when the session went PENDING', () => {

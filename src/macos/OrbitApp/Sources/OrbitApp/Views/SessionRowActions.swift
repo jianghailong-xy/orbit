@@ -99,7 +99,9 @@ struct SessionRow: View {
     /// Whether the row may be dragged onto a folder (the Mac only).
     var draggable = false
     var drag: SessionDragState? = nil
-    private var isCompleted: Bool { scope == .completed }
+    private var isCompleted: Bool {
+        scope == .completed || (scope == .all && session.effectiveLifecycleState == .completed)
+    }
     private var isTrash: Bool { scope == .trash }
     private var canComplete: Bool { session.capabilities?.canComplete ?? true }
     private var canRestore: Bool { session.capabilities?.canRestore ?? true }
@@ -254,7 +256,9 @@ struct SessionRowContextMenu: View {
     var onTag: (() -> Void)? = nil
     var onMove: (() -> Void)? = nil
     var onSessions: (() -> Void)? = nil
-    private var isCompleted: Bool { scope == .completed }
+    private var isCompleted: Bool {
+        scope == .completed || (scope == .all && session.effectiveLifecycleState == .completed)
+    }
     private var isTrash: Bool { scope == .trash }
     private var canComplete: Bool { session.capabilities?.canComplete ?? true }
     private var canRestore: Bool { session.capabilities?.canRestore ?? true }
@@ -308,7 +312,7 @@ struct SessionRowContextMenu: View {
         onMove: (() -> Void)? = nil,
         onSessions: (() -> Void)? = nil
     ) -> [OrbitMenuNode] {
-        let isCompleted = scope == .completed
+        let isCompleted = scope == .completed || (scope == .all && session.effectiveLifecycleState == .completed)
         let isTrash = scope == .trash
         if let pick, pick.ids.contains(session.id) {
             return pickedNodes(pick, isCompleted: isCompleted, isTrash: isTrash)

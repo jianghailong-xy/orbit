@@ -27,6 +27,7 @@ import {
   LANDING_POLICY_PROPOSAL_COORDINATOR_ONLY,
   uuidToBase62,
   type ProjectLandingPolicyDto,
+  type ProjectLandingPolicySummary,
 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -38,7 +39,6 @@ import type { QueueService } from '../queue/queue.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { readSessionProjectMembership, sessionInProjectSql } from '../sessions/session-project-membership';
 import { SessionsService } from '../sessions/sessions.service';
-import { TerminalCredentials } from '../auth/terminal-credentials';
 import { wikiPlanMaterials } from '../wiki/wiki-plan-job';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
@@ -104,19 +104,6 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
       capabilities: [],
       capabilitiesReportedAt: new Date(),
       lastHeartbeatAt: new Date(),
-    },
-  });
-
-  const { token: terminal, tokenHash: terminalHash } = TerminalCredentials.newSecret();
-  const approvedAt = new Date();
-  await prisma.terminalCredential.create({
-    data: {
-      tokenHash: terminalHash,
-      ownerId,
-      runnerId: runner.id,
-      machineName: 'lp-terminal',
-      approvedAt,
-      expiresAt: TerminalCredentials.expiryOf(approvedAt),
     },
   });
 
@@ -351,6 +338,13 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     assert.equal(startReq.status, 201, startReq.text);
     const requestId = startReq.json.itemId as string;
     assert.ok(requestId);
+    assert.deepEqual(startReq.json.warnings, [], 'a start with a landing policy carries no missing-check warning');
+
+    // The card's line names the landing policy rather than "no merge check".
+    const items = await http('GET', `/projects/${uuidToBase62(startProjectId)}/open-items`, { bearer: login });
+    assert.equal(items.status, 200, items.text);
+    const startRequest = (items.json as { startRequest?: { detailLine?: string } }).startRequest;
+    assert.equal(startRequest?.detailLine, 'Directly into main · 2 tasks at a time · landing policy (Automatic)');
 
     // Before Start, policy is still unsealed (authority defaults to ASK_OWNER).
     const before = await http('GET', `/projects/${uuidToBase62(startProjectId)}/landing-policy`, { bearer: login });
@@ -422,15 +416,7 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     assert.equal(patRefusal.status, 403, patRefusal.text);
     assert.equal(patRefusal.json.code, 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
 
-    // Terminal credential: MUST be refused 403 TERMINAL_ROUTE_NOT_ALLOWED!
-    const termRefusal = await http('PATCH', path, {
-      bearer: terminal,
-      body: attemptBody,
-    });
-    assert.equal(termRefusal.status, 403, termRefusal.text);
-    assert.equal(termRefusal.json.code, 'TERMINAL_ROUTE_NOT_ALLOWED');
-
-    // Verify zero mutation happened across all four refusals.
+    // Verify zero mutation happened across all refusals.
     const unchanged = await prisma.projectLandingPolicy.findUniqueOrThrow({ where: { projectId: startProjectId } });
     assert.equal(unchanged.policyRevision, 1);
     assert.equal(unchanged.authority, 'AUTOMATIC');
@@ -452,6 +438,54 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     assert.deepEqual(dto.hardGuardrails, [
       { kind: 'SHELL', name: 'Fast gate', command: 'bash scripts/outcome-reconciler-fast-gate.sh' },
     ]);
+  });
+
+  // ── Case 3b: project_get serves the landingPolicy summary on both doors ──────────────────────
+
+  await t.test('(3b) project_get serves landingPolicy on /projects/:id and /runner/projects/:id, null with no policy row', async () => {
+    const expected = {
+      policyRevision: 2,
+      authority: 'ASK_OWNER',
+      policyText: 'Require browser smoke check for UI changes.',
+      hardGuardrails: [
+        { kind: 'SHELL', name: 'Fast gate', command: 'bash scripts/outcome-reconciler-fast-gate.sh' },
+      ],
+      upstreamRef: 'refs/heads/main',
+    };
+    const row = await prisma.projectLandingPolicy.findUniqueOrThrow({ where: { projectId: startProjectId } });
+    for (const [path, bearer] of [
+      [`/projects/${uuidToBase62(startProjectId)}`, login],
+      [`/runner/projects/${uuidToBase62(startProjectId)}`, runnerToken],
+    ] as const) {
+      const res = await http('GET', path, { bearer });
+      assert.equal(res.status, 200, res.text);
+      const summary = res.json.landingPolicy as ProjectLandingPolicySummary;
+      assert.deepEqual(
+        { ...summary, confirmedAt: undefined, updatedAt: undefined },
+        { ...expected, confirmedAt: undefined, updatedAt: undefined },
+        path,
+      );
+      assert.equal(summary.confirmedAt, row.confirmedAt?.toISOString(), path);
+      assert.equal(summary.updatedAt, row.updatedAt.toISOString(), path);
+    }
+
+    // An unsealed draft row is served with confirmedAt null, not hidden.
+    const draft = await http('GET', `/projects/${uuidToBase62(legacyProjectId)}`, { bearer: login });
+    assert.equal(draft.status, 200, draft.text);
+    assert.equal((draft.json.landingPolicy as ProjectLandingPolicySummary).confirmedAt, null);
+
+    const bareProjectId = randomUUID();
+    await prisma.project.create({
+      data: { id: bareProjectId, ownerId, title: 'No policy yet', status: ProjectStatus.OPEN },
+    });
+    for (const [path, bearer] of [
+      [`/projects/${uuidToBase62(bareProjectId)}`, login],
+      [`/runner/projects/${uuidToBase62(bareProjectId)}`, runnerToken],
+    ] as const) {
+      const res = await http('GET', path, { bearer });
+      assert.equal(res.status, 200, res.text);
+      assert.equal(res.json.landingPolicy, null, path);
+    }
   });
 
   // ── Case 4: landing_policy_propose_change (dedicated LANDING_POLICY_CHANGE OwnerRequest) ─────
@@ -514,10 +548,6 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     const applyByPat = await http('POST', applyPath, { bearer: pat });
     assert.equal(applyByPat.status, 403, applyByPat.text);
     assert.equal(applyByPat.json.code, 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
-
-    const applyByTerminal = await http('POST', applyPath, { bearer: terminal });
-    assert.equal(applyByTerminal.status, 403, applyByTerminal.text);
-    assert.equal(applyByTerminal.json.code, 'TERMINAL_ROUTE_NOT_ALLOWED');
 
     // Decline with acting session is also refused for LANDING_POLICY_CHANGE.
     const declineByCoord = await http('POST', `/owner-requests/${requestPublicId}/decline`, {

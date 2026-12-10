@@ -66,12 +66,9 @@ struct WorktreeReviewSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            Divider()
-            footer(detail)
         }
         .frame(width: size.width, height: size.height)
         .background(OrbitTokens.Palette.bgBase)
-        .onExitCommand { dismiss() }
         .onAppear { openFirst(commits: commits, files: files) }
         .onChange(of: commits.map(\.sha)) { _, _ in openFirst(commits: commits, files: files) }
         .onChange(of: order) { _, order in
@@ -107,8 +104,9 @@ struct WorktreeReviewSheet: View {
         openPath = WorktreeDiff.firstViewableFile(files)
     }
 
-    // MARK: header and footer
+    // MARK: header
 
+    /// The web drawer's header: the title and branch, then its actions and the close × at the far end. No bottom bar.
     private func header(_ detail: SessionDetail?) -> some View {
         HStack(spacing: 10) {
             Text("Worktree changes").font(.headline)
@@ -116,26 +114,16 @@ struct WorktreeReviewSheet: View {
                 BranchLabelView(branch: branch).font(.orbitMono).foregroundStyle(OrbitTokens.Palette.text3)
             }
             Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
-    private func footer(_ detail: SessionDetail?) -> some View {
-        HStack(spacing: 8) {
-            Spacer()
             if let branch = branch(detail) {
-                Button { copyBranch(branch) } label: {
-                    Label(branchCopied ? "Copied" : "Copy branch", systemImage: branchCopied ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(MacWebButtonStyle(kind: .bordered))
+                HeaderButton(title: branchCopied ? "Copied" : "Copy branch",
+                             systemImage: branchCopied ? "checkmark" : "doc.on.doc") { copyBranch(branch) }
+                    .help("Copy branch name")
             }
-            Button("Done") { dismiss() }
-                .buttonStyle(MacWebButtonStyle(kind: .primary))
-                .keyboardShortcut(.defaultAction)
+            CloseButton { dismiss() }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.vertical, 14)
     }
 
     private func branch(_ detail: SessionDetail?) -> String? {
@@ -156,7 +144,8 @@ struct WorktreeReviewSheet: View {
     // MARK: rail
 
     private func listWidth(in total: CGFloat) -> CGFloat {
-        let wanted = dragWidth ?? (storedListWidth >= Self.listWidthMin ? storedListWidth : Self.listWidthDefault)
+        let stored = CGFloat(storedListWidth)
+        let wanted: CGFloat = dragWidth ?? (stored >= Self.listWidthMin ? stored : Self.listWidthDefault)
         return min(max(Self.listWidthMin, wanted), max(Self.listWidthMin, total - Self.paneMin))
     }
 
@@ -271,13 +260,13 @@ struct WorktreeReviewSheet: View {
             HStack(spacing: 2) {
                 NavArrow(symbol: "‹", help: "Previous file", target: nav.previous) { openPath = $0 }
                 Text(nav.position)
-                    .font(.system(size: 11)).monospacedDigit()
+                    .font(.orbitBadge).monospacedDigit()
                     .foregroundStyle(OrbitTokens.Palette.text4)
                     .frame(minWidth: 40)
                 NavArrow(symbol: "›", help: "Next file", target: nav.next) { openPath = $0 }
             }
             Text(file.path)
-                .font(.system(size: 12.5, design: .monospaced))
+                .font(.orbitCodeBlock)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .lineLimit(2).truncationMode(.middle)
                 .textSelection(.enabled)
@@ -287,7 +276,7 @@ struct WorktreeReviewSheet: View {
                     Text("+\(file.additions)").foregroundStyle(ReviewColors.success)
                     Text("−\(file.deletions)").foregroundStyle(ReviewColors.error)
                 }
-                .font(.system(size: 12.5, design: .monospaced))
+                .font(.orbitCodeBlock)
                 MacSegmented(options: WorktreeDiff.Mode.allCases.map { .init(value: $0, label: $0.label) },
                              selection: mode) { modeRaw = $0.rawValue }
             }
@@ -380,7 +369,7 @@ private struct FolderRowLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(open ? "▾" : "▸").font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3).frame(width: 10)
+            Text(open ? "▾" : "▸").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3).frame(width: 10)
             Text(folder.name + "/").lineLimit(1).truncationMode(.middle).foregroundStyle(OrbitTokens.Palette.text2)
             Spacer(minLength: 4)
             Text("\(folder.fileCount)").foregroundStyle(OrbitTokens.Palette.text4)
@@ -391,7 +380,7 @@ private struct FolderRowLabel: View {
                 Text("−\(folder.del)").foregroundStyle(ReviewColors.error)
             }
         }
-        .font(.system(size: 12, design: .monospaced))
+        .font(.orbitMonoCompact)
     }
 }
 
@@ -401,7 +390,7 @@ private struct TreeFileRowLabel: View {
     var body: some View {
         let status = (file.status.isEmpty ? "M" : String(file.status.prefix(1))).uppercased()
         HStack(spacing: 8) {
-            Text(status).font(.system(size: 11, weight: .bold, design: .monospaced))
+            Text(status).font(.orbitMonoFine.weight(.bold))
                 .foregroundStyle(Self.color(status)).frame(width: 16)
             Text((file.path as NSString).lastPathComponent)
                 .lineLimit(1).truncationMode(.middle)
@@ -414,7 +403,7 @@ private struct TreeFileRowLabel: View {
                 Text("−\(file.deletions)").foregroundStyle(ReviewColors.error)
             }
         }
-        .font(.system(size: 12, design: .monospaced))
+        .font(.orbitMonoCompact)
     }
 
     static func color(_ status: String) -> Color {
@@ -427,6 +416,50 @@ private struct TreeFileRowLabel: View {
     }
 }
 
+/// The web drawer's header action (`.wt-diff-max-btn`): a small outlined button.
+private struct HeaderButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.orbitLabel)
+                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(hovering ? OrbitTokens.Palette.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(OrbitTokens.Palette.borderSubtle))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// The drawer's close × (`.orbit-overlay-close`): 24 points, quiet until hovered; Esc presses it.
+private struct CloseButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.orbitSubtext.weight(.medium))
+                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                .frame(width: 24, height: 24)
+                .background(hovering ? OrbitTokens.Palette.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .onHover { hovering = $0 }
+        .help("Close")
+        .accessibilityLabel("Close")
+    }
+}
+
 private struct NavArrow: View {
     let symbol: String
     let help: String
@@ -436,7 +469,7 @@ private struct NavArrow: View {
 
     var body: some View {
         Button { if let target { go(target) } } label: {
-            Text(symbol).font(.system(size: 15))
+            Text(symbol).font(.orbitGlyph)
                 .foregroundStyle(hovering && target != nil ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                 .frame(width: 22, height: 22)
                 .background(hovering && target != nil ? OrbitTokens.Palette.bgHover : .clear,
@@ -474,36 +507,36 @@ private struct ReviewCommitHead: View {
         let stat = WorktreeBarLogic.commitStat(commit)
         return VStack(alignment: .leading, spacing: 0) {
             Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.orbitGlyph.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .textSelection(.enabled)
                 .padding(.bottom, 4)
             HStack(spacing: 6) {
-                Text(WorktreeBarLogic.shortSha(commit.sha)).font(.system(size: 11, design: .monospaced))
+                Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine)
                 if let ago = RelativeTime.ago(commit.committedAt) { Text("· \(ago)") }
-                Text("+\(stat.add)").foregroundStyle(ReviewColors.success).font(.system(size: 12, design: .monospaced))
-                Text("−\(stat.del)").foregroundStyle(ReviewColors.error).font(.system(size: 12, design: .monospaced))
+                Text("+\(stat.add)").foregroundStyle(ReviewColors.success).font(.orbitMonoCompact)
+                Text("−\(stat.del)").foregroundStyle(ReviewColors.error).font(.orbitMonoCompact)
                 Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
                 if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) {
                     Text(saved)
-                        .font(.system(size: 11))
+                        .font(.orbitBadge)
                         .padding(.horizontal, 5)
                         .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: 4))
                         .foregroundStyle(OrbitTokens.Palette.text2)
                 }
             }
-            .font(.system(size: 12))
+            .font(.orbitLabel)
             .foregroundStyle(OrbitTokens.Palette.text3)
             if let body = commit.body, !body.isEmpty {
                 Text(body)
-                    .font(.system(size: 13)).lineSpacing(3)
+                    .font(.orbitSubtext).lineSpacing(3)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .textSelection(.enabled)
                     .padding(.top, 8)
             }
             if mixed {
                 Text(WorktreeDiff.showsMoreThanCommitNote)
-                    .font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
+                    .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                     .padding(.top, 8)
             }
         }
@@ -582,7 +615,7 @@ private struct ReviewDiffView: View {
                         .padding(.vertical, 10)
                 }
             }
-            .font(.system(size: 12.5, design: .monospaced))
+            .font(.orbitCodeBlock)
             .textSelection(.enabled)
         }
     }
@@ -606,7 +639,7 @@ private enum DiffCell {
 
     static func number(_ n: Int?) -> some View {
         Text(n.map(String.init) ?? "")
-            .font(.system(size: 11, design: .monospaced))
+            .font(.orbitMonoFine)
             .foregroundStyle(OrbitTokens.Palette.text4)
             .lineLimit(1)
             .padding(.horizontal, 6)

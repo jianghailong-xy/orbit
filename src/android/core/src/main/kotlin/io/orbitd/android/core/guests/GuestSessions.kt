@@ -5,6 +5,8 @@ import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.promptoptimizer.PromptOptimization
+import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.RunEvent
@@ -68,6 +70,9 @@ data class GuestState(
     val activity: String? = null,
     val pendingApprovals: Int = 0,
     val runningBgCount: Int = 0,
+    /** The session's permission mode as its owner set it (D3), for the composer's read-only limits line; null from an older server or
+     *  a head that does not say. */
+    val permissionMode: String? = null,
 )
 
 /** The guest view's root (`GET /guest-sessions/:id`): who shared it, how it stands, and the newest page of its transcript. */
@@ -121,6 +126,7 @@ object GuestWire {
         waitingOn = SessionFacts.waitingOn(obj), endReason = SessionFacts.endReason(obj), workFinished = SessionFacts.workFinished(obj),
         activity = SessionDisplay.facts(obj).activity, pendingApprovals = SessionDisplay.facts(obj).pendingApprovals,
         runningBgCount = SessionDisplay.facts(obj).runningBgCount,
+        permissionMode = obj.string("permissionMode")?.takeIf { it.isNotEmpty() },
     )
 
     fun list(bytes: ByteArray): List<GuestSessionSummary> = (root(bytes)["sessions"] as? JsonArray).orEmpty()
@@ -207,14 +213,29 @@ suspend fun OrbitApi.uploadGuestAttachment(handle: SessionHandle, id: String, na
 
 /** A guest's message — its words and the images attached to it ([attachmentIds], from [uploadGuestAttachment]), no mode, model or
  * effort (§5) — a turn of the owner's session, which restarts it when it has ended. [content] may be empty when images go with it.
- * Web parity: `sendGuestTurn`. */
+ * [nextTurn] queues it behind the running turn (`intent: NEXT_TURN`, Send held), and [optimizedTranslation] is the ✦ prompt an
+ * unedited optimized draft carries (D2), as on the owner's send. Web parity: `sendGuestTurn`. */
 suspend fun OrbitApi.sendGuestTurn(handle: SessionHandle, id: String, clientTurnId: String, content: String,
-    attachmentIds: List<String> = emptyList()): GuestTurnAccepted =
+    attachmentIds: List<String> = emptyList(), nextTurn: Boolean = false, optimizedTranslation: String? = null): GuestTurnAccepted =
     GuestWire.accepted(request(handle, ApiRequest(guestPath(id, "turns"), HttpMethod.POST,
         body = buildJsonObject {
             put("clientTurnId", clientTurnId); put("content", content)
+            if (nextTurn) put("intent", "NEXT_TURN")
             if (attachmentIds.isNotEmpty()) putJsonArray("attachmentIds") { attachmentIds.forEach { add(it) } }
+            optimizedTranslation?.let { put("optimizedTranslation", it) }
         }.toString().encodeToByteArray())).body)
+
+/** Sends one of the guest's own queued messages into the turn running now. A 409 CURRENT_WORK_UNAVAILABLE leaves it queued. Web
+ * parity: `steerGuestTurn`. */
+suspend fun OrbitApi.steerGuestTurn(handle: SessionHandle, id: String, turnId: String): GuestTurnAccepted =
+    GuestWire.accepted(request(handle, ApiRequest(guestPath(id, "turns", turnId, "steer"), HttpMethod.POST)).body)
+
+/** A guest's ✦ Optimize (`POST /guest-sessions/:id/prompt-optimizations`): built only from the shared transcript's turns. Refusals throw:
+ * 404 (no live invitation), 409 PROMPT_OPTIMIZER_OFF, 400, 429 PROMPT_OPTIMIZER_DAILY_LIMIT, 422. Web parity: `optimizeGuestPrompt`. */
+suspend fun OrbitApi.optimizeGuestPrompt(handle: SessionHandle, id: String, draft: String): PromptOptimization =
+    PromptOptimization.decode(Wire.json.parseToJsonElement(request(handle, ApiRequest(guestPath(id, "prompt-optimizations"), HttpMethod.POST,
+        body = buildJsonObject { put("draft", draft) }.toString().encodeToByteArray(),
+        readTimeoutSeconds = PromptOptimizer.READ_TIMEOUT_SECONDS)).body.decodeToString()))
 
 /** Withdraws one of the guest's own messages still waiting in the queue (only before the runner picks it up). Web parity:
  * `cancelGuestTurn`. */

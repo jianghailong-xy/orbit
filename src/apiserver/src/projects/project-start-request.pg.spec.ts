@@ -550,6 +550,47 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     assert.equal(stored.payload.settings.landingCheckTimeoutSeconds, 180);
   });
 
+  await t.test('(2b) a landing policy silences the missing-check warning and is what the card line names', async () => {
+    const project = await planned('landing-policy');
+    const filed = await ask(project.id, project.sessionId, {
+      ...SUGGESTED,
+      mergeCheckCommand: undefined,
+      landingPolicy: { policyText: '  Run the unit suites; land when green.  ', authority: 'AUTOMATIC' },
+    });
+    assert.equal(filed.state, 'OPEN');
+    assert.deepEqual(codes(filed.warnings), [],
+      'a landing policy is what lands the branch: no START_NO_MERGE_CHECK beside it');
+    assert.deepEqual(filed.settings.landingPolicy,
+      { policyText: 'Run the unit suites; land when green.', authority: 'AUTOMATIC' });
+    const [stored] = await requests(project.id);
+    assert.deepEqual(stored.payload.settings.landingPolicy, filed.settings.landingPolicy);
+    const view = await openItems.list(ownerId, project.id);
+    assert.equal(view.startRequest?.detailLine,
+      `project/landing-policy-${uuidToBase62(project.id).slice(0, 8)} · 3 tasks at a time · landing policy (Automatic)`);
+
+    // With neither a policy nor a merge check, the warning steers the coordinator to the policy.
+    const bare = await planned('landing-policy-none');
+    const warned = await ask(bare.id, bare.sessionId, { ...SUGGESTED, mergeCheckCommand: undefined });
+    assert.deepEqual(codes(warned.warnings), ['WARN START_NO_MERGE_CHECK']);
+    assert.match(warned.warnings[0].message, /no landing policy and no merge check/);
+    assert.match(warned.warnings[0].requiredAction, /Suggest a landingPolicy on project_request_start/);
+  });
+
+  await t.test('(2c) a landing policy with no repository is refused START_REPOSITORY_UNKNOWN', async () => {
+    const project = await planned('landing-policy-no-repository', { repoUrl: null });
+    const refusal = await refused(() => ask(project.id, project.sessionId, {
+      ...SUGGESTED,
+      line: 'MAIN',
+      mergeCheckCommand: null,
+      landingPolicy: { policyText: 'Run the unit suites.' },
+    }));
+    assert.equal(refusal.status, 409);
+    assert.deepEqual(codes(refusal.body.findings), ['REFUSE START_REPOSITORY_UNKNOWN']);
+    assert.match(refusal.body.findings![0].message, /a landing policy governs landing into a repository/);
+    assert.match(refusal.body.findings![0].requiredAction, /no landingPolicy/);
+    assert.deepEqual(await requests(project.id), []);
+  });
+
   await t.test('(3) only the coordinating conversation may ask', async () => {
     const project = await planned('who-may-ask');
     const stranger = await conversation(project.coordinationWorkspaceId, '一个别的会话');

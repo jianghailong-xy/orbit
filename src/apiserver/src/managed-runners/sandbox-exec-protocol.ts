@@ -48,6 +48,17 @@ import { SANDBOX_INIT } from './managed-sandbox-pods';
  *                 adds one; the relay it replaced is closed with 1000 and {"type":"end","reason":"superseded"}.
  *   unmount       `id`, or none for the sandbox's live mount: any session of the account, or the owner. A query, as
  *                 kill is: answered {"type":"unmounted","id":ID} and then its exit.
+ *   mount-direct  `id`: the mounting session's direct path (plan §6.13), on a Cloud runner whose `mounted` said
+ *                 `"direct":true`. A control socket, kind 3 both ways and never kind 4 (sandbox-mount-direct.ts):
+ *        server:  {"type":"direct","address":A,"port":P}       the daemon listens there for this mount's runner
+ *                 {"type":"direct-held"}                       the answer to `direct-attached`: the row is this socket's
+ *                 {"type":"end",…}                             as on mount: the mount is over, or `superseded`
+ *                 {"type":"error","code":C,"status":409,"message":M}   C SANDBOX_MOUNT_DIRECT_UNSUPPORTED for an older
+ *                     base image; the mount stays on the relay
+ *                 {"type":"error","message":M}                 no code: the apiserver's own failure (the daemon not
+ *                     asked, a claim not recorded), then a close with 1011; the client may ask again
+ *        client:  {"type":"direct-attached"}                   the mount's stream is direct: hold its row
+ *                 {"type":"mount-report","unwatched":N}       as on mount, while the socket holds the row
  * On mount and mount-attach the client and the sandbox exchange kind-4 messages only, one fragment each, at most
  * MAX_FRAME bytes after the kind byte. Control messages there:
  *        client:  {"type":"mount-report","unwatched":N}       directories the runner does not watch; kept for the list
@@ -102,7 +113,8 @@ export type ExecRequest =
   | { op: 'mount'; mountId: string; readOnly: boolean }
   | { op: 'mount-attach'; mountId: string }
   /** `mountId` null: the sandbox's live mount, whichever it is. */
-  | { op: 'unmount'; mountId: string | null };
+  | { op: 'unmount'; mountId: string | null }
+  | { op: 'mount-direct'; mountId: string };
 
 export class ExecQueryRefused extends Error {
   constructor(
@@ -205,6 +217,7 @@ export function parseExecQuery(q: URLSearchParams): ExecRequest {
       return { op, path: absolute(q.get('path'), 'path') };
     case 'mount':
     case 'mount-attach':
+    case 'mount-direct':
     case 'unmount': {
       const raw = q.get('id');
       if (op === 'unmount' && (raw === null || raw === '')) return { op, mountId: null };
@@ -215,7 +228,7 @@ export function parseExecQuery(q: URLSearchParams): ExecRequest {
       return { op, mountId: raw, readOnly: mode === 'read-only' };
     }
     default:
-      throw bad(`Unknown op ${JSON.stringify(op).slice(0, 40)}: run, attach, kill, tar-in, tar-out, mount, mount-attach or unmount.`);
+      throw bad(`Unknown op ${JSON.stringify(op).slice(0, 40)}: run, attach, kill, tar-in, tar-out, mount, mount-attach, mount-direct or unmount.`);
   }
 }
 
@@ -261,6 +274,8 @@ export function ctlCommand(request: ExecRequest, image: { env: string[]; working
       return [SANDBOX_INIT, 'ctl', 'mount', request.mountId, ...(request.readOnly ? ['--read-only'] : [])];
     case 'mount-attach':
       return [SANDBOX_INIT, 'ctl', 'mount-attach', request.mountId];
+    case 'mount-direct':
+      return [SANDBOX_INIT, 'ctl', 'mount-direct', request.mountId];
     case 'unmount':
       // The relay names the mount before it runs anything (sandbox-exec.ts): an unmount with no id never gets here.
       return [SANDBOX_INIT, 'ctl', 'unmount', request.mountId ?? ''];

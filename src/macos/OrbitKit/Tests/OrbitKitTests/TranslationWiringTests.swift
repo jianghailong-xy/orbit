@@ -124,9 +124,13 @@ final class TranslationWiringTests: XCTestCase {
         let composer = try source(app + "Views/ComposerView.swift")
         XCTAssertTrue(composer.contains("ComposerTranslationTag(language: SessionTranslation.language(app.user?.preferences),"))
         XCTAssertTrue(composer.contains("agentLanguage: SessionTranslation.agentLanguage(app.user?.preferences),"))
+        XCTAssertTrue(composer.contains("focus: requestFocus,"))
         let tag = try source(app + "Views/Console/TranslationViews.swift")
         XCTAssertTrue(tag.contains("Text(language.tag(to: agentLanguage, unavailable: unavailable))"),
                       "the tag names the agent language, and says when messages will wait")
+        XCTAssertTrue(tag.contains("LongPressGesture(minimumDuration: 0.45)"),
+                      "long-press opens Translation settings while a regular tap focuses the box")
+        XCTAssertTrue(tag.contains(".exclusively(before: TapGesture())"))
         // Frame 6 of docs/ux/translation-failure-policy.html: the tag reads the account's skip, redraws when it
         // passes, and the account is read again when the server announces a change.
         XCTAssertTrue(composer.contains("unavailableUntil: SessionTranslation.temporarilyUnavailableUntil(app.user),"))

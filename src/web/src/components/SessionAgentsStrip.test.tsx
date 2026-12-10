@@ -110,6 +110,33 @@ describe("subagentSessionSummary (OrbitKit SubagentSessionSummary)", () => {
     expect(s.current).toBeNull();
   });
 
+  it("distinguishes running and queued SubAgents in summary and row order", () => {
+    const wait = {
+      runnerName: "orbit-ws05",
+      active: 2,
+      limit: 2,
+      position: 1,
+      queuedTotal: 1,
+      since: "2026-11-18T11:00:00.000Z",
+    };
+    const mixed = subagentSessionSummary([
+      run({ toolUseId: "q1", status: "RUNNING", endedAt: null, description: "Queued build", slotWait: wait, createdAt: "2026-11-18T11:01:00.000Z" }),
+      run({ toolUseId: "r1", status: "RUNNING", endedAt: null, description: "Active build", createdAt: "2026-11-18T11:00:00.000Z" }),
+      run({ toolUseId: "d1" }),
+    ])!;
+    expect(mixed.running).toBe(1);
+    expect(mixed.queued).toBe(1);
+    expect(mixed.band).toBe("1 running · 1 queued");
+    expect(mixed.rows.map((r) => r.toolUseId)).toEqual(["r1", "q1", "d1"]);
+
+    const onlyQueued = subagentSessionSummary([
+      run({ toolUseId: "q1", status: "RUNNING", endedAt: null, description: "Queued build", slotWait: wait }),
+    ])!;
+    expect(onlyQueued.running).toBe(0);
+    expect(onlyQueued.queued).toBe(1);
+    expect(onlyQueued.band).toBe("Waiting for a free slot · Queued build");
+  });
+
   it("counts the models most runs first and the machines, the session's own as null", () => {
     const s = subagentSessionSummary(
       [

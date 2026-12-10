@@ -40,15 +40,36 @@ final class ConsoleRegistry {
     /// The runners a console just read, handed to the app's runner snapshot (`ConsoleModel.onRunnersRead`).
     @ObservationIgnored var onRunnersRead: ([Runner]) -> Void = { _ in }
 
-    private var models: [String: ConsoleModel] = [:]
+    @Observable
+    fileprivate final class ObservedConsoleCell {
+        var model: ConsoleModel?
+        init(_ model: ConsoleModel? = nil) { self.model = model }
+    }
+
+    @ObservationIgnored private var models: [String: ConsoleModel] = [:]
+    /// Per-session observation boxes behind `peek(_:)` so inserting or evicting one session's
+    /// `ConsoleModel` only invalidates views observing that specific session ID instead of waking
+    /// unrelated views or forcing a synchronous full-graph flush during `syncConsoleFocus()`.
+    @ObservationIgnored private var observedCells: [String: ObservedConsoleCell] = [:]
+    /// Transcript reducers pre-decoded off the main actor (e.g. during `AppModel.restoreLaunchSnapshot`)
+    /// so `makeModel(_:agentID:)` can hydrate synchronously without disk/JSON I/O on Main Thread.
+    @ObservationIgnored private var preloadedReducers: [String: TranscriptReducer] = [:]
+    /// Monotonic counter bumped on `reset()` and `discardMissing(_:)` so an in-flight off-main
+    /// `preloadOffMain(_:)` cannot deposit a stale or signed-out transcript after the await resumes.
+    @ObservationIgnored private var preloadGeneration: UInt64 = 0
+    /// In-flight off-main transcript decode tasks keyed by session ID so concurrent callers
+    /// (`focus(_:)` and `ConsoleView`'s `.task(id:)`) share one disk read and JSON decode.
+    @ObservationIgnored private var inFlightPreloads: [String: Task<TranscriptReducer?, Never>] = [:]
+    /// Active off-main hydration task for the currently focused session on a cold cache miss.
+    @ObservationIgnored private var focusHydrateTask: Task<Void, Never>?
     /// The one session whose SSE stream is currently running (at most one), or nil when no console is
     /// focused. Driven by `focus(_:agentID:)` off the app's focus state.
-    private var streamingSessionID: String?
-    private var lru: LRUOrder
+    @ObservationIgnored private var streamingSessionID: String?
+    @ObservationIgnored private var lru: LRUOrder
     /// What is already on disk per session — lets `persist` skip no-op saves.
-    private var saved = TranscriptSaveLedger()
+    @ObservationIgnored private var saved = TranscriptSaveLedger()
     /// Records a link asked a console to open at, held until that console is made (`openRecord`).
-    private var pendingRecords: [String: String] = [:]
+    @ObservationIgnored private var pendingRecords: [String: String] = [:]
     /// The account a draft about to open for a workspace starts on, by workspace id: what the usage-limit
     /// card's "start a new session on …" asks for (board iOS 5 ⑧), taken by that draft as it appears.
     @ObservationIgnored private var pendingDraftAccounts: [String: (engine: String, account: String)] = [:]
@@ -66,8 +87,8 @@ final class ConsoleRegistry {
     /// followed here, not in the console: its poll stops with its focus, so leaving the session
     /// meant the result card never came — or came late, the next time the session was opened. From
     /// here it reaches `onToast` wherever the user is by then, as web's does.
-    private var pendingOperations = PendingSessionOperations()
-    private var operationsPoll: Task<Void, Never>?
+    @ObservationIgnored private var pendingOperations = PendingSessionOperations()
+    @ObservationIgnored private var operationsPoll: Task<Void, Never>?
     /// For that poll — each console reads through its own.
     private let api: APIClient
 
@@ -96,12 +117,49 @@ final class ConsoleRegistry {
         return FileTranscriptStore(directory: dir)
     }
 
+    /// Pre-decodes `sessionID`'s saved transcript off the main actor so an imminent `model(for:)`
+    /// hydrates without blocking Main Thread on disk read + JSON decoding. Concurrent calls for the
+    /// same `sessionID` share one in-flight decode task.
+    func preloadOffMain(_ sessionID: String) async {
+        guard models[sessionID] == nil, preloadedReducers[sessionID] == nil else { return }
+        let generation = preloadGeneration
+        let task: Task<TranscriptReducer?, Never>
+        if let existing = inFlightPreloads[sessionID] {
+            task = existing
+        } else {
+            let store = self.store
+            let created = Task.detached(priority: .userInitiated) {
+                store.load(sessionID: sessionID)
+            }
+            inFlightPreloads[sessionID] = created
+            task = created
+        }
+        let loaded = await task.value
+        if inFlightPreloads[sessionID] == task {
+            inFlightPreloads.removeValue(forKey: sessionID)
+        }
+        guard !Task.isCancelled, preloadGeneration == generation,
+              models[sessionID] == nil, let loaded else { return }
+        preloadedReducers[sessionID] = loaded
+    }
+
+    /// Drops an unconsumed preloaded reducer (e.g. if provisional landing declined).
+    func dropPreloaded(_ sessionID: String) {
+        preloadedReducers.removeValue(forKey: sessionID)
+    }
+
     /// The console for `sessionID`, hydrated from disk on first use. Marks it most-recently-used and
     /// evicts (persisting first) any console pushed past capacity. Mutates the cache — call from a
     /// `.task` / event handler, never from a view `body` (use `peek` there).
     func model(for sessionID: String, agentID: String? = nil) -> ConsoleModel {
-        let model = models[sessionID] ?? makeModel(sessionID, agentID: agentID)
-        models[sessionID] = model
+        let model: ConsoleModel
+        if let existing = models[sessionID] {
+            model = existing
+        } else {
+            model = makeModel(sessionID, agentID: agentID)
+            models[sessionID] = model
+            observedCells[sessionID]?.model = model
+        }
         for evicted in lru.use(sessionID) { evict(evicted) }
         return model
     }
@@ -203,10 +261,19 @@ final class ConsoleRegistry {
         await model(for: sessionID).worktree.resolveInSession(branch: branch, target: target)
     }
 
+    /// Non-mutating, non-observing lookup for model-layer callers (avoids allocating per-session
+    /// observation cells outside SwiftUI `body`).
+    func existing(_ sessionID: String) -> ConsoleModel? { models[sessionID] }
+
     /// Non-mutating lookup, safe inside a view `body`. Non-nil once `model(for:)` has run (the
     /// debounced activation pre-warms it), so the detail pane renders the warm transcript with no
-    /// spinner.
-    func peek(_ sessionID: String) -> ConsoleModel? { models[sessionID] }
+    /// spinner. Isolated per session ID via `ObservedConsoleCell`.
+    func peek(_ sessionID: String) -> ConsoleModel? {
+        if let cell = observedCells[sessionID] { return cell.model }
+        let cell = ObservedConsoleCell(models[sessionID])
+        observedCells[sessionID] = cell
+        return cell.model
+    }
 
     /// Make `sessionID` the single streaming console: start its live SSE loop and stop whichever one
     /// was streaming before. Pass nil (leaving a console for its list) to stop all streams. Idempotent
@@ -216,10 +283,34 @@ final class ConsoleRegistry {
     /// can't linger. Mutates the cache; call from an event handler, never a view `body`.
     func focus(_ sessionID: String?, agentID: String? = nil) {
         guard sessionID != streamingSessionID else { return }
-        if let prev = streamingSessionID { models[prev]?.stopStreaming() }
+        focusHydrateTask?.cancel()
+        focusHydrateTask = nil
+        if let prev = streamingSessionID {
+            models[prev]?.stopStreaming()
+            preloadedReducers.removeValue(forKey: prev)
+        }
         streamingSessionID = sessionID
         guard let sessionID else { return }
-        model(for: sessionID, agentID: agentID).startStreaming()   // hydrate + mark MRU, then stream
+        // Fast synchronous path when the console is already warm or its transcript was pre-decoded.
+        if models[sessionID] != nil || preloadedReducers[sessionID] != nil {
+            model(for: sessionID, agentID: agentID).startStreaming()
+            return
+        }
+        // Cold miss: decode `FileTranscriptStore.load` off-main before creating the `ConsoleModel`
+        // so opening an uncached or evicted session never blocks Main Thread on disk/JSON I/O.
+        let generation = preloadGeneration
+        focusHydrateTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.preloadOffMain(sessionID)
+            guard !Task.isCancelled,
+                  self.preloadGeneration == generation,
+                  self.streamingSessionID == sessionID else {
+                self.dropPreloaded(sessionID)
+                return
+            }
+            self.focusHydrateTask = nil
+            self.model(for: sessionID, agentID: agentID).startStreaming()
+        }
     }
 
     /// Persist a session's transcript if it changed since the last write. Called for the focused
@@ -276,8 +367,17 @@ final class ConsoleRegistry {
     func reset() {
         persistAll()
         for model in models.values { model.stopStreaming() }
+        focusHydrateTask?.cancel()
+        focusHydrateTask = nil
+        for task in inFlightPreloads.values { task.cancel() }
+        inFlightPreloads.removeAll()
         streamingSessionID = nil
+        preloadGeneration &+= 1
         models.removeAll()
+        preloadedReducers.removeAll()
+        // Keep existing cells so any mounted view observing a nil `peek` cell still receives updates
+        // if a console is later created for that session ID after sign-in.
+        for cell in observedCells.values where cell.model != nil { cell.model = nil }
         saved.forgetAll()
         lru = LRUOrder(capacity: lru.capacity)
         // A result read after sign-out would land on whoever signs in next.
@@ -292,7 +392,16 @@ final class ConsoleRegistry {
     func discardMissing(_ sessionID: String) {
         models[sessionID]?.stopStreaming()
         if streamingSessionID == sessionID { streamingSessionID = nil }
+        preloadGeneration &+= 1
+        if streamingSessionID == sessionID {
+            focusHydrateTask?.cancel()
+            focusHydrateTask = nil
+            streamingSessionID = nil
+        }
+        inFlightPreloads.removeValue(forKey: sessionID)?.cancel()
         models[sessionID] = nil
+        observedCells[sessionID]?.model = nil
+        preloadedReducers.removeValue(forKey: sessionID)
         saved.forget(sessionID)
         lru.remove(sessionID)
         store.remove(sessionID: sessionID)
@@ -301,7 +410,7 @@ final class ConsoleRegistry {
     // MARK: - internals
 
     private func makeModel(_ sessionID: String, agentID: String?) -> ConsoleModel {
-        let restored = store.load(sessionID: sessionID)
+        let restored = preloadedReducers.removeValue(forKey: sessionID) ?? store.load(sessionID: sessionID)
         if let restored { saved.restored(sessionID, restored) }
         let model = ConsoleModel(sessionID: sessionID, agentID: agentID, baseURL: baseURL,
                                  tokenStore: tokenStore, attachments: attachments, restoring: restored)
@@ -414,5 +523,6 @@ final class ConsoleRegistry {
         }
         if streamingSessionID == sessionID { streamingSessionID = nil }
         models[sessionID] = nil
+        observedCells[sessionID]?.model = nil
     }
 }

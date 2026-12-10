@@ -374,12 +374,20 @@ describe('Settings search', () => {
     }
   });
 
-  it('finds Sandboxes and its switch only where the server has sandboxes', () => {
-    const hits = (sandboxes: boolean) =>
-      searchSettings('sandbox', { runners: [], keys: [], workspaces: [], sandboxes }).flatMap((g) => g.hits);
-    expect(hits(true)).toContainEqual(expect.objectContaining({ label: 'Sandboxes', to: '/settings/sandboxes', key: '/settings/sandboxes' }));
-    expect(hits(true)).toContainEqual(expect.objectContaining({ label: 'Sandboxes', to: '/settings/sandboxes', anchor: 'sandboxesEnabled' }));
-    expect(hits(false).map((h) => h.to)).not.toContain('/settings/sandboxes');
+  it('finds Sandboxes and Storage under Resources, and Profile under Profile', () => {
+    const withBoth = searchSettings('sandbox', { runners: [], keys: [], workspaces: [], drive: true, sandboxes: true });
+    expect(withBoth.map((g) => g.title)).toEqual(['Resources']);
+    expect(withBoth[0].hits).toContainEqual(expect.objectContaining({ label: 'Sandboxes', to: '/settings/sandboxes', key: '/settings/sandboxes' }));
+    expect(withBoth[0].hits).toContainEqual(expect.objectContaining({ label: 'Sandboxes', to: '/settings/sandboxes', anchor: 'sandboxesEnabled' }));
+
+    const storageHits = searchSettings('storage', { runners: [], keys: [], workspaces: [], drive: true, sandboxes: false });
+    expect(storageHits.map((g) => g.title)).toEqual(['Resources']);
+
+    const profileHits = searchSettings('email', { runners: [], keys: [], workspaces: [] });
+    expect(profileHits.map((g) => g.title)).toEqual(['Profile']);
+
+    const withoutSandboxes = searchSettings('sandbox', { runners: [], keys: [], workspaces: [], sandboxes: false }).flatMap((g) => g.hits);
+    expect(withoutSandboxes.map((h) => h.to)).not.toContain('/settings/sandboxes');
   });
 
   it('finds This browser\'s notifications switch only where the server sends web push', () => {

@@ -430,8 +430,6 @@ object LandingPolicyCopy {
 /** English copy for Inline Live Landing Card in Coordinator Chat and Landings Window candidate receipts (§11.3–11.4). */
 object LandingCandidateCopy {
     const val toolLabel = "landing_submit_candidate"
-    const val openLandings = "Open Landings"
-    const val landings = "Landings"
     const val transcript = "Transcript"
     const val log = "Log"
     const val watch = "Watch"

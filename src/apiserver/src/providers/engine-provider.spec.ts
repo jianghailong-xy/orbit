@@ -512,3 +512,46 @@ test('T3 providers: an older client connecting DeepSeek Harness gets a DeepSeek 
   // The vendor's name, numbered past the DeepSeek keys already there: `DeepSeek 2`, then `DeepSeek 3`.
   assert.deepEqual(rows.slice(1).map((row) => [row.label, row.slug]), [['DeepSeek 2', 'deepseek-2'], ['DeepSeek 3', 'deepseek-3']]);
 });
+
+test('T3 resolution: a project task anchor inherits the coordinator model by default unless pinned', async () => {
+  const { deps } = world({ keys: [deepSeek('deepseek')] });
+  const coordinatorSeed = {
+    engine: AgentProvider.CLAUDE,
+    provider: 'claude',
+    providerBuiltin: true,
+    model: 'claude-opus-5-5',
+    anchor: { role: "the project's coordinator session", sessionId: 'c1', title: 'Coordinator', inheritModel: true },
+  };
+  const inherited = await resolveEngineProvider(deps, {
+    ownerId: OWNER, door: 'session', seed: async () => coordinatorSeed,
+  });
+  assert.deepEqual([inherited.engine, inherited.provider, inherited.model], [AgentProvider.CLAUDE, 'claude', 'claude-opus-5-5']);
+
+  // An explicit model pin wins over the coordinator's model.
+  const pinnedModel = await resolveEngineProvider(deps, {
+    ownerId: OWNER, model: 'claude-sonnet-5-5', door: 'session', seed: async () => coordinatorSeed,
+  });
+  assert.deepEqual([pinnedModel.engine, pinnedModel.provider, pinnedModel.model], [AgentProvider.CLAUDE, 'claude', 'claude-sonnet-5-5']);
+
+  // An explicit engine pin does not carry the coordinator's model across engines.
+  const pinnedEngine = await resolveEngineProvider(deps, {
+    ownerId: OWNER, engine: 'codex', door: 'session', seed: async () => coordinatorSeed,
+  });
+  assert.deepEqual([pinnedEngine.engine, pinnedEngine.provider, pinnedEngine.model], [AgentProvider.CODEX, 'codex', undefined]);
+
+  // A non-inheriting anchor (parent session) and a plain workspace seed do not inherit seed.model.
+  const parentSeed = {
+    ...coordinatorSeed,
+    anchor: { role: 'the parent session', sessionId: 'p1', title: 'Parent' },
+  };
+  const parentResolved = await resolveEngineProvider(deps, {
+    ownerId: OWNER, door: 'session', seed: async () => parentSeed,
+  });
+  assert.equal(parentResolved.model, undefined);
+
+  const workspaceSeed = { engine: AgentProvider.CLAUDE, provider: 'claude', providerBuiltin: true, model: 'claude-opus-5-5' };
+  const workspaceResolved = await resolveEngineProvider(deps, {
+    ownerId: OWNER, door: 'session', seed: async () => workspaceSeed,
+  });
+  assert.equal(workspaceResolved.model, undefined);
+});

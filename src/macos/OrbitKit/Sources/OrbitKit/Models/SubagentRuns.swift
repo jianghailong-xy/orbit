@@ -1,9 +1,32 @@
 import Foundation
 
+/// A RUNNING SubAgent run currently waiting in a runner's FIFO slot queue before starting.
+/// Mirrors `@orbit/shared`'s `SubagentSlotWait`.
+public struct SubagentSlotWait: Codable, Equatable, Sendable {
+    public let runnerName: String?
+    public let active: Int
+    public let limit: Int
+    public let position: Int?
+    public let queuedTotal: Int
+    public let since: String
+
+    public init(runnerName: String? = nil, active: Int, limit: Int, position: Int? = nil,
+                queuedTotal: Int, since: String) {
+        self.runnerName = runnerName
+        self.active = active
+        self.limit = limit
+        self.position = position
+        self.queuedTotal = queuedTotal
+        self.since = since
+    }
+}
+
 /// One SubAgent run as a client reads it (`GET /sessions/:id/subagents`), keyed by the `delegate` call
 /// it belongs to: what the transcript's SubAgent block shows beside the call — tier, model, Why, time
 /// and cost (docs/subagent-design.md §6.4). Mirrors `@orbit/shared`'s `SubagentRunView`.
 public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
+    /// The run's public id (base62). Nil from older servers.
+    public let runId: String?
     /// The `delegate` call's tool_use id.
     public let toolUseId: String
     /// `explore` | `general` | a definition file's name.
@@ -42,7 +65,11 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
     /// What it handed back, truncated: the result of a background run, whose call only returned its receipt.
     public let resultSummary: String?
     public let createdAt: String
+    /// When execution actually began (remote claim or local slot admission); nil while queued or on older rows.
+    public let startedAt: String?
     public let endedAt: String?
+    /// Non-nil while status == "RUNNING" and the run is waiting in a runner's FIFO slot queue.
+    public let slotWait: SubagentSlotWait?
     /// The Orbit workflow this run is a call of: its `WorkflowRunView.id`. Such a run's `toolUseId` is
     /// `<the workflow call's tool_use id>#<callIndex>`. Nil, as are the three below, on a `delegate`
     /// call's run and from a server before it sent them.
@@ -55,13 +82,15 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
 
     public var id: String { toolUseId }
 
-    public init(toolUseId: String, type: String, background: Bool, status: String, level: String? = nil,
+    public init(runId: String? = nil, toolUseId: String, type: String, background: Bool, status: String, level: String? = nil,
                 model: String? = nil, modelLabel: String? = nil, effort: String? = nil,
                 reasons: [String] = [], costUsd: Double = 0, resultSummary: String? = nil,
-                createdAt: String, endedAt: String? = nil, why: String? = nil,
+                createdAt: String, startedAt: String? = nil, endedAt: String? = nil, slotWait: SubagentSlotWait? = nil,
+                why: String? = nil,
                 removed: [Removed]? = nil, workspaceName: String? = nil, description: String? = nil, engine: String? = nil,
                 readonly: Bool? = nil, changedFiles: [String]? = nil, workflowRunId: String? = nil,
                 callIndex: Int? = nil, label: String? = nil, phase: String? = nil) {
+        self.runId = runId
         self.toolUseId = toolUseId
         self.type = type
         self.background = background
@@ -74,7 +103,9 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
         self.costUsd = costUsd
         self.resultSummary = resultSummary
         self.createdAt = createdAt
+        self.startedAt = startedAt
         self.endedAt = endedAt
+        self.slotWait = slotWait
         self.why = why
         self.removed = removed
         self.workspaceName = workspaceName
@@ -109,4 +140,7 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
     /// Whether the run is still going. A background call answers at once, so its card's own status
     /// cannot say.
     public var isRunning: Bool { status == "RUNNING" }
+
+    /// Whether the run is alive and waiting in a runner's FIFO slot queue before starting.
+    public var isQueued: Bool { isRunning && slotWait != nil }
 }

@@ -175,10 +175,12 @@ public enum QueuedCapacity {
     }
 
     public static func pop(_ s: Session, machine: String?) -> Pop {
-        pop(reason: s.queuedReason, active: s.queuedActive, limit: s.queuedLimit, heldByJobs: s.queuedHeldByJobs, machine: machine)
+        pop(reason: s.queuedReason, active: s.queuedActive, limit: s.queuedLimit, heldByJobs: s.queuedHeldByJobs,
+            queuedSubagents: s.queuedSubagents, machine: machine)
     }
 
-    public static func pop(reason: String?, active: Int?, limit: Int?, heldByJobs: Int?, machine: String?) -> Pop {
+    public static func pop(reason: String?, active: Int?, limit: Int?, heldByJobs: Int?,
+                           queuedSubagents: Int? = nil, machine: String?) -> Pop {
         var meter: SlotMeter?
         var held = 0
         if let active, let limit {
@@ -188,6 +190,9 @@ public enum QueuedCapacity {
         var legend: [String] = []
         if let meter, held > 0 {
             legend = ["\(meter.turns) running a turn", held == 1 ? "1 background job" : "\(held) background jobs"]
+        }
+        if reason == "runner_at_capacity", let q = queuedSubagents, q > 0 {
+            legend.append(q == 1 ? "1 agent waiting ahead in FIFO" : "\(q) agents waiting ahead in FIFO")
         }
         let w = words(reason: reason, active: active, limit: limit, heldByJobs: heldByJobs, machine: machine)
         return Pop(headline: w.headline, meter: meter, legend: legend, when: "Sent \(w.when).")

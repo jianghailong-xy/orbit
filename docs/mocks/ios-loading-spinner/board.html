@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>iOS loading spinner: today vs restored</title>
+<style>
+  body { margin: 0; background: #ECECEF; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; color: #1C1C1E; }
+  .b-part { padding: 28px 32px; width: 1500px; box-sizing: border-box; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .b-sub { color: #5A5A60; margin: 0 0 22px; }
+  .b-cols { display: flex; gap: 28px; align-items: flex-start; }
+  .b-col { width: 460px; }
+  .b-tag { display: inline-block; font-weight: 600; font-size: 14px; padding: 2px 10px; border-radius: 999px; margin-bottom: 10px; }
+  .b-bad { background: #FDE2E1; color: #B42318; }
+  .b-good { background: #DCF5E3; color: #146C2E; }
+  .b-mac { background: #E3E8F7; color: #2A4BA8; }
+  .b-phone { background: #fff; border-radius: 28px; padding: 6px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); width: 440px; }
+  .b-row { position: relative; padding: 14px 20px; border-bottom: 0.5px solid #D1D1D6; margin: 0 20px; padding-left: 0; padding-right: 0; }
+  .b-row:last-child { border-bottom: 0; }
+  .b-line1 { display: flex; align-items: center; gap: 8px; }
+  .b-title { font-size: 17px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-time { font-size: 14px; color: #8E8E93; }
+  .b-prev { font-size: 15px; color: #8E8E93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-agent { color: #2F6BE0; }
+  .b-zoom { margin-top: 16px; background: #fff; border-radius: 16px; padding: 16px; display: flex; gap: 18px; align-items: center; }
+  .b-zoom svg { background: repeating-linear-gradient(0deg, transparent 0 9px, #F0F0F3 9px 10px), repeating-linear-gradient(90deg, transparent 0 9px, #F0F0F3 9px 10px); border-radius: 6px; }
+  .b-spec { font-size: 13.5px; color: #3A3A40; line-height: 1.55; }
+  .b-spec b { color: #1C1C1E; }
+  .b-notes { margin-top: 26px; background: #fff; border-radius: 16px; padding: 18px 22px; }
+  .b-notes h2 { font-size: 18px; margin: 0 0 8px; }
+  .b-notes ol { margin: 0; padding-left: 22px; }
+  .b-pin { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: #E5484D; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; vertical-align: 1px; }
+  .b-ring { position: absolute; border: 2px dashed #E5484D; border-radius: 50%; }
+  .b-ring span { position: absolute; top: -12px; right: -12px; }
+</style>
+<body>
+<section class="b-part" id="part-1">
+  <h1>iOS 会话列表的「进行中」转圈</h1>
+  <p class="b-sub">12-09 的 Mac 改动（2250e6fe70，对齐 web LoadingOutlined）共享了 SpinnerGlyph，iPhone 也跟着变成了细的四分之一弧。修复 2908c6576d 只让 Mac 用新样式，iOS 回到原样。圆弧按 SwiftUI 实际几何画（440pt 宽、1× 行 + 8× 放大）。</p>
+  <div class="b-cols">
+    <div class="b-col">
+      <span class="b-tag b-bad">① 今天 · iOS（误改）</span>
+      <div class="b-phone" id="ph-bad"></div>
+      <div class="b-zoom"><svg id="z-bad" width="152" height="152"></svg>
+        <div class="b-spec"><b>¼ 弧</b>（12 点 → 3 点）<br>线宽 <b>1pt</b>（13 × 72/1024 = 0.91，取下限 1）<br>13pt 框，半径 6pt<br>1.0s 一圈</div></div>
+    </div>
+    <div class="b-col">
+      <span class="b-tag b-good">② 修复后 · iOS（= 12-09 之前）</span>
+      <div class="b-phone" id="ph-good"></div>
+      <div class="b-zoom"><svg id="z-good" width="152" height="152"></svg>
+        <div class="b-spec"><b>¾ 弧</b>（trim 0 → 0.7，252°）<br>线宽 <b>2pt</b>，圆头<br>13pt 框，半径 6.5pt<br>0.85s 一圈</div></div>
+    </div>
+    <div class="b-col">
+      <span class="b-tag b-mac">③ Mac · 不变（对齐 web）</span>
+      <div class="b-phone" id="ph-mac"></div>
+      <div class="b-zoom"><svg id="z-mac" width="152" height="152"></svg>
+        <div class="b-spec"><b>¼ 弧</b>（12 点 → 3 点）<br>线宽 <b>1.125pt</b>（16 × 72/1024）<br>16pt 框，半径 7.44pt<br>1.0s 一圈，同 web</div></div>
+    </div>
+  </div>
+  <div class="b-notes">
+    <h2>说明</h2>
+    <ol>
+      <li><span class="b-pin">1</span>你截图里的样子：iOS 和 Mac 共用 <code>SpinnerGlyph</code>（src/ios/project.yml 把 macOS 的 OrbitApp 整目录编进 iOS），Mac 那次改动没加平台判断。</li>
+      <li><span class="b-pin">2</span>修复：<code>arc()</code> 和转速按 <code>#if os(macOS)</code> 分开；iOS 固定 13pt，所以项目页传进来的 <code>size: 16</code> 在 iPhone 上也不再放大。</li>
+      <li>防回归：<code>MacSessionListStyleWiringTests</code> 新增两条断言（iOS 的 0.7 弧、0.85s）。orbit-ws05 上 swift test、macOS swift build、iOS Simulator xcodebuild 均通过。</li>
+    </ol>
+  </div>
+</section>
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+// SwiftUI Circle().trim starts at 3 o'clock and runs clockwise; rotationEffect turns it further.
+function arcPath(cx, cy, r, startDeg, sweepDeg) {
+  const p = d => [cx + r * Math.cos(d * Math.PI / 180), cy + r * Math.sin(d * Math.PI / 180)];
+  const [x0, y0] = p(startDeg), [x1, y1] = p(startDeg + sweepDeg);
+  return `M${x0} ${y0} A${r} ${r} 0 ${sweepDeg > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+}
+const SPEC = {
+  bad:  { box: 13, r: 6,      w: 1,     start: -90, sweep: 90 },
+  good: { box: 13, r: 6.5,    w: 2,     start: 0,   sweep: 252 },
+  mac:  { box: 16, r: 7.4375, w: 1.125, start: -90, sweep: 90 },
+};
+function glyph(k, scale) {
+  const s = SPEC[k], pad = 2, size = (s.box + pad * 2) * scale;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', size); svg.setAttribute('height', size);
+  svg.setAttribute('viewBox', `${-pad} ${-pad} ${s.box + pad * 2} ${s.box + pad * 2}`);
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', arcPath(s.box / 2, s.box / 2, s.r, s.start, s.sweep));
+  path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#8E8E93');
+  path.setAttribute('stroke-width', s.w); path.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(path);
+  return svg;
+}
+const ROWS = [
+  ['Tidy the onboarding copy', 'Agent: Build Mac app, render the card row…', '8m', true],
+  ['Session list padding', 'Rendered before/after screenshots of the list…', '20m', false],
+  ['Review the release notes', 'Agent: Wait for client CI on 3f72bb3c64…', '', true],
+];
+for (const k of ['bad', 'good', 'mac']) {
+  const ph = document.getElementById('ph-' + k);
+  ROWS.forEach(([t, p, time, agent], i) => {
+    const row = document.createElement('div'); row.className = 'b-row';
+    row.innerHTML = `<div class="b-line1"><div class="b-title">${t}</div><span class="b-g"></span><span class="b-time">${time}</span></div><div class="b-prev ${agent ? 'b-agent' : ''}">${p}</div>`;
+    const g = glyph(k, 1);
+    row.querySelector('.b-g').appendChild(g);
+    ph.appendChild(row);
+    if (i === 0 && k !== 'mac') {
+      requestAnimationFrame(() => {
+        const rr = row.getBoundingClientRect(), gr = g.getBoundingClientRect();
+        const ring = document.createElement('div'); ring.className = 'b-ring';
+        const d = 22;
+        Object.assign(ring.style, { width: d + 'px', height: d + 'px',
+          left: (gr.left - rr.left + gr.width / 2 - d / 2) + 'px', top: (gr.top - rr.top + gr.height / 2 - d / 2) + 'px' });
+        ring.innerHTML = `<span class="b-pin">${k === 'bad' ? 1 : 2}</span>`;
+        row.appendChild(ring);
+      });
+    }
+  });
+  const z = document.getElementById('z-' + k);
+  z.replaceWith(Object.assign(glyph(k, 8), { id: 'z-' + k }));
+}
+</script>
+</body>
+</html>

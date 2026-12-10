@@ -106,6 +106,7 @@ data class DirectorySession(
     val queuedReason: String? = null, val queuedActive: Int? = null, val queuedLimit: Int? = null,
     /** Of [queuedActive], the slots background jobs hold; beside `runner_at_capacity` only ([QueuedCapacity]). */
     val queuedHeldByJobs: Int? = null,
+    val queuedSubagents: Int? = null,
     /** Beside queuedReason `runner_updating` only, kept as the JSON it came as and read by [QueuedRunnerUpdate.of]. */
     val queuedRunnerUpdate: JsonElement? = null,
     /** Beside a capacity gate: whether Run now can start this queued message over the limit, and the server's sentence where it
@@ -275,6 +276,13 @@ internal fun DirectorySession.isWorkingForList() = when (phase) {
     else -> status == "RUNNING" || status == "PENDING"
 } || (status == "FAILED" && retryAt != null)
 
+/** Executing now, rather than queued or waiting to retry: leads the Working section ahead of queued rows (web `sessionIsRunning`). */
+internal fun DirectorySession.isRunningForList() = when (phase) {
+    "RUNNING" -> true
+    "PENDING", "IDLE" -> false
+    else -> status == "RUNNING"
+}
+
 /** [tagFiltered]: the list is narrowed to one tag, so Open draws no Pinned section. */
 fun directoryGroups(sessions: List<DirectorySession>, view: SessionView, grouping: Grouping,
     now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), tagFiltered: Boolean = false): List<SessionGroup> {
@@ -305,7 +313,10 @@ fun directoryGroups(sessions: List<DirectorySession>, view: SessionView, groupin
     val buckets = sorted.groupBy(::bucket)
     return listOfNotNull(buckets[0]?.let { SessionGroup("time:0", recencyTitles[0], it) },
         buckets[NEEDS_YOU_BUCKET]?.let { SessionGroup(NEEDS_YOU_GROUP, "Needs you", it) },
-        buckets[WORKING_BUCKET]?.let { SessionGroup(WORKING_GROUP, "Working", it) }) +
+        buckets[WORKING_BUCKET]?.let { items ->
+            val (running, queued) = items.partition { it.isRunningForList() }
+            SessionGroup(WORKING_GROUP, "Working", running + queued)
+        }) +
         (1 until recencyTitles.size).mapNotNull { i -> buckets[i]?.let { SessionGroup("time:$i", recencyTitles[i], it) } }
 }
 

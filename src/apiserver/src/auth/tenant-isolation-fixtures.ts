@@ -250,6 +250,11 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: 'true' } } });
     const turnId = randomUUID();
     await db.conversationTurn.create({ data: { id: turnId, sessionId, seq: 2, clientTurnId: `census-queued-${turnId}`, content: 'queued' } });
+    // A SubAgent run of the session that has ended: what POST /sessions/:id/subagents/:runId/stop names. Ended, so the
+    // owner's own stop is answered past the lookup (applied: false) and writes nothing.
+    const { id: subagentRunId } = await db.subagentRun.create({ data: {
+      ownerId, sessionId, toolUseId: 'toolu_census_subagent', type: 'general', definitionSource: 'builtin', decision: {}, status: 'DONE',
+    }, select: { id: true } });
     // A file the run changed, and one it wrote under its uploads and mentioned, as a runner leaves them.
     const artifactPath = `/census/.orbit/uploads/${sessionId}/census.txt`;
     await db.session.update({ where: { id: sessionId }, data: { changedFiles: [{ path: 'census.txt', status: 'M' }] } });
@@ -818,6 +823,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       evidenceSessionId,
       approvalId,
       turnId,
+      subagentRunId,
       eventId,
       eventSeq: 1,
       replyEventSeq: 2,

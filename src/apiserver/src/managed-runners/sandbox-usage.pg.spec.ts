@@ -226,7 +226,8 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     assert.deepEqual((await control.accountList(them)).map((row) => row.id), [theirs.id]);
     assert.deepEqual((await control.usage(them, w.clock.now)).sandboxes.map((row) => row.sandboxId), [theirs.id]);
     assert.equal((await control.usage(me, w.clock.now)).sandboxes.some((row) => row.sandboxId === theirs.id), false);
-    for (const work of [control.history(them, sandbox.id), control.history(me, theirs.id), control.history(me, randomUUID())]) {
+    // One read at a time: three started at once leave the later refusals unhandled while the first is awaited.
+    for (const work of [() => control.history(them, sandbox.id), () => control.history(me, theirs.id), () => control.history(me, randomUUID())]) {
       await assert.rejects(work, (error: { getStatus?: () => number; message?: string }) => error.getStatus?.() === 404 && error.message === 'sandbox not found');
     }
     assert.equal((await control.history(them, theirs.id))[0].kind, 'CREATED', 'its own it reads');

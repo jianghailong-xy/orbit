@@ -321,6 +321,18 @@ test('only a v* tag push publishes, and only after the supply chain has verified
   assert.match(r2Upload, /node scripts\/sparkle-appcast\.mjs merge --feed "\$feed"/);
   assert.match(r2Upload, /--if-match "\$etag"/);
   assert.match(r2Upload, /--if-none-match "\*"/);
+  const r2Clients = step('r2-publish', 'Upload Android APK and clients manifest to Cloudflare R2');
+  assert.match(r2Clients, /AWS_REQUEST_CHECKSUM_CALCULATION: when_required/);
+  assert.match(r2Clients, /AWS_RESPONSE_CHECKSUM_VALIDATION: when_required/);
+  assert.match(r2Clients, /application\/vnd\.android\.package-archive/);
+  assert.match(r2Clients, /--cache-control "public, max-age=31536000, immutable"/);
+  assert.match(r2Clients, /node scripts\/android-feed\.mjs merge/);
+  assert.match(r2Clients, /--key android\/feed\.json --body "\$android_feed_merged"/);
+  assert.match(r2Clients, /node scripts\/clients-manifest\.mjs merge/);
+  assert.match(r2Clients, /--key clients\.json --body "\$merged"/);
+  assert.match(r2Clients, /--cache-control "public, max-age=60"/);
+  assert.match(r2Clients, /--if-match "\$etag"/);
+  assert.match(r2Clients, /--if-none-match "\*"/);
   // publish mirrors that entry into gh-pages as it stands at publish time, and merges again if it lost a race.
   const merge = step('publish', 'Merge the appcast into GitHub Pages');
   assert.match(merge, /git clone --quiet --depth 1 --branch gh-pages/);
@@ -468,6 +480,10 @@ test('the supply chain generates, verifies and attests before anything can be pu
   assert.doesNotMatch(job('publish'), /id-token: write|attestations: write|secrets\.[A-Z_]/);
   // A failed verification fails the job, which skips publish through needs.
   assert.match(job('supply-chain'), /^    if: always\(\) .*needs\.dmg\.result == 'success'$/m);
+  // A failed Android build still outputs skip=false from its preflight step; Download the Android build
+  // must check android-build succeeded so an Android flake never crashes supply-chain or blocks macOS/R2.
+  assert.match(step('supply-chain', 'Download the Android build'),
+    /^        if: needs\.android-build\.result == 'success' && needs\.android-build\.outputs\.skip == 'false'$/m);
 });
 
 test('every workflow uses least privilege and pins every action to a full commit', () => {
