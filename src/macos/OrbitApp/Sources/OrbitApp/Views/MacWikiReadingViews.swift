@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 import OrbitKit
 
@@ -12,6 +13,7 @@ import OrbitKit
 
 struct MacWikiDocPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     let doc: WikiDoc
     let github: String?
     let written: (written: Int, total: Int)?
@@ -37,11 +39,22 @@ struct MacWikiDocPage: View {
     }
 
     private var markedRows: [String] {
-        (doc.sections ?? []).flatMap { sec in
-            (sec.blocks ?? []).enumerated().compactMap { b, block in
-                (block.sentences ?? []).contains { WikiDocLogic.mark($0) != nil } ? "\(sec.key).\(b)" : nil
+        var seen: Set<String> = []
+        var out: [String] = []
+        for sec in doc.sections ?? [] {
+            for group in sectionGroups(for: sec) {
+                let hasMark: Bool
+                switch group {
+                case .prose(let items):
+                    hasMark = items.contains { ($0.block.sentences ?? []).contains { WikiDocLogic.mark($0) != nil } }
+                case .island(_, let block):
+                    hasMark = (block.sentences ?? []).contains { WikiDocLogic.mark($0) != nil }
+                }
+                let id = "\(sec.key).\(group.anchorIndex)"
+                if hasMark, seen.insert(id).inserted { out.append(id) }
             }
         }
+        return out
     }
 
     var body: some View {
@@ -348,10 +361,11 @@ struct MacWikiDocPage: View {
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .padding(.top, 6)
                     } else {
+                        let groups = sectionGroups(for: sec)
                         VStack(alignment: .leading, spacing: 14) {
-                            ForEach(Array((sec.blocks ?? []).enumerated()), id: \.offset) { b, block in
-                                blockView(block, section: sec, index: b)
-                                    .id("\(sec.key).\(b)")
+                            ForEach(groups.indices, id: \.self) { g in
+                                groupView(groups[g], section: sec)
+                                    .id("\(sec.key).\(groups[g].anchorIndex)")
                             }
                         }
                         .padding(.top, 8)
@@ -361,14 +375,81 @@ struct MacWikiDocPage: View {
         }
     }
 
+    private enum WikiDocBlockGroup {
+        case prose([(index: Int, block: WikiDocBlock)])
+        case island(index: Int, block: WikiDocBlock)
+
+        var anchorIndex: Int {
+            switch self {
+            case .prose(let items): return items.first?.index ?? 0
+            case .island(let index, _): return index
+            }
+        }
+    }
+
+    private func sectionGroups(for section: WikiDocSection) -> [WikiDocBlockGroup] {
+        var groups: [WikiDocBlockGroup] = []
+        var pending: [(index: Int, block: WikiDocBlock)] = []
+        func flush() {
+            if !pending.isEmpty {
+                groups.append(.prose(pending))
+                pending = []
+            }
+        }
+        for (index, block) in (section.blocks ?? []).enumerated() {
+            switch block.kind {
+            case .code, .diagram:
+                flush()
+                groups.append(.island(index: index, block: block))
+            default:
+                pending.append((index, block))
+            }
+        }
+        flush()
+        return groups
+    }
+
     @ViewBuilder
-    private func blockView(_ block: WikiDocBlock, section: WikiDocSection, index: Int) -> some View {
+    private func groupView(_ group: WikiDocBlockGroup, section: WikiDocSection) -> some View {
+        switch group {
+        case .prose(let items):
+            let built = Self.buildDocProse(
+                items: items,
+                section: section,
+                docSlug: doc.slug,
+                docNumber: doc.number,
+                notes: notes,
+                openNote: openNote?.n,
+                quoted: quoted,
+                added: added[section.key] ?? []
+            )
+            let renderKey = docProseKey(items: items, sectionKey: section.key)
+            let ask = actions.ask
+            let startsHeading = items.first?.block.kind == .heading
+            MacAttributedSelectableText(
+                attributedText: built.attributed,
+                renderKey: renderKey,
+                fillWidth: true,
+                contextMenuItemProvider: ask.map { askAction in
+                    { charIndex in
+                        guard let request = Self.askRequest(at: charIndex, in: built.askRanges) else { return nil }
+                        return MacWikiContextMenuTarget.makeItem(
+                            title: WikiChatCopy.ask,
+                            systemImage: "ellipsis.bubble"
+                        ) { askAction(request) }
+                    }
+                }
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, startsHeading ? 8 : 0)
+        case .island(_, let block):
+            islandView(block)
+        }
+    }
+
+    @ViewBuilder
+    private func islandView(_ block: WikiDocBlock) -> some View {
         switch block.kind {
-        case .heading:
-            Text(block.text ?? "")
-                .font(.orbitWikiSubHeading)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-                .padding(.top, 8)
         case .code:
             HorizontalScrollView(showsIndicators: false) {
                 Text(block.text ?? "")
@@ -384,102 +465,234 @@ struct MacWikiDocPage: View {
                 .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
         case .diagram:
             WikiDiagram(source: block.text ?? "")
-        case .item:
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("•").foregroundStyle(OrbitTokens.Palette.text2)
-                Text(paragraph(block, section: section, index: index))
-                    .font(.orbitWikiProse)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .lineSpacing(7)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            .padding(.leading, 8)
-            .modifier(MacWikiDocAskModifier(request: askRequest(block, section: section), ask: actions.ask))
         default:
-            Text(paragraph(block, section: section, index: index))
-                .font(.orbitWikiProse)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-                .lineSpacing(7)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .modifier(MacWikiDocAskModifier(request: askRequest(block, section: section), ask: actions.ask))
+            EmptyView()
         }
     }
 
-    private func askRequest(_ block: WikiDocBlock, section: WikiDocSection) -> WikiChatAskRequest? {
-        let sentences = (block.sentences ?? []).compactMap { sentence -> WikiChatLogic.AskSentence? in
-            guard let id = sentence.id, !id.isEmpty else { return nil }
-            return WikiChatLogic.AskSentence(id: id, section: section.key, text: sentence.text, notes: sentence.notes ?? [])
+    private func docProseKey(items: [(index: Int, block: WikiDocBlock)], sectionKey: String) -> Int {
+        var hasher = Hasher()
+        hasher.combine(doc.slug)
+        hasher.combine(sectionKey)
+        hasher.combine(openNote?.n)
+        hasher.combine(quoted)
+        hasher.combine(added[sectionKey])
+        hasher.combine(colorScheme)
+        for item in items {
+            hasher.combine(item.index)
+            hasher.combine(item.block.kind.rawValue)
+            hasher.combine(item.block.text)
+            for s in item.block.sentences ?? [] {
+                hasher.combine(s.id)
+                hasher.combine(s.text)
+                hasher.combine(s.notes)
+                hasher.combine(WikiDocLogic.mark(s)?.label)
+            }
         }
-        guard !sentences.isEmpty else { return nil }
-        return WikiChatAskRequest(docSlug: doc.slug,
-                                  place: WikiChatLogic.place(doc: doc.number ?? doc.slug, section: "\(section.number ?? 0)"),
-                                  sentences: sentences)
+        return hasher.finalize()
     }
 
-    private func paragraph(_ block: WikiDocBlock, section: WikiDocSection, index: Int) -> AttributedString {
-        var out = AttributedString()
-        for (s, sentence) in (block.sentences ?? []).enumerated() {
+    static func askRequest(at charIndex: Int, in ranges: [(range: NSRange, request: WikiChatAskRequest)]) -> WikiChatAskRequest? {
+        if let hit = ranges.first(where: { NSLocationInRange(charIndex, $0.range) }) {
+            return hit.request
+        }
+        if let edge = ranges.first(where: { charIndex == NSMaxRange($0.range) }) {
+            return edge.request
+        }
+        return ranges.first?.request
+    }
+
+    /// Builds one coalesced `NSAttributedString` for a run of flowable `WikiDocBlock`s so desktop
+    /// readers can select across subheadings, paragraphs, and bullets in one drag, while retaining
+    /// per-block ranges for the right-click `Ask` menu.
+    static func buildDocProse(
+        items: [(index: Int, block: WikiDocBlock)],
+        section: WikiDocSection,
+        docSlug: String,
+        docNumber: String?,
+        notes: [Int: WikiDocFootnote],
+        openNote: Int?,
+        quoted: Set<String>,
+        added: Set<String>
+    ) -> (attributed: NSAttributedString, askRanges: [(range: NSRange, request: WikiChatAskRequest)]) {
+        let out = NSMutableAttributedString()
+        var askRanges: [(NSRange, WikiChatAskRequest)] = []
+
+        for (pos, entry) in items.enumerated() {
+            let block = entry.block
+            let blockStart = out.length
+            let para = NSMutableParagraphStyle()
+            para.lineSpacing = 7
+
+            if block.kind == .heading {
+                para.paragraphSpacingBefore = pos == 0 ? 0 : 22
+                let text = (block.text ?? "").replacingOccurrences(of: "\n", with: "\u{2028}")
+                out.append(NSAttributedString(string: text, attributes: [
+                    .font: NSFont.orbitWikiSubHeading,
+                    .foregroundColor: NSColor.orbitText1,
+                    .paragraphStyle: para,
+                ]))
+            } else {
+                para.paragraphSpacingBefore = pos == 0 ? 0 : 14
+                if block.kind == .item {
+                    let bullet = NSMutableAttributedString(string: "•", attributes: [
+                        .font: NSFont.orbitWikiProse,
+                        .foregroundColor: NSColor.orbitText2,
+                    ])
+                    let indentBase: CGFloat = 8
+                    let tabStop = indentBase + ceil(bullet.size().width) + 8
+                    para.firstLineHeadIndent = indentBase
+                    para.headIndent = tabStop
+                    para.tabStops = [NSTextTab(textAlignment: .left, location: tabStop, options: [:])]
+                    para.defaultTabInterval = tabStop - indentBase
+                    bullet.append(NSAttributedString(string: "\t", attributes: [
+                        .font: NSFont.orbitWikiProse,
+                        .orbitMarkerTab: true,
+                    ]))
+                    bullet.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: bullet.length))
+                    out.append(bullet)
+                }
+                appendDocSentences(
+                    block: block,
+                    sectionKey: section.key,
+                    blockIndex: entry.index,
+                    para: para,
+                    notes: notes,
+                    openNote: openNote,
+                    quoted: quoted,
+                    added: added,
+                    into: out
+                )
+                let blockEnd = out.length
+                let sentences = (block.sentences ?? []).compactMap { sentence -> WikiChatLogic.AskSentence? in
+                    guard let id = sentence.id, !id.isEmpty else { return nil }
+                    return WikiChatLogic.AskSentence(id: id, section: section.key, text: sentence.text, notes: sentence.notes ?? [])
+                }
+                if !sentences.isEmpty, blockEnd > blockStart {
+                    let req = WikiChatAskRequest(
+                        docSlug: docSlug,
+                        place: WikiChatLogic.place(doc: docNumber ?? docSlug, section: "\(section.number ?? 0)"),
+                        sentences: sentences
+                    )
+                    askRanges.append((NSRange(location: blockStart, length: blockEnd - blockStart), req))
+                }
+            }
+
+            if pos < items.count - 1 {
+                let nlFont: NSFont = block.kind == .heading ? .orbitWikiSubHeading : .orbitWikiProse
+                out.append(NSAttributedString(string: "\n", attributes: [.font: nlFont, .paragraphStyle: para]))
+            }
+        }
+        return (out, askRanges)
+    }
+
+    private static func appendDocSentences(
+        block: WikiDocBlock,
+        sectionKey: String,
+        blockIndex: Int,
+        para: NSParagraphStyle,
+        notes: [Int: WikiDocFootnote],
+        openNote: Int?,
+        quoted: Set<String>,
+        added: Set<String>,
+        into out: NSMutableAttributedString
+    ) {
+        let sentences = block.sentences ?? []
+        for (s, sentence) in sentences.enumerated() {
             let mark = WikiDocLogic.mark(sentence)
-            var words = AttributedString()
+            let words = NSMutableAttributedString()
             for segment in WikiArticleLogic.segments(sentence.text) {
-                var run = AttributedString(segment.text)
+                let piece = segment.text.replacingOccurrences(of: "\n", with: "\u{2028}")
+                var attrs: [NSAttributedString.Key: Any] = [
+                    .foregroundColor: NSColor.orbitText1,
+                    .paragraphStyle: para,
+                ]
                 switch segment.kind {
                 case .code:
-                    run.inlinePresentationIntent = .code
-                    run[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitWikiCode
-                    run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = OrbitTokens.Palette.bgSunken
-                case .strong: run.inlinePresentationIntent = .stronglyEmphasized
-                case .text:   break
+                    attrs[.font] = NSFont.orbitWikiCode
+                    attrs[.backgroundColor] = NSColor.orbitBgSunken
+                case .strong:
+                    attrs[.font] = NSFont.orbitWikiProseStrong
+                case .text:
+                    attrs[.font] = NSFont.orbitWikiProse
                 }
-                words += run
+                words.append(NSAttributedString(string: piece, attributes: attrs))
             }
+            let fullWords = NSRange(location: 0, length: words.length)
             switch mark {
             case .unsourced?:
-                words[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = OrbitTokens.Palette.warningSolid.opacity(0.14)
+                words.addAttribute(.backgroundColor, value: NSColor.orbitWarningSolid.withAlphaComponent(0.14), range: fullWords)
             case .unverified?:
-                words[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] = Text.LineStyle(pattern: .solid, color: OrbitTokens.Palette.errorSolid)
+                words.addAttributes([
+                    .underlineStyle: NSUnderlineStyle.single.rawValue,
+                    .underlineColor: NSColor.orbitErrorSolid,
+                ], range: fullWords)
             case .withdrawn?:
-                words[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] = Text.LineStyle(pattern: .solid, color: OrbitTokens.Palette.text3)
-                words[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = OrbitTokens.Palette.text3
+                words.addAttributes([
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .strikethroughColor: NSColor.orbitText3,
+                    .foregroundColor: NSColor.orbitText3,
+                ], range: fullWords)
             case nil:
                 break
             }
-            if openNote.map({ sentence.notes?.contains($0.n) ?? false }) ?? false {
-                words[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = OrbitTokens.Palette.brandTint
+            if let openNote, sentence.notes?.contains(openNote) == true {
+                words.addAttribute(.backgroundColor, value: NSColor.orbitBrandTint, range: fullWords)
             }
             if let id = sentence.id, quoted.contains(id) {
-                words[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = Color.yellow.opacity(0.32)
+                words.addAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.32), range: fullWords)
             }
-            if added[section.key]?.contains(WikiDocPage.sentenceKey(sentence.text)) == true {
-                words[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] = Text.LineStyle(pattern: .solid, color: OrbitTokens.Palette.successSolid)
+            if added.contains(WikiDocPage.sentenceKey(sentence.text)) {
+                words.addAttributes([
+                    .underlineStyle: NSUnderlineStyle.single.rawValue,
+                    .underlineColor: NSColor.orbitSuccessSolid,
+                ], range: fullWords)
             }
-            out += words
+            out.append(words)
+
             for n in sentence.notes ?? [] {
-                var number = AttributedString(WikiDocCopy.noteLabel(n))
-                number.link = Self.url(n: n)
-                number[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitBadge
-                number[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = 6
-                if let note = notes[n], note.verdict != .verified {
-                    number[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = OrbitTokens.Palette.errorSolid
-                } else {
-                    number[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = OrbitTokens.Palette.text2
-                }
-                out += number
+                let color: NSColor = (notes[n]?.verdict != .verified && notes[n] != nil) ? .orbitErrorSolid : .orbitText2
+                var attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.orbitBadge,
+                    .baselineOffset: CGFloat(6),
+                    .foregroundColor: color,
+                    .paragraphStyle: para,
+                ]
+                if let url = Self.url(n: n) { attrs[.link] = url }
+                out.append(NSAttributedString(string: WikiDocCopy.noteLabel(n), attributes: attrs))
             }
             if let mark {
-                var label = AttributedString(" \(mark.label) ")
-                label.link = Self.url(mark: WikiDocOpenMark(section: section.key, block: index, sentence: s))
-                label[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitBadge.weight(.semibold)
-                label[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = WikiDocMarkLabel.color(mark)
-                label[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = WikiDocMarkLabel.color(mark).opacity(0.14)
-                out += AttributedString(" ")
-                out += label
+                let color = Self.nsMarkColor(mark)
+                out.append(NSAttributedString(string: " ", attributes: [
+                    .font: NSFont.orbitWikiProse,
+                    .paragraphStyle: para,
+                ]))
+                var attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.orbitBadgeSemibold,
+                    .foregroundColor: color,
+                    .backgroundColor: color.withAlphaComponent(0.14),
+                    .paragraphStyle: para,
+                ]
+                if let url = Self.url(mark: WikiDocOpenMark(section: sectionKey, block: blockIndex, sentence: s)) {
+                    attrs[.link] = url
+                }
+                out.append(NSAttributedString(string: " \(mark.label) ", attributes: attrs))
             }
-            out += AttributedString(" ")
+            if s < sentences.count - 1 {
+                out.append(NSAttributedString(string: " ", attributes: [
+                    .font: NSFont.orbitWikiProse,
+                    .paragraphStyle: para,
+                ]))
+            }
         }
-        return out
+    }
+
+    private static func nsMarkColor(_ mark: WikiDocLogic.Mark) -> NSColor {
+        switch mark {
+        case .unsourced: return .systemOrange
+        case .unverified: return .systemRed
+        case .withdrawn: return .secondaryLabelColor
+        }
     }
 
     private func markNote(_ mark: WikiDocOpenMark) -> WikiDocLogic.MarkNote? {
@@ -685,20 +898,24 @@ private final class MacWikiHeadingTops {
     var sectionShown: String?
 }
 
-private struct MacWikiDocAskModifier: ViewModifier {
-    let request: WikiChatAskRequest?
-    let ask: ((WikiChatAskRequest) -> Void)?
+/// Retains the action closure for an AppKit `NSMenuItem` inserted into a `MacSelectableTextView`'s
+/// right-click menu (used by `MacWikiDocPage` to preserve per-paragraph `Ask`).
+private final class MacWikiContextMenuTarget: NSObject {
+    private let action: () -> Void
 
-    func body(content: Content) -> some View {
-        if let request, let ask {
-            content.contextMenu {
-                Button { ask(request) } label: {
-                    Label(WikiChatCopy.ask, systemImage: "ellipsis.bubble")
-                }
-            }
-        } else {
-            content
-        }
+    private init(_ action: @escaping () -> Void) {
+        self.action = action
+    }
+
+    @objc private func invoke() { action() }
+
+    static func makeItem(title: String, systemImage: String, action: @escaping () -> Void) -> NSMenuItem {
+        let target = MacWikiContextMenuTarget(action)
+        let item = NSMenuItem(title: title, action: #selector(invoke), keyEquivalent: "")
+        item.target = target
+        item.representedObject = target
+        item.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: title)
+        return item
     }
 }
 
@@ -706,6 +923,7 @@ private struct MacWikiDocAskModifier: ViewModifier {
 
 struct MacWikiArticlePage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     let article: WikiArticle
     let entries: [WikiEntry]?
     var detail: (String) -> WikiEntryDetail? = { _ in nil }
@@ -736,28 +954,16 @@ struct MacWikiArticlePage: View {
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .padding(.top, 10)
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(article.blocks.enumerated()), id: \.offset) { index, block in
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let heading = block.heading, !heading.isEmpty {
-                                Text(heading)
-                                    .font(.orbitWikiSectionHeading)
-                                    .foregroundStyle(OrbitTokens.Palette.text1)
-                                    .padding(.top, 18)
-                                    .padding(.bottom, 6)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
-                            }
-                            Text(paragraph(block, index: index))
-                                .font(.orbitWikiProse)
-                                .foregroundStyle(OrbitTokens.Palette.text1)
-                                .lineSpacing(7)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                        }
-                    }
+                if !article.blocks.isEmpty {
+                    let startsWithHeading = !(article.blocks.first?.heading?.isEmpty ?? true)
+                    MacAttributedSelectableText(
+                        attributedText: Self.buildArticleProse(blocks: article.blocks, open: open),
+                        renderKey: articleProseKey(),
+                        fillWidth: true
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, startsWithHeading ? 36 : 18)
                 }
-                .padding(.top, 18)
 
                 if !article.footnotes.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -864,34 +1070,102 @@ struct MacWikiArticlePage: View {
         return out
     }
 
-    private func paragraph(_ block: WikiArticleBlock, index: Int) -> AttributedString {
-        var out = AttributedString()
-        for (s, sentence) in block.sentences.enumerated() {
-            var words = AttributedString()
-            for segment in WikiArticleLogic.segments(sentence.text) {
-                var run = AttributedString(segment.text)
-                switch segment.kind {
-                case .code:
-                    run.inlinePresentationIntent = .code
-                    run[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitWikiCode
-                    run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = OrbitTokens.Palette.bgSunken
-                case .strong: run.inlinePresentationIntent = .stronglyEmphasized
-                case .text:   break
+    private func articleProseKey() -> Int {
+        var hasher = Hasher()
+        hasher.combine(article.topic.slug)
+        hasher.combine(article.part)
+        hasher.combine(open?.block)
+        hasher.combine(open?.sentence)
+        hasher.combine(open?.n)
+        hasher.combine(colorScheme)
+        for block in article.blocks {
+            hasher.combine(block.heading)
+            for s in block.sentences {
+                hasher.combine(s.text)
+                hasher.combine(s.notes)
+            }
+        }
+        return hasher.finalize()
+    }
+
+    /// Coalesces all `WikiArticleBlock` headings and paragraphs into one `NSAttributedString` so
+    /// desktop readers can drag-select across an entire article in one gesture.
+    static func buildArticleProse(blocks: [WikiArticleBlock], open: WikiOpenNote?) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        for (index, block) in blocks.enumerated() {
+            var precededByHeading = false
+            if let heading = block.heading, !heading.isEmpty {
+                let isFirst = out.length == 0
+                if !isFirst {
+                    let prevPara = out.attribute(.paragraphStyle, at: out.length - 1, effectiveRange: nil) as? NSParagraphStyle
+                        ?? NSParagraphStyle.default
+                    out.append(NSAttributedString(string: "\n", attributes: [
+                        .font: NSFont.orbitWikiProse,
+                        .paragraphStyle: prevPara,
+                    ]))
                 }
-                words += run
+                let hPara = NSMutableParagraphStyle()
+                hPara.lineSpacing = 4
+                hPara.paragraphSpacingBefore = isFirst ? 0 : 32
+                let cleanHeading = heading.replacingOccurrences(of: "\n", with: "\u{2028}")
+                out.append(NSAttributedString(string: cleanHeading, attributes: [
+                    .font: NSFont.orbitWikiSectionHeading,
+                    .foregroundColor: NSColor.orbitText1,
+                    .paragraphStyle: hPara,
+                    .orbitSectionDivider: true,
+                ]))
+                precededByHeading = true
             }
-            if open?.block == index && open?.sentence == s {
-                words[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = OrbitTokens.Palette.brandTint
+            if out.length > 0 {
+                let nlPara = out.attribute(.paragraphStyle, at: out.length - 1, effectiveRange: nil) as? NSParagraphStyle
+                    ?? NSParagraphStyle.default
+                let nlFont: NSFont = precededByHeading ? .orbitWikiSectionHeading : .orbitWikiProse
+                out.append(NSAttributedString(string: "\n", attributes: [.font: nlFont, .paragraphStyle: nlPara]))
             }
-            out += words
-            for n in sentence.notes {
-                var mark = AttributedString(WikiArticleCopy.noteLabel(n))
-                mark.link = Self.url(n: n, block: index, sentence: s)
-                mark[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitBadge
-                mark[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = 6
-                out += mark
+            let para = NSMutableParagraphStyle()
+            para.lineSpacing = 7
+            para.paragraphSpacingBefore = out.length == 0 ? 0 : 14
+            for (s, sentence) in block.sentences.enumerated() {
+                let words = NSMutableAttributedString()
+                for segment in WikiArticleLogic.segments(sentence.text) {
+                    let piece = segment.text.replacingOccurrences(of: "\n", with: "\u{2028}")
+                    var attrs: [NSAttributedString.Key: Any] = [
+                        .foregroundColor: NSColor.orbitText1,
+                        .paragraphStyle: para,
+                    ]
+                    switch segment.kind {
+                    case .code:
+                        attrs[.font] = NSFont.orbitWikiCode
+                        attrs[.backgroundColor] = NSColor.orbitBgSunken
+                    case .strong:
+                        attrs[.font] = NSFont.orbitWikiProseStrong
+                    case .text:
+                        attrs[.font] = NSFont.orbitWikiProse
+                    }
+                    words.append(NSAttributedString(string: piece, attributes: attrs))
+                }
+                if open?.block == index && open?.sentence == s {
+                    words.addAttribute(.backgroundColor, value: NSColor.orbitBrandTint,
+                                       range: NSRange(location: 0, length: words.length))
+                }
+                out.append(words)
+                for n in sentence.notes {
+                    var attrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.orbitBadge,
+                        .baselineOffset: CGFloat(6),
+                        .foregroundColor: NSColor.orbitBrand,
+                        .paragraphStyle: para,
+                    ]
+                    if let url = Self.url(n: n, block: index, sentence: s) { attrs[.link] = url }
+                    out.append(NSAttributedString(string: WikiArticleCopy.noteLabel(n), attributes: attrs))
+                }
+                if s < block.sentences.count - 1 {
+                    out.append(NSAttributedString(string: " ", attributes: [
+                        .font: NSFont.orbitWikiProse,
+                        .paragraphStyle: para,
+                    ]))
+                }
             }
-            out += AttributedString(" ")
         }
         return out
     }
