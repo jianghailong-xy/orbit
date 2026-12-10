@@ -3948,7 +3948,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2273 adds the nullable `managed_runner.volume_initialized_at` TIMESTAMPTZ(3) column only
       // (catalog-only, IF NOT EXISTS). No row is written, and no preserved relation, trigger,
       // function, or DONE fence is named. Renumbered from 2267 above origin/main's 2267-2272.
-      '2273_managed_runner_volume_initialized_at'],
+      '2273_managed_runner_volume_initialized_at',
+      // 2274 widens three CHECK constraints on `wiki_changeset_op` (0311 applied_by_mode_op_chk,
+      // 0312 verification_op_chk, 0488 answers_challenge_op_chk) to admit `retire` and `supersede`;
+      // catalog-only, idempotent DROP IF EXISTS + ADD CONSTRAINT, no row written, and no preserved
+      // relation, trigger, function, or DONE fence is named.
+      '2274_wiki_reversible_lifecycle_checks'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
