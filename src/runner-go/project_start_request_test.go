@@ -732,3 +732,113 @@ func TestProjectRequestStartWithoutALineSendsNone(t *testing.T) {
 		t.Fatal("a line that is neither PROJECT_BRANCH nor MAIN was accepted")
 	}
 }
+
+// A coordinator suggests the project's landing policy at Start: the tool offers it, says when to
+// send it, and forwards it trimmed to the fields the server reads; the CLI sends the same body.
+func TestProjectRequestStartOffersAndForwardsALandingPolicy(t *testing.T) {
+	tools := toolDescriptors(false, false)
+	props := mcpToolProps(tools, "project_request_start")
+	policy, ok := props["landingPolicy"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("project_request_start does not take landingPolicy: %#v", props)
+	}
+	policyProps, _ := policy["properties"].(map[string]interface{})
+	for _, want := range []string{"policyText", "authority", "hardGuardrails", "upstreamRef"} {
+		if _, ok := policyProps[want]; !ok {
+			t.Fatalf("landingPolicy has no %q: %#v", want, policyProps)
+		}
+	}
+	if required, _ := policy["required"].([]string); strings.Join(required, ",") != "policyText" {
+		t.Fatalf("landingPolicy requires %v, want policyText", required)
+	}
+	description := mcpToolDescription(tools, "project_request_start")
+	for _, want := range []string{"repository-backed project", "send a landingPolicy", "legacy mergeCheckCommand"} {
+		if !strings.Contains(description, want) {
+			t.Fatalf("project_request_start's description does not say %q: %q", want, description)
+		}
+	}
+
+	srv, seen := startRequestServer(t, http.StatusCreated, startRequestFiledBody)
+	configureCLITestRunner(t, srv.URL)
+	t.Setenv("ORBIT_SESSION_ID", "sess-1")
+	t.Setenv("ORBIT_SERVICE_TOKEN", "")
+	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1"}
+	res := mcp.callTool("project_request_start", map[string]interface{}{
+		"projectId": "proj-1", "line": "PROJECT_BRANCH", "maxConcurrentTasks": float64(3), "why": "ready",
+		"landingPolicy": map[string]interface{}{
+			"policyText":  "  Run the unit suites; land when green.  ",
+			"authority":   "AUTOMATIC",
+			"upstreamRef": "refs/heads/main",
+			"hardGuardrails": []interface{}{
+				map[string]interface{}{"kind": "SHELL", "name": " Unit ", "command": " npm test ", "extra": 1},
+				map[string]interface{}{"kind": "REQUIRE_GITHUB_PR", "name": "ignored"},
+			},
+			"unknown": "dropped",
+		},
+	})
+	if res["isError"] == true {
+		t.Fatalf("project_request_start returned an error: %s", toolText(t, res))
+	}
+	want := `{"authority":"AUTOMATIC","hardGuardrails":[{"command":"npm test","kind":"SHELL","name":"Unit"},` +
+		`{"kind":"REQUIRE_GITHUB_PR"}],"policyText":"Run the unit suites; land when green.","upstreamRef":"refs/heads/main"}`
+	if got, _ := json.Marshal((*seen)[0].body["landingPolicy"]); string(got) != want {
+		t.Fatalf("project_request_start sent landingPolicy\n got %s\nwant %s", got, want)
+	}
+	if _, sent := (*seen)[0].body["mergeCheckCommand"]; sent {
+		t.Fatalf("a merge check nobody suggested was sent: %#v", (*seen)[0].body)
+	}
+
+	var out bytes.Buffer
+	if err := cmdProjectCLI([]string{
+		"request-start", "proj-1", "--line", "PROJECT_BRANCH", "--max-concurrent-tasks", "3", "--why", "ready",
+		"--landing-policy", `{"policyText":"Run the unit suites; land when green.","authority":"AUTOMATIC",` +
+			`"upstreamRef":"refs/heads/main","hardGuardrails":[{"kind":"SHELL","name":"Unit","command":"npm test"},` +
+			`{"kind":"REQUIRE_GITHUB_PR"}]}`,
+	}, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal((*seen)[1].body["landingPolicy"]); string(got) != want {
+		t.Fatalf("--landing-policy sent landingPolicy\n got %s\nwant %s", got, want)
+	}
+}
+
+// A landing policy the server would only refuse costs no round trip.
+func TestProjectRequestStartRefusesABadLandingPolicyBeforeARoundTrip(t *testing.T) {
+	srv, seen := startRequestServer(t, http.StatusCreated, startRequestFiledBody)
+	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1"}
+	for name, case_ := range map[string]struct {
+		policy interface{}
+		says   string
+	}{
+		"not an object":         {[]interface{}{"x"}, "landingPolicy must be an object"},
+		"no words":              {map[string]interface{}{"policyText": "  "}, "policyText is required"},
+		"too many words":        {map[string]interface{}{"policyText": strings.Repeat("a", maxLandingPolicyText+1)}, "at most 16000"},
+		"an unknown authority":  {map[string]interface{}{"policyText": "x", "authority": "SOMETIMES"}, "authority must be AUTOMATIC"},
+		"a short ref":           {map[string]interface{}{"policyText": "x", "upstreamRef": "main"}, "full branch ref"},
+		"guardrails not a list": {map[string]interface{}{"policyText": "x", "hardGuardrails": "npm test"}, "must be an array"},
+		"an unknown kind": {map[string]interface{}{"policyText": "x",
+			"hardGuardrails": []interface{}{map[string]interface{}{"kind": "LINT"}}}, "hardGuardrails[0].kind"},
+		"a nameless shell": {map[string]interface{}{"policyText": "x",
+			"hardGuardrails": []interface{}{map[string]interface{}{"kind": "SHELL", "command": "npm test"}}}, "hardGuardrails[0].name"},
+		"a shell with no command": {map[string]interface{}{"policyText": "x",
+			"hardGuardrails": []interface{}{map[string]interface{}{"kind": "SHELL", "name": "Unit"}}}, "hardGuardrails[0].command"},
+		"a cwd that climbs": {map[string]interface{}{"policyText": "x",
+			"hardGuardrails": []interface{}{map[string]interface{}{"kind": "SHELL", "name": "U", "command": "c", "cwd": "a/../.."}}}, "cwd must be a relative path"},
+		"an exit code out of range": {map[string]interface{}{"policyText": "x",
+			"hardGuardrails": []interface{}{map[string]interface{}{"kind": "SHELL", "name": "U", "command": "c", "expectedExitCode": float64(300)}}}, "expectedExitCode"},
+	} {
+		res := mcp.callTool("project_request_start", map[string]interface{}{
+			"projectId": "proj-1", "line": "PROJECT_BRANCH", "maxConcurrentTasks": float64(3), "why": "ready",
+			"landingPolicy": case_.policy,
+		})
+		if res["isError"] != true {
+			t.Fatalf("%s: project_request_start accepted %#v", name, case_.policy)
+		}
+		if text := toolText(t, res); !strings.Contains(text, case_.says) {
+			t.Fatalf("%s: refusal %q does not say %q", name, text, case_.says)
+		}
+	}
+	if len(*seen) != 0 {
+		t.Fatalf("a bad landing policy reached the server %d times", len(*seen))
+	}
+}

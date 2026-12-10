@@ -569,6 +569,7 @@ test('the detail read reports progress without loading the project’s tasks', a
     projectRuling: { findMany: async () => [] },
     projectSettingChange: { findMany: async () => [] },
     projectTextTranslation: { findUnique: async () => null },
+    projectLandingPolicy: { findUnique: async () => null },
     projectTaskStatusCount: {
       findMany: async (args: any) => {
         tallyArgs = args;
@@ -646,6 +647,7 @@ test('the detail read serves the authored criteria and no second representation 
     projectRuling: { findMany: async () => [] },
     projectSettingChange: { findMany: async () => [] },
     projectTextTranslation: { findUnique: async () => null },
+    projectLandingPolicy: { findUnique: async () => null },
     projectAcceptanceCriterionDefinition: {
       findMany: async () => [{ id: CRITERION_A_ID, ordinal: 1, revision: 1, servingTasks: [] }],
     },
@@ -700,6 +702,7 @@ test('the detail item is the authored declaration, with no derived verdict besid
     projectRuling: { findMany: async () => [] },
     projectSettingChange: { findMany: async () => [] },
     projectTextTranslation: { findUnique: async () => null },
+    projectLandingPolicy: { findUnique: async () => null },
     projectAcceptanceCriterionDefinition: {
       findMany: async () => [{ id: CRITERION_A_ID, ordinal: 1, revision: 2, servingTasks: [] }],
     },

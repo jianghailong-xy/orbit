@@ -188,6 +188,8 @@ const headerKeys = (projectUuid: string) => {
     // two `useQuery` calls on one key share a request and a cache line, which is the whole reason
     // the task list reads it rather than being handed it down through three components.
     ['project', id, 'integration'],
+    // Agent-First Landing policy, shared between the overview integration strip and How it runs.
+    ['project-landing-policy', id],
     // The open items, read by the card that draws a coordinator's question to the owner (§5.2).
     // Ahead of the panorama because that is where the card sits: beside the blockers, above the
     // command centre, since both answer "what is standing in this project's way".
@@ -200,7 +202,6 @@ const headerKeys = (projectUuid: string) => {
     // Shared by the overview's manual-start summary and the Run queue; still one cache entry.
     ['project', id, 'panorama', 'ready', 5],
     ['project', id, 'coordinator', 'status'],
-    ['project-landing-policy', id],
     ['project', id, 'panorama', 'blocking', 5],
   ];
 };

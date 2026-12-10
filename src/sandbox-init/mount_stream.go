@@ -85,6 +85,9 @@ type fuseCall struct {
 	interrupted bool
 	rpc         *mountRPC
 	mutations   []uint64 // keep their floor until the FUSE answer has been written
+
+	start               time.Time     // read from the kernel (mount_stats.go)
+	fresh, room, runner time.Duration // waited in fresh(), in begin() for room, and for replies
 }
 
 type rpcOptions struct {
@@ -100,6 +103,7 @@ type mountRPC struct {
 	rpcOptions
 	sent, canceled, done bool
 	reply                *replyBody
+	at                   time.Time // queued for the stream (mount_stats.go)
 }
 
 func (r *mountRPC) mutating() bool {
@@ -145,6 +149,7 @@ type mountDaemon struct {
 	statfs                                 *statfsBody
 	statfsAt                               time.Time
 	proofs                                 chan struct{}
+	stats                                  mountStats
 }
 
 func newMountDaemon(id [16]byte, o openBody, limit int64) *mountDaemon {
@@ -154,6 +159,7 @@ func newMountDaemon(id [16]byte, o openBody, limit int64) *mountDaemon {
 		end: make(chan struct{}), proofs: make(chan struct{}, 4)}
 	d.cond = sync.NewCond(&d.mu)
 	d.cache.addLocals(o.Locals)
+	d.stats.started, d.stats.memoryLimit = time.Now(), limit
 	return d
 }
 
@@ -247,8 +253,12 @@ func (d *mountDaemon) writer(st *mountStream) {
 			r.sent = true
 		}
 		d.mu.Unlock()
-		err := writeMountMsg(st.Conn, &m)
+		b, err := encodeMountMessage(&m)
+		if err == nil {
+			err = writeMountWire(st.Conn, b)
+		}
 		d.mu.Lock()
+		d.stats.bytesUp += uint64(len(b))
 		if err != nil || m.Type == msgTypeEnd {
 			return
 		}
@@ -287,6 +297,7 @@ func (d *mountDaemon) attach(c net.Conn, epoch uint64) *mountStream {
 
 func (d *mountDaemon) start(c net.Conn, received time.Time) {
 	d.mu.Lock()
+	d.stats.opened = received
 	d.attach(c, 1)
 	d.send(mountMessage{Type: msgTypeReady, Body: &readyBody{T2: received.UnixNano(), T3: d.now().UnixNano()}})
 	d.loadTree()
@@ -337,6 +348,12 @@ func (d *mountDaemon) expired(now time.Time) bool {
 }
 
 func (d *mountDaemon) fresh(k *fuseCall) unix.Errno {
+	var waiting time.Time
+	defer func() {
+		if k != nil && !waiting.IsZero() {
+			k.fresh += time.Since(waiting)
+		}
+	}()
 	for {
 		if d.ended || !d.drainUntil.IsZero() {
 			return unix.EIO
@@ -346,6 +363,9 @@ func (d *mountDaemon) fresh(k *fuseCall) unix.Errno {
 		}
 		if !d.confirmed.IsZero() && d.now().Sub(d.confirmed) < mountFreshness {
 			return 0
+		}
+		if waiting.IsZero() {
+			waiting = time.Now()
 		}
 		d.cond.Wait()
 	}
@@ -370,6 +390,12 @@ func (d *mountDaemon) roomFor(r *mountRPC) bool {
 
 func (d *mountDaemon) begin(k *fuseCall, op uint16, b *requestBody, opt rpcOptions) (*mountRPC, unix.Errno) {
 	r := &mountRPC{msg: mountMessage{Type: msgTypeRequest, Op: op, Body: b}, rpcOptions: opt}
+	var waiting time.Time
+	defer func() {
+		if k != nil && !waiting.IsZero() {
+			k.room += time.Since(waiting)
+		}
+	}()
 	for {
 		if d.ended || !d.drainUntil.IsZero() {
 			return nil, unix.EIO
@@ -383,6 +409,9 @@ func (d *mountDaemon) begin(k *fuseCall, op uint16, b *requestBody, opt rpcOptio
 		if opt.prefetch {
 			return nil, unix.EAGAIN
 		} // never queue speculative work
+		if waiting.IsZero() {
+			waiting = time.Now()
+		}
 		d.cond.Wait()
 	}
 	if opt.prefetch {
@@ -390,6 +419,7 @@ func (d *mountDaemon) begin(k *fuseCall, op uint16, b *requestBody, opt rpcOptio
 	}
 	id := d.nextID
 	r.msg.ID = id
+	r.at = time.Now()
 	d.nextID++
 	d.reqs[id] = r
 	if k != nil {
@@ -410,9 +440,7 @@ func (d *mountDaemon) request(k *fuseCall, op uint16, b *requestBody, opt rpcOpt
 	if err != 0 {
 		return nil, err
 	}
-	for !r.done && !d.ended {
-		d.cond.Wait()
-	}
+	d.await(k, r)
 	if k != nil {
 		k.rpc = nil
 	}
@@ -420,6 +448,20 @@ func (d *mountDaemon) request(k *fuseCall, op uint16, b *requestBody, opt rpcOpt
 		return nil, unix.EIO
 	}
 	return r.reply, runnerErrno(r.reply.Errno)
+}
+
+// await waits for r's last reply, or the mount's end, and counts the wait as the caller's.
+func (d *mountDaemon) await(k *fuseCall, r *mountRPC) {
+	if r.done || d.ended {
+		return
+	}
+	t := time.Now()
+	for !r.done && !d.ended {
+		d.cond.Wait()
+	}
+	if k != nil {
+		k.runner += time.Since(t)
+	}
 }
 
 func runnerErrno(e uint32) unix.Errno {
@@ -450,7 +492,11 @@ func (d *mountDaemon) interrupt(k *fuseCall) {
 
 func (d *mountDaemon) reader(st *mountStream) {
 	for {
-		m, err := readMountMsg(st.Conn)
+		b, err := readMountWire(st.Conn)
+		var m *mountMessage
+		if err == nil {
+			m, err = decodeMountMessage(b)
+		}
 		d.mu.Lock()
 		if d.stream != st || d.ended {
 			d.mu.Unlock()
@@ -468,6 +514,7 @@ func (d *mountDaemon) reader(st *mountStream) {
 		}
 		d.lastHeard = d.now()
 		d.heardSincePing = true
+		d.stats.bytesDown += uint64(len(b))
 		if err := d.receive(st, m); err != nil {
 			d.endLocked(3, err.Error())
 		}
@@ -505,6 +552,7 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 	case msgTypePong:
 		p := m.Body.(*pingBody).Clock
 		if at, ok := d.pings[p]; ok {
+			d.stats.ponged(d.now().Sub(at))
 			if at.After(d.confirmed) {
 				d.confirmed = at
 			}
@@ -555,6 +603,7 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 			}
 			delete(d.reqs, m.ID)
 			r.done, r.reply = true, b
+			d.stats.answered(r)
 		}
 	case msgTypeEnd:
 		b := m.Body.(*endBody)
@@ -612,6 +661,10 @@ func (d *mountDaemon) loadTree() {
 		},
 		finish: func(r *replyBody) {
 			if r.Errno == 0 && count != 0 && !d.ended {
+				if !d.stats.opened.IsZero() {
+					d.stats.treeLoad = time.Since(d.stats.opened)
+				}
+				d.stats.treeEntries = uint64(count)
 				d.cache.finishTree()
 				d.cache.addLocals(d.open.Locals)
 				close(d.ready)

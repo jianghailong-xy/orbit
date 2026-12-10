@@ -55,11 +55,11 @@ separate package from OrbitKit (whose pure logic stays Linux-CI-testable).
 
 - **OrbitKit** — `swift test`, green on Linux and macOS; that's where the load-bearing logic
   lives (see its README for why `App/` exists).
-- **This layer** — compiled by the `macos` job in `.github/workflows/client.yml`
-  (`swift build`) and by the `ios` job via `xcodebuild`, both on pull requests. There are no
+- **This layer** — verified on the Mac mini workspace `orbit-ws05` (`swift build` for macOS and
+  `xcodegen generate` + Simulator `xcodebuild` in `src/ios`), not on GitHub Actions. There are no
   unit tests here by design: anything worth asserting is pushed down into `OrbitKit/App/`.
-  A macOS-runner job is 10× billing, so the gates run on PRs and manual dispatch, not on
-  every branch push — a branch that only ever gets pushed has *not* been compiled.
+  `.github/workflows/client.yml` runs only the Linux static audits (`font-tokens`, `nav-push`) and
+  opt-in probes.
 
 ## Structure
 

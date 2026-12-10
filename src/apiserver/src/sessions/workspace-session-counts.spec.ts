@@ -50,6 +50,10 @@ test('workspace counts separate queued activity from Session-list spinner work',
       if (renderRawQuery(args).text.includes("END = 'runner_at_capacity'")) return [{ id: 's-capacity-held', workspaceId: 'w-queued' }];
       // The disk-hold read: of the queued candidates, those the list's CASE names disk_below_floor.
       if (renderRawQuery(args).text.includes('LEFT JOIN runner')) return [{ workspaceId: 'w-disk-held' }];
+      // The COORDINATOR_ENDED paused projects read: one paused project in `w-coord-ended`.
+      if (renderRawQuery(args).text.includes("paused_reason = 'COORDINATOR_ENDED'")) {
+        return [{ projectId: 'p-ended', workspaceId: 'w-coord-ended', coordinatorId: 'c-ended' }];
+      }
       rawCalls.push(sql);
       return [{ id: 's-failed-member' }];
     },
@@ -308,10 +312,22 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
   });
-  // A failed member of a project is folded into its project's row, which a failure does not light,
-  // so the list has no Needs you row for it and the rail counts nothing.
+  // A failed non-coordinator member of a project is folded into its project's row, while a failed
+  // coordinator is excluded from the fold so it lights Needs you. A project paused for COORDINATOR_ENDED
+  // lights its workspace's Needs you too.
   assert.equal(byWorkspace.get('w-failed-member'), undefined);
+  assert.deepEqual(byWorkspace.get('w-coord-ended'), {
+    workspaceId: 'w-coord-ended',
+    active: 0,
+    running: 0,
+    jobs: 0,
+    stalledJobs: 0,
+    needsYou: 1,
+    diskHeld: 0,
+    capacityHeld: 0,
+  });
   assert.equal(rawCalls.length, 1);
+  assert.ok(renderRawQuery([rawCalls[0]]).text.includes('m.id <> p.coordinator_session_id'));
   assert.deepEqual(rawCalls[0].values.find(Array.isArray), ['s-failed', 's-needs-you', 's-failed-member']);
   const failedQuery = findManyCalls.find((call) => call?.where?.lastTurnOutcome);
   assert.deepEqual(failedQuery.where.finishedAt, { not: null });

@@ -309,3 +309,33 @@ func TestGuideSaysWhyAStepIsUnavailable(t *testing.T) {
 		t.Errorf("the guide does not answer in a session with every switch off: %s", mcpResultText(result))
 	}
 }
+
+// The landing topic walks Agent-First Landing end to end: read the policy, suggest it at Start, propose
+// a change, submit a candidate and follow it. The owner-interactive doors have no step.
+func TestGuideLandingTopicCoversAgentFirstLanding(t *testing.T) {
+	topic := guideTopicByID("landing")
+	if topic == nil {
+		t.Fatal("the guide has no landing topic")
+	}
+	var ops []string
+	for _, step := range topic.Steps {
+		ops = append(ops, step.Op)
+	}
+	want := []string{"project_get", "project_request_start", "landing_policy_propose_change", "landing_submit_candidate", "project_landing_get"}
+	if !reflect.DeepEqual(ops, want) {
+		t.Errorf("landing topic steps = %v, want %v", ops, want)
+	}
+	text := strings.Join(topic.Rules, " ") + " " + topic.Steps[0].Why
+	for _, phrase := range []string{"landingPolicy", "Only the account owner edits the policy", "no landingCheckCommand"} {
+		if !strings.Contains(text, phrase) {
+			t.Errorf("landing topic does not say %q", phrase)
+		}
+	}
+	answer, err := guideAnswer(guideFacts{context: guideContext{Surface: "mcp"}}, "landing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := answer.(guideTopicDocument); doc.Topic != "landing" {
+		t.Errorf("guide landing answered %q", doc.Topic)
+	}
+}

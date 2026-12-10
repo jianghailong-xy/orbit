@@ -330,10 +330,13 @@ extension View {
     /// macOS: the web's window (Shared foundation: Title bar and toolbar, Window frame): no window title, a toolbar
     /// with no band of its own, and the canvas grey behind everything. The traffic lights and the sidebar toggle stay.
     /// When `onFullScreenChange` is supplied, reports whether the hosting `NSWindow` is in native fullscreen so the
-    /// sidebar header can collapse its traffic-light band cleanly. No-op on iOS.
-    @ViewBuilder func orbitWebWindowChrome(onFullScreenChange: ((Bool) -> Void)? = nil) -> some View {
+    /// sidebar header can collapse its traffic-light band cleanly. `onFullScreenTransition` is told, synchronously,
+    /// when the window starts (`true`) and finishes (`false`) entering or leaving fullscreen. No-op on iOS.
+    @ViewBuilder func orbitWebWindowChrome(onFullScreenChange: ((Bool) -> Void)? = nil,
+                                           onFullScreenTransition: ((Bool) -> Void)? = nil) -> some View {
         #if os(macOS)
-        self.background(WebWindowChrome(onFullScreenChange: onFullScreenChange))
+        self.background(WebWindowChrome(onFullScreenChange: onFullScreenChange,
+                                        onFullScreenTransition: onFullScreenTransition))
             .modifier(WindowToolbarHidden())
             .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())
@@ -378,6 +381,18 @@ extension View {
         self
         #endif
     }
+
+    #if os(macOS)
+    /// macOS: handles bare `Esc` in the hosting window, yielding to attached sheets, modal windows,
+    /// visible interactive child panels (such as `OrbitMenu` or popovers), menu tracking loops,
+    /// and active IME compositions.
+    func onMacEscape(
+        isEnabled: @escaping () -> Bool,
+        onEscape: @escaping (NSWindow) -> Bool
+    ) -> some View {
+        self.background(MacEscapeKeyHook(isEnabled: isEnabled, onEscape: onEscape))
+    }
+    #endif
 
     /// Pin a `Menu`'s label to a neutral tint on iOS. Because `borderlessMenuStyle()` is a no-op there
     /// (iOS has no borderless menu style), the fallback tints the whole label with the accent color
@@ -475,16 +490,19 @@ private struct TitlebarSeparatorRemover: NSViewRepresentable {
 /// fullscreen transitions so the sidebar header can adapt when macOS hides or restores the traffic lights.
 private struct WebWindowChrome: NSViewRepresentable {
     var onFullScreenChange: ((Bool) -> Void)?
+    var onFullScreenTransition: ((Bool) -> Void)?
 
     func makeNSView(context: Context) -> NSView {
         let view = HookView()
         view.onFullScreenChange = onFullScreenChange
+        view.onFullScreenTransition = onFullScreenTransition
         return view
     }
     // SwiftUI sets the window's title again as pages change; hide it again with them.
     func updateNSView(_ nsView: NSView, context: Context) {
         guard let hook = nsView as? HookView else { return }
         hook.onFullScreenChange = onFullScreenChange
+        hook.onFullScreenTransition = onFullScreenTransition
         hook.apply()
     }
 
@@ -504,33 +522,57 @@ private struct WebWindowChrome: NSViewRepresentable {
     }
 
     private final class HookView: NSView {
+        /// Matches `MacChromeLayout`: places the three traffic lights at x = 20, 40, 60pt and
+        /// center_y = 30pt (the exact centerline of the 8pt-inset card's 44pt header band) so they
+        /// sit cleanly inside the flat interior of the 12pt-rounded card in both expanded and collapsed states.
+        private static let trafficLightLeadingX: CGFloat = 20
+        private static let trafficLightSpacing: CGFloat = 20
+        private static let trafficLightCenterYFromTop: CGFloat = 30
+        private static let unifiedToolbarID = NSToolbar.Identifier("orbit.unifiedTitlebar")
+
         var onFullScreenChange: ((Bool) -> Void)?
+        var onFullScreenTransition: ((Bool) -> Void)?
         private weak var configuredWindow: NSWindow?
         private weak var cachedSplit: NSSplitView?
-        private let fullScreenObservers = ObserverBag()
+        private weak var observedTitlebarView: NSView?
+        private let windowObservers = ObserverBag()
+        private let titlebarObservers = ObserverBag()
         private var lastReportedFullScreen: Bool?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
-            // The split view is put in the window in the same pass; reach it once it is.
+            // The split view and titlebar subviews are put in the window in the same pass; reach them once they are.
             DispatchQueue.main.async { [weak self] in self?.apply() }
         }
 
         func apply() {
             guard let window else {
-                fullScreenObservers.clear()
+                windowObservers.clear()
+                titlebarObservers.clear()
+                observedTitlebarView = nil
                 return
             }
             if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
             if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
+            if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
+            if window.toolbar == nil {
+                let toolbar = NSToolbar(identifier: Self.unifiedToolbarID)
+                toolbar.displayMode = .iconOnly
+                toolbar.showsBaselineSeparator = false
+                toolbar.allowsUserCustomization = false
+                window.toolbar = toolbar
+            } else if window.toolbar?.showsBaselineSeparator == true {
+                window.toolbar?.showsBaselineSeparator = false
+            }
             if configuredWindow !== window {
                 configuredWindow = window
                 cachedSplit = nil
+                observedTitlebarView = nil
                 window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
-                installFullScreenObservers(for: window)
+                installWindowObservers(for: window)
                 reportFullScreen(window.styleMask.contains(.fullScreen))
             }
             if cachedSplit == nil, let content = window.contentView {
@@ -539,30 +581,108 @@ private struct WebWindowChrome: NSViewRepresentable {
             if let split = cachedSplit {
                 SplitDividerHiding.apply(to: split)
             }
+            positionTrafficLights(in: window)
         }
 
-        private func installFullScreenObservers(for window: NSWindow) {
+        private func installWindowObservers(for window: NSWindow) {
             let nc = NotificationCenter.default
-            fullScreenObservers.replace(with: [
+            windowObservers.replace(with: [
                 nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.reportFullScreen(true) }
+                    MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(true)
+                        self?.reportFullScreen(true)
+                    }
                 },
                 nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(false)
                         guard let window else { return }
                         self?.reportFullScreen(window.styleMask.contains(.fullScreen))
                     }
                 },
                 nc.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.reportFullScreen(false) }
+                    MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(true)
+                        self?.reportFullScreen(false)
+                    }
                 },
                 nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
+                        self?.onFullScreenTransition?(false)
                         guard let window else { return }
                         self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                        self?.positionTrafficLights(in: window)
+                        DispatchQueue.main.async { [weak self, weak window] in
+                            guard let window else { return }
+                            self?.positionTrafficLights(in: window)
+                        }
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                },
+                nc.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
                     }
                 }
             ])
+        }
+
+        private func installTitlebarObserver(for titlebarView: NSView, window: NSWindow) {
+            guard observedTitlebarView !== titlebarView else { return }
+            observedTitlebarView = titlebarView
+            titlebarView.postsFrameChangedNotifications = true
+            let nc = NotificationCenter.default
+            titlebarObservers.replace(with: [
+                nc.addObserver(forName: NSView.frameDidChangeNotification, object: titlebarView, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.positionTrafficLights(in: window)
+                    }
+                }
+            ])
+        }
+
+        /// Anchors the three standard window buttons at `(x = 20, 40, 60; center_y = 30pt)` in windowed mode.
+        /// Skips repositioning in native fullscreen so macOS owns the hover-revealed fullscreen titlebar sheet.
+        private func positionTrafficLights(in window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            let buttons = [
+                window.standardWindowButton(.closeButton),
+                window.standardWindowButton(.miniaturizeButton),
+                window.standardWindowButton(.zoomButton)
+            ].compactMap { $0 }
+            guard buttons.count == 3, let superview = buttons[0].superview else { return }
+            installTitlebarObserver(for: superview, window: window)
+            guard superview.bounds.height >= 40 else { return }
+            for (index, button) in buttons.enumerated() {
+                let x = Self.trafficLightLeadingX + CGFloat(index) * Self.trafficLightSpacing
+                let height = button.frame.height
+                let y = superview.isFlipped
+                    ? Self.trafficLightCenterYFromTop - height / 2
+                    : superview.bounds.height - Self.trafficLightCenterYFromTop - height / 2
+                let origin = CGPoint(x: x, y: y.rounded())
+                if button.frame.origin != origin {
+                    button.setFrameOrigin(origin)
+                }
+            }
         }
 
         private func reportFullScreen(_ fullScreen: Bool) {
@@ -677,24 +797,45 @@ private struct TableHighlightRemover: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            // The list's own views are attached in the same pass; look once they are.
-            DispatchQueue.main.async { [weak self] in self?.apply() }
+            // Apply synchronously first so `selectionHighlightStyle = .none` is set before
+            // SwiftUI's OutlineListCoordinator populates and selects rows — flipping the style
+            // afterwards triggers AppKit's `_reloadTableForStyleDataChange`, re-firing
+            // `outlineViewSelectionDidChange` and forcing a redundant full-graph layout pass.
+            apply()
+            if cachedTable == nil, window != nil {
+                // Fallback when the list's own table attaches later in the same pass.
+                DispatchQueue.main.async { [weak self] in self?.apply() }
+            }
+        }
+
+        override func layout() {
+            super.layout()
+            if cachedTable == nil {
+                apply()
+            }
         }
 
         func apply() {
             guard window != nil else { return }
             if let table = cachedTable {
-                if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                configure(table)
                 return
             }
             var ancestor = superview
             while let view = ancestor {
                 if let table = Self.firstTable(in: view) {
                     cachedTable = table
-                    if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                    configure(table)
                     return
                 }
                 ancestor = view.superview
+            }
+        }
+
+        private func configure(_ table: NSTableView) {
+            if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+            if table.identifier != MacArrowKeyHandling.selectableListTableIdentifier {
+                table.identifier = MacArrowKeyHandling.selectableListTableIdentifier
             }
         }
 
@@ -788,6 +929,11 @@ enum MacArrowKeyHandling {
     /// which AppKit always sets on arrow-key events.
     static let relevantModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
+    /// Identifier set by `TableHighlightRemover` on `NSTableView`s backing selectable
+    /// `List(selection:)` columns, distinguishing them from non-selectable `List`-backed views
+    /// like `ConsoleView`'s chat transcript so clicking the transcript does not steal bare `↑` / `↓`.
+    static let selectableListTableIdentifier = NSUserInterfaceItemIdentifier("orbit.selectableList")
+
     /// Extracts the step direction from a `keyDown` event whose relevant modifiers equal `requiredModifiers`.
     static func direction(
         for event: NSEvent,
@@ -829,8 +975,9 @@ enum MacArrowKeyHandling {
     }
 
     /// Whether bare `↑` / `↓` belongs to `firstResponder` instead of the session list: true for
-    /// editable text inputs, native controls that consume arrows, and any other `NSTableView`
+    /// editable text inputs, native controls that consume arrows, and other *selectable* `NSTableView`s
     /// (such as the right-hand project sessions column when the user explicitly clicked inside it).
+    /// Non-selectable `List`-backed views like `ConsoleView`'s chat transcript are not deferred.
     @MainActor
     static func shouldDeferSessionArrow(
         firstResponder: NSResponder?,
@@ -844,6 +991,7 @@ enum MacArrowKeyHandling {
             return true
         }
         if let table = firstResponder as? NSTableView,
+           table.identifier == selectableListTableIdentifier,
            let ownTableView,
            table !== ownTableView {
             return true
@@ -1010,6 +1158,132 @@ private struct MacArrowKeyHook: NSViewRepresentable {
                 queue.append(contentsOf: next.subviews)
             }
             return nil
+        }
+    }
+}
+
+/// Window-scoped AppKit key-event rules for bare `Esc` in macOS Settings (both the main window's
+/// in-app Settings shell and the native Settings window). Exposed internally so `OrbitAppTests`
+/// can verify real `NSEvent`, `NSWindow`, `NSPanel`, and `NSTextView` interactions directly.
+enum MacEscapeKeyHandling {
+    /// Virtual key code for the hardware Escape key (`kVK_Escape`).
+    static let escapeKeyCode: UInt16 = 53
+
+    /// Whether `event` is a non-repeating bare Escape key-down (no Command/Control/Option/Shift).
+    static func isBareEscape(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              !event.isARepeat,
+              event.keyCode == escapeKeyCode else { return false }
+        return event.modifierFlags.intersection(MacArrowKeyHandling.relevantModifiers).isEmpty
+    }
+
+    /// Whether `window` currently has an overlay (sheet, modal, interactive child panel like
+    /// `OrbitMenu` or a popover, or menu event-tracking loop) or an active IME composition that
+    /// owns Escape first. Non-interactive hover tooltips (`ignoresMouseEvents == true`) do not block.
+    @MainActor
+    static func shouldDeferEscape(
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode
+    ) -> Bool {
+        if runLoopMode == .eventTracking { return true }
+        if window.attachedSheet != nil || NSApp?.modalWindow != nil { return true }
+        if let children = window.childWindows,
+           children.contains(where: { $0 is NSPanel && $0.isVisible && !$0.ignoresMouseEvents }) {
+            return true
+        }
+        if let inputClient = window.firstResponder as? NSTextInputClient,
+           inputClient.hasMarkedText() {
+            return true
+        }
+        return false
+    }
+
+    /// Handles one bare Escape `keyDown` event in `window`.
+    @MainActor
+    static func handleEscape(
+        _ event: NSEvent,
+        in window: NSWindow,
+        runLoopMode: RunLoop.Mode? = RunLoop.current.currentMode,
+        isEnabled: () -> Bool,
+        onEscape: (NSWindow) -> Bool
+    ) -> Bool {
+        guard isBareEscape(event),
+              event.window === window,
+              !shouldDeferEscape(in: window, runLoopMode: runLoopMode),
+              isEnabled() else { return false }
+        return onEscape(window)
+    }
+}
+
+/// Installs a local `keyDown` monitor for bare `Esc` scoped to the hosting `NSWindow`, cleaning
+/// it up when the view leaves the window or is dismantled.
+private struct MacEscapeKeyHook: NSViewRepresentable {
+    let isEnabled: () -> Bool
+    let onEscape: (NSWindow) -> Bool
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(isEnabled: isEnabled, onEscape: onEscape)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.isEnabled = isEnabled
+        nsView.onEscape = onEscape
+        nsView.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class HookView: NSView {
+        var isEnabled: () -> Bool
+        var onEscape: (NSWindow) -> Bool
+        private var monitor: Any?
+
+        init(isEnabled: @escaping () -> Bool, onEscape: @escaping (NSWindow) -> Bool) {
+            self.isEnabled = isEnabled
+            self.onEscape = onEscape
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window else { return event }
+                    let handled = MacEscapeKeyHandling.handleEscape(
+                        event,
+                        in: window,
+                        isEnabled: self.isEnabled,
+                        onEscape: self.onEscape
+                    )
+                    return handled ? nil : event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
         }
     }
 }

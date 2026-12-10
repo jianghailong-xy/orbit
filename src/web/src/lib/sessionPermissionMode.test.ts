@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { modeChange } from '../test/permissionModeFixtures';
 import {
   autoMenuNote,
+  liveRecordedMode,
   MODE_SWITCH_WINDOW_MS,
   modeCapsule,
   modeChangeLines,
@@ -82,10 +83,15 @@ describe('the Mode capsule (A1)', () => {
     expect(capsule.reason).toEqual({ lead: 'Running in Auto.', rest: 'You asked for Bypass, but Bypass can’t run on a root runner.' });
   });
 
-  it('a pick of this client on its way to the engine reads as a switch, then as a gap if the engine never takes it', () => {
+  it('a pick of this client on its way to the engine is no gap (01-web-07), then a gap if the engine never takes it', () => {
     const pickedAt = NOW - 2_000;
-    const switching = modeCapsule({ ...OPUS, intent: 'plan', actual: 'auto', pickedAt, now: NOW });
-    expect(switching).toMatchObject({ gap: 'switching', label: 'Auto → Plan', reason: { lead: 'Running in Auto.', rest: 'Switching to Plan now.' } });
+    const pending = modeCapsule({ ...OPUS, intent: 'plan', actual: 'auto', pickedAt, now: NOW });
+    expect(pending).toMatchObject({ mode: 'plan', gap: 'none', label: 'Plan', to: null, reason: null });
+    // Read again when the window ends.
+    expect(pending.switchingUntil).toBe(pickedAt + MODE_SWITCH_WINDOW_MS);
+    // Over Claude's own earlier report of the mode before it, too: the pick is what is under way, not a correction.
+    const report = change('ENGINE_REPORT', 'default', 'auto', '2026-11-27T09:00:20.000Z');
+    expect(modeCapsule({ ...OPUS, actual: 'default', latest: report, pickedAt, now: NOW }).gap).toBe('none');
     const late = modeCapsule({ ...OPUS, intent: 'plan', actual: 'auto', pickedAt, now: pickedAt + MODE_SWITCH_WINDOW_MS });
     expect(late).toMatchObject({ gap: 'lasting', label: 'Auto', reason: { rest: 'You asked for Plan; the engine hasn’t switched yet.' } });
   });
@@ -148,8 +154,8 @@ describe('the transcript line for a mode change (B1), one per cause', () => {
     );
     expect(said(lines)).toEqual([
       'Mode set to [Auto] by you, on the web',
-      'Mode set to [Accept Edits] by you, on iOS',
-      'Mode set to [Plan] by you, on the Mac',
+      'Mode set to [Accept Edits] by you, on iPhone',
+      'Mode set to [Plan] by you, on Mac',
       'Mode set to [Auto] by you, on Android',
       'Mode set to [Plan] by you, in the terminal',
       'Mode set to [Auto] by you',
@@ -329,5 +335,59 @@ describe('pickBecomesAccountDefault', () => {
     for (const mode of ['auto', 'acceptEdits', 'dontAsk', 'bypassPermissions']) {
       expect(pickBecomesAccountDefault(mode)).toBe(true);
     }
+  });
+});
+
+describe('an owner pick on its way to the engine (01-web-07: recorded only as "Mode set to … by you")', () => {
+  const claim = change('CLAIM', 'auto', null, '2026-11-27T09:00:00.000Z');
+
+  it('draws no claim line and no "not …" while the engine still runs in the mode before it', () => {
+    expect(said(modeChangeLines([claim], { ...OPUS, intent: 'default', actual: 'auto', pickPending: true }))).toEqual([]);
+    const picked = change('OWNER_PICK', 'default', 'auto', '2026-11-27T09:00:10.000Z', 'web');
+    expect(said(modeChangeLines([claim, picked], { ...OPUS, intent: 'auto', actual: 'default', pickPending: true }))).toEqual([
+      'Mode set to [Default] by you, on the web',
+    ]);
+    // Without a pick on its way, the same facts are the gap they were.
+    expect(said(modeChangeLines([claim], { ...OPUS, intent: 'default', actual: 'auto' }))).toEqual(['Started in [Auto], not Default (gap)']);
+  });
+
+  it('draws Claude’s report of the mode picked as the pick, before the server puts it down to the pick', () => {
+    const picked = change('OWNER_PICK', 'default', 'auto', '2026-11-27T09:00:10.000Z', 'web');
+    const report = change('ENGINE_REPORT', 'auto', 'default', '2026-11-27T09:00:20.000Z');
+    expect(said(modeChangeLines([claim, picked, report], { ...OPUS, actual: 'auto', pickPending: true }))).toEqual([
+      'Mode set to [Default] by you, on the web',
+      'Mode set to [Auto] by you, on the web',
+    ]);
+    // Once no pick is on its way, Claude's report is its own.
+    expect(said(modeChangeLines([claim, picked, report], { ...OPUS, actual: 'auto' })).at(-1)).toBe('Claude started in [Auto]');
+  });
+});
+
+describe('the mode running, from the runner’s event that says it live', () => {
+  const claim = change('CLAIM', 'auto', null, '2026-11-27T09:00:00.000Z');
+  const refusedEvent = {
+    seq: 3, type: 'system', ts: '2026-11-27T09:00:03.000Z',
+    payload: { subtype: 'permission_mode_correction_failed', mode: 'default', requested: 'auto', reason: 'auto mode disabled by settings' },
+  };
+
+  it('reads the newest correction event loaded, made or refused, in the shape the row records', () => {
+    expect(liveRecordedMode([refusedEvent])).toEqual({ actualPermissionMode: 'default', actualPermissionModeAt: '2026-11-27T09:00:03.000Z' });
+    const corrected = { seq: 4, type: 'system', ts: '2026-11-27T09:00:04.000Z', payload: { subtype: 'permission_mode_corrected', mode: 'auto' } };
+    expect(liveRecordedMode([refusedEvent, corrected])?.actualPermissionMode).toBe('auto');
+    expect(liveRecordedMode([{ seq: 1, type: 'assistant', ts: '2026-11-27T09:00:01.000Z', payload: {} }])).toBeNull();
+  });
+
+  it('a refusal newer than every change read stands: the report it answers is not read yet', () => {
+    const refusal = standingRefusal(null, modeCorrectionRefusals([refusedEvent]));
+    const capsule = modeCapsule({ ...OPUS, actual: 'default', latest: claim, refusal, now: NOW });
+    expect(capsule).toMatchObject({ gap: 'lasting', label: 'Default', reason: { lead: 'Running in Default.' } });
+    expect(said(modeChangeLines([claim], { ...OPUS, actual: 'default', refusals: modeCorrectionRefusals([refusedEvent]) }))).toEqual([
+      'Claude stays in [Default] — the runner couldn’t switch it to Auto: auto mode disabled by settings (gap)',
+    ]);
+    // One older than the change read answers something before it.
+    const later = change('CLAIM', 'auto', null, '2026-11-27T09:00:05.000Z');
+    expect(modeCapsule({ ...OPUS, actual: 'default', latest: later, refusal, now: NOW }).reason?.rest).toBe(
+      'You asked for Auto; the engine hasn’t switched yet.',
+    );
   });
 });

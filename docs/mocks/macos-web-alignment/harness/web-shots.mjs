@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, PAGES, SETTINGS_PAGES, SIZES, DEFAULT_SIZE_KEYS, STORAGE_PAGES, TASK_PANEL_PAGES } from './pages.mjs';
+import { EXTRA_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, PAGES, SETTINGS_PAGES, SIZES, DEFAULT_SIZE_KEYS, STORAGE_PAGES, TASK_PANEL_PAGES } from './pages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(HERE, '../../../../src/web/package.json'));
@@ -60,10 +60,10 @@ function layoutBoxes() {
 }
 
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-// Settings' own pages, the Following pages and the task-panel pages only when named; a Mac-only page has no web
-// address. A page marked `dark` is shot in a browser that prefers dark (the owner's theme is the system's), the
-// rest in a light one.
-const named = [...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES, ...TASK_PANEL_PAGES].filter((s) => s.web && only.includes(s.key));
+// Settings' own pages, the Following pages, the extra pages and the task-panel pages only when named; a Mac-only page has no
+// web address. A page marked `dark` is shot in a browser that prefers dark (the owner's theme is the system's), the rest in
+// a light one.
+const named = [...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES, ...EXTRA_PAGES, ...TASK_PANEL_PAGES].filter((s) => s.web && only.includes(s.key));
 const shot = [...PAGES, ...named].filter((p) => !only.length || only.includes(p.key));
 // A page's `sizes` names the size keys it is shot at (pages.mjs); the rest take the board's two.
 const pageSizes = (p) => p.sizes ?? DEFAULT_SIZE_KEYS;

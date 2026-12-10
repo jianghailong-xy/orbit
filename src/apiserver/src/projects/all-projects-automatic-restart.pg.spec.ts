@@ -484,9 +484,14 @@ async function waitingFor(stack: Stack, w: World): Promise<Array<[string, string
  * afterwards, which is where a Manual project with a coordinator stood.
  */
 async function ownerItem(stack: Stack, w: World, label: string): Promise<string> {
+  // Detach the coordinator while failing so no turn is queued onto the idle coordinator session,
+  // then re-bind and hand the item over to the owner so the coordinator stays idle.
   await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: null } });
   const failed = await failedTask(stack, w, label);
   await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: w.coordinatorSessionId } });
+  await stack.openItems.handOver(w.ownerId, w.projectId, failed, {
+    note: 'Handed to the owner in the Manual era',
+  }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
   return failed;
 }
 
@@ -760,9 +765,9 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
         });
       }
 
-      // What the Manual era left, read before the deploy.
+      // What the Manual era left, read before the deploy: an item explicitly handed to the owner.
       const item = await itemRow(before.db, itemId);
-      assert.deepEqual([item.assignee, item.assignee_reason, item.state], ['OWNER', 'NO_COORDINATOR', 'OPEN'],
+      assert.deepEqual([item.assignee, item.assignee_reason, item.state], ['OWNER', 'HANDED_OVER', 'OPEN'],
         'CONTROL: the failure did not open the owner\'s item');
       for (const w of [running, ended, restated]) {
         assert.deepEqual((await evidenceWakes(before.db, w.taskId)).map((wake) => wake.status), ['CONSUMED'],

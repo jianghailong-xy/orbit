@@ -5567,7 +5567,7 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 64px;
+  min-height: 52px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--bg-hover);
   cursor: pointer;
@@ -5793,6 +5793,9 @@ button.toast--pill:focus-visible {
 }
 .session-project-status.needs-you {
   background: var(--warning);
+}
+.session-project-status.needs-you.is-failed {
+  background: var(--error);
 }
 .session-project-progress {
   display: inline-flex;
@@ -6405,7 +6408,7 @@ button.toast--pill:focus-visible {
   flex-direction: column;
 }
 .session-project-landing-row {
-  /* A session row's fixed 64px is a conversation's anatomy, not this one's: a landing's title is
+  /* A session row's 52px minimum is a conversation's anatomy, not this one's: a landing's title is
      the landing's (it names the subject, not a chat), and it takes the line it needs beside its
      time, with the outcome under it. */
   height: auto;
@@ -11710,6 +11713,202 @@ button.chat-jump-start:hover {
   font-weight: 600;
   color: var(--text-1);
 }
+
+/* Pinned waiting-items strip above the composer when a project's coordinator is unavailable
+   (failed with no auto-retry armed, or paused for COORDINATOR_ENDED). */
+.coord-wait-strip {
+  margin: 0 0 8px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.coord-wait-strip.is-failed {
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+.coord-wait-strip.is-ended {
+  border: 1px solid var(--warning-border);
+  background: var(--warning-bg);
+}
+.coord-wait-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 11px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-1);
+}
+.coord-wait-head:hover {
+  background: var(--fill-inset);
+}
+.coord-wait-head-static {
+  cursor: default;
+}
+.coord-wait-head-static:hover {
+  background: none;
+}
+.coord-wait-icon {
+  flex: none;
+  font-size: 14px;
+}
+.coord-wait-icon.is-failed {
+  color: var(--error);
+}
+.coord-wait-icon.is-ended {
+  color: var(--warning);
+}
+.coord-wait-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coord-wait-strip.is-ended .coord-wait-title {
+  color: var(--warning);
+}
+.coord-wait-toggle {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.coord-wait-body {
+  padding: 0 11px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.coord-wait-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.coord-wait-list {
+  list-style: none;
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.coord-wait-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 2px 0;
+}
+.coord-wait-item + .coord-wait-item {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 5px;
+}
+.coord-wait-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+}
+.coord-wait-task {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coord-wait-age {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.coord-wait-link {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--brand);
+  text-decoration: none;
+}
+.coord-wait-link:hover {
+  text-decoration: underline;
+}
+.coord-wait-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 1px;
+}
+.coord-wait-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+}
+.coord-wait-confirm-text {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.coord-wait-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.coord-wait-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.coord-wait-btn.is-primary {
+  background: var(--invert-surface);
+  border-color: var(--invert-surface);
+  color: var(--invert-text);
+}
+.coord-wait-btn.is-primary:hover:not(:disabled) {
+  background: var(--invert-surface-hover);
+  border-color: var(--invert-surface-hover);
+}
+.coord-wait-btn.is-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+  padding: 0 7px;
+}
+.coord-wait-btn.is-ghost:hover:not(:disabled) {
+  background: var(--fill-inset);
+  color: var(--text-1);
+}
+.coord-wait-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .decision-rail-count {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
@@ -15062,6 +15261,14 @@ button.chat-jump-start:hover {
   border: 1px solid var(--brand-border);
   border-radius: 8px;
   background: var(--bg-raised);
+}
+/* The owner's way to add a landing policy a runner did not send: one quiet link under the rows. */
+.start-card-add-policy {
+  padding: 8px 12px;
+  border-top: 1px solid var(--brand-border);
+}
+.start-card-add-policy > .start-card-link {
+  margin-left: 0;
 }
 /* One setting per row: its name, and its value or control at the end. */
 .start-card-row {

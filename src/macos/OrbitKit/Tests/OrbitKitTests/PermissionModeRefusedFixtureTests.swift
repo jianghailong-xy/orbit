@@ -19,6 +19,7 @@ final class PermissionModeRefusedFixtureTests: XCTestCase {
     }
 
     private let words = "Cannot set permission mode to auto: auto mode unavailable for this model"
+    private let facts = ModeFacts(intent: .auto, modelHasAuto: true, modelLabel: "Opus 5.5")
 
     func testRefusedCorrectionReadsAsALastingGapWithTheCLIWordsAndItsLineFollowsTheReport() throws {
         let detail = try JSONDecoder().decode(Session.self, from: data("session-refused.ios.json"))
@@ -28,12 +29,17 @@ final class PermissionModeRefusedFixtureTests: XCTestCase {
         let refusal = try XCTUnwrap(page.events.compactMap(PermissionModeRefusal.init(event:)).last)
         XCTAssertEqual(refusal.reason, words)
 
-        let shown = SessionModeDisplay(intent: .auto, actual: detail.actualPermissionMode, beforeStart: false,
-                                       latestChange: changes.last, refusal: refusal)
+        let shown = ModeCapsule(facts: facts, actual: detail.actualPermissionMode, latest: changes.last, refusal: refusal)
         XCTAssertEqual(shown.label, "Default")
-        XCTAssertFalse(shown.isCorrecting, "a refused correction is not under way")
-        XCTAssertEqual(shown.reason, "Running in Default. You asked for Auto, but the runner couldn't switch Claude to it: \(words).")
-        XCTAssertEqual(refusal.line, "Claude stays in Default — the runner couldn't switch it to Auto: \(words)")
+        XCTAssertEqual(shown.gap, .lasting, "a refused correction is not under way")
+        XCTAssertEqual(shown.reason?.lead, "Running in Default.")
+        XCTAssertEqual(shown.reason?.rest, "You asked for Auto, but the runner couldn’t switch Claude to it: \(words).")
+        let lines = PermissionModeLine.lines(changes, facts: facts, actual: detail.actualPermissionMode, refusals: [refusal])
+        XCTAssertEqual(lines.map(\.text), [
+            "Claude started in Default",
+            "Claude stays in Default — the runner couldn’t switch it to Auto: \(words)",
+        ], "the claim in the mode asked for says nothing; no \"Engine reported\" line")
+        XCTAssertEqual(lines.map(\.gap), [false, true])
 
         // The server stamped Claude's report when it took the runner's batch, after the runner's stamp on the refusal:
         // placed at the refusal's moment, the report's line still comes right before it.
@@ -41,13 +47,11 @@ final class PermissionModeRefusedFixtureTests: XCTestCase {
         XCTAssertEqual(refusal.answeredChange(in: changes), 1)
         var reducer = TranscriptReducer()
         reducer.applyTailPage(page)
-        let cards = changes.enumerated().map { i, change in
-            DeliveredDecisionCard(kind: .permissionModeChange(change), placement: .at(i == 1 ? refusal.at : change.at))
-        } + [DeliveredDecisionCard(kind: .permissionModeRefusal(refusal), placement: .at(refusal.at))]
+        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
         let ids = TranscriptRows.build(state: reducer.state, statusCards: [], canPageOlder: false,
                                        showWorkingIndicator: false, decisionCards: cards).map(\.id)
-        let report = try XCTUnwrap(ids.firstIndex(of: cards[1].id))
-        let refused = try XCTUnwrap(ids.firstIndex(of: cards[2].id))
+        let report = try XCTUnwrap(ids.firstIndex(of: cards[0].id))
+        let refused = try XCTUnwrap(ids.firstIndex(of: cards[1].id))
         XCTAssertEqual(refused, report + 1, "the refusal follows the report it answers: \(ids)")
     }
 
@@ -69,17 +73,18 @@ final class PermissionModeRefusedFixtureTests: XCTestCase {
 
         let refusal = try XCTUnwrap(PermissionModeRefusal.standing(loaded: [], detail: carried, latest: changes.last,
                                                                    actual: detail.actualPermissionMode))
-        let shown = SessionModeDisplay(intent: .auto, actual: detail.actualPermissionMode, beforeStart: false,
-                                       latestChange: changes.last, refusal: refusal)
+        let reported = try XCTUnwrap(PermissionModeRefusal.instant(try XCTUnwrap(changes.last).at))
+        let shown = ModeCapsule(facts: facts, actual: detail.actualPermissionMode, latest: changes.last, refusal: refusal,
+                                now: reported)
         XCTAssertEqual(shown.label, "Default", "the lasting gap, not \"Default → Auto\"")
-        XCTAssertFalse(shown.isCorrecting)
-        XCTAssertEqual(shown.reason, "Running in Default. You asked for Auto, but the runner couldn't switch Claude to it: \(words).")
+        XCTAssertEqual(shown.gap, .lasting)
+        XCTAssertEqual(shown.reason?.text, "Running in Default. You asked for Auto, but the runner couldn’t switch Claude to it: \(words).")
 
         // Without the detail's word, the events loaded say nothing of it: the control would read as switching.
-        let blind = SessionModeDisplay(intent: .auto, actual: detail.actualPermissionMode, beforeStart: false,
-                                       latestChange: changes.last, refusal: nil)
+        let blind = ModeCapsule(facts: facts, actual: detail.actualPermissionMode, latest: changes.last, refusal: nil,
+                                now: reported)
         XCTAssertEqual(blind.label, "Default → Auto")
-        XCTAssertTrue(blind.isCorrecting)
+        XCTAssertEqual(blind.gap, .switching)
 
         // A later change supersedes it, here or on the server: a refusal of an older report does not stand.
         let later = SessionPermissionModeChange(fromMode: "default", toMode: "plan", cause: "OWNER_PICK", client: "ios",
@@ -105,6 +110,8 @@ final class PermissionModeRefusedFixtureTests: XCTestCase {
         let claim = try XCTUnwrap(detail.permissionModeChanges?.first)
         XCTAssertEqual(claim.requestedMode, "bypassPermissions")
         XCTAssertEqual(claim.reason, "ROOT_RUNNER")
-        XCTAssertEqual(claim.line, "Started in Auto, not Bypass — Bypass can't run on a root runner")
+        let root = ModeFacts(intent: .bypass, modelHasAuto: true, modelLabel: "Opus 5.5", runsAsRoot: true)
+        XCTAssertEqual(PermissionModeLine.lines([claim], facts: root, actual: detail.actualPermissionMode).map(\.text),
+                       ["Started in Auto, not Bypass — Bypass can’t run on a root runner"])
     }
 }

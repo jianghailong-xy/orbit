@@ -205,15 +205,16 @@ const scenarios = [
 const platforms = ['both', 'macos', 'ios', 'android', 'unknown', '', 'MACOS'];
 
 test('release.yml holds the identity gate, the build jobs, the supply-chain gate and the publishers', () => {
-  assert.deepEqual(jobNames, ['identity', 'dmg', 'testflight', 'android-build', 'supply-chain', 'publish', 'android-publish']);
+  assert.deepEqual(jobNames, ['identity', 'dmg', 'testflight', 'android-build', 'supply-chain', 'r2-publish', 'publish', 'android-publish']);
   assert.deepEqual(needsOf('identity'), []);
   assert.deepEqual(needsOf('dmg'), ['identity']);
   assert.deepEqual(needsOf('testflight'), ['identity']);
   assert.deepEqual(needsOf('android-build'), ['identity']);
   assert.deepEqual(needsOf('supply-chain').sort(), ['android-build', 'dmg']);
   // Publishing is unreachable without the verified bundle: an artifact mismatch fails supply-chain,
-  // and GitHub skips publish, so nothing reaches the GitHub Release.
-  assert.deepEqual(needsOf('publish'), ['supply-chain']);
+  // and GitHub skips r2-publish and publish, so nothing reaches Cloudflare R2 or the GitHub Release.
+  assert.deepEqual(needsOf('r2-publish'), ['supply-chain']);
+  assert.deepEqual(needsOf('publish').sort(), ['r2-publish', 'supply-chain']);
   assert.deepEqual(needsOf('android-publish').sort(), ['android-build', 'publish']);
 });
 
@@ -239,7 +240,7 @@ test('omitted dispatch platform resolves to the workflow default before job sele
   const defaultPlatform = release.match(/^        default: (\w+)$/m)?.[1];
   assert.equal(defaultPlatform, 'both');
   assert.deepEqual(selection('workflow_dispatch', 'refs/heads/main', defaultPlatform),
-    { identity: true, dmg: true, testflight: true, 'android-build': false, 'supply-chain': false, publish: false, 'android-publish': false });
+    { identity: true, dmg: true, testflight: true, 'android-build': false, 'supply-chain': false, 'r2-publish': false, publish: false, 'android-publish': false });
 });
 
 for (const [event, ref] of scenarios) {
@@ -253,6 +254,7 @@ for (const [event, ref] of scenarios) {
         testflight: tagPush || (manual && ['both', 'ios'].includes(platform.toLowerCase())),
         'android-build': tagPush,
         'supply-chain': tagPush,
+        'r2-publish': tagPush,
         publish: tagPush,
         'android-publish': tagPush,
       });
@@ -264,21 +266,27 @@ test('a v* tag push runs every job; a failed DMG blocks publishing and a failed 
   for (const ref of ['refs/tags/v0.1.0', 'refs/tags/v0.1.2-beta.195']) {
     assert.deepEqual(selection('push', ref, ''), {
       identity: true, dmg: true, testflight: true, 'android-build': true,
-      'supply-chain': true, publish: true, 'android-publish': true,
+      'supply-chain': true, 'r2-publish': true, publish: true, 'android-publish': true,
     }, ref);
     // A failed DMG has nothing to verify and nothing to publish; fixing dmg and re-running publishes.
     assert.equal(selection('push', ref, '', { failed: ['dmg'] })['supply-chain'], false);
+    assert.equal(selection('push', ref, '', { failed: ['dmg'] })['r2-publish'], false);
     assert.equal(selection('push', ref, '', { failed: ['dmg'] }).publish, false);
     assert.equal(selection('push', ref, '', { failed: ['dmg'] })['android-publish'], false);
+    // A failed R2 upload blocks publish so gh-pages never advertises a dl.orbitd.io URL before it exists.
+    assert.equal(selection('push', ref, '', { failed: ['r2-publish'] }).publish, false);
     // A failed Android build does not hold the macOS release back: the bundle is still verified and
     // published, and only the Android attachment is skipped.
     assert.equal(selection('push', ref, '', { failed: ['android-build'] })['supply-chain'], true);
+    assert.equal(selection('push', ref, '', { failed: ['android-build'] })['r2-publish'], true);
     assert.equal(selection('push', ref, '', { failed: ['android-build'] }).publish, true);
     assert.equal(selection('push', ref, '', { failed: ['android-build'] })['android-publish'], false);
     // A failed TestFlight upload does not hold the published release back either.
+    assert.equal(selection('push', ref, '', { failed: ['testflight'] })['r2-publish'], true);
     assert.equal(selection('push', ref, '', { failed: ['testflight'] }).publish, true);
     assert.equal(selection('push', ref, '', { failed: ['testflight'] })['android-publish'], true);
     // A commit already published by another v* tag: android-build succeeds without building, Android is skipped.
+    assert.equal(selection('push', ref, '', { skip: 'true' })['r2-publish'], true);
     assert.equal(selection('push', ref, '', { skip: 'true' }).publish, true);
     assert.equal(selection('push', ref, '', { skip: 'true' })['android-publish'], false);
     assert.equal(selection('push', ref, '', { skip: '' })['android-publish'], false, 'a missing output never publishes');
@@ -289,16 +297,31 @@ test('only a v* tag push publishes, and only after the supply chain has verified
   // The build job no longer creates the Release; it builds, uploads and (on a tag) generates the appcast.
   assert.doesNotMatch(job('dmg'), /gh release (create|upload|edit|delete)/);
   assert.doesNotMatch(job('supply-chain'), /gh release (create|upload|edit|delete)/);
+  assert.doesNotMatch(job('r2-publish'), /gh release (create|upload|edit|delete)/);
   const create = step('publish', 'Create GitHub Release');
   assert.match(create, /gh release create "\$GITHUB_REF_NAME"/);
-  // The appcast is generated on the tag push only, and published by the gated job.
+  // The appcast is generated on the tag push only, with enclosures pointing to Cloudflare R2 (dl.orbitd.io).
   for (const name of ['Generate Sparkle appcast', 'Upload the Sparkle appcast']) {
     assert.match(step('dmg', name), /^        if: github\.event_name == 'push' && github\.ref_type == 'tag' && startsWith\(github\.ref, 'refs\/tags\/v'\)$/m, name);
   }
+  assert.match(step('dmg', 'Generate Sparkle appcast'), /--download-url-prefix "https:\/\/dl\.orbitd\.io\/macos\/\$\{GITHUB_REF_NAME\}\/"/);
   // The dmg job's appcast holds this release alone. Seeded from the feed live when it built, a release that
   // waited for a macOS runner wrote back a feed without the release published meanwhile (beta.22 over beta.23).
   assert.doesNotMatch(job('dmg'), /github\.io\/orbit\/appcast\.xml|gh-pages/);
-  // publish merges that entry into gh-pages as it stands at publish time, and merges again if it lost a race.
+  // r2-publish uploads verified macOS payloads and merges appcast.xml to R2 with least-privilege permissions.
+  const r2Job = job('r2-publish');
+  assert.match(r2Job, /^    permissions:\n      contents: read$/m);
+  assert.doesNotMatch(r2Job, /contents: write|id-token: write|attestations: write|SPARKLE_ED_PRIVATE_KEY|ANDROID_/);
+  assert.equal([...r2Job.matchAll(/^          persist-credentials: false$/gm)].length, 1);
+  const r2Upload = step('r2-publish', 'Upload macOS payloads and appcast to Cloudflare R2');
+  assert.match(r2Upload, /AWS_REQUEST_CHECKSUM_CALCULATION: when_required/);
+  assert.match(r2Upload, /AWS_RESPONSE_CHECKSUM_VALIDATION: when_required/);
+  assert.match(r2Upload, /--cache-control "public, max-age=31536000, immutable"/);
+  assert.match(r2Upload, /--cache-control "public, max-age=60"/);
+  assert.match(r2Upload, /node scripts\/sparkle-appcast\.mjs merge --feed "\$feed"/);
+  assert.match(r2Upload, /--if-match "\$etag"/);
+  assert.match(r2Upload, /--if-none-match "\*"/);
+  // publish mirrors that entry into gh-pages as it stands at publish time, and merges again if it lost a race.
   const merge = step('publish', 'Merge the appcast into GitHub Pages');
   assert.match(merge, /git clone --quiet --depth 1 --branch gh-pages/);
   assert.match(merge, /node scripts\/sparkle-appcast\.mjs merge --feed "\$pages\/appcast\.xml"/);
@@ -306,10 +329,12 @@ test('only a v* tag push publishes, and only after the supply chain has verified
   assert.match(merge, /git -C "\$pages" push --quiet origin HEAD:gh-pages/);
   assert.match(merge, /reset --quiet --hard FETCH_HEAD/);
   assert.doesNotMatch(job('publish'), /peaceiris|SPARKLE_ED_PRIVATE_KEY/);
-  const guard = job('publish').match(/^    if: (.+)$/m)?.[1];
-  assert.ok(guard, 'publish has no guard');
-  for (const [event, ref] of scenarios) {
-    assert.equal(evaluate(guard, event, ref), event === 'push' && /^refs\/tags\/v/.test(ref), `${event} ${ref}`);
+  for (const name of ['r2-publish', 'publish']) {
+    const guard = job(name).match(/^    if: (.+)$/m)?.[1];
+    assert.ok(guard, `${name} has no guard`);
+    for (const [event, ref] of scenarios) {
+      assert.equal(evaluate(guard, event, ref), event === 'push' && /^refs\/tags\/v/.test(ref), `${name}: ${event} ${ref}`);
+    }
   }
 });
 
@@ -443,6 +468,10 @@ test('the supply chain generates, verifies and attests before anything can be pu
   assert.doesNotMatch(job('publish'), /id-token: write|attestations: write|secrets\.[A-Z_]/);
   // A failed verification fails the job, which skips publish through needs.
   assert.match(job('supply-chain'), /^    if: always\(\) .*needs\.dmg\.result == 'success'$/m);
+  // A failed Android build still outputs skip=false from its preflight step; Download the Android build
+  // must check android-build succeeded so an Android flake never crashes supply-chain or blocks macOS/R2.
+  assert.match(step('supply-chain', 'Download the Android build'),
+    /^        if: needs\.android-build\.result == 'success' && needs\.android-build\.outputs\.skip == 'false'$/m);
 });
 
 test('every workflow uses least privilege and pins every action to a full commit', () => {

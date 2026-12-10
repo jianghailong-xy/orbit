@@ -56,6 +56,10 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agent executor error: generating and executing: Error 400, Message: API key not valid."))
         XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText("The run failed with \"" + dropped + "\"."))
         XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(nil))
+        // Antigravity refusing a model and effort Google's model list briefly left out is retried.
+        let refusedEffort = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(refusedEffort))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"" + refusedEffort + "\"."))
         XCTAssertFalse(EngineErrors.isConnectionFailureText("API Error: 403 Attention Required!"),
                        "every marker of a group has to appear")
         // Anchored like the other classifications: a reply that merely quotes one is an ordinary

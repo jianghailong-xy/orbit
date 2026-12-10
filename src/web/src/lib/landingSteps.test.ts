@@ -136,3 +136,41 @@ it.each([
     ['check:LANDING_CHECK', text], ['check:BASELINE', entries[1]!.text],
   ]);
 });
+
+it('groups Agent-First Landing candidate sections (PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE)', () => {
+  const prep = landingSteps([
+    line('CLAIMED', 'Claimed by runner ws-1 · claim 1'),
+    line('STEP', 'Fetching the repository', { phase: 'FETCH' }),
+    line('RESULT', 'Ready to merge into main', { data: { state: 'READY' } }),
+  ], 'PREPARE_CANDIDATE', true);
+  expect(prep.map((step) => [step.name, step.summary.text])).toEqual([
+    ['Claim', 'Claimed by runner ws-1 · claim 1'],
+    ['Sync', 'Fetching the repository'],
+    ['Result', 'Ready to merge into main'],
+  ]);
+
+  const shell = landingSteps([
+    line('CLAIMED', 'Claimed by runner ws-1 · claim 1'),
+    line('CHECK_STARTED', 'Landing check started', { check: { name: 'LANDING_CHECK', index: 1 } }),
+    line('CHECK_FINISHED', 'Landing check passed · 0m 10s', {
+      check: { name: 'LANDING_CHECK', index: 1 },
+      data: { exitCode: 0, expectedExitCode: 0, timedOut: false },
+    }),
+    line('RESULT', 'Ready to merge into main', { data: { state: 'READY' } }),
+  ], 'LANDING_STEP_SHELL', true);
+  expect(shell.map((step) => [step.name, step.summary.text])).toEqual([
+    ['Claim', 'Claimed by runner ws-1 · claim 1'],
+    ['Landing check', 'Landing check passed · 0m 10s'],
+    ['Result', 'Ready to merge into main'],
+  ]);
+
+  const land = landingSteps([
+    line('CLAIMED', 'Claimed by runner ws-1 · claim 1'),
+    line('STEP', 'Reported starting the push to main', { phase: 'PUSH' }),
+    line('RESULT', 'Landed on main · 8958893', { data: { state: 'LANDED' } }),
+  ], 'LAND_CANDIDATE', true);
+  expect(land.map((step) => [step.name, step.summary.text])).toEqual([
+    ['Claim', 'Claimed by runner ws-1 · claim 1'],
+    ['Result', 'Landed on main · 8958893'],
+  ]);
+});

@@ -402,6 +402,9 @@ struct ProjectDetailView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #else
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
+    @State private var macPanelWidth: CGFloat = 0
     #endif
     let projectID: String
 
@@ -714,9 +717,9 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            // The shell starts the page at the web's 24pt above it (`MacPagePanel.webPageLift`).
             .padding(.bottom, 24)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macPanelWidth = $0 }
         #endif
     }
 
@@ -760,6 +763,13 @@ struct ProjectDetailView: View {
     /// and the page's presses on one row, Delete project at its far end, and where the work lands.
     @ViewBuilder
     private func macHeader(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
+            collapsed: macSidebarCollapsed,
+            fullScreen: macWindowFullScreen,
+            containerWidth: macPanelWidth,
+            maxColumnWidth: 1040,
+            horizontalPadding: OrbitTokens.Space.pageSide
+        )
         VStack(alignment: .leading, spacing: 0) {
             Button { model.selectedProjectID = nil } label: {
                 Label("Back", systemImage: "arrow.left")
@@ -768,10 +778,8 @@ struct ProjectDetailView: View {
                     .foregroundStyle(OrbitTokens.Palette.brand)
                     .contentShape(Rectangle())
             }
-            // 5pt under the page's top, so the whole button sits under the title bar's band, which takes every press
-            // above 38 (owner ruling E, 2026-12-03); 5pt less under it keeps the title on its line.
-            .padding(.top, 5)
-            .padding(.bottom, 9)
+            .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
+            .padding(.leading, extraLeading)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)

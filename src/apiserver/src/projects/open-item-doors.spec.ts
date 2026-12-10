@@ -378,15 +378,15 @@ test('open-item assignment paths never offer a door to somebody who does not hol
   const openItemSource = readFileSync(path.join(SRC, 'projects/project-open-item.ts'), 'utf8');
   const serviceSource = readFileSync(path.join(SRC, 'projects/project-open-item.service.ts'), 'utf8');
 
-  // The four production paths are intentionally named here: opening a row, the direct handoff,
-  // the timed escalation sweep, and a later owner-to-coordinator return.  The source census keeps
-  // this test honest when one of those paths is moved to another declaration.
+  // The production assignment paths: opening a row, deliberate coordinator hand-over, and
+  // owner-to-coordinator return. The source census keeps this test honest when one of those paths
+  // is moved to another declaration.
   assert.match(openItemSource, /assignee:\s*'COORDINATOR'/);
   assert.match(openItemSource, /assignee:\s*'OWNER'/);
-  assert.match(serviceSource, /handToOwner/);
+  assert.match(serviceSource, /handOver/);
   assert.match(serviceSource, /assignee['"]?\s*[:=]\s*['"]OWNER['"]/);
   assert.match(serviceSource, /assignee['"]?\s*[:=]\s*['"]COORDINATOR['"]/);
-  assert.match(serviceSource, /ESCALATED|CHAIN_LIMIT|COORDINATOR_ENDED|NO_COORDINATOR/);
+  assert.match(serviceSource, /HANDED_OVER/);
 
   for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
     const cells = OPEN_ITEM_DOOR_TABLE.filter((cell) => cell.assignee === assignee);

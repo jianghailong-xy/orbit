@@ -280,8 +280,11 @@ object SessionProjectGrouping {
             // dates by.
             val latest = members.maxBy { instant(it.listedAt ?: it.createdAt) }
             val spoke = members.maxBy { instant(it.lastTurnAt ?: it.createdAt) }
-            // Unlike the counted badges, the row shows a start request as amber too.
+            // Unlike the counted badges, the row shows a start request as amber too. A failed coordinator (no retry) or
+            // a project paused for COORDINATOR_ENDED enters Needs you like a failed plain session.
             val needsYou = members.any { lines[it.id]?.tone == SessionLine.Tone.APPROVAL }
+                || coordinatorDown == SessionProjectRow.CoordinatorDown.FAILED
+                || coordinatorEnded
             // A member with a background job in flight runs too: no separate, quieter mark.
             val runningCount = if (runnerOffline) 0 else members.count { it.isRunning() || it.isRunningJob(watch(it)) }
             val counts = taskCounts(summary)

@@ -17,9 +17,9 @@ parser + reducer + models are platform-agnostic; the URLSession SSE transport an
 Keychain token store are guarded (`#if os(macOS)` / `#if canImport(Security)`) so Linux CI
 runs the logic without them.
 
-CI (`.github/workflows/client.yml`, triggered by any change under `src/macos` or `src/ios`) runs
-`swift test` on Linux for every push, and again on macOS for pull requests — the macOS pass is what
-compiles the `#if os(macOS)` paths the Linux job skips. Mac runners bill at 10×, hence the split.
+Linux CI (`.github/workflows/ci.yml`, `Swift core`) runs `swift test` on Linux for every push/PR;
+run the macOS `swift test` pass (which compiles the `#if os(macOS)` paths Linux skips) on the Mac
+mini workspace `orbit-ws05`, not on GitHub Actions.
 
 ## Layout
 

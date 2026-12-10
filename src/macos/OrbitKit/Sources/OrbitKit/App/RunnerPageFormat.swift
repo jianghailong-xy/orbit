@@ -363,7 +363,7 @@ public enum RunnerPageFormat {
         if health.engine == "dsh" {
             let state = runner.map { DshRuntime.state(of: $0) }
                 ?? DshRuntime.state(capabilities: [DshRuntime.runnerCapability], engines: [health])
-            guard let label = state.label else { return Status(text: "Uses API keys", tone: .muted) }
+            guard let label = state.label else { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
             return Status(text: label, tone: state == .notInstalled ? .muted : .warn)
         }
         // A runner that predates Cursor CLI, a platform its pinned build doesn't run on, or a build other
@@ -378,6 +378,12 @@ public enum RunnerPageFormat {
         }
         guard health.installed == true else {
             return Status(text: RunnerPageCopy.RUNNER_ENGINE_NOT_INSTALLED, tone: .muted)
+        }
+        if health.engine == "opencode" {
+            if health.auth == "yes" { return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok) }
+            if health.openCodeOrbitKeys == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
+            if health.openCodeNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }
+            return Status(text: RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK, tone: .muted)
         }
         guard loginEngine(health.engine) != nil else { return nil }
         let accounts = health.accounts ?? []
@@ -413,13 +419,6 @@ public enum RunnerPageFormat {
     public static func engineSite(_ health: RunnerEngineHealth) -> String? {
         guard (health.accounts ?? []).count < 2 else { return nil }
         return KimiSite.current(of: health)?.domain
-    }
-
-    /// OpenCode's note after its version when its CLI listed no provider key (web's
-    /// `1.19.5 · no provider key found`): its Unknown is about a key, never the version. Nil otherwise.
-    public static func engineKeyNote(_ health: RunnerEngineHealth) -> String? {
-        health.engine == "opencode" && health.openCodeNoKey == true && health.auth != "yes"
-            ? RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY : nil
     }
 
     /// Whether the Engines row offers Sign In: an engine Orbit signs in, installed, with a login
@@ -1262,7 +1261,7 @@ public enum RunnerPageFormat {
 
     /// The clock time the card names, as the board writes it: `09:58`.
     public static func updateClock(_ iso: String, timeZone: TimeZone = .current) -> String? {
-        RelativeTime.parse(iso).map { formatter("HH:mm", timeZone).string(from: $0) }
+        RelativeTime.parse(iso).map { formatDate($0, "HH:mm", timeZone) }
     }
 
     /// `Sep 20, 4:00 PM · 0.1.189 → 0.1.190`: when the runner last updated itself, in the reader's time
@@ -1303,12 +1302,8 @@ public enum RunnerPageFormat {
     // MARK: times, in the reader's time zone
 
     /// The page's words are English, so its dates are too, whatever language the device is in.
-    private static func formatter(_ format: String, _ timeZone: TimeZone) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = format
-        return formatter
+    private static func formatDate(_ date: Date, _ format: String, _ timeZone: TimeZone) -> String {
+        RelativeTime.formatDate(date, format: format, locale: "en_US_POSIX", timeZone: timeZone)
     }
 
     private static func sameDay(_ a: Date, _ b: Date, _ timeZone: TimeZone) -> Bool {
@@ -1326,9 +1321,9 @@ public enum RunnerPageFormat {
     /// When a quota window resets: `10:59 AM` today, `Thu, Oct 2 at 11:59 AM` on another day.
     public static func resetsWhen(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        let time = formatter("h:mm a", timeZone).string(from: at)
+        let time = formatDate(at, "h:mm a", timeZone)
         if sameDay(at, now, timeZone) { return time }
-        return formatter("EEE, MMM d", timeZone).string(from: at) + " at " + time
+        return formatDate(at, "EEE, MMM d", timeZone) + " at " + time
     }
 
     /// Under a quota window's gauge: `Resets 10:59 AM`.
@@ -1338,13 +1333,13 @@ public enum RunnerPageFormat {
 
     /// When an offline runner last checked in: `Sep 14, 10:25 PM`.
     public static func lastSeen(_ iso: String, timeZone: TimeZone = .current) -> String? {
-        RelativeTime.parse(iso).map { formatter("MMM d, h:mm a", timeZone).string(from: $0) }
+        RelativeTime.parse(iso).map { formatDate($0, "MMM d, h:mm a", timeZone) }
     }
 
     /// A day: `Sep 13`, with its year when it isn't this one.
     public static func day(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        return formatter(sameYear(at, now, timeZone) ? "MMM d" : "MMM d, yyyy", timeZone).string(from: at)
+        return formatDate(at, sameYear(at, now, timeZone) ? "MMM d" : "MMM d, yyyy", timeZone)
     }
 
     // MARK: Add Runner

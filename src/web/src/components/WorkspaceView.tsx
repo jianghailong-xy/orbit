@@ -87,6 +87,12 @@ import {
   type ContextActionsProps,
   type CoordinatorHandoffAction,
 } from './CoordinatorHandoff';
+import { replaceProjectCoordinator } from './CoordinatorChange';
+import {
+  CoordinatorWaitingStrip,
+  buildCoordinatorWaitingEntries,
+  type CoordinatorWaitingMode,
+} from './CoordinatorWaitingStrip';
 import {
   NEAR_BOTTOM,
   READER_INPUT_GRACE_MS,
@@ -618,8 +624,10 @@ import {
 import { ModeCapsuleValue, ModeOptionLabel, ModeReason, useModeCapsule } from './ModeCapsule';
 import {
   autoMenuNote,
+  liveRecordedMode,
   type ModeCapsule,
   modeCorrectionRefusals,
+  ownerPickPending,
   pickBecomesAccountDefault,
   standingRefusal,
 } from '../lib/sessionPermissionMode';
@@ -958,14 +966,16 @@ const PERMISSION_TO_MODE: Record<string, string> = Object.fromEntries(
 const MODE_OPTIONS = Object.keys(MODE_TO_PERMISSION);
 
 type RecordedMode = { actualPermissionMode?: string | null; actualPermissionModeAt?: string | null };
-/** The mode the server last recorded a session's engine running in, from whichever of its list row and its
- *  detail recorded it later: the row moves first (the Open list draws the column), the detail on its own read. */
-function newerRecordedMode(row: RecordedMode | null | undefined, detail: RecordedMode | null | undefined): string | null {
-  const rowAt = Date.parse(row?.actualPermissionModeAt ?? '');
-  const detailAt = Date.parse(detail?.actualPermissionModeAt ?? '');
-  if (!row?.actualPermissionMode) return detail?.actualPermissionMode ?? null;
-  if (!detail?.actualPermissionMode) return row.actualPermissionMode;
-  return detailAt > rowAt ? detail.actualPermissionMode : row.actualPermissionMode;
+/** The mode the server last recorded a session's engine running in, from whichever of its list row, its detail
+ *  and the runner's newest event of it loaded (liveRecordedMode) recorded it later: the row moves first (the Open
+ *  list draws the column), the detail on its own read, and a refused or made correction with its event, live. */
+function newerRecordedMode(...recorded: Array<RecordedMode | null | undefined>): string | null {
+  let newest: RecordedMode | null = null;
+  for (const one of recorded) {
+    if (!one?.actualPermissionMode) continue;
+    if (!newest || Date.parse(one.actualPermissionModeAt ?? '') > Date.parse(newest.actualPermissionModeAt ?? '')) newest = one;
+  }
+  return newest?.actualPermissionMode ?? null;
 }
 
 // New-session hotkey hint. The chord itself accepts ⌘/Ctrl on every platform; only the
@@ -1973,7 +1983,7 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
             <SidebarNavIcon name="projects" />
             {project.indicator && (
               <span
-                className={`session-project-status ${project.indicator}`}
+                className={`session-project-status ${project.indicator}${project.indicator === 'needs-you' && project.coordinatorDown === 'failed' && project.line.tone === 'failed' ? ' is-failed' : ''}`}
                 data-state={project.indicator}
                 aria-label="Waiting for you"
               />
@@ -7190,7 +7200,14 @@ export function WorkspaceView({
   // each change drawn where it happened, with who or what made it (docs/mocks/permission-mode-actual, B1).
   // Only a live session runs in one; an ended one's capsule shows the mode its next start runs in, so no line
   // of it is the reason for a gap.
-  const recordedPermissionMode = live ? newerRecordedMode(selected as RecordedMode | null, detailForSelected) : null;
+  // The runner's newest correction event loaded says it too, with the line it carries: no later read is waited for.
+  const liveModeEvent = useMemo(() => liveRecordedMode(transcriptEvents), [transcriptEvents]);
+  const recordedPermissionMode = live
+    ? newerRecordedMode(selected as RecordedMode | null, detailForSelected, liveModeEvent)
+    : null;
+  // A pick of this tab on its way to the engine: none of its lines is drawn as the claim behind a gap. The capsule
+  // draws again when its window ends (useModeCapsule), and these lines with it.
+  const modePickPending = ownerPickPending(modePickedAt?.sessionId === selectedId ? modePickedAt.at : null, Date.now());
   // The detail's newest changes, and the older ones as far back as the transcript is loaded (permissionModeChangeHistory).
   const permissionModeChanges = usePermissionModeChangeHistory(selectedTrashed ? null : selectedId, detailForSelected, {
     oldestEventTs: transcriptEvents[0]?.ts,
@@ -7231,11 +7248,13 @@ export function WorkspaceView({
               runsAsRoot: runner.runsAsRoot,
               scheduled: isScheduleRun,
               refusals: permissionModeRefusals,
+              pickPending: modePickPending,
             },
             transcriptEvents,
           ),
     [
       effectivePermissionMode,
+      modePickPending,
       permissionModeRefusals,
       isScheduleRun,
       lineModelHasAuto,
@@ -9907,6 +9926,54 @@ export function WorkspaceView({
     if (!projectId || !selectedId || handoffAction.isPending) return;
     handoffAction.mutate({ projectId, action, sessionId: selectedId, successor });
   };
+  // Start a fresh coordinator from an ended coordinator's waiting strip (`POST /projects/:id/coordinator/replace`).
+  const replaceCoordinatorMutation = useMutation({
+    mutationFn: (projectId: string) => replaceProjectCoordinator(projectId),
+    onSuccess: (res) => {
+      refreshSessionLists();
+      qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] });
+      if (coordinatedProjectId) {
+        qc.invalidateQueries({ queryKey: ['projectOpenItems', coordinatedProjectId] });
+      }
+      if (res.sessionId) navigate(sessionPath(res.sessionId));
+    },
+    onError: (e: Error) => message.error('Could not start a new coordinator', e.message),
+  });
+  const coordinatedProject = coordinatedProjectId
+    ? (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId) ?? null
+    : null;
+  const coordinatorWaitingMode: CoordinatorWaitingMode | null = useMemo(() => {
+    if (!selectedId || !coordinatedProjectId || selectedTrashed || coordinatorHandedOver) return null;
+    if (handoffRow?.projectMembership?.role && handoffRow.projectMembership.role !== 'COORDINATOR') return null;
+    if (coordinatedProject?.pausedAt && coordinatedProject.pausedReason === 'COORDINATOR_ENDED') return 'ended';
+    if (
+      handoffRow?.released === true
+      && !handoffRow.endReason
+      && handoffRow.lastTurnOutcome === 'FAILED'
+      && !handoffRow.retryAt
+    ) {
+      return 'failed';
+    }
+    return null;
+  }, [
+    selectedId,
+    coordinatedProjectId,
+    selectedTrashed,
+    coordinatorHandedOver,
+    handoffRow?.projectMembership?.role,
+    handoffRow?.released,
+    handoffRow?.endReason,
+    handoffRow?.lastTurnOutcome,
+    handoffRow?.retryAt,
+    coordinatedProject?.pausedAt,
+    coordinatedProject?.pausedReason,
+  ]);
+  const coordinatorWaitingEntries = useMemo(
+    () => coordinatorWaitingMode
+      ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator)
+      : [],
+    [coordinatorWaitingMode, openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator],
+  );
   useEffect(() => {
     if (!followHandoff || followHandoff !== selectedId) return;
     if (coordinatorHandoff?.state === 'COMPLETED' && coordinatorHandoff.handedOverToSessionId) {
@@ -13946,6 +14013,33 @@ export function WorkspaceView({
           rows={pendingTrayRows}
           note={selectedEngine === AgentProvider.CURSOR ? CURSOR_QUEUE_NOTE : null}
         />
+        {selectedId && coordinatorWaitingMode && (
+          <CoordinatorWaitingStrip
+            key={`coord-wait:${selectedId}:${coordinatorWaitingMode}`}
+            mode={coordinatorWaitingMode}
+            entries={coordinatorWaitingEntries}
+            onResumeCoordinator={
+              !selectedTrashed && !selectedMissing
+                ? () => {
+                    if (retryInFlight || send.isPending) return;
+                    if (coordinatorWaitingMode === 'failed' && autoRetryHelp.onRetry) {
+                      autoRetryHelp.onRetry();
+                      return;
+                    }
+                    pinToBottom();
+                    send.mutate({ content: CONTINUE_MESSAGE, images: [], attachmentIds: [] });
+                  }
+                : undefined
+            }
+            resumingCoordinator={retryInFlight || send.isPending}
+            onStartNewCoordinator={
+              coordinatedProjectId
+                ? () => replaceCoordinatorMutation.mutate(coordinatedProjectId)
+                : undefined
+            }
+            startingCoordinator={replaceCoordinatorMutation.isPending}
+          />
+        )}
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,
             waking, failed (with Retry), removed. */}
         {managed && managed.display.kind !== 'available' && !(bareMachine && managedSetup) && (

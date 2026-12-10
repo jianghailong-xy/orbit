@@ -12,8 +12,6 @@ import {
 import { openCandidateLanding } from './landing-session';
 import { LANDING_WORK_SESSION_SELECT, landingWorkSession } from './landing-source-branch';
 import {
-  SESSION_ENDING_SELECT,
-  conversationIsOver,
   type LandingFixHandBack,
   type LandingFixReturnReason,
 } from './project-open-item';
@@ -571,7 +569,7 @@ export async function openCandidateFailureItemInTx(
     };
   }
 
-  const [candidate, project, stepReceipts] = await Promise.all([
+  const [candidate, stepReceipts] = await Promise.all([
     tx.projectLandingCandidate.findUnique({
       where: { id: input.candidateId },
       select: {
@@ -584,14 +582,6 @@ export async function openCandidateFailureItemInTx(
         catchUpAttempt: true,
         sourceTaskIds: true,
         sourceCommits: true,
-      },
-    }),
-    tx.project.findFirst({
-      where: { id: input.projectId, ownerId: input.ownerId },
-      select: {
-        coordinatorSessionId: true,
-        exceptionEscalationSeconds: true,
-        coordinatorSession: { select: SESSION_ENDING_SELECT },
       },
     }),
     freezeCandidateStepReceiptsInTx(tx, input.candidateId),
@@ -645,21 +635,12 @@ export async function openCandidateFailureItemInTx(
       })
     : null;
 
-  const coordinatorAvailable =
-    project?.coordinatorSession != null && !conversationIsOver(project.coordinatorSession);
-  const assignee: 'COORDINATOR' | 'OWNER' = coordinatorAvailable ? 'COORDINATOR' : 'OWNER';
-  const assigneeReason = coordinatorAvailable
-    ? 'DEFAULT'
-    : project?.coordinatorSessionId
-      ? 'COORDINATOR_ENDED'
-      : 'NO_COORDINATOR';
+  const assignee: 'COORDINATOR' | 'OWNER' = 'COORDINATOR';
+  const assigneeReason = 'DEFAULT';
 
   const workSessionId = eligible && !eligible.roundsExhausted ? eligible.sessionId : null;
   const exhausted = eligible?.roundsExhausted ?? null;
-  const escalationSeconds = project?.exceptionEscalationSeconds ?? 7200;
-  const escalateAt = assignee === 'COORDINATOR' && !workSessionId
-    ? new Date(input.now.getTime() + escalationSeconds * 1_000)
-    : null;
+  const escalateAt = null;
 
   const payload: CandidateFailureOpenItemPayload = {
     candidateId: input.candidateId,

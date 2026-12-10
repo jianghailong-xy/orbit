@@ -12,6 +12,8 @@ import OrbitKit
 struct WikiContentsColumn: View {
     @Environment(AppModel.self) private var model
     #if os(macOS)
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     /// The foot's Share opens the space's link panel, as the web column's Share button does.
     @State private var sharing = false
     /// The space's public link, so the foot shows the green `Shared · Live` pill when one is open.
@@ -25,12 +27,14 @@ struct WikiContentsColumn: View {
             #if os(macOS)
             VStack(spacing: 0) {
                 if wiki.currentSpace != nil {
-                    // `MacPagePanel.listLift` starts the column 7pt above the title bar's band; this puts the space
-                    // switcher's frame back at 38, wholly under the band (owner ruling E, 2026-12-03).
                     columnHead(wiki)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 7)
-                        .padding(.bottom, 10)
+                        .frame(height: MacChromeLayout.panelHeaderHeight)
+                        .padding(.leading, MacChromeLayout.headerLeading(
+                            collapsed: macSidebarCollapsed,
+                            fullScreen: macWindowFullScreen,
+                            natural: 16
+                        ))
+                        .padding(.trailing, 16)
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
@@ -116,7 +120,7 @@ struct WikiContentsColumn: View {
                             },
                             manage: { open(.wikiSettings) },
                             create: { wiki.creating = true })
-                .padding(.leading, -6)
+                .padding(.leading, macSidebarCollapsed ? 0 : -6)
             #else
             WikiSpacePicker(space: space, spaces: wiki.spaces, title: .title3.weight(.semibold),
                             pick: { slug in

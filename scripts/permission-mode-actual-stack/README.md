@@ -40,3 +40,13 @@ the production classes from `src/apiserver/dist`, on the stack's database. The l
 `seed.mjs` writes `state.json` (0600, it holds the runners' tokens and the owner's password) in `$PMA_STACK_DIR`;
 `fixture-diff.mjs` writes the real answers to `payloads/`, and `capture.mjs` the answers the page itself was given to
 `<out>/payloads/`.
+
+## Live trials (task 35BZH8GUDSWqhzFScvKQF)
+
+`live-trials.mjs <dist> <outDir> [trials]` opens a page at 1440x900 and keeps it open, with no reload, while the runner's side
+is played through the production controller and a production `RealtimeService` (`services({ live: true })`). Whatever that
+service publishes reaches the stack's apiserver as a NOTIFY, as another replica's would, so the page receives the server's
+own live events. It records every state the page draws. Owner picks (Default, then Auto, from the capsule) pass when only
+"Mode set to … by you, on the web" lines are drawn and the capsule never shows a gap. A lasting gap (Claude's report of
+Default, then the runner's refused correction) passes when the capsule turns "Default" with the amber dot within 5 s of
+the report and before any read of the session. Results go to `<outDir>/live-trials.json`.

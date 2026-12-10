@@ -11,6 +11,8 @@ import OrbitKit
 /// and Tasks do. iPhone keeps `FollowingListView`'s rows.
 struct FollowingMacPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
+    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let store: WatchesModel
     @State private var tab: Tab = .active
 
@@ -70,7 +72,6 @@ struct FollowingMacPage: View {
                 }
                 .frame(maxWidth: 920, alignment: .leading)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
-                // The shell starts the page at the web's 24pt above it (`MacPagePanel.webPageLift`).
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -81,10 +82,15 @@ struct FollowingMacPage: View {
     /// wraps where the web's does.
     private var head: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // On the panel's 44pt header band, as every page's head (`MacPageHeader`).
             Text(AppSection.following.title)
                 .font(.orbitPageTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
-                .frame(height: 31)
+                .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.leading, max(0, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
+                                                                         fullScreen: macWindowFullScreen,
+                                                                         natural: OrbitTokens.Space.pageSide)
+                                          - OrbitTokens.Space.pageSide))
                 .accessibilityAddTraits(.isHeader)
             Text("What you and your sessions are waiting on. A watch waits on the server, so nothing stays running in the background.")
                 .font(.orbitListTitle)

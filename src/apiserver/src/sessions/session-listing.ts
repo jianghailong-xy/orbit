@@ -74,6 +74,8 @@ export interface ListingCoordinator {
   folderId: string | null;
   pinnedAt: Date | null;
   createdAt: Date;
+  /** The coordinator's own row facts when carried separately from open `members`. */
+  row?: ListingRowFacts | null;
 }
 
 export interface ListingFolder {
@@ -190,6 +192,8 @@ export function buildSessionListing(input: {
   coordinators: ReadonlyMap<string, ListingCoordinator | null>;
   folders: readonly ListingFolder[];
   activity: ListingActivity | null;
+  /** Projects paused because their coordinator ended (`pausedAt != null && pausedReason === 'COORDINATOR_ENDED'`). */
+  pausedCoordinatorEnded?: ReadonlySet<string>;
 }): { order: ListingOrder; entries: ListingEntryKey[]; folders: ListingFolderTally[] } {
   const { view, workspaceId, folderId, coordinators } = input;
   const heldBy = (session: ListingSession): string | null => {
@@ -242,10 +246,20 @@ export function buildSessionListing(input: {
     const activity = input.activity;
     const running = !!activity && members.some((s) => activity.running.has(s.id));
     const jobs = !!activity && members.some((s) => activity.jobs.has(s.id));
+    const coordinatorEnded = !!input.pausedCoordinatorEnded?.has(projectId);
+    const coordinatorRow = coordinator
+      ? (members.find((s) => s.id === coordinator.id)?.row ?? coordinator.row ?? null)
+      : null;
+    // Key on `retryAt` alone (never `waitingOn`), matching web `sessionProjects.ts` `coordinatorDown`.
+    const coordinatorFailed = !coordinatorEnded && !!coordinatorRow && coordinatorRow.released === true
+      && !coordinatorRow.endReason && coordinatorRow.lastTurnOutcome === 'FAILED' && !coordinatorRow.retryAt;
+    const projectNeedsYou = members.some((s) => (s.row?.pendingApprovals ?? 0) > 0)
+      || coordinatorFailed
+      || coordinatorEnded;
     entries.push({
       kind: 'project', order, rank: 1, id: projectId,
       // A member with a background job in flight is working too (its row spins on `phase` RUNNING).
-      section: sectionOf(coordinator?.pinnedAt ?? null, members.some((s) => (s.row?.pendingApprovals ?? 0) > 0), running || jobs),
+      section: sectionOf(coordinator?.pinnedAt ?? null, projectNeedsYou, running || jobs),
       placedAt: time(placedAtDate), createdAt: time(coordinator?.createdAt ?? latest.createdAt),
       placedAtDate, spokeAtDate: spoke.lastTurnAt ?? spoke.createdAt,
       memberCount: members.length, coordinatorId: coordinator?.id ?? null,
@@ -274,10 +288,15 @@ export function buildSessionListing(input: {
         return held ? `project:${held}` : session.id;
       }));
       const activity = input.activity;
+      const folderEndedNeeds = input.pausedCoordinatorEnded && view !== 'completed'
+        ? [...new Set(filed.map(heldBy).filter((id): id is string => id != null && input.pausedCoordinatorEnded!.has(id)))]
+            .filter((projectId) => !filed.some((s) => heldBy(s) === projectId && activity?.needsYou.has(s.id)))
+            .length
+        : 0;
       folders.push({
         folderId: folder.id,
         rowCount: rows.size,
-        needsYou: activity ? filed.filter((session) => activity.needsYou.has(session.id)).length : 0,
+        needsYou: (activity ? filed.filter((session) => activity.needsYou.has(session.id)).length : 0) + folderEndedNeeds,
         // Its dot: a session in it running, or running a task it created (the owner, 2026-11-30: a folder shows that it
         // is doing something, not how many of its tasks are).
         running: activity

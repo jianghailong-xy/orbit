@@ -621,7 +621,7 @@ class ComposerModelTest {
         assertEquals(listOf("default", "auto", "dontAsk"), catalog.permissions("dsh", "deepseek", "deepseek-v4-pro"))
         assertEquals(listOf("default", "auto", "dontAsk"), catalog.permissions("dsh", "deepseek-2", "deepseek-v4-flash"))
         assertEquals(listOf("default", "auto", "dontAsk"), catalog.permissions("dsh", "dsh", ""))
-        assertEquals(listOf("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"), catalog.permissions("claude", "deepseek", "deepseek-v4-pro"))
+        assertEquals(listOf("default", "plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions"), catalog.permissions("claude", "deepseek", "deepseek-v4-pro"))
         val root = EngineFixture.catalog(runner = EngineFixture.RUNNER.replace("\"runsAsRoot\":false", "\"runsAsRoot\":true"))
         assertFalse("bypassPermissions" in root.permissions("claude", "claude", "claude-opus-5-5"))
         assertEquals(listOf("default", "auto", "dontAsk"), root.permissions("dsh", "deepseek", "deepseek-v4-pro"))

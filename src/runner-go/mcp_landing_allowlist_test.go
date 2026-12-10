@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -38,8 +39,10 @@ func callMCPJSONRPC(srv *mcpServer, method string, params interface{}) rpcRespon
 }
 
 // TestMCPPolicyGateAllowlistEnforced verifies that POLICY_GATE sessions ONLY list and execute
-// wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, and policy_gate_record_verdict, and
-// that read-only git credentials refuse push attempts.
+// wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, and policy_gate_record_verdict (plus
+// Claude Code's permission_prompt bridge when ORBIT_MCP_PERMISSION_PROMPT is enabled, and never for
+// non-Claude engines with ORBIT_MCP_PERMISSION_PROMPT=0), and that read-only git credentials refuse
+// push attempts.
 func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	var hits atomic.Int32
 	var lastMethod, lastPath, lastSession string
@@ -62,12 +65,34 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	t.Setenv(envSandbox, "on")
 	t.Setenv(envWiki, "on")
 
+	// Claude Code default (ORBIT_MCP_PERMISSION_PROMPT enabled): permission_prompt is listed and
+	// callable alongside ONLY the 5 allowlisted POLICY_GATE tools.
 	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 	listed := sortedMCPToolNames(srv.listedToolDescriptors())
-	want := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
+	want := []string{"permission_prompt", "policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
 	if strings.Join(listed, ",") != strings.Join(want, ",") {
-		t.Fatalf("POLICY_GATE tools/list = %v, want %v", listed, want)
+		t.Fatalf("POLICY_GATE (Claude) tools/list = %v, want %v", listed, want)
 	}
+
+	// Non-Claude engines spawn with ORBIT_MCP_PERMISSION_PROMPT=0: permission_prompt is omitted
+	// from tools/list and denied on tools/call with zero control-plane requests.
+	t.Run("non_claude_omits_permission_prompt", func(t *testing.T) {
+		t.Setenv(envMCPPermissionPrompt, "0")
+		nonClaude := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
+		got := sortedMCPToolNames(nonClaude.listedToolDescriptors())
+		wantNoPrompt := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
+		if strings.Join(got, ",") != strings.Join(wantNoPrompt, ",") {
+			t.Fatalf("POLICY_GATE (non-Claude) tools/list = %v, want %v", got, wantNoPrompt)
+		}
+		resp := callMCPJSONRPC(nonClaude, "tools/call", map[string]interface{}{
+			"name":      "permission_prompt",
+			"arguments": map[string]interface{}{"tool_name": "ToolSearch", "input": map[string]interface{}{}},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if !strings.Contains(permissionPromptText(t, res), `"behavior":"deny"`) {
+			t.Fatalf("non-Claude permission_prompt = %+v, want deny", res)
+		}
+	})
 
 	// Disallowed tools must be refused locally with ZERO control-plane requests.
 	for _, disallowed := range []string{
@@ -85,8 +110,56 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 			t.Errorf("POLICY_GATE allowed %q: %+v", disallowed, res)
 		}
 	}
+
+	// Claude Code permission_prompt bridge in POLICY_GATE:
+	//   - allowlisted read-only built-ins and POLICY_GATE MCP tools are auto-allowed with ZERO HTTP hits
+	//   - disallowed Orbit MCP tools, mutating edit tools, and interactive prompts are denied with ZERO HTTP hits
+	for _, autoAllowed := range []string{
+		"ToolSearch", "Read", "Grep", "Glob",
+		claudeToolName("wiki_search"),
+		claudeToolName("wiki_read"),
+		claudeToolName("wiki_get"),
+		claudeToolName(policyGateSubmitPlanTool),
+		claudeToolName(policyGateRecordVerdictTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoAllowed,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_pg_allow",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if res["isError"] == true {
+			t.Fatalf("POLICY_GATE permission_prompt(%q) returned tool error: %+v", autoAllowed, res)
+		}
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"allow"`) {
+			t.Errorf("POLICY_GATE permission_prompt(%q) = %s, want allow", autoAllowed, text)
+		}
+	}
+	for _, autoDenied := range []string{
+		"Edit", "MultiEdit", "Write", "NotebookEdit", "AskUserQuestion", "ExitPlanMode",
+		claudeToolName("task_create"),
+		claudeToolName("session_send"),
+		claudeToolName("wiki_propose"),
+		claudeToolName(verifierReportStepResultTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoDenied,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_pg_deny",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"deny"`) {
+			t.Errorf("POLICY_GATE permission_prompt(%q) = %s, want deny", autoDenied, text)
+		}
+	}
 	if hits.Load() != 0 {
-		t.Fatalf("disallowed POLICY_GATE tool calls reached the server %d times", hits.Load())
+		t.Fatalf("disallowed POLICY_GATE tool calls or permission prompts reached the server %d times", hits.Load())
 	}
 
 	// Allowed: policy_gate_submit_plan.
@@ -199,12 +272,13 @@ func TestMCPPolicyGateAllowlistGitReadOnlyCredentials(t *testing.T) {
 // ordinary sessions see coordinator/read tools without internal gate/verifier tools.
 func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	var hits atomic.Int32
-	var lastMethod, lastPath, lastSession string
+	var lastMethod, lastPath, lastQuery, lastSession string
 	var lastBody map[string]interface{}
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		lastMethod = r.Method
 		lastPath = r.URL.Path
+		lastQuery = r.URL.RawQuery
 		lastSession = r.Header.Get("X-Orbit-Session-Id")
 		lastBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&lastBody)
@@ -222,7 +296,8 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 	listed := sortedMCPToolNames(srv.listedToolDescriptors())
 	for _, name := range listed {
-		allowed := name == "file_upload" || name == "file_list" || name == "file_fetch" ||
+		allowed := name == "permission_prompt" ||
+			name == "file_upload" || name == "file_list" || name == "file_fetch" ||
 			name == verifierReportStepResultTool ||
 			(strings.HasPrefix(name, "browser_") && name != "browser_request_sign_in") ||
 			strings.HasPrefix(name, "sandbox_") ||
@@ -236,6 +311,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		listedSet[name] = true
 	}
 	for _, required := range []string{
+		"permission_prompt",
 		"file_upload", "file_list", "file_fetch",
 		"browser_open", "browser_status", "browser_clear_logins",
 		"sandbox_create", "sandbox_stop", "bg_run", "bg_output", "bg_kill", "bg_list",
@@ -245,6 +321,16 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			t.Errorf("LANDING_VERIFIER missing required tool %q (listed: %v)", required, listed)
 		}
 	}
+
+	t.Run("non_claude_omits_permission_prompt", func(t *testing.T) {
+		t.Setenv(envMCPPermissionPrompt, "0")
+		nonClaude := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
+		for _, name := range sortedMCPToolNames(nonClaude.listedToolDescriptors()) {
+			if name == "permission_prompt" {
+				t.Fatalf("LANDING_VERIFIER (non-Claude) unexpectedly listed permission_prompt")
+			}
+		}
+	})
 
 	// Disallowed tools must be refused locally with ZERO HTTP hits.
 	for _, disallowed := range []string{
@@ -262,8 +348,71 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			t.Errorf("LANDING_VERIFIER allowed %q: %+v", disallowed, res)
 		}
 	}
+
+	// Claude Code permission_prompt bridge in LANDING_VERIFIER: auto-allows read-only built-ins and
+	// allowlisted verifier MCP tools without raising an owner card; denies disallowed tools locally.
+	for _, autoAllowed := range []string{
+		"ToolSearch", "Read", "Grep", "Glob",
+		claudeToolName("file_upload"),
+		claudeToolName("bg_run"),
+		claudeToolName("sandbox_create"),
+		claudeToolName("browser_open"),
+		claudeToolName(verifierReportStepResultTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoAllowed,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_lv_allow",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"allow"`) {
+			t.Errorf("LANDING_VERIFIER permission_prompt(%q) = %s, want allow", autoAllowed, text)
+		}
+	}
+	for _, autoDenied := range []string{
+		"AskUserQuestion", "ExitPlanMode",
+		claudeToolName("task_create"),
+		claudeToolName("wiki_search"),
+		claudeToolName(policyGateSubmitPlanTool),
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name": "permission_prompt",
+			"arguments": map[string]interface{}{
+				"tool_name":   autoDenied,
+				"input":       map[string]interface{}{},
+				"tool_use_id": "toolu_lv_deny",
+			},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if text := permissionPromptText(t, res); !strings.Contains(text, `"behavior":"deny"`) {
+			t.Errorf("LANDING_VERIFIER permission_prompt(%q) = %s, want deny", autoDenied, text)
+		}
+	}
 	if hits.Load() != 0 {
-		t.Fatalf("disallowed LANDING_VERIFIER calls reached server %d times", hits.Load())
+		t.Fatalf("disallowed LANDING_VERIFIER calls or permission prompts reached server %d times", hits.Load())
+	}
+
+	// Verify agent_tools_report.go ignores permission_prompt in family counts for both landing roles.
+	for _, role := range []string{openedByPolicyGate, openedByLandingVerifier} {
+		job := &ClaimedSession{OpenedBy: role, BrowserEnabled: true, SandboxEnabled: true}
+		tools := []interface{}{claudeToolName("permission_prompt")}
+		expectedCount := 0
+		for _, op := range operationCatalog().Ops {
+			if agentToolsFamilyOf(op) != "" && landingRoleAllowsTool(role, op.Tool) {
+				tools = append(tools, claudeToolName(op.Tool))
+				expectedCount++
+			}
+		}
+		report := claudeAgentToolsReport(job, map[string]interface{}{
+			"mcp_servers": []interface{}{map[string]interface{}{"name": "orbit", "status": "connected"}},
+			"tools":       tools,
+		})
+		if report.MCP.Tools != expectedCount {
+			t.Errorf("role %s agentToolsReport MCP.Tools = %d, want %d (permission_prompt must not be counted)", role, report.MCP.Tools, expectedCount)
+		}
 	}
 
 	// Allowed: verifier_report_step_result.
@@ -319,6 +468,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		args       map[string]interface{}
 		wantMethod string
 		wantPath   string
+		wantQuery  string
 	}{
 		{
 			tool: landingPolicyProposeChangeTool,
@@ -341,10 +491,12 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			wantPath:   "/api/runner/projects/proj-1/landings/candidates",
 		},
 		{
-			tool:       projectLandingGetTool,
-			args:       map[string]interface{}{"projectId": "proj-1", "candidateId": "cand-7"},
+			tool: projectLandingGetTool,
+			// The candidate is a query parameter: the server has no GET under /landings/:candidateId.
+			args:       map[string]interface{}{"projectId": "proj-1", "candidateId": "cand-7", "state": "LANDED"},
 			wantMethod: http.MethodGet,
-			wantPath:   "/api/runner/projects/proj-1/landings/cand-7",
+			wantPath:   "/api/runner/projects/proj-1/landings",
+			wantQuery:  "candidateId=cand-7&state=LANDED",
 		},
 	} {
 		resp := callMCPJSONRPC(ordinary, "tools/call", map[string]interface{}{"name": tc.tool, "arguments": tc.args})
@@ -352,8 +504,86 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		if res["isError"] == true {
 			t.Fatalf("%s failed: %+v", tc.tool, res)
 		}
-		if lastMethod != tc.wantMethod || lastPath != tc.wantPath {
-			t.Fatalf("%s hit %s %s, want %s %s", tc.tool, lastMethod, lastPath, tc.wantMethod, tc.wantPath)
+		if lastMethod != tc.wantMethod || lastPath != tc.wantPath || lastQuery != tc.wantQuery {
+			t.Fatalf("%s hit %s %s?%s, want %s %s?%s", tc.tool, lastMethod, lastPath, lastQuery, tc.wantMethod, tc.wantPath, tc.wantQuery)
 		}
+	}
+}
+
+// TestMCPPolicyGateSubmitPlanStepSchemaMatchesServerValidator holds the declared
+// stages[].steps[] schema of policy_gate_submit_plan to the server's Turn 1 validator
+// (validateShellStep / validateAgentStep in src/apiserver/src/projects/policy-gate.ts): every
+// field the validator reads is declared, nothing else is, and the enums are the server's.
+func TestMCPPolicyGateSubmitPlanStepSchemaMatchesServerValidator(t *testing.T) {
+	obj := func(props map[string]interface{}, required ...string) map[string]interface{} {
+		return map[string]interface{}{"type": "object", "properties": props, "required": required}
+	}
+	var plan map[string]interface{}
+	for _, d := range landingToolDescriptors(obj) {
+		if d["name"] == policyGateSubmitPlanTool {
+			plan = d
+		}
+	}
+	if plan == nil {
+		t.Fatal("policy_gate_submit_plan descriptor missing")
+	}
+	stages := plan["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["stages"].(map[string]interface{})
+	steps := stages["items"].(map[string]interface{})["properties"].(map[string]interface{})["steps"].(map[string]interface{})
+	item := steps["items"].(map[string]interface{})
+	props, _ := item["properties"].(map[string]interface{})
+	if item["type"] != "object" || len(props) == 0 {
+		t.Fatalf("steps[] items must be a typed object, got %+v", item)
+	}
+	declared := map[string]bool{}
+	for name := range props {
+		declared[name] = true
+	}
+
+	src, err := os.ReadFile(filepath.Join("..", "apiserver", "src", "projects", "policy-gate.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	start := strings.Index(text, "function validateShellStep(")
+	end := strings.Index(text, "export function validateSubmittedInspectionPlan(")
+	if start < 0 || end < start {
+		t.Fatalf("validator functions not found in policy-gate.ts (start=%d end=%d)", start, end)
+	}
+	read := map[string]bool{"kind": true} // kind is checked by the caller before dispatching on it
+	for _, m := range regexp.MustCompile(`raw\.([A-Za-z]+)`).FindAllStringSubmatch(text[start:end], -1) {
+		read[m[1]] = true
+	}
+	for name := range read {
+		if !declared[name] {
+			t.Errorf("server validator reads %q but the MCP step schema does not declare it", name)
+		}
+	}
+	for name := range declared {
+		if !read[name] {
+			t.Errorf("MCP step schema declares %q but the server validator never reads it", name)
+		}
+	}
+
+	required := strings.Join(item["required"].([]string), ",")
+	if required != "kind,id,name,why" {
+		t.Errorf("required = %q, want the fields every kind needs: kind,id,name,why", required)
+	}
+	kinds := strings.Join(props["kind"].(map[string]interface{})["enum"].([]string), ",")
+	if kinds != "SHELL,AGENT_CHECK" {
+		t.Errorf("kind enum = %q", kinds)
+	}
+
+	enums, err := os.ReadFile(filepath.Join("..", "shared", "src", "enums.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`AGENT_INSPECTION_STEP_MODES = \[([^\]]*)\]`).FindStringSubmatch(string(enums))
+	if m == nil {
+		t.Fatal("AGENT_INSPECTION_STEP_MODES not found in enums.ts")
+	}
+	serverModes := strings.ReplaceAll(strings.ReplaceAll(m[1], "'", ""), " ", "")
+	modes := strings.Join(props["mode"].(map[string]interface{})["enum"].([]string), ",")
+	if modes != serverModes {
+		t.Errorf("mode enum = %q, server AGENT_INSPECTION_STEP_MODES = %q", modes, serverModes)
 	}
 }

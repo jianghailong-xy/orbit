@@ -1,0 +1,2 @@
+# go build in this directory writes the binary here; builds belong in a scratch directory.
+/sandbox-init

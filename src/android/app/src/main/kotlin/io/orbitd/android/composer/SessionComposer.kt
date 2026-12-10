@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
@@ -454,7 +455,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)
                     .graphicsLayer { alpha = if (blockedMessage != null && !stop) 0.55f else 1f }) {
                     val fixed = TOOLBAR_PLUS + TOOLBAR_SEND + (if (planRow != null) TOOLBAR_CAPSULE else TOOLBAR_RING) +
-                        measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_TEXT_PAD
+                        measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_MODE_PILL +
+                        measure(MODE_ARROW, toolbarStyle)
                     val chipWithEffort = measure(chipName, toolbarStyle.copy(fontWeight = FontWeight.SemiBold)) + TOOLBAR_TEXT_PAD +
                         (chipEffort?.let { 5f + measure(it, toolbarStyle) } ?: 0f) + (if (smart != null) 30f else 0f)
                     // PromptOptimizeButton's full pill: its mark (✦, or the 12 dp spinner), 4 dp, the word, 9 dp each side, 2 dp around.
@@ -505,10 +507,13 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                             }
                         }
                         Box {
-                            ToolbarMode(capsule, enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null) {
+                            ToolbarMode(capsule, enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null,
+                                open = modeMenu) {
                                 modeMenu = true; model.loadCatalog()
                             }
-                            OrbitDropdownMenu(modeMenu, onDismissRequest = { modeMenu = false }) {
+                            // At the toolbar's left edge, above the capsule, the board's width (permission-mode-actual 03-android-02).
+                            OrbitDropdownMenu(modeMenu, onDismissRequest = { modeMenu = false }, Modifier.width(MODE_MENU_WIDTH.dp),
+                                offset = DpOffset(-TOOLBAR_PLUS.dp, 4.dp)) {
                                 ModeMenuHead(capsule)
                                 PermissionModeItems(model, state, effective, usable, startsNext, capsule.gap != null) { modeMenu = false }
                             }
@@ -742,6 +747,9 @@ internal fun ModelChip(name: String, effort: String, smart: Boolean, enabled: Bo
     }
 }
 
+/** The note under Bypass on a root runner (iOS `ModeFacts.rootRunnerNote`, shared `describePermissionMode`'s shortNote). */
+internal const val ROOT_RUNNER_NOTE = "Unavailable on a root runner"
+
 /** The permission mode the toolbar names: the one [detail] holds, else the one a session that names none runs in. */
 internal fun shownPermissionMode(detail: JsonObject, engine: String): String =
     detail.text("permissionMode")?.takeIf { it.isNotEmpty() } ?: CursorRuntime.unsetMode(engine)
@@ -763,13 +771,18 @@ internal fun PermissionModeItems(model: ComposerModel, state: ComposerState, det
     }
     val engine = catalog.engineOf(detail)
     val modes = catalog.permissions(engine, detail.text("provider").orEmpty(), detail.text("model").orEmpty())
-    val listed = if (engine == CursorRuntime.ENGINE && modes.isNotEmpty()) listOf("default") + modes else modes
+    // Bypass on a root runner stays in the list, greyed with why (iOS `permissionModeNote`, web's disabled option): Claude Code
+    // refuses it under root, and a session cannot move machines.
+    val rootRefused = engine != ProviderEngines.DSH && modes.isNotEmpty() && catalog.runner.flag("runsAsRoot") == true
+    val listed = MODE_ORDER.filter { it in modes || it == "default" && engine == CursorRuntime.ENGINE && modes.isNotEmpty() ||
+        it == PermissionModes.BYPASS && rootRefused }
     val current = shownPermissionMode(detail, engine)
     val enabled = usable && !state.busy && state.draft.pending == null
     val noAuto = noAutoModel(catalog, engine, detail.text("provider") ?: engine, detail.text("model").orEmpty())
     listed.forEach { mode ->
         ModeMenuItem(personalPermissions.firstOrNull { it.first == mode }?.second ?: mode, mode == current,
-            if (engine == CursorRuntime.ENGINE) CursorRuntime.modeNote(mode)
+            if (mode == PermissionModes.BYPASS && rootRefused) ROOT_RUNNER_NOTE
+            else if (engine == CursorRuntime.ENGINE) CursorRuntime.modeNote(mode)
             else noAuto?.takeIf { mode == PermissionModes.AUTO }?.let { PermissionModeDisplay.autoNote(it, startsNext) },
             enabled && mode in modes, Modifier.testTag("composer-toolbar-mode:$mode")) {
             close(); if (mode != current || gap && !startsNext) model.config(buildJsonObject { put("permissionMode", mode) })

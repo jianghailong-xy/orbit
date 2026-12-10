@@ -219,7 +219,9 @@ private final class WikiDiagramDrawer: NSObject, WKNavigationDelegate {
         guard loaded, asked != wanted else { return }
         let drawing = wanted
         asked = drawing
-        view.callAsyncJavaScript(WikiDiagramPage.draw, arguments: ["source": drawing.source, "dark": drawing.dark, "room": Double(drawing.room)],
+        // WebKit wraps the body as `async function(...) { body }` with no line break before the brace, so the drawing's
+        // closing `// ... to here` comment would swallow it: every diagram fails to parse and shows as code.
+        view.callAsyncJavaScript(WikiDiagramPage.draw + "\n", arguments: ["source": drawing.source, "dark": drawing.dark, "room": Double(drawing.room)],
                                  in: nil, in: .page) { [weak self] result in
             guard let self, self.asked == drawing else { return }
             guard case .success(let value) = result, let size = value as? [NSNumber], size.count == 2 else {

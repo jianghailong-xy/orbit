@@ -19,44 +19,80 @@ final class SessionPermissionModeTests: XCTestCase {
         XCTAssertNil(list.permissionModeChanges)
     }
 
+    private let opus = ModeFacts(intent: .auto, modelHasAuto: true, modelLabel: "Opus 5.5")
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func iso(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+
     func testConfirmedModeAndPreStartDisplay() {
-        let actual = SessionModeDisplay(intent: .auto, actual: "auto", beforeStart: false)
-        XCTAssertEqual(actual.label, "Auto")
-        XCTAssertNil(actual.reason)
-        XCTAssertFalse(actual.isCorrecting)
-        XCTAssertEqual(SessionModeDisplay(intent: .plan, actual: nil, beforeStart: true).label, "Plan")
-        XCTAssertEqual(SessionModeDisplay(intent: .auto, actual: nil, beforeStart: false).label, "Mode unconfirmed")
+        let running = ModeCapsule(facts: opus, actual: "auto", latest: nil, now: now)
+        XCTAssertEqual(running.label, "Auto")
+        XCTAssertEqual(running.gap, .none)
+        XCTAssertNil(running.reason)
+        // Before it runs: the mode it will start in.
+        var plan = opus
+        plan.intent = .plan
+        XCTAssertEqual(ModeCapsule(facts: plan, actual: nil, latest: nil, now: now).label, "Plan")
     }
 
-    func testReportedGapExplainsRunnerCorrection() {
-        let report = change(from: "auto", to: "default", cause: "ENGINE_REPORT")
-        let gap = SessionModeDisplay(intent: .auto, actual: "default", beforeStart: false, latestChange: report)
-        XCTAssertEqual(gap.label, "Default → Auto")
-        XCTAssertTrue(gap.isCorrecting)
-        XCTAssertTrue(gap.reason?.contains("The runner is switching it to Auto.") == true)
+    /// Board ② A1, short: Claude started below Auto and the runner is switching it — "Default → Auto" with a spinner.
+    func testReportedGapIsASwitchUnderWayThenAGapThatLasts() {
+        var report = change(from: "auto", to: "default", cause: "ENGINE_REPORT")
+        report = SessionPermissionModeChange(fromMode: report.fromMode, toMode: report.toMode, cause: report.cause,
+                                             client: nil, at: iso(now.addingTimeInterval(-5)))
+        let switching = ModeCapsule(facts: opus, actual: "default", latest: report, now: now)
+        XCTAssertEqual(switching.label, "Default → Auto")
+        XCTAssertEqual(switching.gap, .switching)
+        XCTAssertEqual(switching.reason?.lead, "Running in Default.")
+        XCTAssertEqual(switching.reason?.rest, "Claude started below the Auto you asked for; the runner is switching it to Auto now.")
+        XCTAssertNotNil(switching.switchingUntil)
+        let later = ModeCapsule(facts: opus, actual: "default", latest: report, now: now.addingTimeInterval(60))
+        XCTAssertEqual(later.label, "Default")
+        XCTAssertEqual(later.gap, .lasting)
+        XCTAssertEqual(later.reason?.rest, "Claude started below the Auto you asked for, and the runner hasn’t switched it back.")
     }
 
-    func testClaimSubstitutionExplainsRootRunnerWithoutShowingCorrection() {
+    func testClaimSubstitutionExplainsRootRunnerAsAGapThatLasts() {
         let claim = change(from: nil, to: "auto", cause: "CLAIM")
-        let gap = SessionModeDisplay(intent: .bypass, actual: "auto", beforeStart: false,
-                                     latestChange: claim, runsAsRoot: true)
-        XCTAssertEqual(gap.label, "Auto → Bypass")
-        XCTAssertEqual(gap.reason, "Running in Auto. Bypass can't run on a root runner.")
-        XCTAssertFalse(gap.isCorrecting)
+        let facts = ModeFacts(intent: .bypass, modelHasAuto: true, modelLabel: "Opus 5.5", runsAsRoot: true)
+        let gap = ModeCapsule(facts: facts, actual: "auto", latest: claim, now: now)
+        XCTAssertEqual(gap.label, "Auto")
+        XCTAssertEqual(gap.gap, .lasting)
+        XCTAssertEqual(gap.reason?.text, "Running in Auto. You asked for Bypass, but Bypass can’t run on a root runner.")
     }
 
-    func testAutoHintKeepsAutoSelectedBeforeStart() {
-        XCTAssertEqual(autoHint(model: "claude-haiku-4-5"), "starts in Default")
-        XCTAssertNil(autoHint(model: "claude-opus-5-5"))
-        XCTAssertNil(SessionModeDisplay.autoStartHint(model: "any", engine: "codex", provider: "codex",
-                                                      configured: [], catalog: nil))
-        XCTAssertEqual(SessionModeDisplay(intent: .auto, actual: nil, beforeStart: true,
-                                          autoStartsInDefault: true).label, "Auto")
-        let report = change(from: "auto", to: "default", cause: "ENGINE_REPORT")
-        let gap = SessionModeDisplay(intent: .auto, actual: "default", beforeStart: false,
-                                     latestChange: report, autoStartsInDefault: true)
-        XCTAssertEqual(gap.reason, "Running in Default. Auto starts in Default on this model.")
-        XCTAssertFalse(gap.isCorrecting)
+    /// Board ② A1, lasting, and ④ C1: a model with no Auto. The capsule is "• Default", its head the board's words, and
+    /// Auto's row says what the session does instead.
+    func testAModelWithNoAutoIsAGapThatLastsAndAutoSaysWhatRunsInstead() {
+        let haiku = ModeFacts(intent: .auto, modelHasAuto: false, modelLabel: "Haiku 4.5")
+        let before = ModeCapsule(facts: haiku, actual: nil, latest: nil, now: now)
+        XCTAssertEqual(before.label, "Default")
+        XCTAssertEqual(before.gap, .lasting)
+        XCTAssertEqual(before.reason?.text, "Starts in Default. Haiku 4.5 has no Auto; your pick stays Auto and applies on a model that has it.")
+        XCTAssertEqual(haiku.autoMenuNote(started: false), "Not on Haiku 4.5, starts in Default")
+        let running = ModeCapsule(facts: haiku, actual: "default", latest: change(from: "auto", to: "default", cause: "OWNER_PICK"), now: now)
+        XCTAssertEqual(running.gap, .lasting)
+        XCTAssertEqual(running.reason?.text, "Running in Default. You asked for Auto, but Haiku 4.5 has no Auto. Pick a model with Auto to get it back.")
+        XCTAssertEqual(haiku.autoMenuNote(started: true), "Not on Haiku 4.5, runs as Default")
+        XCTAssertNil(opus.autoMenuNote(started: true))
+        XCTAssertNil(ModeFacts(intent: .auto, engine: "codex", modelHasAuto: false).autoMenuNote(started: true))
+    }
+
+    /// The board's order (web `MODE_OPTIONS`), and Bypass on a root runner in the shared copy
+    /// (`describePermissionMode`'s shortNote, src/shared/src/permissionSemantics.ts).
+    func testTheMenuListsTheBoardsOrderAndBypassSaysWhyOnARootRunner() throws {
+        XCTAssertEqual(AgentDefaults.permissionModes.map(AgentDefaults.label),
+                       ["Default", "Plan", "Accept Edits", "Auto", "Don't Ask", "Bypass"])
+        XCTAssertEqual(Set(AgentDefaults.permissionModes), Set(PermissionMode.allCases))
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        while !FileManager.default.fileExists(atPath: dir.appendingPathComponent("src/shared").path) { dir.deleteLastPathComponent() }
+        let semantics = try String(contentsOf: dir.appendingPathComponent("src/shared/src/permissionSemantics.ts"), encoding: .utf8)
+        XCTAssertTrue(semantics.contains("shortNote: 'unavailable on a root runner',"))
+        XCTAssertEqual(ModeFacts.rootRunnerNote, "Unavailable on a root runner")
     }
 
     func testDetailDecodesAndPlacesAttributedModeChangesInTranscript() throws {
@@ -72,21 +108,68 @@ final class SessionPermissionModeTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Session.self, from: JSONEncoder().encode(detail)), detail)
         let changes = try XCTUnwrap(detail.permissionModeChanges)
         XCTAssertNil(changes[0].fromMode)
-        XCTAssertEqual(changes.map(\.line), [
-            "Started in Auto — assigned at claim",
-            "Mode set to Default by you on iOS",
-            "Mode set back to Auto by the runner — the engine had been in Default",
+        // A first claim in the mode asked for says nothing; the rest say who made them, the mode's name apart (bold).
+        let lines = PermissionModeLine.lines(changes, facts: opus, actual: "auto")
+        XCTAssertEqual(lines.map(\.text), [
+            "Mode set to Default by you, on iPhone",
+            "Mode set back to Auto by the runner — Claude had started in Default",
         ])
-        XCTAssertEqual(change(from: "default", to: "auto", cause: "RESPAWN").line, "Engine restarted in Auto")
-        XCTAssertEqual(change(from: "auto", to: "default", cause: "ORBIT_CHANGE").line, "Mode set to Default by Orbit")
+        XCTAssertEqual(lines.map(\.mode), ["Default", "Auto"])
+        XCTAssertEqual(lines.map(\.before), ["Mode set to ", "Mode set back to "])
 
-        let cards = changes.map { DeliveredDecisionCard(kind: .permissionModeChange($0), placement: .at($0.at)) }
+        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
         var state = TranscriptState()
         state.items = [.user(UserBubble(id: "message", text: "Hello", ts: "2026-11-22T12:00:01.000Z",
                                         pending: false, queued: false))]
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: cards)
-        XCTAssertEqual(rows.map(\.id), [cards[0].id, "message", cards[1].id, cards[2].id, "transcript-bottom"])
+        XCTAssertEqual(rows.map(\.id), ["message", cards[0].id, cards[1].id, "transcript-bottom"])
+    }
+
+    /// The board's B1 copy, one per client: "by you, on <where>", with a comma.
+    func testAnOwnerPickSaysWhereTheOwnerWas() {
+        let said = ["web", "ios", "macos", "android", "terminal", nil].map { client -> String in
+            let pick = SessionPermissionModeChange(fromMode: "auto", toMode: "acceptEdits", cause: "OWNER_PICK", client: client,
+                                                   at: "2026-11-22T12:00:00.000Z", seq: 2)
+            var facts = opus
+            facts.intent = .acceptEdits
+            return PermissionModeLine.lines([pick], facts: facts, actual: "acceptEdits")[0].text
+        }
+        XCTAssertEqual(said, [
+            "Mode set to Accept Edits by you, on the web", "Mode set to Accept Edits by you, on iPhone",
+            "Mode set to Accept Edits by you, on Mac", "Mode set to Accept Edits by you, on Android",
+            "Mode set to Accept Edits by you, in the terminal", "Mode set to Accept Edits by you",
+        ])
+        let orbit = SessionPermissionModeChange(fromMode: "auto", toMode: "default", cause: "ORBIT_CHANGE", client: "orbit",
+                                                at: "2026-11-22T12:00:00.000Z")
+        XCTAssertEqual(PermissionModeLine.lines([orbit], facts: ModeFacts(intent: .default), actual: "default")[0].text,
+                       "Mode set to Default by Orbit")
+        let respawn = SessionPermissionModeChange(fromMode: "default", toMode: "auto", cause: "RESPAWN", client: nil,
+                                                  at: "2026-11-22T12:00:00.000Z")
+        XCTAssertEqual(PermissionModeLine.lines([respawn], facts: opus, actual: "auto")[0].text, "Claude restarted; mode Auto re-applied")
+    }
+
+    /// Task 35BWKjWczApDC0Kb7h0Bg: Claude's status frame lands first and is recorded as its report; the setconfig's ack then
+    /// puts that row (same seq) down to the owner's pick. The open transcript takes the relabel from the next detail read
+    /// and says who made it, with no relaunch.
+    func testAReportRelabelledAsTheOwnersPickIsTakenFromTheNextDetail() {
+        let claim = SessionPermissionModeChange(fromMode: nil, toMode: "auto", cause: "CLAIM", client: nil,
+                                                at: "2026-11-22T12:00:00.000Z", seq: 1)
+        let report = SessionPermissionModeChange(fromMode: "auto", toMode: "acceptEdits", cause: "ENGINE_REPORT", client: nil,
+                                                 at: "2026-11-22T12:00:02.000Z", seq: 2)
+        let held = ModeChangeHistory().adopt([claim, report], hasMore: false)
+        var facts = opus
+        facts.intent = .acceptEdits
+        XCTAssertEqual(PermissionModeLine.lines(held.changes, facts: facts, actual: "acceptEdits").map(\.text),
+                       ["Claude started in Accept Edits"])
+        let pick = SessionPermissionModeChange(fromMode: "auto", toMode: "acceptEdits", cause: "OWNER_PICK", client: "ios",
+                                               at: "2026-11-22T12:00:02.000Z", seq: 2)
+        let relabelled = held.adopt([claim, pick], hasMore: false)
+        XCTAssertNotEqual(relabelled, held)
+        XCTAssertEqual(relabelled.changes.map(\.cause), ["CLAIM", "OWNER_PICK"])
+        XCTAssertEqual(PermissionModeLine.lines(relabelled.changes, facts: facts, actual: "acceptEdits").map(\.text),
+                       ["Mode set to Accept Edits by you, on iPhone"])
+        XCTAssertEqual(relabelled.adopt([claim, pick], hasMore: false), relabelled, "a read that adds nothing keeps what is held")
     }
 
     // A correction Claude refused (`permission_mode_correction_failed`): a gap that lasts at once, in the CLI's words.
@@ -105,15 +188,25 @@ final class SessionPermissionModeTests: XCTestCase {
         let refusal = try XCTUnwrap(PermissionModeRefusal(event: refusalEvent()))
         XCTAssertEqual(refusal, PermissionModeRefusal(seq: 7, at: "2026-11-22T12:00:01.000Z", mode: "default",
                                                       requested: "auto", reason: words))
-        let report = change(from: "auto", to: "default", cause: "ENGINE_REPORT")
-        let gap = SessionModeDisplay(intent: .auto, actual: "default", beforeStart: false,
-                                     latestChange: report, refusal: refusal)
+        let report = SessionPermissionModeChange(fromMode: "auto", toMode: "default", cause: "ENGINE_REPORT", client: nil,
+                                                 at: "2026-11-22T12:00:01.500Z", seq: 2)
+        let gap = ModeCapsule(facts: opus, actual: "default", latest: report, refusal: refusal,
+                              now: try XCTUnwrap(PermissionModeRefusal.instant(report.at)))
         XCTAssertEqual(gap.label, "Default")
-        XCTAssertFalse(gap.isCorrecting)
-        XCTAssertEqual(gap.reason, "Running in Default. You asked for Auto, but the runner couldn't switch Claude to it: \(words).")
-        XCTAssertEqual(refusal.line, "Claude stays in Default — the runner couldn't switch it to Auto: \(words)")
+        XCTAssertEqual(gap.gap, .lasting)
+        XCTAssertEqual(gap.reason?.lead, "Running in Default.")
+        XCTAssertEqual(gap.reason?.rest, "You asked for Auto, but the runner couldn’t switch Claude to it: \(words).")
+        // The lines as the web draws them: Claude's report said plainly, then the refusal, the gap's own line, in amber.
+        let lines = PermissionModeLine.lines([report], facts: opus, actual: "default", refusals: [refusal])
+        XCTAssertEqual(lines.map(\.text), [
+            "Claude started in Default",
+            "Claude stays in Default — the runner couldn’t switch it to Auto: \(words)",
+        ])
+        XCTAssertEqual(lines.map(\.gap), [false, true])
+        XCTAssertEqual(lines[0].at, refusal.at, "the report is placed with the refusal that answers it")
         // Without the refusal the same report still reads as the runner switching it.
-        XCTAssertTrue(SessionModeDisplay(intent: .auto, actual: "default", beforeStart: false, latestChange: report).isCorrecting)
+        XCTAssertEqual(ModeCapsule(facts: opus, actual: "default", latest: report,
+                                   now: try XCTUnwrap(PermissionModeRefusal.instant(report.at))).gap, .switching)
     }
 
     func testTheNextChangeEndsARefusal() throws {
@@ -130,7 +223,8 @@ final class SessionPermissionModeTests: XCTestCase {
 
     func testRefusalCardIsARecordPlacedAtTheRunnersReport() throws {
         let refusal = try XCTUnwrap(PermissionModeRefusal(event: refusalEvent()))
-        let card = DeliveredDecisionCard(kind: .permissionModeRefusal(refusal), placement: .at(refusal.at))
+        let line = try XCTUnwrap(PermissionModeLine.lines([], facts: opus, actual: "default", refusals: [refusal]).first)
+        let card = DeliveredDecisionCard(kind: .permissionModeLine(line), placement: .at(line.at))
         XCTAssertTrue(card.kind.isRecord)
         XCTAssertEqual(card.id, "permission-mode-refused-7")
     }
@@ -146,26 +240,58 @@ final class SessionPermissionModeTests: XCTestCase {
         let claim = try XCTUnwrap(detail.permissionModeChanges?.first)
         XCTAssertEqual(claim.requestedMode, "bypassPermissions")
         XCTAssertEqual(claim.reason, "ROOT_RUNNER")
-        XCTAssertEqual(claim.line, "Started in Auto, not Bypass — Bypass can't run on a root runner")
+        let root = ModeFacts(intent: .bypass, modelHasAuto: true, modelLabel: "Opus 5.5", runsAsRoot: true)
+        let line = try XCTUnwrap(PermissionModeLine.lines([claim], facts: root, actual: "auto").first)
+        XCTAssertEqual(line.text, "Started in Auto, not Bypass — Bypass can’t run on a root runner")
+        XCTAssertTrue(line.gap, "the claim behind a gap that lasts is amber")
         var scheduled = change(from: "default", to: "auto", cause: "CLAIM")
         scheduled.requestedMode = "default"
         scheduled.reason = "SCHEDULED_RUN"
-        XCTAssertEqual(scheduled.line, "Resumed in Auto — scheduled runs always use Auto")
-        XCTAssertEqual(change(from: nil, to: "auto", cause: "CLAIM").line, "Started in Auto — assigned at claim")
+        let rule = try XCTUnwrap(PermissionModeLine.lines([scheduled], facts: opus, actual: "auto").first)
+        XCTAssertEqual(rule.text, "Resumed in Auto — scheduled runs always use Auto")
+        XCTAssertFalse(rule.gap, "the rule, not a gap")
     }
 
-    /// As on the web: a first claim in the mode asked for is how every session starts and draws no row; one the server
+    /// As on the web: a first claim in the mode asked for is how every session starts and draws no line; one the server
     /// gave a reason for, a resume, or the newest change running short of the intent still does.
-    func testAPlainFirstClaimDrawsNoRow() {
+    func testAPlainFirstClaimDrawsNoLine() {
         let plain = change(from: nil, to: "auto", cause: "CLAIM")
-        XCTAssertFalse(plain.drawn(isLatest: true, intent: .auto, actual: "auto"))
-        XCTAssertFalse(plain.drawn(isLatest: false, intent: .bypass, actual: "default"))
-        XCTAssertTrue(plain.drawn(isLatest: true, intent: .bypass, actual: "auto"))
-        XCTAssertTrue(change(from: "default", to: "auto", cause: "CLAIM").drawn(isLatest: true, intent: .auto, actual: "auto"))
-        var root = plain
-        root.reason = "ROOT_RUNNER"
-        XCTAssertTrue(root.drawn(isLatest: true, intent: .auto, actual: "auto"))
-        XCTAssertTrue(change(from: "auto", to: "default", cause: "OWNER_PICK").drawn(isLatest: false, intent: .auto, actual: "auto"))
+        XCTAssertEqual(PermissionModeLine.lines([plain], facts: opus, actual: "auto"), [])
+        XCTAssertEqual(PermissionModeLine.lines([plain, change(from: "auto", to: "default", cause: "OWNER_PICK")],
+                                                facts: ModeFacts(intent: .default), actual: "default").map(\.text),
+                       ["Mode set to Default by you"])
+        let gap = PermissionModeLine.lines([plain], facts: ModeFacts(intent: .plan), actual: "auto")
+        XCTAssertEqual(gap.map(\.text), ["Started in Auto, not Plan"])
+        XCTAssertEqual(PermissionModeLine.lines([change(from: "default", to: "auto", cause: "CLAIM")], facts: opus,
+                                                actual: "auto").map(\.text), ["Resumed in Auto"])
+        // An engine report the runner corrected is said by the correction's own line.
+        let report = change(from: "auto", to: "default", cause: "ENGINE_REPORT")
+        let fixed = change(from: "default", to: "auto", cause: "RUNNER_CORRECTION")
+        XCTAssertEqual(PermissionModeLine.lines([plain, report, fixed], facts: opus, actual: "auto").map(\.text),
+                       ["Mode set back to Auto by the runner — Claude had started in Default"])
+    }
+
+    /// Board B1 "Started in Auto — scheduled runs always use Auto": a scheduled run on Claude Code started in Auto draws
+    /// the rule even when the server named no substitution (the stored mode was already Auto), as the web does. Not on
+    /// another engine, nor for an interactive session.
+    func testAScheduledClaudeRunDrawsTheClaimLineAsTheWebDoes() {
+        let claim = change(from: nil, to: "auto", cause: "CLAIM")
+        var scheduled = opus
+        scheduled.scheduled = true
+        let lines = PermissionModeLine.lines([claim], facts: scheduled, actual: "auto")
+        XCTAssertEqual(lines.map(\.text), ["Started in Auto — scheduled runs always use Auto"])
+        XCTAssertEqual(lines.map(\.mode), ["Auto"])
+        XCTAssertEqual(lines.map(\.gap), [false])
+        // The stored intent does not matter: a scheduled Claude run is shown as Auto.
+        scheduled.intent = .default
+        XCTAssertEqual(PermissionModeLine.lines([claim], facts: scheduled, actual: "auto").map(\.text),
+                       ["Started in Auto — scheduled runs always use Auto"])
+        XCTAssertEqual(ModeCapsule(facts: scheduled, actual: "auto", latest: claim, now: now).gap, .none)
+        var codex = scheduled
+        codex.engine = "codex"
+        codex.intent = .auto
+        XCTAssertEqual(PermissionModeLine.lines([claim], facts: codex, actual: "auto"), [])
+        XCTAssertEqual(PermissionModeLine.lines([claim], facts: opus, actual: "auto"), [])
     }
 
     /// Since migration 1810: each change's seq, the detail's word that older ones exist, and a page of them. Repeated
@@ -186,7 +312,9 @@ final class SessionPermissionModeTests: XCTestCase {
         let changes = try XCTUnwrap(detail.permissionModeChanges)
         XCTAssertEqual(changes.map(\.seq), [41, 42, 43, 44])
         XCTAssertEqual(Set(changes.map(\.rowID)).count, 4)
-        let cards = changes.map { DeliveredDecisionCard(kind: .permissionModeChange($0), placement: .at($0.at)) }
+        let lines = PermissionModeLine.lines(changes, facts: opus, actual: "auto")
+        XCTAssertEqual(lines.map(\.id), changes.map(\.rowID))
+        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
         var state = TranscriptState()
         state.items = [.user(UserBubble(id: "message", text: "Hello", ts: "2026-11-22T12:00:01.000Z",
                                         pending: false, queued: false))]
@@ -252,11 +380,6 @@ final class SessionPermissionModeTests: XCTestCase {
             SessionPermissionModeChange(fromMode: seq % 2 == 1 ? "auto" : "plan", toMode: seq % 2 == 1 ? "plan" : "auto",
                                         cause: "OWNER_PICK", client: "ios", at: stamp(seq), seq: seq)
         }
-    }
-
-    private func autoHint(model: String) -> String? {
-        SessionModeDisplay.autoStartHint(model: model, engine: "claude", provider: "claude",
-                                        configured: [], catalog: nil)
     }
 
     private func session(_ json: String) throws -> Session {
