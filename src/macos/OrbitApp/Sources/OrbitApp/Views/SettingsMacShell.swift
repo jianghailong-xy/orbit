@@ -268,6 +268,16 @@ struct SettingsMacContent: View {
             innerLeading: SettingsMacHead<EmptyView>.innerPadding
         ))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
+        .padding(.top, contentTop)
+    }
+
+    /// Where the page starts inside the framed card. The settings pages' heads put their titles on the web's line from
+    /// 5 under the web's page top (`MacChromeLayout.webPageTop`); a machine's page, whose form has its own top margin and
+    /// head, from 10 above it, so the machine's name is on the web's line (58 down the window).
+    private var contentTop: CGFloat {
+        model.selectedSection == .runners && model.selectedRunnerID != nil
+            ? MacChromeLayout.webPageTop - 10
+            : MacChromeLayout.webPageTop + 5
     }
 
     /// The width the page is centred at.
@@ -322,7 +332,9 @@ struct SettingsMacHead<Action: View>: View {
             action
         }
         .padding(.horizontal, Self.innerPadding)
-        .padding(.top, 8).padding(.bottom, webLineHeights ? 12 : 6)
+        // The line's 10 (with the web's line heights) or 16 over the title: with the content's start
+        // (`SettingsMacContent.contentTop`) it puts the title on the web's line, 67 down the window.
+        .padding(.top, webLineHeights ? 10 : 16).padding(.bottom, webLineHeights ? 12 : 6)
     }
 }
 

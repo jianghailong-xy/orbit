@@ -1017,9 +1017,13 @@ struct AgentPanes: View {
                     Spacer(minLength: 8)
                     scopeMenu
                 }
+                // The 44pt band centred on the web's 40pt `.session-col-head`, at the web's page top: the workspace's
+                // name 53 down the window, as the web's.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
                 .padding(.leading, headerLeading)
                 .padding(.trailing, OrbitTokens.Space.paneGutter)
+                .padding(.top, MacChromeLayout.webPageTop)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -1051,7 +1055,8 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
-            .padding(.bottom, 8)
+            // The list's first day heading 37.5 under the search field's middle, as the web's (parity run 48482277262).
+            .padding(.bottom, 1)
         }
         .background(OrbitTokens.Palette.bgBase)
     }
@@ -1106,9 +1111,12 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
+        // Where the workspace's head sits: the band centred on the web's 40pt column head, at the web's page top.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
         .padding(.leading, leadingPadding)
         .padding(.trailing, OrbitTokens.Space.paneGutter)
+        .padding(.top, MacChromeLayout.webPageTop)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 

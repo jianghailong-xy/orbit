@@ -27,14 +27,19 @@ struct WikiContentsColumn: View {
             #if os(macOS)
             VStack(spacing: 0) {
                 if wiki.currentSpace != nil {
+                    // The 44pt band centred on the 21pt space switcher, whose frame starts 5 under the web's page top
+                    // (38 down the window, owner ruling E, 2026-12-03); the 10 under it puts the rows on the web's lines.
                     columnHead(wiki)
                         .frame(height: MacChromeLayout.panelHeaderHeight)
+                        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 21))
                         .padding(.leading, MacChromeLayout.headerLeading(
                             collapsed: macSidebarCollapsed,
                             fullScreen: macWindowFullScreen,
                             natural: 16
                         ))
                         .padding(.trailing, 16)
+                        .padding(.top, MacChromeLayout.webPageTop + 5)
+                        .padding(.bottom, 10)
                 }
                 ScrollView {
                     // The web's `.wk-toc-item` rows are 32pt and touch: no gap between them.

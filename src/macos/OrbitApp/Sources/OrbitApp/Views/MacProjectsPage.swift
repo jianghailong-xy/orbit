@@ -48,22 +48,29 @@ struct MacProjectsPage: View {
             horizontalPadding: OrbitTokens.Space.pageSide
         )
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 4) {
-                Text(AppSection.projects.title)
-                    .font(.orbitPageTitle)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-                Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
-                    .buttonStyle(MacWebButtonStyle(kind: .text))
-                Button(action: newProject) {
-                    Label("New project", systemImage: "plus")
+            // From the web's page top (`MacChromeLayout.webPageTop`), the head 5pt under it as owner ruling E
+            // (2026-12-03) accepted, and the search field 11pt under the head, on the web's line.
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 4) {
+                    Text(AppSection.projects.title)
+                        .font(.orbitPageTitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 12)
+                    Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
+                        .buttonStyle(MacWebButtonStyle(kind: .text))
+                    Button(action: newProject) {
+                        Label("New project", systemImage: "plus")
+                    }
+                    .buttonStyle(MacWebButtonStyle(kind: .primary))
                 }
-                .buttonStyle(MacWebButtonStyle(kind: .primary))
+                // The 44pt band, centred on the web's 32pt head row.
+                .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 32))
+                .padding(.leading, extraLeading)
+                .padding(.top, MacChromeLayout.webPageTop + 5)
+                MacSearchField(prompt: "Search projects and goals", text: $query)
             }
-            .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.leading, extraLeading)
-            MacSearchField(prompt: "Search projects and goals", text: $query)
             HStack(spacing: 12) {
                 Text(history == nil ? "Open projects" : "Project history")
                     .font(.orbitSidebarGroup)

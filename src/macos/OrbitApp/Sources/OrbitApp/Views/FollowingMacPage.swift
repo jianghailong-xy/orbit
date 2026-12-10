@@ -82,11 +82,13 @@ struct FollowingMacPage: View {
     /// wraps where the web's does.
     private var head: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // On the panel's 44pt header band, as every page's head (`MacPageHeader`).
+            // On the panel's 44pt header band, centred on the web's 31pt title line at the web's page top.
             Text(AppSection.following.title)
                 .font(.orbitPageTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 31))
+                .padding(.top, MacChromeLayout.webPageTop)
                 .padding(.leading, max(0, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
                                                                          fullScreen: macWindowFullScreen,
                                                                          natural: OrbitTokens.Space.pageSide)

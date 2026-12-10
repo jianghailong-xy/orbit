@@ -234,7 +234,11 @@ struct ConsoleView: View {
         }
         #else
         VStack(spacing: 0) {
+            // Opaque and above the transcript: under MainView's top safe-area escape, a scrolled List drew its rows
+            // up through the title row (parity run 48482277262, shell and session).
             macHeader
+                .background(OrbitTokens.Palette.bgBase)
+                .zIndex(1)
             transcript
                 // The web's wide header has no rule: the conversation fades out as it scrolls up to
                 // the title row, the way it fades into the composer, and keeps the fade's room clear
@@ -247,6 +251,8 @@ struct ConsoleView: View {
                         .padding(.trailing, 16)   // the scrollbar knob stays clear, as under the composer fade
                         .allowsHitTesting(false)
                 }
+                // The transcript draws inside its own frame only, never over the header above it.
+                .clipped()
             composerBand(console)
         }
         #endif
@@ -305,9 +311,12 @@ struct ConsoleView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
-        // Unified 44pt header band inside the invariant 8pt framed card (center_y = 30pt, body starts at y = 52pt),
-        // level with `AgentsView.macListHeader` and the window chrome with zero vertical shift on sidebar toggle.
+        // Unified 44pt header band inside the invariant 8pt framed card, with zero vertical shift on sidebar toggle,
+        // centred on the web's 30pt `.workspace-header` row, which starts 8 above the web's page top: the title 40 down
+        // the window, as the web's.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 30))
+        .padding(.top, MacChromeLayout.webPageTop - 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
         // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
         // the owner 2026-12-09: in the title bar rather than over the messages).

@@ -142,8 +142,13 @@ struct ScheduledMacPage: View {
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
+        // The 44pt band centred on the 34pt title line, whose ink is 48 down the window as the web's (its `h1` starts
+        // at 35, in a 47pt line): 8 under the web's page top. The 11 under it keeps the filter on the web's place.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 34))
         .padding(.leading, extraLeading)
+        .padding(.top, MacChromeLayout.webPageTop + 8)
+        .padding(.bottom, 11)
     }
 
     /// The workspace filter (web board ① ④).

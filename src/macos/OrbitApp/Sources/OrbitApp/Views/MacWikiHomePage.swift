@@ -35,7 +35,7 @@ struct MacWikiHomePage: View {
 
     var body: some View {
         ScrollView {
-            // The web's line starts 3 pt under where this pane starts, below the title bar's band (its text at 48 pt down
+            // The web's line starts 8 pt under the web's page top (`MacChromeLayout.webPageTop`; its text at 48 pt down
             // the window), and its first card 6 pt under it; the cards keep their 16 pt gaps (parity run 48233256689).
             VStack(alignment: .leading, spacing: 6) {
                 stateLine
@@ -47,7 +47,7 @@ struct MacWikiHomePage: View {
                 }
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.top, 3)
+            .padding(.top, MacChromeLayout.webPageTop + 8)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }

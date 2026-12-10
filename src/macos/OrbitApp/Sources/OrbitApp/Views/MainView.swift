@@ -920,6 +920,18 @@ enum MacChromeLayout {
     static let sidebarTopBarHeight: CGFloat = 52
     /// Height of the unified header band inside `MacPagePanel` (y_card = 0..44pt -> y_window = 8..52pt).
     static let panelHeaderHeight: CGFloat = 44
+    /// Where the web's page starts inside the framed card: the panel's 1pt edge and the page's 24pt top padding
+    /// (`.page`, the session column), 33pt down the window. The web draws its page heads there, under the traffic
+    /// lights' horizon rather than on it, so a page whose web head is a padded page starts its head at this inset
+    /// (project "macOS client matches the web", task 35BppJGi).
+    static let webPageTop: CGFloat = 25
+
+    /// How far the 44pt band reaches above and below a head row of `rowHeight` it is centred on. A head padded by
+    /// minus this keeps the band's height and centre but takes only the row's height in its stack, so the head sits on
+    /// the web's line and the rows under it keep the web's spacing.
+    static func bandOverhang(onRow rowHeight: CGFloat) -> CGFloat {
+        (panelHeaderHeight - rowHeight) / 2
+    }
     /// Size and stationary origin of the `[◧]` sidebar toggle button.
     static let toggleSize: CGFloat = 28
     static let toggleLeadingWindowed: CGFloat = 78

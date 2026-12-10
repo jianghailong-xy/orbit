@@ -780,8 +780,13 @@ struct ProjectDetailView: View {
                     .foregroundStyle(OrbitTokens.Palette.brand)
                     .contentShape(Rectangle())
             }
+            // The 44pt band centred on the 17pt Back row, 5 under the web's page top so the whole button sits under
+            // the title bar's band (owner ruling E, 2026-12-03); 9 under it keeps the title on the web's line.
             .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
+            .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 17))
             .padding(.leading, extraLeading)
+            .padding(.top, MacChromeLayout.webPageTop + 5)
+            .padding(.bottom, 9)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)

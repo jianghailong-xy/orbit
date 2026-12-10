@@ -614,11 +614,16 @@ private struct DriveListColumn: View {
             }
             .layoutPriority(1)
         }
+        // The 44pt band centred on this 32pt head row, which starts 5 under the web's page top
+        // (`MacChromeLayout.webPageTop`): 4 lower than the web's 34pt row, as owner ruling E (2026-12-03) accepted.
+        // The 12 under it keeps the list on the web's line.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 32))
         .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
                                                          fullScreen: macWindowFullScreen))
         .padding(.trailing, OrbitTokens.Space.paneGutter)
-        .padding(.bottom, 8)
+        .padding(.top, MacChromeLayout.webPageTop + 5)
+        .padding(.bottom, 12)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
             Button("") { Task { await model.moveToTrash(Array(model.selection)) } }

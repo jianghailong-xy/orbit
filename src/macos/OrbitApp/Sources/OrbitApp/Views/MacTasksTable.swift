@@ -92,8 +92,12 @@ struct MacTasksTable<Banners: View>: View {
                 }
                 Spacer(minLength: 0)
             }
+            // The 44pt band centred on the 24pt head row, which starts 5 under the web's page top: "All tasks" on the
+            // web's line (50 down the window), the view switch and the rows under it on theirs.
             .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 24))
             .padding(.leading, extraLeading)
+            .padding(.top, MacChromeLayout.webPageTop + 5)
             if hasLabels {
                 viewSwitch
                     .padding(.top, 12)
