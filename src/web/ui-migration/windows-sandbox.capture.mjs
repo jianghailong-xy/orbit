@@ -33,9 +33,9 @@ const sceneData = (name) => {
 };
 
 const SCENES = [
-  { name: 'panel-running-queued', data: 'runningAndQueued', page: 'panel', caption: 'Session panel: running (win2025-dev), queued at position 2 (win11-dev), two discarded' },
+  { name: 'panel-running-queued', data: 'runningAndQueued', page: 'panel', caption: 'Session panel: running and queued at position 2 (both win11-dev), two discarded' },
   { name: 'panel-stop-confirm', data: 'runningAndQueued', page: 'panel', act: 'stop', caption: 'Session panel: Stop on the running Windows sandbox' },
-  { name: 'panel-resetting-stopping', data: 'resettingAndStopping', page: 'panel', caption: 'Session panel: resetting (win11-dev) and stopping (win2025-dev)' },
+  { name: 'panel-resetting-stopping', data: 'resettingAndStopping', page: 'panel', caption: 'Session panel: resetting and stopping (both win11-dev)' },
   { name: 'settings-running-queued', data: 'runningAndQueued', page: 'settings', caption: 'Settings → Sandboxes: running and pending' },
   { name: 'settings-stop-confirm', data: 'runningAndQueued', page: 'settings', act: 'stop', caption: 'Settings → Sandboxes: Stop on the running Windows sandbox' },
   { name: 'settings-turn-off', data: 'runningAndQueued', page: 'settings', act: 'turn-off', caption: 'Settings → Sandboxes: turning sandboxes off with Windows running' },
