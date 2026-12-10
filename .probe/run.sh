@@ -26,7 +26,13 @@ WID=$(sed -n 's/^WINDOW_ID //p' "$OUT/click.txt" | head -1)
 [ -n "$WID" ] && screencapture -x -o -l "$WID" "$OUT/1-before-click.png"; screencapture -x "$OUT/1-screen.png"
 echo "requests before click: $(wc -l < "$OUT/stub-requests.txt")" | tee -a "$OUT/result.txt"
 # The sidebar's Scheduled row: x 80, y 142 from the window's top (the 1100x720 window's own picture).
-swift .probe/click.swift $APPPID 80 142 $IDS 2>&1 | tee -a "$OUT/click.txt"
+# Up to three clicks, a few seconds apart: the first may only make the window key. Stop once the app is gone.
+for i in 1 2 3; do
+  kill -0 $APPPID 2>/dev/null || break
+  swift .probe/click.swift $APPPID 80 142 $IDS 2>&1 | tee -a "$OUT/click.txt"
+  sleep 4
+  kill -0 $APPPID 2>/dev/null && [ -n "$WID" ] && screencapture -x -o -l "$WID" "$OUT/click-$i.png"
+done
 sleep 15
 if kill -0 $APPPID 2>/dev/null; then
   echo "ALIVE 15 s after clicking Scheduled" | tee -a "$OUT/result.txt"
