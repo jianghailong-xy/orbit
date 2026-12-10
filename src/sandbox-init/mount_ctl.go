@@ -61,10 +61,10 @@ func readMountFrames(r io.Reader) ([]byte, error) {
 	}
 }
 
-// mountFeatures are the additions to contract v1 this daemon reads, announced in `mounted` for the
-// runner, which uses one only when it is named here. "mkdir-generation": a MKDIR or SYMLINK reply may
-// carry the new object's generation after its attributes. "write-behind": W3 bounded journal with
-// pipelined mutations and DRAIN.
+// mountFeatures are the additions to contract v1 this daemon reads, announced in `mounted` and in a
+// reattach's `attached` for the runner, which uses one only when it is named here. "mkdir-generation":
+// a MKDIR or SYMLINK reply may carry the new object's generation after its attributes. "write-behind":
+// W3 bounded journal with pipelined mutations and DRAIN.
 var mountFeatures = []string{"mkdir-generation", "write-behind"}
 
 func mountControl(w io.Writer, v any) error {
@@ -149,6 +149,12 @@ func ctlMountCommand(op string, args []string, in io.Reader, out, stderr io.Writ
 		}
 		if err != nil {
 			return fail(err)
+		}
+		// Only ctl mount says `mounted`, once the tree is in. A mount whose first relay was lost before
+		// that learns the features here, and the apiserver adds its direct offer, as to `mounted`.
+		if mountControl(out, map[string]any{"attached": map[string]any{"id": id, "features": mountFeatures}}) != nil {
+			c.Close()
+			return exitLost
 		}
 		return relayMount(in, out, id, "", &ctlMountStream{Conn: c}, func() ([]unappliedEntry, bool) { return system.lost(id) })
 	case "mount":
