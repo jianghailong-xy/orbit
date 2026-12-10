@@ -86,8 +86,8 @@ the verdict for each page and size says which client moved:
 - **Time.** `check.sh` sets the host clock to `baseline.json`'s `clock` just before seeding: 08:19 UTC on
   2026-12-02, the minute the signed-off run seeded. Seeded dates and clock times therefore read as they do on
   the board. Run-to-run time is still masked: every web element and Mac text line whose words are a time
-  ("2m ago", "8:19 AM"). So are the rectangles in `baseline.json`'s `masks`: the Mac sidebar's progress spinner
-  and the web sidebar's pulsing project dot.
+  ("2m ago", "8:19 AM"). So are the rectangles in `baseline.json`'s `masks`: the Mac sidebar's progress spinner,
+  the web sidebar's pulsing project dot, and the spinning ring of the Feishu page's first step.
 
 ## The baseline
 

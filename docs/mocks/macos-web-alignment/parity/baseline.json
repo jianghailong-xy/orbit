@@ -19,6 +19,14 @@
         14
       ]
     ],
+    "settings-feishu-1600x1000-web": [
+      [
+        590,
+        810,
+        28,
+        28
+      ]
+    ],
     "*-*-mac": [
       [
         228,
@@ -54,6 +62,12 @@
       "by": "console 354BJRAm"
     },
     {
+      "page": "shell",
+      "text": "Main’s two-row windowed sidebar header (main e142a2cff4): the traffic lights, search and the sidebar toggle on row 1, the brand on row 2, where the web has one row. So the sidebar’s rows sit lower than the web’s. At 1100×720, measured on parity run 48240745584 (text middles, pt down the window): the nav rows 26–28 pt lower (Projects 97 against 70, Drive 241.5 against 214), the Workspaces group 35 pt (Workspaces 300 against 265), the Wiki group 25–27 pt, the Projects group 16 pt (Checkout v2 556.5 against 541); the account row within 2 pt. 1600×1000 reads the same. The Mac pictures of the pages whose only change was this offset were re-accepted under the ruling.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (keep main’s two-row sidebar header)"
+    },
+    {
       "page": "session",
       "text": "The title row sits about 12 pt lower than the web, under the traffic-light band.",
       "by": "console 354BJRAm"
@@ -72,6 +86,12 @@
       "page": "session",
       "text": "Create task cards now stand alone on the iPhone too (the one approved OrbitKit change, TranscriptRows.isGroupable).",
       "by": "console 354BJRAm"
+    },
+    {
+      "page": "session",
+      "text": "After main’s merge the Mac transcript sits 2–5 pt higher than on the accepted picture (“Checking the tax line now.” 92 against 97 at 1100×720), its scroll anchored at the bottom; the sidebar moved by the accepted header offset. The shell page shows the same.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "projects",
@@ -154,6 +174,12 @@
       "by": "projects/tasks 354BJRBS"
     },
     {
+      "page": "project",
+      "text": "Main’s OrbitMenu draws the head’s ⋯ and Copy link without the old glyphs (a 20×13 pt region).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
       "page": "tasks",
       "text": "Title sat about 5 pt low. No longer: measured on 2026-12-03, before the title bar fix, “All tasks” was within 1 pt of the web’s (42 against 43 pt down the window), and the fix did not move it.",
       "by": "projects/tasks 354BJRBS",
@@ -164,6 +190,12 @@
       "text": "With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.",
       "by": "third pass 357xOBtu",
       "status": "accepted by the owner 2026-12-03"
+    },
+    {
+      "page": "tasks-open",
+      "text": "At 1600×1000 a task title in the list truncates one letter later (“Document the webhook retry po…”); the rest moved by the accepted header offset.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "wiki",
@@ -199,6 +231,12 @@
       "by": "wiki/Drive 354BJRC2"
     },
     {
+      "page": "wiki",
+      "text": "Main’s rebuilt Mac Wiki put the home’s line and cards 21–31 pt and the contents column’s rows 7–17 pt under the web’s. Now the home is on the web’s (“3 articles” 48, “Other” 85, rows 128 / 170 / 212 on both) and every contents row within 1.5 pt (Home 83 against 82.5, Payments 353 against 351.5); 1100×720, parity run 48253583401.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "fixed 2026-12-09 (task 35BVkVcg)"
+    },
+    {
       "page": "drive",
       "text": "The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.",
       "by": "title bar offset 3589zy4O",
@@ -227,6 +265,12 @@
       "status": "accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)"
     },
     {
+      "page": "drive",
+      "text": "Main’s web moves the Size and Modified columns 32 pt left (Size 779 against 811 at 1100×720); the Mac’s Files-style list is unchanged but for the sidebar. The same on Drive: nearly full.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
       "page": "drive-full",
       "text": "From 90% full a “Drive 92% full” pill beside the title opens Settings › Storage, in place of the gear, on both clients (the nearly full seed: 92%). The Mac’s is 24 pt tall in the system orange; the web’s is 26 pt in its warning colour (#c2710c) on a warm fill with a warm border. The status bar reads “4 items • 2 KiB used” here.",
       "by": "files drive 358hsWIs",
@@ -242,6 +286,12 @@
       "text": "The title sat 11 pt low. Now on the web’s line (48 pt down the window); the filter and the rows did not move.",
       "by": "title bar offset 3589zy4O",
       "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "scheduled",
+      "text": "Main’s web adds a Chat button at the right of the page head, which opens the page’s docked chat; main’s Mac has its Chat button in the title bar, beside the traffic lights. The Mac’s workspace chips are 2–3 pt narrower (All workspaces 100 against 103 pt).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "following",
@@ -325,6 +375,12 @@
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
     },
     {
+      "page": "settings",
+      "text": "Main’s Settings sidebar ignores the top safe area: its head sits higher than on the line tip and its rows within 5 pt of the web’s. At 1100×720 (parity run 48253583401): Back to Orbit 57 against 32, Settings 89 against 68, the search field 123 against 109, Personal 160 on both, General 190.5 against 194 (228 on the line tip), Secrets 441.5 against 446. Below Secrets the groups differ by the accepted Updates row and the missing Feishu row. The same sidebar is on every Settings page, Storage and the machine page.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
       "page": "machines",
       "text": "The machine’s name sat 15 pt low. Now on the web’s line (58 pt down the window): the whole page moved up 15 pt.",
       "by": "title bar offset 3589zy4O",
@@ -353,6 +409,12 @@
       "status": "fixed 2026-12-05: web-only shift (coordinator, task 358sOVEd)"
     },
     {
+      "page": "machines",
+      "text": "Main’s web lists the engines a machine lacks, each with Install (Kimi Code, Grok Build), and DeepSeek Harness with Update runner; the Mac lists only the engines the runner reports. The Mac’s quota text now truncates a word earlier beside Add account (“No quota rep…”).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
       "page": "settings-notifications",
       "text": "No “This browser” card (web push).",
       "by": "Settings pages 357IEEfG"
@@ -368,6 +430,12 @@
       "by": "Settings pages 357IEEfG"
     },
     {
+      "page": "settings-feishu",
+      "text": "Main rebuilt the web’s Feishu page (agent-first setup, a progress stepper); the Mac still has no Feishu page (row above). Only the web picture changed.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
       "page": "settings-api-keys",
       "text": "Connect a provider and the empty “Add a provider” grid have no Mac page: OrbitKit has no create-provider call.",
       "by": "Settings pages 357IEEfG"
@@ -377,6 +445,12 @@
       "text": "With keys, there is no Add key button: OrbitKit has no create-key call.",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-api-keys",
+      "text": "Main’s web adds xAI to the provider picker; the Mac’s API keys page has no picker (row above, needs OrbitKit). Only the web picture changed.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
       "page": "settings-pools",
@@ -474,6 +548,18 @@
       "text": "No Import Claude Code history / Imported conversations rows.",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-shared-links",
+      "text": "Main’s OrbitMenu draws each link row’s trailing ⋯ and › differently (a 47×15 pt region at the row’s right end, 1100×720, parity run 48253583401).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "following-deliveries-open",
+      "text": "The harness unfolded one of the two cards only, a different one at each size, as Vision misread the runner’s 1x picture; it now reads a 2x copy and opens both, as on the web (parity run 48253583401).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "fixed 2026-12-09 (task 35BVkVcg)"
     },
     {
       "page": "settings-workspace",

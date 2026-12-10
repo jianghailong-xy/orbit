@@ -11,7 +11,7 @@ const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STOR
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
-const T = { files: 'files drive 358hsWIs', found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y' };
+const T = { files: 'files drive 358hsWIs', found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y', after: 'after main 7d464f5 35BVkVcg' };
 // The owner's ruling of 2026-12-03 on the six Following rows: fix them. Task 35827u7v did.
 const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827u7v)';
 // The owner's ruling B of 2026-12-03 on the Following cards no shot compared: fix them. Task 3589zuCV did.
@@ -32,14 +32,21 @@ const ACCEPTED_1203 = 'accepted by the owner 2026-12-03';
 // The owner's ruling of 2026-12-04 on the Files-style Drive (board drive-mac-android-files-native): no gear, a storage
 // pill from 90%, Finder's status bar, and Storage and Trash in Settings. Task 358hsWIs brought the board up to it.
 const FILES_1204 = 'accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)';
+// The owner's ruling of 2026-12-09 on main's two-row sidebar header (e142a2cff4): keep it.
+const HEADER_1209 = 'accepted by the owner 2026-12-09 (keep main’s two-row sidebar header)';
+// The owner's ruling of 2026-12-09 08:52Z on the five groups main's merge left: accept all five.
+const ALL_FIVE_1209 = 'accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)';
+const AFTER_FIXED = 'fixed 2026-12-09 (task 35BVkVcg)';
 const DIFFS = [
   ['shell', 'The + on Workspaces stays on the Mac.', T.found],
   ['shell', 'Projects has no ⌘P hint; the Mac has no such shortcut.', T.found],
   ['shell', 'The session list search opens the ⌘K session search instead of filtering in place.', T.console],
+  ['shell', 'Main’s two-row windowed sidebar header (main e142a2cff4): the traffic lights, search and the sidebar toggle on row 1, the brand on row 2, where the web has one row. So the sidebar’s rows sit lower than the web’s. At 1100×720, measured on parity run 48240745584 (text middles, pt down the window): the nav rows 26–28 pt lower (Projects 97 against 70, Drive 241.5 against 214), the Workspaces group 35 pt (Workspaces 300 against 265), the Wiki group 25–27 pt, the Projects group 16 pt (Checkout v2 556.5 against 541); the account row within 2 pt. 1600×1000 reads the same. The Mac pictures of the pages whose only change was this offset were re-accepted under the ruling.', T.after, HEADER_1209],
   ['session', 'The title row sits about 12 pt lower than the web, under the traffic-light band.', T.console],
   ['session', 'The legacy AppKit scroll bar takes 15 pt at the right of the transcript (runner setting).', T.console],
   ['session', 'The Create task glyph is OrbitKit’s checklist, not the web’s ticked square.', T.console],
   ['session', 'Create task cards now stand alone on the iPhone too (the one approved OrbitKit change, TranscriptRows.isGroupable).', T.console],
+  ['session', 'After main’s merge the Mac transcript sits 2–5 pt higher than on the accepted picture (“Checking the tax line now.” 92 against 97 at 1100×720), its scroll anchored at the bottom; the sidebar moved by the accepted header offset. The shell page shows the same.', T.after, ALL_FIVE_1209],
   ['projects', 'Title and rows sat about 5 pt low. Now the page starts where the web’s does: the title is 40 pt down the window on both.', T.pt, TOP_FIXED],
   ['projects', 'The head row (title, History, New project) sits 5 pt below the web’s, so its buttons clear the title bar band: their frames are 38–69 pt down the window, the title’s ink 45 against the web’s 40. The lines under it are on the web’s.', T.tbl, FIRST_ROW_ACCEPTED],
   ['projects', 'Under the title the Mac’s page was spaced tighter than the web’s (its lines 1 to 10 pt above the web’s). Now every line under the head row is within 2 pt of the web’s at both sizes: the search field (+1), the tabs (0 to +1), the group head (−2 to 0) and the first project’s row (−1 to 0).', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
@@ -55,6 +62,7 @@ const DIFFS = [
   ['project', 'No workspace square or pill ring on the tasks.', T.pt],
   ['project', 'The task graph is the Mac’s own drawing; a task opened from it fills the panel.', T.pt],
   ['project', 'Not compared by any shot: the page below its first screen, and states the seed lacks (History, running or failed tasks, batch dialogs, labels, a started coordinator).', T.pt],
+  ['project', 'Main’s OrbitMenu draws the head’s ⋯ and Copy link without the old glyphs (a 20×13 pt region).', T.after, ALL_FIVE_1209],
   ['tasks', 'With a task open, the narrow list with pop-ups stays.', T.pt],
   ['tasks', 'No Batches view.', T.pt],
   ['tasks', 'Title sat about 5 pt low. No longer: measured on 2026-12-03, before the title bar fix, “All tasks” was within 1 pt of the web’s (42 against 43 pt down the window), and the fix did not move it.', T.pt, TOP_FIXED],
@@ -65,14 +73,17 @@ const DIFFS = [
   ['wiki', 'Wiki category rows below Plan keep system chevrons.', T.wd],
   ['wiki', 'The space switcher is a capsule.', T.wd],
   ['wiki', 'Contents tree is 220 pt wide; the web’s is 180 pt.', T.wd],
+  ['wiki', 'Main’s rebuilt Mac Wiki put the home’s line and cards 21–31 pt and the contents column’s rows 7–17 pt under the web’s. Now the home is on the web’s (“3 articles” 48, “Other” 85, rows 128 / 170 / 212 on both) and every contents row within 1.5 pt (Home 83 against 82.5, Payments 353 against 351.5); 1100×720, parity run 48253583401.', T.after, AFTER_FIXED],
   ['drive', 'The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.', T.tb, TOP_FIXED],
   ['drive', 'The head row sits 4 pt below the web’s (the search field’s and the buttons’ frames 38–69 pt down the window, Drive’s ink 46 against 42), so it clears the title bar band; the tree and the list did not move.', T.tbl, FIRST_ROW_ACCEPTED],
   ['drive', 'Folders show “N items” where the web shows “—”.', T.wd],
   ['drive', 'The “Last written by” column is dropped.', T.wd],
   ['drive', 'Finder’s status bar under the list reads “4 items • 302 B used” (items in the folder and the Drive’s size, in binary units); the web’s Drive has none.', T.files, FILES_1204],
+  ['drive', 'Main’s web moves the Size and Modified columns 32 pt left (Size 779 against 811 at 1100×720); the Mac’s Files-style list is unchanged but for the sidebar. The same on Drive: nearly full.', T.after, ALL_FIVE_1209],
   ['drive-full', 'From 90% full a “Drive 92% full” pill beside the title opens Settings › Storage, in place of the gear, on both clients (the nearly full seed: 92%). The Mac’s is 24 pt tall in the system orange; the web’s is 26 pt in its warning colour (#c2710c) on a warm fill with a warm border. The status bar reads “4 items • 2 KiB used” here.', T.files, FILES_1204],
   ['scheduled', 'No difference left was listed for Scheduled (row time is now 14 pt).', T.sfm],
   ['scheduled', 'The title sat 11 pt low. Now on the web’s line (48 pt down the window); the filter and the rows did not move.', T.tb, TOP_FIXED],
+  ['scheduled', 'Main’s web adds a Chat button at the right of the page head, which opens the page’s docked chat; main’s Mac has its Chat button in the title bar, beside the traffic lights. The Mac’s workspace chips are 2–3 pt narrower (All workspaces 100 against 103 pt).', T.after, ALL_FIVE_1209],
   ['following', 'No difference left was listed for Following (progress bar fixed).', T.sfm],
   ['following', 'Progress read “0 finished”, “0 done” or “0 completed or trashed”; the web reads “0 met”. Now the web’s words (a new OrbitKit reading, WatchProjection.cardProgress).', T.fol, FOLLOWING_FIXED],
   ['following', 'A session watch’s title read “When the session is completed or trashed”; the web says “is moved to Completed or Trash”. Now the web’s sentence (a new OrbitKit reading, WatchProjection.cardCondition).', T.fol, FOLLOWING_FIXED],
@@ -88,16 +99,21 @@ const DIFFS = [
   ['settings', 'The Mac caps the content column at 860 pt; the web’s is wider at 1600.', T.set],
   ['settings', 'The ⌘, window keeps one column.', T.sfm],
   ['settings', 'General has no “Tasks a session files without asking” row: OrbitKit has no field for it.', T.sp, NEEDS_ORBITKIT],
+  ['settings', 'Main’s Settings sidebar ignores the top safe area: its head sits higher than on the line tip and its rows within 5 pt of the web’s. At 1100×720 (parity run 48253583401): Back to Orbit 57 against 32, Settings 89 against 68, the search field 123 against 109, Personal 160 on both, General 190.5 against 194 (228 on the line tip), Secrets 441.5 against 446. Below Secrets the groups differ by the accepted Updates row and the missing Feishu row. The same sidebar is on every Settings page, Storage and the machine page.', T.after, ALL_FIVE_1209],
   ['machines', 'The machine’s name sat 15 pt low. Now on the web’s line (58 pt down the window): the whole page moved up 15 pt.', T.tb, TOP_FIXED],
   ['machines', 'Under its head the Mac’s form was spaced tighter than the web’s cards (its lines 6 to 25 pt above the web’s). Now every line in the top 330 pt is within 1 pt of the web’s at both sizes: the host line 0, Resources +1 and its note −1, the tiles’ names 0, Update runner −1, the two lines under it 0.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
   ['machines', 'The Resources tiles lack the web’s card borders.', T.sfm],
   ['machines', 'Engines rows for engines the harness machine lacks (Kimi, DeepSeek Harness, Install) were not compared.', T.sfm],
+  ['machines', 'Main’s web lists the engines a machine lacks, each with Install (Kimi Code, Grok Build), and DeepSeek Harness with Update runner; the Mac lists only the engines the runner reports. The Mac’s quota text now truncates a word earlier beside Add account (“No quota rep…”).', T.after, ALL_FIVE_1209],
   ['settings-notifications', 'No “This browser” card (web push).', T.set],
   ['settings-secrets', 'Dialogs are native sheets, not the web’s dialogs.', T.set],
   ['settings-feishu', 'No Mac page: OrbitKit has no Feishu calls (coordinator ruled it out).', T.set],
+  ['settings-feishu', 'Main rebuilt the web’s Feishu page (agent-first setup, a progress stepper); the Mac still has no Feishu page (row above). Only the web picture changed.', T.after, ALL_FIVE_1209],
   ['settings-api-keys', 'API keys is the Mac’s List sections, not the web’s cards.', T.set],
   ['settings-api-keys', 'Connect a provider and the empty “Add a provider” grid have no Mac page: OrbitKit has no create-provider call.', T.set],
   ['settings-api-keys', 'With keys, there is no Add key button: OrbitKit has no create-key call.', T.sp, NEEDS_ORBITKIT],
+  ['settings-api-keys', 'Main’s web adds xAI to the provider picker; the Mac’s API keys page has no picker (row above, needs OrbitKit). Only the web picture changed.', T.after, ALL_FIVE_1209],
+  ['settings-shared-links', 'Main’s OrbitMenu draws each link row’s trailing ⋯ and › differently (a 47×15 pt region at the row’s right end, 1100×720, parity run 48253583401).', T.after, ALL_FIVE_1209],
   ['settings-pools', 'Account pools is the Mac’s List sections, not the web’s cards.', T.set],
   ['settings-pools', 'New pool has no Mac page: OrbitKit has no create-pool call.', T.set, NEEDS_ORBITKIT],
   ['settings-routing', 'Model routing is the shared grouped Form: no “Run pinned tasks elsewhere” row.', T.set],
@@ -119,6 +135,8 @@ const DIFFS = [
   ['tokens', 'Sidebar width: Mac 280, web 264 (Sidebar.width).', T.tok],
   ['all', 'Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).', 'all tasks'],
   ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear (since removed by main’s Files-style Drive) and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
+  ['following-deliveries-open', 'The harness unfolded one of the two cards only, a different one at each size, as Vision misread the runner’s 1x picture; it now reads a 2x copy and opens both, as on the web (parity run 48253583401).', T.after, AFTER_FIXED],
+  ['tasks-open', 'At 1600×1000 a task title in the list truncates one letter later (“Document the webhook retry po…”); the rest moved by the accepted header offset.', T.after, ALL_FIVE_1209],
 ];
 
 const ROWS = [
