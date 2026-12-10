@@ -55,7 +55,7 @@ struct LandingFixCardView: View {
                     ForEach(card.agentFindings, id: \.self) { finding in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(InlineLandingCopy.badgeAgent)
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.orbitMicro.weight(.bold))
                                 .foregroundStyle(.purple)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))

@@ -642,9 +642,13 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(withMachine).not.toContain('Edit');
   });
 
-  it('keeps + always visible in brand blue and keeps the drag grip hidden until hover/focus', () => {
+  it('hides + until the header is hovered, focused via keyboard, or open, and keeps the drag grip hidden until hover/focus', () => {
     expect(styles).toMatch(/\.tp-group-add\s*\{[\s\S]*?color:\s*var\(--brand\);/);
-    expect(styles).not.toMatch(/\.tp-group-add\s*\{[^}]*opacity:\s*0;/);
+    expect(styles).toMatch(/\.tp-group-add\s*\{[^}]*opacity:\s*0;/);
+    expect(styles).toMatch(
+      /\.tp-group-head:hover \.tp-group-add,\s*\.tp-group-add:focus-visible,\s*\.tp-group-add\[data-popup-open\]\s*\{\s*opacity:\s*1;/,
+    );
+    expect(styles).toMatch(/@media \(hover: none\)\s*\{\s*\.tp-group-add\s*\{\s*opacity:\s*1;/);
     expect(styles).not.toContain('.tp-group-action');
     expect(styles).toMatch(/\.tp-workspace-handle\s*\{[\s\S]*?opacity:\s*0;/);
     expect(styles).toMatch(

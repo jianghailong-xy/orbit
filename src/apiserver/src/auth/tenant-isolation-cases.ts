@@ -54,6 +54,8 @@ export interface Tenant {
   approvalId: string;
   /** A queued turn of the session. */
   turnId: string;
+  /** An ended SubAgent run of the session. */
+  subagentRunId: string;
   /** An event of the session's transcript: its id, which a page around it names, and its seq. */
   eventId: string;
   eventSeq: number;
@@ -839,7 +841,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.sessionId, jobId: TENANT_ISOLATION_BG_JOB_ID }, body: {} }),
   },
   'POST /sessions/:id/subagents/:runId/stop': {
-    request: (of) => ({ params: { id: of.sessionId, runId: of.sessionId }, body: {} }),
+    request: (of) => ({ params: { id: of.sessionId, runId: of.subagentRunId }, body: {} }),
   },
   'GET /sessions/:id/events': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/page': { request: (of) => ({ params: { id: of.sessionId } }) },

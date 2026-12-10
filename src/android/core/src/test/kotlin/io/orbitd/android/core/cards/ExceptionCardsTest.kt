@@ -903,7 +903,7 @@ class ExceptionCardsTest {
             ExceptionCards.startNewCoordinator, ExceptionCards.setUpCoordinator, ExceptionCards.chatFirstLink, ExceptionCards.askAgainOnceBack,
             ExceptionCards.runnerDownSentence, ExceptionCards.coordinatorEndedSentence, ExceptionCards.noCoordinatorSentence, ExceptionCards.handedOverSentence, ExceptionCards.handoverNoteCaption,
             ExceptionCards.closesByItself, ExceptionCards.alreadySettled, ExceptionCards.markHandledSettledConsequence, ExceptionCards.cancelTaskSettledConsequence,
-            ExceptionCards.detailsLabel, ExceptionCards.openLandingDetail, ExceptionCards.escalatedUnreachableHeading, ExceptionCards.escalatedReachableHeading,
+            ExceptionCards.detailsLabel, ExceptionCards.escalatedUnreachableHeading, ExceptionCards.escalatedReachableHeading,
             ExceptionCards.coordinatorEndedHeading, ExceptionCards.handedOverHeading, ExceptionCards.noCoordinatorHeading,
             ExceptionCards.cameToYouLabel, "Kept the judgment method Orbit questioned", "Changed files it didn’t declare", "Git refused to merge it",
         ).forEach { assertTrue("ProjectProgressStatus.tsx no longer says '$it'", web.contains("'$it'") || web.contains("\"$it\"")) }

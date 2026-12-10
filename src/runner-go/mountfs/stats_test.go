@@ -24,6 +24,8 @@ func TestHistBuckets(t *testing.T) {
 
 // Every request the runner serves is timed in its queue, its work and its reply's wait in the
 // stream's queue; PONGs and drains are counted; the totals are logged once when the mount ends.
+// A request is timed when it is counted and lands in the histogram, not when its time is nonzero:
+// Windows' monotonic clock is coarse enough that a fast local request measures 0 ns there.
 func TestServerStats(t *testing.T) {
 	root := t.TempDir()
 	put(t, root, "f", "hello")
@@ -45,18 +47,14 @@ func TestServerStats(t *testing.T) {
 	st := d.s.Stats()
 	for op, n := range map[string]uint64{"GETATTR": 1, "READ": 2, "CREATE": 1} {
 		o := st.Ops[op]
-		if o.Count != n || o.QueueNs <= 0 || o.WorkNs <= 0 {
+		if o.Count != n || o.QueueNs < 0 || o.WorkNs < 0 || o.OutNs < 0 {
 			t.Fatalf("%s: %+v, want %d timed requests", op, o, n)
 		}
-		var total uint64
-		for _, c := range o.Hist {
-			total += c
-		}
-		if total != n {
+		if total := histTotal(o.Hist); total != n {
 			t.Fatalf("%s: histogram holds %d, want %d", op, total, n)
 		}
 	}
-	if st.Ops["READ"].OutNs <= 0 || st.PongCount != 1 || st.PongNs <= 0 || st.Drains == 0 || st.OutPeakBytes == 0 {
+	if st.PongCount != 1 || st.PongNs < 0 || histTotal(st.PongHist) != 1 || st.Drains == 0 || st.OutPeakBytes == 0 {
 		t.Fatalf("stats %+v", st)
 	}
 
@@ -70,4 +68,11 @@ func TestServerStats(t *testing.T) {
 	if err := json.Unmarshal([]byte(logged[0]), &back); err != nil || back.MountID != st.MountID || back.Ops["READ"].Count != 2 {
 		t.Fatalf("logged %s (%v)", logged[0], err)
 	}
+}
+
+func histTotal(h Hist) (n uint64) {
+	for _, c := range h {
+		n += c
+	}
+	return n
 }

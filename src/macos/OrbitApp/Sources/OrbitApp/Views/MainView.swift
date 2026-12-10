@@ -590,8 +590,8 @@ struct SectionSidebar: View {
                     SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
                                  expanded: $workspacesExpanded) {
                         workspaceRows(shortcutIndex: shortcutIndex)
-                    } trailing: {
-                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { model.openNewWorkspace($0) }
+                    } trailing: { hovering in
+                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
                     }
 
                     if !spaces.isEmpty {
@@ -599,7 +599,7 @@ struct SectionSidebar: View {
                             ForEach(spaces) { space in
                                 wikiSpaceRow(space)
                             }
-                        } trailing: { EmptyView() }
+                        } trailing: { _ in EmptyView() }
                     }
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
@@ -608,7 +608,7 @@ struct SectionSidebar: View {
                             ForEach(projects) { row in
                                 projectRow(row)
                             }
-                        } trailing: { EmptyView() }
+                        } trailing: { _ in EmptyView() }
                     }
 
                     // Shared with me, the rail's last group (docs/session-guests-design.md §4): the sessions
@@ -619,7 +619,7 @@ struct SectionSidebar: View {
                             ForEach(model.sharedWithMe) { session in
                                 sharedWithMeRow(session)
                             }
-                        } trailing: { EmptyView() }
+                        } trailing: { _ in EmptyView() }
                     }
                 }
                 .padding(.bottom, 12)
@@ -1269,7 +1269,7 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
     let count: Int?
     @Binding var expanded: Bool
     @ViewBuilder let rows: Rows
-    @ViewBuilder let trailing: Trailing
+    @ViewBuilder let trailing: (Bool) -> Trailing
     @State private var hovering = false
 
     var body: some View {
@@ -1290,7 +1290,7 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
                     .rotationEffect(.degrees(expanded ? 0 : -90))
                     .opacity(hovering ? 1 : 0)
                 Spacer(minLength: 6)
-                trailing
+                trailing(hovering)
             }
             .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
             .frame(height: OrbitTokens.Sidebar.groupHeadHeight)

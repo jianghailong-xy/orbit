@@ -348,7 +348,14 @@ func TestIsKimiAgentBusy(t *testing.T) {
 // the prompt waits the own turn out or hits turn.agent_busy (race / quiet probe), it must retry
 // until the own turn finishes, succeed with the prompt's own reply, and never leak the own turn's
 // streamed text into the Orbit turn — and Stop while retrying must cancel cleanly.
+//
+// This is the ACP session loop's behaviour (runKimiSessionProcess): only Kimi's ACP adapter
+// submits with rejectIfBusy, so only `kimi acp` answers a prompt with turn.agent_busy. `kimi server`
+// (what providerKimi runs now) queues a POST .../prompts behind the running turn instead, which
+// TestKimiMessageBehindAnOwnTurnIsAnswered's "lands behind it" covers. So the supervisor here
+// drives Kimi over ACP.
 func TestKimiAgentBusyRetriesUntilOwnTurnEnds(t *testing.T) {
+	useKimiACPRuntime(t)
 	defer func(prev time.Duration) { kimiAgentBusyPoll = prev }(kimiAgentBusyPoll)
 	kimiAgentBusyPoll = 60 * time.Millisecond
 
@@ -499,4 +506,20 @@ func TestKimiAgentBusyRetriesUntilOwnTurnEnds(t *testing.T) {
 			t.Fatalf("turn-1 completions = %+v, want one %s with empty result", done, stInterrupted)
 		}
 	})
+}
+
+// useKimiACPRuntime has the supervisor drive providerKimi through the ACP session loop
+// (runKimiSessionProcess), as it did before the Kimi Server transport, until the test ends.
+func useKimiACPRuntime(t *testing.T) {
+	t.Helper()
+	prev := providerRuntimes[providerKimi]
+	providerRuntimes[providerKimi] = providerRuntime{
+		transport: transportJSONRPC,
+		run: func(p sessionProcessArgs) (string, bool, bool) {
+			return runKimiSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
+				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
+		},
+	}
+	t.Cleanup(func() { providerRuntimes[providerKimi] = prev })
 }
