@@ -540,4 +540,21 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(root.contains("case .settings:"),
                        "Settings no longer answers from a flag of its own")
     }
+
+    /// Orbit Cloud leads macOS Settings' Machines group — above This Mac and every other machine —
+    /// with its brand-coloured cloud icon, semibold title and managed state, matching Web and iOS.
+    func testMacSettingsSidebarPinsOrbitCloudFirstUnderMachines() throws {
+        let shell = code(try appSource("Views/SettingsMacShell.swift"))
+        let machines = try slice(shell, from: "@ViewBuilder private var machinesGroup: some View {",
+                                 to: "@ViewBuilder private var providersGroup: some View {")
+        assertOrder(machines, [
+            "RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)",
+            "RunnerPageFormat.isManaged($0, managedRunnerID: managedID)",
+            "if let cloud {",
+            "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",
+            "boldTitle: true,",
+            "if thisMacMatches {",
+            "ForEach(own, id: \\.id) {",
+        ])
+    }
 }

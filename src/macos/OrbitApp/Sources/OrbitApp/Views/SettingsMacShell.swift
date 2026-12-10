@@ -94,6 +94,7 @@ struct SettingsMacSidebar: View {
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         .task { await model.runners?.load() }
+        .task { await model.managedRunner?.refreshIfDue() }
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.agents?.reloadPools() }
     }
@@ -122,12 +123,16 @@ struct SettingsMacSidebar: View {
     }
 
     @ViewBuilder private var machinesGroup: some View {
-        let runners = model.runners?.runners ?? []
-        let shown = runners.filter { matches(RunnerPageFormat.displayName($0)) }
+        let managedStatus = model.managedRunner?.status
+        let managedID = model.managedRunner?.display == nil ? nil : managedStatus?.runnerId
+        let runners = RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)
+        let shown = runners.filter { matches(RunnerPageFormat.displayName($0, managedRunnerID: managedID)) }
+        let cloud = shown.first.flatMap { RunnerPageFormat.isManaged($0, managedRunnerID: managedID) ? $0 : nil }
+        let own = cloud == nil ? shown : Array(shown.dropFirst())
         let thisMacMatches = matches(SettingsMacPage.thisMac.title)
             || matches("proxy")
             || matches("local runner")
-        if thisMacMatches || !shown.isEmpty {
+        if cloud != nil || thisMacMatches || !own.isEmpty {
             HStack {
                 head("Machines")
                 Spacer()
@@ -137,6 +142,18 @@ struct SettingsMacSidebar: View {
                 .buttonStyle(.plain)
                 .help("Add a machine")
                 .padding(.trailing, 20).padding(.top, 14)
+            }
+            if let cloud {
+                let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus)
+                let updateAvailable = managedRow != nil && ManagedRunnerUpdateLogic.showsDot(managedStatus)
+                row(icon: "cloud", iconColor: OrbitTokens.Palette.brand,
+                    title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID),
+                    boldTitle: true,
+                    selected: model.selectedSection == .runners && model.selectedRunnerID == cloud.id,
+                    trailing: AnyView(cloudRowTrailing(cloud, managedRow: managedRow, updateAvailable: updateAvailable))) {
+                    model.selectedRunnerID = cloud.id
+                    model.selectedSection = .runners
+                }
             }
             if thisMacMatches {
                 let running = model.runnerControl?.status.running == true
@@ -152,14 +169,52 @@ struct SettingsMacSidebar: View {
                     model.selectedSection = .settings
                 }
             }
-            ForEach(shown, id: \.id) { runner in
-                row(icon: "desktopcomputer", title: RunnerPageFormat.displayName(runner),
+            ForEach(own, id: \.id) { runner in
+                row(icon: "desktopcomputer", title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID),
                     selected: model.selectedSection == .runners && model.selectedRunnerID == runner.id,
                     trailing: AnyView(RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: Date()), size: 8))) {
                     model.selectedRunnerID = runner.id
                     model.selectedSection = .runners
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func cloudRowTrailing(_ runner: Runner, managedRow: ManagedRunnerRow?, updateAvailable: Bool) -> some View {
+        if let managedRow {
+            if updateAvailable && managedRow.tone == .ready {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: 8, height: 8)
+                    Text(RunnerPageCopy.MANAGED_UPDATE_ROW_LABEL)
+                        .font(.orbitShortcutHint)
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                        .lineLimit(1)
+                }
+            } else {
+                HStack(spacing: 5) {
+                    if managedRow.tone == .progress {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Circle()
+                            .fill(managedDotColor(managedRow.tone))
+                            .frame(width: 8, height: 8)
+                    }
+                    meta(managedRow.label)
+                }
+            }
+        } else {
+            RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: Date()), size: 8)
+        }
+    }
+
+    private func managedDotColor(_ tone: ManagedRunnerRowTone) -> Color {
+        switch tone {
+        case .ready: return RunnerInk.dot(.online)
+        case .attention: return RunnerInk.amber
+        case .idle, .progress: return RunnerInk.idle
         }
     }
 
@@ -186,12 +241,15 @@ struct SettingsMacSidebar: View {
     /// Workspaces, as the web's: each one by name with its machine at the end, most recently used first.
     @ViewBuilder private var workspacesGroup: some View {
         let runners = model.runners?.runners ?? []
+        let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
         let all = model.agents?.items ?? []
         let shown = all.filter { matches($0.name) }
         if !shown.isEmpty {
             head("Workspaces")
             ForEach(shown) { workspace in
-                let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }.map(RunnerPageFormat.displayName)
+                let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }.map {
+                    RunnerPageFormat.displayName($0, managedRunnerID: managedID)
+                }
                 row(icon: "folder", title: workspace.name, selected: inSettings && nav.workspaceID == workspace.id,
                     trailing: machine.map { AnyView(meta($0)) }) {
                     nav.workspaceID = workspace.id
@@ -212,12 +270,18 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
     }
 
-    private func row(icon: String, title: String, selected: Bool, trailing: AnyView? = nil,
+    private func row(icon: String, iconColor: Color? = nil, title: String, boldTitle: Bool = false,
+                     selected: Bool, trailing: AnyView? = nil,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
-                Image(systemName: icon).font(.orbitSidebarIcon).frame(width: 18)
-                Text(title).font(.orbitSidebarLabel).lineLimit(1)
+                Image(systemName: icon)
+                    .font(.orbitSidebarIcon)
+                    .foregroundStyle(iconColor ?? (selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1))
+                    .frame(width: 18)
+                Text(title)
+                    .font(boldTitle ? .orbitSidebarLabel.weight(.semibold) : .orbitSidebarLabel)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
                 if let trailing { trailing }
             }
