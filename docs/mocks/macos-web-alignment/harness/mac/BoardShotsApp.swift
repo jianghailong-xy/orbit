@@ -594,11 +594,16 @@ enum Board {
         let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "") ?? Double(fieldY + 68))
         guard await typeInSearch(title, window: window, searchY: searchY) else { return false }
         try? await Task.sleep(for: .seconds(1))
-        let found = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12))
-        if found {
-            trackedClick(window, x: 90, yFromTop: rowY)
+        // Profile is the identity row on top (task 35CVXGwW, after the web's 12fb613cb4): its name sits 42 pt under
+        // the field's middle (161 against 119 at 1100×720), above where a group's first row is found.
+        let identityY = fieldY + 42
+        let at: CGFloat? = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12)) ? rowY
+            : inked(window, x: 40...240, y: (identityY - 8)...(identityY + 8)) ? identityY : nil
+        let found = at != nil
+        if let at {
+            trackedClick(window, x: 90, yFromTop: at)
             try? await Task.sleep(for: .seconds(0.8))
-            log("settings: clicked \"\(title)\" at y \(rowY)")
+            log("settings: clicked \"\(title)\" at y \(at)")
         } else {
             shoot(to: path)
             log("settings: no sidebar row \"\(title)\"")
