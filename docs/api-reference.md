@@ -716,8 +716,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/wiki/entries/:id/confirm` | path `id` | `WikiController.confirmEntry` |
 | `POST` | `/api/wiki/entries/:id/reject` | body `WikiEntryRejectDto`; path `id` | `WikiController.rejectEntry` |
 | `POST` | `/api/wiki/plan-proposals/:id/decide` | body `Object`; path `id` | `WikiPlanController.decide` |
-| `GET` | `/api/wiki/review` | query `space` | `WikiController.review` |
-| `GET` | `/api/wiki/search` | query `include`, `kind`, `limit`, `paths`, `q`, `semantic`, `space`, `status`, `topic`, `trust` | `WikiController.search` |
+| `GET` | `/api/wiki/review` | query `cursor`, `limit`, `offset`, `space` | `WikiController.review` |
+| `GET` | `/api/wiki/search` | query `include`, `includeChallenged`, `kind`, `limit`, `paths`, `q`, `semantic`, `space`, `status`, `topic`, `trust` | `WikiController.search` |
 | `GET` | `/api/wiki/spaces` | — | `WikiController.listSpaces` |
 | `POST` | `/api/wiki/spaces` | body `CreateWikiSpaceDto` | `WikiController.createSpace` |
 | `DELETE` | `/api/wiki/spaces/:id` | path `id` | `WikiController.moveSpaceToTrash` |
@@ -1097,7 +1097,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/wiki/repo-ops/:id/fragments` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpFragment` |
 | `POST` | `/api/runner/wiki/repo-ops/:id/progress` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpProgress` |
 | `POST` | `/api/runner/wiki/repo-ops/:id/result` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpResult` |
-| `GET` | `/api/runner/wiki/search` | query `kind`, `limit`, `paths`, `q`, `semantic`, `topic`, `trust` | `RunnerWikiController.search` |
+| `GET` | `/api/runner/wiki/search` | query `includeChallenged`, `kind`, `limit`, `paths`, `q`, `semantic`, `topic`, `trust` | `RunnerWikiController.search` |
 | `GET` | `/api/runner/wiki/spaces/:id/import` | path `id` | `RunnerWikiController.importExecutor` |
 | `POST` | `/api/runner/wiki/spaces/:id/import-jobs` | body `WikiImportJobDto`; path `id` | `RunnerWikiController.createImportJob` |
 | `GET` | `/api/runner/wiki/spaces/:id/import-jobs/:jobId` | path `id`, `jobId` | `RunnerWikiController.readImportJob` |

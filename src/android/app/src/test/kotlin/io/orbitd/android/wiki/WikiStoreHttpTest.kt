@@ -29,6 +29,7 @@ class WikiStoreHttpTest {
         @Volatile var decideStatus = 200
         /** What a decide's answer records for the op decided, as the server's changeset answer does; null answers the count. */
         @Volatile var recorded: String? = null
+        @Volatile var pagedReview = false
         @Volatile var entryStatus = 200
         @Volatile var writeAnswer = """{"changesetId":"$changeset","ops":[{"seq":0,"status":"applied","entryId":"$entryId","revision":4}]}"""
         init {
@@ -50,6 +51,11 @@ class WikiStoreHttpTest {
                         path == "wiki/spaces/$space/health" -> ok("""{"spaceId":"$space","entries":12,"maintenance":{"look":"ok","enabled":true,"consecutiveFailures":0,"backlog":0,"lagSeconds":0,"dailyLimitReached":false}}""")
                         path == "wiki/changesets/$run" -> ok("""{"id":"$run","origin":"maintenance","sessionId":"$session","createdAt":"2026-10-05T00:00:00Z","ops":[],"entries":[],"counts":{"applied":2,"auto":1,"unreviewed":1,"rejectedByCheck":0,"toReview":0},"revertible":true,"revert":{"adds":1,"amends":1}}""")
                         path == "wiki/changesets/$run/revert" -> ok("""{"reverted":2}""")
+                        path == "wiki/review" && pagedReview -> when (url.queryParameter("cursor")) {
+                            null -> ok("""[{"id":"C1","spaceId":"$space","origin":"maintenance","status":"pending","ops":[]},{"id":"C2","spaceId":"$space","origin":"maintenance","status":"pending","ops":[]}]""")
+                            "C2" -> ok("""[{"id":"C3","spaceId":"$space","origin":"maintenance","status":"pending","ops":[]}]""")
+                            else -> ok("[]")
+                        }
                         path == "wiki/review" -> ok("[${reviewJson()}]")
                         path == "wiki/changesets/$changeset/decide" -> if (decideStatus != 200)
                             MockResponse().setResponseCode(decideStatus).setBody("""{"code":"WIKI_STALE","message":"This proposal changed since you opened it."}""")
@@ -311,5 +317,16 @@ class WikiStoreHttpTest {
         assertNull(store.state.value.linkTitle("session", session))
         store.noteLinkCards(listOf("task" to task))
         assertEquals(1, requests("POST link-previews").size)
+    }
+
+    @Test fun reviewPaginatesAcrossCursorPages() = runBlocking {
+        authority.pagedReview = true
+        val store = store()
+        val rows = store.client.review(spaceId = space, pageSize = 2)
+        assertEquals(listOf("C1", "C2", "C3"), rows.map { it.id })
+        assertEquals(
+            listOf("GET wiki/review?space=$space&limit=2", "GET wiki/review?space=$space&limit=2&cursor=C2"),
+            requests("GET wiki/review").map { it.first },
+        )
     }
 }

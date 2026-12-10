@@ -1990,11 +1990,14 @@ describe('wiki contract', () => {
     expect(search.hit).toEqual([
       'id', 'kind', 'title', 'summary', 'trust', 'anchorState', 'match', 'score',
       'recordedAt', 'changedAt', 'anchorCheckedRef', 'anchorCheckedAt',
+      'challenged', 'challengeReason',
     ]);
     const age = keysOf(search.age).filter((key) => key !== 'why');
     expect(age).toEqual(['recordedAt', 'changedAt', 'anchorCheckedRef', 'anchorCheckedAt']);
-    expect(search.hit.slice(-age.length)).toEqual(age);
-    expect(search.returns).toMatch(/how old each one is \(age\)$/u);
+    expect(search.hit.slice(8, 8 + age.length)).toEqual(age);
+    expect(keysOf(search.params)).toContain('includeChallenged');
+    expect(CONTRACT.agentSurface.toolSpecs.wiki_get.returns).toMatch(/open pending challenges/u);
+    expect(search.returns).toMatch(/how old each one is \(age\)/u);
     // What each one is read from, and why it is there: a check finds anchors, it does not re-read the claim.
     expect(search.age.why).toMatch(/never that what the entry says still holds/u);
     expect(search.age.why).toMatch(/on the runner door and on the owner's GET \/api\/wiki\/search alike/u);

@@ -344,6 +344,7 @@ final class WikiContractTests: XCTestCase {
             "trust": "auto", "anchorState": "verified", "match": ["keyword", "path"], "score": 0.026944,
             "recordedAt": "2026-10-03T11:39:54.768Z", "changedAt": "2026-10-05T08:00:12.001Z",
             "anchorCheckedRef": "7de4f86bcf1c01d2fcff6d154a039e5c54961df8", "anchorCheckedAt": "2026-10-10T06:46:16.532Z",
+            "challenged": true, "challengeReason": "Anchor missing.",
         ]
         let wire = Dictionary(uniqueKeysWithValues: fields.map { ($0, sample[$0] ?? "\($0) as a word") })
         let hit = try JSONDecoder().decode(WikiSearchHit.self, from: JSONSerialization.data(withJSONObject: wire))

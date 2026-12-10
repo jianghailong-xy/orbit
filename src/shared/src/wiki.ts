@@ -1152,6 +1152,10 @@ export interface WikiSearchHit {
   /** The commit its anchors were last checked at, and when; both null until a check. */
   anchorCheckedRef: string | null;
   anchorCheckedAt: string | null;
+  /** True when an open challenge exists against this entry. */
+  challenged?: boolean;
+  /** Reason from the open challenge op when challenged is true. */
+  challengeReason?: string;
 }
 
 /**
@@ -1649,6 +1653,12 @@ export interface WikiTopic {
   pathPrefixes: string[];
 }
 
+export interface WikiOpenChallenge {
+  opId: string;
+  reason: string;
+  createdAt: string;
+}
+
 /** One lineage, as its current revision says. Its id never changes across revisions: it is what
  *  `orbit-wiki:<id>` names. */
 export interface WikiEntry {
@@ -1683,6 +1693,8 @@ export interface WikiEntry {
   /** System time: when it was recorded, and when it left the live set. */
   recordedAt: string;
   retiredAt: string | null;
+  /** Open pending challenges against this entry, ordered oldest first. */
+  openChallenges?: WikiOpenChallenge[];
 }
 
 export interface WikiEntryRevision {

@@ -235,7 +235,7 @@ export async function considerWikiMaintenance(
     mode,
     activeEntries: mode === 'manual' ? 0 : await prisma.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }),
     pendingInSpace: mode === 'manual'
-      ? await prisma.wikiChangesetOp.count({ where: { ownerId, decision: 'pending', spotCheck: false, changeset: { spaceId } } })
+      ? await prisma.wikiChangesetOp.count({ where: { ownerId, decision: 'pending', spotCheck: false, op: { not: 'challenge' }, changeset: { spaceId } } })
       : 0,
   });
   if (runSessions <= 0) {
@@ -454,7 +454,7 @@ export async function runWikiMaintenanceNow(
     mode,
     activeEntries: mode === 'manual' ? 0 : await prisma.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }),
     pendingInSpace: mode === 'manual'
-      ? await prisma.wikiChangesetOp.count({ where: { ownerId, decision: 'pending', spotCheck: false, changeset: { spaceId } } })
+      ? await prisma.wikiChangesetOp.count({ where: { ownerId, decision: 'pending', spotCheck: false, op: { not: 'challenge' }, changeset: { spaceId } } })
       : 0,
   });
   // The position a fact's run would be given, when there are settled facts to cover; none is no refusal — the owner asked
