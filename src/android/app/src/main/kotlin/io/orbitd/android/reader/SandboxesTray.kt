@@ -177,21 +177,25 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
 /** One sandbox: purpose (or its image line) headed, its state beside it, Stop on a running one, Stop waiting on a
  * queued one and nothing else
  * (owner ruling 2026-12-04: no Delete here); under the head the image's short name and digest (when the purpose heads
- * it), its disk and the time left or how long it is kept. */
+ * it), its disk and the time left or how long it is kept. A discarded Windows sandbox or Android device says why and
+ * when it stopped on that second line instead of beside the head: "Stopped: stopped by you · Files deleted 45m ago" left
+ * the head a few letters (owner, W10 board Q4). */
 @Composable
 private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, stopWaiting: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val stateBelow = sandbox.deleted && sandbox.isEphemeral
     val facts = listOfNotNull(
         if (sandbox.purposeLine != null) sandbox.machineLine else null,
         sandbox.diskLine,
         sandbox.timeLine(now),
+        if (stateBelow) sandbox.stateLine(now) else null,
     ).joinToString(" · ")
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).testTag("sandbox-row:${sandbox.id}")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(sandbox.purposeLine ?: sandbox.machineLine, Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sandbox.stateLine(now), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
+            if (!stateBelow) Text(sandbox.stateLine(now), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             if (sandbox.state == "RUNNING") TextButton(onClick = stop,
                 Modifier.testTag("sandbox-row:${sandbox.id}:stop")) {
                 Text(SandboxesCopy.STOP, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -201,9 +205,9 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, 
                 Text(SandboxesCopy.STOP_WAITING, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
-        // A queued one's place and time are the point of its line: it may take a second one.
+        // A queued one's place and time are the point of its line, and a discarded one's reason: it may take a second one.
         Text(facts, style = MaterialTheme.typography.labelSmall, color = secondary,
-            maxLines = if (sandbox.state == "QUEUED") 2 else 1, overflow = TextOverflow.Ellipsis)
+            maxLines = if (sandbox.state == "QUEUED" || stateBelow) 2 else 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
