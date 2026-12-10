@@ -33,7 +33,6 @@ final class OrbitPageLinkTests: XCTestCase {
         XCTAssertEqual(page("/settings/machines/HPC1"), .machine("HPC1"))
         XCTAssertEqual(page("/runners/HPC1/new"), .newSessionOnMachine("HPC1"))
         XCTAssertEqual(page("/projects/\(projectID)/tasks/\(taskID)"), .task(taskID))
-        XCTAssertEqual(page("/projects/\(projectID)/landings"), .project(projectID))
         XCTAssertEqual(page("/wiki/orbit/e/34UDFnrgM4q5oGQloG3uq"), .wikiEntry("34UDFnrgM4q5oGQloG3uq"))
         XCTAssertEqual(page("/following?watch=w1"), .watch("w1"))
         XCTAssertEqual(page("/scheduled?id=s1"), .schedule("s1"))
@@ -59,7 +58,8 @@ final class OrbitPageLinkTests: XCTestCase {
         for path in ["/help", "/help/runners/install", "/privacy", "/admin", "/s/tok", "/dl/x", "/install",
                      "/api/runner/tasks/\(taskID)", "/runners/HPC1/browser", "/settings/secrets",
                      "/settings/machines/new", "/settings/machines/managed", "/settings/integrations/feishu",
-                     "/cli-login", "/login", "/wiki/orbit", "/projects/not-an-id/tasks/\(taskID)"] {
+                     "/cli-login", "/login", "/wiki/orbit", "/projects/not-an-id/tasks/\(taskID)",
+                     "/projects/\(projectID)/landings"] {
             XCTAssertNil(page(path), path)
         }
         XCTAssertNil(page("/runners", host: "https://other.example.com"))

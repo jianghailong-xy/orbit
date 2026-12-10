@@ -669,8 +669,6 @@ export function App() {
               {/* Pre-rename URL, still in people's bookmarks and history. */}
               <Route path="agents/:id/*" element={null} />
               <Route path="sessions/:id" element={null} />
-              {/* A project's Landings window (owner 2026-10-27): the console's right pane. */}
-              <Route path="projects/:id/landings" element={null} />
             </Route>
             {authed && <Route path="*" element={notFound} />}
           </Route>

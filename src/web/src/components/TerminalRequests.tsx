@@ -149,7 +149,6 @@ export function MachineTerminalsSection({ runnerId }: { runnerId: string }): JSX
 /**
  * The session list's Needs you row: "Approve a terminal" over its machine and code, or "Approve 2 terminals" over
  * where they wait, and how long the oldest has waited. It opens the oldest one's machine page on its section.
- * Drawn in the shape of the project page's Landings row, not a look of its own.
  */
 export function TerminalsNeedsYouRow(): JSX.Element | null {
   const requests = useLiveTerminalRequests();
@@ -157,15 +156,15 @@ export function TerminalsNeedsYouRow(): JSX.Element | null {
   if (requests.length === 0) return null;
   const oldest = requests[0];
   return (
-    <section className="session-project-landings terminal-needs-you" aria-label={TERMINALS_NEEDS_YOU}>
+    <section className="terminal-needs-you" aria-label={TERMINALS_NEEDS_YOU}>
       <div className="session-section-head">{TERMINALS_NEEDS_YOU}</div>
       <button
         type="button"
-        className="session-row session-project-merge-row session-project-landing-row"
+        className="session-row session-project-merge-row terminal-needs-you-row"
         data-terminal-requests={requests.length}
         onClick={() => navigate(terminalRequestsPath(routeId(oldest.runnerId) ?? oldest.runnerId))}
       >
-        <span className="session-project-landing-mark terminal-needs-you-mark" aria-hidden="true">
+        <span className="terminal-needs-you-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
             strokeLinecap="round" strokeLinejoin="round">
             <rect x="3" y="5" width="18" height="14" rx="3" />

@@ -5781,7 +5781,6 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         <InlineLandingCard
           projectId={parsed.projectId}
           candidateId={parsed.candidateId}
-          landingSessionId={parsed.landingSessionId}
           initialTaskCount={parsed.taskCount}
           initialUpstreamRef={parsed.upstreamRef}
         />

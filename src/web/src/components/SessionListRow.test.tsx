@@ -76,4 +76,48 @@ describe('SessionListRow', () => {
     expect(menu).toHaveBeenCalledTimes(1);
     expect(host.querySelector('.session-row')!.classList.contains('menu-open')).toBe(true);
   });
+
+  it('keeps the menu button hidden when keyboard focus lands on the selected row itself, and shows it only when focus lands on the button', async () => {
+    const menu = vi.fn(() => [] as []);
+    await act(async () => root.render(<Row menu={menu} active />));
+    const row = host.querySelector<HTMLElement>('.session-row')!;
+    const kebab = host.querySelector<HTMLButtonElement>('.session-kebab')!;
+    const realMatches = Element.prototype.matches;
+    let focusVisibleTarget: Element | null = null;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      if (selector === ':focus-visible') return this === focusVisibleTarget;
+      return realMatches.call(this, selector);
+    });
+    try {
+      // Arrow-key stepping or Tab onto the selected row itself must not reveal the ⋯ menu icon.
+      focusVisibleTarget = row;
+      await act(async () => { row.focus(); });
+      expect(row.classList.contains('key-focus')).toBe(false);
+
+      // Mouse-originated focus on the ⋯ button does not set key-focus either.
+      focusVisibleTarget = null;
+      await act(async () => { kebab.focus(); });
+      expect(row.classList.contains('key-focus')).toBe(false);
+
+      // Keyboard focus landing directly on the ⋯ button reveals it for keyboard access.
+      await act(async () => { row.focus(); });
+      focusVisibleTarget = kebab;
+      await act(async () => { kebab.focus(); });
+      expect(row.classList.contains('key-focus')).toBe(true);
+
+      // Moving keyboard focus back to the row body (e.g. Shift+Tab) hides the ⋯ button again.
+      focusVisibleTarget = row;
+      await act(async () => { row.focus(); });
+      expect(row.classList.contains('key-focus')).toBe(false);
+
+      // Blurring out of the row clears key-focus.
+      focusVisibleTarget = kebab;
+      await act(async () => { kebab.focus(); });
+      expect(row.classList.contains('key-focus')).toBe(true);
+      await act(async () => { kebab.blur(); });
+      expect(row.classList.contains('key-focus')).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

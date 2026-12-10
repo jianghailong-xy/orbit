@@ -1493,7 +1493,6 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.markHandledSettledConsequence,
                        try declaration(web, "MARK_HANDLED_SETTLED_CONSEQUENCE"))
         XCTAssertEqual(ExceptionCards.detailsLabel, try declaration(web, "DETAILS_LABEL"))
-        XCTAssertEqual(ExceptionCards.openLandingDetail, try declaration(web, "OPEN_LANDING_DETAIL"))
         try require(web, "const DETAIL_FILES_SHOWN = \(ExceptionCards.detailFilesShown);")
         // The headings, by name.
         XCTAssertEqual(ExceptionCards.escalatedUnreachableHeading,

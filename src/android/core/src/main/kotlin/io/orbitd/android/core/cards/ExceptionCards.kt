@@ -592,7 +592,6 @@ object ExceptionCards {
     const val markHandledSettledConsequence = "The work landed another way. Your reason goes on the record."
     const val cancelTaskSettledConsequence = "Stops the task. This item closes with it."
     const val detailsLabel = "Details"
-    const val openLandingDetail = "every attempt, step by step"
     const val cameToYouLabel = "Came to you"
     /** How many files Details lists before "and N more". */
     const val detailFilesShown = 5

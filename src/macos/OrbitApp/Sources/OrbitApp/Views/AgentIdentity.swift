@@ -259,7 +259,7 @@ private struct EngineConnectRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.orbitSmallGlyph.weight(.medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 22, height: 22)
                     .background(badgeFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))

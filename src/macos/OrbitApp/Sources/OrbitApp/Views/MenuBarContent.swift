@@ -41,13 +41,13 @@ struct MenuBarContent: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Sign in to monitor your agents and control this Mac's runner.")
-                    .font(.system(size: 12))
+                    .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button { summonOrbit() } label: {
                     Text("Open Orbitd")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.orbitLabel.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -115,12 +115,12 @@ struct MenuBarContent: View {
         HStack(spacing: 7) {
             OrbitBrandMark(size: 18)
             Text("Orbitd")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.orbitProse.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text1)
             Spacer(minLength: 8)
             if let host, !host.isEmpty {
                 Text(host)
-                    .font(.system(size: 11))
+                    .font(.orbitBadge)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -145,18 +145,18 @@ struct MenuBarContent: View {
                             .fill(OrbitTokens.Palette.warningSolid)
                             .frame(width: 7, height: 7)
                         Text("Need you")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.orbitBadge.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Menu.warningFg)
                         Spacer(minLength: 4)
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.orbitMicroBadge.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Menu.warningFg.opacity(0.85))
                     } else {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.orbitMicroBadge.weight(.bold))
                             .foregroundStyle(OrbitTokens.Menu.successFg)
                         Text("All clear")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.orbitBadge.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Menu.successFg)
                         Spacer(minLength: 0)
                     }
@@ -164,11 +164,11 @@ struct MenuBarContent: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(needsYou)")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.orbitCountFigure)
                         .monospacedDigit()
                         .foregroundStyle(waiting ? OrbitTokens.Menu.warningFg : OrbitTokens.Palette.text1)
                     Text(waiting ? "Jump to oldest" : "waiting on you")
-                        .font(.system(size: 10.5))
+                        .font(.orbitSectionLabel)
                         .foregroundStyle(waiting ? OrbitTokens.Menu.warningFg.opacity(0.82) : OrbitTokens.Palette.text3)
                         .lineLimit(1)
                 }
@@ -200,24 +200,24 @@ struct MenuBarContent: View {
                             .frame(width: 7, height: 7)
                     }
                     Text("Running")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.orbitBadge.weight(.semibold))
                         .foregroundStyle(active ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
                     Spacer(minLength: 0)
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text("\(running)")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.orbitCountFigure)
                         .monospacedDigit()
                         .foregroundStyle(OrbitTokens.Palette.text1)
                     if queued > 0 {
                         Text("· \(queued) queued")
-                            .font(.system(size: 10.5))
+                            .font(.orbitSectionLabel)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .lineLimit(1)
                     } else if !active {
                         Text("idle")
-                            .font(.system(size: 10.5))
+                            .font(.orbitSectionLabel)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .lineLimit(1)
                     }
@@ -295,10 +295,10 @@ private struct MenuActionLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title)
-                .font(.system(size: 12.5))
+                .font(.orbitNote)
             Spacer(minLength: 12)
             Text(shortcut)
-                .font(.system(size: 11.5))
+                .font(.orbitFine)
                 .foregroundStyle(isEnabled ? OrbitTokens.Palette.text3 : OrbitTokens.Menu.disabledFg)
         }
     }
@@ -419,6 +419,7 @@ struct MenuBarRunnerSnapshot {
 /// settings. Refreshes its launchd/server state each time the menu opens.
 private struct RunnerTraySection: View {
     let control: RunnerControl
+    @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @State private var actionBusy = false
@@ -463,8 +464,14 @@ private struct RunnerTraySection: View {
 
     private func openManager() {
         dismiss()
-        openWindow(id: OrbitApp.runnerWindowID)
+        model.openSettings(page: .thisMac)
         NSApp.activate(ignoringOtherApps: true)
+        if let main = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+            main.deminiaturize(nil)
+            main.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: OrbitApp.runnerWindowID)
+        }
     }
 }
 
@@ -482,11 +489,11 @@ private struct RunnerTrayCard: View {
             HStack(spacing: 7) {
                 statusDot
                 Text(snapshot.name)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.orbitNote.weight(.semibold))
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)
                 Text(statusWord)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.orbitBadge.weight(.medium))
                     .foregroundStyle(statusColor)
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -494,9 +501,9 @@ private struct RunnerTrayCard: View {
                     HStack(spacing: 2) {
                         Text("Manage")
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.orbitMicro.weight(.semibold))
                     }
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.orbitBadge.weight(.medium))
                     .foregroundStyle(hoveringManage ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
                 }
                 .buttonStyle(.plain)
@@ -508,7 +515,7 @@ private struct RunnerTrayCard: View {
                 HStack(spacing: 6) {
                     Button(action: onRestart) {
                         Label("Restart", systemImage: "arrow.clockwise")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.orbitFine.weight(.medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 5)
                     }
@@ -517,7 +524,7 @@ private struct RunnerTrayCard: View {
 
                     Button(action: onStop) {
                         Label("Stop", systemImage: "stop.fill")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.orbitFine.weight(.medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 5)
                     }
@@ -532,10 +539,10 @@ private struct RunnerTrayCard: View {
                                 ProgressView().controlSize(.mini)
                             } else {
                                 Image(systemName: snapshot.hasLocalRunner ? "play.fill" : "power")
-                                    .font(.system(size: 10))
+                                    .font(.orbitMicroLabel)
                             }
                             Text(primaryActionLabel)
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .font(.orbitFine.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5.5)

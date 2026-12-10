@@ -1104,11 +1104,11 @@ func TestInboxBackoffIsExponentialWithFullJitterAndHonoursRetryAfter(t *testing.
 	}
 }
 
-// Every session loop takes its turns through an inbox poller, and nothing else fetches an inbox: the eight loops build
+// Every session loop takes its turns through an inbox poller, and nothing else fetches an inbox: the eleven loops build
 // one each, and only the poller calls Transport.inbox.
 func TestEveryInboxIsFetchedThroughTheInboxPoller(t *testing.T) {
-	loops := map[string]int{"session.go": 0, "codex.go": 0, "codex_appserver.go": 0, "kimi_acp.go": 0, "opencode.go": 0,
-		"antigravity.go": 0, "cursor_acp.go": 0, "dsh_acp.go": 0}
+	loops := map[string]int{"session.go": 0, "codex.go": 0, "codex_appserver.go": 0, "kimi_acp.go": 0, "kimi_server.go": 0,
+		"opencode.go": 0, "antigravity.go": 0, "antigravity_acp.go": 0, "cursor_acp.go": 0, "dsh_acp.go": 0, "grok_acp.go": 0}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

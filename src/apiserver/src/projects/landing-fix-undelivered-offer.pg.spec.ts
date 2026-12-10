@@ -57,7 +57,8 @@ import { ProjectOpenItemService } from './project-open-item.service';
  *     finished session, and it carries the failed check's own failure lines and none of the baseline's.
  *  2. A delivery the session door refuses with something that is no answer about the session (a 409 that
  *     does not clear: a worktree operation still pending on the session) is handed back to the
- *     coordinator — returned, TURN_FAILED, escalation time set, delivered — and integration_retry is taken.
+ *     coordinator — returned, TURN_FAILED, delivered, with no escalation time (owner ruling 2026-12-09: a
+ *     coordinator exception item never escalates by itself) — and integration_retry is taken.
  *
  * Not destructive: every case owns freshly generated ids and reads only its own rows.
  */
@@ -305,7 +306,7 @@ async function retryAnswer(stack: Stack, w: World, t: Finished): Promise<unknown
   }
 }
 
-/** Within one offer: a landing-fix turn on the session, or the item handed back with a clock and retry open. */
+/** Within one offer: a landing-fix turn on the session, or the item handed back to the coordinator and retry open. */
 async function assertNotHeldWithoutTurn(stack: Stack, w: World, t: Finished, jobId: string, itemId: string) {
   const turns = await fixTurns(stack, t.sessionId, jobId);
   if (turns.length === 1) return;
@@ -313,7 +314,7 @@ async function assertNotHeldWithoutTurn(stack: Stack, w: World, t: Finished, job
   assert.ok(item.workSessionReturnedAt,
     `the item is held in the work session's hands with no landing-fix turn written: ${JSON.stringify(item)}`);
   assert.equal(item.assignee, 'COORDINATOR');
-  assert.ok(item.escalateAt, 'the handed-back item has no escalation time');
+  assert.equal(item.escalateAt, null, 'the handed-back item was given an escalation time');
   assert.equal(await retryAnswer(stack, w, t), 'accepted', 'integration_retry was refused');
 }
 
@@ -375,7 +376,7 @@ test('an offer the session door refuses with no answer about the session is hand
     assert.ok(item.workSessionReturnedAt, 'the refused offer is still held in the work session\'s hands');
     assert.equal(item.workSessionReturnReason, 'TURN_FAILED');
     assert.equal(item.assignee, 'COORDINATOR');
-    assert.ok(item.escalateAt, 'the handed-back item has no escalation time');
+    assert.equal(item.escalateAt, null, 'the handed-back item was given an escalation time');
     const deliveries = await stack.db.projectOpenItemDelivery.count({
       where: { itemId, sessionId: w.coordinatorSessionId, purpose: 'ITEM' },
     });

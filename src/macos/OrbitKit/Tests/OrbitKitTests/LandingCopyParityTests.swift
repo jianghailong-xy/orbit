@@ -46,202 +46,11 @@ final class LandingCopyParityTests: XCTestCase {
         XCTAssertTrue(web.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    /// Every literal the landing page adds, key for key, against the web's `LANDING_PAGE_COPY`.
-    func testTheLandingPagesWordsAreTheWebsOwn() throws {
-        let web = try source(Self.landingPage)
-        let constants: [(String, String)] = [
-            ("CHIP", LandingPageCopy.chip),
-            ("RUN_BY_ORBIT", LandingPageCopy.runByOrbit),
-            ("LAND", LandingPageCopy.land),
-            ("MERGE_ROUND", LandingPageCopy.mergeRound),
-            ("INTO_MAIN", LandingPageCopy.intoMain),
-            ("LANDED", LandingPageCopy.landed),
-            ("ALREADY_LANDED", LandingPageCopy.alreadyLanded),
-            ("NOTHING_TO_LAND", LandingPageCopy.nothingToLand),
-            ("HANDLED", LandingPageCopy.handled),
-            ("DECLINED", LandingPageCopy.declined),
-            ("CANCELLED", LandingPageCopy.cancelled),
-            ("DELETED", LandingPageCopy.deleted),
-            ("MERGED_INTO", LandingPageCopy.mergedInto),
-            ("NOW_ON", LandingPageCopy.nowOn),
-            ("LANDED_ON", LandingPageCopy.landedOn),
-            ("ALREADY_ON", LandingPageCopy.alreadyOn),
-            ("NOT_LANDED", LandingPageCopy.notLanded),
-            ("NOT_MERGED", LandingPageCopy.notMerged),
-            ("READY", LandingPageCopy.ready),
-            ("PASSED_CHECK", LandingPageCopy.passedCheck),
-            ("PASSED_ON_THE_TREE", LandingPageCopy.passedOnTheTree),
-            ("LANDED_EXACTLY", LandingPageCopy.landedExactly),
-            ("AS_A_MERGE_COMMIT", LandingPageCopy.asAMergeCommit),
-            ("BY_FAST_FORWARD", LandingPageCopy.byFastForward),
-            ("AUTOMATICALLY", LandingPageCopy.automatically),
-            ("BY_YOU", LandingPageCopy.byYou),
-            ("QUEUED", LandingPageCopy.queued),
-            ("CANCELLING", LandingPageCopy.cancelling),
-            ("TIMED_OUT", LandingPageCopy.timedOut),
-            ("UPDATE_UNAVAILABLE", LandingPageCopy.updateUnavailable),
-            ("TASK_ACCEPTANCE", LandingPageCopy.taskAcceptance),
-            ("MERGE_CHECK", LandingPageCopy.mergeCheck),
-            ("RUNNING", LandingPageCopy.running),
-            ("CHECKS_FAILED", LandingPageCopy.checksFailed),
-            ("EXIT", LandingPageCopy.exit),
-            ("AFTER", LandingPageCopy.after),
-            ("ON_THE_COMBINED_TREE", LandingPageCopy.onTheCombinedTree),
-            ("NOTHING_PUSHED_CLAUSE", LandingPageCopy.nothingPushedClause),
-            ("STOPPED_WITH_AN_ERROR", LandingPageCopy.stoppedWithAnError),
-            ("COULD_NOT_MERGE", LandingPageCopy.couldNotMerge),
-            ("CONFLICT", LandingPageCopy.conflict),
-            ("STOPPED_NOT_LANDED", LandingPageCopy.stoppedNotLanded),
-            ("CHECKS_TIMED_OUT", LandingPageCopy.checksTimedOut),
-            ("TOOK_IT_AT", LandingPageCopy.tookItAt),
-            ("STOPPED_AT", LandingPageCopy.stoppedAt),
-            ("THE_RUNNER", LandingPageCopy.theRunner),
-            ("RUNNER", LandingPageCopy.runner),
-            ("NO_REPORT_FOR", LandingPageCopy.noReportFor),
-            ("NO_REPORT_FROM", LandingPageCopy.noReportFrom),
-            ("SINCE", LandingPageCopy.since),
-            ("LIMIT", LandingPageCopy.limit),
-            ("NOTHING_WAS_PUSHED", LandingPageCopy.nothingWasPushed),
-            ("MAY_HAVE_BEEN_PUSHED", LandingPageCopy.mayHaveBeenPushed),
-            ("NOTHING_PUSHED_SENTENCE", LandingPageCopy.nothingPushedSentence),
-            ("MAY_HAVE_PUSHED_SENTENCE", LandingPageCopy.mayHavePushedSentence),
-            ("OPEN_TASK", LandingPageCopy.openTask),
-            ("OPEN_SOURCE_SESSION", LandingPageCopy.openSourceSession),
-            ("OPEN_COORDINATOR", LandingPageCopy.openCoordinator),
-            ("OPEN_COORDINATOR_LINK", LandingPageCopy.openCoordinatorLink),
-            ("REVIEW_CARD", LandingPageCopy.reviewCard),
-            ("STOP_LANDING", LandingPageCopy.stopLanding),
-            ("CANCEL_MERGE", LandingPageCopy.cancelMerge),
-            ("ABANDON", LandingPageCopy.abandon),
-            ("RETRY", LandingPageCopy.retry),
-            ("RERUN_THE_CHECK", LandingPageCopy.rerunTheCheck),
-            ("BEFORE_PUSH_ONLY", LandingPageCopy.beforePushOnly),
-            ("CANCEL_BEFORE_PUSH", LandingPageCopy.cancelBeforePush),
-            ("ENDS_NOTHING_PUSHED", LandingPageCopy.endsNothingPushed),
-            ("ENDS_MAY_HAVE_PUSHED", LandingPageCopy.endsMayHavePushed),
-            ("STOP_FAILED", LandingPageCopy.stopFailed),
-            ("CANCEL_FAILED", LandingPageCopy.cancelFailed),
-            ("ABANDON_FAILED", LandingPageCopy.abandonFailed),
-            ("RETRY_FAILED", LandingPageCopy.retryFailed),
-            ("RERUN_FAILED", LandingPageCopy.rerunFailed),
-            ("RERUN_END", LandingPageCopy.rerunEnd),
-            ("ABANDON_END", LandingPageCopy.abandonEnd),
-            ("NO_RETRY_MERGE", LandingPageCopy.noRetryMerge),
-            ("LEGACY_PUSH_VARIANT", LandingPageCopy.legacyPushVariant),
-            ("LOADING_LANDING", LandingPageCopy.loadingLanding),
-            ("LOADING_LOG", LandingPageCopy.loadingLog),
-            ("LOG_UNAVAILABLE", LandingPageCopy.logUnavailable),
-            ("LOG_EMPTY", LandingPageCopy.logEmpty),
-            ("SHOW_MORE", LandingPageCopy.showMore),
-            ("LOG", LandingPageCopy.log),
-            ("OLDER_ATTEMPTS_HIDDEN", LandingPageCopy.olderAttemptsHidden),
-            ("DECISIONS_THE_COORDINATOR", LandingPageCopy.decisionsTheCoordinator),
-        ]
-        for (key, copy) in constants {
-            assertSays(web, "\(key): '\(copy)',", in: Self.landingPage)
-        }
-        // The templates, in the web's own spelling.
-        assertSays(web, "`Task acceptance exited ${code} (expected ${expected}) on the combined tree`",
-                   in: Self.landingPage)
-        assertSays(web, "`May have been pushed — it reported starting the push at ${time}, then went silent.`",
-                   in: Self.landingPage)
-        assertSays(web, "`${bytes} bytes omitted`", in: Self.landingPage)
-        // §2.7a: a RUNNING attempt four seconds, a queued one fifteen, and nothing once settled.
-        assertSays(web, "return landing.currentAttempt?.state === 'RUNNING' ? 4_000 : 15_000;",
-                   in: Self.landingPage)
-        XCTAssertEqual(LandingPageCopy.taskAcceptanceExited("1", expected: "0"),
-                       "Task acceptance exited 1 (expected 0) on the combined tree")
-        XCTAssertEqual(LandingPageCopy.bytesOmitted(4_096), "4096 bytes omitted")
-    }
-
-    /// The Landings row's and window's words (owner 2026-10-27, board docs/mocks/landings-one-window)
-    /// and the source session's derived label.
-    func testTheLandingsRowsAndWindowsAndSourceLabelsWordsAreTheWebsOwn() throws {
-        let web = try source(Self.sessionProjects)
-        for (key, copy) in [("TITLE", SessionLandingsCopy.title),
-                            ("WAITING", SessionLandingsCopy.waiting),
-                            ("IN_FLIGHT", SessionLandingsCopy.inFlight),
-                            ("LANDED", SessionLandingsCopy.landed),
-                            ("MERGED_INTO", SessionLandingsCopy.mergedInto),
-                            ("TODAY", SessionLandingsCopy.today),
-                            ("NOTHING_LANDED_TODAY", SessionLandingsCopy.nothingLandedToday),
-                            ("NOW", SessionLandingsCopy.now),
-                            ("ORBIT_RUNS_THESE_LANDINGS", SessionLandingsCopy.orbitRunsTheseLandings)] {
-            assertSays(web, "\(key): '\(copy)',", in: Self.sessionProjects)
-        }
-        for (key, copy) in [("LANDING", SessionLandingsCopy.landing),
-                            ("ON", SessionLandingsCopy.on),
-                            ("NOTHING_TO_LAND", SessionLandingsCopy.sourceNothingToLand),
-                            ("CHECKS_FAILED", SessionLandingsCopy.checksFailed),
-                            ("CONFLICT", SessionLandingsCopy.conflict),
-                            ("ERROR", SessionLandingsCopy.error),
-                            ("QUEUED", SessionLandingsCopy.queued),
-                            ("RUNNING", SessionLandingsCopy.running)] {
-            assertSays(web, "\(key): '\(copy)',", in: Self.sessionProjects)
-        }
-        // The row's count sentence: a count of 0 is left out, today's two share one `today`, and all
-        // four at 0 is `Nothing landed today` — the web's own expression, and the same sentences here.
-        assertSays(web, "const today = [ "
-                   + "counts.landed > 0 ? `${counts.landed} ${SESSION_LANDINGS_COPY.LANDED}` : null, "
-                   + "counts.merged > 0 ? `${counts.merged} ${SESSION_LANDINGS_COPY.MERGED_INTO} ${main}` : null, "
-                   + "].filter(Boolean).join(' · ');",
-                   in: Self.sessionProjects)
-        assertSays(web, "today ? `${today} ${SESSION_LANDINGS_COPY.TODAY}` : null,", in: Self.sessionProjects)
-        assertSays(web, "return parts.length > 0 ? parts.join(' · ') : SESSION_LANDINGS_COPY.NOTHING_LANDED_TODAY;",
-                   in: Self.sessionProjects)
-        XCTAssertEqual(SessionProjectLandings.countLine(waiting: 1, inFlight: 1, landed: 3, merged: 1),
-                       "1 waiting for a decision · 1 in flight · 3 landed · 1 merged into main today")
-        XCTAssertEqual(SessionProjectLandings.countLine(waiting: 0, inFlight: 0, landed: 0, merged: 0),
-                       "Nothing landed today")
-        // The window's days are the session list's own sections, and a merge is joined with its
-        // round's landing session by `landingSessionId`, both ids read in one spelling first (the
-        // record's comes as a UUID, the row's as base62): here `PublicID.storageKey`.
-        assertSays(web, "const days = sessionTimeSections(settled, { pinnedFirst: false, now: opts.now })",
-                   in: Self.sessionProjects)
-        assertSays(web, "const sessionKey = (id: string): string => routeId(id) ?? id;", in: Self.sessionProjects)
-        assertSays(web, "const record = bySession.get(sessionKey(row.id)) ?? null;", in: Self.sessionProjects)
-        XCTAssertEqual(SessionTimeGrouping.bucketTitles, ["Today", "Yesterday", "2–7 days ago", "8–30 days ago", "Older"])
-        // A task segment is named by its task: the server's `Land · ` comes off.
-        assertSays(web, "const prefix = `${LANDING_PAGE_COPY.LAND} · `;", in: Self.sessionProjects)
-        XCTAssertEqual(SessionProjectLandings.taskName("Land · Ledger migration order"), "Ledger migration order")
-        // The Landings group, its Earlier fold and its 24-hour window are gone from the web too.
-        for gone in ["landingGroup(", "LANDINGS_SETTLED_WINDOW_MS", "landingEarlierLine(", "EARLIER: 'Earlier'"] {
-            XCTAssertFalse(web.contains(gone), "\(Self.sessionProjects) still has \(gone)")
-        }
-        // The window drawn as a chat (owner 2026-11-02): a day's rows sent within ten minutes of the one
-        // before are one group of messages, one avatar — the web's gap and comparison, and the same here.
-        assertSays(web, "export const LANDINGS_GROUP_GAP_MS = 10 * 60 * 1000;", in: Self.sessionProjects)
-        assertSays(web, "if (last && Number.isFinite(last.at) && Number.isFinite(row.at) "
-                   + "&& row.at - last.at <= LANDINGS_GROUP_GAP_MS) {", in: Self.sessionProjects)
-        XCTAssertEqual(SessionProjectLandings.groupGap * 1000, 10 * 60 * 1000)
-    }
-
-    /// The entrances (owner 2026-10-19, 方案 A): `Open landing ›`, the grey sentence, `All jobs ›`,
-    /// and the merge card's `+N job queued`.
-    func testTheLandingEntrancesWordsAreTheWebsOwn() throws {
-        let web = try source(Self.panorama)
-        assertSays(web, "LANDING_OPEN = '\(LandingPageCopy.openLanding)';", in: Self.panorama)
-        assertSays(web, "LANDING_NO_PAGE = '\(LandingPageCopy.noLandingPage)';", in: Self.panorama)
-        assertSays(web, "LANDING_ALL_JOBS = '\(LandingPageCopy.allJobs)';", in: Self.panorama)
-        XCTAssertEqual(LandingPageCopy.moreJobsQueued(3), "+2 jobs queued")
-        XCTAssertEqual(LandingPageCopy.moreJobsQueued(2), "+1 job queued")
-        XCTAssertNil(LandingPageCopy.moreJobsQueued(1))
-        let merge = try source(Self.projectMerge)
-        assertSays(merge, "return `+${others} job${others === 1 ? '' : 's'} queued`;",
-                   in: Self.projectMerge)
-        assertSays(merge, "if (promotion?.landingSessionId) return promotion.landingSessionId;",
-                   in: Self.projectMerge)
-        // The entry's two answers are the link's own words.
-        XCTAssertEqual(LandingEntry.link("s").label, LandingPageCopy.openLanding)
-        XCTAssertEqual(LandingEntry.noPage.label, LandingPageCopy.noLandingPage)
-    }
-
     /// The owner card's landing doors — their labels, consequences and J12's push half.
     func testTheOwnerCardsLandingDoorsAreTheWebsOwn() throws {
         let web = try source(Self.progressStatus)
-        assertSays(web, "OPEN_LANDING: '\(ExceptionCards.openLanding)',", in: Self.progressStatus)
         assertSays(web, "ABANDON: '\(ExceptionCards.abandon)',", in: Self.progressStatus)
-        for consequence in ExceptionCards.actionConsequences.values {
+        for (action, consequence) in ExceptionCards.actionConsequences where action != .openLanding {
             // The map's one-line consequences, each the browser's own sentence.
             assertSays(web, consequence, in: Self.progressStatus)
         }
@@ -314,8 +123,7 @@ final class LandingCopyParityTests: XCTestCase {
                             ("CANCEL_REQUESTED", PromotionCards.cancelRequestedLabel),
                             ("STOP_REQUESTED", PromotionCards.stopRequestedClause),
                             ("RERUN_THE_CHECK", PromotionCards.rerunTheCheck),
-                            ("RERUN_CHECK_REASON", LandingPageCopy.rerunCheckReason),
-                            ("RERUN_LANDING_CHECK_REASON", LandingPageCopy.rerunLandingCheckReason),
+                            ("RERUN_CHECK_REASON", PromotionCards.rerunCheckReason),
                             ("ABANDON", PromotionCards.abandon)] {
             assertSays(merge, "export const \(key) = '\(word)';", in: Self.projectMerge)
         }
@@ -339,40 +147,8 @@ final class LandingCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectPage.landingRoundClause(1, kind: ""), "round 1")
     }
 
-    /// The results that give the status card its red ✕ head are the web's three, read from the
-    /// attempt's state; and the budget bar is the same fraction on both (the step's milliseconds over
-    /// the budget's, which the web writes with the budget times 1000).
-    func testTheFailureStatesAndTheBudgetFractionAreTheWebsOwn() throws {
-        let web = try source(Self.landingPage)
-        let states = LandingPageCopy.failureStates.map { "'\($0)'" }.joined(separator: ", ")
-        assertSays(web, "export const LANDING_FAILURE_STATES: readonly string[] = [\(states)];", in: Self.landingPage)
-        assertSays(web, "stoppedOnFailure: LANDING_FAILURE_STATES.includes(attempt.state),", in: Self.landingPage)
-        assertSays(web, "Math.max(0, Math.min(1, (elapsedAt - stepStart) / (attempt.check.budgetSeconds * 1_000)))",
-                   in: Self.landingPage)
-        let panorama = try source(Self.panorama)
-        assertSays(panorama, "failed ? 'cross' : 'spinner'", in: Self.panorama)
-    }
-
-    /// The delivery card's third link.
-    func testTheDeliveryCardsLandingLinkIsTheWebsOwn() throws {
-        let web = try source(Self.deliveryCard)
-        assertSays(web, OpenItemDeliveryCard.openLanding, in: Self.deliveryCard)
-        XCTAssertEqual(OpenItemDeliveryCard.openLanding, "Open the landing ↗")
-    }
-
-    /// The window's 90-second read guard and its cards' cadence are the same numbers as the web's; a
-    /// cadence that drifted would poll a landing the other client leaves alone.
-    func testTheCadencesAndReadGuardsMatchTheWeb() throws {
-        let web = try source(Self.landingPage)
-        assertSays(web, "const LEASE_STALE_MS = 90_000;", in: Self.landingPage)
-        let now = Date(timeIntervalSince1970: 1_790_000_000)
-        XCTAssertTrue(LandingPageCopy.readUnavailable(now: now,
-                                                      updatedAt: now.addingTimeInterval(-91), failed: false))
-        XCTAssertFalse(LandingPageCopy.readUnavailable(now: now,
-                                                       updatedAt: now.addingTimeInterval(-89), failed: false))
-        XCTAssertTrue(LandingPageCopy.readUnavailable(now: now, updatedAt: nil, failed: true))
-        assertSays(web, "export function landingRefetchMs(", in: Self.landingPage)
-        // The task page's cadence: 4 s running, 15 s queued (the same two numbers).
+    /// The task page's cadence: 4 s running, 15 s queued.
+    func testTheTaskLandingCadenceMatchesTheWeb() {
         let running = TaskIntegrationView(state: "RUNNING", landTask: LandTaskIntegrationView(
             jobId: "j", state: "RUNNING", targetRef: "r"))
         XCTAssertEqual(TaskLandingCopy.refetchInterval(running), 4)
@@ -477,8 +253,6 @@ final class LandingCopyParityTests: XCTestCase {
         let web = try source(Self.landingPolicy)
         let pairs: [(String, String)] = [
             ("TOOL_LABEL", InlineLandingCopy.landingSubmitTitle),
-            ("OPEN_LANDINGS", InlineLandingCopy.openLandings),
-            ("LANDINGS", InlineLandingCopy.landings),
             ("EXPAND", InlineLandingCopy.expand),
             ("COLLAPSE", InlineLandingCopy.collapse),
             ("TRANSCRIPT", InlineLandingCopy.transcriptLink),

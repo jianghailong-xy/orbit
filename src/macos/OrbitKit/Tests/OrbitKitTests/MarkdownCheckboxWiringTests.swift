@@ -64,16 +64,26 @@ final class MarkdownCheckboxWiringTests: XCTestCase {
         XCTAssertTrue(map.contains("\"checkmark.square.fill\""), "a checked item needs a checked box")
     }
 
-    /// macOS: the list row draws that glyph instead of a bullet.
+    /// macOS: the merged selectable prose path carries the checkbox glyph on each segment and draws
+    /// it via `NSImage(systemSymbolName:)` in `SelectableText.markerRun`.
     func testMacOSListRowDrawsTheCheckbox() throws {
-        let view = try source(Self.viewPath)
-        let row = try section(view, from: "private struct MarkdownBlockView",
-                              to: "/// A GFM table rendered as")
-        XCTAssertTrue(row.contains("marker(items[i])"), "the row must lay the marker the item asks for")
-        let marker = try section(view, from: "private func marker(_ item: MarkdownListItem)",
-                                 to: "private func headingFont")
-        XCTAssertTrue(marker.contains("listMarkerSymbol"), "the marker must branch on the checkbox")
-        XCTAssertTrue(marker.contains("Image(systemName: symbol)"), "a task item draws its symbol")
+        let groups = try section(try source(Self.viewPath),
+                                 from: "private func proseGroups",
+                                 to: "/// Parse cache backing")
+        XCTAssertTrue(groups.contains("markerSymbol: listMarkerSymbol(item)"),
+                      "the merged prose run must carry the checkbox glyph on macOS")
+
+        let macMarker = try section(try source(Self.selectablePath),
+                                    from: "private static func markerRun(for seg:",
+                                    to: "private static func paperclipAttachment")
+        XCTAssertTrue(macMarker.contains("seg.markerSymbol"), "macOS markerRun must read the segment's symbol")
+        XCTAssertTrue(macMarker.contains("symbolAttachment(name: symbol"), "macOS task item must draw its SF Symbol")
+
+        let symbolHelper = try section(try source(Self.selectablePath),
+                                       from: "private static func symbolAttachment(",
+                                       to: "private static func chipSpacerAttachment")
+        XCTAssertTrue(symbolHelper.contains("NSImage(systemSymbolName: name"),
+                      "macOS symbol attachment must render the SF Symbol via NSImage")
     }
 
     /// iOS: the selectable path merges list items into one text view, so the checkbox has to travel

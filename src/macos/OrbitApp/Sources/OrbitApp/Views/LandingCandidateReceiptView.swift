@@ -12,7 +12,7 @@ struct LandingStageStripView: View {
                 ForEach(Array(stages.enumerated()), id: \.element.id) { index, pill in
                     if index > 0 {
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.orbitMicro.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
                     stageBadge(pill)
@@ -52,13 +52,13 @@ struct LandingStageStripView: View {
         return HStack(spacing: 4) {
             switch pill.state {
             case .done:
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                Image(systemName: "checkmark").font(.orbitMicro.weight(.bold))
             case .active:
                 ProgressView().controlSize(.mini)
             case .awaitingOwner:
-                Image(systemName: "diamond.fill").font(.system(size: 8))
+                Image(systemName: "diamond.fill").font(.orbitPip)
             case .failed:
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                Image(systemName: "xmark").font(.orbitMicro.weight(.bold))
             case .pending:
                 Circle().strokeBorder(fg, lineWidth: 1.2).frame(width: 7, height: 7)
             }
@@ -382,7 +382,7 @@ struct LandingCandidateReceiptView: View {
                 .frame(width: 16, alignment: .center)
                 .padding(.top, 2)
             Text(step.kind == .agentCheck ? InlineLandingCopy.badgeAgent : InlineLandingCopy.badgeShell)
-                .font(.system(size: 10, weight: .bold))
+                .font(.orbitMicroLabel.weight(.bold))
                 .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -395,14 +395,14 @@ struct LandingCandidateReceiptView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if step.fromHardGuardrail {
                         Text(InlineLandingCopy.hardGuardrailBadge)
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.orbitMicro.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                     if step.quiet {
                         Text(InlineLandingCopy.quietLabel(seconds: step.quietSeconds))
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.orbitMicroLabel.weight(.semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(Color.orange.opacity(0.14), in: Capsule())
@@ -440,7 +440,7 @@ struct LandingCandidateReceiptView: View {
         case .failed, .inconclusive:
             Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
         case .needsOwner:
-            Image(systemName: "diamond.fill").font(.system(size: 9)).foregroundStyle(.purple)
+            Image(systemName: "diamond.fill").font(.orbitMicro).foregroundStyle(.purple)
         default:
             Circle().strokeBorder(Color.secondary, lineWidth: 1.2).frame(width: 8, height: 8)
         }
@@ -463,10 +463,6 @@ struct LandingCandidateReceiptView: View {
             Button("\(label) ›") { openSession(verifierId) }
                 .buttonStyle(.borderless)
                 .font(.orbitMeta.weight(.semibold))
-        } else if step.kind == .shell, let landingSessionId = candidate.landingSessionId, !landingSessionId.isEmpty {
-            Button("\(InlineLandingCopy.logLink) ›") { openSession(landingSessionId) }
-                .buttonStyle(.borderless)
-                .font(.orbitMeta.weight(.semibold))
         }
     }
 
@@ -477,7 +473,7 @@ struct LandingCandidateReceiptView: View {
                 .foregroundStyle(pr.state == "MERGED" ? .green : .accentColor)
                 .frame(width: 16)
             Text(InlineLandingCopy.badgeGithub)
-                .font(.system(size: 10, weight: .bold))
+                .font(.orbitMicroLabel.weight(.bold))
                 .foregroundStyle(.blue)
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
@@ -497,7 +493,7 @@ struct LandingCandidateReceiptView: View {
     private func skippedBox(_ skipped: [LandingSkippedCheck]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(InlineLandingCopy.intentionallySkippedHeader)
-                .font(.system(size: 10, weight: .bold))
+                .font(.orbitMicroLabel.weight(.bold))
                 .foregroundStyle(.secondary)
             ForEach(skipped) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 5) {

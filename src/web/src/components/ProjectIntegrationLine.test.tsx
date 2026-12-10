@@ -242,9 +242,10 @@ describe('a current landing’s title', () => {
     }];
   };
 
-  it('opens the landing session when the generation names one', () => {
+  it('opens the task even when the generation names a landing session', () => {
     const html = render(view({ landTasks: landings(LANDING) }));
-    expect(html).toMatch(new RegExp(`class="project-land-task-title"[^>]* href="/sessions/${encodeId(LANDING)}"`));
+    expect(html).toContain(projectTaskPath(PROJECT, 'task19'));
+    expect(html).not.toContain('/sessions/');
   });
 
   it('opens the task when it names none', () => {

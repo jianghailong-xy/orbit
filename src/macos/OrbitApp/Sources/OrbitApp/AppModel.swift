@@ -4168,30 +4168,6 @@ final class AppModel {
         }
     }
 
-    /// Each landing session's job, as the last integration read described it — what a landing page
-    /// opened while the server cannot be reached draws its frozen placeholder from instead of a
-    /// blank page. Filled by every successful integration read, on both shells.
-    private(set) var landingInFlightCache: [String: ProjectIntegrationInFlight] = [:]
-
-    /// Keep each landing job's last description from an integration read, so a landing page opened
-    /// with no server to read draws it, frozen, rather than an empty page. The project page's own
-    /// poll calls it on both shells; a landing page's own read calls it too, so a Mac has the
-    /// snapshot after the first answer.
-    func rememberLandingJobs(_ integration: ProjectIntegrationView) {
-        for job in integration.inFlightJobs ?? [] {
-            guard let landingSessionId = job.landingSessionId, !landingSessionId.isEmpty else { continue }
-            landingInFlightCache[landingSessionId] = ProjectIntegrationInFlight(
-                taskTitle: job.taskTitle, state: job.state, startedAt: job.startedAt,
-                kind: job.kind, phase: job.phase, heartbeatAt: job.heartbeatAt,
-                jobId: job.jobId, landingSessionId: landingSessionId,
-                taskId: job.taskId, promotionId: job.promotionId, runner: job.runnerName,
-                claim: job.claim, round: job.round, check: job.check,
-                stepStartedAt: job.stepStartedAt, outputMovedAt: job.outputMovedAt,
-                typicalMs: job.typicalMs, liveness: job.liveness,
-                blockingReason: job.blockingReason)
-        }
-    }
-
     // MARK: a project's sessions page (iPhone, iPad, and the Mac's session column)
 
     private(set) var projectSessions: [Session] = []
@@ -4390,15 +4366,11 @@ final class AppModel {
         projectSessionsLoading = true
         defer { if projectSessionsAddress == address { projectSessionsLoading = false } }
         do {
-            // `includeLanding=1` is the page's own widening (§2.9 LS6): its Landings row is
-            // summed up from the landing rows the same read carries, and no other list sees them.
             let openRead = Task {
-                try await api.listSessions(view: .open, projectId: address.projectID,
-                                           includeLanding: true)
+                try await api.listSessions(view: .open, projectId: address.projectID)
             }
             let completedRead = Task {
-                try await api.listSessions(view: .completed, projectId: address.projectID,
-                                           includeLanding: true)
+                try await api.listSessions(view: .completed, projectId: address.projectID)
             }
             defer {
                 openRead.cancel()
@@ -4409,12 +4381,9 @@ final class AppModel {
             // An older server may ignore projectId. It must never put unrelated sessions here, nor a
             // row on its way to Trash (`trashingSessions`).
             let kept = SessionFilter.removing(trashingSessions, from: rows)
-            // The page holds its members AND the landing rows its Landings row sums up (§2.9
-            // LS6). A landing has a membership too, so it is kept out of the member list —
-            // otherwise every landing row would be drawn both as a member and as a landing.
             let members = SessionProjectMembers.members(of: address.projectID, in: kept)
                 .filter { !$0.isLanding }
-            projectSessions = members + landedRows(of: address.projectID, in: kept)
+            projectSessions = members
             projectCompletedSessions[key] = members.filter { $0.effectiveLifecycleState != .open }
             projectSessionsReadAt = Date()
             projectSessionsError = nil
@@ -4437,49 +4406,27 @@ final class AppModel {
             return await loadProjectSessions(address)
         }
         let key = PublicID.storageKey(address.projectID)
-        // The landing rows are not members: they are held as they were last read, and the poll of
-        // the member lists neither counts them nor drops them.
-        let held = landedRows(of: address.projectID, in: projectSessions)
         let poll = SessionProjectMembers.poll(
             shown: projectSessions.filter { !$0.isLanding },
             projectID: address.projectID, openList: sessions,
             completed: projectCompletedSessions[key] ?? [])
-        let polled = poll.members + held
-        if polled != projectSessions { projectSessions = polled }
+        if poll.members != projectSessions { projectSessions = poll.members }
         guard poll.moved || Date().timeIntervalSince(readAt) >= SessionProjectMembers.completedRefresh else { return }
         do {
-            let rows = try await api.listSessions(view: .completed, projectId: address.projectID,
-                                                  includeLanding: true)
+            let rows = try await api.listSessions(view: .completed, projectId: address.projectID)
             guard projectSessionsAddress == address, !Task.isCancelled else { return }
             let kept = SessionFilter.removing(trashingSessions, from: rows)
             let completed = SessionProjectMembers.members(of: address.projectID, in: kept)
                 .filter { !$0.isLanding }
-            // The refresh is also what keeps a settled landing's summary current.
-            let landings = landedRows(of: address.projectID, in: kept)
-                + landedRows(of: address.projectID, in: projectSessions)
             projectCompletedSessions[key] = completed
             projectSessionsReadAt = Date()
             let members = SessionProjectMembers.members(of: address.projectID, in: sessions + completed)
-            let next = members + Self.uniqueLandings(landings)
-            if next != projectSessions { projectSessions = next }
+            if members != projectSessions { projectSessions = members }
             for row in completed { sessionDetails.store(row) }
         } catch {
             guard projectSessionsAddress == address, !Task.isCancelled else { return }
             projectSessionsError = APIClient.failureReason(error)
         }
-    }
-
-    /// The LANDING rows a project list carries (`includeLanding=1`), by id, first copy winning.
-    private func landedRows(of projectID: String, in rows: [Session]) -> [Session] {
-        Self.uniqueLandings(rows.filter {
-            $0.isLanding && $0.effectiveLifecycleState != .trash
-                && $0.projectMembership.map { PublicID.storageKey($0.projectId) == PublicID.storageKey(projectID) } != false
-        })
-    }
-
-    private static func uniqueLandings(_ rows: [Session]) -> [Session] {
-        var seen = Set<String>()
-        return rows.filter { seen.insert($0.id).inserted }
     }
 
     /// One poll of the landing line's read, beside the members' reads rather than behind them: it
@@ -4493,9 +4440,6 @@ final class AppModel {
             projectSessionsIntegration = integration
             projectSessionsIntegrationReadAt = Date()
             projectSessionsIntegrationReadFailed = false
-            // Keep each landing job's last description: a landing page opened with no server to
-            // read draws it, frozen, rather than an empty page (§2.9 LS6's read-failure rule).
-            rememberLandingJobs(integration)
         } else {
             projectSessionsIntegrationReadFailed = true
         }

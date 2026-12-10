@@ -43,7 +43,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
   PlanUsage,
@@ -90,6 +90,13 @@ import { listPollMs, streamDown, streamPoll } from '../lib/listBudget';
 import { workspaceListPath } from '../lib/workspaceListFolder';
 import { orderWorkspaces, reorderedWorkspaceIds, workspaceRunnerId } from '../lib/workspaceOrder';
 import { machineDraftPath, machineName, machinesToSetUp } from '../lib/machineSetup';
+import {
+  NEW_WORKSPACE,
+  NEW_WORKSPACE_ON,
+  machineNewWorkspacePath,
+  newWorkspaceMachines,
+  type NewWorkspaceMachine,
+} from '../lib/newWorkspace';
 import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
@@ -529,10 +536,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const railSel = onWiki ? 'wiki' : sel;
 
   const [projectsOpen, setProjectsOpen] = useState(true);
-  // The Workspaces group folds like the Projects group. Its rows move only while being arranged
-  // (Edit … Done); the rest of the time a row is a way into its workspace and nothing else.
+  // The Workspaces group folds like the Projects group. Rows with a runner drag directly to reorder.
   const [workspacesOpen, setWorkspacesOpen] = useState(true);
-  const [editingWorkspaces, setEditingWorkspaces] = useState(false);
 
   // Under the fixed entries, the groups scroll as one, each group's head held at the top while its
   // rows pass under it (docs/mocks/sidebar-projects-scroll, 03).
@@ -640,6 +645,17 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     meta: { entities: ['workspace', 'checkout'] },
     queryFn: () => api<Workspace[]>('/workspaces'),
   });
+  const addWorkspaceMachines = useMemo(
+    () => newWorkspaceMachines(runners.data ?? [], workspaces.data ?? [], accountManaged, managedRunnerId),
+    [runners.data, workspaces.data, accountManaged, managedRunnerId],
+  );
+  const openNewWorkspace = useCallback(
+    (machine: NewWorkspaceMachine) => {
+      onNavigate?.();
+      navigate(machineNewWorkspacePath(machine.id, machine.workspaces > 0));
+    },
+    [navigate, onNavigate],
+  );
   // One order, the user's: the rows below, ⌘1‒9 and ⌘↑/↓ all read it (lib/workspaceOrder). The
   // runner is metadata on each row, not a sort key.
   const orderedWorkspaces = useMemo(() => orderWorkspaces(workspaces.data ?? []), [workspaces.data]);
@@ -1083,17 +1099,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               <WorkspacesHead
                 count={orderedWorkspaces.length}
                 open={workspacesOpen}
-                editing={editingWorkspaces}
+                machines={addWorkspaceMachines}
                 onToggle={() => setWorkspacesOpen((o) => !o)}
-                onEdit={() => {
-                  setWorkspacesOpen(true);
-                  setEditingWorkspaces(true);
-                }}
-                onDone={() => setEditingWorkspaces(false)}
+                onNewWorkspace={openNewWorkspace}
               />
             )}
-            {/* Until Edit, no row registers with this context, so nothing here can be dragged. A
-                row with no runner stays out of it even then: it sorts last whatever it is given. */}
+            {/* Rows with a runner drag directly to reorder; a config-only row with no runner stays
+                out of the sortable context because it sorts last whatever it is given. */}
             <DndContext
               sensors={workspaceSensors}
               collisionDetection={closestCenter}
@@ -1105,7 +1117,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                 items={orderedWorkspaces.filter((a) => workspaceRunnerId(a)).map((a) => a.id)}
                 strategy={verticalListSortingStrategy}
               >
-                {(workspacesOpen || editingWorkspaces) &&
+                {workspacesOpen &&
                   orderedWorkspaces.map((a, index) => {
                     const runnerId = workspaceRunnerId(a);
                     const runnerLabel =
@@ -1115,7 +1127,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     // Orbit Cloud is hosted, apart from your own machines' tools and keys: its workspaces wear its
                     // cloud, and every other workspace keeps the folder (docs/mocks/workspace-machine-icon, B).
                     const onCloud = !!runnerId && !!managedRunnerId && routeId(runnerId) === routeId(managedRunnerId);
-                    const row = (dragHandle?: ReactNode) => (
+                    const row = (
                       <WorkspaceRow
                         key={a.id}
                         workspace={a}
@@ -1134,10 +1146,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}
                         onOpen={openWorkspace}
                         menu={workspaceMenu(a)}
-                        dragHandle={dragHandle}
                       />
                     );
-                    return editingWorkspaces && runnerId ? (
+                    return runnerId ? (
                       <SortableWorkspaceRow
                         key={a.id}
                         workspace={a}
@@ -1146,12 +1157,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         {row}
                       </SortableWorkspaceRow>
                     ) : (
-                      row()
+                      row
                     );
                   })}
               </SortableContext>
             </DndContext>
-            {(workspacesOpen || editingWorkspaces) &&
+            {workspacesOpen &&
               bareMachines.map((runner) => (
                 <div
                   key={runner.id}
@@ -1711,8 +1722,7 @@ export function WorkspaceRow({
   needsYou,
   shortcutLabel,
   onOpen,
-  menu,
-  dragHandle,
+  menu = [],
 }: {
   workspace: Workspace;
   runnerLabel: string;
@@ -1731,9 +1741,7 @@ export function WorkspaceRow({
   shortcutLabel?: string | null;
   onOpen: (a: Workspace) => void;
   /** The row's ⋯ menu, also opened by a right-click on the row. */
-  menu: MenuItem[];
-  /** Set while the list is being arranged (Edit): see the branch below. */
-  dragHandle?: ReactNode;
+  menu?: MenuItem[];
 }) {
   const label = (
     <span className="tp-label tp-workspace-label">
@@ -1758,17 +1766,6 @@ export function WorkspaceRow({
       </kbd>
     </Tooltip>
   );
-  // While the list is arranged, the handle takes the folder's column and the row opens nothing. Its
-  // state marks step aside too, so every row shows the ⌘N it will have once dropped.
-  if (dragHandle) {
-    return (
-      <div className="tp-item editing">
-        {dragHandle}
-        {label}
-        {shortcut}
-      </div>
-    );
-  }
   const offlineTitle = runnerLabel ? `${runnerLabel} is offline` : 'Runner offline';
   // Disconnection remains higher priority than background activity. A needs-you count does not
   // hide it: the count sits at the row's other end, and the server leaves the sessions waiting on
@@ -1854,8 +1851,9 @@ export function WorkspaceRow({
   );
 }
 
-/** A Workspace row while the list is being arranged, dragged by its handle with the pointer or the
- *  keyboard — the idiom of Infrastructure's machine cards (`RunnerEngineCard`). */
+/** A Workspace row dragged directly with a pointer, or by its grip with touch or the keyboard
+ *  (matching Settings' Machines rows in SettingsLayout). Swallows the trailing click after a drag
+ *  so dropping a workspace does not switch to it. */
 function SortableWorkspaceRow({
   workspace,
   disabled,
@@ -1863,72 +1861,138 @@ function SortableWorkspaceRow({
 }: {
   workspace: Workspace;
   disabled: boolean;
-  children: (dragHandle: ReactNode) => ReactNode;
+  children: ReactNode;
 }) {
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: workspace.id, disabled });
+  const node = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!isDragging) return;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const remove = () => {
+      clearTimeout(giveUp);
+      window.removeEventListener('click', swallow, true);
+    };
+    const swallow = (event: MouseEvent) => {
+      remove();
+      if (node.current?.contains(event.target as Node)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener('click', swallow, true);
+    return () => {
+      giveUp = setTimeout(remove, 1000);
+    };
+  }, [isDragging]);
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // A finger on the row scrolls the drawer; only the grip drags by touch.
+    if (event.pointerType === 'touch' && !(event.target as Element).closest('.tp-workspace-handle')) return;
+    // Clicking the row's ⋯ menu button opens the menu instead of dragging.
+    if ((event.target as Element).closest('.tp-workspace-actions')) return;
+    listeners?.onPointerDown?.(event);
+  };
   return (
     <div
-      ref={setNodeRef}
+      ref={(element) => {
+        node.current = element;
+        setNodeRef(element);
+      }}
       className={`tp-workspace-sortable${isDragging ? ' dragging' : ''}`}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      onPointerDown={onPointerDown}
     >
-      {children(
-        <Tooltip content="Drag to reorder">
-          <button
-            ref={setActivatorNodeRef}
-            type="button"
-            className="tp-ico tp-workspace-handle"
-            aria-label={`Reorder ${workspace.name}`}
-            disabled={disabled}
-            {...attributes}
-            {...listeners}
-          >
-            <HolderOutlined />
-          </button>
-        </Tooltip>,
-      )}
+      {children}
+      <Tooltip content="Drag to reorder" disabled={isDragging}>
+        <button
+          ref={setActivatorNodeRef}
+          type="button"
+          className="tp-workspace-handle"
+          aria-label={`Reorder ${workspace.name}`}
+          disabled={disabled}
+          {...attributes}
+          onKeyDown={(event) => listeners?.onKeyDown?.(event)}
+        >
+          <HolderOutlined />
+        </button>
+      </Tooltip>
     </div>
   );
 }
 
-/** The Workspaces group's head, in the Projects head's grammar: the name, the count, and a caret
- *  that shows on hover and folds the rows. Its one action arranges them — Edit, shown on hover like
- *  the caret (always in the touch drawer, which has no hover), then Done for as long as they move. */
+/** The Workspaces group's head, in the Projects head's grammar: the name, the count, a caret that
+ *  shows on hover and folds the rows, and macOS's trailing `+` to add a workspace on a machine
+ *  (a menu of machines when there are several, straight to the machine when there is one, and
+ *  nothing when the account has no machines). */
 export function WorkspacesHead({
   count,
   open,
-  editing,
+  machines = [],
   onToggle,
-  onEdit,
-  onDone,
+  onNewWorkspace,
 }: {
   count: number;
   open: boolean;
-  editing: boolean;
+  machines?: readonly NewWorkspaceMachine[];
   onToggle: () => void;
-  onEdit: () => void;
-  onDone: () => void;
+  onNewWorkspace?: (machine: NewWorkspaceMachine) => void;
 }) {
-  return (
-    <div className="tp-group-head" onClick={editing ? undefined : onToggle}>
-      <span className="tp-group-name">Workspaces</span>
-      {/* None yet: the head stands over machines to set up, which count nothing and arrange nothing. */}
-      {count > 0 && <span className="tp-count">{count}</span>}
-      {!editing && <CaretDownOutlined className={`tp-caret ${open ? '' : 'collapsed'}`} />}
-      {(count > 0 || editing) && (
+  const addButton =
+    machines.length === 0 || !onNewWorkspace ? null : machines.length === 1 ? (
+      <Tooltip content={NEW_WORKSPACE} side="bottom" align="end">
         <button
           type="button"
-          className={`tp-group-action${editing ? ' editing' : ''}`}
+          className="tp-group-add"
+          aria-label={NEW_WORKSPACE}
           onClick={(event) => {
             event.stopPropagation();
-            if (editing) onDone();
-            else onEdit();
+            onNewWorkspace(machines[0]);
           }}
         >
-          {editing ? 'Done' : 'Edit'}
+          <PlusOutlined aria-hidden="true" />
         </button>
-      )}
+      </Tooltip>
+    ) : (
+      <Menu
+        side="bottom"
+        align="start"
+        tooltip={NEW_WORKSPACE}
+        popupClassName="tp-new-workspace-menu"
+        items={[
+          {
+            type: 'group',
+            key: 'machines',
+            label: NEW_WORKSPACE_ON,
+            children: machines.map((machine) => ({
+              key: machine.id,
+              textValue: machine.name,
+              icon: <span className="tp-account-machine-dot" data-online={machine.online} />,
+              label: (
+                <span className="tp-new-workspace-row">
+                  <span className={machine.cloud ? 'tp-new-workspace-name cloud' : 'tp-new-workspace-name'}>
+                    {machine.name}
+                  </span>
+                  <span className="tp-new-workspace-detail">{machine.detail}</span>
+                </span>
+              ),
+              onSelect: () => onNewWorkspace(machine),
+            })),
+          },
+        ]}
+        trigger={
+          <button type="button" className="tp-group-add" aria-label={NEW_WORKSPACE}>
+            <PlusOutlined aria-hidden="true" />
+          </button>
+        }
+      />
+    );
+  return (
+    <div className="tp-group-head" onClick={onToggle}>
+      <span className="tp-group-name">Workspaces</span>
+      {/* None yet: the head stands over machines to set up, which count nothing. */}
+      {count > 0 && <span className="tp-count">{count}</span>}
+      <CaretDownOutlined className={`tp-caret ${open ? '' : 'collapsed'}`} />
+      {addButton}
     </div>
   );
 }

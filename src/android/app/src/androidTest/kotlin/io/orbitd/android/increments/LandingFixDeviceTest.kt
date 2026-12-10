@@ -168,37 +168,6 @@ class LandingFixDeviceTest : IncrementDeviceTest() {
         note("theme=$theme")
         signIn()
 
-        // ② c — the Landings window: A10c Fixing, whose hands and which round, the hand-off line; A11k handed back with its last words.
-        open("orbit-session:$land1")
-        await("the window, A10c fixing") { exists(hasTestTag("landing:fixing"), unmerged = true) }
-        await("the fixing line") { says("landing:fixing-line", "The task's session is fixing it · 4m · round 1 of 2") }
-        verify("the head says Fixing", exists(hasTestTag("landing-head:fixing"), unmerged = true))
-        verify("its clause says who is on it", says("landing-head:detail", "conflict · ${LandingFixWindowCopy.ITS_OWN_SESSION_IS_ON_IT}"))
-        verify("the hand-off line", exists(hasTestTag("landing:fix-line:handed_to_session"), unmerged = true))
-        verify("the session's door first", exists(hasTestTag("landing:fixing:open_work_session"), unmerged = true))
-        // ② c ③: while a landing is with its task's session, the footer says the whole ruled sentence, visibly.
-        await("the ruled footer") { textOf("landings:footer-line") ==
-            "Orbit runs these landings — nothing to type here. ${LandingFixWindowCopy.DECISIONS_SESSION_FIRST}" }
-        val window = compose.onNodeWithTag("landings-window-list")
-        window.performScrollToNode(hasTestTag("landing-entry:$land1"))
-        capture("$theme-c-window-fixing")
-
-        // ② d — handed back: the session's last words, the coordinator has it, the three doors, the Returned line.
-        window.performScrollToNode(hasTestTag("landing:fix-line:returned_to_coordinator"))
-        await("the hand-back quote") { exists(hasTestTag("landing:hand-back-words"), unmerged = true) }
-        verify("the lead says why", says("landing:hand-back-lead", LandingFixWindowCopy.handBackLead("NO_NEW_COMMIT")))
-        verify("the words are the ones the server froze at the hand-back", says("landing:hand-back-words", "“$words2”"))
-        verify("not what the session said since", !exists(hasText(later2, substring = true), unmerged = true))
-        verify("no read of the work session for its words", calls.none { it == "GET sessions/$work2" })
-        verify("the returned line", says("landing:fix-line:returned_to_coordinator", "Returned to the coordinator · no new commit", substring = true))
-        verify("Open session among the coordinator's doors", exists(hasTestTag("landing:wait:open_work_session"), unmerged = true))
-        // ② d: what failed is said once — the head's clause, then the generation's own sentence, never the clause twice.
-        val handedBack = hasAnyAncestor(hasTestTag("landing-entry:$land2"))
-        verify("the clause once", count(hasText("Could not merge · conflict") and handedBack, unmerged = true) == 1)
-        verify("the failure in its own words", exists(hasTestTag("landing:failure") and hasText("Conflict in 2 files · nothing was pushed") and handedBack, unmerged = true))
-        window.performScrollToNode(hasTestTag("landing:hand-back"))
-        capture("$theme-d-window-handed-back")
-
         // ④ d, e — the project page: Being fixed by its session, and the task row Landing · fixing that opens that session.
         open("orbit-project:$project")
         await("the project page") { exists(hasTestTag("project-detail") and hasScrollAction()) }
@@ -227,13 +196,5 @@ class LandingFixDeviceTest : IncrementDeviceTest() {
         scrollTranscriptTo(hasTestTag("record:3:landingFix:again"))
         capture("$theme-b-session-landing-again")
 
-        // ② c ② — the window's Fixed line, opening the generation that lands again.
-        open("orbit-session:$land1")
-        await("the Fixed line") { exists(hasTestTag("landing:fix-line:fixed_by_session"), unmerged = true) }
-        await("A11k's card read whole again") { exists(hasTestTag("landing:hand-back-words"), unmerged = true) }
-        // Nothing is with a task's session any more: today's footer, one line.
-        await("today's footer") { textOf("landings:footer-line") == "Orbit runs these landings" }
-        compose.onNodeWithTag("landings-window-list").performScrollToNode(hasTestTag("landing:fix-line:fixed_by_session"))
-        capture("$theme-c-window-fixed-again")
     }
 }

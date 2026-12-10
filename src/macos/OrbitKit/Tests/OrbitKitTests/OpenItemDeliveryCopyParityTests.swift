@@ -254,7 +254,6 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
             OpenItemDeliveryCard.header,
             OpenItemDeliveryCard.openTask,
             OpenItemDeliveryCard.openSession,
-            OpenItemDeliveryCard.openLanding,
             OpenItemDeliveryCard.undelivered,
             OpenItemDeliveryCard.rawSummary,
             "Show fewer files",

@@ -116,7 +116,11 @@ const GREEN_CHECK: IntegrationCheckResult = {
   outputTail: 'ok\n',
 };
 
-/** Each way a check of the merge can fail: the runner's answer, the item's title, its next step. */
+/**
+ * Each way a check of the merge can fail: the runner's answer, the item's title, and its next step as the coordinator,
+ * who holds every such item (owner ruling 2026-12-09), reads it. The owner's "until this check passes" sentence is
+ * read only on an item handed to them, which (2) covers.
+ */
 const FAILURES: Record<'CHECK_FAILED' | 'CONFLICT' | 'ERROR', { answer: Answer; title: Said; step: Said }> = {
   CHECK_FAILED: {
     answer: {
@@ -127,7 +131,7 @@ const FAILURES: Record<'CHECK_FAILED' | 'CONFLICT' | 'ERROR', { answer: Answer; 
       'Checks failed on the combined tree: merging the project branch into main',
       'Checks failed on the combined tree: merging the project branch into master',
     ],
-    step: STEPS.CHECK_FAILED,
+    step: STEPS.REPAIR,
   },
   CONFLICT: {
     answer: {
@@ -293,11 +297,12 @@ test('the sentences about a merge into main name the project’s main branch, an
             where: { projectId: w.projectId, promotionId, state: 'OPEN', kind: { not: 'PROMOTION_APPROVAL' } },
             select: { id: true, title: true, assignee: true },
           });
-          assert.equal(item.assignee, 'OWNER', 'CONTROL: the project has no coordinator, so the item is the owner’s');
+          // Owner ruling 2026-12-09: a failed check is the coordinator's even in a project with no coordinator yet.
+          assert.equal(item.assignee, 'COORDINATOR', 'CONTROL: a failed check of the merge is the coordinator’s');
           assert.equal(item.title, said(upstream, failure.title));
           assert.deepEqual(await nextStep(w, item.id), {
-            listed: ownersStep(said(upstream, failure.step)),
-            card: ownersStep(said(upstream, failure.step)),
+            listed: said(upstream, failure.step),
+            card: said(upstream, failure.step),
           });
         });
     }

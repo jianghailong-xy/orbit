@@ -37,8 +37,10 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  * candidate whose job fails goes BLOCKED, and a BLOCKED card cannot be confirmed), so the row it
  * starts from is made here — and the ending it is put through is not.
  *
- * The projects here have no coordinator conversation, so the items are the ACCOUNT OWNER's
- * (`NO_COORDINATOR`): what may close them is the point of the note under §4.2 — the owner, or a fact
+ * The projects here have no coordinator conversation. The integration items are the coordinator's all
+ * the same (owner ruling 2026-12-09: an exception item is never the owner's by default), and the
+ * fixture's TASK_FAILED row is an owner's (`NO_COORDINATOR`, as an item opened before that ruling
+ * reads): what may close them is the point of the note under §4.2 — the owner, the coordinator, or a fact
  * the platform read for itself. A candidate ending is the second kind, and the assignee is not
  * consulted when it is written.
  */
@@ -389,9 +391,9 @@ test("the owner's Not now closes the exception the blocked card left behind", {
     });
     const untouched = await unrelatedItems(db, w, other);
 
-    // No coordinator conversation in this world, so the item is the account owner's — and it is the
-    // platform that closes it, on a fact it read for itself.
-    assert.equal((await itemState(db, stale)).assignee, 'OWNER');
+    // The coordinator's item, though this world has no coordinator conversation (owner ruling 2026-12-09) —
+    // and it is the platform that closes it, on a fact it read for itself.
+    assert.equal((await itemState(db, stale)).assignee, 'COORDINATOR');
 
     const view = await promotions.decline({ userId: w.ownerId }, w.projectId, blocked);
     assert.equal(view.state, 'DECLINED');

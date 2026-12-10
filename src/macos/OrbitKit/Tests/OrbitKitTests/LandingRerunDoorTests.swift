@@ -87,31 +87,7 @@ final class LandingRerunDoorTests: XCTestCase {
         }
     }
 
-    func testReRunPostsTheReasonTheOwnerRouteRequires() async throws {
-        let recorder = Recorder()
-        LandingRerunURLProtocol.handler = { request in
-            recorder.record(request)
-            return (200, Data("{}".utf8))
-        }
-
-        try await client().rerunPromotionCheck(projectID: "project1", promotionID: "promo1",
-                                               reason: LandingPageCopy.rerunLandingCheckReason)
-
-        let sent = recorder.sent
-        XCTAssertEqual(sent.count, 1, "one press is one request")
-        let press = try XCTUnwrap(sent.first)
-        XCTAssertEqual(press.method, "POST")
-        XCTAssertEqual(press.path, "/api/projects/project1/promotions/promo1/integration/retry")
-        XCTAssertEqual(press.body["reason"] as? String, LandingPageCopy.rerunLandingCheckReason,
-                       "a bodyless press is refused by RetryIntegrationDto before the queue is asked")
-        XCTAssertEqual(press.body["reason"] as? String,
-                       "Re-run the timed-out check from the landing page.",
-                       "the sentence web and Android send, verbatim")
-    }
-
-    /// The merge card's door is the same request, naming the card instead (web's `RERUN_CHECK_REASON`).
-    /// This holds that APIClient sends the reason it is given, verbatim; which reason each OrbitApp
-    /// door passes is pinned in `LandingViewsWiringTests.testEachReRunDoorSendsItsOwnReason`.
+    /// The merge card's door posts the reason the owner route requires (`PromotionCards.rerunCheckReason`).
     func testTheMergeCardsReRunNamesTheCard() async throws {
         let recorder = Recorder()
         LandingRerunURLProtocol.handler = { request in
@@ -120,7 +96,7 @@ final class LandingRerunDoorTests: XCTestCase {
         }
 
         try await client().rerunPromotionCheck(projectID: "project1", promotionID: "promo1",
-                                               reason: LandingPageCopy.rerunCheckReason)
+                                               reason: PromotionCards.rerunCheckReason)
 
         let sent = recorder.sent
         XCTAssertEqual(sent.count, 1, "one press is one request")

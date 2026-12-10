@@ -757,6 +757,11 @@ struct RunnerDetailContent: View {
             #endif
             workspacesSection(workspaces)
             terminalsSection(now: now)
+            #if os(macOS)
+            if let control = model.runnerControl, control.matchesLocalRunner(runner.id) {
+                thisMacSection(control)
+            }
+            #endif
             aboutSection(now: now)
             rotateSection
             removeSection
@@ -1290,6 +1295,36 @@ struct RunnerDetailContent: View {
             show(Terminals.revoked)
         }
     }
+
+    #if os(macOS)
+    /// Cross-link to Settings → This Mac when this runner record belongs to the Mac running Orbit.
+    @ViewBuilder private func thisMacSection(_ control: RunnerControl) -> some View {
+        Section {
+            Button { model.openSettings(page: .thisMac) } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Local service & proxy")
+                        Text("Manage start/stop, network proxy, and local logs for this Mac.")
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Text(control.proxyConfig.isEnabled ? control.proxyConfig.redactedDisplayURL : "Proxy off")
+                        .font(control.proxyConfig.isEnabled ? .orbitMono : .orbitListSubtitle)
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    RunnerChevron()
+                }
+                .foregroundStyle(Color.primary)
+                .contentShape(Rectangle())
+            }
+            .runnerRowButtonStyle()
+        } header: {
+            RunnerSectionHeader("This Mac")
+        }
+    }
+    #endif
 
     /// What it is. The name is a page of its own; the rest is read-only.
     @ViewBuilder private func aboutSection(now: Date) -> some View {

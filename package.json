@@ -1,6 +1,6 @@
 {
   "name": "orbit",
-  "version": "0.2.2-beta.1",
+  "version": "0.2.2-beta.3",
   "private": true,
   "description": "Orbit — AI Agent task scheduling platform (control plane + distributed coding-agent runners)",
   "license": "MIT",
@@ -23,7 +23,8 @@
     "mysql2": "^3.24.3",
     "multer": "^2.5.0",
     "re2js": "^2.8.7",
-    "dompurify": "^3.5.1"
+    "dompurify": "^3.5.1",
+    "css-what": "^8.1.0"
   },
   "scripts": {
     "docs:check": "node scripts/check-docs.mjs && node scripts/check-help-articles.mjs",

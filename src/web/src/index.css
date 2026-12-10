@@ -1183,42 +1183,73 @@ button.toast--pill:focus-visible {
   font-weight: 600;
   color: var(--text-2);
 }
-/* The Workspaces head's one action: Edit, then Done while the rows are arranged. It shows on hover
-   like the caret beside it (opacity, so the keyboard can still reach it), and always in the touch
-   drawer, which has no hover. */
-.tp-group-action {
+/* The Workspaces head's + (matching macOS NewWorkspaceButton): anchored at the trailing edge in
+   brand blue, hidden until the header is hovered (matching .tp-caret) or focused via keyboard,
+   and kept visible while its machine menu is open or on touch screens. */
+.tp-group-add {
   margin-left: auto;
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-3);
-  font: inherit;
+  color: var(--brand);
   font-size: 13px;
-  line-height: 20px;
   cursor: pointer;
+  flex: none;
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.tp-group-head:hover .tp-group-action,
-.tp-group-action:focus-visible,
-.tp-group-action.editing {
+.tp-group-head:hover .tp-group-add,
+.tp-group-add:focus-visible,
+.tp-group-add[data-popup-open] {
   opacity: 1;
 }
-.tp-group-action:hover,
-.tp-group-action:focus-visible {
+.tp-group-add:hover,
+.tp-group-add:focus-visible {
   background: var(--bg-hover-strong);
-  color: var(--text-1);
   outline: none;
 }
-.tp-group-action.editing {
-  color: var(--brand);
-  font-weight: 600;
+.tp-group-add[data-popup-open] {
+  background: var(--brand-tint);
 }
-@media (max-width: 960px) {
-  .tp-group-action {
+@media (hover: none) {
+  .tp-group-add {
     opacity: 1;
   }
+}
+.tp-new-workspace-menu {
+  min-width: 240px;
+}
+.tp-new-workspace-menu .orbit-menu-group-label {
+  font-size: 12px;
+  font-weight: 500;
+}
+.tp-new-workspace-menu .orbit-menu-group-list {
+  margin: 0;
+}
+.tp-new-workspace-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.tp-new-workspace-name {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-1);
+}
+.tp-new-workspace-name.cloud {
+  font-weight: 600;
+}
+.tp-new-workspace-detail {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-3);
 }
 /* A Workspace row's ⋯ (Configure, Delete): it takes the ⌘N's or the needs-you count's place while the
    row is hovered or its menu is open, and always shows in the touch drawer, which has no hover. A
@@ -1255,25 +1286,35 @@ button.toast--pill:focus-visible {
     display: flex;
   }
 }
-/* A Workspace row while the list is arranged: it opens nothing, and a drag handle like a machine
-   card's on Infrastructure stands in the folder's column. */
-.tp-item.editing {
-  cursor: default;
+/* Workspace rows drag directly to reorder; a subtle grip sits in the left gutter on hover/focus
+   so the folder icon and its status badges stay untouched. */
+.tp-workspace-sortable {
+  position: relative;
 }
 .tp-workspace-handle {
+  position: absolute;
+  top: 8px;
+  left: -6px;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 28px;
-  margin: 0 -2px;
+  width: 14px;
+  height: 20px;
   padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
   color: var(--text-4);
-  font-size: 15px;
+  font-size: 12px;
   cursor: grab;
   touch-action: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.tp-workspace-sortable:hover .tp-workspace-handle,
+.tp-workspace-sortable.dragging .tp-workspace-handle,
+.tp-workspace-handle:focus-visible {
+  opacity: 1;
 }
 .tp-workspace-handle:hover,
 .tp-workspace-handle:focus-visible {
@@ -1289,12 +1330,12 @@ button.toast--pill:focus-visible {
   opacity: 0.45;
 }
 .tp-workspace-sortable.dragging {
-  position: relative;
   z-index: 1;
 }
 .tp-workspace-sortable.dragging .tp-item {
   background: var(--bg-raised);
   box-shadow: 0 8px 24px rgba(31, 35, 41, 0.16), 0 0 0 1px var(--brand-border);
+  cursor: grabbing;
 }
 .tp-add {
   color: var(--text-3);
@@ -3569,7 +3610,7 @@ button.toast--pill:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 /* View + tag menu. Names the current view rather than showing a bare icon, so the list is
    never silently scoped; tinted once it's off its defaults so a narrowed list is explained. */
@@ -3654,6 +3695,7 @@ button.toast--pill:focus-visible {
 .session-row.active {
   background: var(--brand-tint);
   --session-menu-surface: var(--brand-tint);
+  border-bottom-color: transparent;
 }
 .session-row.active:hover {
   background: var(--brand-tint-hover);
@@ -5194,8 +5236,7 @@ button.toast--pill:focus-visible {
   .chat-error-card,
   .chat-session-card,
   .owner-request-card,
-  .cu-rc-card,
-  .session-project-landing
+  .cu-rc-card
 ) {
   max-width: var(--chat-card-max);
 }
@@ -5567,7 +5608,7 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
+  min-height: 64px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--bg-hover);
   cursor: pointer;
@@ -5962,108 +6003,6 @@ button.toast--pill:focus-visible {
 .session-project-progress.paused .session-project-progress-bar > span {
   background: var(--text-3);
 }
-/* The landing in flight, as a card of its own (owner decision 2026-10-11, mock board
-   docs/mocks/project-landing-card): the merge card's shape, on the project's sessions page under
-   the progress card and inside the project page's Work overview. The row it grew out of was a
-   line inside the progress card and could say none of what this does — which branch the work goes
-   onto, who the several jobs are when there are several, and whether a stopped runner wants the
-   reader at all.
-
-   The wash says which half of the wait it is, exactly as the row did: grey while the job runs or
-   waits its turn, amber for a runner the server has judged silent (`.is-timed-out`, the same pair
-   `.session-project-merge.is-blocked` wears), and the brand on the title and clock only while the
-   job is RUNNING. Colour is never the only channel — `checking` / `queued` / `Timed out` are the
-   words beside the mark, and `prefers-reduced-motion` below stops the spin and nothing else. */
-.session-project-landing {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  color: var(--text-2);
-  font-size: 12px;
-}
-/* The press is the whole card above its foot: the head can be pressed without the Retry inside the
-   card being pressed with it, and a server that lists no jobs draws the same shape to read. */
-.session-project-landing .spl-press {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.session-project-landing .spl-what {
-  color: var(--text-1);
-  font-size: 13px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-/* One row per job, so a title's ellipsis cannot clip the state beside it. */
-.session-project-landing .spl-jobs {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.session-project-landing .spl-jobs li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--text-1);
-  font-size: 12.5px;
-}
-.session-project-landing .spl-jobs li span:first-child {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-project-landing .spl-jobs .st {
-  flex: none;
-  color: var(--text-3);
-}
-.session-project-landing .spl-jobs .st.run {
-  color: var(--brand);
-  font-weight: 600;
-}
-.session-project-landing .spl-ref {
-  font-size: 12px;
-  color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-project-landing .spl-note {
-  color: var(--text-3);
-}
-.session-project-landing.is-timed-out {
-  border-color: var(--warning-border);
-  background: var(--warning-bg);
-}
-.session-project-landing .spl-det {
-  color: var(--text-3);
-}
-.session-project-landing .spl-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
-}
-/* What a foot pushes apart: the way in and the door sit together on the left, and what opens the
-   rest (All jobs ›, the disabled Cancel) takes the right. */
 .spl-spacer {
   flex: 1;
 }
@@ -6098,87 +6037,6 @@ button.toast--pill:focus-visible {
 .session-project-merge .session-project-merge-foot > button.session-project-merge-abandon:disabled {
   opacity: 0.5;
   cursor: default;
-}
-/* "Open landing ›" — the one thing on this card said in words rather than folded into a press
-   (owner 2026-10-19, 方案 A). A real link, so ⌘-click still opens its own tab. */
-.session-project-landing .spl-open,
-.landing-jobs-landing {
-  color: var(--brand);
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.session-project-landing .spl-open:hover,
-.landing-jobs-landing:hover {
-  text-decoration: underline;
-}
-/* The same slot on a server that names no landing session: a fact in the grey ink a reader takes
-   for "nothing here", and nothing to press. */
-.spl-open.is-none,
-.landing-jobs-landing.is-none,
-.landing-nopage {
-  color: var(--text-3);
-  font-weight: 400;
-  white-space: nowrap;
-}
-/* A job's row in the sheet: the way into its landing sits under the body, beside Retry — the web's
-   Retry is the row's full width, so "beside" is the line under it. */
-.landing-jobs-slot {
-  display: flex;
-  justify-content: flex-end;
-  font-size: 12.5px;
-}
-/* The one press the card carries, drawn as the merge card's primary: the same door the jobs list
-   opens (POST …/integration/jobs/:jobId/retry), and only where the server offers it. */
-.session-project-landing .spl-primary {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--brand);
-  border-radius: 6px;
-  background: var(--brand);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.session-project-landing .spl-primary:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.session-project-landing .spl-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--brand);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.session-project-landing .spl-error {
-  flex-basis: 100%;
-  color: var(--error);
-}
-/* "Land without the check", asked once before it stops anything: the sentence takes the whole line,
-   and the two answers sit under it. */
-.session-project-landing .spl-confirm {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-.session-project-landing .spl-confirm-text {
-  flex-basis: 100%;
-  color: var(--text-2);
-}
-/* What a skip of this landing's check has started: in the note's place, in the note's ink, because
-   it is a fact about the landing rather than something wanted of the reader. */
-.session-project-landing .spl-skip {
-  color: var(--text-2);
-}
-/* A refusal under the foot says something is wrong; "Nothing to do" above it would say the opposite. */
-.session-project-landing:has(.spl-error) .spl-note {
-  display: none;
 }
 /* The merge into main on a project's sessions page, under the progress strip (owner decision
    2026-10-06): one card at four moments. Only the asking card is warm — it is the one thing on the
@@ -6400,71 +6258,6 @@ button.toast--pill:focus-visible {
   color: var(--text-3);
   font-size: 12px;
 }
-/* The Landings group on a project's sessions page (owner 2026-10-19, board v4 04 c1): rows that
-   wear the merged line's head — one circle saying how it ended, the title, the age, and one line
-   under them — and never a session row's own anatomy. */
-.session-project-landings {
-  display: flex;
-  flex-direction: column;
-}
-.session-project-landing-row {
-  /* A session row's 52px minimum is a conversation's anatomy, not this one's: a landing's title is
-     the landing's (it names the subject, not a chat), and it takes the line it needs beside its
-     time, with the outcome under it. */
-  height: auto;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 12px;
-  cursor: pointer;
-}
-.session-project-landing-row .session-project-merge-row-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-project-landing-row .session-time {
-  flex: none;
-}
-.session-project-landing-row:hover {
-  background: var(--bg-hover);
-}
-.session-project-landing-mark {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--bg-hover);
-  color: var(--text-3);
-  font-size: 13px;
-  line-height: 1;
-}
-.session-project-landing-mark.is-fail {
-  background: var(--error-bg, var(--warning-bg));
-  color: var(--error);
-}
-.session-project-landing-mark.is-ok {
-  background: var(--success-bg);
-  color: var(--success);
-}
-.session-project-landing-mark.is-merge {
-  background: var(--brand-tint);
-  color: var(--brand);
-}
-.session-project-landing-mark.is-running {
-  background: var(--brand-tint);
-  color: var(--brand);
-}
-/* The day's counts take the two lines the board gives them, where every other row detail keeps one. */
-.session-project-merge-row-detail.session-project-landings-line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  white-space: normal;
-}
 /* The landing the conversation's work fed, at the session's own bottom (owner 2026-10-19, board
    v4 06 e): a derived label, in the integration line's words and inks — blue while it moves, green
    once it landed, red where it stopped. */
@@ -6499,24 +6292,6 @@ button.toast--pill:focus-visible {
 }
 .session-source-landing-chip.is-quiet {
   color: var(--text-3);
-}
-/* The task page's way into the landing its section describes, under the facts. */
-.tdp-landing-open {
-  margin-top: 8px;
-}
-.tdp-landing-link {
-  color: var(--brand);
-  font-weight: 600;
-  text-decoration: none;
-}
-.tdp-landing-link:hover {
-  text-decoration: underline;
-}
-/* The receipt's own way into the round's landing (§2.9 LS6), at its bottom. */
-.project-promotion-landing {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
 }
 /* A merge in the coordinator conversation (owner decision 2026-10-06): one line where each moment
    happened, the card itself the review it opens. Orange only while it waits on the reader. */
@@ -6984,8 +6759,8 @@ button.toast--pill:focus-visible {
     opacity: 0;
     pointer-events: none;
   }
-  /* Keyboard focus only (key-focus, set as focus arrives): a click focuses the row it opens, or the ⋯ its menu closes
-     back to, and a key pressed there afterwards must not bring the ⋯ back. */
+  /* Keyboard focus on the ⋯ action itself (key-focus, set as focus arrives): selecting or focusing the row itself
+     must not show ⋯ while unhovered, and a key pressed after a mouse click on ⋯ must not bring it back. */
   .session-row:hover .session-right,
   .session-row.key-focus .session-right,
   .session-row.menu-open .session-right {
@@ -24364,773 +24139,8 @@ button.chat-jump-start:hover {
   color: var(--text-3);
   font-size: 12px;
 }
-/* The press that opens the jobs in flight: the whole head, as the merged line is the whole row's
-   press — the chevron the head used to carry is gone. */
-.landing-head-press {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.landing-jobs-chev {
-  flex: none;
-  color: var(--text-4);
-  font-size: 11px;
-}
-/* The jobs the row counts, one row each (LandingJobsSheet): every row is the landing row itself, on
-   one grouped surface with hairlines between them. A task's row is a link with a chevron; a row
-   with no task is not a press, and keeps the chevron's width so the rows still line up. */
-.landing-jobs {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-radius: 10px;
-  background: var(--bg-subtle);
-}
-.landing-jobs-row {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-}
-.landing-jobs-row + .landing-jobs-row {
-  border-top: 1px solid var(--border-subtle);
-}
-.landing-jobs-open {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-div.landing-jobs-open {
-  padding-right: 19px;
-}
-.landing-jobs-body {
-  flex: 1;
-  min-width: 0;
-}
-/* The job's task, under the head — the sheet names the jobs, so the title is its own line, two
-   lines at most before the ellipsis. */
-.landing-jobs-what {
-  margin-top: 6px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  color: var(--text-1);
-  font-size: 13px;
-}
-.landing-jobs-detail {
-  margin-top: 6px;
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.landing-jobs-retry {
-  width: 100%;
-  border-radius: 999px;
-}
-.landing-jobs-error {
-  color: var(--error);
-  font-size: 12px;
-}
-/* The landing session page (contract §2.9 LS6, mockups v4 docs/mocks/landing-session/v4/05):
-   the shell's right pane with a conversation's anatomy and none of its composer — a status card
-   over the newest attempt, the server's timeline, and the one way out the footer names. */
-.landing-page {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.landing-page-head {
-  flex: none;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.landing-page-title-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.landing-page-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-1);
-  font-size: 18px;
-  font-weight: 650;
-}
-.landing-page-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--brand-tint);
-  color: var(--brand);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.landing-page-chip-glyph {
-  font-size: 11px;
-  line-height: 1;
-}
-.landing-page-more {
-  flex: none;
-  margin-left: auto;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 16px;
-  cursor: pointer;
-}
-.landing-page-more:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-.landing-page-sub {
-  margin-top: 2px;
-  color: var(--text-3);
-  font-size: 12.5px;
-}
-.landing-page-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 0 16px;
-}
-.landing-page-note {
-  color: var(--text-2);
-  font-size: 13px;
-}
-.landing-page-error {
-  margin: 0 0 10px;
-  color: var(--error);
-  font-size: 12.5px;
-}
-.landing-status-card {
-  margin-bottom: 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-.landing-status-card.is-timed-out {
-  /* Only the title row wears the warning INK (mockups 05 e/f/i, owner review 2026-10-20); the
-     card keeps the board's pale warning wash, and the facts line and the push sentence are body
-     text on it. */
-  background: var(--warning-bg);
-  box-shadow: inset 0 0 0 1px var(--warning-border);
-}
-.landing-status-card.is-settled {
-  background: var(--success-bg);
-  box-shadow: inset 0 0 0 1px var(--success-border);
-}
-.landing-card-block {
-  margin-top: 10px;
-}
-.landing-card-heading {
-  color: var(--text-1);
-  font-size: 13px;
-  font-weight: 600;
-}
-.landing-card-budget {
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-.landing-card-meter {
-  position: relative;
-  margin-top: 6px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--bg-hover);
-}
-.landing-card-meter i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--brand);
-}
-/* Where this check USUALLY finishes, on the same bar (05 a): a still mark, not a second progress. */
-.landing-card-meter-tick {
-  position: absolute;
-  top: -2px;
-  width: 2px;
-  height: 7px;
-  border-radius: 1px;
-  background: var(--text-2);
-  transform: translateX(-1px);
-}
-.landing-card-live {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-/* The heartbeat is fresh: the board's green dot before the output's age (05 a). */
-.landing-live-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success-solid);
-}
-.landing-card-line {
-  margin-top: 6px;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.landing-card-line b {
-  color: var(--text-1);
-  font-weight: 600;
-}
-.landing-card-on-pass {
-  margin-top: 8px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-.landing-card-ok {
-  margin-top: 8px;
-  color: var(--success);
-  font-size: 12.5px;
-}
-.landing-card-tasks {
-  margin: 6px 0 0;
-  padding: 0 0 0 18px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-.landing-card-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-.landing-card-hint {
-  margin-top: 8px;
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.landing-menu-row {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.landing-menu-sub {
-  color: var(--text-3);
-  font-size: 11.5px;
-  white-space: normal;
-}
-/* A destructive row's consequence is not part of the destructive label: the name is red, the
-   sentence under it stays the secondary ink (the board's web frame). */
-.orbit-menu [data-danger] .landing-menu-sub {
-  color: var(--text-3);
-}
-.landing-timeline {
-  padding: 0 2px;
-}
-.landing-timeline-fact {
-  margin: 0 0 8px;
-  color: var(--text-3);
-  font-size: 12.5px;
-}
-.landing-timeline-section + .landing-timeline-section {
-  margin-top: 4px;
-}
-.landing-timeline-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 0 2px;
-  color: var(--text-3);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-.landing-timeline-heading::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border-subtle);
-}
-.landing-timeline-section.is-current .landing-timeline-heading {
-  color: var(--brand);
-}
-.landing-timeline-state {
-  letter-spacing: 0;
-  text-transform: none;
-  font-weight: 500;
-}
-.landing-timeline-entry {
-  display: flex;
-  gap: 10px;
-  padding: 5px 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-.landing-timeline-time {
-  width: 40px;
-  flex: none;
-  color: var(--text-4);
-  font-size: 12px;
-  padding-top: 2px;
-  font-variant-numeric: tabular-nums;
-}
-.landing-timeline-glyph {
-  width: 16px;
-  flex: none;
-  display: flex;
-  justify-content: center;
-  padding-top: 1px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-.landing-timeline-glyph.is-running {
-  color: var(--brand);
-}
-.landing-timeline-glyph.is-ok {
-  color: var(--success);
-}
-.landing-timeline-glyph.is-failed {
-  color: var(--error);
-}
-.landing-timeline-glyph.is-takeover {
-  color: var(--warning-solid);
-}
-.landing-timeline-glyph.is-skipped {
-  color: var(--warning-solid);
-}
 .chat-tool-status.skipped {
   color: var(--warning-solid);
-}
-.landing-timeline-glyph.is-queued {
-  color: var(--text-4);
-}
-.landing-timeline-body {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-1);
-}
-.landing-timeline-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.landing-timeline-sub {
-  display: block;
-  color: var(--text-3);
-  font-size: 12.5px;
-}
-.landing-timeline-log {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--brand);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.landing-timeline-live {
-  margin: 6px 0 4px 66px;
-}
-.landing-timeline-live-label {
-  margin-bottom: 4px;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-}
-.landing-live-output {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #1b1d21;
-  color: #d7dae0;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 11.5px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 150px;
-  overflow: hidden;
-}
-.landing-timeline-noreport {
-  margin: 8px 0 2px 66px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--bg-subtle);
-  color: var(--text-3);
-  font-size: 12px;
-}
-.landing-log {
-  display: block;
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--bg-subtle);
-  color: var(--text-2);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 11.5px;
-  line-height: 1.5;
-  max-height: 320px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.landing-log-chunk {
-  display: block;
-}
-.landing-log-omitted,
-.landing-log-empty,
-.landing-log-loading {
-  display: block;
-  color: var(--text-4);
-}
-.landing-log-error {
-  display: block;
-  margin-top: 6px;
-  color: var(--error);
-  font-size: 12px;
-}
-/* The Landings window's read-only footer (LS6): one plain line on the window's bottom edge — a lock
-   and "Orbit runs these landings", the coordinator's door at the end — so no landing runs on beneath
-   it (docs/mocks/landings-ui-polish ③). */
-.landing-page-foot {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  margin-top: auto;
-  padding: 6px 4px 6px 6px;
-  border-top: 1px solid var(--border);
-  color: var(--text-3);
-  font-size: 13px;
-}
-.landing-page-foot-line {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.landing-page-foot-open.orbit-button {
-  flex: none;
-  margin-left: auto;
-  border-radius: 999px;
-  color: var(--brand);
-}
-.landing-page-link {
-  margin-left: 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--brand);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-/* A project's Landings window (owner 2026-10-27, docs/mocks/landings-one-window): the landing
-   page's shell over every landing the project has had — the settled ones by day, the ones in hand
-   under Now at the bottom, read like a conversation. */
-.landings-window-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.landings-window-titles {
-  flex: 1;
-  min-width: 0;
-}
-.landings-window-back {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 16px;
-  cursor: pointer;
-}
-.landings-window-back:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-/* The window ends in a fade above its footer: a landing cut off at the bottom dissolves instead of
-   being sliced through. The padding is the fade's room, and the scrollbar's gutter keeps out of it. */
-.landings-window-body {
-  padding-top: 4px;
-  padding-bottom: 20px;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
-}
-@media (hover: hover) and (pointer: fine) {
-  @supports selector(::-webkit-scrollbar) {
-    .landings-window-body {
-      mask-image:
-        linear-gradient(to bottom, #000 calc(100% - 20px), transparent),
-        linear-gradient(#000, #000);
-      mask-size: calc(100% - 8px) 100%, 8px 100%;
-      mask-position: left top, right top;
-      mask-repeat: no-repeat;
-    }
-  }
-}
-.landings-window-loading {
-  display: flex;
-  justify-content: center;
-  padding: 24px 0;
-}
-/* A day's head is a centered chip, as a chat dates its messages (docs/mocks/landings-chat-bubbles
-   01 b); Now's is the brand's. */
-.landings-window-day-head {
-  width: fit-content;
-  margin: 14px auto 10px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--fill-muted);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 18px;
-}
-.landings-window-now .landings-window-day-head {
-  background: var(--brand-tint);
-  color: var(--brand);
-}
-/* The landings Orbit reported close together (landingsWindowGroups): the messages in a column. No
-   avatar — every message here is Orbit's (docs/mocks/landings-ui-polish ①). */
-.landings-window-group {
-  display: flex;
-  align-items: flex-start;
-}
-.landings-window-group + .landings-window-group {
-  margin-top: 2px;
-}
-.landings-window-column {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-/* Now's cards keep the room they had between them. */
-.landings-window-now .landings-window-column {
-  gap: 10px;
-}
-.landings-window-entry {
-  scroll-margin-top: 12px;
-}
-.landings-window-entry.is-card {
-  border-radius: 10px;
-  /* Inside the entry, over what it holds: the scroller would clip an outline drawn outside it. */
-  outline: 2px solid transparent;
-  outline-offset: -2px;
-  transition: outline-color 200ms ease;
-}
-/* The landing the window was opened on, outlined for a moment (board 03 f): a card's whole entry, a
-   settled landing's line. */
-.landings-window-entry.is-card.is-outlined {
-  outline-color: var(--brand);
-}
-/* A landing as a chat turn (docs/mocks/landings-chat-turns): its attempts on the chat's steps lines,
-   its reply — one plain sentence — and the chat's turn foot. Turns stand closer than a conversation's:
-   a landing's foot sits under its sentence with only the room the next steps line needs. */
-.landings-window-turn {
-  margin: 0 0 4px;
-}
-.landings-window-turn .chat-steps {
-  margin: 2px 0;
-}
-.landings-window-turn .chat-turn-foot {
-  margin: 2px 0 14px;
-}
-/* A steps line is the chat's `.chat-steps-line`, pressed as a button. */
-.landings-window-steps-line {
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-}
-/* What queued an attempt: the chat's user bubble (docs/mocks/landings-chat-trigger), its time always shown — it is
-   when the landing started, as the turn foot's is when it ended. */
-.landings-window-trigger {
-  margin: 10px 12px 4px auto;
-}
-.landings-window-trigger .md p {
-  margin: 0;
-}
-.landings-window-trigger .chat-user.is-link {
-  cursor: pointer;
-}
-.landings-window-trigger .chat-user.is-link:focus {
-  outline: none;
-}
-.landings-window-trigger .chat-user.is-link:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--brand);
-}
-.landings-window-trigger-meta > .chat-time {
-  opacity: 1;
-}
-.landings-window-reply {
-  margin: 2px 0 0;
-  cursor: pointer;
-}
-.landings-window-reply .md p {
-  margin: 0;
-}
-.landings-window-entry.is-outlined .landings-window-reply {
-  box-shadow: inset 2px 0 0 var(--brand);
-}
-/* No focus box round the sentence after a press; the keyboard's focus is the outline's own left rule. */
-.landings-window-reply:focus {
-  outline: none;
-}
-.landings-window-reply:focus-visible {
-  box-shadow: inset 2px 0 0 var(--brand);
-}
-/* The landing's ⋯ in its turn foot, where the chat's copy button stands. */
-.landings-window-more {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 18px;
-  margin-left: -4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-3);
-  font-size: 13px;
-  cursor: pointer;
-}
-.landings-window-more:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-.landings-window-steps {
-  display: flex;
-  flex-direction: column;
-}
-.landing-step-row {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  /* The family only: the size is the chat tool row's own 12.5px, as every tool call's. */
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-/* No focus box on a press; the keyboard's focus reads as the row's hover. */
-.landing-step-row:focus,
-.landings-window-steps-line:focus {
-  outline: none;
-}
-.landing-step-row:focus-visible,
-.landings-window-steps-line:focus-visible {
-  background: var(--bg-sunken);
-}
-.landing-step-detail {
-  padding: 6px 12px 8px;
-}
-/* What a landing in hand still carries, on the chat's own status card under its sentence. */
-.landings-window-card.chat-status-card {
-  margin: 8px 12px 0;
-  width: min(var(--chat-card-max, 640px), calc(100% - 24px));
-}
-.landings-window-card.is-failed {
-  border-left-color: var(--error);
-}
-.landings-window-status-icon.is-failed {
-  background: var(--error);
-  font-size: 10px;
-}
-.landings-window-status-clock {
-  margin-left: auto;
-  color: var(--text-3);
-  font-weight: 500;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-}
-.landings-window-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 2px 12px 12px;
-}
-.landings-window-card-body .landing-card-block,
-.landings-window-card-body .landing-card-actions {
-  margin-top: 0;
-}
-.landings-window-card-detail {
-  color: var(--text-3);
-  font-size: 12.5px;
-}
-.landings-window-wait-line {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 10px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-/* A landing that runs: its clock, budget and liveness under its sentence. */
-.landings-window-live {
-  margin: 6px 12px 2px;
-}
-/* What a turn opens to under its sentence: a merge's receipt, a task's two ways out — inset like the reply. */
-.landings-window-record {
-  margin: 6px 12px 0;
-}
-.landings-window-receipt {
-  margin-bottom: 12px;
-}
-.landings-window-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 10px;
-}
-.landings-window-links .landing-page-link {
-  margin-left: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .landings-window-entry.is-card {
-    transition: none;
-  }
 }
 .project-manual-task {
   display: -webkit-box;
@@ -34148,7 +33158,6 @@ td > .routing-report-tier + .model-routing-flag {
   color: var(--text-3);
   font-size: 12.5px;
 }
-.landing-fix-card-open,
 .landing-fix-link {
   color: var(--brand);
   font-weight: 600;
@@ -34165,91 +33174,6 @@ td > .routing-report-tier + .model-routing-flag {
   background: var(--bg-hover);
   color: var(--text-2);
   font-size: 12.5px;
-}
-.landing-fix-again .landing-fix-card-open {
-  color: var(--brand);
-}
-/* The left column's card for a landing its own session is fixing (web a ③, b ①): today's card, with the
-   state word Fixing in purple and the ring still; and for one it handed back (web c), the stopped card. */
-.session-project-landing.is-fixing .landing-head-right {
-  color: var(--fixing);
-}
-.session-project-landing.is-fixing .landing-head-mark {
-  background: var(--fixing-bg);
-  color: var(--brand);
-}
-.session-project-landing.is-handed-back {
-  border-color: var(--warning-border);
-  background: var(--warning-bg);
-}
-.session-project-landing.is-handed-back .landing-head-right {
-  color: var(--text-2);
-}
-.session-project-landing a.spl-primary {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-/* b ①: the window's card while its own task's session holds it — the head in purple, a person for the mark. */
-.landings-window-card.is-fixing .landings-window-status-title,
-.landings-window-card.is-fixing .landings-window-status-icon {
-  color: var(--fixing);
-}
-.landing-fix-who b {
-  color: var(--text-1);
-  font-weight: 600;
-}
-.landing-fix-who .anticon {
-  color: var(--fixing);
-}
-/* c ①: what the session said last, as it said it, on the hand-back card. */
-.landing-fix-quote {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 8px 0 2px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--fill-inset);
-  color: var(--text-1);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.landing-fix-quote i {
-  color: var(--text-3);
-  font-size: 12px;
-}
-/* b ②, c ②: revision 42's three rows, between the attempts — the hand-off and the fix in purple, the hand-back grey. */
-.landing-fix-row {
-  margin: 2px 0;
-  padding: 0 12px;
-}
-.landing-fix-row .landing-fix-glyph {
-  color: var(--fixing);
-}
-.landing-fix-row.is-returned-to-coordinator .landing-fix-glyph {
-  color: var(--text-3);
-}
-.landing-fix-row code {
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--fill-inset);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 0.92em;
-}
-/* b ③: who decides, while a landing is in its own task's session's hands — a line of its own under the footer's words,
-   so a narrow window wraps it rather than cutting it. */
-.landing-page-foot-line.has-decisions {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  white-space: normal;
-}
-.landing-page-foot-decisions {
-  flex-basis: 100%;
-  padding-left: 21px;
-}
-.landings-window-card.is-fixing .landings-window-status-icon {
-  background: var(--fixing-bg);
 }
 /* d ①: Open items' group for failures their task's own session is fixing — purple, waiting on nobody. */
 .project-open-items-group.is-fixing {
@@ -34281,7 +33205,6 @@ td > .routing-report-tier + .model-routing-flag {
 .landing-pr-actions { display: flex; gap: 12px; font-size: 12px; }
 .landing-pr-tip { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 10px; font-size: 12px; border-radius: 8px; background: var(--brand-tint); border: 1px solid var(--brand-border); }
 .landing-pr-tip button { border: 0; background: none; cursor: pointer; color: var(--text-secondary); }
-.landings-window-entry > .landing-pr { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); }
 
 /* ---- Panels on a canvas (owner 2026-11-26, docs/mocks/right-column-window board 02, C) ----
    Above the phone/drawer breakpoint the window is a grey canvas that is always there; the nav sits on

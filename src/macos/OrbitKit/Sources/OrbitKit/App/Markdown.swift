@@ -17,13 +17,17 @@ public struct MarkdownListItem: Equatable, Sendable {
     /// box marker, so without this an unchecked item is indistinguishable from a checked one — the
     /// state web draws as an `<input type="checkbox" disabled>`.
     public var checkbox: Bool?
+    /// True for a 2nd+ continuation paragraph inside the same loose list item (rendered indented
+    /// under the item's text without a bullet or number of its own).
+    public var continuation: Bool
 
-    public init(indent: Int, ordered: Bool, number: Int?, text: String, checkbox: Bool? = nil) {
+    public init(indent: Int, ordered: Bool, number: Int?, text: String, checkbox: Bool? = nil, continuation: Bool = false) {
         self.indent = indent
         self.ordered = ordered
         self.number = number
         self.text = text
         self.checkbox = checkbox
+        self.continuation = continuation
     }
 }
 
@@ -217,16 +221,24 @@ private func listBlocks(_ list: ListItemContainer) -> [MarkdownBlock] {
                             trailingBlocks.append(contentsOf: parts)
                         }
                     } else {
-                        trailingBlocks.append(contentsOf: parts.filter {
-                            if case .image = $0 { return true }
-                            return false
-                        })
+                        for part in parts {
+                            if case .paragraph(let text) = part, trailingBlocks.isEmpty {
+                                pending.append(MarkdownListItem(indent: depth, ordered: ordered, number: nil,
+                                                                text: text, checkbox: nil, continuation: true))
+                            } else {
+                                trailingBlocks.append(part)
+                            }
+                        }
                     }
-                } else if !assignedText {
-                    let text = trimTrailingNewline(child.format())
-                    pending.append(MarkdownListItem(indent: depth, ordered: ordered, number: number,
-                                                    text: text, checkbox: checkbox))
-                    assignedText = true
+                } else {
+                    if !assignedText {
+                        let text = trimTrailingNewline(child.format())
+                        pending.append(MarkdownListItem(indent: depth, ordered: ordered, number: number,
+                                                        text: text, checkbox: checkbox))
+                        assignedText = true
+                    } else {
+                        trailingBlocks.append(contentsOf: blocks(from: child))
+                    }
                 }
             }
             if !assignedText {

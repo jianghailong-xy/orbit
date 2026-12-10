@@ -21,7 +21,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,7 +50,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
@@ -171,7 +169,6 @@ import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.navigation.*
 import io.orbitd.android.text.*
-import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.dismissKeyboardOnTap
 import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.ui.typingFold
@@ -1584,9 +1581,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     WorktreeBar(worktree, sending = composerState.waiting || composerState.busy, open = openLink) } }
                 MainCheckoutSheets(mainCheckout, isolated = sessionDetail?.string("isolationStatus") == "worktree", sessionBranch = sessionDetail?.string("branch"),
                     sessionTitle = sessionDetail?.string("title"))
-                // The landing this conversation's work fed, at the session's own bottom (owner 2026-10-19, board v4 06 e).
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SourceLandingChip(queuedDetail ?: detail) {
-                    open(OrbitRoute(Destination.SESSION, it)) } }
                 // Board 02 ② and ⑤: the coordinator's handoff while it is written, and when it failed, right above the composer.
                 val handoff = CoordinatorHandoff.outgoing(detail)
                 // Its next state comes after the note turn has ended, when nothing else reads a session that is not live: read it
@@ -1638,7 +1632,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
         if (!state.denied) CardReviewSheet(cards, reviewStates, openLink, discussCard)
         if (!state.denied) CrossingReviewSheet(crossingStore, coordinated, route.id)
-        if (!state.denied) CardReceiptSheet(cards, openLanding = { open(OrbitRoute(Destination.SESSION, it)) })
+        if (!state.denied) CardReceiptSheet(cards)
         if (!state.denied) EvidenceFilesSheet(cards)
         if (settings && !state.denied) SessionSettingsPage(state.session, api, handle.account.server, data.tags,
             state.session?.fresh == true && data.fresh, openLink, { app.realtime.refreshDirectory(); app.realtime.refreshSession() }) { settings = false }
@@ -1700,35 +1694,6 @@ internal fun Modifier.fadesIntoComposerBand(): Modifier = graphicsLayer { compos
             topLeft = Offset(0f, size.height - fade), size = Size(size.width, fade), blendMode = BlendMode.DstIn)
     }
 
-/**
- * The landing this conversation's work fed, at the session's own bottom (owner 2026-10-19, board v4 06 e): a derived label, not a
- * turn — the source session did the work, the platform lands it, and the label opens the landing session where every attempt is read.
- * `Landing · checking ›`, `On project/x ✓ ›`, `Landing · checks failed ›`. Absent from a session that produced no landing work, and
- * from a server that predates the field.
- */
-@Composable
-internal fun SourceLandingChip(detail: JsonObject?, open: (String) -> Unit) {
-    val source = detail?.obj("sourceLanding") ?: return
-    val summary = SessionProjectLandings.LandingSummary(source.text("landingSessionId").orEmpty(), subject = source.text("subject"),
-        state = source.text("state"), phase = source.text("phase"), settledAs = source.text("settledAs"), targetRef = source.text("targetRef"))
-    if (summary.landingSessionId.isEmpty()) return
-    val label = SessionProjectLandings.sourceLabel(summary) ?: return
-    val ink = when (label.tone) {
-        "run" -> MaterialTheme.colorScheme.primary
-        "landed" -> LocalOrbitColors.current.success
-        "failed" -> LocalOrbitColors.current.needsYou
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
-        Row(Modifier.background(ink.copy(alpha = 0.12f), RoundedCornerShape(50))
-            .clickable(role = Role.Button) { open(summary.landingSessionId) }.padding(horizontal = 10.dp, vertical = 5.dp)
-            .testTag("source-landing"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            // The moving state wears the ring (board 06 e; web's spinner Glyph, iOS's arrow.triangle.2.circlepath): static, and silent to TalkBack.
-            if (label.tone == "run") Icon(painterResource(R.drawable.ic_sync), null, Modifier.size(14.dp).testTag("source-landing:ring"), tint = ink)
-            Text("${label.text} ›", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1)
-        }
-    }
-}
 
 /** Every picture a reader can page through in transcript order: image attachments, Markdown inline images and image-file links,
  * tool-result images, and live streaming drafts (mirrors OrbitKit `SessionPreviewImages`). */

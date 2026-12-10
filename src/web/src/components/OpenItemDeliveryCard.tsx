@@ -167,8 +167,6 @@ export function OpenItemDeliveryCard({
   // The landing this attempt belongs to (§2.9 LS6, board v4 06 b): the third link, AFTER the two
   // main's card already had — the failed session stays where it was, and the landing is where the
   // attempt is read step by step. A delivery whose item recorded no landing draws nothing.
-  const landingPublic = card.landingSessionId ? routeId(card.landingSessionId) : null;
-  const landingHref = landingPublic ? `/sessions/${encodeURIComponent(landingPublic)}` : null;
   return (
     <div className="oic-wrap">
       {/* `data-orbit-round`: Orbit opened this round, so the sticky bar at the top of the transcript
@@ -224,7 +222,6 @@ export function OpenItemDeliveryCard({
           )}
             {taskHref && <AppLink to={taskHref}>Open the task ↗</AppLink>}
             {sessionHref && <AppLink to={sessionHref}>Open the failed session ↗</AppLink>}
-            {landingHref && <AppLink to={landingHref}>Open the landing ↗</AppLink>}
         </div>
         {ts ? <div className="oic-meta">{`${SENT_TO_COORDINATOR} · ${relTime(ts)}`}</div> : null}
         {undelivered && (

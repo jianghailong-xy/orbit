@@ -240,7 +240,7 @@ class CandidateLandingsAndFixCardTest {
             compose.activity.setContent {
                 OrbitTheme(darkTheme = false) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        LandingFixCardView(card, event = null, open = {})
+                        LandingFixCardView(card, event = null)
                     }
                 }
             }

@@ -331,8 +331,8 @@ final class LandingSessionDecodingTests: XCTestCase {
         XCTAssertEqual(source.landingSessionId, "landing-1")
         XCTAssertEqual(source.state, "RUNNING")
         XCTAssertEqual(source.phase, "CHECK")
-        let label = try XCTUnwrap(SessionProjectLandings.sourceLabel(source))
-        XCTAssertEqual(label.text, "Landing · checking")
-        XCTAssertEqual(label.tone, "run")
+        let slot = try XCTUnwrap(SessionProjectLandings.sourceSlot(source, membership: nil))
+        XCTAssertEqual(slot.text, "Landing · checking")
+        XCTAssertEqual(slot.kind, .running)
     }
 }
