@@ -3597,7 +3597,7 @@ button.toast--pill:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 /* View + tag menu. Names the current view rather than showing a bare icon, so the list is
    never silently scoped; tinted once it's off its defaults so a narrowed list is explained. */
@@ -3682,6 +3682,7 @@ button.toast--pill:focus-visible {
 .session-row.active {
   background: var(--brand-tint);
   --session-menu-surface: var(--brand-tint);
+  border-bottom-color: transparent;
 }
 .session-row.active:hover {
   background: var(--brand-tint-hover);
@@ -5594,7 +5595,7 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
+  min-height: 64px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--bg-hover);
   cursor: pointer;
@@ -5792,6 +5793,7 @@ button.toast--pill:focus-visible {
   flex: 1;
   min-width: 0;
   font-size: 14px;
+  font-weight: 500;
   color: var(--text-1);
   line-height: 1.35;
   white-space: nowrap;
