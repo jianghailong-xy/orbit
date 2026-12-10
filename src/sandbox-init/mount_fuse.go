@@ -87,15 +87,16 @@ func childPath(parent mountPath, name string) (mountPath, unix.Errno) {
 }
 
 type mountHandle struct {
-	n         *mountNode
-	append    bool
-	released  bool
-	dir       []dirName
-	nextRead  uint64
-	aheadNext uint64               // where this reader's read-ahead goes on from
-	ahead     map[uint64]*mountRPC // read-ahead in flight, by aheadSlot
-	held      []heldChunk          // replies only this handle may use (mount_read.go)
-	dirBytes  int64
+	n          *mountNode
+	append     bool
+	released   bool
+	dir        []dirName
+	nextRead   uint64
+	aheadNext  uint64               // where this reader's read-ahead goes on from
+	ahead      map[uint64]*mountRPC // read-ahead in flight, by aheadSlot
+	held       []heldChunk          // replies only this handle may use (mount_read.go)
+	dirBytes   int64
+	pendingErr unix.Errno // runner refusal errno to surface on close (FLUSH) or fsync
 }
 
 type dirName struct {
@@ -128,7 +129,7 @@ func (d *mountDaemon) release(fh uint64) {
 }
 
 func (n *mountNode) statIno() uint64 {
-	if n.Gen.ID.Ino != 0 {
+	if !n.pinIno && n.Gen.ID.Ino != 0 {
 		return n.Gen.ID.Ino
 	}
 	return n.ino
@@ -329,6 +330,11 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 	case fLink:
 		return nil, unix.EPERM
 	case fFlush:
+		if len(p) >= 8 {
+			if e := d.takeHandleError(native.Uint64(p)); e != 0 {
+				return nil, e
+			}
+		}
 		return nil, 0
 	case fRelease, fReleasedir:
 		if len(p) < 8 {
@@ -337,8 +343,14 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		d.release(native.Uint64(p))
 		return nil, 0
 	case fRead: // waits for freshness only to answer from what the daemon holds (mount_read.go)
-	case fLookup, fGetattr, fReadlink, fAccess, fOpendir, fReaddir, fOpen, fStatfs, fSetattr:
+	case fLookup, fGetattr, fReadlink, fAccess, fOpendir, fReaddir, fOpen, fStatfs:
 		if !rootGetattrCached {
+			if e := d.fresh(k); e != 0 {
+				return nil, e
+			}
+		}
+	case fSetattr:
+		if !d.writeBehind {
 			if e := d.fresh(k); e != 0 {
 				return nil, e
 			}
@@ -351,7 +363,7 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 	if n == nil {
 		return nil, unix.ESTALE
 	}
-	if n.gone && k.op != fRead {
+	if n.gone && k.op != fRead && k.op != fFsync && k.op != fFsyncdir {
 		return nil, unix.ESTALE
 	}
 	path := n.path()
@@ -404,6 +416,15 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		return nil, 0
 	case fReadlink:
 		if !trusted {
+			if target := d.pendingJournalSeqFor(path, false); target > 0 {
+				if e := d.drainJournal(k, target); e != 0 {
+					return nil, e
+				}
+				if n.gone {
+					return nil, unix.ESTALE
+				}
+				b.Path, b.ID = n.path(), n.Gen.ID
+			}
 			r, e := d.request(k, opReadlink, b, rpcOptions{})
 			if e != 0 {
 				return nil, e
@@ -420,6 +441,9 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 			return nil, unix.EROFS
 		}
 		b.OpenTruncate = flags&unix.O_TRUNC != 0
+		if b.OpenTruncate && d.writeBehind && trusted {
+			return d.writeBehindOpenTruncate(k, n, b, flags)
+		}
 		if b.OpenTruncate || !trusted {
 			if _, e := d.attrsRequest(k, opOpen, b, n); e != 0 {
 				return nil, e
@@ -452,6 +476,20 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 			if n.local {
 				return nil, 0
 			}
+			if d.writeBehind {
+				if e := d.drainJournal(k, d.journalSeq); e != 0 {
+					return nil, e
+				}
+				if e := d.takeHandleError(native.Uint64(p)); e != 0 {
+					return nil, e
+				}
+				if n.gone {
+					return nil, unix.ESTALE
+				}
+				b.Path, b.ID = n.path(), n.Gen.ID
+			} else if n.gone {
+				return nil, unix.ESTALE
+			}
 			_, e := d.request(k, op, b, rpcOptions{})
 			return nil, e
 		}
@@ -469,6 +507,9 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 			return nil, unix.EIO
 		}
 		b.Data, b.Append = p[40:], h.append
+		if d.writeBehind {
+			return d.writeBehindWrite(k, h, b)
+		}
 		at := d.now()
 		r, e := d.request(k, opWrite, b, rpcOptions{chunk: func(r *replyBody) { d.wrote(n, b, r, at) }})
 		if e != 0 {
@@ -487,7 +528,20 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 				return nil, e
 			}
 		}
-		s := d.statfs
+		s := *d.statfs
+		if d.writeBehind {
+			usedBlocks := uint64(max(d.journalGrowBytes+d.journalNewEntries*4096, 0)+4095) / 4096
+			if usedBlocks >= s.Bfree {
+				s.Bfree = 0
+			} else {
+				s.Bfree -= usedBlocks
+			}
+			if usedFiles := uint64(max(d.journalNewEntries, 0)); usedFiles >= s.Ffree {
+				s.Ffree = 0
+			} else {
+				s.Ffree -= usedFiles
+			}
+		}
 		out := make([]byte, 80)
 		for i, v := range []uint64{s.Blocks, s.Bfree, s.Bfree, s.Files, s.Ffree} {
 			native.PutUint64(out[8*i:], v)
@@ -504,6 +558,15 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 }
 
 func (d *mountDaemon) attrsRequest(k *fuseCall, op uint16, b *requestBody, n *mountNode) (*replyBody, unix.Errno) {
+	if target := d.pendingJournalSeqFor(b.Path, false); target > 0 {
+		if e := d.drainJournal(k, target); e != 0 {
+			return nil, e
+		}
+		if n.gone {
+			return nil, unix.ESTALE
+		}
+		b.Path, b.ID = n.path(), n.Gen.ID
+	}
 	n.createTrunc = false
 	r, e := d.request(k, op, b, rpcOptions{chunk: func(r *replyBody) {
 		if !n.gone {
@@ -516,6 +579,11 @@ func (d *mountDaemon) attrsRequest(k *fuseCall, op uint16, b *requestBody, n *mo
 }
 
 func (d *mountDaemon) remoteLookup(k *fuseCall, p mountPath) (*mountNode, unix.Errno) {
+	if target := d.pendingJournalSeqFor(p, false); target > 0 {
+		if e := d.drainJournal(k, target); e != 0 {
+			return nil, e
+		}
+	}
 	var n *mountNode
 	_, e := d.request(k, opLookup, &requestBody{Parent: p[:len(p)-1], Name: p[len(p)-1]}, rpcOptions{chunk: func(r *replyBody) {
 		n = d.cache.put(p, *r.Entry, false, false)
@@ -574,6 +642,14 @@ func (d *mountDaemon) lookup(k *fuseCall, parent *mountNode, cp mountPath) (*mou
 func (d *mountDaemon) loadDir(k *fuseCall, n *mountNode, listing *mountHandle) unix.Errno {
 	if n.local {
 		return 0
+	}
+	if target := d.pendingJournalSeqFor(n.path(), true); target > 0 {
+		if e := d.drainJournal(k, target); e != 0 {
+			return e
+		}
+		if n.gone {
+			return unix.ESTALE
+		}
 	}
 	// Concurrent name lookups can use the same LISTDIR, including its final chunk.
 	if listing == nil && n.loading > 0 {

@@ -63,8 +63,9 @@ func readMountFrames(r io.Reader) ([]byte, error) {
 
 // mountFeatures are the additions to contract v1 this daemon reads, announced in `mounted` for the
 // runner, which uses one only when it is named here. "mkdir-generation": a MKDIR or SYMLINK reply may
-// carry the new object's generation after its attributes.
-var mountFeatures = []string{"mkdir-generation"}
+// carry the new object's generation after its attributes. "write-behind": W3 bounded journal with
+// pipelined mutations and DRAIN.
+var mountFeatures = []string{"mkdir-generation", "write-behind"}
 
 func mountControl(w io.Writer, v any) error {
 	b, err := json.Marshal(v)
@@ -84,7 +85,8 @@ type ctlMountStream struct {
 type mountCtlOps interface {
 	start(string, *openBody, []byte) (*ctlMountStream, error)
 	attach(string) (net.Conn, error)
-	unmount(string) error
+	unmount(string) ([]unappliedEntry, error)
+	lost(string) []unappliedEntry
 	// direct asks the daemon for its direct listener's port, opening it first (plan §6.13).
 	direct(string) (int, error)
 }
@@ -108,8 +110,13 @@ func ctlMountCommand(op string, args []string, in io.Reader, out, stderr io.Writ
 		if len(args) > 1 || id != "" && !validMountID(id) {
 			return fail(fmt.Errorf("invalid mount id"))
 		}
-		if err := system.unmount(id); err != nil {
+		unapplied, err := system.unmount(id)
+		if err != nil {
 			return fail(err)
+		}
+		if len(unapplied) > 0 {
+			b, _ := json.Marshal(map[string]any{"unapplied": unapplied})
+			_, _ = out.Write(append(b, '\n'))
 		}
 		return 0
 	}
@@ -135,7 +142,13 @@ func ctlMountCommand(op string, args []string, in io.Reader, out, stderr io.Writ
 		}
 		c, err := system.attach(id)
 		if errors.Is(err, errMountGone) {
-			_ = mountControl(out, map[string]any{"end": map[string]string{"reason": "lost", "message": err.Error()}})
+			unapplied := system.lost(id)
+			msg := err.Error()
+			endObj := map[string]any{"reason": "lost", "message": formatEndWithUnapplied(msg, unapplied)}
+			if len(unapplied) > 0 {
+				endObj["unapplied"] = unapplied
+			}
+			_ = mountControl(out, map[string]any{"end": endObj})
 			return 0
 		}
 		if err != nil {

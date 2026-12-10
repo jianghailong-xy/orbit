@@ -198,6 +198,40 @@ func mountedWorktrees(vol, rootfs string, m []mountEntry, alive func(int, string
 	return out
 }
 
+func lostRecordFile(dir *os.File, id string, flags int) (*os.File, error) {
+	if !validMountID(id) {
+		return nil, fmt.Errorf("invalid mount id")
+	}
+	fd, err := unix.Openat(int(dir.Fd()), id+".lost.json", flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), id+".lost")
+	s, err := f.Stat()
+	if err != nil || !s.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("invalid lost mount record")
+	}
+	return f, nil
+}
+
+func readLostRecord(dir *os.File, id string) []unappliedEntry {
+	f, err := lostRecordFile(dir, id, unix.O_RDONLY)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 4<<20))
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	var out []unappliedEntry
+	if json.Unmarshal(b, &out) != nil {
+		return nil
+	}
+	return out
+}
+
 func clearRunMountRecords(vol string) error {
 	dir, err := openRecords(vol)
 	if err != nil {
@@ -209,6 +243,10 @@ func clearRunMountRecords(vol string) error {
 		return err
 	}
 	for _, name := range names {
+		if id, ok := strings.CutSuffix(name, ".lost.json"); ok && validMountID(id) {
+			_ = unix.Unlinkat(int(dir.Fd()), name, 0)
+			continue
+		}
 		if id, ok := strings.CutSuffix(name, ".json"); ok && validMountID(id) {
 			if err := unix.Unlinkat(int(dir.Fd()), name, 0); err != nil {
 				return err

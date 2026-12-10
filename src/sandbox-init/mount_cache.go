@@ -25,10 +25,13 @@ type mountNode struct {
 	extents                                                            map[uint64]*list.Element
 	kernelUntil                                                        time.Time
 	listed, partial, gone, local, localParent, createTrunc, createEcho bool
-	// own: the extents are bytes the sandbox wrote and the runner acknowledged (plan A7). They
-	// stand for the file under its unsettled generation; the settled CHANGE of that same
-	// generation makes them ordinary cached contents.
-	own bool
+	// own: the extents are bytes the sandbox wrote and the runner acknowledged (plan A7), or
+	// journalled writes not yet acknowledged under W3. They stand for the file under its
+	// unsettled generation; the settled CHANGE of that same generation makes them ordinary cached contents.
+	own            bool
+	journalPending int        // unacknowledged W3 journal entries touching this node
+	pinIno         bool       // keep n.ino as st_ino even after runner assigns Gen.ID.Ino
+	pendingErr     unix.Errno // runner refusal errno to surface at next fsync/close
 }
 
 // sameContents reports whether two generations describe the same contents: everything but the
@@ -352,7 +355,7 @@ func (c *mountCache) cached(n *mountNode, off uint64, count uint32) ([]byte, boo
 }
 
 func (c *mountCache) collect(n *mountNode) {
-	if n.refs != 0 || n.open != 0 || n == c.root {
+	if n.refs != 0 || n.open != 0 || n.journalPending != 0 || n == c.root {
 		return
 	}
 	delete(c.nodes, n.ino)
@@ -402,7 +405,7 @@ func (c *mountCache) evict(n, protect *mountNode) {
 	for _, child := range n.children {
 		c.evict(child, protect)
 	}
-	if len(n.children) != 0 || n.refs != 0 || n.open != 0 {
+	if len(n.children) != 0 || n.refs != 0 || n.open != 0 || n.journalPending != 0 {
 		return
 	}
 	n.parent.partial = true
@@ -563,7 +566,7 @@ func (c *mountCache) resetTree() {
 			if ch.local || ch.localParent {
 				continue
 			}
-			if ch.refs == 0 && ch.open == 0 && len(ch.children) == 0 {
+			if ch.refs == 0 && ch.open == 0 && ch.journalPending == 0 && len(ch.children) == 0 {
 				c.remove(ch)
 			} else {
 				c.unseen[ch] = true

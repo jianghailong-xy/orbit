@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -149,7 +150,8 @@ type mountRPC struct {
 	rpcOptions
 	sent, canceled, done bool
 	reply                *replyBody
-	at                   time.Time // queued for the stream (mount_stats.go)
+	at                   time.Time     // queued for the stream (mount_stats.go)
+	journal              *journalEntry // non-nil for W3 write-behind journalled mutations
 }
 
 func (r *mountRPC) mutating() bool {
@@ -200,13 +202,31 @@ type mountDaemon struct {
 	heldBytes                              int64 // in handles' read buffers
 	directMu                               sync.Mutex
 	directLn                               net.Listener // the direct path's listener, once a grant opened it (§6.13)
+
+	// W3 write-behind state (mount_journal.go)
+	writeBehind       bool
+	journalMaxOps     int
+	journalMaxBytes   int64
+	journal           []*journalEntry
+	journalNext       int
+	journalSeq        uint64
+	journalBytes      int64
+	journalGrowBytes  int64
+	journalNewEntries int64
+	pendingPaths      map[string]int
+	pendingDrains     []pendingDrain
+	excludes          []daemonExclude
+	lostFile          *os.File
+	unapplied         []unappliedEntry
 }
 
 func newMountDaemon(id [16]byte, o openBody, limit int64) *mountDaemon {
 	d := &mountDaemon{id: id, open: o, now: time.Now, cache: newMountCache(limit), epoch: 1, nextID: 1, down: downRate{bps: 16e6},
 		reqs: make(map[uint64]*mountRPC), unanswered: make(map[uint64]bool), active: make(map[uint64]*fuseCall),
 		handles: make(map[uint64]*mountHandle), pings: make(map[int64]time.Time), ready: make(chan struct{}),
-		end: make(chan struct{}), proofs: make(chan struct{}, 4)}
+		end: make(chan struct{}), proofs: make(chan struct{}, 4),
+		journalMaxOps: journalMaxOpsDefault, journalMaxBytes: journalMaxBytesDefault,
+		pendingPaths: make(map[string]int), excludes: parseDaemonExcludes(o.Excludes)}
 	d.cond = sync.NewCond(&d.mu)
 	d.cache.addLocals(o.Locals)
 	d.stats.started, d.stats.memoryLimit = time.Now(), limit
@@ -232,7 +252,7 @@ func (d *mountDaemon) send(m mountMessage) {
 	if d.stream == nil {
 		return
 	}
-	if len(d.stream.queue) >= 128 {
+	if len(d.stream.queue) >= d.streamQueueLimit() {
 		d.disconnect(d.stream)
 		return
 	}
@@ -251,6 +271,7 @@ func (d *mountDaemon) disconnect(st *mountStream) {
 	d.lost = d.now()
 	d.confirmed = time.Time{}
 	clear(d.pings)
+	d.pendingDrains = nil
 	d.cond.Broadcast()
 }
 
@@ -259,6 +280,11 @@ func (d *mountDaemon) endLocked(reason uint8, message string) {
 		return
 	}
 	d.ended = true
+	d.unapplied = d.collectUnappliedLocked()
+	d.persistUnappliedLocked()
+	if len(d.unapplied) > 0 {
+		message = formatEndWithUnapplied(message, d.unapplied)
+	}
 	if d.stream != nil {
 		d.stream.queue = nil
 		d.stream.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
@@ -274,7 +300,7 @@ func (d *mountDaemon) terminate() {
 	if d.drainUntil.IsZero() {
 		d.drainUntil = d.now().Add(mountDrain)
 	}
-	if len(d.reqs) == 0 {
+	if len(d.reqs) == 0 && len(d.journal) == 0 {
 		d.endLocked(1, "The mount was unmounted.")
 	}
 	d.cond.Broadcast()
@@ -339,6 +365,7 @@ func (d *mountDaemon) attach(c net.Conn, epoch uint64) *mountStream {
 			d.send(mountMessage{Type: msgTypeCancel, Body: &struct{}{}, ID: id})
 		}
 	}
+	d.pumpJournal()
 	go d.writer(st)
 	go d.reader(st)
 	d.cond.Broadcast()
@@ -374,7 +401,7 @@ func (d *mountDaemon) tick() {
 	switch {
 	case d.ended:
 		return
-	case !d.drainUntil.IsZero() && (len(d.reqs) == 0 || !now.Before(d.drainUntil)):
+	case !d.drainUntil.IsZero() && (len(d.reqs) == 0 && len(d.journal) == 0 || !now.Before(d.drainUntil)):
 		d.endLocked(1, "The mount was unmounted.")
 	case d.expired(now):
 		d.endLocked(2, "The runner did not reattach within the mount's time limit.")
@@ -422,7 +449,7 @@ func (d *mountDaemon) fresh(k *fuseCall) unix.Errno {
 }
 
 func (d *mountDaemon) roomFor(r *mountRPC) bool {
-	if len(d.reqs) >= 32 || r.mutating() && len(d.window) >= idTableWindow {
+	if len(d.reqs) >= d.maxInFlight() || r.mutating() && len(d.window) >= d.idWindow() {
 		return false
 	}
 	var writes, loads, bytes int
@@ -599,6 +626,9 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 		d.seq = m.Seq
 		if m.Type == msgTypeChange {
 			for _, ch := range m.Body.(*changeBody).Changes {
+				if d.hasPendingPath(ch.Path) {
+					continue
+				}
 				c.applyChange(ch)
 			}
 			c.addLocals(d.open.Locals)
@@ -636,6 +666,8 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 				}
 			})
 		}
+	case msgTypeDrain:
+		d.handleDrainMessage(st, m.ID)
 	case msgTypeReply:
 		r := d.reqs[m.ID]
 		if r == nil {
@@ -667,6 +699,9 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 			delete(d.reqs, m.ID)
 			r.done, r.reply = true, b
 			d.stats.answered(r)
+			if r.journal != nil {
+				d.finishJournalEntry(r.journal, b)
+			}
 		}
 	case msgTypeEnd:
 		b := m.Body.(*endBody)

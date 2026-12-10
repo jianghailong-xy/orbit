@@ -119,6 +119,12 @@ func mountDaemonMain(args []string) error {
 	}
 	defer ln.Close()
 	d := newMountDaemon(mountID(args[0]), *open, limit)
+	if lost := os.NewFile(6, "mount lost"); lost != nil {
+		if st, err := lost.Stat(); err == nil && st.Mode().IsRegular() {
+			d.lostFile = lost
+			defer lost.Close()
+		}
+	}
 	d.accessEnosys = mountAccessEnosys == "true"
 	r.Memory.BudgetBytes = d.cache.treeBudget + d.cache.dataBudget + 20<<20
 	save := func() {

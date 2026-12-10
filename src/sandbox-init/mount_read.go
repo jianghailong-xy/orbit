@@ -83,7 +83,7 @@ type bulkGroup struct {
 func (d *mountDaemon) bulkGroups(n *mountNode) []bulkGroup {
 	candidates := []*mountNode{n}
 	for name, ch := range n.parent.children {
-		if name <= n.Name || ch.Kind != entryServed || ch.Type != objTypeFile || ch.Attrs.Size > smallFile || !ch.Gen.Settled || len(ch.extents) != 0 || !d.cache.trusted(ch.path()) {
+		if name <= n.Name || ch.Kind != entryServed || ch.Type != objTypeFile || ch.Attrs.Size > smallFile || !ch.Gen.Settled || ch.journalPending > 0 || len(ch.extents) != 0 || !d.cache.trusted(ch.path()) {
 			continue
 		}
 		candidates = append(candidates, ch)
@@ -222,6 +222,15 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 	if n.gone {
 		return nil, unix.ESTALE
 	}
+	if target := d.pendingJournalSeqFor(n.path(), false); target > 0 {
+		if e := d.drainJournal(k, target); e != 0 {
+			return nil, e
+		}
+		if n.gone {
+			return nil, unix.ESTALE
+		}
+		b.Path, b.ID = n.path(), n.Gen.ID
+	}
 	d.stats.cacheMisses++
 	if shared && n.Attrs.Size <= smallFile {
 		data, ok, e := d.bulk(k, n, b.Offset, b.Size)
@@ -266,7 +275,7 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 // and left out when there is none.
 func (d *mountDaemon) readAhead(h *mountHandle, from uint64) {
 	n := h.n
-	if n.gone || n.Attrs.Size <= smallFile || h.released {
+	if n.gone || n.journalPending > 0 || n.Attrs.Size <= smallFile || h.released {
 		return
 	}
 	limit := min(from+uint64(d.aheadDepth()+1)*maxReadSize, n.Attrs.Size)

@@ -110,6 +110,9 @@ func (d *mountDaemon) setattr(k *fuseCall, n *mountNode, p []byte) ([]byte, unix
 	}
 	b.AtimeKind, b.Atime = fuseTime(&b.Valid, setattrAtime, mask&128 != 0, native.Uint64(p[32:]), native.Uint32(p[56:]))
 	b.MtimeKind, b.Mtime = fuseTime(&b.Valid, setattrMtime, mask&256 != 0, native.Uint64(p[40:]), native.Uint32(p[60:]))
+	if d.writeBehind {
+		return d.writeBehindSetattr(k, n, b, path)
+	}
 	var updated *mountNode
 	_, e := d.pathMutation(k, opSetattr, b, path, handle, func(r *replyBody, _ mountFileID) {
 		entry := n.mountProtoEntry
@@ -211,6 +214,9 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 		if d.reservedPath(dst) {
 			return nil, unix.EBUSY
 		}
+	}
+	if d.writeBehind {
+		return d.writeBehindNamed(k, parent, op, b, path, flags)
 	}
 	if op == opRename || op == opUnlink || op == opRmdir {
 		child, e := d.lookup(k, parent, path)

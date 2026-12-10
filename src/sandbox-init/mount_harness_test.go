@@ -55,7 +55,11 @@ func (s *testMountSystem) start(id string, o *openBody, _ []byte) (*ctlMountStre
 func (s *testMountSystem) attach(string) (net.Conn, error) {
 	return net.Dial("unix", s.ln.Addr().String())
 }
-func (s *testMountSystem) unmount(string) error       { s.d.terminate(); return nil }
+func (s *testMountSystem) unmount(string) ([]unappliedEntry, error) {
+	s.d.terminate()
+	return s.d.Unapplied(), nil
+}
+func (s *testMountSystem) lost(string) []unappliedEntry { return s.d.Unapplied() }
 func (s *testMountSystem) direct(string) (int, error) { return s.d.openDirect() }
 
 type testPeer struct {

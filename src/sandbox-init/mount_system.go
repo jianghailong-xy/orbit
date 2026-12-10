@@ -24,6 +24,15 @@ func (systemMountCtl) direct(id string) (int, error) {
 	return askDirect(volRoot, id)
 }
 
+func (systemMountCtl) lost(id string) []unappliedEntry {
+	dir, err := recordsDir(volRoot, false)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	return readLostRecord(dir, id)
+}
+
 func dialMountDaemon(vol, id string) (net.Conn, error) {
 	return dialRecordedDaemon(vol, "@orbit-mount/"+id, id)
 }
@@ -170,6 +179,7 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 		if err = unix.Unlinkat(int(dir.Fd()), r.ID+".json", 0); err != nil {
 			return nil, err
 		}
+		_ = unix.Unlinkat(int(dir.Fd()), r.ID+".lost.json", 0)
 	}
 	record, err := recordFile(dir, id, unix.O_RDWR|unix.O_EXCL|unix.O_CREAT)
 	if err != nil {
@@ -179,11 +189,17 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 	defer func() {
 		if err != nil {
 			_ = unix.Unlinkat(int(dir.Fd()), id+".json", 0)
+			_ = unix.Unlinkat(int(dir.Fd()), id+".lost.json", 0)
 		}
 	}()
+	lost, err := lostRecordFile(dir, id, unix.O_RDWR|unix.O_CREAT|unix.O_TRUNC)
+	if err != nil {
+		return nil, err
+	}
+	defer lost.Close()
 	cmd := exec.Command("/.orbit/init", "__mount-launch", id)
 	cmd.Env = []string{"ORBIT_MOUNT_MEMORY_LIMIT=" + strconv.FormatInt(limit, 10)}
-	cmd.ExtraFiles = []*os.File{child, record, notify}
+	cmd.ExtraFiles = []*os.File{child, record, notify, lost}
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	kill, err := startMountDaemon(cmd, ready, notify, 30*time.Second)
 	if err != nil {
@@ -291,18 +307,18 @@ func startMountDaemon(cmd *exec.Cmd, ready, notify *os.File, wait time.Duration)
 	return kill, nil
 }
 
-func (systemMountCtl) unmount(id string) error {
+func (systemMountCtl) unmount(id string) ([]unappliedEntry, error) {
 	dir, err := openRecords(volRoot)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer dir.Close()
 	if err = unix.Flock(int(dir.Fd()), unix.LOCK_EX); err != nil {
-		return err
+		return nil, err
 	}
 	rs, err := records(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, r := range rs {
 		if id != "" && id != r.ID {
@@ -310,18 +326,25 @@ func (systemMountCtl) unmount(id string) error {
 		}
 		if daemonAlive(r.PID, r.ID) {
 			if err = signalMountDaemon(r); err != nil {
-				return err
+				return nil, err
 			}
 		}
+		unapplied := readLostRecord(dir, r.ID)
+		_ = unix.Unlinkat(int(dir.Fd()), r.ID+".lost.json", 0)
 		if err = enterMountRoot(); err != nil {
-			return err
+			return unapplied, err
 		}
 		if err = detachWorktree(); err != nil {
-			return err
+			return unapplied, err
 		}
-		return unix.Unlinkat(int(dir.Fd()), r.ID+".json", 0)
+		return unapplied, unix.Unlinkat(int(dir.Fd()), r.ID+".json", 0)
 	}
-	return nil // idempotent; a late unmount of an old id never touches the new mount
+	if id != "" {
+		unapplied := readLostRecord(dir, id)
+		_ = unix.Unlinkat(int(dir.Fd()), id+".lost.json", 0)
+		return unapplied, nil
+	}
+	return nil, nil // idempotent; a late unmount of an old id never touches the new mount
 }
 
 func signalMountDaemon(r mountRecord) error {
