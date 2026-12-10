@@ -423,7 +423,7 @@ var orbitCLIAllowlistExclusions = map[string]orbitCLIAllowlistExclusion{
 	"register":      {allowlistHumanOnly, "registers this machine as a runner, approved in a person's browser"},
 	"unregister":    {allowlistHumanOnly, "deletes this runner and its local config"},
 	"token":         {allowlistHumanOnly, "mints, lists and revokes credentials for headless processes: a credential is the owner's to hand out"},
-	"resume":        {allowlistHumanOnly, "reopens a session in the interactive Orbit terminal client"},
+	"resume":        {allowlistHumanOnly, "reopens a session interactively in the engine's CLI"},
 	"host":          {allowlistHumanOnly, "sets the machine up for runners, as root, once per host"},
 	"upgrade":       {allowlistHumanOnly, "force-reinstalls the runner binary the session itself runs on"},
 	"run":           {allowlistHeadlessOnly, "the runner loop: the service manager starts it"},
