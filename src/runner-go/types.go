@@ -927,6 +927,7 @@ type IntegrationCheckResult struct {
 	ExpectedExitCode int    `json:"expectedExitCode"`
 	ExitCode         *int   `json:"exitCode"`
 	TimedOut         bool   `json:"timedOut"`
+	Killed           bool   `json:"killed,omitempty"`
 	DurationMs       int64  `json:"durationMs"`
 	OutputTail       string `json:"outputTail"`
 }
