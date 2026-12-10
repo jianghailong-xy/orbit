@@ -750,7 +750,8 @@ struct ConsoleView: View {
                 // opens over the conversation on a wide shell (owner decision 2026-11-12). With
                 // the flag false (every phone) this is the app's own door, word for word.
                 .environment(\.openURL, OpenURLAction { url in
-                    appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
+                    if appModel.openHtmlPreviewLink(url, sessionID: sessionID) { return .handled }
+                    return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
                 })
                 .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
                     promotionReview = PromotionReviewTarget(id: promotionID)
