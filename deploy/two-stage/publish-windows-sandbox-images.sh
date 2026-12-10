@@ -66,6 +66,40 @@ deb() { # PACKAGE: its version and SHA-256 as image.lock pins them
 }
 pinned() { awk -v k="$1" -v n="$2" '$1 == k && $2 == n { print "sha256:" $3 }' "$lock"; }
 compact() { python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1])), separators=(",", ":")))' "$1"; }
+# The device builds' cache: each bake's COPY (~20 GB), the steps built on it, and the bake's local source. BuildKit keeps
+# a record while a record built on it remains, so a prune filtered on the COPY frees nothing, and the CLI takes one id
+# filter at a time: each record goes by ID, children first. The prunes report on stderr.
+prune_device_cache() {
+  docker builder du --verbose > "$context/cache.txt"
+  python3 -I - "$context/cache.txt" <<'PY' | while read -r id; do docker builder prune -af --filter "id=$id" >&2; done
+import sys
+records, record, field = {}, None, None
+for line in open(sys.argv[1]):
+    line = line.rstrip("\n")
+    if not line.strip():
+        record = field = None
+    elif line.startswith("ID:"):
+        record = records[line[3:].strip()] = {"Parents": []}
+    elif record is not None and field == "Parents" and line.startswith(" - "):
+        record["Parents"].append(line[3:].strip())
+    elif record is not None and ":" in line:
+        field, _, value = (part.strip() for part in line.partition(":"))
+        if field != "Parents":
+            record[field] = value
+children = {}
+for name, record in records.items():
+    for parent in record["Parents"]:
+        children.setdefault(parent, []).append(name)
+for name, record in records.items():
+    if record.get("Type") == "regular" and "COPY --from=orbit-windows-base " in record.get("Description", ""):
+        chain, stack = [], [name]
+        while stack:
+            chain.append(stack.pop())
+            stack += children.get(chain[-1], [])
+        print(*reversed(chain), sep="\n")
+PY
+  docker builder prune -af --filter 'description~=orbit-windows-base' >&2
+}
 
 published=$context/published
 for profile in "$@"; do
@@ -95,7 +129,7 @@ for profile in "$@"; do
     # The registry's copy is the one kept: the local image and the build's ~40 GB of cache go. The bake stays for a
     # rewrap until its directory is deleted.
     docker image rm "$image" >/dev/null
-    docker builder prune -f --filter 'description~=orbit-windows-base' >/dev/null
+    prune_device_cache
   fi
   echo "$profile $(registry_digest "$image")" >> "$published"
 done
