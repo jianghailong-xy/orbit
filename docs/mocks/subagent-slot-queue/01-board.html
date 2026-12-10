@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Design Board — SubAgent Slot Queue Visibility</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-subtle: #f8f9fb;
+    --border: #e5e7eb;
+    --border-strong: #d1d5db;
+    --text: #111827;
+    --text-secondary: #6b7280;
+    --text-tertiary: #9ca3af;
+    --purple: #b833d6;
+    --purple-bg: rgba(184, 51, 214, 0.10);
+    --purple-border: rgba(184, 51, 214, 0.28);
+    --purple-soft: rgba(184, 51, 214, 0.035);
+    --blue: #2563eb;
+    --blue-bg: rgba(37, 99, 235, 0.11);
+    --green: #16a34a;
+    --green-bg: rgba(22, 163, 74, 0.12);
+    --red: #dc2626;
+    --red-bg: rgba(220, 38, 38, 0.10);
+    --amber: #b45309;
+    --amber-bg: rgba(245, 158, 11, 0.13);
+    --amber-border: rgba(217, 119, 6, 0.30);
+    --slate: #64748b;
+    --slate-bg: rgba(100, 116, 139, 0.13);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 32px 64px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .board {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* Header */
+  .board-header {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 26px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .board-header h1 {
+    margin: 0 0 6px;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .board-header p {
+    margin: 0;
+    color: var(--text-secondary);
+    max-width: 740px;
+  }
+  .badge-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .pill.draft { background: var(--purple-bg); border-color: var(--purple-border); color: #86198f; }
+
+  /* Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .panel-head {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-subtle);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--text);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .panel-sub {
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+  .panel-body {
+    padding: 20px;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 900px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+
+  .frame {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .frame.recommended {
+    border-color: var(--purple-border);
+    box-shadow: 0 0 0 1px rgba(184, 51, 214, 0.08);
+  }
+  .frame-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+  }
+  .tag-rec {
+    background: var(--purple-bg);
+    color: #86198f;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 10px;
+    text-transform: uppercase;
+  }
+  .tag-now {
+    background: var(--red-bg);
+    color: var(--red);
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 10px;
+    text-transform: uppercase;
+  }
+  .tag-alt {
+    background: var(--slate-bg);
+    color: var(--slate);
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 10px;
+    text-transform: uppercase;
+  }
+
+  /* Authentic Orbit SubAgent Card */
+  .agent-card {
+    position: relative;
+    padding: 6px 10px 6px 14px;
+    border-left: 3px solid var(--purple);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .agent-card.is-open {
+    background: rgba(17, 24, 39, 0.03);
+    border: 1px solid rgba(17, 24, 39, 0.11);
+    border-left: 3px solid var(--purple);
+    border-radius: 8px;
+    padding: 9px 12px 10px 14px;
+  }
+  .agent-card.is-queued {
+    border-left-color: rgba(184, 51, 214, 0.45);
+  }
+  .card-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 22px;
+  }
+  .chev {
+    color: var(--text-tertiary);
+    font-size: 11px;
+    width: 10px;
+    text-align: center;
+    user-select: none;
+  }
+  .sparkle-ico {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--purple-bg);
+    color: var(--purple);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .agent-label {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 12.5px;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+  .agent-title {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .row-spacer { flex: 1; }
+
+  /* Status Glyphs */
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(107, 114, 128, 0.25);
+    border-top-color: #6b7280;
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+    flex-shrink: 0;
+  }
+  .spinner.accent {
+    border-color: rgba(37, 99, 235, 0.2);
+    border-top-color: var(--blue);
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .clock-ico {
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--slate);
+    flex-shrink: 0;
+  }
+  .check-ico {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--green);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .status-chip {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .status-chip.queued {
+    background: var(--slate-bg);
+    color: #475569;
+  }
+  .status-chip.amber {
+    background: var(--amber-bg);
+    color: var(--amber);
+  }
+
+  /* Identity Line */
+  .indent { padding-left: 37px; }
+  .identity-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .engine-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    padding: 2px 7px 2px 3px;
+    border-radius: 6px;
+    background: var(--blue-bg);
+    color: var(--text);
+  }
+  .engine-chip.claude { background: rgba(217, 119, 87, 0.13); }
+  .engine-mark {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: #2563eb;
+    color: #fff;
+    font-size: 9.5px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .engine-mark.claude { background: #d97757; }
+  .engine-name { font-weight: 600; }
+  .meta-txt {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .fact-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(107, 114, 128, 0.12);
+  }
+
+  /* Third line (live / waiting / ended) */
+  .outcome-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .live-txt {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-style: italic;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wait-txt {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .wait-txt .dot { color: var(--text-tertiary); }
+  .numbers {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .numbers.accent { color: var(--blue); }
+  .link-btn {
+    color: var(--blue);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .amber-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    background: var(--amber-bg);
+    border: 1px solid var(--amber-border);
+    color: #92400e;
+    font-size: 11.5px;
+  }
+
+  /* Opened Detail Box */
+  .detail-box {
+    margin-left: 37px;
+    background: rgba(17, 24, 39, 0.035);
+    border-radius: 6px;
+    padding: 8px 11px;
+    font-size: 11.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .detail-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .btn-stop {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--red);
+    background: rgba(220, 38, 38, 0.08);
+    border: 1px solid rgba(220, 38, 38, 0.22);
+    border-radius: 5px;
+    padding: 2px 8px;
+  }
+
+  /* Agent Group Card */
+  .group-card {
+    border: 1px solid var(--purple-border);
+    border-left: 3px solid var(--purple);
+    background: var(--purple-soft);
+    border-radius: 10px;
+    padding: 10px 12px 4px;
+  }
+  .group-bar {
+    display: flex;
+    gap: 3px;
+    margin: 6px 0 8px 27px;
+  }
+  .seg {
+    height: 4px;
+    border-radius: 999px;
+    flex: 1;
+  }
+  .seg.done { background: var(--green); }
+  .seg.running { background: rgba(184, 51, 214, 0.55); }
+  .seg.queued { background: repeating-linear-gradient(90deg, #94a3b8 0 6px, transparent 6px 9px); background-color: rgba(148, 163, 184, 0.22); }
+  .group-member {
+    border-top: 1px solid rgba(17, 24, 39, 0.08);
+    padding: 8px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  /* Composer Strip */
+  .band-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .band-head {
+    padding: 7px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .band-row {
+    border-top: 1px solid var(--border);
+    padding: 8px 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  /* Runner Popover */
+  .popover {
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgba(17, 24, 39, 0.09);
+    padding: 12px 14px;
+    max-width: 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .pop-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+    font-size: 12.5px;
+  }
+  .slot-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+    display: flex;
+  }
+  .slot-fill { background: var(--purple); width: 100%; }
+  .pop-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .pop-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* Note / Callout */
+  .note {
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .note strong { color: var(--text); }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: var(--surface-subtle);
+    font-weight: 700;
+    color: var(--text-secondary);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: rgba(17, 24, 39, 0.055);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  /* SVG Diagram wrapper */
+  .diagram-wrap {
+    width: 100%;
+    overflow-x: auto;
+    padding: 6px 0;
+  }
+  .diagram-wrap svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .decisions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 900px) { .decisions { grid-template-columns: 1fr; } }
+  .decision {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: var(--surface-subtle);
+  }
+  .decision h4 {
+    margin: 0 0 5px;
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .decision p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+</style>
+</head>
+<body>
+<div class="board">
+
+  <!-- BOARD HEADER -->
+  <div class="board-header">
+    <div>
+      <h1>SubAgent Slot Queue Visibility — Design Board</h1>
+      <p>
+        Making a SubAgent's wait in a full runner's FIFO concurrency pool (e.g., <code>orbit-ws05</code> at <code>2/2</code> slots)
+        visible across Transcript cards, Agent groups, the Agents composer strip, and Runner capacity popovers — without breaking
+        <code>SubagentRunStatus</code> or older runners/clients.
+      </p>
+    </div>
+    <div class="badge-row">
+      <span class="pill draft">Draft for Review</span>
+      <span class="pill">Web · macOS · iOS · Android</span>
+      <span class="pill">runner-go · apiserver</span>
+    </div>
+  </div>
+
+  <!-- PANEL 1: ARCHITECTURE & TWO QUEUES -->
+  <section class="panel">
+    <div class="panel-head">
+      <div class="panel-title"><span class="num">1</span> End-to-End Lifecycle: Start Queue vs. Response Queue</div>
+      <div class="panel-sub">Clarifying the two distinct queues a background SubAgent can wait in</div>
+    </div>
+    <div class="panel-body">
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 1120 315" width="1120" height="315" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+            <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#b833d6"/>
+            </marker>
+            <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a"/>
+            </marker>
+          </defs>
+
+          <!-- Background phase zones -->
+          <rect x="195" y="16" width="265" height="218" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="5 4"/>
+          <text x="210" y="37" font-size="11" font-weight="700" fill="#475569">QUEUE 1 · START / SLOT QUEUE (NEW UI)</text>
+
+          <rect x="745" y="16" width="355" height="218" rx="12" fill="#f0fdf4" stroke="#86efac" stroke-dasharray="5 4"/>
+          <text x="760" y="37" font-size="11" font-weight="700" fill="#15803d">QUEUE 2 · RESPONSE / WAKE QUEUE (EXISTS)</text>
+
+          <!-- Node 1: Created -->
+          <rect x="16" y="76" width="144" height="72" rx="10" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+          <text x="88" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111827">delegate called</text>
+          <text x="88" y="120" text-anchor="middle" font-size="11" fill="#6b7280">SubagentRun row</text>
+          <text x="88" y="135" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" fill="#6b7280">status = RUNNING</text>
+
+          <!-- Node 2: Slot Queue -->
+          <rect x="214" y="62" width="228" height="98" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="1.8"/>
+          <text x="328" y="85" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e293b">Waiting for a free slot</text>
+          <text x="328" y="103" text-anchor="middle" font-size="11" fill="#475569">runner pool.subagentQueue (FIFO)</text>
+          <text x="328" y="121" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" fill="#475569">slotWait: { position, active, limit }</text>
+          <text x="328" y="140" text-anchor="middle" font-size="10.5" fill="#64748b">Remote: claimedAt = null until slot granted</text>
+
+          <!-- Node 3: Executing -->
+          <rect x="498" y="68" width="208" height="86" rx="10" fill="#fdf4ff" stroke="#b833d6" stroke-width="1.8"/>
+          <text x="602" y="93" text-anchor="middle" font-size="12.5" font-weight="700" fill="#86198f">Executing on runner</text>
+          <text x="602" y="111" text-anchor="middle" font-size="11" fill="#6b7280">Slot granted · worktree + engine</text>
+          <text x="602" y="128" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" fill="#86198f">startedAt set · slotWait = null</text>
+          <text x="602" y="143" text-anchor="middle" font-size="10.5" fill="#6b7280">Steps stream · run clock starts here</text>
+
+          <!-- Node 4: Wake Queued -->
+          <rect x="765" y="68" width="154" height="86" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+          <text x="842" y="92" text-anchor="middle" font-size="12" font-weight="700" fill="#111827">Ended · Wake queued</text>
+          <text x="842" y="109" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" fill="#15803d">DONE / FAILED / …</text>
+          <text x="842" y="127" text-anchor="middle" font-size="10.5" fill="#4b5563">"Waiting for the agent</text>
+          <text x="842" y="141" text-anchor="middle" font-size="10.5" fill="#4b5563">to read it · Don't send"</text>
+
+          <!-- Node 5: Read -->
+          <rect x="955" y="76" width="130" height="70" rx="10" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+          <text x="1020" y="102" text-anchor="middle" font-size="12" font-weight="700" fill="#111827">Read by parent</text>
+          <text x="1020" y="120" text-anchor="middle" font-size="10.5" fill="#6b7280">Turn delivered</text>
+          <text x="1020" y="135" text-anchor="middle" font-size="10.5" fill="#6b7280">"read at HH:MM"</text>
+
+          <!-- Stopped / Offline terminal branch under Queue 1 -->
+          <rect x="242" y="252" width="172" height="48" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1.5"/>
+          <text x="328" y="273" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4b5563">STOPPED / INTERRUPTED</text>
+          <text x="328" y="289" text-anchor="middle" font-size="10.5" fill="#6b7280">Never claimed or spawned</text>
+
+          <!-- Arrows -->
+          <!-- Created -> Slot Queue -->
+          <line x1="160" y1="112" x2="212" y2="112" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+          <text x="186" y="104" text-anchor="middle" font-size="10" fill="#64748b">full</text>
+
+          <!-- Created -> Executing bypass (free slot) -->
+          <path d="M 88 148 L 88 216 L 602 216 L 602 156" fill="none" stroke="#b833d6" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-purple)"/>
+          <text x="345" y="209" text-anchor="middle" font-size="10.5" fill="#86198f">Slot free immediately (or 1st local foreground child reusing parent slot)</text>
+
+          <!-- Slot Queue -> Executing -->
+          <line x1="442" y1="112" x2="496" y2="112" stroke="#b833d6" stroke-width="1.8" marker-end="url(#arrow-purple)"/>
+          <text x="469" y="103" text-anchor="middle" font-size="10" fill="#86198f">FIFO</text>
+          <text x="469" y="126" text-anchor="middle" font-size="10" fill="#86198f">drain</text>
+
+          <!-- Slot Queue -> Stopped -->
+          <line x1="328" y1="160" x2="328" y2="250" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+          <text x="392" y="238" text-anchor="middle" font-size="10" fill="#64748b">Stop / target offline</text>
+
+          <!-- Executing -> Wake Queued -->
+          <line x1="706" y1="112" x2="763" y2="112" stroke="#16a34a" stroke-width="1.6" marker-end="url(#arrow-green)"/>
+          <text x="735" y="104" text-anchor="middle" font-size="10" fill="#15803d">ends</text>
+
+          <!-- Wake Queued -> Read -->
+          <line x1="919" y1="112" x2="953" y2="112" stroke="#16a34a" stroke-width="1.6" marker-end="url(#arrow-green)"/>
+        </svg>
+      </div>
+      <div class="note">
+        <strong>Why keep <code>status = 'RUNNING'</code> and model slot-waiting as an additive <code>slotWait</code> sub-state?</strong>
+        Every server sweep (<code>interruptOrphanedSubagentRuns</code>, <code>remoteSubagentHeartbeat</code>, <code>unfiledSubagentWakes</code>,
+        <code>interruptRunsOfOfflineTargets</code>) treats <code>status = 'RUNNING'</code> as "live, non-terminal". Keeping <code>status</code> unchanged and adding
+        <code>slotWait</code> + <code>startedAt</code> mirrors how full sessions already handle <code>enginePhase = 'waiting_for_slot'</code> + <code>slotWait</code>,
+        with full backward compatibility for older runners and clients.
+      </div>
+    </div>
+  </section>
+
+  <!-- PANEL 2: SINGLE SUBAGENT CARD -->
+  <section class="panel">
+    <div class="panel-head">
+      <div class="panel-title"><span class="num">2</span> Transcript Card — Today vs. Proposed States</div>
+      <div class="panel-sub">Using your exact card on <code>orbit-ws05</code> (2/2 slots busy)</div>
+    </div>
+    <div class="panel-body" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="grid-2">
+        <!-- TODAY -->
+        <div class="frame">
+          <div class="frame-label">
+            <span>Today · Queued on orbit-ws05 (2/2 busy)</span>
+            <span class="tag-now">Ambiguous</span>
+          </div>
+          <div class="agent-card">
+            <div class="card-row">
+              <span class="chev">›</span>
+              <span class="sparkle-ico">✦</span>
+              <span class="agent-label">Agent</span>
+              <span class="agent-title">Build and profile origin/main 249459c5e7 on Mac mini</span>
+              <span class="row-spacer"></span>
+              <span class="spinner"></span>
+            </div>
+            <div class="indent identity-line">
+              <span class="engine-chip"><span class="engine-mark">A</span><span class="engine-name">Antigravity</span> Gemini 4 Neon</span>
+              <span class="meta-txt">Background</span>
+              <span class="fact-chip">🖥 on orbit-ws05</span>
+            </div>
+            <div class="indent outcome-row">
+              <span class="live-txt" style="color:var(--text-tertiary);"></span>
+              <span class="numbers">24s</span>
+            </div>
+          </div>
+          <div class="note">
+            Looks stuck: normal spinner, blank activity line, elapsed timer ticking from <code>createdAt</code> before the child even started.
+          </div>
+        </div>
+
+        <!-- PROPOSED OPTION A (RECOMMENDED) -->
+        <div class="frame recommended">
+          <div class="frame-label">
+            <span>Proposed A · Folded (Queued for slot)</span>
+            <span class="tag-rec">Recommended</span>
+          </div>
+          <div class="agent-card is-queued">
+            <div class="card-row">
+              <span class="chev">›</span>
+              <span class="sparkle-ico">✦</span>
+              <span class="agent-label">Agent</span>
+              <span class="agent-title">Build and profile origin/main 249459c5e7 on Mac mini</span>
+              <span class="row-spacer"></span>
+              <span class="status-chip queued">queued</span>
+              <span class="clock-ico" title="Waiting for a free slot">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </span>
+            </div>
+            <div class="indent identity-line">
+              <span class="engine-chip"><span class="engine-mark">A</span><span class="engine-name">Antigravity</span> Gemini 4 Neon</span>
+              <span class="meta-txt">Background</span>
+              <span class="fact-chip">🖥 on orbit-ws05</span>
+            </div>
+            <div class="indent outcome-row">
+              <span class="wait-txt">
+                Waiting for a free slot on orbit-ws05 (2/2)
+                <span class="dot">·</span>
+                <span>#1 in queue</span>
+              </span>
+              <span class="numbers">waiting 24s</span>
+            </div>
+          </div>
+          <div class="note">
+            Matches Orbit's existing queued session vocabulary (<code>Waiting for a free slot</code>) and <code>SubagentEndStatus</code> chip pattern (<code>queued</code> + clock glyph). Calm grey — no alarm, since nothing needs user action.
+          </div>
+        </div>
+      </div>
+
+      <!-- Second row: Opened Queued Card + Option B Comparison + Running Transition -->
+      <div class="grid-3">
+        <!-- OPENED QUEUED CARD -->
+        <div class="frame recommended">
+          <div class="frame-label">
+            <span>Proposed A · Opened while Queued</span>
+            <span class="tag-rec">Detail</span>
+          </div>
+          <div class="agent-card is-open is-queued">
+            <div class="card-row">
+              <span class="chev">⌄</span>
+              <span class="sparkle-ico">✦</span>
+              <span class="agent-label">Agent</span>
+              <span class="agent-title">Build and profile origin/main 249459c5e7</span>
+              <span class="row-spacer"></span>
+              <span class="status-chip queued">queued</span>
+              <span class="clock-ico">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </span>
+            </div>
+            <div class="indent identity-line">
+              <span class="engine-chip"><span class="engine-mark">A</span><span class="engine-name">Antigravity</span> Gemini 4 Neon</span>
+              <span class="meta-txt">Background</span>
+              <span class="fact-chip">🖥 on orbit-ws05</span>
+            </div>
+            <div class="detail-box">
+              <div class="detail-row">
+                <span style="font-weight:600; color:#334155;">Waiting for a free slot on orbit-ws05</span>
+                <span class="btn-stop">Stop</span>
+              </div>
+              <div style="color:var(--text-secondary);">
+                2 of 2 slots are in use · #1 in FIFO queue · waiting 24s. Starts automatically as soon as a slot frees.
+              </div>
+              <div style="color:var(--text-tertiary); font-size:11px; border-top:1px solid var(--border); padding-top:5px;">
+                <strong>Why</strong> Named by delegate call: orbit-ws05 · Antigravity Gemini 4 Neon
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- OPTION B: AMBER BANNER -->
+        <div class="frame">
+          <div class="frame-label">
+            <span>Alternative B · Amber Notice Bar</span>
+            <span class="tag-alt">More visual weight</span>
+          </div>
+          <div class="agent-card is-queued">
+            <div class="card-row">
+              <span class="chev">›</span>
+              <span class="sparkle-ico">✦</span>
+              <span class="agent-label">Agent</span>
+              <span class="agent-title">Build and profile origin/main 249459c5e7</span>
+              <span class="row-spacer"></span>
+              <span class="status-chip amber">queued #1</span>
+            </div>
+            <div class="indent identity-line">
+              <span class="engine-chip"><span class="engine-mark">A</span><span class="engine-name">Antigravity</span> Gemini 4 Neon</span>
+              <span class="meta-txt">Background</span>
+              <span class="fact-chip">🖥 on orbit-ws05</span>
+            </div>
+            <div class="indent">
+              <div class="amber-banner">
+                <span>Runner full on orbit-ws05 (2/2) · waiting 24s</span>
+                <span style="font-weight:600; color:#92400e;">Stop</span>
+              </div>
+            </div>
+          </div>
+          <div class="note">
+            Higher contrast, but amber usually means warning/attention in Orbit; a full runner asks nothing of the user.
+          </div>
+        </div>
+
+        <!-- ONCE ADMITTED -> RUNNING, THEN ENDED + WAKE QUEUED -->
+        <div class="frame">
+          <div class="frame-label">
+            <span>After Admission → Running, then Wake Queue</span>
+            <span class="tag-alt">Continuity</span>
+          </div>
+          <div class="agent-card">
+            <div class="card-row">
+              <span class="chev">›</span>
+              <span class="sparkle-ico">✦</span>
+              <span class="agent-label">Agent</span>
+              <span class="agent-title">Build and profile origin/main 249459c5e7</span>
+              <span class="row-spacer"></span>
+              <span class="spinner"></span>
+            </div>
+            <div class="indent identity-line">
+              <span class="engine-chip"><span class="engine-mark">A</span><span class="engine-name">Antigravity</span> Gemini 4 Neon</span>
+              <span class="meta-txt">Background</span>
+              <span class="fact-chip">🖥 on orbit-ws05</span>
+            </div>
+            <div class="indent outcome-row">
+              <span class="live-txt">xcodebuild -scheme OrbitApp…</span>
+              <span class="numbers">18s · 3 steps</span>
+            </div>
+          </div>
+          <div style="border-top:1px dashed var(--border); padding-top:8px;">
+            <div class="agent-card">
+              <div class="card-row">
+                <span class="chev">›</span>
+                <span class="sparkle-ico">✦</span>
+                <span class="agent-label">Agent</span>
+                <span class="agent-title">Build and profile origin/main 249459c5e7</span>
+                <span class="row-spacer"></span>
+                <span class="check-ico">✓</span>
+              </div>
+              <div class="indent outcome-row">
+                <span style="font-size:11.5px; color:var(--text-secondary);">Profiled main thread: 4.2% CPU in…</span>
+                <span class="numbers">1m 14s</span>
+              </div>
+              <div class="indent" style="font-size:11px; color:var(--text-tertiary);">
+                Waiting for the agent to read it · <span class="link-btn">Don't send</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PANEL 3 & 4: AGENT GROUP + COMPOSER BAND -->
+  <div class="grid-2">
+    <!-- PANEL 3: AGENT GROUP -->
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title"><span class="num">3</span> Agent Group Card (3 Agents on 2-slot runner)</div>
+        <div class="panel-sub">Distinct queued count + progress segment</div>
+      </div>
+      <div class="panel-body">
+        <div class="group-card">
+          <div class="card-row">
+            <span class="sparkle-ico">✦</span>
+            <span class="agent-label">3 Agents</span>
+            <span class="meta-txt">2 running · 1 queued</span>
+            <span class="row-spacer"></span>
+            <span class="spinner"></span>
+          </div>
+          <div style="padding-left:27px; font-size:11.5px; color:var(--text-secondary);">
+            Claude → Antigravity · on orbit-ws05
+          </div>
+          <div class="group-bar">
+            <div class="seg running" title="Running"></div>
+            <div class="seg running" title="Running"></div>
+            <div class="seg queued" title="Queued for slot"></div>
+          </div>
+
+          <div class="group-member">
+            <div class="card-row">
+              <span style="width:20px; display:inline-flex; justify-content:center;"><span class="spinner"></span></span>
+              <span style="font-size:12px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Build Release OrbitApp on Mac mini</span>
+              <span class="numbers">1m 02s</span>
+              <span class="chev">›</span>
+            </div>
+            <div style="padding-left:27px;" class="identity-line">
+              <span class="engine-chip"><span class="engine-mark">A</span><span class="engine-name">Antigravity</span> Gemini 4 Neon</span>
+              <span class="fact-chip">🖥 on orbit-ws05</span>
+            </div>
+          </div>
+
+          <div class="group-member">
+            <div class="card-row">
+              <span style="width:20px; display:inline-flex; justify-content:center;"><span class="spinner"></span></span>
+              <span style="font-size:12px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Run OrbitKit Swift test suite</span>
+              <span class="numbers">41s</span>
+              <span class="chev">›</span>
+            </div>
+            <div style="padding-left:27px;" class="identity-line">
+              <span class="engine-chip claude"><span class="engine-mark claude">C</span><span class="engine-name">Claude</span> Sonnet 5.5</span>
+              <span class="fact-chip">🖥 on orbit-ws05</span>
+            </div>
+          </div>
+
+          <div class="group-member">
+            <div class="card-row">
+              <span style="width:20px; display:inline-flex; justify-content:center;">
+                <span class="clock-ico">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </span>
+              </span>
+              <span style="font-size:12px; color:var(--text-secondary); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Build and profile origin/main 249459c5e7</span>
+              <span class="status-chip queued">#1 in queue</span>
+              <span class="chev">›</span>
+            </div>
+            <div style="padding-left:27px; font-size:11.5px; color:var(--text-secondary);">
+              Waiting for a free slot on orbit-ws05 (2/2) · waiting 24s
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 4: COMPOSER BAND & AGENTS LIST -->
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title"><span class="num">4</span> Agents Composer Strip &amp; List</div>
+        <div class="panel-sub"><code>AgentsBandRow</code> / <code>SessionAgentsStrip</code></div>
+      </div>
+      <div class="panel-body" style="display:flex; flex-direction:column; gap:12px;">
+        <!-- Folded state 1: all queued -->
+        <div class="band-card">
+          <div class="band-head">
+            <span style="color:var(--purple);">✦</span>
+            <span style="font-weight:600;">Agents</span>
+            <span class="meta-txt" style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              Waiting for a free slot · Build and profile origin/main…
+            </span>
+            <span class="fact-chip">🖥 orbit-ws05</span>
+            <span class="clock-ico">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </span>
+            <span class="chev">›</span>
+          </div>
+        </div>
+
+        <!-- Expanded state: Running + Queued + Done -->
+        <div class="band-card">
+          <div class="band-head">
+            <span style="color:var(--purple);">✦</span>
+            <span style="font-weight:600;">Agents</span>
+            <span class="meta-txt" style="flex:1;">2 running · 1 queued</span>
+            <span class="fact-chip">🖥 orbit-ws05</span>
+            <span class="spinner accent"></span>
+            <span class="chev">⌄</span>
+          </div>
+          <div class="band-row">
+            <span class="spinner accent" style="margin-top:2px;"></span>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; gap:8px;">
+                <span style="font-weight:600; font-size:12px;">Build Release OrbitApp on Mac mini</span>
+                <span class="numbers accent">1m 02s</span>
+              </div>
+              <div class="meta-txt">Gemini 4 Neon · orbit-ws05</div>
+              <div class="live-txt">xcodebuild -scheme OrbitApp…</div>
+            </div>
+            <span class="chev">›</span>
+          </div>
+          <div class="band-row" style="background:rgba(100,116,139,0.04);">
+            <span class="clock-ico" style="margin-top:2px;">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </span>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; gap:8px;">
+                <span style="font-weight:600; font-size:12px; color:#334155;">Build and profile origin/main 249459c5e7</span>
+                <span class="numbers">waiting 24s</span>
+              </div>
+              <div class="meta-txt">Gemini 4 Neon · orbit-ws05 · #1 in queue</div>
+              <div style="font-size:11px; color:var(--text-secondary);">Waiting for a free slot (2/2 busy)</div>
+            </div>
+            <span class="chev">›</span>
+          </div>
+          <div class="band-row">
+            <span style="color:var(--text-tertiary); font-weight:700; width:14px; text-align:center;">✓</span>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; gap:8px;">
+                <span style="font-size:12px;">Check Xcode entitlements on Mac mini</span>
+                <span class="numbers">19s</span>
+              </div>
+              <div class="meta-txt">Sonnet 5.5 · orbit-ws05</div>
+            </div>
+            <span class="chev">›</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- PANEL 5: RUNNER CAPACITY POPOVER & SCHEDULING -->
+  <section class="panel">
+    <div class="panel-head">
+      <div class="panel-title"><span class="num">5</span> Runner Capacity Popover &amp; Slot Transparency</div>
+      <div class="panel-sub">Surfacing queued SubAgents alongside queued Sessions on <code>orbit-ws05</code></div>
+    </div>
+    <div class="panel-body">
+      <div class="grid-2" style="align-items:start;">
+        <div style="display:flex; justify-content:center; padding:8px 0;">
+          <div class="popover">
+            <div class="pop-title">
+              <span>Runner full · orbit-ws05</span>
+              <span class="numbers">2 / 2 slots</span>
+            </div>
+            <div class="slot-bar"><div class="slot-fill"></div></div>
+            <ul class="pop-list">
+              <li><span>Running turns</span><strong>0</strong></li>
+              <li><span>Running agents (subagents)</span><strong>2</strong></li>
+              <li style="border-top:1px solid var(--border); padding-top:5px; margin-top:2px;">
+                <span>Waiting in FIFO queue</span><strong>1 agent · 1 session</strong>
+              </li>
+            </ul>
+            <div style="font-size:11px; color:var(--text-tertiary);">
+              Queued agents take freed slots in FIFO order before queued sessions claim.
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div class="note">
+            <strong>Why this matters for queued sessions too:</strong>
+            In <code>session_pool.go</code>, <code>drainSubagentQueueLocked()</code> runs before <code>noteCapacityLocked()</code>.
+            When a user sees a session waiting on <code>orbit-ws05</code>, showing <code>1 agent · 1 session</code> waiting explains why
+            a freed slot goes to the waiting SubAgent first.
+          </div>
+          <div class="note">
+            <strong>Runner heartbeat addition:</strong>
+            Right now heartbeat only reports <code>subagentSlots: int</code> (granted count). Adding
+            <code>queuedSubagentRunIds: []string</code> (ordered FIFO, capped e.g. at 64) gives the control plane
+            <em>both</em> the exact queue count for runner popovers <em>and</em> the live 1-based FIFO position
+            (<code>#1</code>, <code>#2</code>, …) for both local and remote SubAgents — with zero extra RPCs!
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PANEL 6: DATA CONTRACT & WIRE FLOW -->
+  <section class="panel">
+    <div class="panel-head">
+      <div class="panel-title"><span class="num">6</span> System Architecture &amp; Minimal Wire Contract</div>
+      <div class="panel-sub">How Runner, Server, Realtime, and Clients stay in sync without polling</div>
+    </div>
+    <div class="panel-body" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 1120 210" width="1120" height="210" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif">
+          <defs>
+            <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+            </marker>
+          </defs>
+
+          <!-- Box 1: runner-go -->
+          <rect x="16" y="18" width="265" height="174" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+          <text x="32" y="42" font-size="12.5" font-weight="700" fill="#0f172a">runner-go (local or target)</text>
+          <text x="32" y="64" font-size="11" fill="#475569">• pool.subagentQueue (FIFO slice)</text>
+          <text x="32" y="83" font-size="11" fill="#475569">• Heartbeat sends:</text>
+          <text x="42" y="100" font-size="10.5" font-family="ui-monospace, monospace" fill="#334155">subagentSlots: 2</text>
+          <text x="42" y="116" font-size="10.5" font-family="ui-monospace, monospace" fill="#334155">queuedSubagentRunIds: [run3]</text>
+          <text x="32" y="138" font-size="11" fill="#475569">• On queue/admit edge: triggers</text>
+          <text x="42" y="154" font-size="11" fill="#475569">immediate presence beat + local</text>
+          <text x="42" y="170" font-size="11" fill="#475569"><code>startedAt</code> report on admit</text>
+
+          <!-- Box 2: apiserver -->
+          <rect x="362" y="18" width="355" height="174" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+          <text x="378" y="42" font-size="12.5" font-weight="700" fill="#0f172a">apiserver (RunnerPresence + SubagentRunView)</text>
+          <text x="378" y="64" font-size="11" fill="#475569">• Stores <code>queued_subagent_run_ids text[]</code> on runner_presence</text>
+          <text x="378" y="83" font-size="11" fill="#475569">• Stores <code>started_at</code> on subagent_run (remote: <code>claimed_at</code>)</text>
+          <text x="378" y="103" font-size="11" fill="#475569">• <code>GET /sessions/:id/subagents</code> derives <code>slotWait</code>:</text>
+          <text x="388" y="120" font-size="10.5" font-family="ui-monospace, monospace" fill="#334155">slotWait?: { runnerName, active, limit,</text>
+          <text x="388" y="135" font-size="10.5" font-family="ui-monospace, monospace" fill="#334155">             position, queuedTotal, since }</text>
+          <text x="378" y="156" font-size="11" fill="#475569">• When queue/claim changes, publishes SSE</text>
+          <text x="388" y="172" font-size="11" fill="#475569"><code>subagents_updated</code> (or <code>session_updated</code>) to parent</text>
+
+          <!-- Box 3: Clients -->
+          <rect x="798" y="18" width="306" height="174" rx="10" fill="#fdf4ff" stroke="#d8b4fe" stroke-width="1.5"/>
+          <text x="814" y="42" font-size="12.5" font-weight="700" fill="#6b21a8">Web · macOS · iOS · Android</text>
+          <text x="814" y="64" font-size="11" fill="#475569">• Re-reads <code>GET /sessions/:id/subagents</code></text>
+          <text x="824" y="80" font-size="11" fill="#475569">when SSE signals queue/start change</text>
+          <text x="814" y="100" font-size="11" fill="#475569">• When <code>run.status === 'RUNNING'</code> &amp;&amp;</text>
+          <text x="824" y="116" font-size="10.5" font-family="ui-monospace, monospace" fill="#6b21a8">run.slotWait != null</text>
+          <text x="824" y="134" font-size="11" fill="#475569">→ clock glyph + <code>queued</code> chip + waiting line</text>
+          <text x="814" y="155" font-size="11" fill="#475569">• Once admitted (<code>slotWait == null</code>):</text>
+          <text x="824" y="171" font-size="11" fill="#475569">→ spinner + live clock from <code>startedAt</code></text>
+
+          <!-- Arrows -->
+          <line x1="281" y1="95" x2="360" y2="95" stroke="#475569" stroke-width="1.6" marker-end="url(#a2)"/>
+          <text x="321" y="87" text-anchor="middle" font-size="10" fill="#475569">heartbeat /</text>
+          <text x="321" y="110" text-anchor="middle" font-size="10" fill="#475569">claim</text>
+
+          <line x1="717" y1="95" x2="796" y2="95" stroke="#475569" stroke-width="1.6" marker-end="url(#a2)"/>
+          <text x="757" y="87" text-anchor="middle" font-size="10" fill="#475569">SSE +</text>
+          <text x="757" y="110" text-anchor="middle" font-size="10" fill="#475569">SubagentRunView</text>
+        </svg>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:18%;">Layer</th>
+            <th style="width:42%;">Change</th>
+            <th style="width:40%;">Behavior with Older Runners / Remote Edge Cases</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>runner-go</strong></td>
+            <td>Add <code>pool.queuedSubagentRunIds()</code> (FIFO order) to heartbeat presence; poke heartbeat immediately when an item enters or leaves <code>subagentQueue</code>; report <code>startedAt</code> for local runs when admitted.</td>
+            <td>Zero new blocking calls on the hot path. If a runner is older and omits <code>queuedSubagentRunIds</code>, remote runs still derive <code>slotWait</code> from <code>claimedAt === null</code> when target runner is full!</td>
+          </tr>
+          <tr>
+            <td><strong>apiserver</strong></td>
+            <td>Persist <code>queued_subagent_run_ids</code> on <code>runner_presence</code> and <code>started_at</code> on <code>subagent_run</code>. Compute <code>slotWait</code> on <code>SubagentRunView</code> by joining target/assigned runner presence + <code>max_concurrent</code>. Emit lightweight SSE refresh when queue membership or <code>claimed_at</code> changes.</td>
+            <td><code>status</code> stays <code>RUNNING</code>, so orphan recovery, offline sweeps, wake filing, and permissions are untouched. Also covers the brief window before the first heartbeat reaches the target runner (<code>claimedAt == null</code> &amp; target at capacity).</td>
+          </tr>
+          <tr>
+            <td><strong>Shared DTO + Clients</strong></td>
+            <td>Add optional <code>startedAt?: string | null</code> and <code>slotWait?: SubagentSlotWait | null</code> to <code>SubagentRunView</code>. Render queued state consistently on Web, OrbitKit/macOS/iOS, and Android, with copy parity tests.</td>
+            <td>Clients fall back to <code>createdAt</code> when <code>startedAt</code> is absent (older servers). Duration of finished runs can use <code>endedAt - startedAt</code> (execution time) with queue wait shown only inside details if &gt; 1s.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- OPEN DECISIONS -->
+      <div class="decisions">
+        <div class="decision">
+          <h4>D1 · Card Visual Weight (Option A vs. B)</h4>
+          <p><strong>Recommendation: Option A</strong> — calm grey <code>queued</code> chip + clock glyph + inline <code>Waiting for a free slot on orbit-ws05 (2/2) · #1 in queue</code>. Matches Orbit's session-queue convention (full runner needs no user action).</p>
+        </div>
+        <div class="decision">
+          <h4>D2 · Elapsed Timer &amp; Final Duration</h4>
+          <p><strong>Recommendation:</strong> Show <code>waiting 24s</code> (from <code>createdAt</code>) while queued, then reset the live timer to execution time (from <code>startedAt</code>) once admitted, so final duration reflects actual work rather than queue time.</p>
+        </div>
+        <div class="decision">
+          <h4>D3 · Stop Button on Queued Card</h4>
+          <p><strong>Recommendation:</strong> Include a <code>Stop</code> button inside the opened card (and optionally inline) for queued SubAgents — runner already cancels queued runs instantly via <code>POST /sessions/:id/subagents/:runId/stop</code> without claiming or spawning.</p>
+        </div>
+        <div class="decision">
+          <h4>D4 · Scope of Runner Popover Update</h4>
+          <p><strong>Recommendation:</strong> Include <code>queuedSubagents</code> count in the runner capacity popover (Panel ⑤) since queued SubAgents preempt queued Sessions on freed slots.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
