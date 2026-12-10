@@ -215,21 +215,39 @@ func lostRecordFile(dir *os.File, id string, flags int) (*os.File, error) {
 	return f, nil
 }
 
-func readLostRecord(dir *os.File, id string) []unappliedEntry {
+// lostRecord is what a write-behind daemon leaves beside its mount record (plan W3): the journal
+// entries it had no reply for when it stopped taking changes. ctl creates the file empty; only the
+// daemon writes Final, once no new change can enter its journal, so an empty, torn or unfinished
+// file says the list is unknown, never that nothing was lost.
+type lostRecord struct {
+	Final     bool             `json:"final"`
+	Unapplied []unappliedEntry `json:"unapplied"`
+}
+
+// readLostRecord returns the mount's unapplied entries and whether the daemon left a final list.
+func readLostRecord(dir *os.File, id string) ([]unappliedEntry, bool) {
 	f, err := lostRecordFile(dir, id, unix.O_RDONLY)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 4<<20))
 	if err != nil || len(b) == 0 {
-		return nil
+		return nil, false
 	}
-	var out []unappliedEntry
-	if json.Unmarshal(b, &out) != nil {
-		return nil
+	var r lostRecord
+	if json.Unmarshal(b, &r) != nil || !r.Final {
+		return nil, false
 	}
-	return out
+	return r.Unapplied, true
+}
+
+// unappliedList is entries as a JSON array, never null: an empty list is known, not absent.
+func unappliedList(entries []unappliedEntry) []unappliedEntry {
+	if entries == nil {
+		return []unappliedEntry{}
+	}
+	return entries
 }
 
 func clearRunMountRecords(vol string) error {

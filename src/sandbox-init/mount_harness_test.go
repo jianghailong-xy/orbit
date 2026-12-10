@@ -55,12 +55,13 @@ func (s *testMountSystem) start(id string, o *openBody, _ []byte) (*ctlMountStre
 func (s *testMountSystem) attach(string) (net.Conn, error) {
 	return net.Dial("unix", s.ln.Addr().String())
 }
-func (s *testMountSystem) unmount(string) ([]unappliedEntry, error) {
+func (s *testMountSystem) unmount(string) ([]unappliedEntry, bool, error) {
 	s.d.terminate()
-	return s.d.Unapplied(), nil
+	entries, known := s.d.Unapplied()
+	return entries, known, nil
 }
-func (s *testMountSystem) lost(string) []unappliedEntry { return s.d.Unapplied() }
-func (s *testMountSystem) direct(string) (int, error) { return s.d.openDirect() }
+func (s *testMountSystem) lost(string) ([]unappliedEntry, bool) { return s.d.Unapplied() }
+func (s *testMountSystem) direct(string) (int, error)           { return s.d.openDirect() }
 
 type testPeer struct {
 	net.Conn

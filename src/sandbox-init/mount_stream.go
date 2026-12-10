@@ -299,6 +299,12 @@ func (d *mountDaemon) terminate() {
 	defer d.mu.Unlock()
 	if d.drainUntil.IsZero() {
 		d.drainUntil = d.now().Add(mountDrain)
+		// From here no change enters the journal, so what it holds is a final upper bound of what
+		// may go unapplied: kept now in case the daemon is killed before it ends by itself.
+		if !d.ended {
+			d.unapplied = d.collectUnappliedLocked()
+			d.persistUnappliedLocked()
+		}
 	}
 	if len(d.reqs) == 0 && len(d.journal) == 0 {
 		d.endLocked(1, "The mount was unmounted.")

@@ -251,20 +251,20 @@ func TestMountW3LinkCutReattachAndUnappliedPersistence(t *testing.T) {
 		t.Fatalf("unexpected END text: %q", endText)
 	}
 
-	unapplied := r.d.Unapplied()
-	if len(unapplied) != 2 || unapplied[0].Path != "f2" || unapplied[0].ID != rq2.ID || unapplied[1].Path != "f3" || unapplied[1].ID != rq3.ID {
-		t.Fatalf("unexpected Unapplied: %+v", unapplied)
+	unapplied, known := r.d.Unapplied()
+	if !known || len(unapplied) != 2 || unapplied[0].Path != "f2" || unapplied[0].ID != rq2.ID || unapplied[1].Path != "f3" || unapplied[1].ID != rq3.ID {
+		t.Fatalf("unexpected Unapplied: %+v (known %v)", unapplied, known)
 	}
 
 	raw, err := os.ReadFile(lostPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var persisted []unappliedEntry
+	var persisted lostRecord
 	if err := json.Unmarshal(raw, &persisted); err != nil {
 		t.Fatalf("unmarshal lostFile: %v (%q)", err, raw)
 	}
-	if len(persisted) != 2 || persisted[0].Path != "f2" || persisted[1].Path != "f3" {
+	if !persisted.Final || len(persisted.Unapplied) != 2 || persisted.Unapplied[0].Path != "f2" || persisted.Unapplied[1].Path != "f3" {
 		t.Fatalf("unexpected persisted lost entries: %+v", persisted)
 	}
 	_ = time.Second

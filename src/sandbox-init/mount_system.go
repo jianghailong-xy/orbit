@@ -24,10 +24,10 @@ func (systemMountCtl) direct(id string) (int, error) {
 	return askDirect(volRoot, id)
 }
 
-func (systemMountCtl) lost(id string) []unappliedEntry {
+func (systemMountCtl) lost(id string) ([]unappliedEntry, bool) {
 	dir, err := recordsDir(volRoot, false)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer dir.Close()
 	return readLostRecord(dir, id)
@@ -307,18 +307,18 @@ func startMountDaemon(cmd *exec.Cmd, ready, notify *os.File, wait time.Duration)
 	return kill, nil
 }
 
-func (systemMountCtl) unmount(id string) ([]unappliedEntry, error) {
+func (systemMountCtl) unmount(id string) ([]unappliedEntry, bool, error) {
 	dir, err := openRecords(volRoot)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer dir.Close()
 	if err = unix.Flock(int(dir.Fd()), unix.LOCK_EX); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	rs, err := records(dir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for _, r := range rs {
 		if id != "" && id != r.ID {
@@ -326,25 +326,30 @@ func (systemMountCtl) unmount(id string) ([]unappliedEntry, error) {
 		}
 		if daemonAlive(r.PID, r.ID) {
 			if err = signalMountDaemon(r); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
-		unapplied := readLostRecord(dir, r.ID)
-		_ = unix.Unlinkat(int(dir.Fd()), r.ID+".lost.json", 0)
+		// Read once the daemon is gone; the list stays for a retry until the unmount has worked.
+		unapplied, known := readLostRecord(dir, r.ID)
 		if err = enterMountRoot(); err != nil {
-			return unapplied, err
+			return nil, false, err
 		}
 		if err = detachWorktree(); err != nil {
-			return unapplied, err
+			return nil, false, err
 		}
-		return unapplied, unix.Unlinkat(int(dir.Fd()), r.ID+".json", 0)
+		if err = unix.Unlinkat(int(dir.Fd()), r.ID+".json", 0); err != nil {
+			return nil, false, err
+		}
+		_ = unix.Unlinkat(int(dir.Fd()), r.ID+".lost.json", 0)
+		return unapplied, known, nil
 	}
 	if id != "" {
-		unapplied := readLostRecord(dir, id)
+		// The mount is already gone; the list its daemon left may still be here.
+		unapplied, known := readLostRecord(dir, id)
 		_ = unix.Unlinkat(int(dir.Fd()), id+".lost.json", 0)
-		return unapplied, nil
+		return unapplied, known, nil
 	}
-	return nil, nil // idempotent; a late unmount of an old id never touches the new mount
+	return nil, false, nil // idempotent; a late unmount of an old id never touches the new mount
 }
 
 func signalMountDaemon(r mountRecord) error {

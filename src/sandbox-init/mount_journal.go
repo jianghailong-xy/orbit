@@ -397,19 +397,22 @@ func (d *mountDaemon) collectUnappliedLocked() []unappliedEntry {
 	return out
 }
 
-// Unapplied returns the snapshot of journal entries that had not received a runner reply when the
-// mount ended.
-func (d *mountDaemon) Unapplied() []unappliedEntry {
+// Unapplied returns the journal entries that had no runner reply when the daemon stopped taking
+// changes, and whether it has: before that the list is not known.
+func (d *mountDaemon) Unapplied() ([]unappliedEntry, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return slices.Clone(d.unapplied)
+	return slices.Clone(d.unapplied), d.ended || !d.drainUntil.IsZero()
 }
 
+// persistUnappliedLocked leaves d.unapplied beside the mount's record as a final list, for ctl to
+// hand the runner when the stream cannot. Only called once no change can enter the journal any more:
+// when a stop was asked for (terminate) and at the end.
 func (d *mountDaemon) persistUnappliedLocked() {
-	if d.lostFile == nil || len(d.unapplied) == 0 {
+	if d.lostFile == nil {
 		return
 	}
-	b, err := json.Marshal(d.unapplied)
+	b, err := json.Marshal(lostRecord{Final: true, Unapplied: d.unapplied})
 	if err != nil {
 		return
 	}

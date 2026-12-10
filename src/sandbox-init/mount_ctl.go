@@ -85,8 +85,10 @@ type ctlMountStream struct {
 type mountCtlOps interface {
 	start(string, *openBody, []byte) (*ctlMountStream, error)
 	attach(string) (net.Conn, error)
-	unmount(string) ([]unappliedEntry, error)
-	lost(string) []unappliedEntry
+	// unmount and lost also return the journal entries a write-behind daemon left unapplied, and
+	// whether its list is final (lostRecord): an unknown list is never reported as empty.
+	unmount(string) ([]unappliedEntry, bool, error)
+	lost(string) ([]unappliedEntry, bool)
 	// direct asks the daemon for its direct listener's port, opening it first (plan §6.13).
 	direct(string) (int, error)
 }
@@ -110,12 +112,12 @@ func ctlMountCommand(op string, args []string, in io.Reader, out, stderr io.Writ
 		if len(args) > 1 || id != "" && !validMountID(id) {
 			return fail(fmt.Errorf("invalid mount id"))
 		}
-		unapplied, err := system.unmount(id)
+		unapplied, known, err := system.unmount(id)
 		if err != nil {
 			return fail(err)
 		}
-		if len(unapplied) > 0 {
-			b, _ := json.Marshal(map[string]any{"unapplied": unapplied})
+		if known {
+			b, _ := json.Marshal(map[string]any{"unapplied": unappliedList(unapplied)})
 			_, _ = out.Write(append(b, '\n'))
 		}
 		return 0
@@ -142,19 +144,13 @@ func ctlMountCommand(op string, args []string, in io.Reader, out, stderr io.Writ
 		}
 		c, err := system.attach(id)
 		if errors.Is(err, errMountGone) {
-			unapplied := system.lost(id)
-			msg := err.Error()
-			endObj := map[string]any{"reason": "lost", "message": formatEndWithUnapplied(msg, unapplied)}
-			if len(unapplied) > 0 {
-				endObj["unapplied"] = unapplied
-			}
-			_ = mountControl(out, map[string]any{"end": endObj})
+			_ = mountControl(out, map[string]any{"end": endControl("lost", err.Error(), func() ([]unappliedEntry, bool) { return system.lost(id) })})
 			return 0
 		}
 		if err != nil {
 			return fail(err)
 		}
-		return relayMount(in, out, id, "", &ctlMountStream{Conn: c})
+		return relayMount(in, out, id, "", &ctlMountStream{Conn: c}, func() ([]unappliedEntry, bool) { return system.lost(id) })
 	case "mount":
 		ro := len(args) == 2 && args[1] == "--read-only"
 		if len(args) != 1 && !ro {
@@ -182,12 +178,24 @@ func ctlMountCommand(op string, args []string, in io.Reader, out, stderr io.Writ
 		if err != nil {
 			return fail(err)
 		}
-		return relayMount(in, out, id, mountMode(o.Mode), st)
+		return relayMount(in, out, id, mountMode(o.Mode), st, func() ([]unappliedEntry, bool) { return system.lost(id) })
 	}
 	return fail(fmt.Errorf("unknown mount operation"))
 }
 
-func relayMount(in io.Reader, out io.Writer, id, mode string, st *ctlMountStream) int {
+// endControl is the `end` control for a mount that is over. A write-behind daemon's list of the
+// changes it had not applied (W3) goes with it when the daemon left a final one, so the runner can
+// name them in the result of the command that made them.
+func endControl(reason, message string, lost func() ([]unappliedEntry, bool)) map[string]any {
+	end := map[string]any{"reason": reason, "message": message}
+	if unapplied, known := lost(); known {
+		end["message"] = formatEndWithUnapplied(message, unapplied)
+		end["unapplied"] = unappliedList(unapplied)
+	}
+	return end
+}
+
+func relayMount(in io.Reader, out io.Writer, id, mode string, st *ctlMountStream, lost func() ([]unappliedEntry, bool)) int {
 	defer st.Close()
 	finished := false
 	defer func() {
@@ -279,7 +287,11 @@ func relayMount(in io.Reader, out io.Writer, id, mode string, st *ctlMountStream
 				case 4:
 					reason = "runner_gone"
 				}
-				_ = mountControl(out, map[string]any{"end": map[string]string{"reason": reason, "message": end.Text}})
+				// The daemon wrote its final list before it sent END (endLocked), and its END
+				// text already names those paths.
+				control := endControl(reason, end.Text, lost)
+				control["message"] = end.Text
+				_ = mountControl(out, map[string]any{"end": control})
 				return 0
 			}
 		case err := <-bound:

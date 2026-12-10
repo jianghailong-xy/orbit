@@ -513,10 +513,13 @@ export class ExecRelay {
     }
   }
 
-  /** The mount is over, and the client is told so: no reattach. */
+  /**
+   * The mount is over, and the client is told so: no reattach. A write-behind daemon's list of the changes it had not
+   * applied goes with it whenever the daemon left one, even an empty one: no list says the client cannot know.
+   */
   private mountOver(reason: string, said: string | null, unapplied?: unknown[]): void {
     if (this.ended) return;
-    this.send(controlMessage({ type: 'end', reason, ...(said ? { message: said } : {}), ...(unapplied && unapplied.length > 0 ? { unapplied } : {}) }));
+    this.send(controlMessage({ type: 'end', reason, ...(said ? { message: said } : {}), ...(unapplied ? { unapplied } : {}) }));
     this.end('sandbox', `the mount is over (${reason})`, 1000);
   }
 
@@ -677,7 +680,7 @@ export class ExecRelay {
     if (text) {
       try {
         const parsed = JSON.parse(text) as { unapplied?: unknown };
-        if (Array.isArray(parsed.unapplied) && parsed.unapplied.length > 0) unapplied = parsed.unapplied;
+        if (Array.isArray(parsed.unapplied)) unapplied = parsed.unapplied;
       } catch {
         // older or plain output
       }
