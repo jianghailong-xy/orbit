@@ -18,6 +18,8 @@ import (
 
 	xterm "github.com/charmbracelet/x/term"
 	"github.com/coder/websocket"
+
+	"orbit/mountfs"
 )
 
 // `orbit sandbox` (docs/sandbox-design.md §7.2, §8): the six control commands, which call the same routes as the
@@ -283,8 +285,9 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		if err != nil {
 			return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
 		}
-		if opts.mount != "" {
-			// A mount is local work on this runner: a sandbox that takes none says so first.
+		if opts.mount != "" && mountfs.Supported() == nil {
+			// A mount is local work on this runner: a sandbox that takes none says so first. A machine that serves no
+			// mount refuses it in the runner's job service, with no server call.
 			if _, err := sandboxKindCheck(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), opts.id, "mount"); err != nil {
 				return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
 			}

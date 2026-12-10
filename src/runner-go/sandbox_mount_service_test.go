@@ -343,6 +343,11 @@ func TestMountToolLifecycle(t *testing.T) {
 		t.Fatal("accepted a local background job with a mount")
 	}
 	manage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/runner/sandboxes/page" && r.Method == http.MethodGet {
+			// A wake with mount options reads the sandbox's kind first: a Linux row.
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{map[string]any{"id": testSandbox, "kind": "LINUX", "state": "STOPPED"}}, "total": 1})
+			return
+		}
 		if r.URL.Path != "/api/runner/sandboxes" && r.URL.Path != "/api/runner/sandboxes/"+testSandbox+"/wake" {
 			t.Errorf("unexpected route %s", r.URL.Path)
 		}

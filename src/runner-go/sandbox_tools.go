@@ -487,8 +487,9 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 		if !sandboxIDPattern.MatchString(id) {
 			return nil, fmt.Errorf("%s needs the sandbox's id", name)
 		}
-		if name == "sandbox_mount" {
-			// A mount is local work on this runner: a sandbox that takes none says so before it starts.
+		if name == "sandbox_mount" && mountfs.Supported() == nil {
+			// A mount is local work on this runner: a sandbox that takes none says so before it starts. A machine that
+			// serves no mount refuses it below, with no server call.
 			if _, err := sandboxKindCheck(t, sessionID, id, "mount"); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
@@ -533,8 +534,9 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 			if sessionID == "" {
 				return nil, errors.New("Mount options require a session with its own worktree.")
 			}
-			if name == "sandbox_wake" {
-				// The mount check reads this session's checkout: a Windows sandbox, which never wakes, says so first.
+			if name == "sandbox_wake" && mountfs.Supported() == nil {
+				// The mount check reads this session's checkout: a Windows sandbox, which never wakes, says so first. A
+				// machine that serves no mount refuses it in the check, with no server call.
 				if _, err := sandboxKindCheck(t, sessionID, getString(args, "id"), "wake"); err != nil {
 					return nil, fmt.Errorf("%s: %w", name, err)
 				}

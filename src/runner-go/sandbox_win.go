@@ -89,11 +89,13 @@ func sandboxKindRefusal(kind, op string) string {
 	return ""
 }
 
-// sandboxKindCheck reads the sandbox's kind and refuses op on it locally (sandboxKindRefusal).
+// sandboxKindCheck reads the sandbox's kind and refuses op on it locally (sandboxKindRefusal). A kind it cannot read
+// refuses nothing here: the operation goes on, and the server, which holds the same matrix, answers it. Nothing is
+// built from a kind that was not read, unlike a job's argv or a copy's path (sandboxKindOf).
 func sandboxKindCheck(t *Transport, session, id, op string) (string, error) {
 	kind, err := sandboxKindOf(t, session, id)
 	if err != nil {
-		return "", err
+		return "", nil
 	}
 	if refusal := sandboxKindRefusal(kind, op); refusal != "" {
 		return kind, errors.New(refusal)
