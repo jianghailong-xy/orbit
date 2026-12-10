@@ -188,6 +188,7 @@ export interface WikiMaintainJobDeps {
   repoWake?: WikiRepoOpWake;
   /** The specs' handle on how long one repository operation is waited for. */
   repoWaitMs?: number;
+  triageChallengesMax?: number;
 }
 
 /** The principal the run writes as: the space's maintenance, with no session and no user (the docs job's own). */
@@ -734,6 +735,10 @@ class WikiMaintainRun {
    * checks below read, and a file a check reads is read whole at that commit — where the runner fetched a
    * checkout and read it.
    */
+  private canTriage(): boolean {
+    return this.context.reviewMode === 'automatic' && !this.backfill && this.snapshot !== null;
+  }
+
   private async steps(): Promise<WikiMaintainStop | null> {
     let step = 'repo';
     try {
@@ -754,7 +759,7 @@ class WikiMaintainRun {
       // The extraction's batches first: recorded after them, an op of the notes has what they wrote among its neighbours.
       let batches = [...await this.selfCheck(ops), ...await this.selfCheck(noted)];
       step = 'breaker';
-      batches = this.breaker(batches);
+      batches = await this.breaker(batches);
       step = 'propose';
       await this.propose(batches);
       if (!this.backfill) {
@@ -1403,9 +1408,14 @@ class WikiMaintainRun {
    * while what their ops would change fits, and from the first page that does not fit every op is held back
    * and the cursor stops where that page starts.
    */
-  private breaker(batches: WikiMaintainBatch[]): WikiMaintainBatch[] {
-    const { remaining, bounded } = wikiMaintainRemaining(this.breakerRead, this.context);
-    if (!bounded) return batches;
+  private async breaker(batches: WikiMaintainBatch[]): Promise<WikiMaintainBatch[]> {
+    const { remaining: available, bounded } = wikiMaintainRemaining(this.breakerRead, this.context);
+    if (!bounded || !batches.length) return batches;
+    const { ownerId, spaceId } = this.jobContext.job;
+    const challenges = this.canTriage() ? await this.deps.prisma.wikiChangesetOp.count({
+      where: { ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId } },
+    }) : 0;
+    const remaining = available - Math.min(Math.ceil(available / 2), challenges, this.deps.triageChallengesMax ?? 50);
     const named = this.backfill?.sessions ?? null;
     const held = wikiMaintainBreakerHold(batches, this.pageOf, named ? named.length : Math.max(this.pages.length, 1), remaining);
     if (held.stop === null) return batches;

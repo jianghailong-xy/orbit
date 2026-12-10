@@ -1729,7 +1729,7 @@ export class WikiService {
       activeAtStart: mode === 'manual'
         ? 0
         : (await tx.wikiEntry.count({ where: { ownerId: principal.ownerId, spaceId: space.id, status: 'active' } }))
-          - (run?.addedActive ?? 0),
+          - (run?.activeDelta ?? 0),
       changedByMode: new Set<string>(run?.changed ?? []),
       breakerScope: run ? 'run' : 'changeset',
       // Only Tiered draws a spot check as it records; Automatic's verdicts draw theirs (`applyVerdict`).

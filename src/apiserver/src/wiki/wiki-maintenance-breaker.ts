@@ -24,8 +24,8 @@ import { Prisma } from '@prisma/client';
 export interface WikiMaintenanceRunChanges {
   /** The distinct entries the run's earlier changesets changed through the review mode. */
   changed: string[];
-  /** Of them, the ones the run's own adds made that are active now. */
-  addedActive: number;
+  /** Net change to the active population from this run. */
+  activeDelta: number;
 }
 
 export async function wikiMaintenanceRunChanges(
@@ -37,20 +37,25 @@ export async function wikiMaintenanceRunChanges(
   const scope = run.sessionId !== null
     ? Prisma.sql`c."session_id" = ${run.sessionId}::uuid`
     : Prisma.sql`c."session_id" IS NULL AND c."job_id" = ${run.jobId}::uuid`;
-  const rows = await db.$queryRaw<Array<{ entryId: string; addedActive: boolean }>>`
-    SELECT COALESCE(o."result_entry_id", o."entry_id")::text AS "entryId",
-           bool_or(o."op" = 'add' AND e."status" = 'active') AS "addedActive"
-      FROM "wiki_changeset_op" o
-      JOIN "wiki_changeset" c ON c."id" = o."changeset_id"
-      LEFT JOIN "wiki_entry" e ON e."id" = COALESCE(o."result_entry_id", o."entry_id")
-     WHERE c."owner_id" = ${ownerId}::uuid AND c."space_id" = ${spaceId}::uuid
-       AND ${scope} AND c."origin" = 'maintenance'
-       AND o."op" IN ('add', 'amend')
-       AND (o."applied_by_mode" IS NOT NULL OR o."decision" = 'verifying')
-       AND COALESCE(o."result_entry_id", o."entry_id") IS NOT NULL
+  const rows = await db.$queryRaw<Array<{ entryId: string; activeDelta: number }>>`
+    WITH effects AS (
+      SELECT o."entry_id", o."result_entry_id", o."op", o."applied_by_mode"
+        FROM "wiki_changeset_op" o JOIN "wiki_changeset" c ON c."id" = o."changeset_id"
+       WHERE c."owner_id" = ${ownerId}::uuid AND c."space_id" = ${spaceId}::uuid
+         AND ${scope} AND c."origin" = 'maintenance'
+         AND o."op" IN ('add', 'amend', 'retire', 'supersede')
+         AND (o."applied_by_mode" IS NOT NULL OR o."decision" = 'verifying')
+    )
+    SELECT COALESCE(entry_id, result_entry_id)::text AS "entryId",
+           sum(CASE WHEN op = 'add' AND e.status = 'active' THEN 1
+                    WHEN op = 'retire' AND applied_by_mode IS NOT NULL AND e.status = 'retired'
+                         AND NOT EXISTS (SELECT 1 FROM effects a WHERE a.op = 'add' AND a.result_entry_id = e.id)
+                    THEN -1 ELSE 0 END)::int AS "activeDelta"
+      FROM effects LEFT JOIN wiki_entry e ON e.id = COALESCE(entry_id, result_entry_id)
+     WHERE COALESCE(entry_id, result_entry_id) IS NOT NULL
      GROUP BY 1`;
   return {
     changed: rows.map((row) => row.entryId),
-    addedActive: rows.filter((row) => row.addedActive).length,
+    activeDelta: rows.reduce((sum, row) => sum + row.activeDelta, 0),
   };
 }
