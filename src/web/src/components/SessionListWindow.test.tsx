@@ -6,9 +6,9 @@ import { SessionListWindow, type SessionListWindowHandle } from './SessionListWi
 
 // The session column's window (docs/session-list-scale-design.md §4): of 1,500 items only the ones in and near
 // the viewport are mounted. jsdom has no layout, so the column's height is given here and every item measures at
-// the window's estimate (52px).
+// the window's estimate (64px).
 
-const ROW = 52;
+const ROW = 64;
 
 let root: Root;
 let host: HTMLDivElement;
@@ -67,9 +67,9 @@ const list = (): HTMLDivElement => host.querySelector('.session-col-list')!;
 
 describe('SessionListWindow', () => {
   it('mounts about two screens of 1,500 items, and the column is as tall as all of them', async () => {
-    await act(async () => root.render(<Column count={1500} height={520} />));
+    await act(async () => root.render(<Column count={1500} height={640} />));
     const shown = mountedIndexes();
-    // Ten rows fill 520px; half a screen's worth each way at the most.
+    // Ten rows fill 640px; half a screen's worth each way at the most.
     expect(shown.length).toBeGreaterThanOrEqual(10);
     expect(shown.length).toBeLessThanOrEqual(2 * 10 + 2);
     expect(shown[0]).toBe(0);
@@ -77,7 +77,7 @@ describe('SessionListWindow', () => {
   });
 
   it('follows the scroll, and keeps the items it is asked to keep mounted', async () => {
-    await act(async () => root.render(<Column count={1500} height={520} keep={[0, 3]} />));
+    await act(async () => root.render(<Column count={1500} height={640} keep={[0, 3]} />));
     await act(async () => {
       list().scrollTop = ROW * 700;
       list().dispatchEvent(new Event('scroll'));
@@ -96,7 +96,7 @@ describe('SessionListWindow', () => {
   it('says which item a scroll brought to the end of the view, and scrolls an item into view by its index', async () => {
     const handle = createRef<SessionListWindowHandle>();
     const onScrolled = vi.fn();
-    await act(async () => root.render(<Column count={1500} height={520} handle={handle} onScrolled={onScrolled} />));
+    await act(async () => root.render(<Column count={1500} height={640} handle={handle} onScrolled={onScrolled} />));
     expect(onScrolled).not.toHaveBeenCalled();
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       list().scrollTop = options.top ?? 0;
@@ -109,7 +109,7 @@ describe('SessionListWindow', () => {
     });
     expect(scrollTo).toHaveBeenCalled();
     // `auto`: by as little as it takes, so the item ends the viewport.
-    expect(scrollTo.mock.calls.at(-1)![0].top).toBe(301 * ROW - 520);
+    expect(scrollTo.mock.calls.at(-1)![0].top).toBe(301 * ROW - 640);
     expect(mountedIndexes()).toContain(300);
     // The last item in view is the one scrolled to (the window counts one starting at its edge too).
     const last = onScrolled.mock.calls.at(-1)![0];

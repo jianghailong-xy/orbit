@@ -37,15 +37,15 @@ public enum DiffSyntax {
         case "py": return python
         case "go": return go
         case "rs": return rust
-        case "java", "kt", "cs": return jvm
+        case "java", "kt", "kts", "cs": return jvm
         case "swift": return swift
         case "rb": return ruby
         case "php": return php
         case "c", "h", "cpp", "cc", "hpp": return cFamily
-        case "json": return json
+        case "json", "jsonl", "ndjson": return json
         case "css", "scss", "less": return css
-        case "html", "xml": return markup
-        case "yml", "yaml", "toml", "ini": return config
+        case "html", "htm", "xml": return markup
+        case "yml", "yaml", "toml", "ini", "cfg", "conf", "properties": return config
         case "sh", "bash", "zsh": return shell
         case "sql": return sql
         default: return nil

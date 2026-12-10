@@ -325,8 +325,12 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
     /// `KimiSite`. Absent before the first Kimi sign-in on that machine, and from an older runner.
     public let kimiRegion: String?
     /// OpenCode only: its CLI listed no provider key, stored or in its environment. `auth` stays
-    /// unknown — OpenCode's free models need none. Absent otherwise, and from an older runner.
+    /// unknown — OpenCode's free models need none. Absent otherwise, when Orbit keys run on OpenCode,
+    /// and from an older runner.
     public let openCodeNoKey: Bool?
+    /// OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
+    /// (set by the server on runner views when local `auth` is not `yes`).
+    public let openCodeOrbitKeys: Bool?
     /// The Default the owner removed from Orbit on this runner (`DELETE /runners/:id/accounts/:engine/
     /// default`), which `POST …/default/restore` brings back (shared `RunnerEngineHealth.removedDefault`).
     /// Present only while the runner reports another account of this engine: Default is then left out
@@ -342,9 +346,11 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
                 accounts: [RunnerEngineAccount]? = nil, update: RunnerEngineUpdate? = nil,
                 authSource: String? = nil, planUsage: PlanUsageSnapshot? = nil,
                 installationError: String? = nil, dsh: DshRuntimeHealth? = nil, kimiRegion: String? = nil,
-                removedDefault: RunnerRemovedDefault? = nil, openCodeNoKey: Bool? = nil) {
+                removedDefault: RunnerRemovedDefault? = nil, openCodeNoKey: Bool? = nil,
+                openCodeOrbitKeys: Bool? = nil) {
         self.engine = engine
         self.openCodeNoKey = openCodeNoKey
+        self.openCodeOrbitKeys = openCodeOrbitKeys
         self.installationError = installationError
         self.dsh = dsh
         self.kimiRegion = kimiRegion

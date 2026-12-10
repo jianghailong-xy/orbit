@@ -575,15 +575,14 @@ describe('the record a merge leaves', () => {
     expect(html).not.toContain('<button');
   });
 
-  it('opens the round’s landing at its bottom, and draws nothing there without one', () => {
+  it('omits the landing link even when the round names a session', () => {
     const LANDING = '0195c0de-0000-7000-8000-00000000c001';
     const withLanding = markup(
       <ProjectPromotionReceipt promotion={{ ...merged, landingSessionId: LANDING }} now={NOW} />,
     );
-    // The row that opens the receipt is unchanged; this is the round's own way in, at the end.
-    expect(withLanding).toContain('project-promotion-landing');
-    expect(withLanding).toContain('Open landing ›');
-    expect(withLanding).toContain(`/sessions/${encodeId(LANDING)}`);
+    expect(withLanding).not.toContain('project-promotion-landing');
+    expect(withLanding).not.toContain('Open landing ›');
+    expect(withLanding).not.toContain(`/sessions/${encodeId(LANDING)}`);
     expect(markup(<ProjectPromotionReceipt promotion={merged} now={NOW} />))
       .not.toContain('project-promotion-landing');
   });

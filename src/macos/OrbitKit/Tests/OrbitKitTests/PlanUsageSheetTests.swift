@@ -122,4 +122,22 @@ final class PlanUsageSheetTests: XCTestCase {
         XCTAssertEqual(codexGroups.map(\.header), [nil, "Spark limit"])
         XCTAssertEqual(codexGroups.map(\.rows.count), [2, 2])
     }
+
+    func testResetsShortMatchesWebFormat() throws {
+        let tz = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = try XCTUnwrap(RelativeTime.parse("2026-11-01T13:00:00Z"))
+        XCTAssertEqual(RunnerPageFormat.resetsShort("2026-11-01T17:28:00Z", now: now, timeZone: tz), "5:28 PM")
+        XCTAssertEqual(RunnerPageFormat.resetsShort("2026-11-08T01:45:00Z", now: now, timeZone: tz), "Nov 8")
+        XCTAssertNil(RunnerPageFormat.resetsShort("not-a-date", now: now, timeZone: tz))
+    }
+
+    func testMacPlanUsageIndicatorHasFullPillHitShapeAndWebPopoverFeatures() throws {
+        let composer = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        XCTAssertTrue(composer.contains(".contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))"),
+                      "macOS PlanUsageIndicator must expose the full pill as a clickable hit shape")
+        XCTAssertTrue(composer.contains("PlanUsageOtherAccountsSection("),
+                      "macOS Plan usage popover lists other accounts like web")
+        XCTAssertTrue(composer.contains("if let resetConsole, hasResetCard {\n                    CodexResetCreditCard(console: resetConsole)"),
+                      "macOS Plan usage popover renders CodexResetCreditCard when available")
+    }
 }

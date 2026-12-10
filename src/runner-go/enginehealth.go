@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -371,6 +372,15 @@ type engineHealthProbe struct {
 	// models of an engine someone just signed into would stay out of the picker until the hourly
 	// refresh. Called on the refreshing goroutine, so it hands its work off rather than doing it.
 	onSignIn func()
+	// Told when an Antigravity account's plan-usage bucket set differs from the last reading's: the
+	// account was upgraded or downgraded, and the model list its plan allows changes with it. The
+	// set is what a plan changes (see planChangedSinceLastProbe); a share or reset moving within the
+	// same plan is not. Called on the refreshing goroutine, so it hands its work off rather than
+	// doing it.
+	onPlanChange func()
+	// The bucket ids each Antigravity account reported at the last reading that had any, by account
+	// id, kept by refresh under refreshMu.
+	antigravityPlans map[string]string
 	// The engines whose last conclusive answer was "signed out", kept by refresh under refreshMu.
 	// An "unknown" isn't conclusive — a CLI that wouldn't say this time says nothing about its
 	// login — so it neither ends a sign-out nor starts one.
@@ -437,6 +447,9 @@ func (p *engineHealthProbe) refreshLocked() {
 	if p.signedInSinceLastProbe(next) && p.onSignIn != nil {
 		p.onSignIn()
 	}
+	if p.planChangedSinceLastProbe(next) && p.onPlanChange != nil {
+		p.onPlanChange()
+	}
 }
 
 // refreshEngine re-probes one engine and puts its answer in place of the one the snapshot had,
@@ -477,6 +490,9 @@ func (p *engineHealthProbe) refreshEngine(engine string) {
 	if p.signedInSinceLastProbe(reports) && p.onSignIn != nil {
 		p.onSignIn()
 	}
+	if p.planChangedSinceLastProbe(reports) && p.onPlanChange != nil {
+		p.onPlanChange()
+	}
 }
 
 // signedInSinceLastProbe records each engine's answer and says whether one the probe last found
@@ -499,6 +515,60 @@ func (p *engineHealthProbe) signedInSinceLastProbe(reports []EngineHealthReport)
 		}
 	}
 	return signedIn
+}
+
+// planChangedSinceLastProbe records each Antigravity account's plan fingerprint and says whether one
+// differs from the last reading that had buckets. The first reading of an account is not a change:
+// its plan has no previous to differ from. A reading with no buckets for an account is skipped, so a
+// failed or partial /usage neither ends a plan nor starts one.
+func (p *engineHealthProbe) planChangedSinceLastProbe(reports []EngineHealthReport) bool {
+	if p.antigravityPlans == nil {
+		p.antigravityPlans = map[string]string{}
+	}
+	changed := false
+	for _, r := range reports {
+		if r.Engine != providerAntigravity {
+			continue
+		}
+		for account, signature := range antigravityPlanSignatures(r) {
+			if previous, seen := p.antigravityPlans[account]; seen && previous != signature {
+				changed = true
+			}
+			p.antigravityPlans[account] = signature
+		}
+	}
+	return changed
+}
+
+// antigravityPlanSignatures is each Antigravity account's plan fingerprint: the sorted bucket ids its
+// /usage reported, by account id (accountSlotDefaultID for Default). A plan's buckets differ — a free
+// account reports its weekly one, a Pro account adds the 5-hour and third-party groups, and an Ultra
+// account the Argon group too — so the ids change when the plan does, while a remaining share or a
+// reset time moving within the same plan leaves them alone. An account whose reading had no buckets
+// is left out: a failed or partial /usage is not a plan.
+func antigravityPlanSignatures(r EngineHealthReport) map[string]string {
+	if r.PlanUsage == nil {
+		return nil
+	}
+	out := map[string]string{}
+	add := func(account string, buckets []PlanUsageBucket) {
+		if len(buckets) == 0 {
+			return
+		}
+		ids := make([]string, 0, len(buckets))
+		for _, bucket := range buckets {
+			ids = append(ids, bucket.ID)
+		}
+		sort.Strings(ids)
+		out[account] = strings.Join(ids, ",")
+	}
+	add(accountSlotDefaultID, r.PlanUsage.Buckets)
+	for account, usage := range r.PlanUsage.Accounts {
+		if usage != nil {
+			add(account, usage.Buckets)
+		}
+	}
+	return out
 }
 
 // kimiSiteMoved records the site each of Kimi's accounts is on and says whether a signed-in one is

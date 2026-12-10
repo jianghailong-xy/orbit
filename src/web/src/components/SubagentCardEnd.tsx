@@ -1,6 +1,12 @@
-import { createContext, useContext, useState } from 'react';
-import { CheckCircleFilled, CloseCircleFilled } from '@ant-design/icons';
-import type { SubagentRunView } from '@orbit/shared';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled } from '@ant-design/icons';
+import type { SubagentRunView, SubagentSlotWait } from '@orbit/shared';
+import {
+  SUBAGENT_QUEUED_CHIP,
+  subagentQueuedDetail,
+  subagentQueuedLine,
+  subagentWaitingElapsed,
+} from '../lib/subagentRuns';
 import { ExportCtx, MD, relTime } from './Transcript';
 
 /**
@@ -26,6 +32,9 @@ export const SubagentWakesCtx = createContext<ReadonlyMap<string, SubagentWakeSe
 
 /** The end turns still on the queue, by run id: each one's `Don't send`, which takes it off the queue. */
 export const SubagentQueuedWakesCtx = createContext<ReadonlyMap<string, () => void>>(new Map());
+
+/** Callback to stop a queued or running SubAgent by its run id (POST /sessions/:id/subagents/:runId/stop). */
+export const SubagentStopCtx = createContext<((runId: string) => void) | null>(null);
 
 /** A run whose end the card draws: a background one that has ended. A foreground call is its own end. */
 export function subagentEnded(run: SubagentRunView | undefined): SubagentEndedRun | undefined {
@@ -111,6 +120,67 @@ export function SubagentFoldedEnd({ run, onShowFiles }: { run: SubagentEndedRun;
     <div className={`chat-subagent-ending is-${tone}`}>
       <div className="chat-subagent-ending-reason">{BECAUSE[run.status as keyof typeof BECAUSE]}</div>
       <FilesLine files={run.changedFiles} onShow={onShowFiles} />
+    </div>
+  );
+}
+
+/** The row's status while waiting in a runner's FIFO slot queue: calm grey `queued` chip + clock glyph. */
+export function SubagentQueuedStatus() {
+  return (
+    <>
+      <span className="chat-subagent-end-chip is-queued">{SUBAGENT_QUEUED_CHIP}</span>
+      <ClockCircleOutlined className="chat-tool-status queued" aria-label={SUBAGENT_QUEUED_CHIP} />
+    </>
+  );
+}
+
+/** Folded single-line slot-wait notice with live wait timer. */
+export function SubagentQueuedLine({ slotWait }: { slotWait: SubagentSlotWait }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <div className="chat-subagent-slot-wait">
+      <span className="chat-subagent-slot-wait-text">{subagentQueuedLine(slotWait)}</span>
+      <span className="chat-subagent-slot-wait-age">{subagentWaitingElapsed(slotWait.since, now)}</span>
+    </div>
+  );
+}
+
+/** Opened detail block for a queued SubAgent, with live wait info and a Stop button. */
+export function SubagentQueuedDetail({ slotWait, runId }: { slotWait: SubagentSlotWait; runId: string | null }) {
+  const onStop = useContext(SubagentStopCtx);
+  const [stopping, setStopping] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const where = slotWait.runnerName?.trim() ? ` on ${slotWait.runnerName.trim()}` : '';
+  return (
+    <div className="chat-subagent-slot-detail">
+      <div className="chat-subagent-slot-detail-head">
+        <span>Waiting for a free slot{where}</span>
+        {onStop && runId && (
+          <button
+            type="button"
+            className="chat-subagent-stop-btn"
+            disabled={stopping}
+            onClick={(event) => {
+              event.stopPropagation();
+              setStopping(true);
+              onStop(runId);
+            }}
+          >
+            {stopping ? 'Stopping…' : 'Stop'}
+          </button>
+        )}
+      </div>
+      <div className="chat-subagent-slot-detail-body">
+        {subagentQueuedDetail(slotWait)} · {subagentWaitingElapsed(slotWait.since, now)}
+      </div>
     </div>
   );
 }

@@ -10,7 +10,6 @@ struct InlineLandingCandidateCardView: View {
     let call: LandingCandidateCall
 
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     @State private var candidate: ProjectLandingCandidate?
     @State private var expandedWhenSettled = false
     @State private var acting = false
@@ -79,12 +78,6 @@ struct InlineLandingCandidateCardView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("\(InlineLandingCopy.openLandings) ›") {
-                openLandings()
-            }
-            .buttonStyle(.borderless)
-            .font(.orbitLabel.weight(.semibold))
-            .accessibilityIdentifier("inline-landing-open-landings")
         }
     }
 
@@ -119,12 +112,6 @@ struct InlineLandingCandidateCardView: View {
                 .buttonStyle(.borderless)
                 .font(.orbitMeta.weight(.semibold))
                 .accessibilityIdentifier("inline-landing-expand")
-
-                Button("\(InlineLandingCopy.landings) ›") {
-                    openLandings()
-                }
-                .buttonStyle(.borderless)
-                .font(.orbitMeta.weight(.semibold))
             }
             if !summary.isEmpty {
                 Text(summary)
@@ -230,18 +217,6 @@ struct InlineLandingCandidateCardView: View {
                 actionError = APIClient.failureReason(error)
             }
             acting = false
-        }
-    }
-
-    private func openLandings() {
-        if let landingSessionId = candidate?.landingSessionId ?? call.landingSessionId,
-           !landingSessionId.isEmpty,
-           let url = URL(string: "orbit-session:\(PublicID.toPublic(landingSessionId))") {
-            openURL(url)
-            return
-        }
-        if !call.projectId.isEmpty {
-            app.push(.landings(projectID: call.projectId))
         }
     }
 }

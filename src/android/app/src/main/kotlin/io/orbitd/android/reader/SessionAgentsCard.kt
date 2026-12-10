@@ -116,7 +116,7 @@ internal fun SessionAgentsCardView(
                 maxLines = 1,
                 softWrap = false,
             )
-            if (summary.running > 0) {
+            if (summary.running > 0 || summary.queued > 0) {
                 Row(
                     Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
@@ -132,14 +132,23 @@ internal fun SessionAgentsCardView(
                     )
                     AgentsBandCurrent(summary)
                 }
-                CircularProgressIndicator(
-                    Modifier
-                        .size(13.dp)
-                        .semantics { contentDescription = "Running" }
-                        .testTag("session-agents:spinner"),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                if (summary.running > 0) {
+                    CircularProgressIndicator(
+                        Modifier
+                            .size(13.dp)
+                            .semantics { contentDescription = "Running" }
+                            .testTag("session-agents:spinner"),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Icon(
+                        painterResource(R.drawable.ic_clock),
+                        "Queued",
+                        Modifier.size(13.dp).testTag("session-agents:queued"),
+                        tint = secondary,
+                    )
+                }
             } else {
                 Text(
                     summary.band,
@@ -347,6 +356,12 @@ private fun AgentListRow(
     ) {
         Box(Modifier.width(18.dp).padding(top = 2.dp), contentAlignment = Alignment.Center) {
             when {
+                run.isQueued -> Icon(
+                    painterResource(R.drawable.ic_clock),
+                    "Queued",
+                    Modifier.size(13.dp),
+                    tint = secondary,
+                )
                 run.isRunning -> CircularProgressIndicator(
                     Modifier.size(13.dp),
                     strokeWidth = 2.dp,
@@ -416,7 +431,15 @@ private fun AgentListRow(
                     )
                 }
             }
-            if (!live.isNullOrBlank()) {
+            if (run.isQueued && run.slotWait != null) {
+                Text(
+                    SubagentBlock.queuedLine(run.slotWait),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (!live.isNullOrBlank()) {
                 Text(
                     live,
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -440,10 +463,26 @@ private fun AgentListRow(
 
 @Composable
 private fun AgentRunTime(run: SubagentRun) {
-    if (run.isRunning) {
-        val start = remember(run.createdAt) { RelativeTime.parse(run.createdAt) } ?: return
+    if (run.isQueued && run.slotWait != null) {
         var now by remember { mutableStateOf(Instant.now()) }
-        LaunchedEffect(run.toolUseId, run.createdAt) {
+        LaunchedEffect(run.toolUseId, run.slotWait.since) {
+            while (true) {
+                delay(1_000L)
+                now = Instant.now()
+            }
+        }
+        Text(
+            SubagentBlock.waitingElapsed(run.slotWait.since, now),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+    } else if (run.isRunning) {
+        val anchor = run.startedAt ?: run.createdAt
+        val start = remember(anchor) { RelativeTime.parse(anchor) } ?: return
+        var now by remember { mutableStateOf(Instant.now()) }
+        LaunchedEffect(run.toolUseId, anchor) {
             while (true) {
                 delay(1_000L)
                 now = Instant.now()
@@ -458,7 +497,7 @@ private fun AgentRunTime(run: SubagentRun) {
             softWrap = false,
         )
     } else {
-        val elapsed = remember(run.createdAt, run.endedAt) { SubagentBlock.duration(run) } ?: return
+        val elapsed = remember(run.startedAt, run.createdAt, run.endedAt) { SubagentBlock.duration(run) } ?: return
         Text(
             elapsed,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),

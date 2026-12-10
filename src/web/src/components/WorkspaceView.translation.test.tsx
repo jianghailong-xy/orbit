@@ -258,10 +258,29 @@ async function publish(events: ReadonlyArray<Record<string, unknown>>): Promise<
 const tag = (): HTMLButtonElement | null => mounted().querySelector<HTMLButtonElement>('.composer-translation-tag');
 
 describe('the composer tag (6A)', () => {
-  it('reads "Chinese → English" with translation on, and opens Settings › Translation', async () => {
+  it('reads "Chinese → English" with translation on; a tap focuses the box and a long-press opens Settings › Translation', async () => {
     await mount();
     await waitForUi(() => expect(tag()?.textContent).toBe('Chinese → English'));
+    const textarea = mounted().querySelector<HTMLTextAreaElement>('.composer-box textarea')!;
+    textarea.blur();
     await act(async () => tag()!.click());
+    expect(locations).not.toContain('/settings/general');
+    expect(document.activeElement).toBe(textarea);
+
+    // A short press-and-release still focuses the box without navigating.
+    await act(async () => {
+      tag()!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      tag()!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    });
+    expect(locations).not.toContain('/settings/general');
+
+    // Holding past the threshold opens Settings › Translation.
+    await act(async () => {
+      tag()!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 500));
+      tag()!.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    });
     expect(locations).toContain('/settings/general');
   });
 

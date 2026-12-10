@@ -22,6 +22,7 @@ import type {
   TranslationActionResponse,
   TurnTranslation,
   SubagentRoutingReport,
+  SubagentRunUpdateResponse,
   SubagentRunView,
   WorkflowRunView,
 } from '@orbit/shared';
@@ -566,6 +567,10 @@ export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageVie
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
   api<SubagentRunView[]>(`/sessions/${id}/subagents`);
+
+/** Stop a queued or running SubAgent run of this session. */
+export const stopSubagentRun = (id: string, runId: string): Promise<SubagentRunUpdateResponse> =>
+  api<SubagentRunUpdateResponse>(`/sessions/${id}/subagents/${runId}/stop`, { method: 'POST', body: '{}' });
 
 /** The session's Orbit workflows, oldest first: what each `mcp__orbit__workflow` block shows beside its call. */
 export const getSessionWorkflows = (id: string): Promise<WorkflowRunView[]> =>

@@ -81,7 +81,14 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
         let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
         let entryBody = try slice(shell, from: "struct SessionListEntryRow: View {", to: "extension SessionListEntryRow: Equatable")
         XCTAssertTrue(entryBody.contains("SessionProjectRowView(row: project).equatable()"))
-        XCTAssertTrue(entryBody.contains("AgentSessionRow(session: session, deleted: view == .trash, projectMark: mark).equatable()"))
+        XCTAssertTrue(entryBody.contains(
+            "AgentSessionRow(\n"
+            + "                        session: session,\n"
+            + "                        deleted: view == .trash,\n"
+            + "                        showCompletedMark: view == .all && session.effectiveLifecycleState == .completed,\n"
+            + "                        projectMark: mark\n"
+            + "                    ).equatable()"
+        ))
         // Wrapping outer List rows in `.equatable()` swallows List row traits (`listRowBackground`,
         // `listRowInsets`, `listRowSeparator`, `swipeActions`) on both macOS and iOS.
         let projectSessionRow = try slice(project, from: "private func sessionRow(", to: "\n    }")

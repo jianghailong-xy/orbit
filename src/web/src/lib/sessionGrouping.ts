@@ -100,6 +100,14 @@ export const sessionIsWorking = (s: GroupableSession): boolean => {
   return s.running === true || inFlight || (status === 'FAILED' && !!s.retryAt);
 };
 
+/** Actively running (not queued or waiting to retry): leads the Working section ahead of queued rows. */
+export const sessionIsRunning = (s: GroupableSession): boolean => {
+  if (s.running === true) return true;
+  const phase = sessionPhaseOf(s);
+  if (phase) return phase === 'RUNNING';
+  return (s.status ?? s.runStatus) === 'RUNNING';
+};
+
 /** listedAt descending (createdAt when null), then createdAt descending, then id ascending. */
 export const compareListed = (a: GroupableSession, b: GroupableSession): number => {
   const la = Number.isNaN(listedTime(a)) ? Number.NEGATIVE_INFINITY : listedTime(a);
@@ -160,13 +168,17 @@ export function sessionTimeSections<T extends GroupableSession>(
   }
 
   const ordered = (items: T[]): T[] => (keepOrder ? items : [...items].sort(compareListed));
+  const orderedWorking = (items: T[]): T[] => {
+    const list = ordered(items);
+    return keepOrder ? list : [...list.filter(sessionIsRunning), ...list.filter((s) => !sessionIsRunning(s))];
+  };
   const out: SessionTimeSection<T>[] = [];
   const push = (title: string, items: T[]) => {
     if (items.length) out.push({ title, sessions: ordered(items) });
   };
   push('Pinned', pinned);
   push('Needs you', needs);
-  push('Working', working);
+  if (working.length) out.push({ title: 'Working', sessions: orderedWorking(working) });
   buckets.forEach((items, i) => push(TIME_TITLES[i], items));
   return out;
 }

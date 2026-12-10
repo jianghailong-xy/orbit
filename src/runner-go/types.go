@@ -66,6 +66,9 @@ type HeartbeatRequest struct {
 	// SubagentSlots is how many runner slots executing SubAgents (local non-exempt and remote
 	// hosted on this runner) currently consume beyond active session turns (sessionPool.subagentSlots).
 	SubagentSlots int `json:"subagentSlots,omitempty"`
+	// QueuedSubagentRunIDs are the SubAgent run IDs currently waiting for a concurrency slot in this
+	// runner's FIFO subagentQueue, oldest first (sessionPool.queuedSubagentRunIDs). Omitted when empty.
+	QueuedSubagentRunIDs []string `json:"queuedSubagentRunIds,omitempty"`
 	// Executing states, for each session this process supervises, what is executing in it now, whole
 	// (session_executing.go): the control plane replaces its inferred sets with it. An older control
 	// plane ignores the member. Omitted when no session run has installed its probe.
@@ -1052,6 +1055,11 @@ type IntegrationJobResultRequest struct {
 	// from an older runner, which the control plane reads as "not measured".
 	SourceFullyApplied *bool                    `json:"sourceFullyApplied,omitempty"`
 	FilesChanged       *int                     `json:"filesChanged,omitempty"`
+	// With PREPARE_CANDIDATE READY: repo-relative changed file paths, git diff --stat, and bounded
+	// redacted git diff --unified=3 --no-color excerpt between baseSha and candidateCommitSha.
+	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
+	DiffStat           string                   `json:"diffStat,omitempty"`
+	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
 	Checks             []IntegrationCheckResult `json:"checks,omitempty"`
 	Conflicts          []string                 `json:"conflicts,omitempty"`
 	ErrorCode          string                   `json:"errorCode,omitempty"`
@@ -1622,6 +1630,7 @@ type RunnerAgent struct {
 type RunsWith struct {
 	Engine          *string `json:"engine"`
 	Provider        *string `json:"provider"`
+	Model           *string `json:"model,omitempty"`
 	Source          string  `json:"source"`
 	AnchorSessionID *string `json:"anchorSessionId"`
 	Refusal         *string `json:"refusal"`

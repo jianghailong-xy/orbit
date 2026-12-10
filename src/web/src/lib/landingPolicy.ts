@@ -112,8 +112,6 @@ export const LANDING_POLICY_CHANGE_COPY = {
 
 export const INLINE_LANDING_COPY = {
   TOOL_LABEL: 'landing_submit_candidate',
-  OPEN_LANDINGS: 'Open Landings',
-  LANDINGS: 'Landings',
   EXPAND: 'Expand',
   COLLAPSE: 'Collapse',
   TRANSCRIPT: 'Transcript',

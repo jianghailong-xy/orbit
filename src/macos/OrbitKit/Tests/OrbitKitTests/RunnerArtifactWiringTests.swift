@@ -159,5 +159,14 @@ final class RunnerArtifactWiringTests: XCTestCase {
         XCTAssertLessThan(decode.lowerBound, text.lowerBound,
                           "image bytes must be recognized before choosing the document reader")
         expect(fetch, "openImage(image)", "a legacy screenshot link no longer opens after decoding")
+        // The Mac opened these in Preview; it now shares the in-app viewer with iOS and web.
+        let view = try section(markdown, from: "private struct MarkdownFileLinkView: View",
+                               to: "/// A link to a folder bundle")
+        let imageTap = try section(view, from: "} else if let image {", to: "} else if canFetch {")
+        let openImage = try section(view, from: "private func openImage(_ image: PlatformImage)", to: "private func loadFolder()")
+        let decodedImage = try section(fetch, from: "if let image = PlatformImage(data: data)",
+                                       to: "if let preview = TextFilePreview(data: data, fileName: fileName)")
+        XCTAssertFalse((imageTap + openImage + decodedImage).contains("#if os("),
+                       "a screenshot card takes a platform-only path again (the Mac handed it to Preview)")
     }
 }

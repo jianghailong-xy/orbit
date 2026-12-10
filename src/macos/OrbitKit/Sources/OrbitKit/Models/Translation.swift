@@ -889,7 +889,7 @@ public enum SessionTranslation {
     /// event's own text, once there is a translation to sit above it and only when the two do not pair
     /// block by block (`replyPairs`). Nil draws no block (pending, failed, off, or interleaved).
     public static func replyEnglish(_ text: String, _ translation: ReplyTranslation?, bilingual: Bool) -> String? {
-        guard bilingual, let translated = translation?.text, BilingualPairs.pairs(translated, text) == nil else { return nil }
+        guard bilingual, let translated = translation?.text, cachedBilingualPairs(translated, text) == nil else { return nil }
         let english = BilingualEnglish.prose(text)
         return english.isEmpty ? nil : english
     }
@@ -899,7 +899,58 @@ public enum SessionTranslation {
     /// the two not pairing, frame 4).
     public static func replyPairs(_ text: String, _ translation: ReplyTranslation?, bilingual: Bool) -> [BilingualPairs.Pair]? {
         guard bilingual, let translated = translation?.text else { return nil }
-        return BilingualPairs.pairs(translated, text)
+        return cachedBilingualPairs(translated, text)
+    }
+
+    /// Two-generation cache for `BilingualPairs.pairs` keyed by `(translated, original)` so repeated
+    /// SwiftUI body passes on finalized translated bubbles (including 200 ms streaming ticks on
+    /// adjacent bubbles) avoid re-parsing Markdown blocks on Main Thread without a `removeAll` cliff.
+    private static let bilingualPairsCache = BilingualPairsCache()
+
+    private static func cachedBilingualPairs(_ translated: String, _ original: String) -> [BilingualPairs.Pair]? {
+        bilingualPairsCache.pairs(translated: translated, original: original)
+    }
+
+    private final class BilingualPairsCache: @unchecked Sendable {
+        private struct Key: Hashable {
+            let translated: String
+            let original: String
+        }
+
+        private let lock = NSLock()
+        private var current: [Key: [BilingualPairs.Pair]?] = [:]
+        private var previous: [Key: [BilingualPairs.Pair]?] = [:]
+        private let maxEntriesPerGeneration = 256
+
+        func pairs(translated: String, original: String) -> [BilingualPairs.Pair]? {
+            let key = Key(translated: translated, original: original)
+            lock.lock()
+            if let hit = current[key] {
+                lock.unlock()
+                return hit
+            }
+            if let hit = previous[key] {
+                current[key] = hit
+                if current.count >= maxEntriesPerGeneration {
+                    previous = current
+                    current.removeAll(keepingCapacity: true)
+                }
+                lock.unlock()
+                return hit
+            }
+            lock.unlock()
+
+            let computed = BilingualPairs.pairs(translated, original)
+
+            lock.lock()
+            if current.count >= maxEntriesPerGeneration {
+                previous = current
+                current.removeAll(keepingCapacity: true)
+            }
+            current[key] = .some(computed)
+            lock.unlock()
+            return computed
+        }
     }
 
     /// Whether Settings draws the switch disabled with the notice (board frame 2). Only a `me` that
@@ -1083,6 +1134,11 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
             self.coordinatorChecked = coordinatorChecked
         }
     }
+    /// A multi-key SECRET request's key label (`secretSpecs[i].name`).
+    public struct SecretKey: Codable, Equatable, Sendable {
+        public var name: String?
+        public init(name: String? = nil) { self.name = name }
+    }
     public struct NeedsYou: Codable, Equatable, Sendable {
         public var text: String?
         public var options: [Option]?
@@ -1114,13 +1170,15 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
     /// An open item's `handoverNote`: the coordinator's reason for handing it to the owner. Absent from
     /// an older server.
     public var handoverNote: String?
+    /// A multi-key SECRET request's key labels, index for index with `secretSpecs`.
+    public var secretKeys: [SecretKey]?
 
     public init(lang: String, failed: Bool = false, question: String? = nil, options: [Option]? = nil,
                 ifUnanswered: String? = nil, title: String? = nil, why: String? = nil,
                 steps: [Text]? = nil, verifyHint: String? = nil, judgment: String? = nil,
                 gaps: [Gap]? = nil, needsYou: [NeedsYou]? = nil, reason: String? = nil,
                 problems: [Text]? = nil, proposed: [TranslatedCriterionItem]? = nil,
-                detailLine: String? = nil, handoverNote: String? = nil) {
+                detailLine: String? = nil, handoverNote: String? = nil, secretKeys: [SecretKey]? = nil) {
         self.lang = lang
         self.failed = failed
         self.question = question
@@ -1138,11 +1196,12 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
         self.proposed = proposed
         self.detailLine = detailLine
         self.handoverNote = handoverNote
+        self.secretKeys = secretKeys
     }
 
     private enum CodingKeys: String, CodingKey {
         case lang, failed, question, options, ifUnanswered, title, why, steps, verifyHint, judgment
-        case gaps, needsYou, reason, problems, proposed, detailLine, handoverNote
+        case gaps, needsYou, reason, problems, proposed, detailLine, handoverNote, secretKeys
     }
 
     public init(from decoder: Decoder) throws {
@@ -1164,6 +1223,7 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
         proposed = (try? c.decodeIfPresent([TranslatedCriterionItem].self, forKey: .proposed)) ?? nil
         detailLine = (try? c.decodeIfPresent(String.self, forKey: .detailLine)) ?? nil
         handoverNote = (try? c.decodeIfPresent(String.self, forKey: .handoverNote)) ?? nil
+        secretKeys = (try? c.decodeIfPresent([SecretKey].self, forKey: .secretKeys)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1185,6 +1245,7 @@ public struct OwnerCardTranslation: Codable, Equatable, Sendable {
         try c.encodeIfPresent(proposed, forKey: .proposed)
         try c.encodeIfPresent(detailLine, forKey: .detailLine)
         try c.encodeIfPresent(handoverNote, forKey: .handoverNote)
+        try c.encodeIfPresent(secretKeys, forKey: .secretKeys)
     }
 }
 

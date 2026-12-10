@@ -105,45 +105,6 @@ public struct ProjectSettingChange: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-// MARK: - Historical skipped landing check timeline helpers
-
-public enum LandingCheckSkip {
-    public static func isSkip(_ entry: IntegrationTimelineEntry) -> Bool {
-        let skipped = entry.data?["skipped"]?.stringValue
-        return skipped == "PATHS_EXEMPT" || skipped == "TASK_EXEMPT"
-    }
-
-    public static func taskExempt(_ step: LandingStep) -> IntegrationTimelineEntry? {
-        guard step.key == "check:LANDING_CHECK" else { return nil }
-        return step.entries.map(\.entry).last { $0.data?["skipped"]?.stringValue == "TASK_EXEMPT" }
-    }
-
-    public static func showsInlineOutput(_ entry: IntegrationTimelineEntry) -> Bool {
-        entry.kind == "CHECK_FINISHED" && entry.check != nil && !entry.checkPassed && !isSkip(entry)
-    }
-}
-
-public enum LandingStepStatus: Equatable, Sendable {
-    case ok, failed, running, pending, skipped
-
-    public static func of(_ step: LandingStep, kind: String, isLast: Bool, live: Bool,
-                          queued: Bool) -> LandingStepStatus {
-        if LandingSteps.failed(step, kind: kind) { return .failed }
-        if LandingCheckSkip.taskExempt(step) != nil { return .skipped }
-        if isLast && live { return .running }
-        if isLast && queued { return .pending }
-        return .ok
-    }
-
-    public static func name(_ step: LandingStep, _ status: LandingStepStatus) -> String {
-        status == .skipped ? "\(step.name) · Skipped" : step.name
-    }
-
-    public static func summary(_ step: LandingStep, _ status: LandingStepStatus) -> String {
-        LandingCheckCopy.timelineText(step.summary)
-    }
-}
-
 // MARK: - Project line presence helper
 
 extension ProjectPage {

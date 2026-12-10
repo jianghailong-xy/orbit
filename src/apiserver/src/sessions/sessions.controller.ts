@@ -1085,6 +1085,22 @@ export class SessionsController {
   }
 
   /**
+   * The owner's stop of one running or queued SubAgent run (`POST /sessions/:id/subagents/:runId/stop`).
+   * An unclaimed remote run stops immediately (`STOPPED`); a claimed remote or local run is marked for stop
+   * and its runner is woken via heartbeat (`stopSubagentRunIds`).
+   */
+  @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
+  @Post(':id/subagents/:runId/stop')
+  @HttpCode(200)
+  stopSubagentRun(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('runId', PublicIdPipe) runId: string,
+  ) {
+    return this.sessions.stopSubagentRun(user.userId, id, runId);
+  }
+
+  /**
    * The session's Orbit workflows (docs/subagent-workflow-design.md §5.1), oldest first, each keyed by its
    * `mcp__orbit__workflow` call: name, phases, status, calls done and failed, cost and limit. Its calls are the
    * SubAgent runs above whose `workflowRunId` is its id.

@@ -4,18 +4,24 @@ import XCTest
 final class SessionViewsTests: XCTestCase {
 
     func testLifecycleViewTitlesAndQueryValues() {
+        XCTAssertEqual(SessionView.all.queryValue, "all")
         XCTAssertEqual(SessionView.open.queryValue, "open")
         XCTAssertEqual(SessionView.completed.queryValue, "completed")
         XCTAssertEqual(SessionView.trash.queryValue, "trash")
+        XCTAssertEqual(SessionView.all.legacyQueryValue, "active")
         XCTAssertEqual(SessionView.open.legacyQueryValue, "active")
         XCTAssertEqual(SessionView.completed.legacyQueryValue, "archived")
         XCTAssertEqual(SessionView.trash.legacyQueryValue, "deleted")
-        XCTAssertEqual(SessionView.allCases.map(\.title), ["Open", "Completed", "Trash"])
+        XCTAssertEqual(SessionView.allCases.map(\.title), ["All", "Open", "Completed", "Trash"])
+        XCTAssertTrue(SessionView.all.isDrawnAsOpen)
+        XCTAssertTrue(SessionView.open.isDrawnAsOpen)
+        XCTAssertFalse(SessionView.completed.isDrawnAsOpen)
+        XCTAssertFalse(SessionView.trash.isDrawnAsOpen)
     }
 
-    /// The console switcher mirrors the web Agent console's views, in order.
+    /// The console switcher mirrors the web Agent console's views, in order (`All` first).
     func testPickerCasesMatchWebTabs() {
-        XCTAssertEqual(SessionView.pickerCases, [.open, .completed, .trash])
+        XCTAssertEqual(SessionView.pickerCases, [.all, .open, .completed, .trash])
     }
 
     func testCompletionUsesOneImmediateActionLabel() {

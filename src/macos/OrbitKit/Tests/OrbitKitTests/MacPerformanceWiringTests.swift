@@ -216,4 +216,58 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(platform.contains("apply()\n            if cachedTable == nil, window != nil"),
                       "TableHighlightRemover must configure selectionHighlightStyle synchronously in viewDidMoveToWindow before falling back to async")
     }
+
+    func testRound11SessionListRowTypeErasureAndConsoleRegistryIsolation() throws {
+        let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        XCTAssertTrue(row.contains("struct SessionListRow<Content: View>: View"),
+                      "SessionListRow must erase its lazy Menu type to AnyView instead of parameterizing on Menu")
+        XCTAssertTrue(row.contains("private struct MacSessionRowHighlight: ViewModifier"),
+                      "MacSessionRowHighlight must be non-generic over MenuContent")
+        XCTAssertTrue(row.contains("private struct LazyContextMenu: View"),
+                      "LazyContextMenu must be non-generic over Content")
+
+        let registry = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift")
+        XCTAssertTrue(registry.contains("@ObservationIgnored private var models: [String: ConsoleModel]")
+                      && registry.contains("fileprivate final class ObservedConsoleCell")
+                      && registry.contains("func preloadOffMain(_ sessionID: String) async")
+                      && registry.contains("preloadGeneration == generation"),
+                      "ConsoleRegistry must isolate peek observation per session and guard off-main transcript preloading")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("await registry.preloadOffMain(preloadedID)")
+                      && appModel.contains("self.adoptLaunchSnapshot(snapshot, deferProvisionalSession: true)"),
+                      "AppModel.restoreLaunchSnapshot must adopt sidebar rows before pre-decoding the provisional transcript off-main")
+
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private static let ioQueue = DispatchQueue")
+                      && tokenStore.contains("public func tokenAsync(for serverURL: URL) async -> String?"),
+                      "KeychainTokenStore must single-flight cold reads on a dedicated DispatchQueue instead of blocking the cooperative pool")
+    }
+
+    func testRound12RowFastPathCoalescedSidebarOffMainFocusAndBilingualMemo() throws {
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("pendingSingleRowReplacement")
+                      && appModel.contains("lastSnapshot = nil\n        pendingSingleRowReplacement = (old, row)"),
+                      "AppModel.applySessionRow must patch sessionsByID/observedSessionCells in O(1) without CoW array duplication")
+
+        let agentsModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AgentsModel.swift")
+        XCTAssertTrue(agentsModel.contains("skipProjectFilterOnNextAllSessionsWrite")
+                      && agentsModel.contains("scheduleCoalescedOpenRowFlush(for: q.agentID)"),
+                      "AgentsModel.applyOpenRow must skip redundant project filtering and coalesce sidebar regrouping")
+
+        let registry = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift")
+        XCTAssertTrue(registry.contains("inFlightPreloads")
+                      && registry.contains("focusHydrateTask")
+                      && registry.contains("await self.preloadOffMain(sessionID)"),
+                      "ConsoleRegistry.focus must hydrate cold sessions off-main with deduplicated in-flight preloads")
+
+        let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(consoleView.contains("await registry.preloadOffMain(sessionID)"),
+                      "ConsoleView.task must preload cold transcripts off-main before calling registry.model")
+
+        let translation = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Models/Translation.swift")
+        XCTAssertTrue(translation.contains("BilingualPairsCache")
+                      && translation.contains("cachedBilingualPairs(translated, text)"),
+                      "SessionTranslation.replyPairs and replyEnglish must share a bounded two-generation cache")
+    }
 }

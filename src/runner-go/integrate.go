@@ -181,6 +181,9 @@ type integrationResult struct {
 	// tell them apart — see J-S4 below.
 	SourceFullyApplied *bool
 	FilesChanged       *int
+	ChangedPaths       []string
+	DiffStat           string
+	DiffExcerpt        string
 	Checks             []IntegrationCheckResult
 	Conflicts          []string
 	ErrorCode          string
@@ -737,8 +740,8 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 	// A landing that would publish an owner-request secret is refused (secret_wire.go).
 	// The landed result and the source it was made from: a rebase rewrites the commits, so what the source holds is
 	// asked of the source too (secret_taint.go). Excluded is what the target already has, and what origin's upstream
-	// already publishes (secretPushExcludes).
-	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, secretPushExcludes(local, upstreamSha, targetSha)...); refusal != "" {
+	// and default branch already publish (landingSecretPushRefusal).
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{tested, sourceSha}, targetSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -948,7 +951,7 @@ func stageTaskHoldingRefOnce(stop context.Context, cmd IntegrationJobCommand, re
 		return stopped
 	}
 	exclude := firstNonEmpty(targetSha, cmd.SessionBaseSha, upstreamSha)
-	if refusal := secretPushRefusalOf(repoRoot, []string{sourceSha}, secretPushExcludes(local, upstreamSha, exclude)...); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{sourceSha}, exclude); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -1058,7 +1061,7 @@ func pushMainSync(stop context.Context, cmd IntegrationJobCommand, repoRoot, scr
 	}); !ok {
 		return stopped
 	}
-	if refusal := secretPushRefusalOf(repoRoot, []string{sync}, secretPushExcludes(local, result.UpstreamSha, targetSha)...); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, result.UpstreamSha, []string{sync}, targetSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -1406,7 +1409,7 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 			})
 		}
 	}
-	if refusal := secretPushRefusalOf(repoRoot, []string{tested, sourceSha}, upstreamSha); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{tested, sourceSha}, upstreamSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
@@ -2685,7 +2688,86 @@ func secretPushExcludes(local bool, upstreamSha string, target ...string) []stri
 	if local || upstreamSha == "" {
 		return target
 	}
+	for _, ref := range target {
+		if ref == upstreamSha {
+			return target
+		}
+	}
 	return append(append([]string(nil), target...), upstreamSha)
+}
+
+// landingSecretPushRefusal checks tips before any landing push, excluding what target already holds and, when refs
+// are remote-authoritative, what the fetched upstream tip and the remote's published default branch already publish.
+// The remote's default branch is queried directly from the remote (never from an unfetched local tracking ref) and
+// only when the initial check would refuse, so ordinary landings add no network round-trip.
+func landingSecretPushRefusal(repoRoot, remote string, local bool, upstreamSha string, tips []string, target ...string) string {
+	excludes := secretPushExcludes(local, upstreamSha, target...)
+	refusal := secretPushRefusalOf(repoRoot, tips, excludes...)
+	if refusal == "" || local {
+		return refusal
+	}
+	if remote == "" {
+		remote = "origin"
+	}
+	defaultSha := remoteDefaultBranchTip(repoRoot, remote)
+	if defaultSha == "" {
+		return refusal
+	}
+	for _, ref := range excludes {
+		if ref == defaultSha {
+			return refusal
+		}
+	}
+	return secretPushRefusalOf(repoRoot, tips, append(append([]string(nil), excludes...), defaultSha)...)
+}
+
+// remoteDefaultBranchTip returns the commit SHA that remote's published HEAD currently points to, fetching its target
+// branch into repoRoot if that commit is not yet in the local object store. Returns "" on any error so callers fail
+// closed.
+func remoteDefaultBranchTip(repoRoot, remote string) string {
+	out, err := networkGit(repoRoot, networkGitTimeout, "ls-remote", "--symref", remote, "HEAD")
+	if err != nil {
+		return ""
+	}
+	var defaultRef, headSha string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "ref:") {
+			fields := strings.Fields(strings.TrimPrefix(line, "ref:"))
+			if len(fields) >= 2 && fields[1] == "HEAD" && strings.HasPrefix(fields[0], "refs/heads/") {
+				defaultRef = fields[0]
+			}
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == "HEAD" {
+			sha := strings.ToLower(fields[0])
+			if fullSha.MatchString(sha) {
+				headSha = sha
+			}
+		}
+	}
+	if headSha == "" {
+		return ""
+	}
+	if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", headSha+"^{commit}"); err == nil {
+		return headSha
+	}
+	if defaultRef != "" {
+		if err := integrationFetch(repoRoot, remote, defaultRef); err != nil {
+			return ""
+		}
+		if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", headSha+"^{commit}"); err == nil {
+			return headSha
+		}
+		if tip, err := integrationTip(repoRoot, remote, defaultRef, false); err == nil {
+			return strings.ToLower(strings.TrimSpace(tip))
+		}
+	}
+	return ""
 }
 
 func isAncestor(dir, ancestor, descendant string) bool {
@@ -2911,6 +2993,9 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		SourceOnUpstream:     result.SourceOnUpstream,
 		SourceFullyApplied:   result.SourceFullyApplied,
 		FilesChanged:         result.FilesChanged,
+		ChangedPaths:         result.ChangedPaths,
+		DiffStat:             result.DiffStat,
+		DiffExcerpt:          result.DiffExcerpt,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,
 		Conflicts:            result.Conflicts,

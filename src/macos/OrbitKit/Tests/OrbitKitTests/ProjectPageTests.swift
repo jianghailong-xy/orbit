@@ -329,9 +329,6 @@ final class ProjectPageTests: XCTestCase {
         let head = ProjectPage.LandingHead(right: "1m 50s of 60m", isClock: true,
                                            detail: "checking · output 6s ago · claim 1 · round 1 of 3")
         XCTAssertEqual(line.head, head)
-        let card = ProjectPage.landingCard(view, now: Self.now, updatedAt: Self.now)!
-        XCTAssertEqual(card.head, head)
-        XCTAssertEqual(card.clock, "1m 50s of 60m")
         XCTAssertEqual(ProjectPage.landingJobLines(view, now: Self.now, updatedAt: Self.now).first?.line.head, head)
         // The three readings that change the shape: a quiet check still runs, SILENT stops the ring,
         // and LEGACY says why its quiet is not a stall with no freshness to misread.

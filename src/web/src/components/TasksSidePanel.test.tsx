@@ -616,61 +616,45 @@ describe('TasksSidePanel workspace rows', () => {
   });
 });
 
-describe('TasksSidePanel arranging the Workspace rows', () => {
+describe('TasksSidePanel Workspaces header and default drag reorder', () => {
   const noop = () => undefined;
 
-  it('heads the rows the way the Projects group is headed, with Edit as its one action', () => {
-    const head = renderToStaticMarkup(
-      <WorkspacesHead count={9} open editing={false} onToggle={noop} onEdit={noop} onDone={noop} />,
-    );
-    expect(head).toContain('class="tp-group-head"');
-    expect(head).toContain('<span class="tp-group-name">Workspaces</span><span class="tp-count">9</span>');
-    expect(head).toContain('anticon-caret-down');
-    expect(head).toContain('class="tp-group-action">Edit</button>');
+  it('heads the rows like Projects, replaces Edit with +, and hides + when there are no machines', () => {
+    const emptyHead = renderToStaticMarkup(<WorkspacesHead count={9} open onToggle={noop} />);
+    expect(emptyHead).toContain('class="tp-group-head"');
+    expect(emptyHead).toContain('<span class="tp-group-name">Workspaces</span><span class="tp-count">9</span>');
+    expect(emptyHead).toContain('anticon-caret-down');
+    expect(emptyHead).not.toContain('tp-group-action');
+    expect(emptyHead).not.toContain('tp-group-add');
     expect(source).toContain('<span className="tp-group-name">Projects</span>');
-  });
 
-  it('turns Edit into Done and drops the fold caret while the rows are arranged', () => {
-    const head = renderToStaticMarkup(
-      <WorkspacesHead count={9} open editing onToggle={noop} onEdit={noop} onDone={noop} />,
-    );
-    expect(head).toContain('class="tp-group-action editing">Done</button>');
-    expect(head).not.toContain('anticon-caret-down');
-  });
-
-  it('shows Edit on hover like the caret, and always in the drawer, which has no hover', () => {
-    expect(styles).toMatch(/\.tp-group-action\s*\{[\s\S]*?opacity:\s*0;/);
-    expect(styles).toMatch(
-      /\.tp-group-head:hover \.tp-group-action,\s*\.tp-group-action:focus-visible,\s*\.tp-group-action\.editing\s*\{\s*opacity:\s*1;/,
-    );
-    expect(styles).toMatch(/@media \(max-width:\s*960px\)\s*\{\s*\.tp-group-action\s*\{\s*opacity:\s*1;/);
-  });
-
-  it('puts the handle in the folder column, opens nothing, and shows every row its ⌘N', () => {
-    const html = renderToStaticMarkup(
-      <WorkspaceRow
-        workspace={workspace}
-        runnerLabel="wikova"
-        active
-        offline
-        running
-        needsYou={2}
-        shortcutLabel="⌘1"
-        onOpen={noop}
-        dragHandle={<button type="button" className="tp-ico tp-workspace-handle" />}
+    const withMachine = renderToStaticMarkup(
+      <WorkspacesHead
+        count={9}
+        open
+        machines={[{ id: 'r1', name: 'mac-mini', online: true, cloud: false, workspaces: 9, detail: '9 workspaces' }]}
+        onToggle={noop}
+        onNewWorkspace={noop}
       />,
     );
-    expect(html).toContain('class="tp-item editing"');
-    expect(html.indexOf('tp-workspace-handle')).toBeLessThan(html.indexOf('tp-workspace-label'));
-    expect(html).not.toContain('anticon-folder');
-    expect(html).not.toContain('needs-you');
-    expect(html).not.toContain('tp-workspace-icon-offline');
-    expect(html).toContain('>⌘1</kbd>');
-    expect(html).not.toContain('active');
+    expect(withMachine).toContain('class="tp-group-add"');
+    expect(withMachine).toContain('aria-label="New workspace"');
+    expect(withMachine).not.toContain('Edit');
   });
 
-  it('lets a row move only while arranging, and saves each drop through the reorder endpoint', () => {
-    expect(source).toContain('return editingWorkspaces && runnerId ? (');
+  it('keeps + always visible in brand blue and keeps the drag grip hidden until hover/focus', () => {
+    expect(styles).toMatch(/\.tp-group-add\s*\{[\s\S]*?color:\s*var\(--brand\);/);
+    expect(styles).not.toMatch(/\.tp-group-add\s*\{[^}]*opacity:\s*0;/);
+    expect(styles).not.toContain('.tp-group-action');
+    expect(styles).toMatch(/\.tp-workspace-handle\s*\{[\s\S]*?opacity:\s*0;/);
+    expect(styles).toMatch(
+      /\.tp-workspace-sortable:hover \.tp-workspace-handle,\s*\.tp-workspace-sortable\.dragging \.tp-workspace-handle,\s*\.tp-workspace-handle:focus-visible\s*\{\s*opacity:\s*1;/,
+    );
+  });
+
+  it('makes every runner-backed row draggable by default and saves drops through the reorder endpoint', () => {
+    expect(source).not.toContain('editingWorkspaces');
+    expect(source).toContain('return runnerId ? (');
     expect(source).toContain("api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } })");
     expect(source).toContain(`message.error("Couldn't reorder the workspaces", e.message)`);
   });

@@ -3,11 +3,10 @@ import WebKit
 import OrbitKit
 
 // A section's diagram (contract `docs.diagram`), drawn as the web's `WikiDiagram.tsx` draws it: the Mermaid flowchart
-// the server wrote out again, rendered with the web's options by the Mermaid build `src/web/package.json` pins, which
-// the app carries (`Resources/mermaid.min.js`) — strict, in the diagram look (docs/mocks/wiki-diagram-look) in the
-// page's light or dark theme, at its own size. A left-to-right one wider than the column is drawn top to bottom when
-// that is narrower; one still wider scrolls sideways rather than shrinking its words. Its source shows as code when it
-// does not draw.
+// the server wrote out again, rendered with the web's options by the `beautiful-mermaid` build `src/web/package.json`
+// pins, which the app carries (`Resources/beautiful-mermaid.min.js`) — in Orbit's light or dark theme, at its own size.
+// A left-to-right one wider than the column is drawn top to bottom when that is narrower; one still wider scrolls
+// sideways rather than shrinking its words. Its source shows as code when it does not draw.
 //
 // The web view is a picture and nothing more. It takes no touch or click (the page's scroll views move it, and on the
 // Mac a wheel turned over it is handed to them); its page may load nothing (its Content-Security-Policy); every
@@ -29,7 +28,7 @@ struct WikiDiagram: View {
         if failed || WikiDiagramPage.mermaid == nil {
             WikiDocCode(text: source)
         } else {
-            ScrollView(.horizontal) {
+            HorizontalScrollView {
                 WikiDiagramWeb(source: source, dark: colorScheme == .dark, room: room) { drawn in
                     if let drawn { size = drawn } else { failed = true }
                 }
@@ -52,15 +51,15 @@ struct WikiDiagram: View {
 /// The page a diagram is drawn in, and what draws it.
 @MainActor
 enum WikiDiagramPage {
-    /// The Mermaid build, run in each diagram's page before it is drawn; nil when the app was built without it. In
-    /// the iOS app and in the Mac app (`build-dmg.sh` copies it) it is the main bundle's; under `swift run`, in the
-    /// package's resource bundle beside the executable.
+    /// The beautiful-mermaid build, run in each diagram's page before it is drawn; nil when the app was built without
+    /// it. In the iOS app and in the Mac app (`build-dmg.sh` copies it) it is the main bundle's; under `swift run`, in
+    /// the package's resource bundle beside the executable.
     static let mermaid: WKUserScript? = {
-        let file = Bundle.main.url(forResource: "mermaid.min", withExtension: "js")
+        let file = Bundle.main.url(forResource: "beautiful-mermaid.min", withExtension: "js")
             ?? Bundle(url: Bundle.main.bundleURL.appendingPathComponent("OrbitApp_OrbitApp.bundle"))?
-                .url(forResource: "mermaid.min", withExtension: "js")
+                .url(forResource: "beautiful-mermaid.min", withExtension: "js")
         guard let file, let source = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        // A user script runs as the page's own code: the build's top-level `var` is the global `mermaid` reads.
+        // A user script runs as the page's own code: the bundle's `globalThis.beautifulMermaid` is visible to `draw`.
         return WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
     }()
 
@@ -87,84 +86,106 @@ enum WikiDiagramPage {
     static let draw = #"""
         // wiki diagram drawing: from here
         const colors = {
-          light: { fill: '#ffffff', border: '#d5d8dd', text: '#1f2329', label: '#646a73', line: '#9aa0a8', group: 'rgba(0, 0, 0, 0.035)', groupBorder: 'rgba(0, 0, 0, 0.06)' },
-          dark: { fill: 'rgba(255, 255, 255, 0.07)', border: 'rgba(255, 255, 255, 0.18)', text: '#c9ced5', label: '#a7adb6', line: '#6e737b', group: 'rgba(255, 255, 255, 0.035)', groupBorder: 'rgba(255, 255, 255, 0.06)' },
+          light: { bg: '#f7f8fa', fg: '#1f2329', line: '#8c95a3', accent: '#646a73', muted: '#57606a', surface: '#ffffff', border: '#cbd2dc' },
+          dark: { bg: '#17171a', fg: '#d4d9e0', line: '#7d8594', accent: '#9ba3b2', muted: '#9ba3b2', surface: '#23252b', border: '#424752' },
         };
         const c = dark ? colors.dark : colors.light;
         const fontFamily = getComputedStyle(document.body).fontFamily;
-        const options = {
-          startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base', fontFamily,
-          themeVariables: { darkMode: dark, fontSize: '13px', primaryColor: c.fill, mainBkg: c.fill, primaryBorderColor: c.border, nodeBorder: c.border,
-            primaryTextColor: c.text, nodeTextColor: c.text, textColor: c.text, lineColor: c.line, clusterBkg: c.group, clusterBorder: c.groupBorder, titleColor: c.label },
-          flowchart: { useMaxWidth: false, curve: 'basis', nodeSpacing: 28, rankSpacing: 34, padding: 10, wrappingWidth: 200, minNodeWidth: 0, diagramPadding: 4 },
-          themeCSS: '.node rect { rx: 6px; ry: 6px; } .cluster rect { rx: 8px; ry: 8px; } .cluster-label span { font-size: 12px; font-weight: 600; }'
-            + ' .edgeLabel, .edgeLabel p, .labelBkg { background-color: transparent; font-size: 12px; color: ' + c.label + '; } .edgeLabel rect { fill: none; } .flowchart-link { stroke-width: 1.2px; }',
+        const options = { ...c, transparent: true, padding: 16, nodeSpacing: 22, layerSpacing: 28 };
+        const CJK = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/u;
+        const vlen = (text) => {
+          let n = 0;
+          for (const ch of text) n += CJK.test(ch) ? 2 : 1;
+          return n;
         };
-        const translation = (element) => {
-          const at = /translate\(\s*([-\d.e]+)[\s,]+([-\d.e]+)\s*\)/u.exec((element && element.getAttribute('transform')) || '');
-          return at ? [Number(at[1]), Number(at[2])] : null;
-        };
-        const childrenOf = (element, name) => Array.from(element.children).filter((child) => child.classList.contains(name));
-        const finish = (svg) => {
-          for (const cluster of svg.querySelectorAll('g.cluster')) {
-            const box = Array.from(cluster.children).find((child) => child.tagName.toLowerCase() === 'rect');
-            const title = childrenOf(cluster, 'cluster-label')[0];
-            const at = translation(title);
-            if (box && title && at) title.setAttribute('transform', 'translate(' + (Number(box.getAttribute('x')) + 10) + ', ' + (at[1] + 4) + ')');
+        const wrapLabel = (text, max) => {
+          if (vlen(text) <= max || /<br\s*\/?>/iu.test(text)) return text;
+          const lines = [];
+          let cur = '', curLen = 0;
+          for (const tok of text.split(/(\s+)/u)) {
+            if (!tok) continue;
+            if (/^\s+$/u.test(tok)) { if (cur) { cur += ' '; curLen += 1; } continue; }
+            const w = vlen(tok);
+            if (curLen > 0 && curLen + w > max) { lines.push(cur.trimEnd()); cur = ''; curLen = 0; }
+            if (w > max && CJK.test(tok)) {
+              for (const ch of tok) {
+                const cw = CJK.test(ch) ? 2 : 1;
+                if (curLen + cw > max && cur) { lines.push(cur); cur = ch; curLen = cw; }
+                else { cur += ch; curLen += cw; }
+              }
+            } else { cur += tok; curLen += w; }
           }
-          svg.querySelectorAll('g.root').forEach((root, n) => {
-            const holes = [];
-            const hole = (x, y, text) => {
-              const width = Number(text && text.getAttribute('width'));
-              const height = Number(text && text.getAttribute('height'));
-              if (width > 0 && height > 0) holes.push([x - 3, y - 1, width + 6, height + 2]);
-            };
-            for (const labels of childrenOf(root, 'edgeLabels')) {
-              for (const label of childrenOf(labels, 'edgeLabel')) {
-                const outer = translation(label);
-                const inner = translation(label.firstElementChild);
-                if (outer && inner) hole(outer[0] + inner[0], outer[1] + inner[1], label.querySelector('foreignObject'));
+          if (cur.trimEnd()) lines.push(cur.trimEnd());
+          return lines.join('<br/>');
+        };
+        const wrap = (src) => !/^\s*(?:flowchart|graph)\s+/iu.test(src) ? src : src.split('\n').map((line) =>
+          /^\s*subgraph\b/iu.test(line) ? line : line.replace(/([\[({])"([^"\n]+)"([\])}])/gu, (_, o, l, cl) => o + '"' + wrapLabel(l, o === '{' ? 22 : 34) + '"' + cl)
+        ).join('\n');
+        const roundTopRect = (rect, r) => {
+          const x = Number(rect.getAttribute('x')), y = Number(rect.getAttribute('y'));
+          const w = Number(rect.getAttribute('width')), h = Number(rect.getAttribute('height'));
+          if (!Number.isFinite(x) || !Number.isFinite(y) || w <= 0 || h <= 0) return;
+          const cr = Math.min(r, w / 2, h);
+          const path = document.createElementNS(rect.namespaceURI, 'path');
+          path.setAttribute('d', 'M' + x + ',' + (y + h) + ' V' + (y + cr) + ' A' + cr + ',' + cr + ' 0 0 1 ' + (x + cr) + ',' + y + ' H' + (x + w - cr) + ' A' + cr + ',' + cr + ' 0 0 1 ' + (x + w) + ',' + (y + cr) + ' V' + (y + h) + ' Z');
+          for (const attr of ['fill', 'stroke', 'stroke-width', 'class']) {
+            const val = rect.getAttribute(attr);
+            if (val !== null) path.setAttribute(attr, val);
+          }
+          rect.replaceWith(path);
+        };
+        const entities = { '#quot;': '"', '#35;': '#', '#lt;': '<', '#gt;': '>', '#amp;': '&' };
+        const finish = (svg, id) => {
+          if (id && !svg.id) svg.setAttribute('id', id);
+          const style = svg.querySelector('style');
+          if (style && style.textContent) {
+            let css = style.textContent.replace(/^\s*@import\s+url\([^)]*\);\s*$/gmu, '');
+            if (fontFamily) css = css.replace(/text\s*\{\s*font-family:[^}]*\}/u, 'text { font-family: ' + fontFamily + '; }');
+            style.textContent = css;
+          }
+          for (const rect of svg.querySelectorAll('g.node[data-shape="rectangle"] > rect')) { rect.setAttribute('rx', '6'); rect.setAttribute('ry', '6'); }
+          for (const shape of svg.querySelectorAll('g.node rect, g.node polygon, g.node ellipse, g.node line')) {
+            if (shape.getAttribute('stroke-width') === '0.75') shape.setAttribute('stroke-width', '1');
+          }
+          for (const edge of svg.querySelectorAll('polyline.edge')) { edge.setAttribute('stroke-width', '1.2'); edge.setAttribute('stroke-linejoin', 'round'); }
+          for (const pill of svg.querySelectorAll('g.edge-label > rect')) {
+            const y = Number(pill.getAttribute('y')), h = Number(pill.getAttribute('height'));
+            if (Number.isFinite(y) && h >= 26) { pill.setAttribute('y', String(y + 4)); pill.setAttribute('height', String(h - 8)); }
+            pill.setAttribute('rx', '6'); pill.setAttribute('ry', '6');
+          }
+          for (const [selector, radius] of [['g.subgraph', 8], ['g.entity', 6]]) {
+            for (const group of svg.querySelectorAll(selector)) {
+              const rects = Array.from(group.children).filter((child) => child.tagName.toLowerCase() === 'rect');
+              if (rects[0]) { rects[0].setAttribute('rx', String(radius)); rects[0].setAttribute('ry', String(radius)); }
+              if (rects[1]) roundTopRect(rects[1], radius);
+            }
+          }
+          for (const node of svg.querySelectorAll('text, tspan')) {
+            for (const child of node.childNodes) {
+              if (child.nodeType === 3 && child.nodeValue && child.nodeValue.includes('#')) {
+                child.nodeValue = child.nodeValue.replace(/#(?:quot|35|lt|gt|amp);/gu, (m) => entities[m] || m);
               }
             }
-            for (const clusters of childrenOf(root, 'clusters')) {
-              for (const cluster of childrenOf(clusters, 'cluster')) {
-                const title = childrenOf(cluster, 'cluster-label')[0];
-                const at = translation(title);
-                if (title && at) hole(at[0], at[1], title.querySelector('foreignObject'));
-              }
-            }
-            if (holes.length === 0) return;
-            const ns = svg.namespaceURI;
-            const rect = (x, y, width, height, fill) => {
-              const shape = document.createElementNS(ns, 'rect');
-              for (const [name, value] of [['x', x], ['y', y], ['width', width], ['height', height], ['fill', fill]]) shape.setAttribute(name, String(value));
-              return shape;
-            };
-            const mask = document.createElementNS(ns, 'mask');
-            const id = svg.id + '-links-' + n;
-            for (const [name, value] of [['id', id], ['maskUnits', 'userSpaceOnUse'], ['x', '-100000'], ['y', '-100000'], ['width', '200000'], ['height', '200000']]) {
-              mask.setAttribute(name, value);
-            }
-            mask.append(rect(-100000, -100000, 200000, 200000, 'white'), ...holes.map(([x, y, width, height]) => rect(x, y, width, height, 'black')));
-            root.prepend(mask);
-            for (const links of childrenOf(root, 'edgePaths')) links.setAttribute('mask', 'url(#' + id + ')');
-          });
+          }
         };
         const turned = /^flowchart LR\n/u.test(source) ? source.replace(/^flowchart LR/u, 'flowchart TB') : null;
         const widthOf = (svg) => Number((/viewBox="[-\d.e]+ [-\d.e]+ ([\d.e]+)/u.exec(svg) || [])[1]) || 0;
         const pictures = window.wikiDiagramPictures || (window.wikiDiagramPictures = {});
         const key = (dark ? 'dark' : 'light') + '\n' + source;
-        pictures[key] = pictures[key] || (async () => {
-          mermaid.initialize(options);
-          const written = (await mermaid.render('wk-diagram', source)).svg;
-          const other = turned === null ? null : await mermaid.render('wk-diagram-tb', turned).then((drawn) => drawn.svg, () => null);
+        pictures[key] = pictures[key] || (() => {
+          const written = beautifulMermaid.renderMermaidSVG(wrap(source), options);
+          let other = null;
+          if (turned !== null) { try { other = beautifulMermaid.renderMermaidSVG(wrap(turned), options); } catch {} }
           return { written, turned: other };
         })();
-        const drawn = await pictures[key];
-        const svg = drawn.turned !== null && room > 0 && widthOf(drawn.written) > room && widthOf(drawn.turned) < widthOf(drawn.written) ? drawn.turned : drawn.written;
+        const drawn = pictures[key];
+        const useTurned = drawn.turned !== null && room > 0 && widthOf(drawn.written) > room && widthOf(drawn.turned) < widthOf(drawn.written);
+        const svg = useTurned ? drawn.turned : drawn.written;
+        const template = document.createElement('template');
+        template.innerHTML = svg;
+        finish(template.content.firstElementChild, useTurned ? 'wk-diagram-tb' : 'wk-diagram');
         const figure = document.getElementById('figure');
-        figure.innerHTML = svg;
-        finish(figure.firstElementChild);
+        figure.replaceChildren(template.content);
         const box = figure.firstElementChild.getBoundingClientRect();
         return [Math.ceil(box.width), Math.ceil(box.height)];
         // wiki diagram drawing: to here
@@ -304,41 +325,10 @@ private struct WikiDiagramWeb: NSViewRepresentable {
     }
 }
 
-/// A web view that is a picture. A click, a hover or a menu goes to the page around it. A scroll it takes only to hand
-/// on: sideways to the figure's own scroll view, up and down to the nearest scroll view that moves that way — which the
-/// figure's sideways one would otherwise keep, leaving the page still under a wheel turned over the diagram.
+/// A web view that is a picture: clicks, hovers, menus, and wheel events all pass through it so
+/// the enclosing `HorizontalScrollView` routes vertical wheels to the page and sideways scrolls to
+/// the figure (across both the diagram itself and its surrounding margins).
 private final class WikiDiagramPicture: WKWebView {
-    /// The scroll under way goes up and down: decided as it begins, so one slanted swipe stays with one scroll view.
-    private var upDown = true
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        NSApp.currentEvent?.type == .scrollWheel && frame.contains(point) ? self : nil
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        // A trackpad's gesture as it begins; a mouse wheel's every turn is one of its own.
-        if event.phase == .began || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
-            upDown = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX)
-        }
-        if upDown, let page = pageScrollView() {
-            page.scrollWheel(with: event)
-        } else {
-            nextResponder?.scrollWheel(with: event)
-        }
-    }
-
-    /// The nearest scroll view around the figure's own whose content is taller than it: the document page's. The
-    /// figure's own is passed over: with scroll bars always shown, its scroller can leave its content a little taller.
-    private func pageScrollView() -> NSScrollView? {
-        var view = enclosingScrollView?.superview
-        while let current = view {
-            if let scroll = current as? NSScrollView, let content = scroll.documentView,
-               content.frame.height > scroll.contentView.bounds.height {
-                return scroll
-            }
-            view = current.superview
-        }
-        return nil
-    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 #endif

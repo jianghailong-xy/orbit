@@ -823,7 +823,7 @@ private struct OrbitAskBody: View {
                 // same string web hands its Markdown component — so a multi-line criterion reads as
                 // its own list instead of as one bullet holding its raw markup. A `- [ ]` item keeps
                 // its checked state and draws a checkbox, the way web's remark-gfm does.
-                MarkdownView(source: rows.joined(separator: "\n"), base: .aside, ink: .secondary)
+                MarkdownView(source: rows.joined(separator: "\n"), base: .label, ink: .secondary)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -6112,11 +6112,6 @@ private struct OwnerItemCardView: View {
             guard let promotionID = row.promotionId,
                   console.mergeCardPromotionID == promotionID else { return nil }
             return { PlatformHaptics.tap(); console.revealPromotionCard(promotionID) }
-        case .openLanding:
-            // A reading door: the landing this item is about, opened through the app's own
-            // `orbit-session:` route — the same door the delivery card's third link uses.
-            guard let url = ExceptionCards.landingLink(row) else { return nil }
-            return { PlatformHaptics.tap(); openURL(url) }
         case .abandon:
             // §4.6 X-E5's lead: end the attempt whose runner stopped reporting (J-T10).
             guard ExceptionCards.addressed(row, .abandon) else { return nil }
@@ -6717,11 +6712,6 @@ struct PromotionReceiptSheet: View {
                         if let undo = PromotionCards.revertLine(promotion) {
                             CardRow(label: "Undo", value: undo)
                         }
-                    }
-                    // The receipt's foot still opens the round's landing (方案 A): the merge
-                    // happened, and every attempt is still read there.
-                    if let landingID = ProjectMergeCard.receiptLandingSessionId(promotion) {
-                        LandingEntryLink(entry: .link(landingID), compact: false)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

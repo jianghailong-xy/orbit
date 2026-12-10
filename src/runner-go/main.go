@@ -1113,7 +1113,7 @@ func printStatusAgents(w io.Writer, agents []RunnerAgent) {
 	}
 }
 
-// runsWithLine is "engine · provider (where it came from)", and why such a start would be refused.
+// runsWithLine is "engine · provider [· model] (where it came from)", and why such a start would be refused.
 func runsWithLine(r RunsWith) string {
 	text := func(v *string) string {
 		if v == nil || *v == "" {
@@ -1130,7 +1130,11 @@ func runsWithLine(r RunsWith) string {
 	if from == "" {
 		from = r.Source
 	}
-	line := fmt.Sprintf("%s · %s (%s)", text(r.Engine), text(r.Provider), from)
+	target := fmt.Sprintf("%s · %s", text(r.Engine), text(r.Provider))
+	if r.Model != nil && *r.Model != "" {
+		target += " · " + *r.Model
+	}
+	line := fmt.Sprintf("%s (%s)", target, from)
 	if r.Refusal != nil && *r.Refusal != "" {
 		line += " — a start would be refused: " + *r.Refusal
 	}

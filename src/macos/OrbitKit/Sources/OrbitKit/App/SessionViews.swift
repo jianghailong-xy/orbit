@@ -2,11 +2,13 @@ import Foundation
 
 /// The lifecycle views a session list filters to (the `?view=` query param). Lifecycle is independent
 /// from execution state: Open may contain succeeded sessions and Completed may contain failures.
+/// All lists Open and Completed together and never includes Trash (docs/mocks/session-scope-all).
 public enum SessionView: String, CaseIterable, Sendable, Identifiable {
-    case open, completed, trash
+    case all, open, completed, trash
     public var id: String { rawValue }
     public var title: String {
         switch self {
+        case .all:       return "All"
         case .open:      return "Open"
         case .completed: return "Completed"
         case .trash:     return "Trash"
@@ -16,14 +18,16 @@ public enum SessionView: String, CaseIterable, Sendable, Identifiable {
     /// legacy transport spelling when talking to a pre-Completed control plane.
     public var queryValue: String {
         switch self {
+        case .all:       return "all"
         case .open:      return "open"
         case .completed: return "completed"
         case .trash:     return "trash"
         }
     }
 
-    var lifecycleState: SessionLifecycleState {
+    var lifecycleState: SessionLifecycleState? {
         switch self {
+        case .all:       return nil
         case .open:      return .open
         case .completed: return .completed
         case .trash:     return .trash
@@ -33,14 +37,19 @@ public enum SessionView: String, CaseIterable, Sendable, Identifiable {
     /// Pre-Completed query spelling, confined to the transport compatibility layer.
     var legacyQueryValue: String {
         switch self {
+        case .all:       return "active"
         case .open:      return "active"
         case .completed: return "archived"
         case .trash:     return "deleted"
         }
     }
 
-    /// The cases offered in the console's switcher, in lifecycle order.
-    public static let pickerCases: [SessionView] = [.open, .completed, .trash]
+    /// Whether the list draws with Open's placement rules (Pinned first, Needs you, empty folders,
+    /// project completion action): true for Open and All, mirroring web's `drawnAsOpen`.
+    public var isDrawnAsOpen: Bool { self == .open || self == .all }
+
+    /// The cases offered in the console's switcher, in menu order (`All` first, matching web).
+    public static let pickerCases: [SessionView] = [.all, .open, .completed, .trash]
 }
 
 /// Shared product wording for the session completion operation.
@@ -135,7 +144,7 @@ public enum SessionFilter {
         let scoped = forAgent(sessions, agentID: agentID).filter {
             $0.runSource != "SCHEDULE_CHANGE" && $0.runSource != "SCHEDULE"
         }
-        return view == .completed ? scoped : consoleSorted(scoped, pinnedFirst: view == .open)
+        return view == .completed ? scoped : consoleSorted(scoped, pinnedFirst: view.isDrawnAsOpen)
     }
 
     /// Order a per-agent console list by the shared rule (contracts/session-list-order.fixtures.json):

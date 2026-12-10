@@ -44,7 +44,6 @@ import io.orbitd.android.auth.openInSignInBrowser
 import io.orbitd.android.core.BuildIdentity
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.reader.LastPageMarks
-import io.orbitd.android.reader.ProjectLandingsWindow
 import io.orbitd.android.reader.SESSION_HEADER_BAR_HEIGHT
 import io.orbitd.android.reader.SessionDestination
 import io.orbitd.android.reader.SessionFloatingHeaderBar
@@ -522,10 +521,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     thickness = with(LocalDensity.current) { 1f.toDp() })
                             }
                         }
-                        // A drawer project row: the project's sessions page as its root, over its coordinator's workspace — or the one
-                        // showing, or the first — and the project's page when there is no workspace to open it over (iOS 6f5f883c8).
+                        // A drawer project row: the project's coordinator conversation directly as its root (iOS `openDrawerProject`),
+                        // falling back to its sessions page until the coordinator is read (or when the project has none).
                         DrawerProjects(projects, ProjectAttention.coordinatorPulses(data.sessions["open"].orEmpty()), drawerLive,
-                            navigation.section, root = { id -> projectRoot(id, data, route.workspaceId, Origin.DRAWER) }) { key, root -> select(key, root) }
+                            navigation.section, root = { id -> projectDrawerRoot(id, data, route.workspaceId) }) { key, root -> select(key, root) }
                         // Shared with me, the drawer's last group (web `SharedWithMeGroup`): the open row is the guest view showing, by a
                         // row of its own or by a session link the owner's read answered 404 for.
                         val sharedRows = rememberSharedWithMe(app.session, signedIn.handle)
@@ -601,15 +600,18 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 Destination.WORKSPACES -> WorkspaceHome(data, management, startSession = { openNewSession() }) { app.realtime.refreshDirectory() }
                                 Destination.WORKSPACE, Destination.FOLDER -> DirectoryScreen(route, data, api, signedIn.handle, ::open, { app.realtime.refreshDirectory() },
                                     watches.summaries, scopeList) { navigation = navigation.back() }
-                                Destination.PROJECT_SESSIONS -> SessionProjectPage(app, signedIn.handle, route, data, api, ::open)
-                                Destination.LANDINGS -> route.id?.let { project ->
-                                    ProjectLandingsWindow(app, signedIn.handle, route, api, project, route.recordId, ::open)
-                                }
+                                Destination.PROJECT_SESSIONS -> SessionProjectPage(app, signedIn.handle, route, data, api, ::open,
+                                    onCoordinatorLoaded = if (route.origin == Origin.DRAWER && !navigation.canGoBack) { coordinator ->
+                                        if (navigation.current == route) {
+                                            replaceTop(OrbitRoute(Destination.SESSION, coordinator.id, coordinator.workspace ?: route.workspaceId, origin = Origin.DRAWER))
+                                        }
+                                    } else null)
                                 Destination.SEARCH -> SearchScreen(api, ::open)
                                 // A member picked from a conversation's project sheet takes that conversation's place: Back returns
-                                // to the list it was opened from (owner 2026-11-11, docs/mocks/project-sessions-column board 5).
+                                // to the list it was opened from, or stays at the drawer project root when the drawer opened it
+                                // (owner 2026-11-11, docs/mocks/project-sessions-column board 5).
                                 Destination.SESSION -> SessionDestination(app, signedIn.handle, route, api, data, ::open, scopeList::holds,
-                                    swap = { next -> keyboard?.hide(); focus.clearFocus(); navigation = navigation.back().push(next) }) {
+                                    swap = { next -> keyboard?.hide(); focus.clearFocus(); navigation = navigation.replaceTop(next) }) {
                                     navigation = navigation.dropSession(route.id!!)
                                 }
                                 Destination.DRAFT -> NewSessionComposer(app, signedIn.handle, route, data, ::open, ::land, ::replaceTop)
@@ -725,7 +727,6 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (r
     // The workspace the draft will run in names the page, as iOS's bar does (`WorkspaceTitle`); a machine's setup card has none yet.
     Destination.DRAFT -> route.workspaceId?.let { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.name } ?: "New session"
     Destination.PROJECT_SESSIONS -> "Project"
-    Destination.LANDINGS -> SessionLandingsCopy.title
     Destination.WIKI, Destination.WIKI_ENTRY -> "Wiki"
     Destination.WIKI_BROWSE -> "Browse"
     Destination.WIKI_INDEX -> "Index"

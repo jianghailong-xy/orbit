@@ -802,9 +802,9 @@ func TestPolicyGateEvalGoldenAgentPassesAllScenarios(t *testing.T) {
 
 			srv := mcpServerFromEnv(NewTransport(plane.srv.URL, "eval-runner-token"))
 
-			// Verify strict POLICY_GATE MCP allowlist (§9.2).
+			// Verify strict POLICY_GATE MCP allowlist (§9.2), including Claude Code's permission_prompt bridge.
 			listed := sortedMCPToolNames(srv.listedToolDescriptors())
-			wantTools := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
+			wantTools := []string{"permission_prompt", "policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
 			if strings.Join(listed, ",") != strings.Join(wantTools, ",") {
 				t.Fatalf("POLICY_GATE tools/list = %v, want %v", listed, wantTools)
 			}

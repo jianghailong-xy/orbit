@@ -72,7 +72,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(rowBody.contains(".listRowSeparator(.hidden)"))
         XCTAssertTrue(rowBody.contains(".listRowBackground(Color.clear)"))
 
-        let highlight = try slice(shell, from: "private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {", to: "#endif")
+        let highlight = try slice(shell, from: "private struct MacSessionRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains("@State private var hovering = false"),
                       "hover state stays isolated inside MacSessionRowHighlight")
         XCTAssertTrue(highlight.contains("OrbitTokens.Palette.bgHover"),
@@ -140,11 +140,16 @@ final class MacSessionListStyleWiringTests: XCTestCase {
 
     func testMacProjectRightSidebarMatchesWebPanelHeaderSectionsAndRows() throws {
         let main = code(try appSource("Views/MainView.swift"))
-        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
-        XCTAssertTrue(panel.contains("PanelGapDivider(width: projectColWidthBinding"),
-                      "project right sidebar is separated from the main panel by the 8pt canvas gap divider")
-        XCTAssertTrue(panel.contains(".background { floatingPanelSurface }"),
-                      "overlay project sidebar uses web's floating rounded panel surface")
+        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
+        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480)"),
+                      "project right sidebar docks through the shared MacRightSidebarDocked shell with the 8pt canvas gap divider")
+        XCTAssertTrue(panel.contains("MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,\n                                       onDismiss: { model.setMacProjectColumnFolded(true) })"),
+                      "overlay project sidebar uses the shared MacRightSidebarOverlay floating rounded panel surface")
+        let sidebar = code(try appSource("Views/MacRightSidebar.swift"))
+        XCTAssertTrue(sidebar.contains("PanelGapDivider(width: width, range: range, invertDrag: true)"),
+                      "shared docked right sidebar separates panels with the 8pt canvas gap resize divider")
+        XCTAssertTrue(sidebar.contains(".background { MacFloatingPanelSurface(radius: radius) }"),
+                      "shared overlay right sidebar uses web's floating rounded panel surface")
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let body = try slice(page, from: "    var body: some View {", to: ".refreshable {")

@@ -838,6 +838,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /sessions/:id/background/jobs/:jobId/stop': {
     request: (of) => ({ params: { id: of.sessionId, jobId: TENANT_ISOLATION_BG_JOB_ID }, body: {} }),
   },
+  'POST /sessions/:id/subagents/:runId/stop': {
+    request: (of) => ({ params: { id: of.sessionId, runId: of.sessionId }, body: {} }),
+  },
   'GET /sessions/:id/events': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/page': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/permission-mode-changes': { request: (of) => ({ params: { id: of.sessionId } }) },
@@ -1805,6 +1808,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'refused 403 whatever it names: the browser door has no calling session, and a fork is only ever of the session making the call (tasks/task-fork.ts:117); task-session-fork.pg.spec.ts sends one from the owner door',
   'POST /owner-requests/:id/secret body savedSecretId':
     'read by (id, the caller) before anything is written, so another account\'s saved secret is the 404 of one that does not exist (owner-requests/owner-secrets.service.ts:222); owner-secrets.pg.spec.ts (h) sends another account\'s',
+  'POST /owner-requests/:id/secret body keys[].savedSecretId':
+    'each key\'s, read by (id, the caller) as the single-key savedSecretId is, before anything is locked or written, so another account\'s saved secret is the 404 of one that does not exist (owner-requests/owner-secrets.service.ts:402); owner-secrets.pg.spec.ts (l) sends another account\'s on the second key and counts no grant written',
   'POST /tasks/:id/execute body triggerId':
     'an idempotency key the caller makes up for one press, not a thing it names: it keys only the caller\'s own '
     + 'run receipt, (owner_id, action_kind, request_token) — tasks.service.ts:12779',

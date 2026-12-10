@@ -51,7 +51,7 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
     val block = SubagentBlock.describe(event.fields["input"], run, callRunning = row.result == null)
     // A background SubAgent that has ended: its card draws the end, joined to its end turn by run id (web `SubagentCardEnd`).
     val ended = SubagentEnd.ended(run)
-    val runId = remember(resultText) { SubagentEnd.runId(resultText) }
+    val runId = remember(run?.runId, resultText) { run?.runId ?: SubagentEnd.runId(resultText) }
     val endWake = runId?.let { LocalSubagentWakes.current[it] }
     val queuedWakes = LocalSubagentQueuedWakes.current
     val nested = row.children
@@ -62,14 +62,14 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
         ended?.status != "INTERRUPTED" && !(last?.type == "assistant" && last.body().trim() == text.trim())
     }
     var open by rememberSaveable(row.key) { mutableStateOf(startOpen) }
-    val canOpen = block.why != null || nested.isNotEmpty() || handedBack != null || ended != null
+    val canOpen = block.why != null || nested.isNotEmpty() || handedBack != null || ended != null || block.queued
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     val description = (event.fields["input"] as? kotlinx.serialization.json.JsonObject)?.string("description")
     Column(Modifier.fillMaxWidth().background(if (highlighted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
         .padding(horizontal = 10.dp, vertical = 6.dp).testTag(row.key)) {
         Column(Modifier.fillMaxWidth()
             .then(if (open) Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)) else Modifier)
-            .drawBehind { drawRect(AgentTone, size = size.copy(width = 3.dp.toPx())) }
+            .drawBehind { drawRect(if (block.queued) AgentTone.copy(alpha = 0.45f) else AgentTone, size = size.copy(width = 3.dp.toPx())) }
             .padding(start = 11.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().testTag("subagent-row")
@@ -84,6 +84,7 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 when {
+                    block.queued -> SubagentQueuedStatus()
                     block.running -> CircularProgressIndicator(Modifier.size(14.dp).testTag("subagent-running"), color = grey, strokeWidth = 2.dp)
                     // ✓ for DONE; the word and the mark for every other end, grey for a stop (web `SubagentEndStatus`).
                     endStatus != null -> SubagentEndStatus(endStatus)
@@ -94,14 +95,21 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
             // Board 03's narrow-screen line: type (or Background), tier, model and, once ended, duration and cost.
             Text(block.detailLine, Modifier.padding(start = 30.dp).testTag("subagent-detail"), color = grey,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Folded and still going, what its sub-agent is on right now (A06-17's live line, in italics as on iOS).
-            if (!open && block.running) SubagentLiveLine.of(nested)?.let {
-                Text(it, Modifier.padding(start = 30.dp).testTag("subagent-live-line"), color = grey, fontFamily = FontFamily.Monospace,
-                    fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Folded and queued for a runner slot, or actively running with a live activity line.
+            if (!open && block.queued && block.slotWait != null) {
+                SubagentQueuedLine(block.slotWait, Modifier.padding(start = 30.dp))
+            } else if (!open && block.running) {
+                SubagentLiveLine.of(nested)?.let {
+                    Text(it, Modifier.padding(start = 30.dp).testTag("subagent-live-line"), color = grey, fontFamily = FontFamily.Monospace,
+                        fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             // Folded and ended, the ending where the live line was: two lines of its result, or why it did not finish and what it left.
             if (!open && ended != null) SubagentFoldedEnd(ended, Modifier.padding(start = 30.dp)) { open = true }
             if (open) {
+                if (block.queued && block.slotWait != null) {
+                    SubagentQueuedDetail(block.slotWait, runId)
+                }
                 // The router's reasons first, then the steps, then the result (board 03).
                 // The server's one-line Why in at most two lines; every reason and removed candidate behind Details (web `SubagentWhy`).
                 block.why?.let { why ->

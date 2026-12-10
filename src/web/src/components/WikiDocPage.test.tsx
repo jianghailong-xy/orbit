@@ -310,16 +310,18 @@ describe("a document's page", () => {
 
   it("draws a section's diagram where it stands among the section's blocks (docs.diagram)", async () => {
     const source = 'flowchart LR\n  n1["Turn stored"]\n  n2["Delivered"]\n  n1 --> n2';
-    mermaid.render.mockResolvedValue({ svg: '<svg data-drawn="yes"></svg>' });
     const doc = structuredClone(SHARED.docs.doc.read);
     const section = doc.sections.find((one) => one.written && one.blocks.length > 1)!;
     section.blocks.splice(1, 0, { kind: 'diagram', text: source, sentences: [] });
     drawn = doc;
     await open('/wiki/orbit/d/session-runtime');
-    await vi.waitFor(() => expect(page()?.querySelector('figure.wk-dc-diagram svg[data-drawn]')).toBeTruthy());
+    await vi.waitFor(() => expect(page()?.querySelector('figure.wk-dc-diagram svg')).toBeTruthy());
     const shown = page().querySelector(`[data-section="${section.key}"]`)!;
     expect([...shown.children].map((node) => node.tagName.toLowerCase()).indexOf('figure')).toBe(2);
-    expect(mermaid.render).toHaveBeenCalledWith(expect.any(String), source);
+    const svg = shown.querySelector('figure.wk-dc-diagram svg')!;
+    expect(svg.textContent).toContain('Turn stored');
+    expect(svg.textContent).toContain('Delivered');
+    expect(svg.querySelector('style')?.textContent ?? '').not.toContain('fonts.googleapis.com');
   });
 
   it('says a document no run has written is not written yet, and what writes it', async () => {

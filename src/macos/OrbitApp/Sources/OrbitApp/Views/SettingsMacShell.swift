@@ -12,6 +12,18 @@ final class SettingsMacNav {
     var search = ""
     /// The workspace whose page is open (the Workspaces group); nil while `page` is.
     var workspaceID: String?
+
+    /// Handles bare `Esc` inside macOS Settings: clears a visible sidebar search first,
+    /// then leaves Settings back to `back` (matching web's `SettingsLayout`).
+    @discardableResult
+    func handleEscape(sidebarVisible: Bool, leave: (AppSection) -> Void) -> Bool {
+        if sidebarVisible, !search.isEmpty {
+            search = ""
+            return true
+        }
+        leave(back)
+        return true
+    }
 }
 
 /// The web's Settings sidebar (board docs/mocks/macos-web-alignment, Settings): it replaces the app's sidebar while
@@ -52,9 +64,12 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Storage only while the server has Drive on, as the web's nav leaves it out.
-                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .profile, .sharedLinks,
-                                              .accessTokens, .secrets, .updates].filter { $0 != .storage || model.drive?.shown == true })
+                    // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's nav leaves them out.
+                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks,
+                                              .accessTokens, .secrets, .updates].filter {
+                        ($0 != .storage || model.drive?.shown == true)
+                            && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
+                    })
                     group("Integrations", pages: [.github])
                     machinesGroup
                     providersGroup
@@ -95,8 +110,10 @@ struct SettingsMacSidebar: View {
     @ViewBuilder private var machinesGroup: some View {
         let runners = model.runners?.runners ?? []
         let shown = runners.filter { matches(RunnerPageFormat.displayName($0)) }
-        let overview = matches(SettingsMacPage.machines.title)
-        if overview || !shown.isEmpty {
+        let thisMacMatches = matches(SettingsMacPage.thisMac.title)
+            || matches("proxy")
+            || matches("local runner")
+        if thisMacMatches || !shown.isEmpty {
             HStack {
                 head("Machines")
                 Spacer()
@@ -107,11 +124,18 @@ struct SettingsMacSidebar: View {
                 .help("Add a machine")
                 .padding(.trailing, 20).padding(.top, 14)
             }
-            if overview {
-                row(icon: SettingsMacPage.machines.symbol, title: SettingsMacPage.machines.title,
-                    selected: model.selectedSection == .runners && model.selectedRunnerID == nil) {
-                    model.selectedRunnerID = nil
-                    model.selectedSection = .runners
+            if thisMacMatches {
+                let running = model.runnerControl?.status.running == true
+                row(icon: SettingsMacPage.thisMac.symbol, title: SettingsMacPage.thisMac.title,
+                    selected: inSettings && nav.workspaceID == nil && nav.page == .thisMac,
+                    trailing: AnyView(
+                        Circle()
+                            .fill(running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.45))
+                            .frame(width: 8, height: 8)
+                    )) {
+                    nav.page = .thisMac
+                    nav.workspaceID = nil
+                    model.selectedSection = .settings
                 }
             }
             ForEach(shown, id: \.id) { runner in
@@ -247,6 +271,8 @@ struct SettingsMacContent: View {
         case .pools: SettingsMacPoolsPage()
         case .routing: ModelRoutingPage(showsDescription: false)
         case .storage: SettingsMacStoragePage()
+        case .sandboxes: SettingsMacSandboxesPage()
+        case .thisMac: SettingsMacThisMacPage()
         default: SettingsView(macPage: nav.page)
         }
     }

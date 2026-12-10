@@ -728,6 +728,7 @@ final class WikiChatModel {
                 made = try await api.createWikiChat(spaceID: spaceID, request).sessionId
             }
             sent()
+            ComposerHistoryStore().push(sessionID: made, entry: first.words)
             draftText = ""
             pickedWorkspace = nil
             chat = made

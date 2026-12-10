@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 import OrbitKit
 
@@ -192,6 +193,117 @@ enum ProseChipKind: Hashable {
         case .file: return muted ? Self.mutedFileRing : Self.fileRing
         }
     }
+
+    /// Dynamic AppKit twins of `fill(muted:)` / `ring(muted:)` for `ProseChipLayoutManager` so
+    /// selectable `NSTextView` prose draws identical light/dark chips to `ProseChipUnderlay`.
+    func nsFill(muted: Bool) -> NSColor {
+        switch self {
+        case .code: return muted ? Self.nsMutedCodeFill : Self.nsCodeFill
+        case .reference: return Self.nsReferenceFill
+        case .file: return Self.nsFileFill
+        }
+    }
+
+    func nsRing(muted: Bool) -> NSColor {
+        switch self {
+        case .code: return muted ? Self.nsMutedCodeRing : Self.nsCodeRing
+        case .reference: return Self.nsReferenceRing
+        case .file: return muted ? Self.nsMutedFileRing : Self.nsFileRing
+        }
+    }
+
+    private static let nsCodeFill = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0xF7 / 255, green: 0xF8 / 255, blue: 0xFA / 255, alpha: 1),
+        dark: NSColor.white.withAlphaComponent(0.06)
+    )
+    private static let nsMutedCodeFill = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0xF7 / 255, green: 0xF8 / 255, blue: 0xFA / 255, alpha: 0.8),
+        dark: NSColor.white.withAlphaComponent(0.04)
+    )
+    private static let nsCodeRing = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0x34 / 255, green: 0x34 / 255, blue: 0x37 / 255, alpha: 1)
+    )
+    private static let nsMutedCodeRing = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 0.62),
+        dark: NSColor(srgbRed: 0x34 / 255, green: 0x34 / 255, blue: 0x37 / 255, alpha: 0.75)
+    )
+    private static let nsFileFill = NSColor.orbitDynamic(
+        light: .white,
+        dark: NSColor.white.withAlphaComponent(0.05)
+    )
+    private static let nsFileRing = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255, alpha: 1)
+    )
+    private static let nsMutedFileRing = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 0.65),
+        dark: NSColor(srgbRed: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255, alpha: 0.75)
+    )
+    private static let nsReferenceFill = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0x33 / 255, green: 0x70 / 255, blue: 0xFF / 255, alpha: 0.10),
+        dark: NSColor(srgbRed: 0x5B / 255, green: 0x8C / 255, blue: 0xFF / 255, alpha: 0.10)
+    )
+    private static let nsReferenceRing = NSColor.orbitDynamic(
+        light: NSColor(srgbRed: 0x33 / 255, green: 0x70 / 255, blue: 0xFF / 255, alpha: 0.30),
+        dark: NSColor(srgbRed: 0x5B / 255, green: 0x8C / 255, blue: 0xFF / 255, alpha: 0.30)
+    )
+}
+
+extension NSColor {
+    /// Dynamic `NSColor` switching directly on `appearance.name` (zero array allocation per resolve).
+    static func orbitDynamic(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            switch appearance.name {
+            case .darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark:
+                return dark
+            default:
+                return light
+            }
+        }
+    }
+
+    static let orbitText1 = orbitDynamic(
+        light: NSColor(srgbRed: 0x1F / 255, green: 0x23 / 255, blue: 0x29 / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0xC9 / 255, green: 0xCE / 255, blue: 0xD5 / 255, alpha: 1)
+    )
+    static let orbitText2 = orbitDynamic(
+        light: NSColor(srgbRed: 0x64 / 255, green: 0x6A / 255, blue: 0x73 / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0xA7 / 255, green: 0xAD / 255, blue: 0xB6 / 255, alpha: 1)
+    )
+    static let orbitText3 = orbitDynamic(
+        light: NSColor(srgbRed: 0x8F / 255, green: 0x95 / 255, blue: 0x9E / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0x9A / 255, green: 0x9F / 255, blue: 0xA8 / 255, alpha: 1)
+    )
+    static let orbitBrand = orbitDynamic(
+        light: NSColor(srgbRed: 0x33 / 255, green: 0x70 / 255, blue: 0xFF / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0x5B / 255, green: 0x8C / 255, blue: 0xFF / 255, alpha: 1)
+    )
+    static let orbitBrandTint = orbitDynamic(
+        light: NSColor(srgbRed: 0xEA / 255, green: 0xF1 / 255, blue: 0xFF / 255, alpha: 1),
+        dark: NSColor(srgbRed: 91 / 255, green: 140 / 255, blue: 1, alpha: 0.16)
+    )
+    static let orbitBgSunken = orbitDynamic(
+        light: NSColor(srgbRed: 0xF7 / 255, green: 0xF8 / 255, blue: 0xFA / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0x17 / 255, green: 0x17 / 255, blue: 0x1A / 255, alpha: 1)
+    )
+    static let orbitBorderSubtle = orbitDynamic(
+        light: NSColor(srgbRed: 0xEC / 255, green: 0xEE / 255, blue: 0xF1 / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0x34 / 255, green: 0x34 / 255, blue: 0x37 / 255, alpha: 1)
+    )
+    static let orbitWarningSolid = orbitDynamic(
+        light: NSColor(srgbRed: 0xFA / 255, green: 0x8C / 255, blue: 0x16 / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0xE0 / 255, green: 0x90 / 255, blue: 0x2B / 255, alpha: 1)
+    )
+    static let orbitErrorSolid = orbitDynamic(
+        light: NSColor(srgbRed: 0xD4 / 255, green: 0x38 / 255, blue: 0x0D / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0xE5 / 255, green: 0x61 / 255, blue: 0x3C / 255, alpha: 1)
+    )
+    static let orbitSuccessSolid = orbitDynamic(
+        light: NSColor(srgbRed: 0x2E / 255, green: 0xA1 / 255, blue: 0x21 / 255, alpha: 1),
+        dark: NSColor(srgbRed: 0x3F / 255, green: 0xB4 / 255, blue: 0x5B / 255, alpha: 1)
+    )
+    static let orbitQuoteBar = NSColor.secondaryLabelColor.withAlphaComponent(0.4)
 }
 
 @available(macOS 15, *)

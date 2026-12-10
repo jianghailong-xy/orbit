@@ -2,7 +2,6 @@ package io.orbitd.android.directory
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -12,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -25,12 +23,9 @@ import io.orbitd.android.R
 import io.orbitd.android.cards.PromotionReview
 import io.orbitd.android.cards.SheetHead
 import io.orbitd.android.core.cards.*
-import io.orbitd.android.projects.LandingEntryLink
 import io.orbitd.android.projects.LandingLine
 import io.orbitd.android.projects.ProjectLandingHead
-import io.orbitd.android.reader.AbandonButton
 import io.orbitd.android.reader.LandingSessionCopy
-import io.orbitd.android.reader.landingEntry
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import kotlinx.coroutines.launch
@@ -45,8 +40,8 @@ import kotlinx.serialization.json.JsonObject
  */
 @Composable
 internal fun ProjectMergeCardView(merge: ProjectMergeModel, shape: ProjectMergeCard.Shape, landing: LandingLine?, blockedBy: String?, now: Instant,
-    onLanding: (() -> Unit)?, roundLanding: String?, mergeJob: JsonObject?, mergeJobDetail: String?, jobCount: Int,
-    openLanding: (String) -> Unit, abandon: suspend (String) -> String?, rerunCheck: suspend (String) -> String?,
+    mergeJob: JsonObject?, mergeJobDetail: String?, jobCount: Int,
+    abandon: suspend (String) -> String?, rerunCheck: suspend (String) -> String?,
     onDetails: (String) -> Unit, onCoordinator: (() -> Unit)?, asksReason: String? = null, onLetAgentPush: (() -> Unit)? = null) {
     val view = merge.current
     // A merge job the server judged timed out turns the WHOLE card amber, as the landing card does (owner 2026-10-19),
@@ -88,16 +83,9 @@ internal fun ProjectMergeCardView(merge: ProjectMergeModel, shape: ProjectMergeC
             }
         }
     }
-    /** The other jobs the round stands for, kept out of sight by the card: their way in here — "+N job queued · All jobs ›". */
     val queuedFoot: @Composable () -> Unit = {
-        if (jobCount > 1 && onLanding != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LandingSessionCopy.moreJobsQueued(jobCount)?.let { Text(it, Modifier.testTag("project-merge-card:more-jobs"),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onLanding, modifier = Modifier.testTag("project-merge-card:all-jobs")) {
-                Text("${LandingSessionCopy.ALL_JOBS} ›", fontWeight = FontWeight.SemiBold) }
-        }
+        LandingSessionCopy.moreJobsQueued(jobCount)?.let { Text(it, Modifier.testTag("project-merge-card:more-jobs"),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     val shapeModifier = when {
         timedOut -> Modifier.background(tint.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
@@ -110,7 +98,7 @@ internal fun ProjectMergeCardView(merge: ProjectMergeModel, shape: ProjectMergeC
         .testTag("project-merge-card:${shape.name.lowercase()}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (shape) {
             ProjectMergeCard.Shape.CHECKING -> {
-                landing?.let { LandingHeadRow(it, onLanding, roundLanding, openLanding, PromotionCards.cancelRequested(view)) }
+                landing?.let { LandingHeadRow(it, PromotionCards.cancelRequested(view)) }
                 if (timedOut) {
                     mergeJobDetail?.let { Text(it, Modifier.testTag("project-merge-card:detail"), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -124,7 +112,7 @@ internal fun ProjectMergeCardView(merge: ProjectMergeModel, shape: ProjectMergeC
             ProjectMergeCard.Shape.ASKING -> view?.let { Asking(it, merge.criteriaMet, tint, now, acting, ::act, merge, onDetails, asksReason, onLetAgentPush) }
             // A timed-out merge has no Cancel: the attempt is already over as far as the server is concerned, and its doors are the
             // two the checking card draws (J-T9's re-check, J-T10's end).
-            ProjectMergeCard.Shape.MERGING -> view?.let { Merging(it, tint, landing, onLanding, roundLanding, openLanding, timedOut, mergeJobDetail,
+            ProjectMergeCard.Shape.MERGING -> view?.let { Merging(it, tint, landing, timedOut, mergeJobDetail,
                 acting, queuedFoot, timedOutDoors) { act(merge::cancel) } }
             ProjectMergeCard.Shape.BLOCKED -> view?.let {
                 Blocked(it, PromotionCards.holder(it.text("promotionId").orEmpty(), merge.openItems), blockedBy, tint, now, onDetails, onCoordinator)
@@ -135,24 +123,14 @@ internal fun ProjectMergeCardView(merge: ProjectMergeModel, shape: ProjectMergeC
     }
 }
 
-/** The merge job's live row — the merged line's own anatomy, so the check and the merge it becomes are one shape (iOS 3b23aa163,
- * board docs/mocks/project-merge-check-row). Since 2026-10-19 (方案 A) the whole row opens THIS ROUND's landing session; a server
- * that names none keeps main's press, the jobs list. A stop asked for and not yet answered is the head's own clause (§3.3 M-T10). */
+/** The merge job’s current status and elapsed time. */
 @Composable
-private fun LandingHeadRow(line: LandingLine, onLanding: (() -> Unit)?, roundLanding: String?, openLanding: (String) -> Unit,
-    stopRequested: Boolean) {
-    val press: (() -> Unit)? = if (roundLanding != null) ({ openLanding(roundLanding) }) else onLanding
+private fun LandingHeadRow(line: LandingLine, stopRequested: Boolean) {
     val head = if (stopRequested) line.head.copy(detail = "${line.head.detail} · ${PromotionCards.stopRequestedClause}") else line.head
-    Box(Modifier.fillMaxWidth().testTag("project-merge-card:landing").then(if (press != null) Modifier.clickable(role = Role.Button, onClick = press) else Modifier)) {
+    Box(Modifier.fillMaxWidth().testTag("project-merge-card:landing")) {
         ProjectLandingHead(line.word, head, line.running, line.timedOut)
     }
 }
-
-/** The CONFIRMED card's foot names the round's landing beside Cancel (方案 A); a server that names none says so in grey. */
-@Composable
-private fun OpenLandingFoot(roundLanding: String?, openLanding: (String) -> Unit) =
-    LandingEntryLink(landingEntry(roundLanding), "project-merge-card:open-landing", openLanding)
-
 /** The card's head: the moment's mark in the tint's tile, its title, and the badge while it asks. The merging card wears the same
  * merge mark as the asking one rather than a spinner (owner decision 2026-10-07, iOS 39adc7561): its one moving mark is the landing
  * row's ring. */
@@ -223,13 +201,12 @@ private fun Asking(view: JsonObject, criteriaMet: Pair<Int, Int>?, tint: Color, 
  * (§3.3 M-T10, the server's `cancelRequested`) the card says it is cancelling — or, past the push boundary, that the ask came too
  * late — Cancel is the dead `Cancel requested`, and the queue's foot is not drawn. */
 @Composable
-private fun Merging(view: JsonObject, tint: Color, landing: LandingLine?, onLanding: (() -> Unit)?, roundLanding: String?,
-    openLanding: (String) -> Unit, timedOut: Boolean, detail: String?, acting: Boolean,
+private fun Merging(view: JsonObject, tint: Color, landing: LandingLine?, timedOut: Boolean, detail: String?, acting: Boolean,
     queuedFoot: @Composable () -> Unit, timedOutDoors: @Composable () -> Unit, cancel: () -> Unit) {
     val cancelling = PromotionCards.cancelRequested(view)
     Head(PromotionCards.mergingCardTitle(view), R.drawable.ic_merge, tint, tint)
     Text(PromotionCards.mergingCardStatus(view), Modifier.testTag("project-merge-card:status"), style = MaterialTheme.typography.labelLarge)
-    landing?.let { LandingHeadRow(it, onLanding, roundLanding, openLanding, cancelling) }
+    landing?.let { LandingHeadRow(it, cancelling) }
     if (timedOut) {
         detail?.let { Text(it, Modifier.testTag("project-merge-card:detail"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -239,7 +216,6 @@ private fun Merging(view: JsonObject, tint: Color, landing: LandingLine?, onLand
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!cancelling) queuedFoot()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OpenLandingFoot(roundLanding, openLanding)
             Spacer(Modifier.weight(1f))
             // The board's and the web's dead press in Cancel's own place (board v4 04 11:41), not a second Cancel to press.
             if (cancelling) OutlinedButton(onClick = {}, enabled = false,
@@ -317,5 +293,13 @@ internal fun ProjectMergeReviewSheet(merge: ProjectMergeModel, promotionId: Stri
                 confirm = { act(press = merge::confirm) }, decline = { act(closeOnSuccess = true, press = merge::decline) }, cancel = { act(press = merge::cancel) },
                 blockedBy = blockedBy)
         }
+    }
+}
+
+@Composable
+private fun AbandonButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+    FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier, colors = ButtonDefaults.filledTonalButtonColors(
+        containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f), contentColor = MaterialTheme.colorScheme.error)) {
+        Text(LandingSessionCopy.ABANDON)
     }
 }

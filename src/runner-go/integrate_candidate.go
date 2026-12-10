@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Layer 3 Agent-First Landing primitives on ProjectIntegrationJob
@@ -38,6 +39,12 @@ const (
 	stepWallTimeoutCode   = "STEP_WALL_TIMEOUT"
 
 	taskHoldingRefPrefix = "refs/heads/orbit/task/"
+
+	// Bounded diff metadata emitted by PREPARE_CANDIDATE for Policy Gate Turn 1.
+	prepareCandidateMaxChangedPaths = 500
+	prepareCandidateMaxDiffStat     = 8 * 1024
+	prepareCandidateMaxDiffExcerpt  = 24 * 1024
+	prepareCandidateTruncatedMarker = "\n... [diff truncated]"
 )
 
 // candidateHoldingRefFor returns the holding ref `refs/heads/orbit/candidate/<candidateId>` named by cmd.
@@ -223,9 +230,20 @@ func prepareCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 			result.AheadOfUpstream = &n
 		}
 	}
-	if files, err := git(scratch, "diff", "--name-only", baseSha, current); err == nil {
-		n := len(strings.Fields(files))
-		result.FilesChanged = &n
+	redactor := cmd.outputRedactor
+	if redactor == nil {
+		redactor = progress.redactor()
+	}
+	changedPaths, filesChanged, diffStat, diffExcerpt := prepareCandidateDiffMetadata(scratch, baseSha, current, redactor)
+	if filesChanged > 0 || len(changedPaths) > 0 {
+		result.FilesChanged = &filesChanged
+		result.ChangedPaths = changedPaths
+	}
+	if diffStat != "" {
+		result.DiffStat = diffStat
+	}
+	if diffExcerpt != "" {
+		result.DiffExcerpt = diffExcerpt
 	}
 
 	// ── PUSH holding ref `refs/heads/orbit/candidate/<candidateId>` ──────────────────────────
@@ -286,6 +304,63 @@ func candidateConflictDetail(taskID, sha, ref string, conflicts []string) map[st
 		detail["conflictTaskId"] = taskID
 	}
 	return detail
+}
+
+// prepareCandidateDiffMetadata computes changedPaths, diffStat, and a redacted, cleanly bounded
+// unified diff excerpt between baseSha and candidateSha for Policy Gate Turn 1 context.
+func prepareCandidateDiffMetadata(
+	scratch, baseSha, candidateSha string,
+	redactor *integrationOutputRedactor,
+) (changedPaths []string, filesChanged int, diffStat string, diffExcerpt string) {
+	if filesOut, err := git(scratch, "diff", "--name-only", baseSha, candidateSha); err == nil && filesOut != "" {
+		seen := map[string]bool{}
+		for _, line := range strings.Split(filesOut, "\n") {
+			p := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+			if p == "" || seen[p] {
+				continue
+			}
+			seen[p] = true
+			filesChanged++
+			if len(changedPaths) < prepareCandidateMaxChangedPaths {
+				changedPaths = append(changedPaths, p)
+			}
+		}
+	}
+	if statOut, err := git(scratch, "diff", "--stat", "--no-color", baseSha, candidateSha); err == nil && statOut != "" {
+		cleaned := strings.ReplaceAll(statOut, "\x00", "")
+		if redactor != nil {
+			cleaned = redactor.redact(cleaned)
+		}
+		diffStat = truncateDiffUTF8(cleaned, prepareCandidateMaxDiffStat)
+	}
+	if rawDiff, err := git(scratch, "diff", "--unified=3", "--no-color", baseSha, candidateSha); err == nil && rawDiff != "" {
+		cleaned := strings.ReplaceAll(rawDiff, "\x00", "")
+		if redactor != nil {
+			cleaned = redactor.redact(cleaned)
+		}
+		diffExcerpt = truncateDiffUTF8(cleaned, prepareCandidateMaxDiffExcerpt)
+	}
+	return changedPaths, filesChanged, diffStat, diffExcerpt
+}
+
+// truncateDiffUTF8 caps s to at most maxBytes bytes without splitting a UTF-8 rune, preferring a
+// newline boundary when possible and appending prepareCandidateTruncatedMarker when truncated.
+func truncateDiffUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes || maxBytes <= 0 {
+		return s
+	}
+	budget := maxBytes - len(prepareCandidateTruncatedMarker)
+	if budget <= 0 {
+		return prepareCandidateTruncatedMarker[:maxBytes]
+	}
+	cut := budget
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if nl := strings.LastIndexByte(s[:cut], '\n'); nl > budget/2 {
+		cut = nl
+	}
+	return s[:cut] + prepareCandidateTruncatedMarker
 }
 
 // landingStepShellOnce executes one LANDING_STEP_SHELL job (agent-first-landing.md §6.4, §7.1, §7.3).
@@ -710,7 +785,7 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 	}
 
 	// Secret scan before any push (direct or PR branch).
-	if refusal := secretPushRefusalOf(repoRoot, []string{candidateCommitSha}, upstreamSha); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{candidateCommitSha}, upstreamSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result

@@ -32,10 +32,62 @@ final class Phase4LogicTests: XCTestCase {
         XCTAssertEqual(cfg?.name, "wikova")
         XCTAssertEqual(cfg?.maxConcurrent, 4)
         XCTAssertEqual(cfg?.serverUrl, "https://orbit.example.com")
+        XCTAssertNil(cfg?.autoInstallEngines)
 
         // Missing file → nil, not a throw.
         let empty = RunnerPaths(home: dir.appendingPathComponent("nope"), plistFile: paths.plistFile)
         XCTAssertNil(RunnerEnvironment.readConfig(at: empty))
+    }
+
+    func testWritePrivateConfigPermissionsAndAutoInstall() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("orbit-priv-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let paths = RunnerPaths(home: dir, plistFile: dir.appendingPathComponent("x.plist"))
+        try RunnerEnvironment.checkConfigStorageWritable(at: paths)
+
+        let cfg = RunnerConfig(
+            serverUrl: "https://orbit.example.com",
+            runnerId: "r2",
+            runnerToken: "secret-tok",
+            name: "My Mac",
+            labels: nil,
+            maxConcurrent: 10,
+            workDir: nil,
+            autoInstallEngines: true
+        )
+        try RunnerEnvironment.writePrivateConfig(cfg, to: paths)
+
+        let readBack = RunnerEnvironment.readConfig(at: paths)
+        XCTAssertEqual(readBack, cfg)
+        XCTAssertEqual(readBack?.autoInstallEngines, true)
+
+        let dirAttrs = try FileManager.default.attributesOfItem(atPath: dir.path)
+        let fileAttrs = try FileManager.default.attributesOfItem(atPath: paths.configFile.path)
+        XCTAssertEqual((dirAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        XCTAssertEqual((fileAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+
+    func testDefaultRunnerNameAndCollisionDisambiguation() {
+        XCTAssertEqual(LocalRunnerName.defaultName(localizedHostName: "  long's Mac mini M4 \n"), "long's Mac mini M4")
+        XCTAssertEqual(LocalRunnerName.defaultName(localizedHostName: "   "), "My Mac")
+        XCTAssertEqual(LocalRunnerName.defaultName(localizedHostName: nil), "My Mac")
+
+        XCTAssertEqual(LocalRunnerName.nextAvailable(base: "Mac mini", existingNames: ["Other"]), "Mac mini")
+        XCTAssertEqual(LocalRunnerName.nextAvailable(base: "Mac mini", existingNames: ["mac mini"]), "Mac mini 2")
+        XCTAssertEqual(
+            LocalRunnerName.nextAvailable(base: "Mac mini", existingNames: ["Mac mini", "Mac mini 2", "MAC MINI 3"]),
+            "Mac mini 4"
+        )
+    }
+
+    func testLocalRunnerServerMatch() {
+        let appURL = URL(string: "https://orbitd.io")!
+        XCTAssertTrue(LocalRunnerServerMatch.matches(configServerURL: "https://orbitd.io", appBaseURL: appURL))
+        XCTAssertTrue(LocalRunnerServerMatch.matches(configServerURL: "https://ORBITD.IO:443/", appBaseURL: appURL))
+        XCTAssertFalse(LocalRunnerServerMatch.matches(configServerURL: "https://staging.orbitd.io", appBaseURL: appURL))
+        XCTAssertFalse(LocalRunnerServerMatch.matches(configServerURL: "http://orbitd.io", appBaseURL: appURL))
+        XCTAssertFalse(LocalRunnerServerMatch.matches(configServerURL: "https://orbitd.io:8443", appBaseURL: appURL))
     }
 
     // MARK: launchctl list parsing
@@ -60,6 +112,8 @@ final class Phase4LogicTests: XCTestCase {
     func testLaunchctlCommands() {
         XCTAssertEqual(Launchctl.bootstrap(domain: "gui/501", plistPath: "/p.plist"), ["bootstrap", "gui/501", "/p.plist"])
         XCTAssertEqual(Launchctl.bootout(domain: "user/502", plistPath: "/p.plist"), ["bootout", "user/502", "/p.plist"])
+        XCTAssertEqual(Launchctl.bootoutService(domain: "gui/501"), ["bootout", "gui/501/com.orbit.runner"])
+        XCTAssertEqual(Launchctl.enable(domain: "gui/501"), ["enable", "gui/501/com.orbit.runner"])
         XCTAssertEqual(Launchctl.kickstartRestart(domain: "gui/501"), ["kickstart", "-k", "gui/501/com.orbit.runner"])
         XCTAssertEqual(Launchctl.kickstartRestart(domain: "user/502"), ["kickstart", "-k", "user/502/com.orbit.runner"])
         XCTAssertEqual(Launchctl.terminate(domain: "gui/501"), ["kill", "SIGTERM", "gui/501/com.orbit.runner"])
@@ -137,13 +191,13 @@ final class Phase4LogicTests: XCTestCase {
     }
 
     func testLoginPathAssembly() {
-        // Empty login PATH → sane default with claude/Homebrew dirs prepended.
+        // Empty login PATH → sane default with engine installer & Homebrew dirs prepended.
         let a = LoginPath.assemble(loginPath: nil, home: "/Users/me")
-        XCTAssertTrue(a.hasPrefix("/Users/me/.local/bin:/opt/homebrew/bin:/usr/local/bin:"))
+        XCTAssertTrue(a.hasPrefix("/Users/me/.local/bin:/Users/me/.opencode/bin:/Users/me/.kimi-code/bin:/opt/homebrew/bin:/usr/local/bin:"))
         XCTAssertTrue(a.contains("/usr/bin"))
         // Dirs already on the login PATH aren't duplicated; the missing preferred ones are prepended.
         let b = LoginPath.assemble(loginPath: "/opt/homebrew/bin:/usr/bin:/bin", home: "/Users/me")
-        XCTAssertEqual(b, "/Users/me/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin")
+        XCTAssertEqual(b, "/Users/me/.local/bin:/Users/me/.opencode/bin:/Users/me/.kimi-code/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin")
     }
 
     // MARK: log tail
@@ -172,5 +226,10 @@ final class Phase4LogicTests: XCTestCase {
             from: Data(#"{"status":"approved","runnerId":"r9","runnerToken":"secret","name":"mac"}"#.utf8))
         XCTAssertEqual(approved.deviceStatus, .approved)
         XCTAssertEqual(approved.runnerToken, "secret")
+
+        let denied = try JSONDecoder().decode(DevicePollResponse.self,
+            from: Data(#"{"status":"denied"}"#.utf8))
+        XCTAssertEqual(denied.deviceStatus, .denied)
+        XCTAssertNil(denied.runnerToken)
     }
 }

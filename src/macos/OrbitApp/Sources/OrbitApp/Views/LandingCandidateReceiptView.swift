@@ -7,7 +7,7 @@ struct LandingStageStripView: View {
     let stages: [InlineLandingCopy.StagePill]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        HorizontalScrollView(showsIndicators: false) {
             HStack(spacing: 4) {
                 ForEach(Array(stages.enumerated()), id: \.element.id) { index, pill in
                     if index > 0 {
@@ -461,10 +461,6 @@ struct LandingCandidateReceiptView: View {
                 ? InlineLandingCopy.watchLink
                 : (step.status.isRed && !step.evidenceFileIds.isEmpty ? InlineLandingCopy.screenshotLink : InlineLandingCopy.reportLink)
             Button("\(label) ›") { openSession(verifierId) }
-                .buttonStyle(.borderless)
-                .font(.orbitMeta.weight(.semibold))
-        } else if step.kind == .shell, let landingSessionId = candidate.landingSessionId, !landingSessionId.isEmpty {
-            Button("\(InlineLandingCopy.logLink) ›") { openSession(landingSessionId) }
                 .buttonStyle(.borderless)
                 .font(.orbitMeta.weight(.semibold))
         }

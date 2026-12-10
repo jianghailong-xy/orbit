@@ -85,7 +85,7 @@ internal fun TranscriptCardView(card: InteractionCard, open: (String) -> Unit, e
     }
     // A failed landing handed to this task's own session (revision 42, board docs/mocks/landing-fix-own-session ② b) is its own card.
     if (card.key.endsWith(":landingFix")) {
-        LandingFixCardView(card, event, open); return
+        LandingFixCardView(card, event); return
     }
     // An exception item delivered to the coordinator is its own card, pointing at the item's card (board card-ui-polish ②).
     if (card.key.endsWith(":openItemDelivery")) {

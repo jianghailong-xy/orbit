@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
-import type { AgentInspectionStep } from '@orbit/shared';
+import { PermissionMode, type AgentInspectionStep } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { ManagedRunnerBrowserService } from '../managed-runners/browser-state';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -259,6 +259,7 @@ export class LandingVerifierService {
           workspaceId: input.workspaceId,
           title,
           prompt,
+          permissionMode: PermissionMode.AUTO,
           ...(modelSeed.provider ? { provider: modelSeed.provider } : {}),
           ...(modelSeed.model ? { model: modelSeed.model } : {}),
         },

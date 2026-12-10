@@ -233,11 +233,11 @@ describe('a sidebar Workspace row’s menu', () => {
     expect(location).toBe(`/workspaces/${B}`);
   });
 
-  it('has no ⋯ while the rows are being arranged', async () => {
+  it('keeps ⋯ actions available on every draggable workspace row with no Edit mode', async () => {
     await visit(`/workspaces/${A}`);
     expect(container!.querySelectorAll('.tp-workspace-more')).toHaveLength(2);
-    await click([...container!.querySelectorAll<HTMLElement>('.tp-group-action')].find((b) => text(b) === 'Edit')!);
-    expect(container!.querySelectorAll('.tp-workspace-more')).toHaveLength(0);
+    expect(container!.querySelector('.tp-group-action')).toBeNull();
+    expect(container!.querySelectorAll('.tp-workspace-sortable')).toHaveLength(2);
   });
 });
 

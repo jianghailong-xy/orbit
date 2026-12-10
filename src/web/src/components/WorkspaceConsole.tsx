@@ -6,21 +6,20 @@ import { encodeId, routeId } from '../lib/idCodec';
 import { machineDraftPath } from '../lib/machineSetup';
 import { useFollowFirstSessionProvider, useManagedRunner } from '../lib/managedRunner';
 import { GuestSessionView, guestSessionQuery } from '../pages/GuestSessionPage';
-import { projectDetailsQuery, sessionQuery } from '../lib/queries';
+import { sessionQuery } from '../lib/queries';
 import { firstOpenableWorkspace } from '../lib/workspaceOrder';
 import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 import { Spinner } from './ui/Spinner';
 import { WorkspaceView } from './WorkspaceView';
-import { ProjectLandingsWindow } from './ProjectLandingsWindow';
 
 // The workspace console, mounted as the layout route shared by /workspaces/:id(/new), a machine's own
-// /runners/:id/new, /sessions/:id and a project's Landings window, /projects/:id/landings. Being their parent route, it stays mounted as the child match changes
+// /runners/:id/new, /sessions/:id. Being their parent route, it stays mounted as the child match changes
 // between those paths — so WorkspaceView never unmounts (and never loses its SSE stream /
 // transcript or reloads the session list) on an in-console navigation.
 export function WorkspaceConsole() {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const workspaces = useQuery({
     queryKey: ['workspaces'],
     meta: { entities: ['workspace', 'checkout'] },
@@ -49,19 +48,11 @@ export function WorkspaceConsole() {
   const sessionQ = useQuery(sessionQuery(selectedSessionId));
   const openWorkspaceId = workspaceMatch ? routeId(workspaceMatch.params.id) : null;
   const openWorkspace = (workspaces.data ?? []).find((a: any) => a.id === openWorkspaceId) ?? null;
-  // A machine's new session page names the machine, so nothing below has to guess.
+  // A machine's new session page names the machine, so nothing below has to guess. `?add=1` opens
+  // the same setup card to add another workspace on a machine that already has one.
   const machineMatch = useMatch('/runners/:id/new');
   const draftRunnerId = machineMatch ? routeId(machineMatch.params.id) : null;
-  // A project's Landings window names no workspace and no session: the console is its coordinator's
-  // workspace's, or — for a project whose coordinator has none, once that read has answered — the
-  // first runner's. An in-console navigation keeps the runner it had (`lastRunner` below).
-  const landingsMatch = useMatch('/projects/:id/landings');
-  const landingsProjectId = landingsMatch ? routeId(landingsMatch.params.id) : null;
-  const landingsProjectQ = useQuery({ ...projectDetailsQuery(landingsProjectId ?? ''), enabled: landingsProjectId != null });
-  const landingsRunnerId = landingsProjectId && (landingsProjectQ.isSuccess || landingsProjectQ.isError)
-    ? (workspaces.data ?? []).find((a: any) => a.id === landingsProjectQ.data?.coordinatorWorkspaceId)?.runnerId
-      ?? runners.data?.[0]?.id ?? null
-    : null;
+  const addsWorkspace = !!draftRunnerId && new URLSearchParams(search).get('add') === '1';
   // Prefer the workspace's runner; fall back to treating the id as a runner so older
   // /workspaces/<runner> links still resolve, then to the open session's runner.
   const runnerId =
@@ -69,7 +60,6 @@ export function WorkspaceConsole() {
     openWorkspaceId ??
     draftRunnerId ??
     sessionQ.data?.assignedRunnerId ??
-    landingsRunnerId ??
     null;
   const selectedRunner = (runners.data ?? []).find((r: any) => r.id === runnerId) ?? null;
   // Navigating /workspaces/<id>/new -> /sessions/<newId> drops the workspace from the URL, so
@@ -89,7 +79,7 @@ export function WorkspaceConsole() {
       ? machineDraftPath(selectedRunner.id)
       : draftRunnerId && !selectedRunner
         ? '/'
-        : draftRunnerId
+        : draftRunnerId && !addsWorkspace
           ? (() => {
               const first = firstOpenableWorkspace(
                 (workspaces.data ?? []).filter((a: any) => a.runnerId === draftRunnerId),
@@ -109,6 +99,7 @@ export function WorkspaceConsole() {
   // resolve a runner, so getSession 404s. Without this we'd sit on the loading spinner
   // below forever; instead surface a clear not-found state with a way out. Gated on a
   // failed session fetch so a genuinely in-flight load still shows the spinner.
+  const retiredLanding = sessionQ.data?.sessionKind === 'LANDING';
   const sessionNotFound = !!selectedSessionId && !viewRunner && sessionQ.isError;
   // A session that is not yours may be one someone invited you to reply in: the same address then draws the guest
   // view, in this pane (board docs/mocks/share-links/11-guest-one-link, D8/D9). Asked only once the owner's read has
@@ -157,28 +148,19 @@ export function WorkspaceConsole() {
           <div style={{ padding: 48, textAlign: 'center' }}>
             <Spinner />
           </div>
-        ) : viewRunner ? (
-          <WorkspaceView runner={viewRunner} managed={consoleManaged} fleet={runners.data} />
-        ) : landingsProjectId && runners.isFetched && !runners.data?.length ? (
-          // An account with no machine has no console to open, and the window does not need one.
-          <div className="workspace-view" style={{ padding: '16px 20px' }}>
-            <ProjectLandingsWindow
-              key={landingsProjectId}
-              projectId={landingsProjectId}
-              onOpenSession={(id) => navigate(`/sessions/${encodeId(id)}`)}
-            />
-          </div>
-        ) : sessionNotFound ? (
+        ) : sessionNotFound || retiredLanding ? (
           <Result
             status="404"
             title="Session not found"
-            subTitle="This session doesn't exist or has been deleted."
+            subTitle={retiredLanding ? "This landing view has been retired." : "This session doesn't exist or has been deleted."}
             extra={
               <Button variant="primary" onClick={() => navigate('/')}>
                 Go home
               </Button>
             }
           />
+        ) : viewRunner ? (
+          <WorkspaceView runner={viewRunner} managed={consoleManaged} fleet={runners.data} />
         ) : (
           <div style={{ padding: 48, textAlign: 'center' }}>
             <Spinner />

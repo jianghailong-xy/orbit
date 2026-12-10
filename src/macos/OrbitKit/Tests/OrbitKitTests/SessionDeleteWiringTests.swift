@@ -158,7 +158,7 @@ final class SessionDeleteWiringTests: XCTestCase {
                                 to: "\n    }\n")
         XCTAssertTrue(project.contains("let kept = SessionFilter.removing(trashingSessions, from: rows)"))
         XCTAssertTrue(project.contains("let members = SessionProjectMembers.members(of: address.projectID, in: kept)")
-                      && project.contains("projectSessions = members + landedRows(of: address.projectID, in: kept)"))
+                      && project.contains("projectSessions = members"))
         let poll = try slice(app, from: "func pollProjectSessions(_ address: SessionProjectAddress) async {",
                              to: "\n    }\n")
         XCTAssertTrue(poll.contains("let kept = SessionFilter.removing(trashingSessions, from: rows)"))

@@ -166,7 +166,7 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertTrue(icons.contains("p(2, 8.5)") && icons.contains("p(14, 8.5)"), "open bottom tray matching HeaderShareIcon")
 
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
-        let menuLabel = try slice(console, from: "} label: {\n            #if os(iOS)\n            Image(systemName: \"ellipsis\")",
+        let menuLabel = try slice(console, from: "} label: { isOpen in\n            #if os(iOS)\n            Image(systemName: \"ellipsis\")",
                                   to: ".menuOrder(.fixed)")
         XCTAssertTrue(menuLabel.contains("SessionHeaderMoreIcon()"))
         XCTAssertTrue(menuLabel.contains(".frame(width: 30, height: 30)"))

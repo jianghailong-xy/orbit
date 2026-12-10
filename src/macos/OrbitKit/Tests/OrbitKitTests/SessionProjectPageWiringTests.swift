@@ -322,7 +322,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(row.contains("NeedsYouCountCapsule"), "attention is a dot, never a count")
         XCTAssertTrue(row.contains("SpinnerGlyph(color: .secondary)"))
         XCTAssertFalse(row.contains("BreathingGlyph"), "a background job spins the row, no separate breathing mark")
-        XCTAssertTrue(row.contains(".fill(.orange)"))
+        XCTAssertTrue(row.contains("Color.orange"))
         XCTAssertTrue(row.contains("row.listedAt"), "time follows the group's newest listing, where the row sits")
         // The down coordinator's icon: before the spinner or amber dot on iOS, before the time on both.
         let mac = try slice(row, from: "private var macRow: some View {", to: "\n    }")
@@ -455,9 +455,9 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let load = try slice(app, from: "func loadProjectSessions(_ address: SessionProjectAddress) async {", to: "\n    }")
         XCTAssertFalse(load.contains("async let"), "project session reads must avoid async-let teardown")
         XCTAssertTrue(load.contains("let openRead = Task {"))
-        XCTAssertTrue(load.contains("try await api.listSessions(view: .open, projectId: address.projectID,"))
+        XCTAssertTrue(load.contains("try await api.listSessions(view: .open, projectId: address.projectID)"))
         XCTAssertTrue(load.contains("let completedRead = Task {"))
-        XCTAssertTrue(load.contains("try await api.listSessions(view: .completed, projectId: address.projectID,"))
+        XCTAssertTrue(load.contains("try await api.listSessions(view: .completed, projectId: address.projectID)"))
         XCTAssertTrue(load.contains("defer {\n                openRead.cancel()\n                completedRead.cancel()\n            }"))
         XCTAssertTrue(load.contains("let rows = try await openRead.value + completedRead.value"))
     }
@@ -465,18 +465,14 @@ final class SessionProjectPageWiringTests: XCTestCase {
     func testThePageLoadsOpenAndCompletedAcrossAllWorkspacesAndDeduplicates() throws {
         let app = code(try appSource("AppModel.swift"))
         let load = try slice(app, from: "func loadProjectSessions(_ address: SessionProjectAddress) async {", to: "\n    }")
-        XCTAssertTrue(load.contains("api.listSessions(view: .open, projectId: address.projectID,"))
-        XCTAssertTrue(load.contains("includeLanding: true)"),
-                      "the page's own widening (§2.9 LS6): the Landings group is folded from these rows")
-        XCTAssertTrue(load.contains("api.listSessions(view: .completed, projectId: address.projectID,"))
+        XCTAssertTrue(load.contains("api.listSessions(view: .open, projectId: address.projectID)"))
+        XCTAssertTrue(load.contains("api.listSessions(view: .completed, projectId: address.projectID)"))
         XCTAssertTrue(load.contains("let rows = try await openRead.value + completedRead.value"))
         XCTAssertTrue(load.contains("let kept = SessionFilter.removing(trashingSessions, from: rows)"))
         XCTAssertTrue(load.contains("let members = SessionProjectMembers.members(of: address.projectID, in: kept)")
                       && load.contains(".filter { !$0.isLanding }")
-                      && load.contains("projectSessions = members + landedRows(of: address.projectID, in: kept)"),
-                      "one rule — this project's, never Trash, each once, newest first (SessionProjectMembersTests) — "
-                        + "over the read less the rows on their way to Trash, plus the landing rows the group lists, "
-                        + "and a landing only once")
+                      && load.contains("projectSessions = members"),
+                      "one rule — this project's, never Trash, each once, newest first — without LANDING rows")
         XCTAssertFalse(load.contains("view: address.view"))
         XCTAssertFalse(load.contains("view: .trash"))
         XCTAssertFalse(load.contains("agentID:"))
@@ -549,36 +545,21 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("membership.role != .coordinator { return nil }"), "a non-coordinator member cannot move its project")
     }
 
-    /// The landing left the progress card on 2026-10-11 (docs/mocks/project-landing-card, owner
-    /// decision): it is a card of its own under the progress card, drawn from the page's own
-    /// integration read, and a merge job's is still the merge card's.
-    func testTheProgressCardIsFollowedByTheLandingCardOfItsOwn() throws {
+    /// The progress card stays clean without the retired project-header Landing card or Landings jobs sheet.
+    func testTheProgressCardHasNoLegacyLandingCardOrJobsSheet() throws {
         let source = code(try appSource("Views/SessionProjectPage.swift"))
         let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
         let first = try slice(page, from: "@ViewBuilder private var firstCard: some View {", to: "\n    }\n")
-        let order = try [XCTUnwrap(first.range(of: "progressCard")?.lowerBound),
-                         XCTUnwrap(first.range(of: "landingCard")?.lowerBound)]
-        XCTAssertEqual(order, order.sorted(), "the landing card is drawn under the progress card")
+        XCTAssertTrue(first.contains("progressCard"))
+        XCTAssertFalse(first.contains("landingCard"), "the legacy project-header Landing card is removed")
         XCTAssertTrue(first.contains("ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {"),
-                      "a done project's ending still takes both their place")
+                      "a done project's ending still takes its place")
         let card = try slice(page, from: "private var progressCard: some View {", to: "\n    }")
         XCTAssertFalse(card.contains("landingLine"), "the landing is no longer a row inside the progress card")
-
-        let landing = try slice(page, from: "@ViewBuilder private var landingCard: some View {", to: "\n    }")
-        XCTAssertTrue(landing.contains("integration.inFlight != nil"), "no landing in flight draws no card")
-        XCTAssertTrue(landing.contains("TimelineView(.periodic(from: .now, by: 1))"))
-        XCTAssertTrue(landing.contains("ProjectMergeCard.taskLandingCard(integration, now: context.date,"),
-                      "a merge job's is the merge card's, and that is decided in OrbitKit")
-        XCTAssertTrue(landing.contains("updatedAt: app.projectSessionsIntegrationReadAt"))
-        XCTAssertTrue(landing.contains("refreshFailed: app.projectSessionsIntegrationReadFailed"))
-        XCTAssertTrue(landing.contains("ProjectLandingCardView("))
-        // The card's press opens the jobs it counts, on a server that lists them; on an older one,
-        // the project page, as the row it replaced always did. Retry is the Jobs sheet's own door.
-        XCTAssertTrue(landing.contains("onOpenJobs: integration.inFlightJobs == nil ? nil : { showsLandingJobs = true },"))
-        XCTAssertTrue(landing.contains("onOpenProject: { go { app.openProject(address.projectID) } },"),
-                      "from the sheet, the project page opens once the sheet has closed")
-        XCTAssertTrue(landing.contains("try await app.retryIntegrationJob(address.projectID, jobID: jobID)"))
-        XCTAssertTrue(landing.contains("await app.loadProjectIntegration(address)"))
+        XCTAssertFalse(page.contains("ProjectLandingCardView"), "the legacy Landing card is removed")
+        XCTAssertFalse(page.contains("ProjectLandingJobsSheet"), "the legacy Landing jobs sheet is removed")
+        XCTAssertFalse(page.contains("ProjectLandingsWindowView"), "the legacy Landings ledger window is removed")
+        XCTAssertFalse(page.contains("landingsRow"), "the legacy Landings sidebar row is removed")
 
         let app = code(try appSource("AppModel.swift"))
         let load = try slice(app, from: "func loadProjectSessions(_ address: SessionProjectAddress) async {", to: "\n    }")
@@ -593,105 +574,18 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(integration.contains("projectSessionsIntegrationReadFailed = true"))
         let task = try slice(page, from: ".task(id: address) {", to: "\n        }")
         XCTAssertEqual(task.components(separatedBy: "await app.loadProjectIntegration(address)").count - 1, 2,
-                       "the landing is read on arrival and on every poll")
-    }
-
-    /// The jobs a landing card counts open over this page (docs/mocks/landing-jobs-sheet), from the
-    /// landing card and from the merge card's row alike, on a server that lists them. The sheet is
-    /// the page's, not either card's — their TimelineViews redraw every second — and it reads the
-    /// page's own landing read; a Retry that went through reads it again at once, outside the polls.
-    func testTheLandingRowsOpenTheJobsInFlightOverThePage() throws {
-        let source = code(try appSource("Views/SessionProjectPage.swift"))
-        let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
-        XCTAssertTrue(page.contains("@State private var showsLandingJobs = false"))
-        let landing = try slice(page, from: "@ViewBuilder private var landingCard: some View {", to: "\n    }")
-        XCTAssertFalse(landing.contains(".sheet("), "the card redraws every second; the sheet is the page's")
-        let card = try slice(page, from: "@ViewBuilder private var mergeCard: some View {", to: "\n    }\n")
-        XCTAssertTrue(card.contains("onLanding: app.projectSessionsIntegration?.inFlightJobs == nil"))
-        XCTAssertTrue(card.contains("? nil : { showsLandingJobs = true },"), "the merge job's row opens the same jobs")
-        XCTAssertFalse(card.contains(".sheet("))
-
-        let sheet = try slice(page, from: ".sheet(isPresented: $showsLandingJobs) {", to: "\n        }\n")
-        for part in ["ProjectLandingJobsSheet(",
-                     "ProjectPage.landingJobLines($0, now: now, updatedAt: app.projectSessionsIntegrationReadAt,",
-                     "refreshFailed: app.projectSessionsIntegrationReadFailed)",
-                     "try await app.retryIntegrationJob(address.projectID, jobID: jobID)",
-                     "await app.loadProjectIntegration(address)",
-                     "app.openFromConversation(.task(taskID), overConsole: rowNavigation == .push)"] {
-            XCTAssertTrue(sheet.contains(part), "the jobs sheet keeps `\(part)`")
-        }
-        let retry = try XCTUnwrap(sheet.range(of: "try await app.retryIntegrationJob("))
-        let reload = try XCTUnwrap(sheet.range(of: "await app.loadProjectIntegration(address)"))
-        XCTAssertLessThan(retry.lowerBound, reload.lowerBound, "the line is read again once the Retry went through")
-        let close = try XCTUnwrap(sheet.range(of: "showsLandingJobs = false"))
-        let open = try XCTUnwrap(sheet.range(of: "app.openFromConversation(.task(taskID)"))
-        XCTAssertLessThan(close.lowerBound, open.lowerBound, "the sheet goes down before the task opens")
-        let hosted = try XCTUnwrap(page.range(of: ".sheet(isPresented: $showsLandingJobs) {"))
-        let polls = try XCTUnwrap(page.range(of: ".task(id: address) {"))
-        XCTAssertLessThan(hosted.lowerBound, polls.lowerBound, "hosted on the list, beside the page's other sheets")
-
-        let app = code(try appSource("AppModel.swift"))
-        let write = try slice(app, from: "func retryIntegrationJob(_ projectID: String, jobID: String) async throws {",
-                              to: "\n    }")
-        XCTAssertTrue(write.contains("guard let api else { throw APIError.notConfigured }"))
-        XCTAssertTrue(write.contains("_ = try await api.retryIntegrationJob(projectID, jobID: jobID)"))
-        XCTAssertEqual(try branches(of: "func retryIntegrationJob(_ projectID: String, jobID: String)", in: app),
-                       [], "the Mac's session column draws the page too")
+                       "the integration read runs on arrival and on every poll")
 
         let merge = try slice(source, from: "private struct ProjectMergeCardView: View {", to: "\n}\n")
-        XCTAssertTrue(merge.contains("let onLanding: (() -> Void)?"))
         let row = try slice(merge, from: "@ViewBuilder private func landingRow(_ line: ProjectPage.LandingLine) -> some View {",
                             to: "\n    }\n")
-        for part in ["if let onLanding {", "Button(action: onLanding) {",
-                     "ProjectLandingHead(title: line.word, head: shape, running: line.running,",
-                     ".buttonStyle(.plain)"] {
-            XCTAssertTrue(row.contains(part), "the merge card's landing row keeps `\(part)`")
-        }
-        // M-T10's ask, before any of the card's other lines: the head says a stop is in.
         XCTAssertTrue(row.contains("merge.current?.cancelRequested == true")
                       && row.contains("PromotionCards.stopRequestedClause"),
                       "a cancel asked for and not answered is the head's own clause")
-        // The merged line's anatomy (owner decision 2026-10-11): the whole row is the press, so the
-        // chevron the head used to carry is gone — as the merged line itself has none.
         XCTAssertFalse(row.contains("chevron.right"),
                        "the merge card's landing row draws no disclosure chevron")
         XCTAssertEqual(merge.components(separatedBy: "if let landing { landingRow(landing) }").count - 1, 2,
-                       "the checking and the merging card both draw the row a press opens the jobs from")
-    }
-
-    /// The head the merge check card and the landing card wear (owner decision 2026-10-11, board
-    /// docs/mocks/project-merge-check-row): the timeline's "Merged into main" row one moment earlier
-    /// — the mark in its circle, the word with the live clock at its right, and the state, the wait
-    /// and the freshness in one line under both. No chevron: the whole row is the press, as the
-    /// merged line's whole row opens its receipt.
-    func testTheHeadsWearTheMergedLinesRowAndCarryNoChevron() throws {
-        let row = code(try appSource("Views/ProjectLandingRow.swift"))
-        let head = try slice(row, from: "struct ProjectLandingHead: View {", to: "\n}\n")
-        for part in ["let head: ProjectPage.LandingHead",
-                     "LandingRing(size: 15, running: running)",
-                     "frame(width: 30, height: 30)",
-                     "in: Circle()",
-                     "Text(head.detail).font(.orbitListSubtitle)",
-                     "Image(systemName: \"exclamationmark.triangle.fill\")"] {
-            XCTAssertTrue(head.contains(part), "the head keeps `\(part)`")
-        }
-        XCTAssertFalse(head.contains("chevron"), "the whole row is the press, as the merged line is")
-        // Both cards read that one view, and their words come from the one composition each end runs.
-        let session = code(try appSource("Views/SessionProjectPage.swift"))
-        XCTAssertTrue(session.contains("ProjectLandingHead(title: line.word, head: shape, running: line.running,"))
-        let card = code(try appSource("Views/ProjectLandingCard.swift"))
-        let cardHead = try slice(card, from: "private var head: some View {", to: "\n    }\n")
-        XCTAssertTrue(cardHead.contains("ProjectLandingHead(title: card.title, head: card.head, running: card.running,"))
-        XCTAssertFalse(cardHead.contains("chevron"),
-                       // The card's Retry row keeps its own › into the jobs list; the HEAD has none.
-                       "the landing card's head carries no chevron either")
-        // The old compact row is gone from the app (owner decision 2026-10-11): every landing row
-        // — this page's two cards, the jobs list's rows and the Work overview — is this head.
-        for view in ["Views/SessionProjectPage.swift", "Views/ProjectLandingJobsSheet.swift",
-                     "Views/ProjectsView.swift", "Views/ProjectLandingCard.swift"] {
-            XCTAssertFalse(code(try appSource(view)).contains("ProjectLandingRow("),
-                           "\(view) draws the head, not the old row")
-        }
+                       "the checking and the merging card both draw the merge job row")
     }
 
     /// The merge into main lives on this page (owner decision 2026-10-06): its card under the
@@ -899,13 +793,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(members.contains("SessionProjectMembers.poll(")
                       && members.contains("shown: projectSessions.filter { !$0.isLanding },"))
         XCTAssertTrue(members.contains("openList: sessions"))
-        XCTAssertTrue(members.contains("if polled != projectSessions { projectSessions = polled }"),
+        XCTAssertTrue(members.contains("if poll.members != projectSessions { projectSessions = poll.members }"),
                       "a poll that changed nothing redraws nothing")
         XCTAssertFalse(members.contains("view: .open"), "the Open members are the app's Open list's")
         let due = try XCTUnwrap(members.range(of: "guard poll.moved || Date().timeIntervalSince(readAt) >= SessionProjectMembers.completedRefresh else { return }"))
-        let completed = try XCTUnwrap(members.range(of: "try await api.listSessions(view: .completed, projectId: address.projectID,"))
-        XCTAssertTrue(members.contains("includeLanding: true"),
-                      "the refresh keeps the landing rows the group lists current")
+        let completed = try XCTUnwrap(members.range(of: "try await api.listSessions(view: .completed, projectId: address.projectID)"))
         XCTAssertLessThan(due.lowerBound, completed.lowerBound, "the Completed list is asked for only when it may have moved")
         XCTAssertFalse(members.contains("async let"))
 
@@ -1006,8 +898,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the settled card the conversation draws, asked nothing and waiting on nobody")
         XCTAssertTrue(card.contains("await store.setStatus(.open)"), "reuse the project page's owner Reopen press")
         XCTAssertTrue(card.contains("await app.loadProjectDone(address)"), "refresh the ending after a successful press")
-        XCTAssertTrue(card.contains("} else {\n            progressCard\n            landingCard\n        }"),
-                      "and the progress card, with the landing card under it, wherever the ending does not stand")
+        XCTAssertTrue(card.contains("} else {\n            progressCard\n        }"),
+                      "and the progress card wherever the ending does not stand")
         let subject = try slice(page, from: "private var doneSubject: ProjectDoneSubject? {", to: "\n    }")
         XCTAssertTrue(subject.contains("app.projectSessionsAddress == address ? app.projectSessionsDone : nil"),
                       "never what the model still holds for another address")
@@ -1056,13 +948,13 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(macListColumn.contains("SessionProjectPage("),
                        "the Mac keeps the workspace session list in the middle column")
         let main = code(try appSource("Views/MainView.swift"))
-        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
-        XCTAssertTrue(panel.contains("let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !model.macProjectColumnOverlay)"),
+        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
+        XCTAssertTrue(panel.contains("let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && !model.macProjectColumnOverlay)"),
                       "the Mac draws the project sessions column as a separate rounded panel beside the conversation when wide enough")
-        XCTAssertTrue(panel.contains("let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && model.macProjectColumnOverlay)"),
+        XCTAssertTrue(panel.contains("let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)"),
                       "and floats it as a rounded overlay panel when unfolded on demand in a narrow window (board 4)")
-        XCTAssertTrue(panel.contains("PanelGapDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)"),
-                      "docked project panel sits across an 8pt canvas gap resize handle matching web")
+        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480)"),
+                      "docked project panel sits across the shared 8pt canvas gap resize handle matching web")
         XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
                       "the right-hand panel renders SessionProjectPage")
         XCTAssertTrue(panel.contains("onClose: { model.setMacProjectColumnFolded(true) })"),
@@ -1246,9 +1138,6 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("SessionRow(session: session, navigation: rowNavigation,"))
         XCTAssertTrue(page.contains("{ openMember(coordinator) }"), "the merge card's coordinator link")
         XCTAssertTrue(page.contains("go { app.openProjectFromConversation(address.projectID, overConsole: rowNavigation == .push) }"))
-        XCTAssertTrue(page.contains("go { app.push(.landings(projectID: address.projectID)) }"))
-        XCTAssertTrue(page.contains("onOpenProject: { go { app.openProject(address.projectID) } },"))
-        XCTAssertTrue(page.contains("go { app.openFromConversation(.task(taskID), overConsole: rowNavigation == .push) }"))
         let close = try slice(page, from: "if leaveSheet != nil {\n                ToolbarItem(placement: .topBarLeading) {", to: ".accessibilityLabel(\"Close\")")
         XCTAssertTrue(close.contains("Button { leaveSheet?({}) } label: { Image(systemName: \"xmark\") }"))
 

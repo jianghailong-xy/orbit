@@ -19,12 +19,14 @@ import {
   type PrismaClient,
   type Runner,
 } from '@prisma/client';
-import { AgentProvider, uuidToBase62 } from '@orbit/shared';
+import { AgentProvider, PermissionMode, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
+import { Logger } from '@nestjs/common';
 
 import { startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { deliverIntegrationAftermath } from '../runner-api/integration-aftermath';
 import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
 import type { SessionsService } from '../sessions/sessions.service';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
@@ -48,14 +50,14 @@ const SHA = (ch: string) => ch.repeat(40);
 
 /** Minimal in-process SessionsService double recording create/createTurn/interrupt on post-commit edges. */
 function makeSessionsDouble(prisma: PrismaClient, ownerId: string, runnerId: string, workspaceId: string) {
-  const createdSessions: Array<{ id: string; openedBy?: string; title?: string; prompt: string; provider?: string; model?: string; candidateCommitSha?: string }> = [];
+  const createdSessions: Array<{ id: string; openedBy?: string; title?: string; prompt: string; provider?: string; model?: string; permissionMode?: string; candidateCommitSha?: string }> = [];
   const turnsCreated: Array<{ sessionId: string; content: string; clientTurnId: string }> = [];
   const interrupted: string[] = [];
 
   const sessions = {
     async create(
       owner: string,
-      dto: { workspaceId?: string; title?: string; prompt: string; provider?: string; model?: string },
+      dto: { workspaceId?: string; title?: string; prompt: string; provider?: string; model?: string; permissionMode?: string },
       opts?: {
         id?: string;
         openedBy?: string;
@@ -75,6 +77,7 @@ function makeSessionsDouble(prisma: PrismaClient, ownerId: string, runnerId: str
           provider: dto.provider ?? AgentProvider.CODEX,
           engine: dto.provider ?? AgentProvider.CODEX,
           model: dto.model ?? 'gpt-5-codex',
+          ...(dto.permissionMode ? { permissionMode: dto.permissionMode } : {}),
           dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
           openedBy: opts?.openedBy ?? 'POLICY_GATE',
           ...(opts?.candidateCommit
@@ -101,6 +104,7 @@ function makeSessionsDouble(prisma: PrismaClient, ownerId: string, runnerId: str
         prompt: dto.prompt,
         provider: dto.provider,
         model: dto.model,
+        permissionMode: dto.permissionMode,
         candidateCommitSha: opts?.candidateCommit?.candidateCommitSha,
       });
       return row;
@@ -959,5 +963,151 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
 
     const candStillVerifying = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c4.candidateId } });
     assert.equal(candStillVerifying.state, 'VERIFYING');
+
+    const verifierSpawn = double.createdSessions.find((s) => s.id === stage1Running.verifierSessionId);
+    assert.equal(verifierSpawn?.permissionMode, PermissionMode.AUTO, 'LANDING_VERIFIER must spawn with permissionMode AUTO');
+  });
+
+  // ── (7) PREPARE_CANDIDATE diff/changedPaths plumbing -> Turn 1 + Wiki matching + Retry + Fallback ──
+  await t.test('(7) PREPARE_CANDIDATE diff/changedPaths reaches Policy Gate Turn 1, survives retry, and falls back to session changedFiles', async () => {
+    const logger = new Logger('P1cPrepareDiffSpec');
+    const c5 = await candidates.createCandidate({
+      ownerId,
+      projectId,
+      codebaseId,
+      sourceTaskIds: [taskId],
+    });
+    await prisma.projectIntegrationJob.update({
+      where: { id: c5.prepareJobId },
+      data: {
+        state: 'RUNNING',
+        runnerId: runner.id,
+        claimLeaseOwner: 'lease-prep-diff',
+        claimGeneration: 1n,
+        claimedAt: new Date(),
+        heartbeatAt: new Date(),
+      },
+    });
+
+    const applied = await relay.applyResult(c5.prepareJobId, runner.id, {
+      claimGeneration: '1',
+      leaseOwner: 'lease-prep-diff',
+      state: 'READY',
+      phase: 'VERIFY',
+      upstreamSha: SHA('a'),
+      testedSha: SHA('5'),
+      testedTreeSha: SHA('4'),
+      filesChanged: 2,
+      changedPaths: ['src/apiserver/src/auth/guard.ts', 'math.mjs'],
+      diffStat: ' math.mjs | 2 +-\n src/apiserver/src/auth/guard.ts | 4 ++--\n 2 files changed, 3 insertions(+), 3 deletions(-)',
+      diffExcerpt: 'diff --git a/math.mjs b/math.mjs\n--- a/math.mjs\n+++ b/math.mjs\n@@ -1 +1 @@\n-export const add = (a, b) => a - b;\n+export const add = (a, b) => a + b;',
+    }, ownerId);
+    assert.equal(applied.answer.accepted, true);
+    await deliverIntegrationAftermath(
+      { prisma: db, logger, landingCandidates: candidates },
+      applied.after,
+      applied.answer.openItemId,
+    );
+
+    const cand5 = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c5.candidateId } });
+    assert.equal(cand5.state, 'PLANNING');
+    assert.ok(cand5.policySessionId);
+
+    const turn1 = double.createdSessions.find((s) => s.id === cand5.policySessionId);
+    assert.ok(turn1, 'POLICY_GATE Turn 1 session must be spawned after PREPARE_CANDIDATE READY');
+    assert.equal(turn1.permissionMode, PermissionMode.AUTO, 'POLICY_GATE must spawn with permissionMode AUTO');
+    assert.match(turn1.prompt, /changedPaths \(2\): math\.mjs, src\/apiserver\/src\/auth\/guard\.ts/);
+    assert.doesNotMatch(turn1.prompt, /changedPaths \(0\): \(none\)/);
+    assert.match(turn1.prompt, /2 files changed, 3 insertions\(\+\), 3 deletions\(-\)/);
+    assert.match(turn1.prompt, /\+export const add = \(a, b\) => a \+ b;/);
+    assert.match(turn1.prompt, /Auth route tenant census/, 'matching verified Repo Wiki entry must be included in Turn 1');
+
+    // Crash Policy Gate Turn 1 -> retry MUST preserve changedPaths, diffStat, diffExcerpt, and verified Wiki match.
+    const retried = await policyGate.handlePolicyGateSessionEnded(cand5.policySessionId, 'CRASH');
+    assert.equal(retried.action, 'RETRIED');
+    assert.ok(retried.nextPolicySessionId);
+    const retryTurn1 = double.createdSessions.find((s) => s.id === retried.nextPolicySessionId);
+    assert.ok(retryTurn1, 'retry POLICY_GATE Turn 1 session must be spawned');
+    assert.equal(retryTurn1.permissionMode, PermissionMode.AUTO);
+    assert.match(retryTurn1.prompt, /changedPaths \(2\): math\.mjs, src\/apiserver\/src\/auth\/guard\.ts/);
+    assert.match(retryTurn1.prompt, /\+export const add = \(a, b\) => a \+ b;/);
+    assert.match(retryTurn1.prompt, /Auth route tenant census/, 'retry Turn 1 must keep verified Repo Wiki matching');
+
+    // Older-runner fallback: PREPARE_CANDIDATE READY without changedPaths falls back to source task session changedFiles.
+    const fallbackTaskId = randomUUID();
+    const fallbackWorkSessionId = randomUUID();
+    await prisma.task.create({
+      data: {
+        id: fallbackTaskId,
+        ownerId,
+        projectId,
+        creatorId: ownerId,
+        creatorType: CreatorType.USER,
+        title: 'Migration task on older runner',
+        completionCriterion: TaskCompletionCriterion.EXECUTABLE,
+        acceptanceCommand: 'true',
+        acceptanceExpectedExitCode: 0,
+        status: 'DONE',
+      },
+    });
+    await prisma.session.create({
+      data: {
+        id: fallbackWorkSessionId,
+        ownerId,
+        creatorId: ownerId,
+        workspaceId,
+        assignedRunnerId: runner.id,
+        taskId: fallbackTaskId,
+        title: 'Task work session',
+        prompt: 'Write migration',
+        provider: AgentProvider.CLAUDE,
+        engine: AgentProvider.CLAUDE,
+        model: 'claude-opus-5-5',
+        changedFiles: [
+          { path: 'src/apiserver/prisma/migrations/2230.sql', status: 'A' },
+          { path: 'test.mjs', status: 'M' },
+        ],
+      },
+    });
+
+    const c6 = await candidates.createCandidate({
+      ownerId,
+      projectId,
+      codebaseId,
+      sourceTaskIds: [fallbackTaskId],
+    });
+    await prisma.projectIntegrationJob.update({
+      where: { id: c6.prepareJobId },
+      data: {
+        state: 'RUNNING',
+        runnerId: runner.id,
+        claimLeaseOwner: 'lease-prep-legacy',
+        claimGeneration: 1n,
+        claimedAt: new Date(),
+        heartbeatAt: new Date(),
+      },
+    });
+    const legacyApplied = await relay.applyResult(c6.prepareJobId, runner.id, {
+      claimGeneration: '1',
+      leaseOwner: 'lease-prep-legacy',
+      state: 'READY',
+      phase: 'VERIFY',
+      upstreamSha: SHA('a'),
+      testedSha: SHA('3'),
+      testedTreeSha: SHA('2'),
+      filesChanged: 2,
+    }, ownerId);
+    assert.equal(legacyApplied.answer.accepted, true);
+    await deliverIntegrationAftermath(
+      { prisma: db, logger, landingCandidates: candidates },
+      legacyApplied.after,
+      legacyApplied.answer.openItemId,
+    );
+
+    const cand6 = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c6.candidateId } });
+    const legacyTurn1 = double.createdSessions.find((s) => s.id === cand6.policySessionId);
+    assert.ok(legacyTurn1, 'legacy-runner PREPARE_CANDIDATE must spawn Policy Gate Turn 1');
+    assert.match(legacyTurn1.prompt, /changedPaths \(2\): src\/apiserver\/prisma\/migrations\/2230\.sql, test\.mjs/);
+    assert.match(legacyTurn1.prompt, /Migration trigger blast radius/, 'fallback changedPaths must trigger verified Repo Wiki match');
   });
 });
