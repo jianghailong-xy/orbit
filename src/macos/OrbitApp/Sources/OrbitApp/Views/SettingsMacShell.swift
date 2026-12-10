@@ -27,9 +27,9 @@ final class SettingsMacNav {
 }
 
 /// The web's Settings sidebar (board docs/mocks/macos-web-alignment, Settings): it replaces the app's sidebar while
-/// Settings, or one of its machines, is open. "Back to Orbit", the title, a search field, then Personal, Integrations
-/// and Machines. Machines lists the overview (Needs you, Add a machine, API keys, Model tiers, the Mac's extras on
-/// the old list page) and then each machine; a machine is a page inside Settings. Then Providers (API keys, Account
+/// Settings, or one of its machines, is open. "Back to Orbit", the title, a search field, the account's identity row
+/// (web `settings-nav-profile`, main 12fb613cb4 / 339c200e31), then Personal, Resources, Integrations and Machines.
+/// Machines lists This Mac and then each machine; a machine is a page inside Settings. Then Providers (API keys, Account
 /// pools, Model routing) and Workspaces, one row per workspace, as the web's. Two web entries are not listed, because
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
@@ -38,6 +38,8 @@ struct SettingsMacSidebar: View {
     let nav: SettingsMacNav
     var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @State private var addingRunner = false
+    @State private var hoveringMachines = false
+    @State private var hoveringProfile = false
 
     var body: some View {
         @Bindable var nav = nav
@@ -63,7 +65,9 @@ struct SettingsMacSidebar: View {
             Text("Settings")
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
-                .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 10)
+                // 12 over and 5 under: with the search field's 30 this ends the head at 134 down the window, so the
+                // identity row starts at the web's 144 (`profileRow`'s 10 over it).
+                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 5)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(OrbitTokens.Palette.text3)
                 TextField("Search settings", text: $nav.search)
@@ -75,9 +79,14 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's nav leaves them out.
-                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks,
-                                              .accessTokens, .secrets, .updates].filter {
+                    // The web's sidebar from the identity row down (1100×720, pt down the window): the row 144–192, then
+                    // each group 16 under the last, a 32 pt head and 36 pt rows: Personal 208, General 240.
+                    profileRow
+                    // Updates is the Mac's own (no web page), after Secrets as before.
+                    group("Personal", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets, .updates])
+                    // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's
+                    // nav leaves them out; the group goes when neither is there.
+                    group("Resources", pages: [.storage, .sandboxes].filter {
                         ($0 != .storage || model.drive?.shown == true)
                             && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
                     })
@@ -99,6 +108,46 @@ struct SettingsMacSidebar: View {
     }
 
     private var inSettings: Bool { model.selectedSection == .settings }
+
+    /// The web's identity row (`settings-nav-profile`): the 28 pt avatar, the name at 14 semibold and the email at 12
+    /// under it, 48 tall; it opens Profile. Found by the search under its name, its email or "Profile".
+    @ViewBuilder private var profileRow: some View {
+        let name = model.user?.name?.trimmingCharacters(in: .whitespaces)
+        let email = model.user?.email
+        let title = (name?.isEmpty == false ? name : nil) ?? email ?? SettingsMacPage.profile.title
+        let sub: String? = (name?.isEmpty == false && email != nil && name != email) ? email
+            : email != nil ? SettingsMacPage.profile.title : nil
+        if matches(title) || matches(SettingsMacPage.profile.title) || (email.map(matches) ?? false) {
+            let selected = inSettings && nav.workspaceID == nil && nav.page == .profile
+            Button {
+                nav.page = .profile
+                nav.workspaceID = nil
+                model.selectedSection = .settings
+            } label: {
+                HStack(spacing: 10) {
+                    AccountAvatar(name: title, diameter: 28, font: .orbitSubtext.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).font(.orbitSidebarLabel.weight(.semibold)).lineLimit(1)
+                            .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+                        if let sub {
+                            Text(sub).font(.orbitLabel).lineLimit(1).truncationMode(.tail)
+                                .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
+                .frame(minHeight: 48)
+                .background(selected ? OrbitTokens.Palette.brandTint : (hoveringProfile ? OrbitTokens.Palette.bgHover : Color.clear),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringProfile = $0 }
+            .padding(.horizontal, OrbitTokens.Space.sidebarInset)
+            .padding(.top, 10)
+        }
+    }
 
     private func matches(_ text: String) -> Bool {
         nav.search.isEmpty || text.localizedCaseInsensitiveContains(nav.search)
@@ -125,38 +174,43 @@ struct SettingsMacSidebar: View {
             || matches("proxy")
             || matches("local runner")
         if thisMacMatches || !shown.isEmpty {
-            HStack {
-                head("Machines")
-                Spacer()
-                Button { addingRunner = true } label: {
-                    Image(systemName: "plus").foregroundStyle(OrbitTokens.Palette.text3)
+            // "This Mac" (the Mac's own runner, main 92dbaa018a) has no web row: it leads the Machines group, where the
+            // web's machines start, so the machines under it sit one row lower than the web's.
+            VStack(alignment: .leading, spacing: 0) {
+                head("Machines") {
+                    // The web's group +: under the pointer only (`.settings-nav-add`), 22 pt square.
+                    Button { addingRunner = true } label: {
+                        Image(systemName: "plus").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                            .frame(width: 22, height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Add a machine")
+                    .opacity(hoveringMachines ? 1 : 0)
                 }
-                .buttonStyle(.plain)
-                .help("Add a machine")
-                .padding(.trailing, 20).padding(.top, 14)
-            }
-            if thisMacMatches {
-                let running = model.runnerControl?.status.running == true
-                row(icon: SettingsMacPage.thisMac.symbol, title: SettingsMacPage.thisMac.title,
-                    selected: inSettings && nav.workspaceID == nil && nav.page == .thisMac,
-                    trailing: AnyView(
-                        Circle()
-                            .fill(running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.45))
-                            .frame(width: 8, height: 8)
-                    )) {
-                    nav.page = .thisMac
-                    nav.workspaceID = nil
-                    model.selectedSection = .settings
+                if thisMacMatches {
+                    let running = model.runnerControl?.status.running == true
+                    row(icon: SettingsMacPage.thisMac.symbol, title: SettingsMacPage.thisMac.title,
+                        selected: inSettings && nav.workspaceID == nil && nav.page == .thisMac,
+                        trailing: AnyView(
+                            Circle()
+                                .fill(running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.45))
+                                .frame(width: 8, height: 8)
+                        )) {
+                        nav.page = .thisMac
+                        nav.workspaceID = nil
+                        model.selectedSection = .settings
+                    }
+                }
+                ForEach(shown, id: \.id) { runner in
+                    row(icon: "desktopcomputer", title: RunnerPageFormat.displayName(runner),
+                        selected: model.selectedSection == .runners && model.selectedRunnerID == runner.id,
+                        trailing: AnyView(RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: Date()), size: 8))) {
+                        model.selectedRunnerID = runner.id
+                        model.selectedSection = .runners
+                    }
                 }
             }
-            ForEach(shown, id: \.id) { runner in
-                row(icon: "desktopcomputer", title: RunnerPageFormat.displayName(runner),
-                    selected: model.selectedSection == .runners && model.selectedRunnerID == runner.id,
-                    trailing: AnyView(RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: Date()), size: 8))) {
-                    model.selectedRunnerID = runner.id
-                    model.selectedSection = .runners
-                }
-            }
+            .onHover { hoveringMachines = $0 }
         }
     }
 
@@ -211,11 +265,19 @@ struct SettingsMacSidebar: View {
         Text(text).font(.orbitShortcutHint).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
     }
 
-    private func head(_ title: String) -> some View {
-        Text(title)
-            .font(.orbitSidebarGroup)
-            .foregroundStyle(OrbitTokens.Palette.text2)
-            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
+    /// A group's head, as the web's `.settings-nav-heading`: 16 under the group above (or the identity row), a 32 pt
+    /// line with the title at its middle and the group's + at its end.
+    private func head<Trailing: View>(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) -> some View {
+        HStack(spacing: 0) {
+            Text(title)
+                .font(.orbitSidebarGroup)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+            Spacer(minLength: 0)
+            trailing()
+        }
+        .frame(height: 32)
+        .padding(.leading, 20).padding(.trailing, 16)
+        .padding(.top, 16)
     }
 
     private func row(icon: String, title: String, selected: Bool, trailing: AnyView? = nil,
