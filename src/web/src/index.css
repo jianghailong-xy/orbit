@@ -6747,8 +6747,8 @@ button.toast--pill:focus-visible {
     opacity: 0;
     pointer-events: none;
   }
-  /* Keyboard focus only (key-focus, set as focus arrives): a click focuses the row it opens, or the ⋯ its menu closes
-     back to, and a key pressed there afterwards must not bring the ⋯ back. */
+  /* Keyboard focus on the ⋯ action itself (key-focus, set as focus arrives): selecting or focusing the row itself
+     must not show ⋯ while unhovered, and a key pressed after a mouse click on ⋯ must not bring it back. */
   .session-row:hover .session-right,
   .session-row.key-focus .session-right,
   .session-row.menu-open .session-right {
