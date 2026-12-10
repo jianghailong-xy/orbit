@@ -42,6 +42,8 @@ ${RIG_PREFIX:-} taskset -c "$RUNNER_CPUS" "$rig" -root "$wt" -runsc "$LAB/g/runs
 rigpid=$!
 for _ in $(seq 120); do grep -q '^mounted' "$out/rig.log" && break; sleep 0.5; done
 grep -q '^mounted' "$out/rig.log" || { cat "$out/rig.log"; exit 1; }
+# runner-probe.py ends on the request "stop", which the last run left behind: start from no request.
+rm -f "$wt/tmp/mount-bench/probe/request" "$wt/tmp/mount-bench/probe/answer"
 taskset -c "$RUNNER_CPUS" python3 "$here/../runner-probe.py" --worktree "$wt" >"$out/probe.log" 2>&1 &
 pids+=($!)
 
