@@ -3690,7 +3690,7 @@ export class WikiService {
         changed.add(entry.id);
         seq++;
       }
-    }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: 'Serializable', timeout: 60000 } }));
+    }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
   }
 
   /** Record the operator's topic-only amends inside the restructure transaction. */
