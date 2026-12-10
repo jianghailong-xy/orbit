@@ -34,9 +34,9 @@ type View = 'open' | 'tagFilter' | 'trash';
 
 const DATE_TITLES = ['Today', 'Yesterday', '2–7 days ago', '8–30 days ago', 'Older'];
 const failed = ({ serverFacts: f }: Row) => f.finishedAt != null && f.endReason == null && f.lastTurnOutcome === 'FAILED';
-const turnOpen = ({ serverFacts: f }: Row) => f.turnState === 'QUEUED' || f.turnState === 'IN_FLIGHT';
 const needsOwner = (s: Row) => s.pendingApprovals > 0 || (failed(s) && s.retryAt == null);
-const working = (s: Row) => turnOpen(s) || s.serverFacts.runningWork === true || (failed(s) && s.retryAt != null);
+const running = ({ serverFacts: f }: Row) => f.turnState === 'IN_FLIGHT' || f.runningWork === true;
+const working = (s: Row) => running(s) || s.serverFacts.turnState === 'QUEUED' || (failed(s) && s.retryAt != null);
 const listed = (s: Row) => Date.parse(s.listedAt ?? s.createdAt);
 // Calendar days in UTC, the fixture's time zone.
 const day = (ms: number) => Math.floor(ms / 86_400_000);
@@ -58,7 +58,11 @@ function sections(rows: Row[], now: Date, view: View = 'open') {
   return [...out].filter(([, list]) => list.length > 0).map(([section, list]) => ({
     section,
     ids: list
-      .sort((a, b) => listed(b) - listed(a) || Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id))
+      .sort((a, b) =>
+        (section === 'Working' ? Number(running(b)) - Number(running(a)) : 0)
+        || listed(b) - listed(a)
+        || Date.parse(b.createdAt) - Date.parse(a.createdAt)
+        || a.id.localeCompare(b.id))
       .map((s) => s.id),
   }));
 }

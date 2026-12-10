@@ -102,6 +102,13 @@ struct ProjectGraphInlineViewport: View {
                 if axes.isEmpty {
                     scaledCanvas(frame)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                } else if axes == .horizontal {
+                    HorizontalScrollView {
+                        scaledCanvas(frame)
+                            .frame(minWidth: frame.scrollsHorizontally ? nil : availableWidth,
+                                   alignment: .center)
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: axes)
                 } else {
                     ScrollView(axes) {
                         scaledCanvas(frame)

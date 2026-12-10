@@ -1672,8 +1672,11 @@ func buildOperationCatalog() []*operation {
 				"Never ask for a secret in chat, in notify, or in a task comment: prefer kind SECRET for " +
 				"any credential (API key, token, password, private key). A SECRET request says what is " +
 				"needed and where it goes, never its value; the owner enters the value on the card. " +
+				"A credential that comes in parts (an access key ID and its secret, for AWS or Cloudflare R2) " +
+				"is ONE request: list every part in secretSpecs, never one request per part. The owner fills " +
+				"them on one card, and they are delivered together or not at all. " +
 				"Kinds: DECISION for a choice only the owner can make (options and recommendedOption); " +
-				"SECRET for a credential (secretSpec); MANUAL_STEP for something only a person can do, " +
+				"SECRET for a credential (secretSpec, or secretSpecs for several keys); MANUAL_STEP for something only a person can do, " +
 				"such as a sign-in, a purchase or a change on their own device (steps); CONFIRM for a " +
 				"yes or no on something you are about to rely on; WIKI_CREATE to ask the owner to create a " +
 				"wiki, only from a workspace whose repository has no wiki, and only when the owner asked for " +
@@ -1684,8 +1687,8 @@ func buildOperationCatalog() []*operation {
 				"with one press, and you never write the setting yourself. When the outcome arrives, read " +
 				"`applied`, not `requested`: the owner may choose a different number. A DECLINED, EXPIRED or " +
 				"WITHDRAWN outcome has no `applied`, and the setting was not changed. options and " +
-				"recommendedOption are only for DECISION, steps only for MANUAL_STEP, secretSpec only for " +
-				"SECRET and change only for CHANGE; any other mix is refused. " +
+				"recommendedOption are only for DECISION, steps only for MANUAL_STEP, secretSpec and secretSpecs " +
+				"only for SECRET and change only for CHANGE; any other mix is refused. " +
 				"Do NOT file what you can read or do yourself: a request costs a person's attention.",
 			"inputSchema": obj(map[string]interface{}{
 				"kind": map[string]interface{}{
@@ -1743,6 +1746,31 @@ func buildOperationCatalog() []*operation {
 							"directory, and not through a symbolic link."},
 					},
 					"required": []string{"name"},
+				},
+				"secretSpecs": map[string]interface{}{
+					"type": "array",
+					"description": "SECRET only, instead of secretSpec: several keys the owner provides on one card, such as " +
+						"an access key ID and its secret (up to 8). Each item is a secretSpec, with a name and an envVar or filePath " +
+						"of its own: names, env vars and paths must all differ. They go to the same runner, this session's, " +
+						"are delivered together or not at all, and are removed together. Once the request is done, run the " +
+						"command that needs them as `orbit secret exec NAME1 NAME2 -- <command>`.",
+					"items": map[string]interface{}{
+						"type":        "object",
+						"description": "One key: what is needed and where it goes, never its value. Name exactly one destination, envVar or filePath.",
+						"properties": map[string]interface{}{
+							"name": map[string]interface{}{"type": "string", "description": "What the owner is asked for, as they would call it."},
+							"envVar": map[string]interface{}{"type": "string", "description": "The environment variable it " +
+								"becomes, matching ^[A-Z][A-Z0-9_]{0,63}$. Not ORBIT_*, PATH, HOME, LD_*, DYLD_*, BASH_ENV, " +
+								"ENV, NODE_OPTIONS or PYTHON*. It is never in your own environment: once the request " +
+								"is done, run the command that needs it as `orbit secret exec NAME -- <command>` " +
+								"(or that same line with bg_run), and only that command gets it."},
+							"filePath": map[string]interface{}{"type": "string", "description": "The file it is written to " +
+								"(0600), absolute or ~/..., under the runner user's home and not existing yet; not " +
+								"inside Orbit's directory, a workspace, a git repository or a coding engine's own " +
+								"directory, and not through a symbolic link."},
+						},
+						"required": []string{"name"},
+					},
 				},
 				"options": map[string]interface{}{
 					"type": "array",
@@ -4257,7 +4285,7 @@ var ownerRequestCLICapabilities = []cliCapabilitySpec{
 		Usage: "orbit owner-request --kind KIND --title TEXT --why TEXT [options] [--json]",
 		Arguments: []string{"--kind <DECISION|SECRET|MANUAL_STEP|CONFIRM|WIKI_CREATE|CHANGE> (required)", "--title <text> (required for every kind but WIKI_CREATE)", "--why <text> (required)",
 			"--runner <id|name> --max-concurrent <n> (CHANGE only: the runner's Max Concurrent you propose, n of 1 or more; a runner name is looked up in the runner list)",
-			"--blocks-task-id <id> (repeatable)", "--if-unanswered <text>", "--steps <json array>", "--secret-spec <json object>", "--options <json array>", "--recommended-option <n>", "--expires-in <seconds>", "--client-request-id <id>", "--json"},
+			"--blocks-task-id <id> (repeatable)", "--if-unanswered <text>", "--steps <json array>", "--secret-spec <json object>", "--secret-specs <json array> (SECRET: several keys on one card, instead of --secret-spec)", "--options <json array>", "--recommended-option <n>", "--expires-in <seconds>", "--client-request-id <id>", "--json"},
 		Description: "Ask the account owner for something only they can do or provide; the same request as the request_owner_action tool, filed as the session it runs in. It returns once the request is filed, and the outcome arrives later as a turn in the conversation. kind CHANGE proposes a runner's Max Concurrent: the owner applies it with one press and you never write the setting yourself; read `applied` in the outcome, not `requested`, because the owner may choose a different number.",
 		Mutates:     true,
 		SessionOnly: true,

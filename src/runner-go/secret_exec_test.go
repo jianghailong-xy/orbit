@@ -103,6 +103,53 @@ func TestSecretExecGivesTheCommandTheValueAndScrubsItsOutput(t *testing.T) {
 	}
 }
 
+// A request that asked for a key pair: one exec hands the command both, and scrubs both from its output.
+func TestSecretExecGivesTheCommandEveryNamedKey(t *testing.T) {
+	f := newSecretExecFixture(t, time.Now().Add(time.Hour))
+	second := envGrant("g2", "SECOND_KEY", decodeSessionID(secretExecSession), "", time.Now().Add(time.Hour))
+	second.Value = secretValue(testSecretValue + "-second")
+	f.api.grants[second.ID] = second
+	f.store.reconcile(refs(f.api.grants["g1"], second), nil)
+	run := runSecretCLI("exec", "CANARY_KEY", "SECOND_KEY", "--", "sh", "-c",
+		`printf '%s\n%s\n' "$CANARY_KEY" "$SECOND_KEY"; echo "len=${#CANARY_KEY},${#SECOND_KEY}" >&2`)
+	if run.code != 0 {
+		t.Fatalf("exit %d, stderr %q", run.code, run.stderr)
+	}
+	if strings.Contains(run.stdout+run.stderr, testSecretValue) {
+		t.Fatalf("a value reached the output: %q %q", run.stdout, run.stderr)
+	}
+	if strings.Count(run.stdout, "[redacted]") != 2 || !strings.Contains(run.stderr, "len=26,33") {
+		t.Fatalf("stdout %q, stderr %q", run.stdout, run.stderr)
+	}
+	if run := runSecretCLI("exec", "CANARY_KEY", "CANARY_KEY", "--", "true"); run.code != 2 {
+		t.Fatalf("a repeated NAME: exit %d, stderr %q", run.code, run.stderr)
+	}
+	// One name it does not hold refuses the whole exec: the command never starts with half a pair.
+	run = runSecretCLI("exec", "CANARY_KEY", "MISSING_KEY", "--", "sh", "-c", "echo started")
+	if run.code != 1 || strings.Contains(run.stdout, "started") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", run.code, run.stdout, run.stderr)
+	}
+}
+
+func TestSecretExecNamesKeepsTheOneNameForm(t *testing.T) {
+	cases := []struct {
+		rest           []string
+		names, command string
+	}{
+		{[]string{"A_KEY", "--", "cmd", "x"}, "A_KEY", "cmd x"},
+		{[]string{"A_KEY", "cmd", "--", "file"}, "A_KEY", "cmd -- file"},
+		{[]string{"A_KEY", "B_KEY", "--", "cmd"}, "A_KEY B_KEY", "cmd"},
+		{[]string{"A_KEY", "B_KEY", "C_KEY", "--", "cmd", "--", "y"}, "A_KEY B_KEY C_KEY", "cmd -- y"},
+		{[]string{"A_KEY", "grep", "--", "x"}, "A_KEY", "grep -- x"},
+	}
+	for _, c := range cases {
+		names, command := secretExecNames(c.rest)
+		if strings.Join(names, " ") != c.names || strings.Join(command, " ") != c.command {
+			t.Errorf("%q: names %q, command %q", c.rest, names, command)
+		}
+	}
+}
+
 func TestSecretExecRefusesAGrantOfAnotherSession(t *testing.T) {
 	f := newSecretExecFixture(t, time.Now().Add(time.Hour))
 	other := envGrant("g2", "OTHER_KEY", "another-session", "", time.Now().Add(time.Hour))

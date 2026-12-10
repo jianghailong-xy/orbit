@@ -290,10 +290,9 @@ extension View {
 // MARK: - the third column (Mac, iPad at a regular width)
 
 #if os(macOS)
-/// The Mac's detail column wears the chat (design §6): from 1200 points a third column beside the inspector (400,
-/// dragged to 480), the source list folding for it; narrower, the chat slides over the inspector from the right, so
-/// the inspector keeps its own width (at least 320) instead of being squeezed between list and chat. Which one is the
-/// window's width, read off the detail column's right edge (`ScheduledChatLogic.macLayout`).
+/// Keeps the Scheduled chat live on macOS (reads, polling, workspace choices, selected schedule,
+/// and overlay state). Presentation itself lives in `MacPagePanel`'s unified `MacRightSidebar`
+/// shell (docked rounded card >= 1200pt, floating trailing overlay < 1200pt).
 private struct ScheduledChatColumn: ViewModifier {
     @Environment(AppModel.self) private var app
 
@@ -301,30 +300,6 @@ private struct ScheduledChatColumn: ViewModifier {
         if let chat = app.scheduledChat {
             let overlay = ScheduledChatLogic.macLayout(windowWidth: Double(chat.windowWidth)) == .overlay
             content
-                .frame(minWidth: CGFloat(ScheduledChatLogic.inspectorMin))
-                .inspector(isPresented: Binding(get: { chat.presented && !overlay },
-                                                set: { if !$0 && !chat.scheduledOverlay { chat.closeByOwner() } })) {
-                    WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
-                        .inspectorColumnWidth(min: 400, ideal: 400, max: 480)
-                        .accessibilityIdentifier("scheduled-chat-panel")
-                }
-                .overlay(alignment: .trailing) {
-                    if chat.presented && overlay {
-                        HStack(spacing: 0) {
-                            Divider()
-                            WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
-                                .accessibilityIdentifier("scheduled-chat-panel")
-                        }
-                        .frame(width: 400)
-                        .frame(maxHeight: .infinity)
-                        .background(Color.driveCardBackground)
-                        .shadow(color: .black.opacity(0.18), radius: 12, x: -4, y: 0)
-                        .transition(.move(edge: .trailing))
-                    }
-                }
-                .animation(.snappy(duration: 0.25), value: chat.presented)
-                // The detail column's right edge is the window's: what decides column or slide-over.
-                .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { chat.windowWidth = $0 }
                 .onChange(of: overlay, initial: true) { _, overlay in chat.scheduledOverlay = overlay }
                 .scheduledChatLive(chat, sheet: false)
         } else {
@@ -334,7 +309,7 @@ private struct ScheduledChatColumn: ViewModifier {
 }
 
 extension View {
-    /// The Scheduled chat's third column beside the inspector (`ScheduledChatColumn`).
+    /// Keeps the Scheduled chat live while the Scheduled section is open on macOS (`ScheduledChatColumn`).
     func scheduledChatColumn() -> some View { modifier(ScheduledChatColumn()) }
 }
 #else

@@ -221,8 +221,20 @@ func taintedPathsOf(entries []secretTaintEntry, dir, tip string, exclude ...stri
 		if entry.Repo != repo {
 			continue
 		}
+		pathLabels := map[string]string{}
+		for _, p := range entry.Paths {
+			if kind, id, ok := strings.Cut(p, " "); ok && (kind == "commit" || kind == "tree") && id != "" {
+				pathLabels[id] = p
+			}
+		}
 		for _, object := range entry.Objects {
-			objects[object.ID] = object.Path
+			label := object.Path
+			if label == "" {
+				label = pathLabels[object.ID]
+			}
+			if label != "" || objects[object.ID] == "" {
+				objects[object.ID] = label
+			}
 		}
 	}
 	if len(objects) > 0 {
@@ -242,8 +254,12 @@ func taintedPathsOf(entries []secretTaintEntry, dir, tip string, exclude ...stri
 			}
 		}
 	}
+	// Legacy entries recorded before Objects existed carry only Commit and Paths. When an entry records its
+	// tainted Objects, the object scan above already checks every commit, tree and blob it found against
+	// tip --not exclude; checking entry.Commit ancestry here too would refuse an unpublished commit whose
+	// only tainted objects are already published on an excluded ref (such as origin/main).
 	for _, entry := range entries {
-		if entry.Repo != repo || entry.Commit == "" || !gitIsAncestor(dir, entry.Commit, tip) {
+		if entry.Repo != repo || entry.Commit == "" || len(entry.Objects) > 0 || !gitIsAncestor(dir, entry.Commit, tip) {
 			continue
 		}
 		published := false

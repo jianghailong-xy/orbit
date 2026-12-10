@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../../../contracts/session-listing.fixtures.json';
 import type { SessionFolder } from '../api';
 import {
-  listingRowIsWorking, listingRowNeedsOwner, type ListingRowFacts,
+  listingRowIsRunning, listingRowIsWorking, listingRowNeedsOwner, type ListingRowFacts,
 } from '../../../apiserver/src/sessions/session-listing';
-import { sessionIsWorking, sessionNeedsOwner, sessionTimeSections } from './sessionGrouping';
+import { sessionIsRunning, sessionIsWorking, sessionNeedsOwner, sessionTimeSections } from './sessionGrouping';
 import { sessionProjectListing, type SessionProjectSession } from './sessionProjects';
 import { drawnAsOpen } from './sessionState';
 
@@ -150,8 +150,9 @@ describe('the server reads a row into the attention sections as sessionGrouping.
       for (const endReason of endReasons) for (const retryAt of retries) for (const pendingApprovals of approvals) {
         const facts = { phase, status, released: rel, lastTurnOutcome, endReason, retryAt, pendingApprovals };
         const web = { id: 'x', ...facts } as Parameters<typeof sessionNeedsOwner>[0];
-        expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts)], JSON.stringify(facts))
-          .toEqual([sessionNeedsOwner(web), sessionIsWorking(web)]);
+        expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts),
+          listingRowIsRunning(facts as ListingRowFacts)], JSON.stringify(facts))
+          .toEqual([sessionNeedsOwner(web), sessionIsWorking(web), sessionIsRunning(web)]);
         n += 1;
       }
     expect(n).toBe(phases.length * statuses.length * released.length * outcomes.length * endReasons.length * retries.length * approvals.length);
