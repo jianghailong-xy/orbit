@@ -33,8 +33,8 @@ export const PAGES = [
   { key: 'machines', title: 'Machines and models', web: (s) => `/settings/machines/${s.pub.runners.studio}`, swift: ['Views/SkillsRunnersView.swift', 'Views/MachinesAndModelsSections.swift', 'Views/RunnerPageParts.swift', 'Views/RunnerEnginePage.swift', 'Views/RunnerEngineTable.swift'] },
 ];
 
-// Settings' own pages (task 357IEEfGVGpReQ3DaE6ob): every entry of the web's Settings sidebar, plus the Mac's two
-// extras (Updates, the machines overview). Not board rows: shot only when named (`PAGES=settings-…` in run.sh).
+// Settings' own pages (task 357IEEfGVGpReQ3DaE6ob): every entry of the web's Settings sidebar, plus the Mac's
+// extra (Updates). Not board rows: shot only when named (`PAGES=settings-…` in run.sh).
 // `mac` is the Mac sidebar row the harness opens by searching for this title and clicking the row (mac/BoardShotsApp.swift); none = the web's alone.
 const SETTINGS_SWIFT = ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsAdminView.swift'];
 export const SETTINGS_PAGES = [
@@ -59,7 +59,10 @@ export const SETTINGS_PAGES = [
   { key: 'settings-workspace-instructions', title: 'Settings: a workspace, Instructions', mac: 'storefront-web',
     web: (s) => `/settings/workspaces/${s.pub.workspaces.web}`, webAct: (page) => openRowEdit(page, 'Instructions') },
   { key: 'settings-updates', title: 'Settings: Updates (Mac only)', mac: 'Updates' },
-  { key: 'settings-machines', title: 'Settings: Machines & models (Mac only)', mac: 'Machines & models' },
+  // settings-machines (the Mac's own Machines & models overview) is retired (task 35CVXGwWy5LL0ibVIGL3O): main
+  // 92dbaa018a removed that page and its sidebar row. Its successor, This Mac, has no web page to align to, and it
+  // draws the host's own runner, logs and system proxy, so a picture of it would compare one CI Mac with another.
+  // Each machine's page is still on the board (`machines`). The board's row on Settings says so.
 ].map((p) => ({ ...p, swift: SETTINGS_SWIFT }));
 
 // The Following cards no board page shows (task 3589zuCVAUraeO1Kouzm8): the page's other two tabs, and its Active tab
