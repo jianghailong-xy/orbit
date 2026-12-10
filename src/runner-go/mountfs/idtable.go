@@ -14,6 +14,7 @@ type idEntry struct {
 	digest  [32]byte
 	started bool // applying: a CANCEL no longer stops it
 	done    bool
+	errno   Errno              // reply errno once done: OK means applied, EINTR means cancelled/not applied
 	reply   []byte             // the encoded REPLY once done: an errno and attributes, never data
 	asked   uint64             // the attach epoch that last asked for the reply
 	cancel  context.CancelFunc // ends the wait of a request not yet applying
@@ -132,13 +133,28 @@ func (t *idTable) cancelRequest(id uint64) {
 
 // finish enters a request as done with its reply and returns the epoch that is waiting for it.
 // ok is false when the daemon's floor has passed the id: nobody waits for the reply any more.
-func (t *idTable) finish(id uint64, reply []byte) (asked uint64, ok bool) {
+func (t *idTable) finish(id uint64, reply []byte, errno Errno) (asked uint64, ok bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	e := t.entries[id]
 	if e == nil {
 		return 0, false
 	}
-	e.done, e.reply = true, reply
+	e.done, e.reply, e.errno = true, reply, errno
 	return e.asked, true
+}
+
+// status reports whether a mutating id finished on the runner and with what errno. An id below the
+// daemon's floor was already acknowledged to the daemon before the mount ended.
+func (t *idTable) status(id uint64) (done bool, errno Errno) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id < t.floor {
+		return true, OK
+	}
+	e := t.entries[id]
+	if e == nil || !e.done {
+		return false, OK
+	}
+	return true, e.errno
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -142,9 +143,20 @@ type flight struct {
 	started atomic.Bool
 }
 
+// A mutJob is one mutating request queued for the ordered mutation worker so pipelined write-behind
+// operations (e.g. CREATE followed by WRITE) always apply in strict arrival order.
+type mutJob struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	m       *Message
+	arrived time.Time
+	release func()
+}
+
 // A Server serves one mount of one worktree.
 type Server struct {
-	mkdirGen atomic.Bool // the daemon named FeatureMkdirGeneration (PeerFeatures)
+	mkdirGen    atomic.Bool // the daemon named FeatureMkdirGeneration (PeerFeatures)
+	writeBehind atomic.Bool // the daemon named FeatureWriteBehind (PeerFeatures) on a rw mount
 
 	cfg     Config
 	clk     *clock
@@ -170,6 +182,10 @@ type Server struct {
 	ready, resume, kickCh chan struct{}
 
 	mutateMu sync.Mutex   // the namespace and growth checks belong to the mutation they authorize
+	mutMu    sync.Mutex   // protects mutQ for strict FIFO mutation execution
+	mutCond  *sync.Cond
+	mutQ     []mutJob
+	mutDone  chan struct{}
 	intakeMu sync.Mutex   // finish admitting an old frame before installing its replacement stream
 	viewMu   sync.RWMutex // see changes.go: held from looking at an object until its message is queued
 	// viewWaiting counts requests waiting for viewMu's read side; the change loop's exclusive holds
@@ -209,6 +225,10 @@ type Server struct {
 	barriers     map[uint64]chan struct{}
 	barrierAsk   []uint64
 	barrierNext  uint64
+	drains       map[uint64]chan struct{}
+	drainNext    uint64
+	refusals     []RefusedChange
+	refusedIDs   map[uint64]bool
 	flying       map[uint64]*flight
 	treeAsked    bool
 	treeEpoch    uint64
@@ -298,9 +318,10 @@ func New(cfg Config) (*Server, error) {
 		seed:   maphash.MakeSeed(),
 		locals: locals,
 		ctx:    ctx, cancel: cancel,
-		done: make(chan struct{}), closed: make(chan struct{}), loopDone: make(chan struct{}),
+		done: make(chan struct{}), closed: make(chan struct{}), loopDone: make(chan struct{}), mutDone: make(chan struct{}),
 		ready: make(chan struct{}), resume: make(chan struct{}), kickCh: make(chan struct{}, 1),
-		barriers: map[uint64]chan struct{}{}, flying: map[uint64]*flight{}, treeCh: make(chan struct{}),
+		barriers: map[uint64]chan struct{}{}, drains: map[uint64]chan struct{}{}, refusedIDs: map[uint64]bool{},
+		flying: map[uint64]*flight{}, treeCh: make(chan struct{}),
 		dirs: map[string]*dirState{}, wds: map[int32]string{}, untrusted: map[string]int{},
 		pending: map[string]bool{}, dirty: map[string]int{}, settleDue: map[string]int64{},
 	}
@@ -310,6 +331,7 @@ func New(cfg Config) (*Server, error) {
 		s.untrusted[".git"] = 0
 	}
 	s.outCond = sync.NewCond(&s.mu)
+	s.mutCond = sync.NewCond(&s.mutMu)
 	s.stats.started = time.Now()
 	// §4: a mount takes at most 65,536 watches and at most a quarter of the user's limit, read at
 	// mount; the runner's mounts together take at most half (RunnerLimits).
@@ -318,6 +340,7 @@ func New(cfg Config) (*Server, error) {
 	if s.watchCap == 0 {
 		s.watchCap = min(watchesPerCap, s.watchLimit/4)
 	}
+	go s.mutWorker()
 	go s.loop()
 	go s.pollWatcher()
 	return s, nil
@@ -375,8 +398,13 @@ const FeatureMkdirGeneration = "mkdir-generation"
 // message. A reattach announces nothing, so what a mount learned holds for its life.
 func (s *Server) PeerFeatures(features []string) {
 	for _, f := range features {
-		if f == FeatureMkdirGeneration {
+		switch f {
+		case FeatureMkdirGeneration:
 			s.mkdirGen.Store(true)
+		case FeatureWriteBehind:
+			if !s.cfg.ReadOnly {
+				s.enableWriteBehind()
+			}
 		}
 	}
 }
@@ -412,6 +440,7 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 		close(s.done)
 		s.cancel()
 		s.outCond.Broadcast()
+		s.mutCond.Broadcast()
 		go func() {
 			if st != nil {
 				// The writer closes the stream once END is written; a stream that takes nothing ends anyway.
@@ -422,6 +451,7 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 				}
 			}
 			<-s.loopDone
+			<-s.mutDone
 			s.wg.Wait()
 			s.logStats()
 			s.mu.Lock()
@@ -627,6 +657,21 @@ func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan 
 	s.modeSent = s.refuses()
 	if wire, err := EncodeMessage(&Message{Type: MsgTypeMode, Body: &ModeBody{Refused: s.modeSent}}); err == nil {
 		s.enqueueLocked(wire)
+	}
+	if s.writeBehind.Load() {
+		if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: 0, Body: &struct{}{}}); err == nil {
+			s.enqueueLocked(wire)
+		}
+		var drainIDs []uint64
+		for id := range s.drains {
+			drainIDs = append(drainIDs, id)
+		}
+		slices.Sort(drainIDs)
+		for _, id := range drainIDs {
+			if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: id, Body: &struct{}{}}); err == nil {
+				s.enqueueLocked(wire)
+			}
+		}
 	}
 	s.mu.Unlock()
 	go s.writer(st)
@@ -905,6 +950,14 @@ func (s *Server) dispatch(st *stream, m *Message, wire []byte) error {
 			close(ch)
 		}
 		s.mu.Unlock()
+	case MsgTypeDrain:
+		s.ids.noteFloor(m.Floor)
+		s.mu.Lock()
+		if ch := s.drains[m.ID]; ch != nil {
+			delete(s.drains, m.ID)
+			close(ch)
+		}
+		s.mu.Unlock()
 	case MsgTypeEnd:
 		end := m.Body.(*EndBody)
 		s.end(end.Reason, end.Text, false)
@@ -944,12 +997,10 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 			release()
 			return nil
 		}
-		go func() {
-			defer s.wg.Done()
-			defer release()
-			defer cancel()
-			s.runMutating(ctx, m, arrived)
-		}()
+		s.mutMu.Lock()
+		s.mutQ = append(s.mutQ, mutJob{ctx: ctx, cancel: cancel, m: m, arrived: arrived, release: release})
+		s.mutCond.Signal()
+		s.mutMu.Unlock()
 		return nil
 	}
 	s.mu.Lock()
@@ -1068,12 +1119,42 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 	}
 }
 
+// mutWorker runs admitted mutating requests one at a time in arrival order.
+func (s *Server) mutWorker() {
+	defer close(s.mutDone)
+	for {
+		s.mutMu.Lock()
+		for len(s.mutQ) == 0 && s.ctx.Err() == nil {
+			s.mutCond.Wait()
+		}
+		if len(s.mutQ) == 0 {
+			s.mutMu.Unlock()
+			return
+		}
+		job := s.mutQ[0]
+		s.mutQ[0] = mutJob{}
+		s.mutQ = s.mutQ[1:]
+		if len(s.mutQ) == 0 {
+			s.mutQ = nil
+		}
+		s.mutMu.Unlock()
+		s.runMutating(job.ctx, job.m, job.arrived)
+		job.cancel()
+		job.release()
+		s.wg.Done()
+	}
+}
+
 // runMutating runs a request that changes the worktree, at most once (§6.4): its reply is entered
 // in the id table before it is sent, and goes to the stream that last asked for it.
 func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time) {
 	finish := func(body *ReplyBody) {
+		errno := Errno(body.Errno)
+		if errno != OK {
+			s.recordRefusal(m, errno)
+		}
 		wire := s.encodeReply(m, body, false)
-		if asked, ok := s.ids.finish(m.ID, wire); ok {
+		if asked, ok := s.ids.finish(m.ID, wire, errno); ok {
 			s.send(asked, wire)
 		}
 	}

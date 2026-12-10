@@ -32,7 +32,7 @@ const (
 	runnerWriteBytesPerSecond = 128 << 20
 	runnerReadBytesPerSecond  = 256 << 20
 
-	maxInFlight     = 32
+	maxInFlight     = 256
 	renameWalkCap   = 10000
 	listingCap      = 100000
 	treeCap         = 500000

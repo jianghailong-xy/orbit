@@ -59,6 +59,11 @@ func TestBenchRigRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	features := []string{FeatureMkdirGeneration}
+	if os.Getenv("ORBIT_MOUNT_RIG_WRITE_BEHIND") != "0" {
+		features = append(features, FeatureWriteBehind)
+	}
+	s.PeerFeatures(features)
 	t.Log("mount open")
 	select {
 	case <-lost:
