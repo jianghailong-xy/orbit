@@ -333,6 +333,11 @@ enum Board {
             }
             return found
         }
+        // A Settings page pages.mjs gives no Mac row (Feishu): the web's alone, nothing to open or shoot.
+        if page.hasPrefix("settings-") {
+            log("settings: \(page) has no Mac page")
+            return false
+        }
         switch page {
         case "shell":
             model.selectedSection = .agents
@@ -459,17 +464,21 @@ enum Board {
         }
     }
 
-    /// `more`: the first card's "+N more"; `details`: every Details on screen, the lowest first, so a card that unfolds
-    /// moves none still to be pressed. Each is found by its words on the window's picture (Vision), as ocr.swift reads
-    /// the Mac's pictures, and clicked at their middle.
+    /// `more`: the first card's "+N more"; `details`: every Details on screen, the lowest first. Each is found by its
+    /// words on the window's picture (Vision), as ocr.swift reads the Mac's pictures, and clicked at their middle.
     @MainActor
     static func pressInCards(_ what: String) async {
         guard let window = mainWindow else { log("following: no window"); return }
         let pattern = what == "more" ? #"\+ ?\d+ ?more"# : #"(?<![A-Za-z] )\bDetails\b"#
-        var targets = textRects(window, matching: pattern)
-        if what == "more" { targets = Array(targets.prefix(1)) } else { targets.sort { $0.midY > $1.midY } }
-        for rect in targets {
+        // One press at a time, the lowest Details left, the window read again after each, until none is left (at most
+        // six): a card that unfolds can move the page, and one reading can miss a card (run 48240745584 opened one of
+        // two cards, a different one at each size).
+        var targets: [CGRect] = []
+        while targets.count < (what == "more" ? 1 : 6) {
+            let found = textRects(window, matching: pattern)
+            guard let rect = what == "more" ? found.first : found.max(by: { $0.midY < $1.midY }) else { break }
             trackedClick(window, x: rect.midX, yFromTop: rect.midY)
+            targets.append(rect)
             try? await Task.sleep(for: .seconds(0.8))
         }
         let open = textRects(window, matching: #"Hide details"#).count
@@ -480,9 +489,12 @@ enum Board {
     /// match within its line.
     @MainActor
     static func textRects(_ window: NSWindow, matching pattern: String) -> [CGRect] {
-        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
-                                                  [.boundsIgnoreFraming, .bestResolution]),
+        guard let shot = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                 [.boundsIgnoreFraming, .bestResolution]),
               let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        // Read at twice the runner's 1x: Vision misreads the cards' 11 pt words there ("Hido dataile", run 48240745584).
+        // The boxes are fractions of the picture, so the points below do not change.
+        let image = upscaled(shot, by: 2) ?? shot
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
@@ -504,6 +516,15 @@ enum Board {
         return rects
     }
 
+    static func upscaled(_ image: CGImage, by factor: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: image.width * factor, height: image.height * factor,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width * factor, height: image.height * factor))
+        return context.makeImage()
+    }
+
     /// Presses a tab of the Following page: Active, Needs attention or Triggered history. The strip is found on the
     /// window's own picture (its muted track, under the page's head, which is one line or two by the window's width);
     /// each tab is pressed inside the span it keeps whatever its count reads.
@@ -523,13 +544,14 @@ enum Board {
     }
 
     /// The top of the Following page's tab strip, in points from the window's top: the first row, under the title,
-    /// where a tab's span is the track's muted grey.
+    /// where two tabs' spans are the track's muted grey (the picked tab is white). One grey pixel is not enough: at
+    /// 1100 the head's second line ("background.") has edge pixels of that grey at x 340 (run 48233256689).
     @MainActor
     static func followingTabsTop(_ window: NSWindow) -> CGFloat? {
         guard let (rep, scale) = windowPixels(window) else { return nil }
         var y: CGFloat = 90
         while y < 260 {
-            for x in [CGFloat(340), 450, 600] where isTrack(rep, x: x, y: y, scale: scale) { return y }
+            if [CGFloat(340), 450, 600].filter({ isTrack(rep, x: $0, y: y, scale: scale) }).count >= 2 { return y }
             y += 1
         }
         return nil

@@ -37,7 +37,8 @@ struct WikiContentsColumn: View {
                         .padding(.trailing, 16)
                 }
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    // The web's `.wk-toc-item` rows are 32pt and touch: no gap between them.
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,

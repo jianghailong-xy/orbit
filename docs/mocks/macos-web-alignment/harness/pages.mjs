@@ -45,7 +45,8 @@ export const SETTINGS_PAGES = [
   { key: 'settings-shared-links', title: 'Settings: Shared links', mac: 'Shared links', web: () => '/settings/shared-links' },
   { key: 'settings-access-tokens', title: 'Settings: Access tokens', mac: 'Access tokens', web: () => '/settings/access-tokens' },
   { key: 'settings-secrets', title: 'Settings: Secrets', mac: 'Secrets', web: () => '/settings/secrets' },
-  { key: 'settings-feishu', title: 'Settings: Feishu', mac: 'Feishu', web: () => '/settings/integrations/feishu' },
+  // No Mac page (accepted on the board: OrbitKit has no Feishu calls), so the Mac harness presses no row for it.
+  { key: 'settings-feishu', title: 'Settings: Feishu', web: () => '/settings/integrations/feishu' },
   { key: 'settings-github', title: 'Settings: GitHub', mac: 'GitHub', web: () => '/settings/integrations/github' },
   { key: 'settings-api-keys', title: 'Settings: API keys', mac: 'API keys', web: () => '/settings/providers' },
   { key: 'settings-pools', title: 'Settings: Account pools', mac: 'Account pools', web: () => '/settings/providers/pools' },
