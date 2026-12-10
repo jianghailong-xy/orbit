@@ -1202,7 +1202,6 @@ test('(14) the landing setting: GitHub workspaces only, Push as me needs a live 
   const controller = new WorkspacesController(workspaces, {} as never);
   for (const credential of [
     { kind: 'PAT', tokenId: 't', scopes: ['workspaces:write'], workspaceIds: [] },
-    { kind: 'TERMINAL', terminalId: 't', runnerId: ws.runnerId, machineName: 'm' },
     undefined,
   ]) {
     // The refusal is thrown before the service is reached, so the call itself throws rather than returning a promise.

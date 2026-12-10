@@ -12,7 +12,6 @@ import { Subject } from 'rxjs';
 import { AuthModule } from '../auth/auth.module';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { PAT_PREFIX } from '../auth/pat.service';
-import { TERMINAL_PREFIX } from '../auth/terminal-credentials';
 import { untilStopping } from '../common/graceful-stop';
 import { routeUpgrades } from '../common/upgrade-routes';
 import { PrismaService } from '../prisma/prisma.service';
@@ -487,7 +486,7 @@ export class BrowserViewerService implements OnApplicationBootstrap, OnModuleDes
 
   /** The caller's account, from a web login's access token; a 401 for anything else. */
   private async authenticate(token: string | null): Promise<string> {
-    if (!token || token.startsWith(PAT_PREFIX) || token.startsWith(TERMINAL_PREFIX)) {
+    if (!token || token.startsWith(PAT_PREFIX)) {
       throw new Refusal(401, 'A browser stream needs your web login');
     }
     let payload: { sub?: unknown };

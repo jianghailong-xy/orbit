@@ -2,6 +2,8 @@ import SwiftUI
 import OrbitKit
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 // The console page and its transcript list + scroll machinery. The row content lives beside this
@@ -234,18 +236,16 @@ struct ConsoleView: View {
         }
         #else
         VStack(spacing: 0) {
-            macHeader
             transcript
-                // The web's wide header has no rule: the conversation fades out as it scrolls up to
-                // the title row, the way it fades into the composer, and keeps the fade's room clear
-                // at its top (docs/mocks/session-header-compact).
+                // The web's wide header has no rule: the conversation scrolls under a frosted glass
+                // title row (`macHeader`'s backdrop) and fades softly out below it, keeping the
+                // fade's room clear at its top (docs/mocks/session-header-compact). Mounting
+                // `macHeader` as a top safe-area inset keeps the transcript's scroll content and
+                // scrollbar inset cleanly below the 44pt header while layering the frosted header
+                // above scrolled rows instead of letting unclipped rows bleed behind the title.
                 .contentMargins(.top, Self.headerFade, for: .scrollContent)
-                .overlay(alignment: .top) {
-                    LinearGradient(colors: [OrbitTokens.Palette.bgBase, OrbitTokens.Palette.bgBase.opacity(0)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.headerFade)
-                        .padding(.trailing, 16)   // the scrollbar knob stays clear, as under the composer fade
-                        .allowsHitTesting(false)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    macHeader
                 }
             composerBand(console)
         }
@@ -322,6 +322,15 @@ struct ConsoleView: View {
         .animation(.easeOut(duration: 0.15), value: pillShown)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
+        .background {
+            MacFrostedHeaderBackdrop(
+                fadeHeight: Self.headerFade,
+                tint: OrbitTokens.Palette.bgBase
+            )
+            .padding(.bottom, -Self.headerFade)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+        }
     }
 
     /// The fade under the header row (web `.workspace-sessions { padding-top: 16px }` and its mask).
@@ -2806,7 +2815,7 @@ private extension View {
         #if os(iOS)
         if #available(iOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
         #else
-        self
+        if #available(macOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
         #endif
     }
 
@@ -3739,6 +3748,111 @@ private extension View {
             .clipShape(Capsule())
             .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }
             .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    }
+}
+
+/// Within-window frosted glass backdrop for the macOS session header: an `NSVisualEffectView`
+/// using `.withinWindow` blending (so it blurs the scrolling transcript inside the panel rather
+/// than the desktop behind the window) masked smoothly over `fadeHeight`, topped with a
+/// high-opacity page-colour wash that keeps the title, badges and actions crisp while letting
+/// scrolled messages soften and dissolve below the row with no seam.
+private struct MacFrostedHeaderBackdrop: View {
+    let fadeHeight: CGFloat
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let total = geo.size.height
+            let solidEnd = total > 0 ? max(0, (total - fadeHeight) / total) : 1
+            ZStack {
+                MacWithinWindowBlurView(fadeHeight: fadeHeight)
+                LinearGradient(stops: [
+                    .init(color: tint.opacity(0.92), location: 0),
+                    .init(color: tint.opacity(0.84), location: solidEnd),
+                    .init(color: tint.opacity(0), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+        }
+    }
+}
+
+private struct MacWithinWindowBlurView: NSViewRepresentable {
+    let fadeHeight: CGFloat
+
+    func makeNSView(context: Context) -> FrostedFadeVisualEffectView {
+        let view = FrostedFadeVisualEffectView()
+        view.blendingMode = .withinWindow
+        view.material = .headerView
+        view.state = .active
+        view.isEmphasized = false
+        view.fadeHeight = fadeHeight
+        return view
+    }
+
+    func updateNSView(_ view: FrostedFadeVisualEffectView, context: Context) {
+        if view.blendingMode != .withinWindow { view.blendingMode = .withinWindow }
+        if view.material != .headerView { view.material = .headerView }
+        if view.state != .active { view.state = .active }
+        view.fadeHeight = fadeHeight
+    }
+}
+
+private final class FrostedFadeVisualEffectView: NSVisualEffectView {
+    var fadeHeight: CGFloat = 16 {
+        didSet {
+            if abs(oldValue - fadeHeight) > 0.25 { refreshMaskIfNeeded() }
+        }
+    }
+    private var maskedHeight: CGFloat = -1
+    private var maskedFade: CGFloat = -1
+
+    override func layout() {
+        super.layout()
+        refreshMaskIfNeeded()
+    }
+
+    private func refreshMaskIfNeeded() {
+        let height = bounds.height.rounded(.up)
+        guard height > 0 else { return }
+        guard abs(height - maskedHeight) > 0.25 || abs(fadeHeight - maskedFade) > 0.25 else { return }
+        maskedHeight = height
+        maskedFade = fadeHeight
+        maskImage = Self.makeFadeMask(totalHeight: height, fadeHeight: min(fadeHeight, height))
+    }
+
+    /// Vertical alpha mask: opaque from the top edge down to `totalHeight - fadeHeight`, then
+    /// ramping smoothly to transparent over `fadeHeight` so the blur feathers into the transcript
+    /// without a hard edge regardless of top safe-area inset height.
+    private static func makeFadeMask(totalHeight: CGFloat, fadeHeight: CGFloat) -> NSImage? {
+        guard totalHeight > 0 else { return nil }
+        let solidHeight = max(0, totalHeight - fadeHeight)
+        let image = NSImage(size: NSSize(width: 1, height: totalHeight), flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext,
+                  let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
+            let opaque = CGColor(colorSpace: space, components: [0, 0, 0, 1]) ?? NSColor.black.cgColor
+            let clear = CGColor(colorSpace: space, components: [0, 0, 0, 0]) ?? NSColor.clear.cgColor
+            if solidHeight > 0 {
+                ctx.setFillColor(opaque)
+                ctx.fill(CGRect(x: 0, y: 0, width: 1, height: solidHeight))
+            }
+            if fadeHeight > 0,
+               let gradient = CGGradient(
+                   colorsSpace: space,
+                   colors: [opaque, clear] as CFArray,
+                   locations: [0, 1]
+               ) {
+                ctx.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: solidHeight),
+                    end: CGPoint(x: 0, y: totalHeight),
+                    options: []
+                )
+            }
+            return true
+        }
+        image.isTemplate = false
+        image.resizingMode = .stretch
+        return image
     }
 }
 #endif

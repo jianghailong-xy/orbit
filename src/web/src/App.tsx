@@ -389,9 +389,6 @@ export function App() {
             <Route path="access-tokens" element={<AccessTokensPage />} />
             {/* Every copy of a secret on a machine, and the saved secrets (project "Secrets management page"). */}
             <Route path="secrets" element={<SecretsPage />} />
-            {/* The account-wide Terminals page is gone: each machine's page lists its own (docs/mocks/terminals-on-machine-page).
-                An old link opens Machines as /infrastructure does: the first machine's page, or General with none. */}
-            <Route path="terminals" element={<InfrastructureRoute />} />
             {/* The Routing report's old address: it is on Providers → Model routing now, its view and filters kept. */}
             <Route path="routing-report" element={<KeepQueryRedirect to="/settings/providers/routing" />} />
             {/* The account's own Feishu or Lark app (docs/feishu-bot-design.md §4.1, §4.2). */}

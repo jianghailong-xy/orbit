@@ -97,28 +97,39 @@ final class SettingsStackWiringTests: XCTestCase {
                        "no second way in beside the gear: the macOS source list has none to intercept")
         let content = try slice(main, from: "struct SectionContent: View {", to: "struct SectionDetail: View {")
         let contentArm = try slice(content, from: "case .settings:", to: "case .admin:")
-        XCTAssertTrue(contentArm.contains("EmptyView()") && contentArm.contains("SettingsView()"),
-                      "the iPad column is empty; macOS keeps the whole form in it")
+        XCTAssertTrue(contentArm.contains("EmptyView()"),
+                      "SectionContent draws nothing for Settings on either platform")
+        XCTAssertFalse(contentArm.contains("SettingsView()"),
+                       "macOS renders Settings only through SettingsMacShell, not SectionContent")
     }
 
-    /// On the Mac, Machines & models is Settings' page (docs/mocks/machines-and-models, 02): the source list
-    /// has no row for it, the Settings form has one that opens it — closing the Settings window (⌘,) when
-    /// it is drawn there, so the page is what is left in front — and the page's toolbar goes back.
+    /// On the Mac, Machines & models lives in Settings' sidebar (`SettingsMacShell`): the source list
+    /// has no row for it, `SettingsView` no longer keeps a whole-form copy or separate window path,
+    /// and the app menu's Settings… (⌘,) opens the same in-window Settings shell.
     func testMachinesAndModelsIsReachedFromSettingsOnTheMac() throws {
         XCTAssertFalse(AppSection.workSections.contains(.runners))
-        let form = code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                                  from: "struct SettingsView: View {", to: "Section(\"Preferences\")"))
-        assertOrder(form, ["Section(\"Account\")", "model.selectedSection = .runners",
-                           "if inSettingsWindow { NSApp.keyWindow?.close() }",
-                           "Label(AppSection.runners.title, systemImage: AppSection.runners.systemImage)",
-                           "Text(MachinesAndModels.subtitle)"])
-        XCTAssertTrue(code(try appSource("OrbitApp.swift")).contains("SettingsView(inSettingsWindow: true)"),
-                      "the Settings window says it is one")
-        let main = code(try appSource("Views/MainView.swift"))
-        let content = try slice(main, from: "struct SectionContent: View {", to: "struct SectionDetail: View {")
-        let runners = try slice(content, from: "case .runners:", to: "case .settings:")
-        assertOrder(runners, ["#if os(macOS)", "RunnersListView()", "Button { model.selectedSection = .settings }",
-                              "Label(\"Settings\", systemImage: \"chevron.left\")", "#else", "RunnersListView()", "#endif"])
+        let settingsView = code(try slice(try appSource("Views/SettingsAdminView.swift"),
+                                          from: "struct SettingsView: View {", to: "// MARK: - Admin"))
+        XCTAssertTrue(settingsView.contains("let macPage: SettingsMacPage"),
+                      "SettingsView renders a single SettingsMacShell page, never the retired whole-form copy")
+        for gone in ["inSettingsWindow", "machinesSection", "machinesValue", "Picker(\"Theme\""] {
+            XCTAssertFalse(settingsView.contains(gone), "dead legacy Settings copy still contains \(gone)")
+        }
+        let app = code(try appSource("OrbitApp.swift"))
+        XCTAssertFalse(app.contains("Settings {"),
+                       "no separate Settings window scene beside the main window's Settings shell")
+        XCTAssertFalse(app.contains("SettingsView(inSettingsWindow: true)"),
+                       "Settings… does not host a second SettingsView window")
+        let appSettings = try slice(app, from: "CommandGroup(replacing: .appSettings) {",
+                                    to: "CommandGroup(replacing: .sidebar)")
+        assertOrder(appSettings, ["Button(\"Settings…\")", "model.openSettings(page: .general)",
+                                  "summonMainWindow()", ".keyboardShortcut(\",\", modifiers: .command)",
+                                  ".disabled(!model.signedIn)"])
+        let shell = code(try appSource("Views/SettingsMacShell.swift"))
+        XCTAssertTrue(shell.contains("if model.selectedSection == .runners {"),
+                      "SettingsMacShell owns Machines & models on macOS")
+        XCTAssertTrue(shell.contains("RunnersListView()"))
+        XCTAssertTrue(shell.contains("SettingsView(macPage: nav.page)"))
     }
 
     private func assertOrder(_ text: String, _ parts: [String], file: StaticString = #filePath, line: UInt = #line) {
@@ -215,8 +226,8 @@ final class SettingsStackWiringTests: XCTestCase {
         // between them, in amber while they hold anything — over lists the list reads for them, pools
         // and their people included.
         XCTAssertTrue(rows.contains(".foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)"))
-        // The Machines header counts a machine's own lines and the terminals waiting on approval; a pool's are Providers'.
-        XCTAssertTrue(list.contains("let needsYou = lists.attention.filter(\\.isMachine).count + Terminals.liveRequests(lists.terminalRequests).count"))
+        // The Machines header counts a machine's own lines; a pool's are Providers'.
+        XCTAssertTrue(list.contains("let needsYou = lists.attention.filter(\\.isMachine).count"))
         XCTAssertTrue(list.contains("SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners)"))
         XCTAssertTrue(list.contains("SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count)"))
         for read in [".task { await model.runners?.load() }", ".task { await model.agents?.reloadPools() }",
@@ -492,8 +503,8 @@ final class SettingsStackWiringTests: XCTestCase {
         }
     }
 
-    /// macOS keeps its one grouped form — in the Settings window and the main window's column — and
-    /// nothing on iOS reaches it any more.
+    /// macOS renders its grouped form sections per page inside `SettingsMacShell`, and nothing on
+    /// iOS reaches `SettingsView`.
     func testMacOSKeepsTheWholeForm() throws {
         let form = code(try slice(try appSource("Views/SettingsAdminView.swift"),
                                   from: "#if os(macOS)\n/// macOS Settings", to: "// MARK: - Admin"))

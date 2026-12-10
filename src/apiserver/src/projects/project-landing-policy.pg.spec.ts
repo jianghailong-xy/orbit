@@ -39,7 +39,6 @@ import type { QueueService } from '../queue/queue.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { readSessionProjectMembership, sessionInProjectSql } from '../sessions/session-project-membership';
 import { SessionsService } from '../sessions/sessions.service';
-import { TerminalCredentials } from '../auth/terminal-credentials';
 import { wikiPlanMaterials } from '../wiki/wiki-plan-job';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
@@ -105,19 +104,6 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
       capabilities: [],
       capabilitiesReportedAt: new Date(),
       lastHeartbeatAt: new Date(),
-    },
-  });
-
-  const { token: terminal, tokenHash: terminalHash } = TerminalCredentials.newSecret();
-  const approvedAt = new Date();
-  await prisma.terminalCredential.create({
-    data: {
-      tokenHash: terminalHash,
-      ownerId,
-      runnerId: runner.id,
-      machineName: 'lp-terminal',
-      approvedAt,
-      expiresAt: TerminalCredentials.expiryOf(approvedAt),
     },
   });
 
@@ -430,15 +416,7 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     assert.equal(patRefusal.status, 403, patRefusal.text);
     assert.equal(patRefusal.json.code, 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
 
-    // Terminal credential: MUST be refused 403 TERMINAL_ROUTE_NOT_ALLOWED!
-    const termRefusal = await http('PATCH', path, {
-      bearer: terminal,
-      body: attemptBody,
-    });
-    assert.equal(termRefusal.status, 403, termRefusal.text);
-    assert.equal(termRefusal.json.code, 'TERMINAL_ROUTE_NOT_ALLOWED');
-
-    // Verify zero mutation happened across all four refusals.
+    // Verify zero mutation happened across all refusals.
     const unchanged = await prisma.projectLandingPolicy.findUniqueOrThrow({ where: { projectId: startProjectId } });
     assert.equal(unchanged.policyRevision, 1);
     assert.equal(unchanged.authority, 'AUTOMATIC');
@@ -570,10 +548,6 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     const applyByPat = await http('POST', applyPath, { bearer: pat });
     assert.equal(applyByPat.status, 403, applyByPat.text);
     assert.equal(applyByPat.json.code, 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
-
-    const applyByTerminal = await http('POST', applyPath, { bearer: terminal });
-    assert.equal(applyByTerminal.status, 403, applyByTerminal.text);
-    assert.equal(applyByTerminal.json.code, 'TERMINAL_ROUTE_NOT_ALLOWED');
 
     // Decline with acting session is also refused for LANDING_POLICY_CHANGE.
     const declineByCoord = await http('POST', `/owner-requests/${requestPublicId}/decline`, {

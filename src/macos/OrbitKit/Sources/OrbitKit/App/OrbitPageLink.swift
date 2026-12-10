@@ -106,7 +106,6 @@ public enum OrbitPageLink {
         case ["providers"]:                   return .settings(.providers)
         case ["providers", "routing"], ["providers", "tiers"], ["routing-report"]:
             return .settings(.modelRouting)
-        case ["terminals"]:                   return .section(.runners)
         case let path where path.count == 2 && path[0] == "machines" && path[1] != "new" && path[1] != "managed":
             return .machine(path[1])
         default:                              return nil

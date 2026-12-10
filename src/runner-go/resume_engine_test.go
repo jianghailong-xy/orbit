@@ -170,6 +170,6 @@ func TestOrbitResumeHelperProcess(t *testing.T) {
 	if sessionID == "" {
 		t.Skip("child process of TestOrbitResumeOfADshSessionStartsNoCLI")
 	}
-	cmdResume([]string{"--engine-cli", sessionID})
+	cmdResume([]string{sessionID})
 	os.Exit(0)
 }

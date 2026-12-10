@@ -4,12 +4,15 @@ import OrbitKit
 
 @main
 struct OrbitApp: App {
+    /// Window id for the main app window, used to reopen it if closed when ⌘, is invoked.
+    static let mainWindowID = "main"
     /// Window id for the runner-manager window, opened from the menu-bar tray's "Manage…".
     static let runnerWindowID = "runner-manager"
 
     @State private var model = AppModel()
     @StateObject private var updater = UpdaterModel()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openWindow) private var openWindow
 
     init() {
         // Disable legacy CoreGraphics LCD stem-thickening (AppleFontSmoothing) on this app's domain
@@ -24,7 +27,7 @@ struct OrbitApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.mainWindowID) {
             RootView()
                 .environment(model)
                 .environmentObject(updater)
@@ -85,6 +88,16 @@ struct OrbitApp: App {
                 Button("Check for Updates…") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
             }
+            // Standard "Settings…" (⌘,) in the app menu — opens the same in-window Settings shell
+            // as the sidebar account menu instead of a separate Settings window.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    model.openSettings(page: .general)
+                    summonMainWindow()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(!model.signedIn)
+            }
             // ⌥⌘S → toggle the flat Mac sidebar (replaces NavigationSplitView's built-in sidebar menu item).
             CommandGroup(replacing: .sidebar) {
                 Button("Toggle Sidebar") {
@@ -126,20 +139,6 @@ struct OrbitApp: App {
             }
         }
 
-        // Standard macOS Settings window — adds "Settings…" (⌘,) to the app menu. Reuses the same
-        // SettingsView as the in-app Settings section so both stay in sync.
-        Settings {
-            SettingsView(inSettingsWindow: true)
-                .environment(model)
-                .environmentObject(updater)
-                .preferredColorScheme(model.preferredColorScheme)
-                .frame(width: 480, height: 560)
-                .onMacEscape(isEnabled: { true }) { window in
-                    window.close()
-                    return true
-                }
-        }
-
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —
         // so the menu-bar tray's "Manage…" can open it whether or not the main window is around.
         Window("This Mac", id: Self.runnerWindowID) {
@@ -157,6 +156,21 @@ struct OrbitApp: App {
             MenuBarBadgeLabel(model: model)
         }
         .menuBarExtraStyle(.window)
+    }
+
+    private func summonMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let main = NSApp.windows.first(where: {
+            ($0.isVisible || $0.isMiniaturized)
+                && $0.canBecomeMain
+                && !($0 is NSPanel)
+                && !($0.identifier?.rawValue.hasPrefix(Self.runnerWindowID) ?? false)
+        }) {
+            main.deminiaturize(nil)
+            main.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: Self.mainWindowID)
+        }
     }
 }
 

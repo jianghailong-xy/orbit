@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 47 |
-| `user` | 628 |
+| `public` | 48 |
+| `user` | 622 |
 | `admin` | 45 |
-| `runner` | 282 |
+| `runner` | 280 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1006** |
+| **Total** | **999** |
 
 ## Public routes
 
@@ -113,6 +113,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/auth/methods` | — | `AuthController.methods` |
 | `POST` | `/api/auth/refresh` | body `RefreshDto` | `AuthController.refresh` |
 | `GET` | `/api/auth/setup-status` | — | `AuthController.setupStatus` |
+| `GET` | `/api/clients/latest` | — | `ClientsController.latest` |
 | `GET` | `/api/documents/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `GET` | `/api/drive/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `ALL` | `/api/gw/anthropic` | — | `AnthropicGatewayController.forward` |
@@ -683,13 +684,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/tasks/model-routing/report` | query `agentId`, `since` | `TaskModelRoutingReportController.read` |
 | `GET` | `/api/tasks/model-routing/report/subagents` | query `agentId`, `since` | `TaskModelRoutingReportController.readSubagents` |
 | `GET` | `/api/tasks/page` | query `assigneeId`, `counts`, `creatorSessionId`, `cursor`, `labels`, `limit`, `listId`, `minPriority`, `projectId`, `q`, `status` | `TasksController.listPage` |
-| `GET` | `/api/terminals` | — | `TerminalsController.list` |
-| `DELETE` | `/api/terminals/:id` | path `id` | `TerminalsController.revoke` |
-| `GET` | `/api/terminals/requests` | — | `TerminalsController.pending` |
-| `POST` | `/api/terminals/requests/:id/approve` | path `id` | `TerminalsController.approve` |
-| `POST` | `/api/terminals/requests/:id/deny` | path `id` | `TerminalsController.deny` |
-| `DELETE` | `/api/terminals/self` | — | `TerminalsController.revokeSelf` |
-| `GET` | `/api/terminals/self` | — | `TerminalsController.self` |
 | `DELETE` | `/api/users/me` | — | `UsersController.closeAccount` |
 | `GET` | `/api/users/me` | — | `UsersController.me` |
 | `PATCH` | `/api/users/me` | body `UpdateProfileDto` | `UsersController.updateProfile` |
@@ -1089,8 +1083,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/tasks/batch-preview` | body `CreateTasksBatchDto` | `RunnerTasksController.previewBatch` |
 | `GET` | `/api/runner/tasks/labels` | query `listId` | `RunnerTasksController.labelSummary` |
 | `GET` | `/api/runner/tasks/page` | query `cursor`, `labels`, `limit`, `listId`, `minPriority`, `projectId`, `status` | `RunnerTasksController.listTaskPage` |
-| `POST` | `/api/runner/terminal-login/poll` | body `PollTerminalLoginDto` | `RunnerTerminalLoginController.poll` |
-| `POST` | `/api/runner/terminal-login/start` | — | `RunnerTerminalLoginController.start` |
 | `GET` | `/api/runner/watches` | query `state` | `RunnerWatchesController.list` |
 | `POST` | `/api/runner/watches` | body `RunnerCreateWatchDto` | `RunnerWatchesController.create` |
 | `GET` | `/api/runner/watches/:id` | path `id` | `RunnerWatchesController.get` |

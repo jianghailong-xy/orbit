@@ -185,6 +185,31 @@ final class TailPinningWiringTests: XCTestCase {
         XCTAssertTrue(source.contains("private static let headerFade: CGFloat = 16"), "the web's 16px fade")
     }
 
+    /// On macOS, `macHeader` is mounted as a top safe-area inset over `transcript` with a
+    /// within-window frosted glass backdrop (`MacFrostedHeaderBackdrop` / `NSVisualEffectView`
+    /// `.withinWindow` + faded `maskImage`) so scrolled transcript rows blur and fade softly
+    /// beneath the title row instead of bleeding unblurred behind transparent header text.
+    func testTheMacHeaderDrawsFrostedGlassOverSafeAreaInset() throws {
+        let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        let band = try section(source, from: "private func transcriptAndBand(", to: "private func composerBand(")
+        XCTAssertTrue(band.contains(".safeAreaInset(edge: .top, spacing: 0)"),
+                      "macHeader sits in a top safe-area inset over the scrolling transcript")
+        let header = try section(source, from: "@ViewBuilder private var macHeader: some View {", to: "private static let headerFade")
+        XCTAssertTrue(header.contains("MacFrostedHeaderBackdrop("),
+                      "macHeader paints a frosted glass backdrop behind the title row")
+        XCTAssertTrue(header.contains(".padding(.bottom, -Self.headerFade)"),
+                      "the backdrop feathers below the header row across headerFade")
+        XCTAssertTrue(header.contains(".ignoresSafeArea(edges: .top)"),
+                      "the backdrop extends through any top safe area so scrolled rows never peek above the header")
+        XCTAssertTrue(header.contains(".allowsHitTesting(false)"),
+                      "the feather overhang never intercepts clicks on transcript rows")
+        let blur = try section(source, from: "private struct MacWithinWindowBlurView:", to: "\n#endif")
+        XCTAssertTrue(blur.contains("view.blendingMode = .withinWindow"),
+                      "blends in-window scrolling content rather than the desktop behind the window")
+        XCTAssertTrue(blur.contains("maskImage = Self.makeFadeMask("),
+                      "feathers the blur out over fadeHeight with a vertical alpha mask")
+    }
+
     /// No scroll-edge effect at the top of the transcript. With the capsule in the bar the phone
     /// switched the top edge to its hard style on its own — a frosted strip and a hairline (the owner,
     /// 2026-10-16: not that) — and the soft style drew a blur-to-clear gradient under the bar (the
