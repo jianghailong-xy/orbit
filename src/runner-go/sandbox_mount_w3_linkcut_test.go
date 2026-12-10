@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,7 +41,10 @@ import (
 //   - both-give-up: the runner gives up too, and the list comes from the sandbox once it is back;
 //   - never-back: the sandbox stays out of reach, and the result says changes may be missing;
 //   - daemon-killed: the daemon is SIGKILLed while the link is down, before it can leave its list,
-//     and the list comes from the ledger it kept as it answered each change.
+//     and the list comes from the ledger it kept as it answered each change;
+//   - sandbox-back-later and killed-back-later: as never-back and daemon-killed, but the sandbox is
+//     back only after the command's result said changes may be missing; a notice in the session
+//     then names them (the owner's decision of 2026-12-10, "Name them later").
 //
 // Each runs on a standing mount and on a per-call one. The command's result is what the CLI
 // printed and the status it exited with.
@@ -54,9 +58,9 @@ func TestMountW3LinkCut(t *testing.T) {
 	daemonBin := buildW3DaemonBinary(t)
 	// The daemon's L runs out when the test says (SIGUSR1); the runner's, and its wait for a list,
 	// are cut short. Registered first, the restore runs after every harness has stopped.
-	limit, wait := mountReattachLimit, unappliedListWait
-	t.Cleanup(func() { mountReattachLimit, unappliedListWait = limit, wait })
-	mountReattachLimit, unappliedListWait = 3*time.Second, 6*time.Second
+	limit, wait, every := mountReattachLimit, unappliedListWait, unappliedFetchEvery
+	t.Cleanup(func() { mountReattachLimit, unappliedListWait, unappliedFetchEvery = limit, wait, every })
+	mountReattachLimit, unappliedListWait, unappliedFetchEvery = 3*time.Second, 6*time.Second, time.Second
 
 	for _, standing := range []bool{true, false} {
 		kind := "per-call"
@@ -238,10 +242,13 @@ type w3Cut struct {
 	// named: the result names every change that is not on the runner; otherwise it says changes
 	// may be missing.
 	named bool
+	// later: the sandbox is back once the result is in, and a notice in the session names every
+	// change that is not on the runner.
+	later bool
 }
 
 var w3Cuts = []w3Cut{
-	{"transient", func(h *w3Harness) { h.goCut(func() { h.cutFor(250 * time.Millisecond) }) }, true},
+	{"transient", func(h *w3Harness) { h.goCut(func() { h.cutFor(250 * time.Millisecond) }) }, true, false},
 	{"daemon-gives-up", func(h *w3Harness) {
 		h.goCut(func() {
 			h.cutLink()
@@ -249,7 +256,7 @@ var w3Cuts = []w3Cut{
 			h.expireDaemon()
 			h.linkUp()
 		})
-	}, true},
+	}, true, false},
 	{"both-give-up", func(h *w3Harness) {
 		live := h.slot().serving.Load()
 		h.goCut(func() {
@@ -269,14 +276,14 @@ var w3Cuts = []w3Cut{
 			time.Sleep(1500 * time.Millisecond)
 			h.linkUp()
 		})
-	}, true},
+	}, true, false},
 	{"never-back", func(h *w3Harness) {
 		h.goCut(func() {
 			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 		})
-	}, false},
+	}, false, false},
 	{"daemon-killed", func(h *w3Harness) {
 		h.goCut(func() {
 			h.cutLink()
@@ -284,7 +291,21 @@ var w3Cuts = []w3Cut{
 			h.killDaemon()
 			h.linkUp()
 		})
-	}, true},
+	}, true, false},
+	{"sandbox-back-later", func(h *w3Harness) {
+		h.goCut(func() {
+			h.cutLink()
+			time.Sleep(150 * time.Millisecond)
+			h.expireDaemon()
+		})
+	}, false, true},
+	{"killed-back-later", func(h *w3Harness) {
+		h.goCut(func() {
+			h.cutLink()
+			time.Sleep(150 * time.Millisecond)
+			h.killDaemon()
+		})
+	}, false, true},
 }
 
 // w3CommandResult is a command's changes, as it reported them, and its result, as the CLI gave it.
@@ -324,6 +345,7 @@ func (r w3CommandResult) check(t *testing.T, h *w3Harness, cut w3Cut) {
 	unknown := strings.Contains(r.stderr, "could not say which changes were not applied")
 	files := map[string][]byte{}
 	onRunner, namedLost, unnamed, falseAlarms := 0, 0, 0, 0
+	var missing []w3Change // not on the runner, under the unknown-loss note
 	for _, c := range r.done {
 		if c.on(h.wt.Path, files) {
 			onRunner++
@@ -337,6 +359,7 @@ func (r w3CommandResult) check(t *testing.T, h *w3Harness, cut w3Cut) {
 			namedLost++
 		case !cut.named && unknown:
 			unnamed++
+			missing = append(missing, c)
 		default:
 			t.Errorf("%s was reported done by the command, is not on the runner, and its result does not name it (exit %d, stderr %.300q)", c.path, r.code, r.stderr)
 			return
@@ -370,6 +393,54 @@ func (r w3CommandResult) check(t *testing.T, h *w3Harness, cut w3Cut) {
 			t.Errorf("the sandbox was out of reach, yet the result does not say changes may be missing: %.300q", r.stderr)
 		}
 	}
+	if !cut.later {
+		return
+	}
+	if !strings.Contains(r.stderr, "a notice in this session will name them") {
+		t.Errorf("the result does not say a later notice will name the changes: %.300q", r.stderr)
+	}
+	h.linkUp()
+	notice := h.waitNotice(t, 30*time.Second)
+	later := w3Named(notice)
+	laterAlarms := 0
+	for _, c := range r.done {
+		if c.whole && later[c.path] != "" && c.on(h.wt.Path, files) {
+			laterAlarms++
+		}
+	}
+	for _, c := range missing {
+		if later[c.path] == "" {
+			t.Errorf("%s is not on the runner, and the later notice does not name it: %.300q", c.path, notice)
+			return
+		}
+	}
+	if laterAlarms > 0 {
+		t.Errorf("the later notice names %d files that are on the runner", laterAlarms)
+	}
+	if !strings.Contains(notice, "`w3-workload`") {
+		t.Errorf("the later notice does not name the command: %.300q", notice)
+	}
+	t.Logf("the later notice names %d paths for the %d changes the result could not name", len(later), len(missing))
+}
+
+// waitNotice waits for the session's first notice about a mount's late list, and returns its text.
+func (h *w3Harness) waitNotice(t *testing.T, within time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		notices := slices.Clone(h.notices)
+		h.mu.Unlock()
+		if len(notices) > 0 {
+			if len(notices) > 1 {
+				t.Errorf("%d notices for one lost mount: %q", len(notices), notices)
+			}
+			return notices[0]
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("no notice named the changes once the sandbox was back")
+	return ""
 }
 
 // w3Named reads the paths a command's result names, from FormatDrainNotes' lines, as "refused" or
@@ -452,6 +523,7 @@ type w3Harness struct {
 	reattaches   atomic.Int32
 	cuts         sync.WaitGroup // the cut in progress: the command's result is read once it is over
 	cutErr       string
+	notices      []string // the session's notices about a mount's late list
 }
 
 func startW3Harness(t *testing.T, daemonBin string, standing bool) *w3Harness {
@@ -478,6 +550,13 @@ func startW3Harness(t *testing.T, daemonBin string, standing bool) *w3Harness {
 		}
 	}
 	h.srv = newFakeRelay(t, func(_ int, w http.ResponseWriter, r *http.Request) { h.handleRelay(w, r) })
+	t.Cleanup(registerMainCheckoutNotices(h.wt.Session, func(_, eventType string, payload map[string]interface{}) {
+		if eventType == evSystem && payload["subtype"] == "sandbox_mount_unapplied" {
+			h.mu.Lock()
+			h.notices = append(h.notices, fmt.Sprint(payload["notice"]))
+			h.mu.Unlock()
+		}
+	}))
 	configureCLITestRunner(t, h.srv.srv.URL)
 
 	ctx, cancel := context.WithCancel(t.Context())
