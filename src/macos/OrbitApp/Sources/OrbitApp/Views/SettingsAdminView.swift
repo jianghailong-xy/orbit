@@ -10,16 +10,13 @@ import UniformTypeIdentifiers
 // MARK: - Settings
 
 #if os(macOS)
-/// macOS Settings: account info, theme/default permission preferences, session orchestration,
-/// change-password, access tokens and the update channel, as one grouped form — in the Settings
-/// window (⌘,) and in the main window's middle column. iOS presents Settings as a sheet with a list
+/// macOS Settings: account info, default permission preferences, session orchestration,
+/// change-password, access tokens and the update channel, as one grouped form inside the main
+/// window's Settings shell (`SettingsMacShell`). iOS presents Settings as a sheet with a list
 /// and pages of its own instead (`SettingsSheet`), in the same words (`SettingsCopy`).
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @EnvironmentObject private var updater: UpdaterModel   // Sparkle; iOS updates via the App Store
-    /// Drawn in the Settings window (⌘,) rather than the main window's middle column: a row that opens
-    /// a page of the main window closes this one, so the page is what is left in front.
-    var inSettingsWindow = false
 
     @State private var theme = "system"
     @State private var permMode: PermissionMode = .default
@@ -49,7 +46,7 @@ struct SettingsView: View {
     /// What the last photo or name write went wrong with, under the account's rows.
     @State private var accountMessage: String?
 
-    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`); nil shows every section, as the Settings window does.
+    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`); nil shows every section.
     var macPage: SettingsMacPage? = nil
 
     var body: some View {
@@ -102,16 +99,16 @@ struct SettingsView: View {
     /// run 43775274262).
     private var form: some View {
         Form {
-            accountSection.macPage(.profile, shown: visiblePage)
-            machinesSection.macPage(.machines, shown: visiblePage)
+            accountSection.macPage(.profile, shown: macPage)
+            machinesSection.macPage(.machines, shown: macPage)
             // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
-            GithubSettingsSections().macPage(.github, shown: visiblePage)
-            preferencesSection.macPage(.general, shown: visiblePage)
-            translationSection.macPage(.general, shown: visiblePage)
-            orchestrationSection.macPage(.general, shown: visiblePage)
-            passwordSection.macPage(.profile, shown: visiblePage)
-            AccessTokensSection().macPage(.accessTokens, shown: visiblePage)
-            updatesSection.macPage(.updates, shown: visiblePage)
+            GithubSettingsSections().macPage(.github, shown: macPage)
+            preferencesSection.macPage(.general, shown: macPage)
+            translationSection.macPage(.general, shown: macPage)
+            orchestrationSection.macPage(.general, shown: macPage)
+            passwordSection.macPage(.profile, shown: macPage)
+            AccessTokensSection().macPage(.accessTokens, shown: macPage)
+            updatesSection.macPage(.updates, shown: macPage)
         }
         .orbitRevealSurface()   // reveal the unified `orbitSurface` behind the grouped form
         .formStyle(.grouped)
@@ -131,8 +128,6 @@ struct SettingsView: View {
         // Another client changed it: follow the account.
         .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
     }
-    /// The page the main window's Settings shows; nil in the Settings window (⌘,), which lists every section.
-    private var visiblePage: SettingsMacPage? { inSettingsWindow ? nil : macPage }
 
     @ViewBuilder
     private var accountSection: some View {
@@ -178,7 +173,6 @@ struct SettingsView: View {
     Section {
         Button {
             model.selectedSection = .runners
-            if inSettingsWindow { NSApp.keyWindow?.close() }
         } label: {
             LabeledContent {
                 HStack(spacing: 6) {
@@ -202,9 +196,9 @@ struct SettingsView: View {
     private var preferencesSection: some View {
     Section("Preferences") {
         Group {
-            // Appearance is a page of its own in the main window's Settings, as on the web; the Settings window (⌘,),
-            // which lists every section, keeps the picker here.
-            if visiblePage == nil {
+            // Appearance is a page of its own in the main window's Settings, as on the web; keep the inline picker only
+            // when every section is rendered together (`macPage == nil`).
+            if macPage == nil {
                 Picker("Theme", selection: $theme) {
                     Text("System").tag("system")
                     Text("Light").tag("light")
@@ -225,7 +219,6 @@ struct SettingsView: View {
         // Providers: this row opens it there.
         Button {
             model.openModelRouting()
-            if inSettingsWindow { NSApp.keyWindow?.close() }
         } label: {
             LabeledContent {
                 HStack(spacing: 6) {
@@ -390,7 +383,7 @@ struct SettingsView: View {
     private var preferencesPatch: UpdatePreferencesRequest {
         // The main window's General has no theme picker (Appearance writes it): sending the value read on appear would
         // undo a pick made there since.
-        UpdatePreferencesRequest(theme: visiblePage == nil ? theme : nil, defaultPermissionMode: permMode.rawValue,
+        UpdatePreferencesRequest(theme: macPage == nil ? theme : nil, defaultPermissionMode: permMode.rawValue,
                                  enableOrchestration: orchestration)
     }
 

@@ -102,18 +102,27 @@ final class SettingsStackWiringTests: XCTestCase {
     }
 
     /// On the Mac, Machines & models is Settings' page (docs/mocks/machines-and-models, 02): the source list
-    /// has no row for it, the Settings form has one that opens it — closing the Settings window (⌘,) when
-    /// it is drawn there, so the page is what is left in front — and the page's toolbar goes back.
+    /// has no row for it, the Settings form has one that opens it, and the page's toolbar goes back.
+    /// The app menu's Settings… (⌘,) opens the same in-window Settings shell rather than a second window.
     func testMachinesAndModelsIsReachedFromSettingsOnTheMac() throws {
         XCTAssertFalse(AppSection.workSections.contains(.runners))
         let form = code(try slice(try appSource("Views/SettingsAdminView.swift"),
                                   from: "struct SettingsView: View {", to: "Section(\"Preferences\")"))
         assertOrder(form, ["Section(\"Account\")", "model.selectedSection = .runners",
-                           "if inSettingsWindow { NSApp.keyWindow?.close() }",
                            "Label(AppSection.runners.title, systemImage: AppSection.runners.systemImage)",
                            "Text(MachinesAndModels.subtitle)"])
-        XCTAssertTrue(code(try appSource("OrbitApp.swift")).contains("SettingsView(inSettingsWindow: true)"),
-                      "the Settings window says it is one")
+        XCTAssertFalse(form.contains("inSettingsWindow"),
+                       "no separate Settings window path remains in SettingsView")
+        let app = code(try appSource("OrbitApp.swift"))
+        XCTAssertFalse(app.contains("Settings {"),
+                       "no separate Settings window scene beside the main window's Settings shell")
+        XCTAssertFalse(app.contains("SettingsView(inSettingsWindow: true)"),
+                       "Settings… does not host a second SettingsView window")
+        let appSettings = try slice(app, from: "CommandGroup(replacing: .appSettings) {",
+                                    to: "CommandGroup(replacing: .sidebar)")
+        assertOrder(appSettings, ["Button(\"Settings…\")", "model.openSettings(page: .general)",
+                                  "summonMainWindow()", ".keyboardShortcut(\",\", modifiers: .command)",
+                                  ".disabled(!model.signedIn)"])
         let main = code(try appSource("Views/MainView.swift"))
         let content = try slice(main, from: "struct SectionContent: View {", to: "struct SectionDetail: View {")
         let runners = try slice(content, from: "case .runners:", to: "case .settings:")
