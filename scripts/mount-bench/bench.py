@@ -68,7 +68,25 @@ def daemon_stats():
         return None
 
 
-FUSE_FIELDS = ["count", "totalNs", "localNs", "freshNs", "roomNs", "runnerNs"]
+def fsyncs_answered(stats):
+    return ((stats or {}).get("fuse") or {}).get("FSYNC", {}).get("count", 0)
+
+
+def await_fsync(before, limit=600):
+    """gVisor sends a FUSE fsync without waiting for its answer, so fsync(2) returns before the daemon has
+    answered it. Wait until the daemon has answered one more FSYNC than in before; False when it did not."""
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        s = daemon_stats()
+        if s is None:
+            return False
+        if fsyncs_answered(s) > fsyncs_answered(before):
+            return True
+        time.sleep(0.01)
+    return False
+
+
+FUSE_FIELDS =["count", "totalNs", "localNs", "freshNs", "roomNs", "runnerNs"]
 RPC_FIELDS = ["count", "prefetch", "rttNs"]
 COUNTERS = ["pongCount", "pongLapses", "pongNs", "cacheHits", "cacheMisses", "readsNotKept", "readsDropped",
             "bulkRequests", "bulkNames", "bytesUp", "bytesDown"]
@@ -265,15 +283,31 @@ class Bench:
 
     # ------------------------------------------------------------ rows 5 and 6: large data
 
+    def write_synced(self, src, big, mib, side):
+        """dd with conv=fsync. On the mount, the row ends only when the daemon has answered the fsync: under
+        write-behind that is when the writes are on the runner, while dd itself returns before."""
+        before = daemon_stats() if side == "mount" else None
+        start = time.monotonic()
+        rc = sh(f"dd if={q(src)} of={q(big)} bs=1M count={mib} conv=fsync status=none")[0]
+        if before is None:
+            return rc
+        returned = time.monotonic() - start
+        if not await_fsync(before):
+            return rc, f"dd returned after {returned:.3f} s; the daemon's answer to its fsync was not seen"
+        return rc, f"dd returned after {returned:.3f} s; the daemon answered its fsync {time.monotonic() - start - returned:.3f} s later"
+
     def data(self):
         rand = os.path.join(self.payloads, "random-500M")
         text = os.path.join(self.payloads, "text-100M")
+        self.notes["5. fsync"] = ("gVisor does not wait for the answer to a FUSE fsync, so dd returns before the daemon "
+                                  "has answered it. A mount row ends when the daemon has answered the fsync; each "
+                                  "sample's note says when dd itself returned.")
         for rep in range(self.args.repeat):
             for side in ("mount", "local"):
                 base = self.scratch[side]
                 big = os.path.join(base, "big")
                 for label, src, mib in (("100 MiB random", rand, 100), ("500 MiB random", rand, 500), ("100 MiB text", text, 100)):
-                    fn = lambda b, src=src, mib=mib: sh(f"dd if={q(src)} of={q(big)} bs=1M count={mib} conv=fsync status=none")[0]
+                    fn = lambda b, src=src, mib=mib, side=side: self.write_synced(src, big, mib, side)
                     self.row(f"5. write {label} (dd bs=1M, fsync)", side, fn, rep)
                     if label != "100 MiB random":
                         os.unlink(big)
