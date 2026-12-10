@@ -199,12 +199,14 @@ final class TailPinningWiringTests: XCTestCase {
                       "macHeader paints a frosted glass backdrop behind the title row")
         XCTAssertTrue(header.contains(".padding(.bottom, -Self.headerFade)"),
                       "the backdrop feathers below the header row across headerFade")
+        XCTAssertTrue(header.contains(".ignoresSafeArea(edges: .top)"),
+                      "the backdrop extends through any top safe area so scrolled rows never peek above the header")
         XCTAssertTrue(header.contains(".allowsHitTesting(false)"),
                       "the feather overhang never intercepts clicks on transcript rows")
         let blur = try section(source, from: "private struct MacWithinWindowBlurView:", to: "\n#endif")
         XCTAssertTrue(blur.contains("view.blendingMode = .withinWindow"),
                       "blends in-window scrolling content rather than the desktop behind the window")
-        XCTAssertTrue(blur.contains("view.maskImage = Self.makeFadeMask("),
+        XCTAssertTrue(blur.contains("maskImage = Self.makeFadeMask("),
                       "feathers the blur out over fadeHeight with a vertical alpha mask")
     }
 

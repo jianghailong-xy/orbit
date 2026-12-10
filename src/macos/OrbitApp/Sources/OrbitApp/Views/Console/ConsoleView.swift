@@ -324,11 +324,11 @@ struct ConsoleView: View {
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
         .background {
             MacFrostedHeaderBackdrop(
-                solidHeight: MacChromeLayout.panelHeaderHeight,
                 fadeHeight: Self.headerFade,
                 tint: OrbitTokens.Palette.bgBase
             )
             .padding(.bottom, -Self.headerFade)
+            .ignoresSafeArea(edges: .top)
             .allowsHitTesting(false)
         }
     }
@@ -3757,70 +3757,84 @@ private extension View {
 /// high-opacity page-colour wash that keeps the title, badges and actions crisp while letting
 /// scrolled messages soften and dissolve below the row with no seam.
 private struct MacFrostedHeaderBackdrop: View {
-    let solidHeight: CGFloat
     let fadeHeight: CGFloat
     let tint: Color
 
     var body: some View {
-        let total = solidHeight + fadeHeight
-        let solidEnd = total > 0 ? solidHeight / total : 1
-        ZStack {
-            MacWithinWindowBlurView(solidHeight: solidHeight, fadeHeight: fadeHeight)
-            LinearGradient(stops: [
-                .init(color: tint.opacity(0.92), location: 0),
-                .init(color: tint.opacity(0.82), location: solidEnd),
-                .init(color: tint.opacity(0), location: 1),
-            ], startPoint: .top, endPoint: .bottom)
+        GeometryReader { geo in
+            let total = geo.size.height
+            let solidEnd = total > 0 ? max(0, (total - fadeHeight) / total) : 1
+            ZStack {
+                MacWithinWindowBlurView(fadeHeight: fadeHeight)
+                LinearGradient(stops: [
+                    .init(color: tint.opacity(0.92), location: 0),
+                    .init(color: tint.opacity(0.84), location: solidEnd),
+                    .init(color: tint.opacity(0), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
         }
     }
 }
 
 private struct MacWithinWindowBlurView: NSViewRepresentable {
-    let solidHeight: CGFloat
     let fadeHeight: CGFloat
 
-    final class Coordinator {
-        var maskKey: (CGFloat, CGFloat) = (-1, -1)
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+    func makeNSView(context: Context) -> FrostedFadeVisualEffectView {
+        let view = FrostedFadeVisualEffectView()
         view.blendingMode = .withinWindow
         view.material = .headerView
         view.state = .active
         view.isEmphasized = false
-        applyMask(to: view, coordinator: context.coordinator)
+        view.fadeHeight = fadeHeight
         return view
     }
 
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+    func updateNSView(_ view: FrostedFadeVisualEffectView, context: Context) {
         if view.blendingMode != .withinWindow { view.blendingMode = .withinWindow }
         if view.material != .headerView { view.material = .headerView }
         if view.state != .active { view.state = .active }
-        applyMask(to: view, coordinator: context.coordinator)
+        view.fadeHeight = fadeHeight
+    }
+}
+
+private final class FrostedFadeVisualEffectView: NSVisualEffectView {
+    var fadeHeight: CGFloat = 16 {
+        didSet {
+            if abs(oldValue - fadeHeight) > 0.25 { refreshMaskIfNeeded() }
+        }
+    }
+    private var maskedHeight: CGFloat = -1
+    private var maskedFade: CGFloat = -1
+
+    override func layout() {
+        super.layout()
+        refreshMaskIfNeeded()
     }
 
-    private func applyMask(to view: NSVisualEffectView, coordinator: Coordinator) {
-        let key = (solidHeight, fadeHeight)
-        guard coordinator.maskKey != key else { return }
-        coordinator.maskKey = key
-        view.maskImage = Self.makeFadeMask(solidHeight: solidHeight, fadeHeight: fadeHeight)
+    private func refreshMaskIfNeeded() {
+        let height = bounds.height.rounded(.up)
+        guard height > 0 else { return }
+        guard abs(height - maskedHeight) > 0.25 || abs(fadeHeight - maskedFade) > 0.25 else { return }
+        maskedHeight = height
+        maskedFade = fadeHeight
+        maskImage = Self.makeFadeMask(totalHeight: height, fadeHeight: min(fadeHeight, height))
     }
 
-    /// Vertical alpha mask: opaque across the `solidHeight` header band, ramping smoothly to
-    /// transparent over `fadeHeight` so the blur feathers into the transcript without a hard edge.
-    private static func makeFadeMask(solidHeight: CGFloat, fadeHeight: CGFloat) -> NSImage? {
-        let total = solidHeight + fadeHeight
-        guard total > 0 else { return nil }
-        let image = NSImage(size: NSSize(width: 1, height: total), flipped: true) { _ in
+    /// Vertical alpha mask: opaque from the top edge down to `totalHeight - fadeHeight`, then
+    /// ramping smoothly to transparent over `fadeHeight` so the blur feathers into the transcript
+    /// without a hard edge regardless of top safe-area inset height.
+    private static func makeFadeMask(totalHeight: CGFloat, fadeHeight: CGFloat) -> NSImage? {
+        guard totalHeight > 0 else { return nil }
+        let solidHeight = max(0, totalHeight - fadeHeight)
+        let image = NSImage(size: NSSize(width: 1, height: totalHeight), flipped: true) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext,
                   let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
             let opaque = CGColor(colorSpace: space, components: [0, 0, 0, 1]) ?? NSColor.black.cgColor
             let clear = CGColor(colorSpace: space, components: [0, 0, 0, 0]) ?? NSColor.clear.cgColor
-            ctx.setFillColor(opaque)
-            ctx.fill(CGRect(x: 0, y: 0, width: 1, height: solidHeight))
+            if solidHeight > 0 {
+                ctx.setFillColor(opaque)
+                ctx.fill(CGRect(x: 0, y: 0, width: 1, height: solidHeight))
+            }
             if fadeHeight > 0,
                let gradient = CGGradient(
                    colorsSpace: space,
@@ -3830,7 +3844,7 @@ private struct MacWithinWindowBlurView: NSViewRepresentable {
                 ctx.drawLinearGradient(
                     gradient,
                     start: CGPoint(x: 0, y: solidHeight),
-                    end: CGPoint(x: 0, y: total),
+                    end: CGPoint(x: 0, y: totalHeight),
                     options: []
                 )
             }
