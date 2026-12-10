@@ -237,8 +237,11 @@ struct MainView: View {
         .environment(\.opensTasksOverPage, true)
         // A task opened over a page belongs to that page: choosing another page from the sidebar
         // takes it down with it (owner decision 2026-11-12). The shell's own write, so the model's
-        // section setter stays a plain section switch.
-        .onChange(of: model.selectedSection) { _, _ in model.closeTaskOverPage() }
+        // section setter stays a plain section switch. A task opened together with its own section (a task's
+        // address on the Mac, over its project's page) was opened on the section now showing, so it stays.
+        .onChange(of: model.selectedSection) { _, now in
+            if model.taskOverPageSection != now { model.closeTaskOverPage() }
+        }
         #if os(iOS)
         .onGeometryChange(for: Bool.self) { $0.size.width < $0.size.height } action: { now in
             portrait = now
@@ -1875,7 +1878,7 @@ struct MacPagePanel: View {
                                           range: (range.min + extraListWidth)...(range.max + extraListWidth))
                     }
                     SectionDetail(section: section)
-                        .accessibilityHidden(filePreviewExpanded)
+                        .accessibilityHidden(filePreviewExpanded || (model.taskOverPageID != nil && !dockedTask))
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                         .frame(width: filePreviewExpanded ? 0 : nil)
                         .opacity(filePreviewExpanded ? 0 : 1)
@@ -1987,16 +1990,13 @@ struct MacPagePanel: View {
                     )
                 }
             } else if openFilePreview == nil, overlayTask {
-                let desired = taskDetailWidth > 0 ? taskDetailWidth : 420
-                let available = Double(overlayContainerWidth ?? 0)
-                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
-                    desired: desired,
-                    minWidth: TaskRunSidebarLayout.minWidth,
-                    availableWidth: available))
+                // A task over a page (`?task=`) floats as the web's `.project-task-panel` does: the full panel at the
+                // window's right, `clamp(460px, 52vw, 780px)` wide, over the page and its list alike, and over the
+                // project column too (owner ruling 2026-12-04 H, J).
                 let hereSessionID = activeConversation ? model.selectedAgentSessionID : nil
-                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                MacRightSidebarOverlay(width: taskPanelWidth, radius: panelRadius,
                                        onDismiss: { model.closeTaskOverPageFromUser(inSessionID: hereSessionID) }) {
-                    TaskOverPagePanel(docked: true, hereSessionID: hereSessionID)
+                    TaskOverPagePanel()
                 }
             } else if openFilePreview == nil, let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -2083,9 +2083,10 @@ struct MacPagePanel: View {
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .orbitDetailTopChrome()
+        // The web's rule (owner ruling 2026-12-04 G): docked beside the conversation from a 1640-wide window, at 420.
         .onGeometryChange(for: TaskSidebarGeometry.self) { proxy in
             let available = Double(proxy.size.width - (pageOnly ? 0 : width) - leadingInset - panelInset)
-            let autoWidth = TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: available)?.rounded()
+            let autoWidth = TaskRunSidebarLayout.macWebColumnWidth(windowWidth: Double(proxy.frame(in: .global).maxX))
             let maxDrag = MacRightSidebarLayout.taskDragRange(availableDetailWidth: available).upperBound.rounded()
             return TaskSidebarGeometry(autoWidth: autoWidth, maxDragWidth: maxDrag)
         } action: { next in
@@ -2526,20 +2527,9 @@ struct TaskOverPagePanel: View {
                 }
                 .background(.background)
                 #else
-                // On the Mac those actions ride the window's toolbar, as they do in the Tasks pane;
-                // the panel's own bar carries the one control the page does not: Close.
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        closeButton
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.bar)
-                    Divider()
-                    TaskDetailPage(taskID: taskID, overPage: true)
-                }
-                .background(.background)
+                // On the Mac the page draws the web panel's own top bar — the project, its presses, ⋮ and ✕ — as the
+                // Tasks page's panel does (owner ruling 2026-12-04 H); `MacPagePanel` floats it as the web's card.
+                TaskDetailPage(taskID: taskID, overPage: true)
                 #endif
             }
         }

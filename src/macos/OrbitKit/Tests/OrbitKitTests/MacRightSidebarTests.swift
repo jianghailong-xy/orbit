@@ -96,7 +96,8 @@ final class MacRightSidebarTests: XCTestCase {
         // Task right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: taskSidebarWidthBinding, range: taskSidebarRange)"))
         XCTAssertTrue(panel.contains("TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)"))
-        XCTAssertTrue(panel.contains("TaskOverPagePanel(docked: true, hereSessionID: hereSessionID)"))
+        // The overlay is the web's full task panel, not the compact card (owner ruling 2026-12-04 H, J).
+        XCTAssertTrue(panel.contains("MacRightSidebarOverlay(width: taskPanelWidth, radius: panelRadius,"))
 
         // Project Sessions right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480)"))

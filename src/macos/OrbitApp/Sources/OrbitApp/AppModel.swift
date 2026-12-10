@@ -189,6 +189,10 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    /// The section the task over the page was opened on. The shell's section-switch close reads it, so a
+    /// panel opened together with its own section (a task's address rehomed to its project's page,
+    /// owner ruling 2026-12-04 J) stays up while one left behind by a switch goes down.
+    private(set) var taskOverPageSection: AppSection?
     #if os(macOS)
     /// A workspace's Environment variables or Instructions drawer, open over the window as the web's are (Settings ›
     /// workspace; `WorkspaceDrawerHost`). Nil when none is open.
@@ -5469,10 +5473,18 @@ final class AppModel {
             guard let row = try? await api.taskRow(id), let project = row.projectId else { return }
             guard let self, self.selectedSection == .tasks,
                   self.selectedTaskID.map(PublicID.storageKey) == PublicID.storageKey(id) else { return }
+            #if os(macOS)
+            // The web's `/tasks/<id>` of a project's task (owner ruling 2026-12-04 J): the project's page, with the
+            // task's panel over it. ✕ takes the panel down and leaves the project's page, as the web's does.
+            self.selectedTaskID = nil
+            self.openProject(PublicID.toPublic(project))
+            self.openTaskOverPage(id)
+            #else
             self.nav.moveTaskOverProject(id, project: PublicID.toPublic(project))
             // The section's setter re-points the detail store at the task now on screen — the same
             // task, so its page does not load again.
             self.selectedSection = .projects
+            #endif
         }
     }
 
@@ -5583,6 +5595,7 @@ final class AppModel {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
         taskOverPageID = id
+        taskOverPageSection = selectedSection
         tasks?.setSelectedDetailID(id)
     }
 

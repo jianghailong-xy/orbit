@@ -7,11 +7,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STORAGE_PAGES, SIZES } = await import(pathToFileURL(join(HERE, 'harness/pages.mjs')).href);
+const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STORAGE_PAGES, TASK_PANEL_PAGES, DEFAULT_SIZE_KEYS } = await import(pathToFileURL(join(HERE, 'harness/pages.mjs')).href);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
-const T = { files: 'files drive 358hsWIs', found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y', after: 'after main 7d464f5 35BVkVcg' };
+const T = { files: 'files drive 358hsWIs', found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y', after: 'after main 7d464f5 35BVkVcg', tpn: 'task panel 358ZIbjt' };
 // The owner's ruling of 2026-12-03 on the six Following rows: fix them. Task 35827u7v did.
 const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827u7v)';
 // The owner's ruling B of 2026-12-03 on the Following cards no shot compared: fix them. Task 3589zuCV did.
@@ -23,6 +23,8 @@ const NEEDS_ORBITKIT = 'accepted by the owner 2026-12-02, needs OrbitKit';
 // The owner's ruling A of 2026-12-03 on the title bar offset: fix it. Task 3589zy4O did, on every page that sat low.
 const TOP_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)';
 const AWAITING = 'open: awaiting the owner’s ruling';
+// The owner's ruling of 2026-12-04 on the task panel (G–J, found by task 358RibZ1): fix them. Task 358ZIbjt did.
+const TASK_PANEL_FIXED = 'fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)';
 // The owner's rulings E and F of 2026-12-03 on what the title bar fix left: fix both. Task 358Op81Y did; the first rows
 // it moved down sit a few points lower than the web's, which ruling E accepted.
 const LEFTOVERS_FIXED = 'fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)';
@@ -133,6 +135,14 @@ const DIFFS = [
   ['tokens', 'Session column header: Mac 17 pt, web 15 (TypeSize.header).', T.tok],
   ['tokens', 'Status pill radius: Mac 10, web 999 px (Radius.pill).', T.tok],
   ['tokens', 'Sidebar width: Mac 280, web 264 (Sidebar.width).', T.tok],
+  ['task-panel-run-card', 'G. Beside a run’s conversation the Mac laid the full task panel over the page. Now from a 1640 pt window (the web’s TASK_COLUMN_QUERY) it docks the compact run card in a 420 pt column, as the web does at 1800; under 1640 (1600, 1100) the panel floats over the page on both.', T.tpn, TASK_PANEL_FIXED],
+  ['task-panel-run-card', 'The docked card’s head has ⤢ (open the full page) before ⋯ and ✕; the web’s has ⋮ and ✕.', T.tpn, AWAITING],
+  ['task-panel-run-card', 'With the project column open the web docks the card inside that column (is-in-column); the Mac always docks it as its own 420 pt column.', T.tpn, AWAITING],
+  ['task-panel-over', 'H. The Mac had its own Close strip, a full-width “Open the run” bar and “Runs with” as one line. Now the panel is the web’s floating card (clamp(460, 52% of the window, 780) wide, 8 pt from the top and the right) with one top row: project · Open the run · ⋮ · ✕, and Runs with as chips.', T.tpn, TASK_PANEL_FIXED],
+  ['task-panel-over', 'I. The Now block was a plain row with a relative time. Now the web’s tinted box (brand tint, brand border, 10 pt corners; 61 pt tall against the web’s 62 to 63) reading “Started Dec 9, 5:54 AM · Opus 5.5”; Followed by (N) is the web’s watch card with Follow task at its right, and Activity leads each row with the web’s clock time (“Dec 7, 5:54 AM”).', T.tpn, TASK_PANEL_FIXED],
+  ['task-panel-over', 'The panel’s composer is the Mac’s pill (“To the run ⌄” in the field, a send arrow); the web’s is a To the run | Comment switch, a field and a Send button.', T.tpn, AWAITING],
+  ['task-panel-failed', 'H. A failed task’s Retry is the web’s button in the top row, and its failed run sits on the error tint, as the web’s.', T.tpn, TASK_PANEL_FIXED],
+  ['task-panel-project', 'J. A task’s own address replaced the project page with the task’s full page. Now it opens the project page with the panel over it, as the web does; ✕ takes the panel down and leaves the project page, and Back on the page returns where the web’s does.', T.tpn, TASK_PANEL_FIXED],
   ['all', 'Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).', 'all tasks'],
   ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear (since removed by main’s Files-style Drive) and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
   ['following-deliveries-open', 'The harness unfolded one of the two cards only, a different one at each size, as Vision misread the runner’s 1x picture; it now reads a 2x copy and opens both, as on the web (parity run 48253583401).', T.after, AFTER_FIXED],
@@ -145,14 +155,15 @@ const ROWS = [
   ...FOLLOWING_STATE_PAGES.map((p) => ({ key: p.key, title: p.title })),
   ...SETTINGS_PAGES.map((p) => ({ key: p.key, title: p.title, macOnly: !p.web, webOnly: false })),
   ...STORAGE_PAGES.map((p) => ({ key: p.key, title: p.title })),
+  ...TASK_PANEL_PAGES.map((p) => ({ key: p.key, title: p.title, sizes: p.sizes })),
   { key: 'tokens', title: 'Design-token disagreements (web rule vs Mac value)', noShots: true },
   { key: 'all', title: 'Across all pages', noShots: true },
 // The signed-off board's pages: a page added to the harness later (no shots/final picture) is not on it.
-].filter((r) => r.noShots || ['mac', 'web'].some((side) => existsSync(join(HERE, 'shots/final', `${r.key}-${SIZES[0].key}-${side}.png`))));
+].filter((r) => r.noShots || ['mac', 'web'].some((side) => existsSync(join(HERE, 'shots/final', `${r.key}-${DEFAULT_SIZE_KEYS[0]}-${side}.png`))));
 const img = (f) => `<a href="shots/final/${f}"><img src="shots/final/${f}" loading="lazy" alt="${esc(f)}"></a>`;
 const section = (r) => {
   const rows = DIFFS.filter((d) => d[0] === r.key);
-  const shots = r.noShots ? '' : SIZES.map((s) => `<div class="pair"><div><h3>Web · ${s.key}</h3>${r.macOnly ? '<div class="none">no web page</div>' : img(`${r.key}-${s.key}-web.png`)}</div><div><h3>Mac · ${s.key}</h3>${img(`${r.key}-${s.key}-mac.png`)}</div></div>`).join('');
+  const shots = r.noShots ? '' : (r.sizes ?? DEFAULT_SIZE_KEYS).map((k) => `<div class="pair"><div><h3>Web · ${k}</h3>${r.macOnly ? '<div class="none">no web page</div>' : img(`${r.key}-${k}-web.png`)}</div><div><h3>Mac · ${k}</h3>${img(`${r.key}-${k}-mac.png`)}</div></div>`).join('');
   return `<section id="${r.key}"><h2>${esc(r.title)} <span class="k">${r.key}</span></h2>${shots}
 <table><thead><tr><th>#</th><th>Remaining difference</th><th>Listed by</th><th>Owner</th></tr></thead><tbody>${rows.length ? rows.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d[1])}</td><td>${esc(d[2])}</td><td class="acc">${d[3] ? esc(d[3]) : 'accept ☐ · reject ☐'}</td></tr>`).join('') : '<tr><td colspan="4">None listed.</td></tr>'}</tbody></table></section>`;
 };
@@ -161,6 +172,7 @@ writeFileSync(join(HERE, 'final.html'), `<!doctype html><html lang="en"><head><m
 <h1>macOS client matches the web: final sign-off</h1>
 <p>Final web and Mac shots of every page, at 1100×720 and 1600×1000, from one harness run on the project branch tip <code>fe0588e8ee</code> (macos-15, one real apiserver, the board's seeded data). Board pages: run 46836971049. Settings pages: run 46831187571. The three Following card pages were added on 2026-12-03 (task 3589zuCV): parity run 47071802969. The Following pages with a card unfolded, the states no shot compared and the three tabs in dark mode were added the same day (task 358Gy5Qk): parity run 47210822094 (those pages’ pictures here are that run’s). Drive’s pictures were retaken after main’s Files-style Drive, and Settings → Storage, its Trash and the nearly full Drive added (task 358hsWIs): parity run 47332176337, commit 9340fff3ff (the 1600 Trash picture: run 47348464476, commit ce0e7e39d6). Each remaining difference is one row, grouped by page, for the owner to accept or reject.</p>
 <p>Earlier first-and-after columns: <a href="index.html">index.html</a>.</p>
+<p>The four task panel pages (owner ruling G–J of 2026-12-04, task 358ZIbjt) were added later, from GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/48241091880">48241091880</a> (macos-15, the same harness with <code>harness/seed-task-panel.mjs</code>), at 1100×720 and 1600×1000, and 1800×1000 for the run card, where the web docks it.</p>
 <p>Owner rulings after sign-off are in each row's Owner cell. On 2026-12-02 the owner accepted, for now, the second pass's leftovers that need new OrbitKit calls (Duplicate in the workspace ⋮ menu; per-engine account pickers and Import Claude Code history; Add key and New pool; the “Tasks a session files without asking” setting): “${esc(NEEDS_ORBITKIT)}”. The rows the third pass fixed (the open task's panel, the Tasks list's wrapping, the routing Tier cells, the workspace page's bold model and drawers) are in the parity baseline (<code>parity/baseline.json</code>), no longer as differences. On 2026-12-03 the owner accepted three of what the third pass left (the Drive head’s gear, the open task’s Provider line and the Model routing column’s width): “${esc(ACCEPTED_1203)}”. The same day the owner ruled that the pages sitting low under the title bar be fixed; task 3589zy4O moved Following, Projects, the project page, Drive’s head, Scheduled’s title, the Wiki’s contents column and the machine page up to the web’s first line, and the Mac pictures the parity check now compares against are that task’s (<code>parity/baseline/</code>, parity run 47115679555); On 2026-12-03 task 358D0MU6 gave the Settings › workspace page the web’s row heights (a row with a description 57 → 69 pt), and on 2026-12-09 its page head, Landing card, SubAgents group and Compact row (every row line within 0–2 pt of the web’s, measured from pixel edges): the Mac pictures of the three workspace pages in <code>parity/baseline/</code> are its (parity run 48243849833, at the line tip 19042e20d1), and the differences it fixed and left are in <code>parity/baseline.json</code>; the pictures on this board are still the signed-off ones.</p>
 ${ROWS.map(section).join('\n')}</body></html>`);
 console.log(DIFFS.length, 'rows');

@@ -330,6 +330,16 @@ public enum TaskRunSidebarLayout {
         return min(maxWidth, max(minWidth, availableDetailWidth - 540))
     }
 
+    /// The web's dock rule for the Mac (`TASK_COLUMN_QUERY`, `.project-task-panel.is-docked`): a window 1640 wide or
+    /// wider sits the task beside its conversation as a 420-wide column; narrower, the task lies over the page.
+    public static let macWebColumnBreakpoint: Double = 1640
+    public static let macWebColumnWidth: Double = 420
+
+    /// The docked column's width on the Mac for a window this wide, or `nil` below the web's breakpoint.
+    public static func macWebColumnWidth(windowWidth: Double) -> Double? {
+        windowWidth >= macWebColumnBreakpoint ? macWebColumnWidth : nil
+    }
+
     /// Whether an iPad window has room to auto-open the task right sidebar beside the conversation.
     /// Portrait and narrow Split View windows stay closed until explicitly toggled.
     public static func iPadRoomy(windowWidth: Double, isPortrait: Bool) -> Bool {
