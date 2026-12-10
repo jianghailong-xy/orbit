@@ -540,6 +540,12 @@ struct AgentPanes: View {
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
         .sessionDragScrollHost(drag)
+        #if os(macOS)
+        .rememberMacScrollPosition(
+            key: "sessions|\(agent.id)|\(view.rawValue)|\(folder?.folderID ?? "")",
+            selectionToken: selectedSessionID
+        )
+        #endif
         // Plain style on both platforms so sections read as light headers over full-width rows
         // (no macOS inset section dividers, no iOS inset-grouped cards).
         .listStyle(.plain)
