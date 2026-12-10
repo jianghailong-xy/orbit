@@ -888,20 +888,23 @@ private struct DriveTableFit: NSViewRepresentable {
         var key = ""
     }
 
-    /// The table beside this view: the first one under the closest ancestor that holds one.
+    /// The table this view sits behind: of the window's tables, the one whose scroll view covers most of this view's
+    /// frame (the sidebar's list is a table too, so the first one found is not enough).
     private static func nearestTable(from view: NSView) -> NSTableView? {
-        var ancestor = view.superview
-        while let current = ancestor {
-            if let table = firstTable(in: current) { return table }
-            ancestor = current.superview
+        guard let root = view.window?.contentView else { return nil }
+        let mine = view.convert(view.bounds, to: nil)
+        var best: (table: NSTableView, area: CGFloat)?
+        func walk(_ node: NSView) {
+            if let table = node as? NSTableView {
+                let frame = (table.enclosingScrollView ?? table).convert((table.enclosingScrollView ?? table).bounds, to: nil)
+                let overlap = frame.intersection(mine)
+                let area = overlap.isNull ? 0 : overlap.width * overlap.height
+                if area > (best?.area ?? 0) { best = (table, area) }
+            }
+            for sub in node.subviews { walk(sub) }
         }
-        return nil
-    }
-
-    private static func firstTable(in view: NSView) -> NSTableView? {
-        if let table = view as? NSTableView { return table }
-        for sub in view.subviews { if let table = firstTable(in: sub) { return table } }
-        return nil
+        walk(root)
+        return best?.table
     }
 }
 
