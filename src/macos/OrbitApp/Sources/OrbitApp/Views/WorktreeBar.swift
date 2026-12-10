@@ -101,9 +101,14 @@ struct WorktreeBar: View {
     /// Whether the inline commit list under the bar is expanded (web parity: `commitsOpen`).
     /// Reset when switching sessions so the reused macOS bar never carries one session's open list
     /// onto another.
-    @State private var commitsOpen = false
+    @State private var commitsOpen: Bool
     @State private var hoveringRow = false
     @State private var hoveringBranch = false
+
+    init(console: ConsoleModel, initialCommitsOpen: Bool = false) {
+        self.console = console
+        _commitsOpen = State(initialValue: initialCommitsOpen)
+    }
     #endif
     /// The session whose no-branch notice its ✕ hid (web's `noticeHiddenFor`): there is nothing to
     /// change on the workspace, so closing only hides it here. A session id, not a flag, because a Mac
