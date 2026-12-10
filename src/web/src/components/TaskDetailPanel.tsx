@@ -101,7 +101,6 @@ import { sessionDisplayState, sessionDisplayText, sessionMarks } from '../lib/se
 import { SessionMarkChips } from './SessionStateDisplay';
 import { refreshTaskScheduleViews, scheduledStart } from '../lib/taskSchedule';
 import { MD, MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
-import { LandingLink } from './LandingLink';
 import { ModelOptionName } from './ModelOptionName';
 import { TaskAttributionNotice } from './TaskAttributionCard';
 import { TaskDependencyList } from './TaskDependencyList';
@@ -1501,7 +1500,6 @@ export function TaskDetailPanel({
   const mainBranch = mainBranchName(q.data?.integration?.mainBranch);
   const landing = landingBadge(q.data?.integration, mainBranch);
   // The landing session of the task's newest generation (§2.9 LS6), which its Landing section opens.
-  const landingSessionId = q.data?.integration?.landTask?.landingSessionId ?? null;
   const supersession = supersessionNote(task);
   const comments = q.data?.comments ?? [];
   const sessions = q.data?.sessions ?? [];
@@ -2510,12 +2508,6 @@ export function TaskDetailPanel({
             <span className="tdp-check-mark">{landing && landing.tone === 'green' ? '✓' : '○'}</span>
             <span>
               {landingLine}
-              {landingSessionId ? (
-                <>
-                  {' · '}
-                  <LandingLink className="tdp-landing-link" sessionId={landingSessionId} />
-                </>
-              ) : null}
             </span>
           </li>
         </ul>
@@ -2883,11 +2875,6 @@ export function TaskDetailPanel({
             <section className="tdp-section" aria-label="Task landing">
               <div className="tdp-section-title">Landing</div>
               <LandTaskStatus integration={q.data.integration} taskStatus={q.data.status} main={mainBranch} />
-              {landingSessionId ? (
-                <div className="tdp-landing-open">
-                  <LandingLink className="tdp-landing-link" sessionId={landingSessionId} />
-                </div>
-              ) : null}
             </section>
           ) : null}
           {/* The contract first: what done means and who decides it, then the instructions the agent

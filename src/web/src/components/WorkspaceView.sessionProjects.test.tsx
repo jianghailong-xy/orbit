@@ -132,7 +132,7 @@ let address = '';
  *  no project page itself (owner 2026-11-25); `address` is what a copied link holds. */
 const shown = (): string => {
   const kept = conversationProjectPage();
-  if (!kept || !/^\/(?:sessions\/[^/?]+|projects\/[^/?]+\/landings)(?:\?|$)/.test(address)) return address;
+  if (!kept || !/^\/sessions\/[^/?]+(?:\?|$)/.test(address)) return address;
   return `${address}${address.includes('?') ? '&' : '?'}project=${kept.project}${kept.completed ? '&view=completed' : ''}`;
 };
 let routerNavigate: NavigateFunction;
