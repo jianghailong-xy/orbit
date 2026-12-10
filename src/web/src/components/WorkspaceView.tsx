@@ -507,7 +507,6 @@ import { Glyph } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
 import { LandingFixAgainLine } from './LandingFixCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
-import { TerminalsNeedsYouRow } from './TerminalRequests';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
   CHAT_FACTS_AS_ARMED,
@@ -12860,7 +12859,6 @@ export function WorkspaceView({
             onScrolled={onSessionListScroll}
             renderItem={(item) => columnItem(item, listProjectId, () => (
               <>
-                {!listProjectId && <TerminalsNeedsYouRow />}
                 {listProjectId && projectPageTop(listProjectId)}
                 {listProjectId
                   ? projectPageEmpty
