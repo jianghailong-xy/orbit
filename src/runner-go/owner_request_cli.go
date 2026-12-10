@@ -37,6 +37,7 @@ Options:
   --if-unanswered TEXT        What happens if nobody answers
   --steps JSON                MANUAL_STEP only: array of {text, command, link}
   --secret-spec JSON          SECRET only: {name, envVar | filePath}
+  --secret-specs JSON         SECRET only: array of {name, envVar | filePath}, several keys on one card
   --options JSON              DECISION only: array of {label, description}
   --recommended-option N      DECISION only: index into options
   --expires-in SECONDS        Seconds after which the request expires if unanswered
