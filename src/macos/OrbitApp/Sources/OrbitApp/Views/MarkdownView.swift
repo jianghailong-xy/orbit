@@ -302,10 +302,14 @@ private enum ProseGroup {
 /// selection domain), while code/table/image/rule and cards/files stay standalone islands.
 private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [ProseGroup] {
     #if os(macOS)
-    let blockGap: CGFloat = 12
-    let itemGap: CGFloat = 9
-    let headingExtraTop: CGFloat = 10
-    let headingBottomTighten: CGFloat = -4
+    // The web's `.md` gaps on its 1.6 line: 6 between blocks (`p`/`ul` margins) and 2 between list items, which
+    // on SelectableText's line box (about 1 pt taller than the web's) are 6 and 1 — measured on the transcript
+    // and the run card, parity run 48499033717 (task 35BppJGi); main's 12 and 9 drew them 6–8 pt apart.
+    // The heading gaps keep main's totals: 22 above a heading, 8 under it.
+    let blockGap: CGFloat = 6
+    let itemGap: CGFloat = 1
+    let headingExtraTop: CGFloat = 16
+    let headingBottomTighten: CGFloat = 2
     let headingCodeBackground = true
     #else
     let blockGap: CGFloat = 8
