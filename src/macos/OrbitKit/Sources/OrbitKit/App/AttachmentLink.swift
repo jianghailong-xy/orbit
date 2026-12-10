@@ -174,6 +174,45 @@ public enum AttachmentLink {
         return ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"].contains(ext)
     }
 
+    /// Whether a path or MIME type names an HTML document that renders in the HTML preview panel
+    /// (mirrors web's `isHtml` / `previewFileKind`).
+    public static func looksLikeHTML(path: String, mime: String? = nil) -> Bool {
+        let clean = pathWithoutSourceLocation(path)
+        let stripped = clean.split(separator: "?").first.map(String.init) ?? clean
+        let barePath = stripped.split(separator: "#").first.map(String.init) ?? stripped
+        let ext = (barePath.split(separator: ".").last.map(String.init) ?? "").lowercased()
+        if ext == "html" || ext == "htm" { return true }
+        let bareMime = mime?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        return bareMime == "text/html"
+    }
+
+    /// Internal scheme used on macOS to make inline HTML file chips clickable inside `Text` without
+    /// leaving the app (`ExternalLink.isDead` treats every `orbit-*` scheme as in-app).
+    public static let htmlPreviewScheme = "orbit-html-preview"
+
+    /// Encodes an inline HTML file reference into an in-app URL handled by the conversation's `openURL`.
+    public static func htmlPreviewLinkURL(href: String, name: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = htmlPreviewScheme
+        components.host = "open"
+        components.queryItems = [
+            URLQueryItem(name: "href", value: href),
+            URLQueryItem(name: "name", value: name),
+        ]
+        return components.url
+    }
+
+    /// Decodes an `orbit-html-preview://open?href=...&name=...` URL back to its original link and name.
+    public static func parseHtmlPreviewLink(_ url: URL) -> (href: String, name: String)? {
+        guard url.scheme?.lowercased() == htmlPreviewScheme,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let href = components.queryItems?.first(where: { $0.name == "href" })?.value,
+              !href.isEmpty else { return nil }
+        let rawName = components.queryItems?.first(where: { $0.name == "name" })?.value ?? ""
+        let name = rawName.isEmpty ? fileName(inPath: href) : rawName
+        return (href, name)
+    }
+
     /// The file name at the end of a path — what a save or a share sheet should call it, since the
     /// artifact route serves the bytes without one.
     public static func fileName(inPath path: String) -> String {

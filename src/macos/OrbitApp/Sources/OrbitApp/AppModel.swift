@@ -4966,6 +4966,54 @@ final class AppModel {
     }
     #endif
 
+    /// Handles an inline `orbit-html-preview:` link clicked inside macOS transcript prose (bullet lists,
+    /// bilingual originals, quotes), routing it to the right-hand `FilePreviewPanel`. Always false on iOS.
+    @discardableResult
+    func openHtmlPreviewLink(_ url: URL, sessionID: String) -> Bool {
+        #if os(macOS)
+        guard let parsed = AttachmentLink.parseHtmlPreviewLink(url) else { return false }
+        guard macFilePreviewPanelAvailable else { return false }
+        if let active = selectedAgentSessionID,
+           PublicID.storageKey(sessionID) != PublicID.storageKey(active) {
+            return false
+        }
+        let name = parsed.name.isEmpty ? AttachmentLink.fileName(inPath: parsed.href) : parsed.name
+        if let id = AttachmentLink.attachmentID(source: parsed.href) {
+            openMacFilePreview(FilePreviewRequest(
+                key: "attachment:\(id)",
+                name: name,
+                path: nil,
+                mime: "text/html",
+                source: .attachment(id: id),
+                kind: .html
+            ))
+            return true
+        }
+        let artifactPath: String? = {
+            if let targetURL = URL(string: parsed.href),
+               let legacy = AttachmentLink.runnerArtifactPath(targetURL, sessionID: sessionID) {
+                return legacy
+            }
+            return AttachmentLink.checkoutRelativeFilePath(parsed.href)
+        }()
+        if let path = artifactPath {
+            openMacFilePreview(FilePreviewRequest(
+                key: "artifact:\(path)",
+                name: name,
+                path: path,
+                mime: "text/html",
+                source: .artifact(sessionID: sessionID, path: path),
+                kind: .html
+            ))
+            return true
+        }
+        showToast("Couldn't open that file", detail: name, tone: .error)
+        return true
+        #else
+        return false
+        #endif
+    }
+
     /// Load the owner's folder library: when a workspace's session list appears, and again when
     /// `folder.changed` says one was created, renamed or deleted, here or on another device.
     /// Best-effort like the tag library — an older server without the endpoint leaves it empty, and

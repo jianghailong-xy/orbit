@@ -134,6 +134,49 @@ public enum DriveLogic {
         return folder.name
     }
 
+    /// One part of the page title's path, "Drive / Video / MP4" (board drive-mac-web-list ③).
+    public struct TitleCrumb: Equatable, Sendable {
+        public enum Target: Equatable, Sendable {
+            /// Opens the drive's root: "Drive".
+            case root
+            /// Opens the folder above the one on show.
+            case parent
+            /// Grey words that open nothing: the folders further up, the "…" of a short title, and the folder on show.
+            case none
+        }
+
+        public let text: String
+        public let target: Target
+        /// The folder on show: drawn in the title's own colour, the others grey.
+        public let current: Bool
+
+        public init(text: String, target: Target, current: Bool) {
+            self.text = text
+            self.target = target
+            self.current = current
+        }
+    }
+
+    /// The web's title (DrivePage.tsx `crumbs`): "Drive" at the root; inside, "Drive" and each folder down to the one
+    /// on show. Only "Drive" and the folder one up open, as there; the one up is "Drive" itself just under the root.
+    /// `path` is the folder's own, `/a/b` (nil or `/` for the root).
+    public static func titleCrumbs(_ path: String?) -> [TitleCrumb] {
+        let names = (path ?? "").split(separator: "/").map(String.init)
+        guard !names.isEmpty else { return [TitleCrumb(text: title, target: .none, current: true)] }
+        var crumbs = [TitleCrumb(text: title, target: .root, current: false)]
+        for (i, name) in names.enumerated() {
+            let last = i == names.count - 1
+            crumbs.append(TitleCrumb(text: name, target: !last && i == names.count - 2 ? .parent : .none, current: last))
+        }
+        return crumbs
+    }
+
+    /// The title where the whole path does not fit: "Drive / … / parent / here", the folders between gone.
+    public static func shortTitleCrumbs(_ crumbs: [TitleCrumb]) -> [TitleCrumb] {
+        guard crumbs.count > 3 else { return crumbs }
+        return [crumbs[0], TitleCrumb(text: "…", target: .none, current: false)] + crumbs.suffix(2)
+    }
+
     /// "Orbit UI migration": the folder a path ends in; the drive's root (`/`) is "Drive".
     public static func folderLabel(_ path: String) -> String {
         path.split(separator: "/").last.map(String.init) ?? title
@@ -166,6 +209,39 @@ public enum DriveLogic {
         guard writer.sessionId != nil else { return uncheckedAgent }
         let title = sessionTitle.flatMap(firstLine)
         return title.map { "Agent in \($0)" } ?? "Agent in a session"
+    }
+
+    /// The list's Last written by cell, as the web's (`DriveWriterName glyph`): "You"; an agent glyph and the session's
+    /// title where the session was checked (the cell opens it), "a session" before the title is read; otherwise "An agent
+    /// on Orbit Cloud".
+    public static func writerCell(_ writer: DriveWriter, sessionTitle: String? = nil) -> (agentGlyph: Bool, text: String) {
+        if writer.isOwner { return (false, you) }
+        guard writer.sessionId != nil else { return (false, uncheckedAgent) }
+        return (true, sessionTitle.flatMap(firstLine) ?? "a session")
+    }
+
+    /// The folder tree's width in a Drive pane this wide: the web's 220 pane, its 196 where the window is 1500 or
+    /// narrower, and none where the list would fall under its own minimum (the web drops the tree at 960). A file's
+    /// details at 1100 leave the pane about 530, too narrow for a tree and the list's Name, Size, Modified and buttons.
+    public static func treeWidth(paneWidth: Double) -> Double {
+        if paneWidth >= 760 { return 220 }
+        if paneWidth >= 600 { return 196 }
+        return 0
+    }
+
+    /// Below this list width the Last written by column goes first, as the web's `@container (max-width: 687px)` plus
+    /// the Mac table's gaps between columns (about 17 each): at 688 it left Name at its minimum.
+    public static let writerColumnMinListWidth: Double = 780
+
+    /// Whether the list shows Last written by: not in a search (its Folder column stands there), not while a file's
+    /// details are on screen (the web's `no-writer`; the details say it), and not in a list too narrow for it.
+    public static func showsWriterColumn(listWidth: Double, detailsShown: Bool, searching: Bool) -> Bool {
+        !searching && !detailsShown && listWidth >= writerColumnMinListWidth
+    }
+
+    /// What the Modified column reads, as the web's: when it was last written, else the entry's mtime.
+    public static func modifiedAt(_ entry: DriveEntry) -> String {
+        entry.lastWriter.at ?? entry.mtime
     }
 
     /// The session a writer's name opens, or nil where there is none to follow.
