@@ -18,6 +18,7 @@ import {
   type WikiPlanTopic,
   type WikiRepoOpKind,
   type WikiReviewMode,
+  type WikiVerificationItem,
 } from '@orbit/shared';
 import { classifyTransactionFault } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -119,6 +120,7 @@ import {
 import { WikiDocsSnapshotRepo } from './wiki-docs-build-job';
 import { wikiPlanDocPaths, wikiDocCleanPath, wikiDocRepoPieces, type WikiDocShown, type WikiDocPiece, type WikiDocsPlanDoc } from './wiki-docs-writer';
 import { verifyWikiOps } from './wiki-verify-job';
+import type { WikiVerifyRepoEvidence } from './wiki-verify';
 
 /**
  * The `maintain` job (contracts/wiki.contract.json `jobs.kindRuns.maintain`, `maintenance.job.server`;
@@ -1546,8 +1548,65 @@ class WikiMaintainRun {
    */
   private async verify(): Promise<void> {
     if (this.context.reviewMode !== 'automatic') return;
-    await this.verifyOwn();
-    await this.adopt();
+    const repoVerify = this.negativeRepoVerifier();
+    await this.verifyOwn(repoVerify);
+    await this.adopt(repoVerify);
+  }
+
+  /**
+   * Build the `origin/main` repository evidence reader for verifying negative ops (`retire`/`supersede`)
+   * once `this.snapshot !== null` and `this.snapshot.source === 'git'`. Returns `undefined` when the
+   * runner is offline (`this.snapshot === null`) or the space is a non-git folder so repo-backed negative
+   * ops remain `decision = 'verifying'` rather than being falsely rejected.
+   */
+  private negativeRepoVerifier():
+    | ((item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>)
+    | undefined {
+    const snapshot = this.snapshot;
+    if (snapshot === null || snapshot.source !== 'git') return undefined;
+    const snapshotCommits = new Set((snapshot.index.commits ?? []).map((sha) => sha.toLowerCase()));
+    const diffs = new Map<string, Array<{ path: string; from: string | null; status: string }>>();
+    let literalsPromise: Promise<string[]> | null = null;
+    const getLiterals = () => (literalsPromise ??= ownerEnvLiterals(this.deps.prisma, this.jobContext.job.ownerId));
+    return async (item: WikiVerificationItem) => {
+      const literals = await getLiterals();
+      const clean = (value: string) => redactSecrets(stripNul(value), { literals }).text;
+      const anchors = item.target?.anchors ?? [];
+      const targetPaths = [...new Set(anchors.flatMap((a) => ('path' in a ? [a.path] : [])))];
+      const citedCommits = [...new Set(item.sources.filter((s) => s.kind === 'commit' && s.ref).map((s) => s.ref))];
+      const commits = citedCommits.map((sha) => ({ sha, onOriginMain: snapshotCommits.has(sha.toLowerCase()) }));
+      const base = [
+        item.target?.anchorCheckedRef ?? null,
+        ...anchors.flatMap((a) => (a.type === 'commit' ? [a.sha] : [])),
+      ].find((ref): ref is string => Boolean(ref) && ref !== snapshot.sha && snapshotCommits.has(ref!.toLowerCase()));
+      let diff: Array<{ path: string; from: string | null; status: string }> = [];
+      if (base && targetPaths.length > 0) {
+        if (!diffs.has(base)) diffs.set(base, (await this.diffOf(base, snapshot.sha)).files);
+        diff = diffs.get(base)!.filter((f) => targetPaths.includes(f.path) || (f.from !== null && targetPaths.includes(f.from)));
+      }
+      const relevant = [...new Set([...targetPaths, ...diff.map((f) => f.path)])].slice(0, 8);
+      const present = relevant.filter((p) => snapshot.sizes.has(p));
+      const reads = present.length > 0 ? await this.readFiles(snapshot.sha, present, snapshot.sizes) : null;
+      const files: Record<string, string | null> = {};
+      let readAnyFile = false;
+      let confirmedMissingPath = false;
+      for (const filePath of relevant) {
+        if (!snapshot.sizes.has(filePath)) {
+          files[filePath] = null;
+          if (targetPaths.includes(filePath)) confirmedMissingPath = true;
+          continue;
+        }
+        const text = wikiRepoFileText(reads?.get(filePath));
+        const cleaned = text ? clean(text).slice(0, 8000) : '';
+        files[filePath] = cleaned || null;
+        if (cleaned !== '') readAnyFile = true;
+      }
+      const grounded = readAnyFile || confirmedMissingPath || diff.length > 0 || commits.some((c) => c.onOriginMain);
+      return {
+        evidence: { sha: snapshot.sha, files, diff, commits },
+        grounded,
+      };
+    };
   }
 
   /**
@@ -1555,7 +1614,9 @@ class WikiMaintainRun {
    * retry unit (`verifyWikiOps`); what still has no verdict fails nothing, and once this job has ended the space's next
    * run adopts it ({@link adopt}).
    */
-  private async verifyOwn(): Promise<void> {
+  private async verifyOwn(
+    repoVerify?: (item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>,
+  ): Promise<void> {
     const result = { verified: 0, failed: 0, waitingForNextRun: 0 };
     this.report.verification = result;
     // The extraction's ops first and whole: only then is what they wrote live, for a note's op read after them to be a
@@ -1571,6 +1632,7 @@ class WikiMaintainRun {
           promptedBy,
           refused,
           recorded: () => this.verdictRecorded(false),
+          repoVerify,
         });
         result.verified += summary.verified;
         failed = summary.failed;
@@ -1593,16 +1655,21 @@ class WikiMaintainRun {
   /**
    * Verify what ended sessions and the space's ended runs — their jobs, never this one — left waiting for their
    * verification in the space (`reviewModes.verification.adoption`): at most `rules.adoptOpsMax` of them, oldest first,
-   * after the run's own. One left without a verdict waits for the next run.
+   * after the run's own. Once `this.snapshot !== null` on git, also verifies repo-backed negative ops from active
+   * sessions so they do not wait for session end. One left without a verdict waits for the next run.
    */
-  private async adopt(): Promise<void> {
+  private async adopt(
+    repoVerify?: (item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>,
+  ): Promise<void> {
     const { job } = this.jobContext;
     const summary = await verifyWikiOps(this.jobContext, this.deps.wiki, this.deps.model, {
       sessionId: null,
       jobId: job.id,
       adopt: true,
+      includeActiveNegativeOps: repoVerify !== undefined,
       max: WIKI_MAINTENANCE_JOB.adoptOpsMax,
       recorded: () => this.verdictRecorded(true),
+      repoVerify,
     });
     this.report.verification ??= { verified: 0, failed: 0, waitingForNextRun: 0 };
     this.report.verification.adopted = { ops: summary.looked, verified: summary.verified, failed: summary.failed };

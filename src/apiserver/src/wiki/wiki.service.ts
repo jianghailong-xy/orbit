@@ -11,11 +11,13 @@ import {
   WIKI_MACHINE_TRUST,
   WIKI_MAINTAIN_JOB,
   WIKI_REJECT_REASONS,
+  WIKI_RETIRED_COUNTER_EXAMPLE_DAYS,
   WIKI_REVIEW_RULES,
   WIKI_SOURCE_KINDS,
   WIKI_SOURCE_REFS,
   WIKI_VERIFICATION_VERDICTS,
   WIKI_VOUCHED_TRUST,
+  WIKI_WEB_TAINT_TOOL_REGEX,
   validateWikiEntryChanges,
   validateWikiEntryDraft,
   validateWikiSources,
@@ -23,10 +25,12 @@ import {
   uuidToBase62,
   wikiCallReadsWiki,
   wikiEvidenceClass,
+  wikiNegativeVerdictApplies,
   wikiReviewEffect,
   wikiSpaceSettings,
   wikiTieredBasis,
   wikiVerdictEffect,
+  type WikiNegativeGrounding,
   type WikiPromptedBy,
   type WikiAnchor,
   type WikiAnchorInput,
@@ -65,6 +69,7 @@ import {
   type WikiVerificationEvidence,
   type WikiVerificationItem,
   type WikiVerificationOutcome,
+  type WikiVerificationTarget,
   type WikiVerificationVerdict,
 } from '@orbit/shared';
 import { refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
@@ -103,6 +108,7 @@ import { checkWikiMaintenanceInput, setWikiMaintenance, type WikiMaintenanceInpu
 import { requestWikiPlanJob, resumeWikiPlanJobs } from './wiki-plan-job';
 import { wikiPlanWaitingOfSpaces } from './wiki-plan-waiting';
 import { isOrbitAuthoredTurn } from '../sessions/orbit-authored-turn';
+import { resultLanded, type MergeReceiptResult } from '../sessions/merge-receipt';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { canonicalRepoUrl } from '../projects/project-integration-line';
 import { PrismaService } from '../prisma/prisma.service';
@@ -477,6 +483,9 @@ interface ChangesetBudget {
   /** Ops that wait for the owner: this request's so far, and the calling session's before it. */
   waitingInRequest: number;
   waitingInSession: number;
+  /** Session-submitted verifying negative ops (`retire`/`supersede`): capped at `opsPerSession` (15) in `prepareOp`. */
+  verifyingNegativeInRequest: number;
+  verifyingNegativeInSession: number;
   /** The space's active entries when the changeset began, and the entries the mode changed in it. */
   activeAtStart: number;
   changedByMode: Set<string>;
@@ -1725,6 +1734,21 @@ export class WikiService {
             },
           })
         : 0,
+      verifyingNegativeInRequest: 0,
+      verifyingNegativeInSession: principal.sessionId !== null
+        ? await tx.wikiChangesetOp.count({
+            where: {
+              ownerId: principal.ownerId,
+              changeset: { sessionId: principal.sessionId },
+              op: { in: ['retire', 'supersede'] },
+              OR: [
+                { decision: 'verifying' },
+                { verificationVerdict: { not: null } },
+                { appliedByMode: { not: null } },
+              ],
+            },
+          })
+        : 0,
       // Only a mode other than Manual takes anything the breaker counts, so a Manual space pays for
       // neither this read nor the draw's below.
       activeAtStart: mode === 'manual'
@@ -1803,10 +1827,13 @@ export class WikiService {
         }
         // The quotas count what the POLICY held back; a spot check is the server's own draw.
         if (prepared.waitsForOwner) budget.waitingInRequest += 1;
+        if (prepared.verifying && (prepared.op === 'retire' || prepared.op === 'supersede')) {
+          budget.verifyingNegativeInRequest += 1;
+        }
         if (prepared.byMode) {
-          // The distinct entries the mode changes: an amend's own entry — whether it applied now or
-          // waits for its verdict — and an add's new lineage.
-          const changed = prepared.op === 'amend'
+          // The distinct entries the mode changes: an amend's, retire's, or supersede's target entry —
+          // whether it applied now or waits for its verdict — and an add's new lineage.
+          const changed = prepared.op === 'amend' || prepared.op === 'retire' || prepared.op === 'supersede'
             ? prepared.entryId
             : outcome.status === 'applied' || outcome.status === 'pending' ? outcome.entryId : null;
           budget.changedByMode.add(changed ?? `seq:${seq}`);
@@ -1988,7 +2015,9 @@ export class WikiService {
       op: opName,
       tainted,
       autoAcceptReinforce: budget.autoAcceptReinforce,
-      target: reviewing && opName === 'amend' && target ? await this.reviewTarget(tx, principal.ownerId, target) : null,
+      target: reviewing && (opName === 'amend' || opName === 'retire' || opName === 'supersede') && target
+        ? await this.reviewTarget(tx, principal.ownerId, target)
+        : null,
       basis: reviewing && budget.mode === 'tiered' && writtenKind && (opName === 'add' || opName === 'amend')
         ? tieredBasisOf(writtenKind, opName === 'amend' ? target : null, redacted.value.changes, sources)
         : null,
@@ -1999,7 +2028,8 @@ export class WikiService {
     const waitsForOwner = decided.effect === 'pending' || opName === 'challenge';
     // The two quotas protect the review queue, so they count only what waits for it (limitNotes.quota):
     // an op that applies at once, or waits for its verification, is bounded by the changeset's size and
-    // the breaker instead.
+    // the breaker instead — except session-submitted verifying negative ops (retire/supersede), which
+    // are capped at opsPerSession (15) per session to bound autonomous deletion volume.
     if (
       waitsForOwner
       && (budget.waitingInRequest >= WIKI_LIMITS.opsPerTurn
@@ -2011,6 +2041,17 @@ export class WikiService {
           + `${WIKI_LIMITS.opsPerSession} in its life: record the rest in another turn`,
       );
     }
+    if (
+      verifying
+      && (opName === 'retire' || opName === 'supersede')
+      && principal.sessionId !== null
+      && budget.verifyingNegativeInSession + budget.verifyingNegativeInRequest >= WIKI_LIMITS.opsPerSession
+    ) {
+      return refuse(
+        'WIKI_QUOTA',
+        `a session records at most ${WIKI_LIMITS.opsPerSession} verifying retire or supersede ops in its life`,
+      );
+    }
     if (decided.effect === 'pending' && budget.pendingInSpace >= WIKI_LIMITS.pendingOpsPerSpace) {
       return refuse(
         'WIKI_REVIEW_QUEUE_FULL',
@@ -2018,7 +2059,10 @@ export class WikiService {
           + 'some of them before more can queue behind them',
       );
     }
-    if (decided.byMode && breakerTrips(budget, opName === 'amend' ? (target?.id ?? null) : null)) {
+    if (
+      decided.byMode
+      && breakerTrips(budget, opName === 'amend' || opName === 'retire' || opName === 'supersede' ? (target?.id ?? null) : null)
+    ) {
       return refuse(
         'WIKI_QUOTA',
         budget.breakerScope === 'run'
@@ -2247,6 +2291,8 @@ export class WikiService {
           pendingInSpace: 0,
           waitingInRequest: 0,
           waitingInSession: 0,
+          verifyingNegativeInRequest: 0,
+          verifyingNegativeInSession: 0,
           activeAtStart: 0,
           changedByMode: new Set<string>(),
           breakerScope: 'changeset',
@@ -2920,7 +2966,7 @@ export class WikiService {
   async listVerifications(
     principal: WikiPrincipal,
     spaceId: string,
-    options: { after?: string | null; limit?: number; adopt?: boolean; promptedBy?: boolean } = {},
+    options: { after?: string | null; limit?: number; adopt?: boolean; promptedBy?: boolean; includeActiveNegativeOps?: boolean } = {},
   ): Promise<{ spaceId: string; mode: WikiReviewMode; items: WikiVerificationItem[]; next: string | null }> {
     const space = await this.requireSpace(principal.ownerId, spaceId);
     const asked = Number.isFinite(options.limit) ? Math.trunc(options.limit as number) : 20;
@@ -2935,19 +2981,30 @@ export class WikiService {
         ]);
       }
     }
+    const jobAdopt = options.adopt === true && adoptsAsJob(principal);
     const scope = options.adopt
-      ? adoptsAsJob(principal)
+      ? jobAdopt
         ? await this.adoptedByJob(principal, space.id)
         : { sessionId: { in: await this.adoptableSessions(principal, space.id) } }
       : proposerScope(principal);
+    const includeActiveNegatives = jobAdopt && options.includeActiveNegativeOps === true
+      && (await this.adoptingJob(this.prisma as unknown as Tx, principal, space.id));
+    const where: Prisma.WikiChangesetOpWhereInput = {
+      ownerId: principal.ownerId,
+      decision: 'verifying',
+      ...(after ? { id: { gt: after } } : {}),
+      ...(options.promptedBy === undefined ? {} : { promptedBy: options.promptedBy ? { not: Prisma.AnyNull } : { equals: Prisma.AnyNull } }),
+      ...(includeActiveNegatives
+        ? {
+            OR: [
+              { changeset: { spaceId: space.id, ...scope } },
+              { op: { in: ['retire', 'supersede'] }, changeset: { spaceId: space.id, sessionId: { not: null } } },
+            ],
+          }
+        : { changeset: { spaceId: space.id, ...scope } }),
+    };
     const rows = await this.prisma.wikiChangesetOp.findMany({
-      where: {
-        ownerId: principal.ownerId,
-        decision: 'verifying',
-        ...(after ? { id: { gt: after } } : {}),
-        ...(options.promptedBy === undefined ? {} : { promptedBy: options.promptedBy ? { not: Prisma.AnyNull } : { equals: Prisma.AnyNull } }),
-        changeset: { spaceId: space.id, ...scope },
-      },
+      where,
       // uuid(7): the id order is the order the ops were recorded in, and the partial index 0312 made.
       orderBy: { id: 'asc' },
       take: limit + 1,
@@ -2999,17 +3056,40 @@ export class WikiService {
   ): Promise<WikiVerificationItem> {
     const reader = this.prisma as unknown as Tx;
     const payload = (row.payload ?? {}) as Record<string, unknown>;
+    const isNegative = row.op === 'retire' || row.op === 'supersede';
+    const targetRow = (row.op === 'amend' || isNegative) && row.entryId
+      ? await this.ownEntryById(reader, ownerId, row.entryId)
+      : null;
+    const targetInfo: WikiVerificationTarget | null = isNegative && targetRow
+      ? {
+          id: targetRow.id,
+          kind: targetRow.kind as WikiEntryKind,
+          title: targetRow.title,
+          summary: targetRow.summary,
+          fields: (targetRow.fields ?? {}) as Record<string, unknown>,
+          anchors: storedAnchors(targetRow.anchors),
+          anchorCheckedRef: targetRow.anchorCheckedRef,
+        }
+      : null;
     let entry: WikiVerificationItem['entry'];
     if (row.op === 'amend' && row.entryId) {
-      const target = await this.ownEntryById(reader, ownerId, row.entryId);
-      const merged = target ? mergeChanges(target, payload) : mergeChanges(emptyContent(), payload);
+      const merged = targetRow ? mergeChanges(targetRow, payload) : mergeChanges(emptyContent(), payload);
       entry = {
-        kind: (target?.kind ?? 'concept') as WikiEntryKind,
+        kind: (targetRow?.kind ?? 'concept') as WikiEntryKind,
         title: merged.title,
         summary: merged.summary,
         fields: (merged.fields ?? {}) as Record<string, unknown>,
         topics: merged.topics,
         aliases: merged.aliases,
+      };
+    } else if (row.op === 'retire') {
+      entry = {
+        kind: (targetRow?.kind ?? 'concept') as WikiEntryKind,
+        title: targetRow?.title ?? '',
+        summary: targetRow?.summary ?? '',
+        fields: (targetRow?.fields ?? {}) as Record<string, unknown>,
+        topics: targetRow?.topics ?? [],
+        aliases: targetRow?.aliases ?? [],
       };
     } else {
       const draft = (payload.entry ?? {}) as Record<string, unknown>;
@@ -3022,24 +3102,64 @@ export class WikiService {
         aliases: (draft.aliases ?? []) as string[],
       };
     }
-    const { sources, evidence } = await this.verifierSources(reader, ownerId, row.changeset.sessionId, payload, literals, row.promptedBy);
-    // The neighbours as recorded, each as it reads now: a duplicate may only name one still live.
+    const { sources, evidence, dbGrounding } = await this.verifierSources(
+      reader,
+      ownerId,
+      row.changeset.sessionId,
+      payload,
+      literals,
+      row.promptedBy,
+    );
+    // The neighbours as recorded, each as it reads now: a duplicate may only name one still live,
+    // and a recently retired neighbour (last 90 days) keeps its retirement rationale as a counter-example.
     const recorded = (Array.isArray(row.similar) ? row.similar : []) as unknown as WikiSimilar[];
     const now = recorded.length === 0
       ? []
       : await this.prisma.wikiEntry.findMany({
           where: { ownerId, id: { in: recorded.map((near) => near.id) } },
-          select: { id: true, kind: true, title: true, status: true, trust: true },
+          select: { id: true, kind: true, title: true, status: true, trust: true, retiredAt: true },
         });
     const byId = new Map(now.map((near) => [near.id, near]));
+    const retiredSince = Date.now() - WIKI_RETIRED_COUNTER_EXAMPLE_DAYS * 86_400_000;
+    const retiredMissingReason = recorded
+      .filter((near) => {
+        const current = byId.get(near.id);
+        return current?.status === 'retired'
+          && current.retiredAt !== null
+          && current.retiredAt.getTime() >= retiredSince
+          && !near.retiredReason;
+      })
+      .map((near) => near.id);
+    const retiredReasons = new Map<string, string>();
+    if (retiredMissingReason.length > 0) {
+      const retireOps = await this.prisma.wikiChangesetOp.findMany({
+        where: {
+          ownerId,
+          entryId: { in: retiredMissingReason },
+          op: 'retire',
+          decision: { in: ['accepted', 'edited', 'auto_applied'] },
+        },
+        orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }],
+        select: { entryId: true, payload: true },
+      });
+      for (const retireOp of retireOps) {
+        if (!retireOp.entryId || retiredReasons.has(retireOp.entryId)) continue;
+        const why = (retireOp.payload as { reason?: unknown } | null)?.reason;
+        if (typeof why === 'string' && why.trim() !== '') retiredReasons.set(retireOp.entryId, why.trim());
+      }
+    }
     const similar = recorded
       .filter((near) => byId.has(near.id))
       .map((near) => {
         const current = byId.get(near.id)!;
         // A rejection's reason belongs to a neighbour that is still rejected: one whose verdict was
         // reopened since (verification.reopen) is a counter-example no longer.
-        const { rejectedReason, rejectedBecause, ...rest } = near;
+        const { rejectedReason, rejectedBecause, retiredReason, ...rest } = near;
         const stillRejected = current.status === 'rejected';
+        const stillRecentlyRetired = current.status === 'retired'
+          && current.retiredAt !== null
+          && current.retiredAt.getTime() >= retiredSince;
+        const effectiveRetiredReason = retiredReason ?? retiredReasons.get(near.id);
         return {
           ...rest,
           kind: current.kind as WikiEntryKind,
@@ -3048,6 +3168,7 @@ export class WikiService {
           trust: current.trust as WikiTrust,
           ...(stillRejected && rejectedReason ? { rejectedReason } : {}),
           ...(stillRejected && rejectedBecause ? { rejectedBecause } : {}),
+          ...(stillRecentlyRetired && effectiveRetiredReason ? { retiredReason: effectiveRetiredReason } : {}),
         };
       });
     if (adoptedIn !== null) {
@@ -3059,9 +3180,11 @@ export class WikiService {
     return {
       opId: row.id,
       changesetId: row.changesetId,
-      op: row.op as 'add' | 'amend',
-      entryId: row.op === 'amend' ? row.entryId : null,
+      op: row.op as WikiVerificationItem['op'],
+      entryId: row.op === 'amend' || isNegative ? row.entryId : null,
       entry,
+      ...(isNegative ? { target: targetInfo, negativeGrounding: dbGrounding } : {}),
+      ...(row.op === 'retire' ? { reason: typeof payload.reason === 'string' ? payload.reason : null } : {}),
       sources,
       evidence,
       similar,
@@ -3087,10 +3210,11 @@ export class WikiService {
     sources: WikiVerificationItem['sources'];
     evidence: WikiVerificationEvidence;
     evidenceBeforeRevision4: WikiVerificationEvidence;
+    dbGrounding: Exclude<WikiNegativeGrounding, 'origin_main'> | null;
   }> {
     const as: WikiPrincipal = { origin: 'agent', ownerId, userId: null, sessionId };
     const sources: WikiVerificationItem['sources'] = [];
-    const read: Array<{ text: string | null; evidenceClass: WikiEvidenceClass | null }> = [];
+    const read: Array<{ text: string | null; evidenceClass: WikiEvidenceClass | null; landedMergeReceipt?: boolean }> = [];
     const before: Array<string | null> = [];
     for (const raw of rawOpSources(payload)) {
       const cited = raw as { kind: WikiSourceKind; ref?: string; session?: 'self'; seq?: number; quote?: string };
@@ -3102,13 +3226,31 @@ export class WikiService {
         quote: typeof cited.quote === 'string' ? cited.quote : null,
         ...handed,
       });
-      read.push({ text: handed.text, evidenceClass: found?.evidenceClass ?? null });
+      read.push({
+        text: handed.text,
+        evidenceClass: found?.evidenceClass ?? null,
+        landedMergeReceipt: found?.landedMergeReceipt === true,
+      });
       before.push(found ? readBeforeRevision4({ kind: cited.kind, eventType: found.eventType }, found.text) : null);
+    }
+    const evidence = promptedBy === null
+      ? evidenceOf(read)
+      : promptedEvidenceOf(read, await this.promptedNote(reader, ownerId, promptedBy, literals));
+    // Admissible DB-only grounding for negative ops (retire/supersede): verified owner_words or a
+    // landed merge_receipt whose text was actually read, and only when the op's evidence is readable.
+    let dbGrounding: Exclude<WikiNegativeGrounding, 'origin_main'> | null = null;
+    if (evidence === 'readable') {
+      if (read.some((item) => hasText(item.text) && item.evidenceClass === 'owner_words')) {
+        dbGrounding = 'owner_words';
+      } else if (read.some((item) => hasText(item.text) && item.landedMergeReceipt === true)) {
+        dbGrounding = 'merge_receipt';
+      }
     }
     return {
       sources,
-      evidence: promptedBy === null ? evidenceOf(read) : promptedEvidenceOf(read, await this.promptedNote(reader, ownerId, promptedBy, literals)),
+      evidence,
       evidenceBeforeRevision4: before.some(hasText) ? 'readable' : 'unreadable',
+      dbGrounding,
     };
   }
 
@@ -3216,9 +3358,15 @@ export class WikiService {
     principal: WikiPrincipal,
     spaceId: string,
     proposer: { sessionId: string | null; jobId: string | null },
+    opName: string,
   ): Promise<boolean> {
     if (!(await this.adoptingJob(tx, principal, spaceId))) return false;
-    if (proposer.sessionId !== null) return this.adoptable(tx, principal, proposer.sessionId);
+    if (proposer.sessionId !== null) {
+      // Negative ops (retire/supersede) that require origin/main snapshot verification are verified by
+      // the space's maintain job even while the proposing session is still active.
+      if (opName === 'retire' || opName === 'supersede') return true;
+      return this.adoptable(tx, principal, proposer.sessionId);
+    }
     if (proposer.jobId === null || proposer.jobId === principal.jobId) return false;
     return (await tx.wikiJob.count({ where: { id: proposer.jobId, ownerId: principal.ownerId, spaceId, state: { in: [...ENDED_JOB] } } })) === 1;
   }
@@ -3286,7 +3434,7 @@ export class WikiService {
     principal: WikiPrincipal,
     spaceId: string,
     verdicts: unknown,
-    options: { adopt?: boolean } = {},
+    options: { adopt?: boolean; originMainEvidence?: boolean } = {},
   ): Promise<{ spaceId: string; mode: WikiReviewMode; outcomes: WikiVerificationOutcome[] }> {
     const space = await this.requireSpace(principal.ownerId, spaceId);
     if (!Array.isArray(verdicts) || verdicts.length === 0) {
@@ -3306,7 +3454,7 @@ export class WikiService {
         const verdict = verdictInput(raw, index);
         const done = await withTransactionRetry(
           this.prisma,
-          (tx) => this.applyVerdict(tx, principal, space.id, verdict, literals, options.adopt === true),
+          (tx) => this.applyVerdict(tx, principal, space.id, verdict, literals, options.adopt === true, options.originMainEvidence === true),
           loggedRetry(this.logger, 'wiki.recordVerifications'),
         );
         outcomes.push(done.outcome);
@@ -3348,6 +3496,7 @@ export class WikiService {
     verdict: VerdictInput,
     literals: readonly string[],
     adopt = false,
+    originMainEvidence = false,
   ): Promise<{ outcome: WikiVerificationOutcome; trip: VerificationTrip | null; wrote: boolean }> {
     const ownerId = principal.ownerId;
     const opId = toUuid(verdict.opId);
@@ -3380,7 +3529,7 @@ export class WikiService {
       },
     });
     if (adopt && adoptsAsJob(principal)) {
-      if (!op || !(await this.adoptableByJob(tx, principal, spaceId, op.changeset))) {
+      if (!op || !(await this.adoptableByJob(tx, principal, spaceId, op.changeset, op.op))) {
         throw new VerdictRefusal(404, 'no op of an ended session or an ended run waits for a verdict in this space by that id: '
           + "the space's maintenance run reports for the ops its adoption list gave, by their opId");
       }
@@ -3398,7 +3547,7 @@ export class WikiService {
         return {
           outcome: {
             opId: op.id,
-            status: verdictStatus(op.verificationVerdict as WikiVerificationVerdict, op.decision, verdictDuplicated(op)),
+            status: verdictStatus(op.op, op.verificationVerdict as WikiVerificationVerdict, op.decision, verdictDuplicated(op)),
             verdict: verdict.verdict,
             entryId: duplicateOf ?? op.resultEntryId ?? op.entryId,
             replayed: true,
@@ -3444,95 +3593,162 @@ export class WikiService {
       changesetOpId: op.id,
     };
     // What the verifier could read decides how far its verdict reaches, and the server reads it here
-    // rather than taking the verifier's word (contract `reviewModes.verification.evidence`): with no
-    // source readable, whatever it said leaves the op no more than unreviewed and is not counted; with
-    // only a note's words to read, or an op that came from a note with no first-hand source for it, its
-    // supported is no more than unreviewed and it counts; and a tainted op is never more than unreviewed,
-    // its duplicate adding nothing (`floors.taintedWaits`).
-    const { evidence } = await this.verifierSources(tx, ownerId, op.changeset.sessionId, payload, literals, op.promptedBy);
-    let effect = wikiVerdictEffect({ verdict: verdict.verdict, tainted: op.tainted, evidence });
-    // An adopted add waited while the space moved on: the entry a later op made of the very same content
-    // is the one it duplicates, whatever its verdict would have applied (`verification.adoption.twin`).
-    const twin = adopt && effect.trust !== null && op.op === 'add' && op.resultEntryId
-      ? await this.liveTwin(tx, ownerId, spaceId, op.resultEntryId)
-      : null;
-    if (twin !== null) effect = wikiVerdictEffect({ verdict: 'duplicate', tainted: op.tainted, evidence });
-    const trust = effect.trust;
-    /** The entry this op duplicates: the one its verdict names, or its adopted twin. */
-    const duplicated = duplicateOf ?? twin;
+    // rather than taking the verifier's word (contract `reviewModes.verification.evidence`).
+    const { evidence: dbEvidence, dbGrounding } = await this.verifierSources(tx, ownerId, op.changeset.sessionId, payload, literals, op.promptedBy);
+    const isNegative = op.op === 'retire' || op.op === 'supersede';
+    let evidence: WikiVerificationEvidence = dbEvidence;
+    let trust: 'auto' | 'unreviewed' | null;
+    let counted: boolean;
+    let duplicated: string | null = null;
     let status: 'applied' | 'rejected' | 'reinforced' | 'conflict';
     let decision: 'auto_applied' | 'pending' | 'rejected' | 'conflict';
     let decisionReason: WikiRejectReason | null = null;
     let resultRevision = op.resultRevision;
     let spotCheck = false;
     let reinforced: boolean | undefined;
-    if (trust !== null) {
-      let applied = false;
-      if (op.op === 'add' && op.resultEntryId) {
-        await this.applyOp(tx, ownerId, spaceId, {
-          op: 'promote', entryId: op.resultEntryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted, promotedTrust: trust,
-        }, author);
-        applied = true;
-      } else if (op.op === 'amend' && op.entryId) {
-        // The floors again, at the moment it applies: the entry may have moved, or passed into the
-        // owner's hands, while its op waited — and then the machine does not change it.
-        const target = await this.ownEntryById(tx, ownerId, op.entryId);
+
+    if (isNegative) {
+      // Negative ops (retire/supersede) NEVER reuse add/amend's wikiVerdictEffect, which auto-applies
+      // unreadable/unsupported and partial ops as unreviewed. They require dedicated
+      // wikiNegativeVerdictApplies: verdict === 'supported', not tainted, readable evidence, and
+      // admissible grounding (origin/main snapshot, landed merge_receipt, or verified owner_words).
+      const hasOriginMain = originMainEvidence && principal.authorKind === 'system';
+      const grounding: WikiNegativeGrounding | null = hasOriginMain ? 'origin_main' : dbGrounding;
+      evidence = hasOriginMain ? 'readable' : dbEvidence;
+      const neg = wikiNegativeVerdictApplies({
+        verdict: verdict.verdict,
+        tainted: op.tainted,
+        evidence,
+        grounding,
+      });
+      trust = neg.trust;
+      counted = neg.counted;
+      if (neg.apply && trust !== null) {
+        let applied = false;
+        const target = op.entryId ? await this.ownEntryById(tx, ownerId, op.entryId) : null;
         const floor = target ? await this.reviewTarget(tx, ownerId, target) : null;
-        if (target && floor && target.currentRevision === op.baseRevision && floor.machineWritten && !floor.ownerVouched) {
-          const sources = await this.sourcesOfOp(tx, ownerId, op.changeset.sessionId, payload, op.id);
-          try {
-            const written = await this.applyOp(tx, ownerId, spaceId, {
-              op: 'amend', entryId: op.entryId, draft: null, changes: null, payload, sources, tainted: op.tainted, trustAfter: trust,
+        const validTarget = target !== null
+          && floor !== null
+          && target.currentRevision === op.baseRevision
+          && floor.machineWritten
+          && !floor.ownerVouched;
+        if (validTarget) {
+          if (op.op === 'retire' && op.entryId) {
+            await this.applyOp(tx, ownerId, spaceId, {
+              op: 'retire', entryId: op.entryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted,
             }, author);
-            resultRevision = written.revision;
             applied = true;
-          } catch (error) {
-            if (!(error instanceof WikiConflict)) throw error;
+          } else if (op.op === 'supersede' && op.resultEntryId) {
+            await this.applyOp(tx, ownerId, spaceId, {
+              op: 'promote', entryId: op.resultEntryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted, promotedTrust: trust,
+            }, author);
+            applied = true;
           }
         }
-      }
-      if (applied) {
-        // Automatic's spot check, when its owner asked for any: one in every block of the ops its
-        // verdicts apply, by position, exactly as Tiered draws one in every block of ten.
-        spotCheck = settings.automaticSpotChecks && isSpotCheckDraw(
-          spaceId,
-          await tx.wikiChangesetOp.count({ where: { ownerId, appliedByMode: { not: null }, changeset: { spaceId } } }),
-          WIKI_REVIEW_RULES.automaticSpotCheckEvery,
-        );
-        status = 'applied';
-        decision = spotCheck ? 'pending' : 'auto_applied';
+        if (applied) {
+          status = 'applied';
+          decision = 'auto_applied';
+        } else {
+          // Target moved, left active, or passed into Vouched Tier while waiting: reject proposed
+          // successor on supersede so zero proposed rows leak.
+          if (op.op === 'supersede' && op.resultEntryId) {
+            await this.applyOp(tx, ownerId, spaceId, {
+              op: 'reject', entryId: op.resultEntryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted,
+            }, author);
+          }
+          status = 'conflict';
+          decision = 'conflict';
+        }
       } else {
-        status = 'conflict';
-        decision = 'conflict';
+        if (op.op === 'supersede' && op.resultEntryId) {
+          await this.applyOp(tx, ownerId, spaceId, {
+            op: 'reject', entryId: op.resultEntryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted,
+          }, author);
+        }
+        status = 'rejected';
+        decision = 'rejected';
+        decisionReason = verdict.verdict === 'duplicate' ? 'duplicate' : 'not_true';
       }
     } else {
-      // Unsupported or a duplicate: the op is rejected as a new claim, and an add's lineage with it —
-      // a counter-example the next similar[] shows with its reason.
-      if (op.op === 'add' && op.resultEntryId) {
-        await this.applyOp(tx, ownerId, spaceId, {
-          op: 'reject', entryId: op.resultEntryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted,
-        }, author);
-      }
-      decision = 'rejected';
-      if (duplicated === null) {
-        status = 'rejected';
-        decisionReason = 'not_true';
-      } else {
-        status = 'reinforced';
-        decisionReason = 'duplicate';
-        // What it cited is kept, on the entry it duplicates — unless the owner reviews every reinforce,
-        // or a session that read the web cited it.
-        reinforced = effect.reinforce && settings.autoAcceptReinforce !== false;
-        if (reinforced) {
-          const lineage = op.op === 'add' && op.resultEntryId
-            ? await tx.wikiEntryRevision.findFirst({ where: { entryId: op.resultEntryId, ownerId, revision: 1 }, select: { id: true } })
-            : null;
-          const sources = lineage
-            ? await this.sourcesOfRevision(tx, ownerId, lineage.id)
-            : await this.sourcesOfOp(tx, ownerId, op.changeset.sessionId, payload, op.id);
+      let effect = wikiVerdictEffect({ verdict: verdict.verdict, tainted: op.tainted, evidence });
+      // An adopted add waited while the space moved on: the entry a later op made of the very same content
+      // is the one it duplicates, whatever its verdict would have applied (`verification.adoption.twin`).
+      const twin = adopt && effect.trust !== null && op.op === 'add' && op.resultEntryId
+        ? await this.liveTwin(tx, ownerId, spaceId, op.resultEntryId)
+        : null;
+      if (twin !== null) effect = wikiVerdictEffect({ verdict: 'duplicate', tainted: op.tainted, evidence });
+      trust = effect.trust;
+      counted = effect.counted;
+      /** The entry this op duplicates: the one its verdict names, or its adopted twin. */
+      duplicated = duplicateOf ?? twin;
+      if (trust !== null) {
+        let applied = false;
+        if (op.op === 'add' && op.resultEntryId) {
           await this.applyOp(tx, ownerId, spaceId, {
-            op: 'reinforce', entryId: duplicated, draft: null, changes: null, payload, sources, tainted: op.tainted,
+            op: 'promote', entryId: op.resultEntryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted, promotedTrust: trust,
           }, author);
+          applied = true;
+        } else if (op.op === 'amend' && op.entryId) {
+          // The floors again, at the moment it applies: the entry may have moved, or passed into the
+          // owner's hands, while its op waited — and then the machine does not change it.
+          const target = await this.ownEntryById(tx, ownerId, op.entryId);
+          const floor = target ? await this.reviewTarget(tx, ownerId, target) : null;
+          if (target && floor && target.currentRevision === op.baseRevision && floor.machineWritten && !floor.ownerVouched) {
+            const sources = await this.sourcesOfOp(tx, ownerId, op.changeset.sessionId, payload, op.id);
+            try {
+              const written = await this.applyOp(tx, ownerId, spaceId, {
+                op: 'amend', entryId: op.entryId, draft: null, changes: null, payload, sources, tainted: op.tainted, trustAfter: trust,
+              }, author);
+              resultRevision = written.revision;
+              applied = true;
+            } catch (error) {
+              if (!(error instanceof WikiConflict)) throw error;
+            }
+          }
+        }
+        if (applied) {
+          // Automatic's spot check, when its owner asked for any: one in every block of the ops its
+          // verdicts apply, by position, exactly as Tiered draws one in every block of ten.
+          spotCheck = settings.automaticSpotChecks && isSpotCheckDraw(
+            spaceId,
+            await tx.wikiChangesetOp.count({ where: { ownerId, appliedByMode: { not: null }, changeset: { spaceId } } }),
+            WIKI_REVIEW_RULES.automaticSpotCheckEvery,
+          );
+          status = 'applied';
+          decision = spotCheck ? 'pending' : 'auto_applied';
+        } else {
+          status = 'conflict';
+          decision = 'conflict';
+        }
+      } else {
+        // Unsupported or a duplicate: the op is rejected as a new claim, and an add's lineage with it —
+        // a counter-example the next similar[] shows with its reason.
+        if (op.op === 'add' && op.resultEntryId) {
+          await this.applyOp(tx, ownerId, spaceId, {
+            op: 'reject', entryId: op.resultEntryId, draft: null, changes: null, payload, sources: [], tainted: op.tainted,
+          }, author);
+        }
+        decision = 'rejected';
+        if (duplicated === null) {
+          status = 'rejected';
+          decisionReason = 'not_true';
+        } else {
+          status = 'reinforced';
+          decisionReason = 'duplicate';
+          // What it cited is kept, on the entry it duplicates — unless the owner reviews every reinforce,
+          // or a session that read the web cited it.
+          reinforced = effect.reinforce && settings.autoAcceptReinforce !== false;
+          if (reinforced) {
+            const lineage = op.op === 'add' && op.resultEntryId
+              ? await tx.wikiEntryRevision.findFirst({ where: { entryId: op.resultEntryId, ownerId, revision: 1 }, select: { id: true } })
+              : null;
+            const sources = lineage
+              ? await this.sourcesOfRevision(tx, ownerId, lineage.id)
+              : await this.sourcesOfOp(tx, ownerId, op.changeset.sessionId, payload, op.id);
+            await this.applyOp(tx, ownerId, spaceId, {
+              op: 'reinforce', entryId: duplicated, draft: null, changes: null, payload, sources, tainted: op.tainted,
+            }, author);
+          }
         }
       }
     }
@@ -3560,7 +3776,7 @@ export class WikiService {
     await this.settleChangeset(tx, ownerId, op.changesetId);
     // Only a rejection the verifier could read its way to counts toward the fallback: an unsupported
     // verdict about records it could not read rejected nothing.
-    const trip = status === 'rejected' && effect.counted ? await this.tripIfUnsupported(tx, ownerId, spaceId) : null;
+    const trip = status === 'rejected' && counted ? await this.tripIfUnsupported(tx, ownerId, spaceId) : null;
     return {
       outcome: {
         opId: op.id,
@@ -4795,15 +5011,27 @@ export class WikiService {
       };
       const affected = await tx.wikiChangesetOp.findMany({
         where,
-        select: { changesetId: true },
-        distinct: ['changesetId'],
+        select: { id: true, op: true, resultEntryId: true, changesetId: true, tainted: true },
       });
       if (affected.length === 0) return;
       await tx.wikiChangesetOp.updateMany({
         where,
         data: { decision: 'withdrawn', decidedAt: new Date() },
       });
-      for (const { changesetId } of affected) {
+      for (const row of affected) {
+        if (row.op === 'supersede' && row.resultEntryId && row.resultEntryId !== entryId) {
+          await this.applyOp(tx, ownerId, spaceId, {
+            op: 'reject',
+            entryId: row.resultEntryId,
+            draft: null,
+            changes: null,
+            payload: {},
+            sources: [],
+            tainted: row.tainted,
+          }, { ...author, changesetOpId: row.id });
+        }
+      }
+      for (const changesetId of new Set(affected.map((row) => row.changesetId))) {
         await this.settleChangeset(tx, ownerId, changesetId);
       }
     };
@@ -5367,6 +5595,8 @@ export class WikiService {
     locator?: Record<string, unknown>;
     tainted: boolean;
     ownerWords: boolean;
+    /** True when this source is a `merge_receipt` whose result landed (`MERGED` or `ALREADY_MERGED`). */
+    landedMergeReceipt?: boolean;
     sessionId: string | null;
     /** Where the record's words came from (`wikiEvidenceClass`); null for a calling session's turn or call not stored yet. */
     evidenceClass: WikiEvidenceClass | null;
@@ -5562,6 +5792,7 @@ export class WikiService {
           text: mergeReceiptText(receipt),
           tainted: false,
           ownerWords: false,
+          landedMergeReceipt: resultLanded(receipt.result as MergeReceiptResult),
           sessionId: receipt.sessionId,
           evidenceClass: wikiEvidenceClass({ kind: 'merge_receipt' }),
         };
@@ -5672,9 +5903,9 @@ export class WikiService {
     return generating !== null;
   }
 
-  /** Was this session reading the web? A tool call that fetched or searched is the mark (§4.1 step 9). */
+  /** Was this session reading the web? A tool call that fetched, searched, or drove a browser is the mark (§4.1 step 9). */
   private async sessionWasTainted(tx: Tx, sessionId: string): Promise<boolean> {
-    const [call] = await listToolCalls(tx, [sessionId], { names: ['WebFetch', 'WebSearch', 'webSearch'], limit: 1 });
+    const [call] = await listToolCalls(tx, [sessionId], { nameMatches: WIKI_WEB_TAINT_TOOL_REGEX, limit: 1 });
     return call !== undefined;
   }
 
@@ -5759,8 +5990,11 @@ export class WikiService {
   ): Promise<WikiSimilar[]> {
     const text = neighbourText(draft);
     if (text === '') return [];
-    // The five first, and a rejection's reason only for them: the reason is a lookup per row, and it
-    // belongs to what is returned, not to every entry the trigram index lets through to its recheck.
+    const retiredSince = new Date(Date.now() - WIKI_RETIRED_COUNTER_EXAMPLE_DAYS * 86_400_000);
+    // The five first, and a rejection's or retirement's reason only for them: the reason is a lookup per
+    // row, and it belongs to what is returned, not to every entry the trigram index lets through to its recheck.
+    // Retired entries from the last 90 days are included with their retirement rationale as anti-reingestion
+    // counter-examples; older retired entries are excluded.
     //
     // The draft's text reaches the planner as an InitPlan's output, `(SELECT $n::text)`, rather than
     // as a constant. Given a constant, the planner prices `%` by running it against every value in
@@ -5778,7 +6012,17 @@ export class WikiService {
                 FROM "wiki_changeset_op" o
                WHERE o."result_entry_id" = n."id" AND o."decision" = 'rejected'
                ORDER BY o."decided_at" DESC NULLS LAST
-               LIMIT 1) AS "rejectedReason"
+               LIMIT 1) AS "rejectedReason",
+             CASE WHEN n."status" = 'retired' THEN
+               (SELECT NULLIF(btrim(o."payload"->>'reason'), '')
+                  FROM "wiki_changeset_op" o
+                 WHERE o."entry_id" = n."id"
+                   AND o."owner_id" = ${ownerId}::uuid
+                   AND o."op" = 'retire'
+                   AND o."decision" IN ('accepted', 'edited', 'auto_applied')
+                 ORDER BY o."decided_at" DESC NULLS LAST, o."id" DESC
+                 LIMIT 1)
+             END AS "retiredReason"
         FROM (
           SELECT e."id", e."kind", e."title", e."status", e."trust", e."recorded_at" AS "recordedAt",
                  similarity(wiki_entry_search_text(e."title", e."summary", e."aliases", e."fields"), (SELECT ${text}::text))::float8 AS "score"
@@ -5786,6 +6030,7 @@ export class WikiService {
            WHERE e."owner_id" = ${ownerId}::uuid
              AND e."space_id" = ${spaceId}::uuid
              AND (${exclude}::uuid IS NULL OR e."id" <> ${exclude}::uuid)
+             AND (e."status" <> 'retired' OR e."retired_at" >= ${retiredSince})
              AND wiki_entry_search_text(e."title", e."summary", e."aliases", e."fields") % (SELECT ${text}::text)
            ORDER BY "score" DESC, e."recorded_at" DESC
            LIMIT 5
@@ -5901,6 +6146,7 @@ export class WikiService {
     ownerId: string,
     target: EntryRow,
   ): Promise<{ ownerVouched: boolean; machineWritten: boolean }> {
+    if (target.kind === 'principle') return { ownerVouched: true, machineWritten: false };
     const machineWritten = target.status === 'active' && WIKI_MACHINE_TRUST.includes(target.trust as WikiTrust);
     if (target.trust === 'owner' || target.trust === 'confirmed') return { ownerVouched: true, machineWritten };
     const ownerRevisions = await tx.wikiEntryRevision.count({ where: { entryId: target.id, ownerId, authorKind: 'owner' } });
@@ -6598,12 +6844,16 @@ function verdictDuplicated(op: { decisionReason: string | null; decidedAt: Date 
 
 /** What a verdict recorded earlier did, for its replay. */
 function verdictStatus(
+  op: string,
   verdict: WikiVerificationVerdict,
   decision: string,
   duplicated: boolean,
 ): 'applied' | 'rejected' | 'reinforced' | 'conflict' {
-  if (verdict === 'duplicate' || duplicated) return 'reinforced';
   if (decision === 'conflict') return 'conflict';
+  if (op === 'retire' || op === 'supersede') {
+    return decision === 'rejected' ? 'rejected' : 'applied';
+  }
+  if (verdict === 'duplicate' || duplicated) return 'reinforced';
   // An unsupported verdict about records nobody could read applied its op as unreviewed.
   return verdict === 'unsupported' && decision === 'rejected' ? 'rejected' : 'applied';
 }
