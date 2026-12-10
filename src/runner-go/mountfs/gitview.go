@@ -1060,8 +1060,7 @@ func allowedSandboxGitConfigKey(section, subsection, variable string) bool {
 		case "repositoryformatversion", "filemode", "ignorecase", "precomposeunicode",
 			"symlinks", "autocrlf", "eol", "safecrlf", "quotepath", "longpaths",
 			"sparsecheckout", "sparsecheckoutcone", "abbrev", "logallrefupdates",
-			"trustctime", "checkstat", "hidedotfiles", "protecthfs", "protectntfs",
-			"splitindex":
+			"hidedotfiles", "protecthfs", "protectntfs", "splitindex":
 			return true
 		}
 	case "extensions":
@@ -1122,9 +1121,15 @@ func allowedSandboxGitConfigKey(section, subsection, variable string) bool {
 	return false
 }
 
+// renderFilteredGitConfig always sets core.checkStat=minimal and core.trustctime=false (the
+// repository's own values are dropped by the allowlist). The index's stat data was recorded on the
+// runner, and the mount cannot reproduce its ctime, inode, device or owner; the sandbox cannot
+// rewrite the index either. With the default checks, every `git status` would see every tracked
+// file as changed and re-hash it through the mount. Minimal compares only whole-second mtime and
+// size, which the mount reports exactly as the runner's files have them.
 func renderFilteredGitConfig(entries []gitCfgEntry) []byte {
 	var b strings.Builder
-	b.WriteString("[core]\n\tbare = false\n")
+	b.WriteString("[core]\n\tbare = false\n\tcheckstat = minimal\n\ttrustctime = false\n")
 	curSection := "core"
 	curSub := ""
 	for _, e := range entries {
