@@ -68,6 +68,16 @@ type remoteSubagentRecord struct {
 // remoteSubagentKeep is how long an ended remote run's conversation is kept after its last run for a resume.
 const remoteSubagentKeep = 7 * 24 * time.Hour
 
+// maxRetainedRemoteSubagents caps how many idle ended remote SubAgent conversations a roomy disk keeps, oldest
+// last-used evicted first, so an unconfigured disk floor or high run volume inside 7 days stays bounded.
+const maxRetainedRemoteSubagents = 64
+
+// orphanRemoteSubagentGrace protects a freshly created <runId>/ directory before its run.json is written.
+const orphanRemoteSubagentGrace = 10 * time.Minute
+
+// remoteSubagentGCMu serializes recoverRemoteSubagents, scheduled sweeps, and makeRoom sweeps.
+var remoteSubagentGCMu sync.Mutex
+
 // readRemoteSubagentRecord reads the record a remote run left in its directory.
 func readRemoteSubagentRecord(runID string) (remoteSubagentRecord, bool) {
 	var rec remoteSubagentRecord
@@ -442,36 +452,169 @@ func cleanupFinishedRemoteSubagent(dir string, rec remoteSubagentRecord) {
 	}
 }
 
-// gcRemoteSubagentConversations removes the ended remote runs' directories nothing will resume: ended, last written
-// longer than remoteSubagentKeep ago, and holding no state a kept or running run's conversation uses.
-func gcRemoteSubagentConversations(now time.Time) {
-	entries, err := os.ReadDir(remoteSubagentsDir())
+type remoteSubagentMember struct {
+	dir     string
+	rec     remoteSubagentRecord
+	hasRec  bool
+	touched time.Time
+}
+
+type remoteSubagentGroup struct {
+	root       string
+	members    []remoteSubagentMember
+	live       bool
+	lastActive time.Time
+}
+
+// evictRemoteSubagentGroup removes every directory belonging to one conversation group, pointer directories before the
+// state-owning root, crediting storage for each removed directory and unregistering any leftover git worktrees.
+func evictRemoteSubagentGroup(g *remoteSubagentGroup, storage *checkoutStorage, reason string) {
+	members := append([]remoteSubagentMember(nil), g.members...)
+	sort.Slice(members, func(i, j int) bool {
+		iRoot := sameCanonicalPath(members[i].dir, g.root)
+		jRoot := sameCanonicalPath(members[j].dir, g.root)
+		if iRoot != jRoot {
+			return !iRoot
+		}
+		return members[i].dir < members[j].dir
+	})
+	workDirRoots := map[string][]string{}
+	for _, m := range members {
+		if m.hasRec && !m.rec.InPlace && m.rec.Tree != "" && lstatRealDir(m.rec.Tree) {
+			teardownWorktreeProcesses(m.rec.Tree)
+		}
+		if m.hasRec && m.rec.WorkDir != "" {
+			workDirRoots[m.rec.WorkDir] = append(workDirRoots[m.rec.WorkDir], m.dir)
+		}
+		removal := storage.removing(m.dir)
+		if removeAllForce(m.dir) == nil {
+			removal.done()
+			logln("gc: removed the conversation of remote SubAgent", filepath.Base(m.dir), "—", reason)
+		}
+	}
+	for wd, roots := range workDirRoots {
+		unregisterRemoteSubagentWorktrees(wd, roots...)
+	}
+}
+
+// gcRemoteSubagentConversations reconciles ~/.orbit/remote-subagents:
+//   - Groups entries by shared conversation root (filepath.Dir(rec.StateDir) when inside remoteSubagentsDir(), else
+//     the entry's own directory) and protects any group that is live in memory, has a non-ended member, or holds a
+//     recent unreadable/missing run.json.
+//   - Step A (TTL + count cap): evicts non-live groups past remoteSubagentKeep and oldest surplus past
+//     maxRetainedRemoteSubagents.
+//   - Step B (idle prune): prunes stray/non-conversation files (including Antigravity brain/*/scratch and pre-upgrade
+//     leaks) from remaining non-live groups before evicting conversations.
+//   - Step C (disk pressure): refreshes pressure via pressure.again() and evicts remaining non-live groups oldest
+//     last-used first until back above the floor.
+func gcRemoteSubagentConversations(now time.Time, pressure worktreeGCPressure) {
+	remoteSubagentGCMu.Lock()
+	defer remoteSubagentGCMu.Unlock()
+
+	base := remoteSubagentsDir()
+	entries, err := os.ReadDir(base)
 	if err != nil {
 		return
 	}
-	keep := map[string]bool{}
-	var ended []string
+	basePrefixes := canonicalPathSpellings(base)
+	active := remoteSubagents.activeRootDirs()
+
+	groupsByRoot := map[string]*remoteSubagentGroup{}
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		dir := filepath.Join(remoteSubagentsDir(), entry.Name())
-		info, err := os.Stat(filepath.Join(dir, "run.json"))
+		dir := filepath.Clean(filepath.Join(base, entry.Name()))
+		info, statErr := os.Stat(filepath.Join(dir, "run.json"))
 		rec, ok := readRemoteSubagentRecord(entry.Name())
-		if err != nil || !ok || !rec.Ended || now.Sub(info.ModTime()) < remoteSubagentKeep {
-			keep[dir] = true
-			if ok && rec.StateDir != "" {
-				keep[filepath.Dir(rec.StateDir)] = true
+
+		root := dir
+		if ok && rec.StateDir != "" {
+			cand := filepath.Clean(filepath.Dir(rec.StateDir))
+			if pathStrictlyUnder(cand, basePrefixes) {
+				root = cand
 			}
+		}
+
+		var touched time.Time
+		if statErr == nil {
+			touched = info.ModTime()
+		} else if dirInfo, err := entry.Info(); err == nil {
+			touched = dirInfo.ModTime()
+		}
+
+		memberLive := active[dir] || active[root] ||
+			(ok && !rec.Ended) ||
+			(!ok && (touched.IsZero() || now.Sub(touched) < orphanRemoteSubagentGrace))
+
+		g := groupsByRoot[root]
+		if g == nil {
+			g = &remoteSubagentGroup{root: root}
+			groupsByRoot[root] = g
+		}
+		g.members = append(g.members, remoteSubagentMember{dir: dir, rec: rec, hasRec: ok, touched: touched})
+		if memberLive {
+			g.live = true
+		}
+		if touched.After(g.lastActive) {
+			g.lastActive = touched
+		}
+	}
+
+	var idle []*remoteSubagentGroup
+	for _, g := range groupsByRoot {
+		if !g.live {
+			idle = append(idle, g)
+		}
+	}
+	sort.Slice(idle, func(i, j int) bool {
+		if !idle[i].lastActive.Equal(idle[j].lastActive) {
+			return idle[i].lastActive.Before(idle[j].lastActive)
+		}
+		return idle[i].root < idle[j].root
+	})
+
+	// Step A: TTL expiry and retention count cap.
+	kept := idle[:0]
+	for _, g := range idle {
+		if !g.lastActive.IsZero() && now.Sub(g.lastActive) >= remoteSubagentKeep {
+			evictRemoteSubagentGroup(g, pressure.storage, "expired")
 			continue
 		}
-		ended = append(ended, dir)
+		kept = append(kept, g)
 	}
-	for _, dir := range ended {
-		if !keep[dir] {
-			_ = os.RemoveAll(dir)
-			logln("gc: removed the conversation of remote SubAgent", filepath.Base(dir))
+	if surplus := len(kept) - maxRetainedRemoteSubagents; surplus > 0 {
+		for _, g := range kept[:surplus] {
+			evictRemoteSubagentGroup(g, pressure.storage, "over the retention cap")
 		}
+		kept = kept[surplus:]
+	}
+
+	// Step B: prune stray files and brain/*/scratch on remaining idle groups before evicting conversations.
+	for _, g := range kept {
+		workDirRoots := map[string][]string{}
+		for _, m := range g.members {
+			if pruneRemoteSubagentDir(m.dir, m.rec, pressure.storage) {
+				if m.hasRec && m.rec.WorkDir != "" {
+					workDirRoots[m.rec.WorkDir] = append(workDirRoots[m.rec.WorkDir], m.dir)
+				}
+			}
+		}
+		for wd, roots := range workDirRoots {
+			unregisterRemoteSubagentWorktrees(wd, roots...)
+		}
+	}
+
+	// Step C: disk-pressure eviction, refreshing pressure first so space freed by gcWorktrees and Steps A–B counts.
+	if len(kept) == 0 {
+		return
+	}
+	pressure = pressure.again()
+	for len(kept) > 0 && pressure.belowFloor() {
+		g := kept[0]
+		kept = kept[1:]
+		evictRemoteSubagentGroup(g, pressure.storage, "under the free-space floor")
+		pressure = pressure.again()
 	}
 }
 
@@ -564,6 +707,24 @@ func (h *remoteSubagentHost) releaseTree(tree string) {
 	h.mu.Lock()
 	delete(h.trees, tree)
 	h.mu.Unlock()
+}
+
+// activeRootDirs returns the cleaned paths under remoteSubagentsDir() that this process is currently claiming, hosting,
+// or reserving a tree/stateDir in (both h.runs and filepath.Dir(busy) for every busy in h.trees).
+func (h *remoteSubagentHost) activeRootDirs() map[string]bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	active := make(map[string]bool, len(h.runs)+len(h.trees))
+	for id := range h.runs {
+		active[filepath.Clean(remoteSubagentDir(id))] = true
+	}
+	for busy := range h.trees {
+		if busy == "" {
+			continue
+		}
+		active[filepath.Clean(filepath.Dir(busy))] = true
+	}
+	return active
 }
 
 // onHeartbeat acts on what one heartbeat said of the remote runs this runner is the target of: claims the new
@@ -713,7 +874,7 @@ func recoverRemoteSubagents(t *Transport) {
 			endRemoteSubagentRecord(dir, rec)
 		}
 	}
-	gcRemoteSubagentConversations(time.Now())
+	gcRemoteSubagentConversations(time.Now(), worktreeGCPressure{})
 }
 
 // runRemoteSubagent waits for a concurrency slot in pool, claims one remote run, and runs it to its reported end.
@@ -771,7 +932,7 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		prev, ok := readRemoteSubagentRecord(claim.ResumeOf)
 		if !ok || !prev.Ended || prev.EngineSession == "" {
 			return fail("this runner no longer has the conversation of the SubAgent it was to continue (an ended one's is" +
-				" kept for 7 days after its last run). Start a new SubAgent with the full brief instead.")
+				" kept for up to 7 days after its last run, while disk space allows). Start a new SubAgent with the full brief instead.")
 		}
 		if prev.InPlace != claim.InPlace {
 			return fail("its work directory has become or stopped being a git repository since that SubAgent ran, so its" +
