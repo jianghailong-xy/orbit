@@ -21,7 +21,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,7 +50,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
@@ -171,7 +169,6 @@ import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.navigation.*
 import io.orbitd.android.text.*
-import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.dismissKeyboardOnTap
 import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.ui.typingFold

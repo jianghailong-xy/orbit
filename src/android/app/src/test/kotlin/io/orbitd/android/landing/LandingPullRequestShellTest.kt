@@ -24,7 +24,6 @@ import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.SettingsScreen
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
-import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.reader.LandingPullRequestCard
 import io.orbitd.android.reader.LandingPullRequestEnv
 import io.orbitd.android.reader.LandingSessionModel
