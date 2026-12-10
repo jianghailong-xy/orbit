@@ -188,6 +188,7 @@ private struct MonospaceOutputViewer: View {
                     Text("Preview").tag(false)
                     Text("Source").tag(true)
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 168)
             }
