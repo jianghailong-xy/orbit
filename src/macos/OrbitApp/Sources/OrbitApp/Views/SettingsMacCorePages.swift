@@ -36,6 +36,7 @@ struct SettingsMacGeneralPage: View {
 
     var body: some View {
         SettingsMacPageBody {
+            LaunchAtLoginMacSection()
             newSessionsSection
             translationSection
             orchestrationSection
@@ -300,6 +301,70 @@ struct SettingsMacGeneralPage: View {
     private func saveTranslationAgentLanguage() {
         guard SessionTranslation.agentLanguage(model.user?.preferences) != translationAgentLanguage else { return }
         Task { await model.savePreferences(UpdatePreferencesRequest(translationAgentLanguage: translationAgentLanguage.rawValue)) }
+    }
+}
+
+/// macOS-only launch-at-login card backed by `SMAppService.mainApp`.
+private struct LaunchAtLoginMacSection: View {
+    @Environment(LaunchAtLoginModel.self) private var launchAtLogin
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var toggleBinding: Binding<Bool> {
+        Binding(
+            get: { launchAtLogin.isEnabled },
+            set: { launchAtLogin.setEnabled($0) }
+        )
+    }
+
+    var body: some View {
+        SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle) {
+            SettingsMacCard {
+                SettingsMacRow(
+                    title: LaunchAtLoginCopy.toggleTitle,
+                    description: launchAtLogin.canToggle ? LaunchAtLoginCopy.toggleHint : LaunchAtLoginCopy.unavailableHint,
+                    first: true
+                ) {
+                    SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)
+                        .accessibilityIdentifier(LaunchAtLoginCopy.toggleIdentifier)
+                        .disabled(!launchAtLogin.canToggle)
+                }
+
+                if launchAtLogin.showsApprovalNotice {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(LaunchAtLoginCopy.requiresApprovalNotice)
+                            .font(.orbitNote)
+                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(LaunchAtLoginCopy.openLoginItems) {
+                            launchAtLogin.openSystemSettings()
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+                    )
+                    .padding(.bottom, 12)
+                }
+
+                if let errorMessage = launchAtLogin.errorMessage {
+                    Text(errorMessage)
+                        .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                        .padding(.bottom, 12)
+                }
+            }
+        }
+        .onAppear { launchAtLogin.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                launchAtLogin.refresh()
+            }
+        }
     }
 }
 

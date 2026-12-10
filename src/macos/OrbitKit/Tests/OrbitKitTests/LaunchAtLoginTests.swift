@@ -1,0 +1,77 @@
+import Foundation
+import XCTest
+@testable import OrbitKit
+
+final class LaunchAtLoginTests: XCTestCase {
+    private struct SourceMissing: Error, CustomStringConvertible {
+        let path: String
+        var description: String { "\(path) was not found above this test file." }
+    }
+
+    private func repoSource(_ relative: String) throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try String(contentsOf: candidate, encoding: .utf8)
+            }
+            dir.deleteLastPathComponent()
+        }
+        throw SourceMissing(path: relative)
+    }
+
+    func testStatusToggleAndApprovalSemantics() {
+        XCTAssertTrue(LaunchAtLoginStatus.enabled.isOn)
+        XCTAssertTrue(LaunchAtLoginStatus.enabled.canToggle)
+        XCTAssertFalse(LaunchAtLoginStatus.enabled.showsApprovalNotice)
+
+        XCTAssertFalse(LaunchAtLoginStatus.notRegistered.isOn)
+        XCTAssertTrue(LaunchAtLoginStatus.notRegistered.canToggle)
+        XCTAssertFalse(LaunchAtLoginStatus.notRegistered.showsApprovalNotice)
+
+        // Pending approval stays switched on so the user can turn it back off or approve in System Settings.
+        XCTAssertTrue(LaunchAtLoginStatus.requiresApproval.isOn)
+        XCTAssertTrue(LaunchAtLoginStatus.requiresApproval.canToggle)
+        XCTAssertTrue(LaunchAtLoginStatus.requiresApproval.showsApprovalNotice)
+
+        for disabled in [LaunchAtLoginStatus.notFound, .unavailable] {
+            XCTAssertFalse(disabled.isOn)
+            XCTAssertFalse(disabled.canToggle)
+            XCTAssertFalse(disabled.showsApprovalNotice)
+        }
+    }
+
+    func testFailedMessageFormatsReason() {
+        XCTAssertEqual(
+            LaunchAtLoginCopy.failedMessage(enabling: true, reason: "Operation not permitted"),
+            "Couldn't enable launch at login: Operation not permitted"
+        )
+        XCTAssertEqual(
+            LaunchAtLoginCopy.failedMessage(enabling: false, reason: "  "),
+            "Couldn't disable launch at login."
+        )
+    }
+
+    func testMacAppWiresLaunchAtLoginAndExcludesModelFromIOS() throws {
+        let app = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/OrbitApp.swift")
+        XCTAssertTrue(app.contains("@State private var launchAtLogin = LaunchAtLoginModel()"))
+        XCTAssertTrue(app.contains(".environment(launchAtLogin)"))
+
+        let general = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacCorePages.swift")
+        XCTAssertTrue(general.contains("LaunchAtLoginMacSection()"))
+        XCTAssertTrue(general.contains("private struct LaunchAtLoginMacSection: View"))
+        XCTAssertTrue(general.contains("SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle)"))
+        XCTAssertTrue(general.contains("SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)"))
+        XCTAssertTrue(general.contains(".onAppear { launchAtLogin.refresh() }"))
+        XCTAssertTrue(general.contains(".onChange(of: scenePhase)"))
+
+        let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
+        XCTAssertTrue(shell.contains("case .general: SettingsMacGeneralPage()"))
+        XCTAssertTrue(shell.contains("LaunchAtLoginCopy.sectionTitle"))
+        XCTAssertTrue(shell.contains("LaunchAtLoginCopy.toggleTitle"))
+
+        let iosSpec = try repoSource("src/ios/project.yml")
+        XCTAssertTrue(iosSpec.contains("\"LaunchAtLoginModel.swift\""),
+                      "macOS-only SMAppService model must be excluded from the iOS target")
+    }
+}

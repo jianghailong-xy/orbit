@@ -105,7 +105,10 @@ struct SettingsMacSidebar: View {
     }
 
     @ViewBuilder private func group(_ title: String, pages: [SettingsMacPage]) -> some View {
-        let shown = pages.filter { matches($0.title) }
+        let shown = pages.filter {
+            matches($0.title)
+                || ($0 == .general && (matches(LaunchAtLoginCopy.sectionTitle) || matches(LaunchAtLoginCopy.toggleTitle)))
+        }
         if !shown.isEmpty {
             head(title)
             ForEach(shown) { item in

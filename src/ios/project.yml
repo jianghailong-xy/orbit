@@ -51,6 +51,7 @@ targets:
           - "OrbitApp.swift"
           - "MenuBarIcon.swift"
           - "HotKeyManager.swift"
+          - "LaunchAtLoginModel.swift"
           - "UpdaterModel.swift"
           - "RunnerControl.swift"
           - "Views/RunnerControlPane.swift"
