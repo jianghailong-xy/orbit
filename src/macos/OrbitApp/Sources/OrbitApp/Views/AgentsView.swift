@@ -699,7 +699,9 @@ struct AgentPanes: View {
         // The list heads itself as the web's does: name, view menu, New session, search (`macListHeader`).
         // No window-toolbar items: New session, the view menu (with New Folder… and the workspace's settings)
         // and search are that head's, where the web has them.
-        .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
+        // -7: the plain List's own top inset, which the web's list does not have, so the first day heading sits
+        // 37.5 under the search field's middle as the web's (parity runs 48482277262 and 48490407608).
+        .safeAreaInset(edge: .top, spacing: -7) { macListHeader }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
@@ -1055,10 +1057,9 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
-            // New session 2 under the 40pt head and the first day heading 37.5 under the search field's middle,
-            // as the web's (parity runs 48482277262 and 48490407608).
+            // New session 2 under the 40pt head, as the web's (parity run 48490407608).
             .padding(.top, 2)
-            .padding(.bottom, 1)
+            .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase)
     }
