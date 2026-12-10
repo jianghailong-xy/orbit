@@ -16,6 +16,8 @@ import (
 	"testing"
 
 	"github.com/coder/websocket"
+
+	"orbit/mountfs"
 )
 
 // Windows sandboxes on the runner (docs/windows-sandbox-design.md §7, §8): the pwsh job argv and its script, cp's
@@ -395,16 +397,20 @@ func TestWindowsSandboxLocalRefusals(t *testing.T) {
 	if err := runOrbitCLI([]string{"sandbox", "adb", "sbx-w"}, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.HasSuffix(err.Error(), sandboxWindowsADBMessage) {
 		t.Errorf("adb: %v", err)
 	}
-	err := runOrbitCLI([]string{"sandbox", "exec", "sbx-w", "--mount", "--", "dir"}, strings.NewReader(""), io.Discard, io.Discard)
-	var exit *cliExitError
-	if !errors.As(err, &exit) || exit.code != sandboxExecFailed || !strings.Contains(err.Error(), sandboxWindowsMountMessage) {
-		t.Errorf("exec --mount: %v", err)
-	}
-	if _, err := runSandboxTool(tr, "sess-1", "sandbox_mount", map[string]any{"id": "sbx-w"}); err == nil || !strings.Contains(err.Error(), sandboxWindowsMountMessage) {
-		t.Errorf("sandbox_mount: %v", err)
-	}
-	if _, err := runSandboxTool(tr, "sess-1", "sandbox_wake", map[string]any{"id": "sbx-w", "mount": mountRO}); err == nil || !strings.Contains(err.Error(), sandboxWindowsWakeMessage) {
-		t.Errorf("sandbox_wake with a mount: %v", err)
+	// A machine that serves no mount (a Mac) refuses one with its own words first, in the job service; the kind is
+	// read only where a mount could start.
+	if mountfs.Supported() == nil {
+		err := runOrbitCLI([]string{"sandbox", "exec", "sbx-w", "--mount", "--", "dir"}, strings.NewReader(""), io.Discard, io.Discard)
+		var exit *cliExitError
+		if !errors.As(err, &exit) || exit.code != sandboxExecFailed || !strings.Contains(err.Error(), sandboxWindowsMountMessage) {
+			t.Errorf("exec --mount: %v", err)
+		}
+		if _, err := runSandboxTool(tr, "sess-1", "sandbox_mount", map[string]any{"id": "sbx-w"}); err == nil || !strings.Contains(err.Error(), sandboxWindowsMountMessage) {
+			t.Errorf("sandbox_mount: %v", err)
+		}
+		if _, err := runSandboxTool(tr, "sess-1", "sandbox_wake", map[string]any{"id": "sbx-w", "mount": mountRO}); err == nil || !strings.Contains(err.Error(), sandboxWindowsWakeMessage) {
+			t.Errorf("sandbox_wake with a mount: %v", err)
+		}
 	}
 	f.mu.Lock()
 	if len(f.execs) != 0 || len(f.others) != 0 {
