@@ -196,8 +196,6 @@ struct SettingsHomeView: View {
         .task { await model.sharedLinks?.load() }
         .task { await model.accessTokens?.load() }
         .task { await model.loadGithub() }
-        // The terminals asking to be approved count toward Machines & models' row too.
-        .task { await model.ownerRequests?.loadTerminalRequests() }
         // Back from the system's Settings, where the card sends you: say what it is now.
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -398,7 +396,6 @@ private struct EditBadge: View {
 private struct SettingsMachinesSection: View {
     @Environment(AppModel.self) private var model
     @State private var addingRunner = false
-    @State private var terminalNow = Date()
 
     var body: some View {
         let runners = model.runners
@@ -407,12 +404,6 @@ private struct SettingsMachinesSection: View {
         let onboarding = runners?.loadState.hasLoaded == true
             ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners?.runners.count ?? 0)
             : nil
-        let terminals = Terminals.liveRequests(MachinesAndModelsLists(model).terminalRequests, now: terminalNow)
-        if !terminals.isEmpty {
-            MachinesAndModelsNeedsYouSection(items: [], terminals: terminals, ownerRequests: model.ownerRequests,
-                                             lit: model.terminalRequestToLight, onSaid: { model.showToast($0) },
-                                             open: { _ in })
-        }
         Section {
             if let onboarding {
                 ManagedRunnerBanner(display: onboarding, runnerID: status?.runnerId,
@@ -449,16 +440,15 @@ private struct SettingsMachinesSection: View {
                 }
             }
         }
-        .modifier(TerminalRequestsCurrent(now: $terminalNow))
     }
 
     /// Only an answer the server gave — never the empty list a model starts with: how many of the
     /// machines' lines the page's Needs you holds, or with none how many machines are online.
     private var machinesValue: (text: String, needsYou: Bool)? {
         guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
-        // A machine's own lines and the terminals waiting on its approval; a pool's lines are Providers'.
+        // A machine's own lines; a pool's lines are Providers'.
         let lists = MachinesAndModelsLists(model)
-        let needsYou = lists.attention.filter(\.isMachine).count + Terminals.liveRequests(lists.terminalRequests).count
+        let needsYou = lists.attention.filter(\.isMachine).count
         return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
     }
 }

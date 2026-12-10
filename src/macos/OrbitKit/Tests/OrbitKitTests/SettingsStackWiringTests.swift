@@ -215,8 +215,8 @@ final class SettingsStackWiringTests: XCTestCase {
         // between them, in amber while they hold anything — over lists the list reads for them, pools
         // and their people included.
         XCTAssertTrue(rows.contains(".foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)"))
-        // The Machines header counts a machine's own lines and the terminals waiting on approval; a pool's are Providers'.
-        XCTAssertTrue(list.contains("let needsYou = lists.attention.filter(\\.isMachine).count + Terminals.liveRequests(lists.terminalRequests).count"))
+        // The Machines header counts a machine's own lines; a pool's are Providers'.
+        XCTAssertTrue(list.contains("let needsYou = lists.attention.filter(\\.isMachine).count"))
         XCTAssertTrue(list.contains("SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners)"))
         XCTAssertTrue(list.contains("SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count)"))
         for read in [".task { await model.runners?.load() }", ".task { await model.agents?.reloadPools() }",
