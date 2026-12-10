@@ -350,6 +350,38 @@ describe('the SubAgent block', () => {
     act(() => (fg.querySelector('.chat-tool-row') as HTMLElement).click());
     expect(fg.querySelector('.chat-subagent-why')).toBeNull();
   });
+
+  it('draws a queued SubAgent with a queued chip, clock glyph, waiting line, and opened Stop detail', () => {
+    const queuedBg = run({
+      runId: 'run2',
+      toolUseId: 'toolu_bg',
+      background: true,
+      status: 'RUNNING',
+      endedAt: null,
+      workspaceName: 'orbit-ws05',
+      slotWait: {
+        runnerName: 'orbit-ws05',
+        active: 2,
+        limit: 2,
+        position: 1,
+        queuedTotal: 2,
+        since: '2026-11-11T10:00:00.000Z',
+      },
+    });
+    render([FG, queuedBg]);
+    const bg = card(5);
+    expect(bg.classList.contains('is-queued')).toBe(true);
+    expect(text(bg.querySelector('.chat-subagent-end-chip.is-queued'))).toBe('queued');
+    expect(bg.querySelector('.chat-tool-status.queued')).not.toBeNull();
+    expect(bg.querySelector('.chat-tool-status.running')).toBeNull();
+    expect(text(bg.querySelector('.chat-subagent-slot-wait-text'))).toBe(
+      'Waiting for a free slot on orbit-ws05 (2/2) · #1 in queue',
+    );
+    // Open the card -> detail block explains the FIFO wait.
+    act(() => (bg.querySelector('.chat-tool-row') as HTMLElement).click());
+    expect(text(bg.querySelector('.chat-subagent-slot-detail-head'))).toContain('Waiting for a free slot on orbit-ws05');
+    expect(text(bg.querySelector('.chat-subagent-slot-detail-body'))).toContain('2 of 2 slots are in use · #1 in FIFO queue');
+  });
 });
 
 describe('subagentRuns helpers', () => {

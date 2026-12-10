@@ -2270,13 +2270,15 @@ private struct TaskDetailContent: View {
 
     /// `Agent orbit-develop · Engine Claude Code · Provider … · Model …`, labels in grey.
     private func envelopeLine(_ task: TaskItem) -> Text {
+        let pin = runPin(task)
+        let inheritedModel = pin.runsWithModel.map { runModelName($0, task) }
         let pairs: [(String, String)] = [
             ("Agent", task.assignee?.name ?? "Unassigned"),
-            (TaskDetailCopy.engineLabel, ProviderEngines.cliName(runPin(task).runEngine)),
+            (TaskDetailCopy.engineLabel, ProviderEngines.cliName(pin.runEngine)),
             (TaskDetailCopy.providerLabel, providerSummary(task)),
             (TaskDetailCopy.modelLabel, task.model.map { runModelName($0, task) }
                 ?? (smartSelection
-                    ? TaskDetailCopy.smartSelectionPlaceholder : "Provider default")),
+                    ? TaskDetailCopy.smartSelectionPlaceholder : inheritedModel ?? "Provider default")),
         ]
         return pairs.enumerated().reduce(Text("")) { line, entry in
             let (index, pair) = entry
@@ -2641,8 +2643,11 @@ private struct TaskDetailContent: View {
             catalog: model.agents?.modelCatalog(for: assigneeAgent(task)?.runnerId),
             configured: pinConfigured)
         // Unpinned with the account's smart selection on, each run's model is picked for it.
+        // Otherwise a task in a coordinated project inherits its coordinator's model by default.
+        let inheritedModel = pin.runsWithModel.map { runModelName($0, task) }
         let unpinned = smartSelection
-            ? TaskDetailCopy.smartSelectionPlaceholder : "Provider default"
+            ? TaskDetailCopy.smartSelectionPlaceholder
+            : inheritedModel.map { "Coordinator's · \($0)" } ?? "Provider default"
         return Picker(TaskDetailCopy.modelLabel, selection: Binding(
             get: { task.model },
             set: { id in Task { await tasks.setModel(task.id, id) } }
@@ -3868,9 +3873,12 @@ extension TaskDetailContent {
 
     /// `orbit-ws01 · Opus 5.5 · Claude Code`.
     private func cardRunsWithLine(_ task: TaskItem) -> String {
-        let ranOn = task.model ?? (task.sessions ?? []).first(where: { $0.model != nil })?.model
+        let pin = runPin(task)
+        let ranOn = task.model
+            ?? (task.sessions ?? []).first(where: { $0.model != nil })?.model
+            ?? (smartSelection ? nil : pin.runsWithModel)
         return [task.assignee?.name ?? "Unassigned", ranOn.map { runModelName($0, task) },
-                ProviderEngines.cliName(runPin(task).runEngine)]
+                ProviderEngines.cliName(pin.runEngine)]
             .compactMap { $0 }
             .joined(separator: " · ")
     }

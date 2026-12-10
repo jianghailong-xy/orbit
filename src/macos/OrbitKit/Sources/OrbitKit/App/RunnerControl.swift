@@ -48,8 +48,12 @@ public struct RunnerConfig: Codable, Equatable, Sendable {
     public let labels: [String]?
     public let maxConcurrent: Int?
     public let workDir: String?
+    /// Consent to install a missing coding CLI (and Orbit's managed ripgrep) on demand.
+    /// `orbit register` turns this on by default; absent in older configs reads as false.
+    public let autoInstallEngines: Bool?
     public init(serverUrl: String, runnerId: String, runnerToken: String, name: String,
-                labels: [String]? = nil, maxConcurrent: Int? = nil, workDir: String? = nil) {
+                labels: [String]? = nil, maxConcurrent: Int? = nil, workDir: String? = nil,
+                autoInstallEngines: Bool? = nil) {
         self.serverUrl = serverUrl
         self.runnerId = runnerId
         self.runnerToken = runnerToken
@@ -57,11 +61,12 @@ public struct RunnerConfig: Codable, Equatable, Sendable {
         self.labels = labels
         self.maxConcurrent = maxConcurrent
         self.workDir = workDir
+        self.autoInstallEngines = autoInstallEngines
     }
 }
 
-/// Reads the local runner's config + logs. `Data(contentsOf:)` is cross-platform Foundation, so
-/// this is testable off a temp file (the file just won't exist on a non-runner machine → nil).
+/// Reads and writes the local runner's config + logs. Cross-platform Foundation, so this is
+/// testable off a temp directory (a missing config file simply reads as nil).
 public enum RunnerEnvironment {
     public static func paths(environment: [String: String], userHome: String) -> RunnerPaths {
         RunnerPaths.resolve(orbitHome: environment["ORBIT_HOME"], userHome: userHome)
@@ -72,10 +77,91 @@ public enum RunnerEnvironment {
         return try? JSONDecoder().decode(RunnerConfig.self, from: data)
     }
 
+    /// Verify `~/.orbit` can be secured (`0700`) and written before asking the control plane to
+    /// mint or rotate a one-time runner credential (mirrors `runner-go`'s `checkConfigStorage`).
+    public static func checkConfigStorageWritable(at paths: RunnerPaths) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.home, withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: paths.home.path)
+        let probe = paths.home.appendingPathComponent(".config-check-\(UUID().uuidString)")
+        guard fm.createFile(atPath: probe.path, contents: Data(),
+                            attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try? fm.removeItem(at: probe)
+        if fm.fileExists(atPath: paths.configFile.path),
+           !fm.isWritableFile(atPath: paths.configFile.path) {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+    }
+
+    /// Write `config.json` with private permissions (`0700` dir, `0600` file) via atomic rename so
+    /// the runner token is never world-readable or half-written (mirrors `runner-go`'s `saveConfig`).
+    public static func writePrivateConfig(_ cfg: RunnerConfig, to paths: RunnerPaths) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.home, withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: paths.home.path)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(cfg)
+        let staged = paths.home.appendingPathComponent(".config.json.tmp-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: staged) }
+        guard fm.createFile(atPath: staged.path, contents: data,
+                            attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
+        guard rename(staged.path, paths.configFile.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EACCES)
+        }
+    }
+
     public static func readLogTail(at paths: RunnerPaths, lines: Int = 200) -> [String] {
         guard let data = try? Data(contentsOf: paths.logFile),
               let text = String(data: data, encoding: .utf8) else { return [] }
         return LogTail.lastLines(text, lines)
+    }
+}
+
+/// Default runner naming and collision disambiguation for one-click macOS local-runner launch.
+public enum LocalRunnerName {
+    public static func defaultName(localizedHostName: String?) -> String {
+        let trimmed = (localizedHostName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "My Mac" : trimmed
+    }
+
+    /// Pick the first unused name derived from `base` (`"My Mac"`, `"My Mac 2"`, `"My Mac 3"`, …).
+    public static func nextAvailable(base: String, existingNames: [String]) -> String {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = trimmed.isEmpty ? "My Mac" : trimmed
+        let taken = Set(existingNames.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        if !taken.contains(root.lowercased()) { return root }
+        var n = 2
+        while taken.contains("\(root) \(n)".lowercased()) {
+            n += 1
+        }
+        return "\(root) \(n)"
+    }
+}
+
+/// Checks whether a local `~/.orbit/config.json` points at the same Orbit server the app is signed into.
+public enum LocalRunnerServerMatch {
+    public static func matches(configServerURL: String, appBaseURL: URL) -> Bool {
+        guard let cfgURL = URL(string: configServerURL.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return false
+        }
+        return normalizedOriginAndPath(cfgURL) == normalizedOriginAndPath(appBaseURL)
+    }
+
+    private static func normalizedOriginAndPath(_ url: URL) -> String {
+        let scheme = (url.scheme ?? "").lowercased()
+        let host = (url.host ?? "").lowercased()
+        let defaultPort = (scheme == "https" && url.port == 443) || (scheme == "http" && url.port == 80)
+        let port = (url.port != nil && !defaultPort) ? ":\(url.port!)" : ""
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return "\(scheme)://\(host)\(port)/\(path)"
     }
 }
 
@@ -137,6 +223,8 @@ public enum Launchctl {
     // refuses every one of these in the wrong domain.
     public static func bootstrap(domain: String, plistPath: String) -> [String] { ["bootstrap", domain, plistPath] }
     public static func bootout(domain: String, plistPath: String) -> [String] { ["bootout", domain, plistPath] }
+    public static func bootoutService(domain: String) -> [String] { ["bootout", "\(domain)/\(label)"] }
+    public static func enable(domain: String) -> [String] { ["enable", "\(domain)/\(label)"] }
     public static func kickstartRestart(domain: String) -> [String] { ["kickstart", "-k", "\(domain)/\(label)"] }
     public static func terminate(domain: String) -> [String] { ["kill", "SIGTERM", "\(domain)/\(label)"] }
     public static func list() -> [String] { ["list"] }
@@ -241,13 +329,19 @@ public enum LaunchdPlist {
 /// dirs (and prefer the user's login-shell PATH when we could read it) — same intent as the CLI's
 /// install-time PATH capture, but the GUI app has no login shell to inherit from.
 public enum LoginPath {
-    /// Dirs the official claude installer / Homebrew use that a GUI app's PATH usually misses.
-    /// `~/.local/bin` is resolved per-user via `home`.
+    /// Dirs the official engine installers / Homebrew use that a GUI app's PATH usually misses
+    /// (mirrors `runner-go/service.go`'s `runnerEnginePath` order: `~/.local/bin` leads).
     public static func assemble(loginPath: String?, home: String) -> String {
         var base = (loginPath ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if base.isEmpty { base = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" }
         let existing = Set(base.split(separator: ":").map(String.init))
-        let prefer = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        let prefer = [
+            "\(home)/.local/bin",
+            "\(home)/.opencode/bin",
+            "\(home)/.kimi-code/bin",
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+        ]
         let missing = prefer.filter { !existing.contains($0) }
         return (missing + [base]).joined(separator: ":")
     }
@@ -281,7 +375,7 @@ public struct DeviceStartResponse: Codable, Sendable {
 }
 
 public enum DeviceStatus: String, Sendable {
-    case pending, expired, approved
+    case pending, expired, approved, denied
 }
 
 public struct DevicePollResponse: Codable, Sendable {

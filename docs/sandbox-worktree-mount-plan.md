@@ -306,9 +306,42 @@ everything from the first `:` removed. `.git` also matches the 8.3 forms git its
 `gi7eba~` followed by a digit). The rule is the same on every OS: `.GIT` is refused on a Linux runner too, because the
 same branch may be checked out on a Mac or on Windows.
 
-- **`.git`**, a file (a worktree's `gitdir:` pointer) or a directory, at any depth, is **hidden**: left out of every
-  listing, `ENOENT` on lookup and on any path through it. Making one (create, mkdir, symlink, rename to it) is
-  `EACCES`.
+- **`.git` at the worktree root** (amended by the owner's read-only git decision, 2026-12-09): when the mounted root is
+  a git checkout or linked worktree (its `.git` is a real git directory or a regular `gitdir:` file pointing to a git
+  directory whose common repository holds `objects/` and `refs/`, never a symlink, and not hidden by the mount's exclude
+  list), the runner exposes a **read-only, filtered virtual `.git` directory** at the exact name `.git` at depth 0 alone:
+  - **What it shows.** A unified directory merging this worktree's own `HEAD`, `index`, `info/sparse-checkout`, worktree
+    state files (`ORIG_HEAD`, `MERGE_*`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `SQUASH_MSG`, `BISECT_*`, `sharedindex.*`,
+    `rebase-merge/`, `rebase-apply/`) with the shared repository's `objects/` (excluding `info/alternates` and
+    `info/http-alternates`), `refs/` (merged with worktree-private ref namespaces `bisect/`, `worktree/`, `rewritten/`),
+    `reftable/`, `packed-refs`, `shallow`, and safe `info/` files (`exclude`, `attributes`, `refs`, `grafts`), all opened
+    read-only without following symlinks or crossing mounts (`openRoot` / `RESOLVE_NO_SYMLINKS` / `RESOLVE_NO_XDEV`,
+    regular files and directories only, lock files omitted). The virtual `.git` subtree is marked untrusted
+    (`TRUST {.git, false}`) with zero added unwatched count so reads always see live runner state without spending
+    inotify watches on the object store.
+  - **Filtered `config`.** `.git/config` is synthesized on the runner from the repository's `config` and (for a linked
+    worktree) `config.worktree` alone, with `--no-includes` and without reading `/etc/gitconfig` or `~/.gitconfig`. Only
+    an explicit allowlist of safe read-only keys is emitted (`core.*` structural/behavior keys with `core.bare = false`,
+    safe `extensions.*` omitting `worktreeConfig`, `branch.<name>.{remote,merge,description,rebase}`,
+    `remote.<name>.fetch`, and non-program display keys under `diff.*`, `status.*`, `log.*`, `format.pretty`, `i18n.*`,
+    and `submodule.<name>.ignore`). Every credential key (`credential.*`, `http.*`, `https.*`, `url.*`, `remote.*.url`,
+    `remote.*.pushurl`, `sendemail.*`, `imap.*`), every include (`include.*`, `includeIf.*`), and every program-running
+    key (`core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `core.editor`, `core.pager`, `core.askPass`,
+    `sequence.editor`, `gpg.*`, `diff.external`, `diff.*.command`, `diff.*.textconv`, `merge.*.driver`, `filter.*`,
+    `alias.*`, `pager.*`, `difftool.*`, `mergetool.*`) is excluded by construction.
+  - **What stays hidden.** `hooks/`, `worktrees/`, `modules/`, `logs/`, `config.worktree`, `commondir`, `gitdir`,
+    `FETCH_HEAD`, `objects/info/alternates`, symlinks, special files, and every unrecognized entry under `.git` return
+    `ENOENT` and are left out of every listing.
+  - **Read-only enforcement.** Every mutating request naming `.git` or any path beneath `.git` (create, mkdir, symlink,
+    write, truncate, setattr, unlink, rmdir, rename from or to) is refused on the runner with `EROFS`. No git write is
+    forwarded to the runner.
+  - **gVisor `mmap`.** gVisor answers `mmap` on FUSE files with `ENOSYS` (§6.8.5), and stock `git` maps `.git/index`,
+    packfiles and working-tree files. The default `orbit-sandbox` image ships `git` compiled with `NO_MMAP=YesPlease` so
+    read-only `git` commands read over FUSE without `mmap`.
+  - **Every other `.git` stays hidden.** When the root is not a real git checkout/worktree, or for any `.git` alias at
+    any depth (`.GIT`, `.git.`, `GIT~1`, etc.), or for `.git` at depth ≥ 2 (`a/b/.git`, nested repos, submodules), `.git`
+    is **hidden**: left out of every listing, `ENOENT` on lookup and on any path through it, and making one (create,
+    mkdir, symlink, rename to it) is `EACCES`. Creating a symlink targeting `.git` at any depth stays `EPERM` (E19).
 - **An embedded repository** is a directory that is a git directory by git's own test: a `HEAD` file, an `objects`
   directory and a `refs` directory in it. An existing one is hidden as `.git` is. Making the third of the three in any
   directory (by create, mkdir or rename, names compared in canonical form) is `EACCES`, so the sandbox cannot build a
@@ -352,10 +385,10 @@ errors below (step 3, jobs `bgj_bf315e23bdff` and `bgj_6ca36c081c20`). No probe 
 | # | Case | Linux runner | macOS runner | Windows runner |
 | --- | --- | --- | --- | --- |
 | **`.git` and repositories** | | | | |
-| E1 | `.git` at the root: lookup, listing | `ENOENT`; left out of `READDIR` (§3.4) | Same | Same |
+| E1 | `.git` at the root: lookup, listing | Real git checkout/worktree: read-only, filtered virtual `.git` directory (§3.4), `TRUST {.git, false}`. Non-repo or excluded `.git`: `ENOENT`, left out of `READDIR` | Same | Same |
 | E2 | `.git` at any depth (`a/b/.git`), as a directory or a `gitdir:` file | `ENOENT`, left out | Same | Same |
-| E3 | Any path through `.git` (`.git/hooks/pre-commit`, `a/.git/config`) | `ENOENT` at the `.git` component | Same | Same |
-| E4 | Making `.git` (create, mkdir, symlink, rename to it) at any depth | `EACCES` | Same | Same |
+| E3 | Disallowed path through `.git` (`.git/hooks/pre-commit`, `.git/worktrees`, `a/.git/config`) | `ENOENT` (hidden by the `.git` allowlist at root, or at the `.git` component at depth ≥ 2) | Same | Same |
+| E4 | Writing or making `.git` (create, mkdir, symlink, write, unlink, rename, setattr) | Root `.git` view: `EROFS` for any mutation on or under `.git`. Non-repo root, aliases, or depth ≥ 2: `EACCES` | Same | Same |
 | E5 | An existing embedded bare repository (`HEAD`, `objects/`, `refs/` in one directory) | `ENOENT`, left out | Same | Same |
 | E6 | Making the third of `HEAD`, `objects`, `refs` in one directory (create, mkdir, rename) | `EACCES` | Same | Same |
 | E7 | Rename of a directory whose subtree holds `.git` or an embedded repository (a nested repo or submodule) | `EXDEV` (subtree walk) | Same | Same |
