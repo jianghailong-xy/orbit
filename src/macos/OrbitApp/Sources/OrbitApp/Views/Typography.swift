@@ -96,8 +96,9 @@ extension Font {
     /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
     static let orbitProseAside: Font = .system(size: 13)
     static let orbitTableCell: Font = .system(size: 13)
-    /// `**bold**` inside a table cell: the cell's 13 at web's 600, not the 14 of prose.
-    static let orbitTableCellStrong: Font = .system(size: 13, weight: .semibold)
+    /// `**bold**` inside a table cell: web's `<strong>` (700 bold) at 13pt, contrasting crisply against
+    /// semibold (600) headers and regular body text.
+    static let orbitTableCellStrong: Font = .system(size: 13, weight: .bold)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
     // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
@@ -257,6 +258,7 @@ extension NSFont {
     static let orbitProseStrong: NSFont = .systemFont(ofSize: 14, weight: .semibold)
     static let orbitProseAside: NSFont = .systemFont(ofSize: 13)
     static let orbitProseAsideStrong: NSFont = .systemFont(ofSize: 13, weight: .semibold)
+    static let orbitTableCellStrong: NSFont = .systemFont(ofSize: 13, weight: .bold)
     static let orbitLabel: NSFont = .systemFont(ofSize: 12)
     static let orbitLabelStrong: NSFont = .systemFont(ofSize: 12, weight: .semibold)
     static let orbitBilingual: NSFont = .systemFont(ofSize: 12.5)
@@ -275,7 +277,7 @@ extension NSFont {
     static let orbitWikiSectionHeading: NSFont = .systemFont(ofSize: 20, weight: .semibold)
     static let orbitWikiCode: NSFont = .monospacedSystemFont(ofSize: 13, weight: .regular)
 
-    static func orbitHeading(_ level: Int, weight: NSFont.Weight = .medium) -> NSFont {
+    static func orbitHeading(_ level: Int, weight: NSFont.Weight = .semibold) -> NSFont {
         switch level {
         case 1:  return .systemFont(ofSize: 18, weight: weight)
         case 2:  return .systemFont(ofSize: 16.5, weight: weight)

@@ -371,4 +371,65 @@ final class ChatTypographyShotsTests: XCTestCase {
         try writeHosted("chat-steps-live-light", view, width: 1100, height: 260, scheme: .light)
         try writeHosted("chat-steps-live-dark", view, width: 1100, height: 260, scheme: .dark)
     }
+
+    private func writeRetina<V: View>(_ name: String, _ view: V, width: CGFloat, scheme: ColorScheme) throws {
+        UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+        let content = view
+            .frame(width: width, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(OrbitTokens.Palette.bgBase)
+            .environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: content)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 1200),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.frame = NSRect(x: 0, y: 0, width: width, height: 1200)
+        host.layoutSubtreeIfNeeded()
+        let fittedHeight = max(120, ceil(host.fittingSize.height))
+        window.setContentSize(NSSize(width: width, height: fittedHeight))
+        host.frame = NSRect(x: 0, y: 0, width: width, height: fittedHeight)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(width * 2),
+            pixelsHigh: Int(fittedHeight * 2),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ))
+        rep.size = NSSize(width: width, height: fittedHeight)
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try png.write(to: evidenceDir.appendingPathComponent("\(name).png"))
+        XCTAssertGreaterThan(png.count, 5_000, "\(name) looks empty")
+    }
+
+    func testRenderMarkdownTableAndHeadingsLightAndDark() throws {
+        let md = """
+        ## app55 半小时同步（15:32 SGT）
+
+        ### 就绪元数据：两个 mapping 腿前进了
+
+        | data_type | 就绪日 | 变化 |
+        | --- | --- | --- |
+        | event | 20261208 | 无变化 |
+        | tea_user_profile | 20261208 | 无变化 |
+        | **user_id_mapping** | **20261209** | ⬆️ 07:16Z 自动推进 |
+        | **uuid_mapping** | **20261209** | ⬆️ 07:13Z 自动推进 |
+        """
+        let view = MarkdownView(source: md)
+            .font(.orbitProse)
+            .foregroundStyle(Color.transcriptInk)
+            .textSelection(.enabled)
+            .padding(16)
+
+        try writeRetina("chat-table-headings-light", view, width: 460, scheme: .light)
+        try writeRetina("chat-table-headings-dark", view, width: 460, scheme: .dark)
+    }
 }

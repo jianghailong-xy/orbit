@@ -1576,7 +1576,7 @@ struct SelectableText: NSViewRepresentable {
         case .bilingual:          return .orbitBilingual
         case .tableCell:          return .orbitProseAside
         case .code:               return .orbitInlineCode
-        case .heading(let level): return .orbitHeading(level, weight: .medium)
+        case .heading(let level): return .orbitHeading(level, weight: .semibold)
         }
     }
 
@@ -1596,10 +1596,11 @@ struct SelectableText: NSViewRepresentable {
         if strong {
             switch role {
             case .body:               f = .orbitProseStrong
-            case .aside, .tableCell:  f = .orbitProseAsideStrong
+            case .aside:              f = .orbitProseAsideStrong
+            case .tableCell:          f = .orbitTableCellStrong
             case .label:              f = .orbitLabelStrong
             case .bilingual:          f = .orbitBilingualStrong
-            case .heading(let level): f = .orbitHeading(level, weight: .semibold)
+            case .heading(let level): f = .orbitHeading(level, weight: .bold)
             case .code:               f = .orbitInlineCodeMedium
             }
         } else {
@@ -1614,9 +1615,10 @@ struct SelectableText: NSViewRepresentable {
 
     private static func lineSpacing(for role: ProseRole) -> CGFloat {
         switch role {
-        case .bilingual: return ProseLayout.bilingualLineSpacing
-        case .code:      return 5
-        default:         return ProseLayout.lineSpacing
+        case .bilingual:  return ProseLayout.bilingualLineSpacing
+        case .code:       return 5
+        case .heading:    return 2
+        default:          return ProseLayout.lineSpacing
         }
     }
 }
