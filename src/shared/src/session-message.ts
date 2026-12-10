@@ -115,8 +115,6 @@ export interface MessageSentFrom {
   client: MessageSenderClient;
   /** An `ios` client's device, when it said: `iphone` or `ipad`. */
   device?: 'iphone' | 'ipad';
-  /** A `terminal` client's machine: the name of the runner its credential is bound to. */
-  machineName?: string;
   /** A `feishu` sender's name as Feishu gave it, when the turn is a group member's (`externalSender`). */
   name?: string;
   /** A `session` sender's title (`sessionMessage.fromTitle`). */
@@ -125,5 +123,5 @@ export interface MessageSentFrom {
 
 /** The clients `MessageSentFrom.client` takes. `runner` is the runner's own credential without a calling session:
  *  the `orbit` CLI or a script on the machine. */
-export const MESSAGE_SENDER_CLIENTS = ['web', 'ios', 'macos', 'android', 'terminal', 'feishu', 'session', 'runner'] as const;
+export const MESSAGE_SENDER_CLIENTS = ['web', 'ios', 'macos', 'android', 'feishu', 'session', 'runner'] as const;
 export type MessageSenderClient = (typeof MESSAGE_SENDER_CLIENTS)[number];

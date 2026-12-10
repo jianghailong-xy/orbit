@@ -384,18 +384,6 @@ describe('the Settings window', () => {
     expect(titles).toEqual(['Profile', 'Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
   });
 
-  it('opens Machines from the old /settings/terminals address: the first machine’s page', async () => {
-    await visit('/settings/terminals');
-    expect(addressBar()).toBe('/settings/machines/gpuBox');
-    expect(page()).toBe('machine:gpuBox:');
-  });
-
-  it('opens General from the old /settings/terminals address when there is no machine', async () => {
-    runners = [];
-    await visit('/settings/terminals');
-    expect(addressBar()).toBe('/settings/general');
-  });
-
   it('draws Providers as the one way to connect a provider while there is no key and no pool', async () => {
     keys = [];
     pools = [];

@@ -215,6 +215,8 @@ type mountTestRelay struct {
 	writeBehind       bool               // announce FeatureWriteBehind in mounted
 	onDrain           func(p *mountTestPeer, id uint64)
 	unappliedOnEnd    []mountfs.UnappliedEntry
+	sandboxState      string // the sandbox's state in GET /runner/sandboxes; "" reads as RUNNING
+	rowMount          any    // the sandbox's mount in that list, kept so a state change leaves it as it is
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
@@ -231,10 +233,27 @@ func (f *mountTestRelay) row(id, state string) {
 	if id != "" {
 		view = map[string]string{"mountId": id, "state": state}
 	}
-	body, _ := json.Marshal([]map[string]any{{"id": testSandbox, "state": "RUNNING", "mount": view}})
 	f.fakeRelay.mu.Lock()
-	f.list = string(body)
+	f.rowMount = view
+	f.writeListLocked()
 	f.fakeRelay.mu.Unlock()
+}
+
+// sandbox sets the sandbox's own state in the list, as the server moves it (QUEUED, then RUNNING).
+func (f *mountTestRelay) sandbox(state string) {
+	f.fakeRelay.mu.Lock()
+	f.sandboxState = state
+	f.writeListLocked()
+	f.fakeRelay.mu.Unlock()
+}
+
+func (f *mountTestRelay) writeListLocked() {
+	state := f.sandboxState
+	if state == "" {
+		state = "RUNNING"
+	}
+	body, _ := json.Marshal([]map[string]any{{"id": testSandbox, "state": state, "mount": f.rowMount}})
+	f.list = string(body)
 }
 func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

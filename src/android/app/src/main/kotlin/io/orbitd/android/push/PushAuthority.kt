@@ -67,12 +67,6 @@ class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle
                 if (!ObjectId.same(row.text("id"), payload.ownerRequestId) || row.text("state") == null) throw ProtocolException()
                 if (row.text("state") == "PENDING") PushCheck.ACTIVE else PushCheck.STALE
             }
-            // A terminal's request stands while it is still waiting: approved, denied or expired anywhere, it takes its
-            // notification with it.
-            payload.isTerminalLogin -> {
-                val rows = array(objectRead(listOf("terminals", "requests"))["requests"])
-                if (rows.any { ObjectId.same(canonical(it.text("id")), payload.terminalLoginId) }) PushCheck.ACTIVE else PushCheck.STALE
-            }
             // A crossing request stands while it is still PENDING on the project it was pushed for (GET /projects/:id/handoffs lists
             // both directions): approved, declined or withdrawn anywhere, it takes its notification with it.
             payload.kind == PushPayload.CROSSING_REQUEST -> {

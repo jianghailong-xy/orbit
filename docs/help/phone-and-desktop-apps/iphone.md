@@ -31,7 +31,7 @@ Download Orbit for iPhone and iPad from the [App Store](https://apps.apple.com/a
 
 ## Approvals and questions
 
-Approval cards and confirmations work as on the web: they appear in the session that asked, and its row says what it wants, such as **Decision for you**. Open the session and answer. A terminal asking to sign in shows a one-time **Approve a terminal** toast and waits on its machine's page under **Machines & models**. See [Find what needs you](orbit:/help/projects-and-tasks/find-what-needs-you). Turn on [notifications](orbit:/help/phone-and-desktop-apps/notifications) so you hear about them.
+Approval cards and confirmations work as on the web: they appear in the session that asked, and its row says what it wants, such as **Decision for you**. Open the session and answer. See [Find what needs you](orbit:/help/projects-and-tasks/find-what-needs-you). Turn on [notifications](orbit:/help/phone-and-desktop-apps/notifications) so you hear about them.
 
 ## On iPad
 

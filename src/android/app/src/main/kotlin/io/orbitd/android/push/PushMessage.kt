@@ -28,8 +28,6 @@ data class PushPayload(
     /** `owner-request`: the request, and its kind (DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE or BROWSER_SIGN_IN), which names the notification's action. */
     val ownerRequestId: String? = null,
     val ownerRequestKind: String? = null,
-    /** `terminal-login`: the terminal sign-in waiting for the owner's Approve (docs/terminal-session-design.md). */
-    val terminalLoginId: String? = null,
     /** `crossing-request`: the cross-project request waiting on the owner's decision. */
     val handoffId: String? = null,
     /** `schedule`: the schedule an alert is about, and which of its alerts it is (a finding, a failure, a hold...). */
@@ -44,7 +42,6 @@ data class PushPayload(
     val isOwnerItem get() = kind in ownerItemKinds
     val isReminder get() = kind == "approval" || isOwnerItem
     val isOwnerRequest get() = kind == OWNER_REQUEST
-    val isTerminalLogin get() = kind == TERMINAL_LOGIN
     /** A decision only the owner can make, raised outside the owner items: a crossing request, a coordinator's confirmation hold,
      * or a decision card that became the owner's (an evidence card, a confirmation, a project's criteria or done card). */
     val isOwnerDecision get() = kind == CROSSING_REQUEST || kind == CONFIRMATION_RAISED || kind == DECISION_CARD
@@ -61,8 +58,6 @@ data class PushPayload(
             ?: projectId?.let { "orbit://project/$it" }
         // A project done: its project.
         kind == "project-done" -> projectId?.let { "orbit://project/$it" }
-        // A terminal asking to be approved: Machines & models' Needs you section, its card lit (OrbitLinks).
-        kind == TERMINAL_LOGIN -> terminalLoginId?.let { "orbit://terminal-login/$it" }
         kind == "watch-matched" -> watchId?.let { "orbit://watch/$it" }
         // A scheduled task's alert: its run's session when it names one, else the schedule's detail on the Scheduled page.
         kind == SCHEDULE -> sessionId?.let { "orbit-session:$it" } ?: scheduleId?.let { "orbit://schedule/$it" }
@@ -93,7 +88,6 @@ data class PushPayload(
         val ownerItemKinds = setOf("approve-merge-to-main", "coordinator-question", "escalated-to-you", "fuse-paused",
             "landed-without-confirmation")
         const val OWNER_REQUEST = "owner-request"
-        const val TERMINAL_LOGIN = "terminal-login"
         const val CROSSING_REQUEST = "crossing-request"
         const val CONFIRMATION_RAISED = "confirmation-raised"
         /** A decision card that became the owner's (apiserver `notifyDecisionCards`): its `cardKind` says which; it opens the
@@ -124,7 +118,7 @@ data class PushMessage(
         private val kinds = PushPayload.ownerItemKinds + setOf("project-done", "project-orphan", "approval", "finished", "failed", "agent-message",
             "engine-signed-out", "confirmation-problems", "watch-matched", "wiki-review-mode-manual",
             "wiki-review-mode-tiered", "wiki-maintenance-failing", "loop-missed", "wakeup-dropped", "claude-region-blocked",
-            "runner-updating", "runner-offline", "runner-online", PushPayload.OWNER_REQUEST, PushPayload.TERMINAL_LOGIN, PushPayload.CROSSING_REQUEST,
+            "runner-updating", "runner-offline", "runner-online", PushPayload.OWNER_REQUEST, PushPayload.CROSSING_REQUEST,
             PushPayload.CONFIRMATION_RAISED, PushPayload.DECISION_CARD, PushPayload.SCHEDULE, PushPayload.CONDITION, PushPayload.ACCOUNT_NEEDS_ACTION)
 
         /** No unknown version, malformed identifier, or partial route can become a notification. */
@@ -159,7 +153,7 @@ data class PushMessage(
                 string("kind"), number("badge"), clear, id("sessionID"), id("projectID"), id("openItemID"),
                 id("taskID"), id("recordID"), id("runnerID"), string("engine"), id("watchID"),
                 number("generation"), id("wikiSpaceID"), ownerRequestId = id("ownerRequestID"), ownerRequestKind = string("ownerRequestKind"),
-                terminalLoginId = id("terminalLoginID"), handoffId = id("handoffID"), scheduleId = id("scheduleID"),
+                handoffId = id("handoffID"), scheduleId = id("scheduleID"),
                 scheduleKind = string("scheduleKind"), conditionId = id("conditionID"), accountHealthId = string("accountHealthID"))
             if (type == PushType.ALERT) {
                 require(!payload.title.isNullOrBlank() && payload.body != null && payload.kind in kinds)
@@ -170,8 +164,6 @@ data class PushMessage(
                     "agent-message" -> Unit // Headless orbit notify deliberately names no session.
                     // A session filed an owner request: about that session, and the request its actions open.
                     PushPayload.OWNER_REQUEST -> require(payload.sessionId != null && payload.ownerRequestId != null)
-                    // A terminal asking to be approved names the request and the machine it asks for.
-                    PushPayload.TERMINAL_LOGIN -> require(payload.terminalLoginId != null && payload.runnerId != null)
                     // A crossing request names the project that lists it and the request; its card's conversation only when it has one.
                     PushPayload.CROSSING_REQUEST -> require(payload.projectId != null && payload.handoffId != null)
                     // A coordinator raising a task for the owner's confirmation: the run's session, its task, the review record.

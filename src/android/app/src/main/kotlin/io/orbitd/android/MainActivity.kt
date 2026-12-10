@@ -260,12 +260,6 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         val live by remember(app) { app.realtime.state.map { it.handle to it.invalidationRevision }.distinctUntilChanged() }
             .collectAsState(null to 0L)
         val revision = if (live.first === signedIn.handle) live.second else 0L
-        // `terminals.changed`: the approve cards' requests are read again, and nothing else (iOS `AppModel`). A machine page's Terminals
-        // reads its own list when those requests change, and every 15 s.
-        val terminalsChanged = rememberTerminalsChanged(app, signedIn.handle)
-        LaunchedEffect(terminalsChanged) {
-            if (terminalsChanged > 0) TerminalRequestStore.of(app.session, signedIn.handle, app.processScope).load()
-        }
         // The sessions parked on a watch that will resume them, as Following last read them: a project row's line says so (A05-6).
         val watches by remember(signedIn.handle) { WatchStore.of(app.session, signedIn.handle, app.processScope).state }.collectAsState()
         val holder = rememberSaveableStateHolder()

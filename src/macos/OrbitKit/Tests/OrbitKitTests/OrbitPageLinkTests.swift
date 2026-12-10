@@ -19,7 +19,6 @@ final class OrbitPageLinkTests: XCTestCase {
         XCTAssertEqual(page("/runners"), .section(.runners))
         XCTAssertEqual(page("/infrastructure"), .section(.runners))
         XCTAssertEqual(page("/runners/register"), .section(.runners))
-        XCTAssertEqual(page("/settings/terminals"), .section(.runners))
         XCTAssertEqual(page("/projects"), .section(.projects))
         XCTAssertEqual(page("/tasks"), .section(.tasks))
         XCTAssertEqual(page("/wiki"), .section(.wiki))

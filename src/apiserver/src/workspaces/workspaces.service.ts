@@ -238,14 +238,11 @@ export class WorkspacesService {
     };
   }
 
-  /**
-   * `only`: the workspaces a token confined to them may see (`workspaceConfinement`). `onRunner`: one machine's
-   * workspaces, what a TERMINAL credential reads (`terminalRunnerOf`).
-   */
-  async list(ownerId: string, only?: readonly string[], onRunner?: string) {
+  /** `only`: the workspaces a token confined to them may see (`workspaceConfinement`). */
+  async list(ownerId: string, only?: readonly string[]) {
     const workspaces = await this.prisma.workspace.findMany({
       // Never the owner's Drive-chat workspace (visible-workspace.ts): it is no workspace a person picks.
-      where: { ownerId, ...VISIBLE_WORKSPACE, ...(only ? { id: { in: [...only] } } : {}), ...(onRunner ? { runnerId: onRunner } : {}) },
+      where: { ownerId, ...VISIBLE_WORKSPACE, ...(only ? { id: { in: [...only] } } : {}) },
       // Custom drag order first; never-reordered workspaces (position NULL) sort last by
       // creation time, so newly added workspaces append below the arranged ones.
       orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],

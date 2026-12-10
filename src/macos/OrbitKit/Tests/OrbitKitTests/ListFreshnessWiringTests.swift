@@ -366,8 +366,7 @@ final class ListFreshnessWiringTests: XCTestCase {
         let apply = try slice(app, from: "private func apply(_ ev: ControlEvent) {", to: "\n    }\n")
         for (from, to, read) in [
             ("case .projectDecisions(let projectID):", "case .watches:", "whenSeen(\"criteria-decisions:"),
-            ("case .wiki:", "case .terminals:", "whenSeen(\"wiki\")"),
-            ("case .terminals:", "case .folders:", "whenSeen(\"terminals\")"),
+            ("case .wiki:", "case .folders:", "whenSeen(\"wiki\")"),
             ("case .folders:", "case .providers:", "whenSeen(\"folders\")"),
             ("case .providers:", "case .sessionRow:", "whenSeen(\"providers\")"),
             ("case .tags:", "case .account:", "whenSeen(\"tags\")"),

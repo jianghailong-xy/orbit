@@ -16,7 +16,7 @@ Android 应用显示与 Web 相同的账户：工作区和会话、项目和任�
 
 ## 设置
 
-**Settings** 从 **Machines & models** 开始，然后是 **Preferences**（Sessions、Notifications、Appearance）、**Account**（Email、Instance、Shared links、Access tokens、Change password、管理员的 Admin）、**About** 和 **Sign out**。请求登录的终端在 **Machines & models** 下对应机器的页面中批准，已批准的终端列在那里并带有 **Revoke**；新请求会显示一次性的 **Approve a terminal** 提示。
+**Settings** 从 **Machines & models** 开始，然后是 **Preferences**（Sessions、Notifications、Appearance）、**Account**（Email、Instance、Shared links、Access tokens、Change password、管理员的 Admin）、**About** 和 **Sign out**。
 
 ::: platform android
 

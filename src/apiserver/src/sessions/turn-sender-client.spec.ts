@@ -4,7 +4,6 @@ import type { AuthCredential } from '../common/current-user.decorator';
 import { senderClientColumns, senderClientOfRequest, sentFromOf } from './turn-sender-client';
 
 const LOGIN: AuthCredential = { kind: 'LOGIN' };
-const TERMINAL: AuthCredential = { kind: 'TERMINAL', terminalId: 't', runnerId: 'r', machineName: 'build-box' };
 
 test('an owner request names its app by X-Orbit-Client, an iOS device by X-Orbit-Device', () => {
   assert.deepEqual(senderClientOfRequest(LOGIN, 'web/0.1.114', undefined), { client: 'web' });
@@ -14,10 +13,6 @@ test('an owner request names its app by X-Orbit-Client, an iOS device by X-Orbit
   assert.deepEqual(senderClientOfRequest(LOGIN, 'ios/1.2.3', 'a watch'), { client: 'ios' });
   assert.deepEqual(senderClientOfRequest(LOGIN, 'macos/1.2.3', 'ipad'), { client: 'macos' });
   assert.deepEqual(senderClientOfRequest(LOGIN, 'android/2.0.1', undefined), { client: 'android' });
-});
-
-test('a TERMINAL credential is the terminal on its machine, whatever headers it sends', () => {
-  assert.deepEqual(senderClientOfRequest(TERMINAL, 'web/1', 'ipad'), { client: 'terminal', detail: 'build-box' });
 });
 
 test('a header naming no app, a token and an administrator’s view record nothing', () => {
@@ -30,10 +25,10 @@ test('a header naming no app, a token and an administrator’s view record nothi
   assert.equal(senderClientOfRequest(viewing, 'web/1', undefined), undefined);
 });
 
-test('the columns keep a machine name to one line', () => {
+test('the columns keep a detail value to one line', () => {
   assert.deepEqual(senderClientColumns(undefined), {});
-  assert.deepEqual(senderClientColumns({ client: 'terminal', detail: ' build\n box ' }), {
-    senderClient: 'terminal', senderClientDetail: 'build box',
+  assert.deepEqual(senderClientColumns({ client: 'ios', detail: ' ipad\n pro ' }), {
+    senderClient: 'ios', senderClientDetail: 'ipad pro',
   });
   assert.deepEqual(senderClientColumns({ client: 'web' }), { senderClient: 'web', senderClientDetail: null });
 });
@@ -48,8 +43,6 @@ test('sentFrom is read off the sender session, the outside sender, or the turn�
   assert.deepEqual(sentFromOf({ senderClient: 'web' }, undefined, { source: 'ORBIT_GUEST', name: 'Ana' }), { client: 'web' });
   assert.deepEqual(sentFromOf({ senderClient: 'ios', senderClientDetail: 'ipad' }, undefined, null), { client: 'ios', device: 'ipad' });
   assert.deepEqual(sentFromOf({ senderClient: 'ios', senderClientDetail: 'watch' }, undefined, null), { client: 'ios' });
-  assert.deepEqual(sentFromOf({ senderClient: 'terminal', senderClientDetail: 'build-box' }, undefined, null),
-    { client: 'terminal', machineName: 'build-box' });
   for (const client of ['web', 'macos', 'android', 'runner'] as const) {
     assert.deepEqual(sentFromOf({ senderClient: client }, undefined, null), { client });
   }

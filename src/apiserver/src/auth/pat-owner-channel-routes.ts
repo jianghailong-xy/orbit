@@ -164,12 +164,6 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'GET /integrations/feishu/setup-sessions/:userCode',
   'POST /integrations/feishu/setup-sessions/:userCode/approve',
   'POST /integrations/feishu/setup-sessions/:userCode/deny',
-  // A terminal asking to be approved (docs/terminal-session-design.md, "The terminal credential"): approving mints a
-  // credential that answers this machine's approval cards for 30 days, so the card, its Approve and its Deny are the
-  // owner's own, signed in to the app — never a token's, a runner's or another terminal's.
-  'GET /terminals/requests',
-  'POST /terminals/requests/:id/approve',
-  'POST /terminals/requests/:id/deny',
   // A scheduled task's two cards (docs/scheduled-tasks-design.md §4, §9.1): Create on a create card writes the schedule
   // and its envelope, Allow on an envelope card grows what it may do; Not now and Decline answer them. Each also refuses
   // a request carrying an acting session, SCHEDULE_DECISION_OWNER_CHANNEL_ONLY.

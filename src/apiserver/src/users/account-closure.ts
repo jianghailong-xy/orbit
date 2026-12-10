@@ -87,8 +87,6 @@ export class AccountClosure {
       await tx.userAvatar.deleteMany({ where: { userId } });
       await tx.serviceToken.deleteMany({ where: { ownerId: userId } });
       await tx.enrollmentToken.deleteMany({ where: { ownerId: userId } });
-      await tx.terminalLogin.deleteMany({ where: { ownerId: userId } });
-      await tx.terminalCredential.deleteMany({ where: { ownerId: userId } });
       await tx.keyGatewayToken.deleteMany({ where: { userId } });
       await tx.modelProvider.deleteMany({ where: { ownerId: userId } });
       await tx.accountSecret.deleteMany({ where: { ownerId: userId } });

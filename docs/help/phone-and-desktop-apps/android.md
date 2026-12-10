@@ -22,7 +22,7 @@ Open [Download Orbit](orbit:/download) on your phone — or scan the QR code fro
 
 ## Settings
 
-**Settings** starts with **Machines & models**, then **Preferences** (Sessions, Notifications, Appearance), **Account** (Email, Instance, Shared links, Access tokens, Change password, Admin for administrators), **About** and **Sign out**. Terminals asking to sign in are approved on their machine's page under **Machines & models**, where approved terminals are listed with **Revoke**; a new request shows a one-time **Approve a terminal** toast.
+**Settings** starts with **Machines & models**, then **Preferences** (Sessions, Notifications, Appearance), **Account** (Email, Instance, Shared links, Access tokens, Change password, Admin for administrators), **About** and **Sign out**.
 
 ::: platform android
 

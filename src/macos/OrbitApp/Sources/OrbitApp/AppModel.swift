@@ -442,12 +442,6 @@ final class AppModel {
         UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []
     static let needsYouAnnouncedKey = "orbit.needsYouAnnounced"
     static let needsYouAnnouncedLimit = 500
-    /// The terminal requests already announced, by id (iOS): one toast per request, and the first
-    /// look after launch or a return to the foreground only takes stock. Nil until that look.
-    private var terminalsSeen: Set<String>?
-    /// The terminal request a push or the needs-you line opened, lit on Machines & models' Needs you
-    /// section for two seconds (board `docs/mocks/waiting-on-you-removal/02` ③④).
-    private(set) var terminalRequestToLight: String?
     /// The machine code an `/enroll?code=…` link of this deployment carried, while the approve sheet for it
     /// is up (`enrollSheet`): the app approves the machine itself instead of sending the owner to the
     /// browser's /enroll page. Nil when no such sheet is showing.
@@ -705,8 +699,6 @@ final class AppModel {
     func installSandboxesForTests(_ store: SandboxesModel) {
         sandboxes = store
     }
-    /// The terminals approved on this account: each machine page's Terminals section, with Revoke.
-    private(set) var terminals: TerminalsModel?
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
     private(set) var sharedPools: SharedPoolsModel?
     /// The account's watches: Following, the console's Watching card, and every session's row and header.
@@ -820,7 +812,6 @@ final class AppModel {
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
-        terminals = TerminalsModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
         // A managed runner set up from Machines & models brings its runner and default workspace with it.
@@ -847,11 +838,6 @@ final class AppModel {
         ownerRequestsModel.runnerRow = { [weak self] id in
             self?.agents?.runnerRows.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) }
         }
-        #if os(iOS)
-        // A terminal that has just started waiting is announced once, as a toast (the owner,
-        // 2026-11-16). The Mac's session list keeps its resident "Needs you" line instead.
-        ownerRequestsModel.onTerminalRequestsRead = { [weak self] in self?.noticeNewlyWaitingTerminals() }
-        #endif
         ownerRequests = ownerRequestsModel
         projects = ProjectsModel(baseURL: url, tokenStore: tokenStore)
         wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
@@ -1541,43 +1527,6 @@ final class AppModel {
         route(to: .session(sessionID))
     }
 
-    /// `orbit://terminal-login/<id>`, a terminal's push, and the needs-you line: Settings › Machines
-    /// & models, on its Needs you section, with `requestID`'s card lit for a moment — or the oldest
-    /// waiting one when the door names none. The requests are read first when the account's lists do
-    /// not hold any yet, so a cold tap still finds the card.
-    func openTerminalRequests(_ requestID: String?) {
-        terminalRequestToLight = requestID
-        Task { @MainActor [weak self] in
-            guard let self, let ownerRequests else { return }
-            await ownerRequests.loadTerminalRequests()
-            if terminalRequestToLight == nil {
-                terminalRequestToLight = Terminals.liveRequests(ownerRequests.terminalRequests).first?.id
-            }
-            let lit = terminalRequestToLight
-            try? await Task.sleep(for: .seconds(2))
-            if terminalRequestToLight == lit { terminalRequestToLight = nil }
-        }
-        #if os(iOS)
-        // Settings is a sheet on the phone: raise it on its own list, where the pending terminals sit
-        // above the Machines group.
-        settingsPresented = true
-        nav.settingsPath = []
-        #else
-        selectedSection = .runners
-        #endif
-    }
-
-    /// The needs-you notice for waiting terminals (docs/mocks/waiting-on-you-removal/02 ③), said once
-    /// per request id: the owner's one-time toast replaced the resident bar (2026-11-15).
-    func terminalNeedsYou(now: Date = Date()) -> TerminalNeedsYou? {
-        TerminalNeedsYou.banner(ownerRequests?.terminalRequests ?? [], now: now)
-    }
-
-    /// The needs-you line's press: the oldest waiting terminal's card, in Machines & models.
-    func openTerminalNeedsYou(_ line: TerminalNeedsYou) {
-        openTerminalRequests(line.oldest.id)
-    }
-
     /// `orbit://owner-request/<id>`, a push's "Provide key"/"Answer", a reminder's tap: the
     /// conversation that asked, landed on that request's row. The doors carry only the request's
     /// id, so a request the account's lists do not hold yet is read first.
@@ -1864,15 +1813,6 @@ final class AppModel {
                 $0.wiki?.nudge()
                 // A card made, replaced or pressed, or its rewrite moving (contract `chat.realtime`).
                 $0.wikiChat?.nudge()
-            }
-        // A terminal asked to be approved, a request was decided, or a terminal was revoked: the approve card's
-        // requests and each machine page's Terminals are read again, and nothing else.
-        case .terminals:
-            whenSeen("terminals") { app in
-                Task {
-                    await app.ownerRequests?.loadTerminalRequests()
-                    await app.terminals?.load()
-                }
             }
         // A folder was created, renamed or deleted, here or on another device: re-read the library
         // the Move panel lists (docs/session-folders-move-design.md §5.6). The event names the folder
@@ -3106,35 +3046,16 @@ final class AppModel {
                 .suffix(Self.needsYouAnnouncedLimit))
             UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)
         }
-        // A notice whose conversation stopped waiting has nothing left to say. A terminal's is the
-        // other look's (`noticeNewlyWaitingTerminals`).
-        needsYouToasts.removeAll { $0.terminal == nil && !keys.contains($0.id) }
+        // A notice whose conversation stopped waiting has nothing left to say.
+        needsYouToasts.removeAll { !keys.contains($0.id) }
         if needsYouToasts.isEmpty { needsYouToastsMore = 0 }
         #endif
     }
 
     #if os(iOS)
-    /// The same look at the terminals asking to be approved (the owner, 2026-11-16: a request is a
-    /// one-time toast too). Called after every read of them: the first look only takes stock, and a
-    /// request is noticed once, by its own id, so a later read that still holds it says nothing.
-    private func noticeNewlyWaitingTerminals() {
-        guard openListAnswered, let ownerRequests else { return }
-        let live = Terminals.liveRequests(ownerRequests.terminalRequests)
-        let ids = Set(live.map(\.id))
-        defer { terminalsSeen = ids }
-        guard let seen = terminalsSeen else { return }
-        for notice in Terminals.newNotices(live, seen: seen) {
-            showNeedsYouToast(notice)
-        }
-        // A request answered, denied or expired has nothing left to say.
-        needsYouToasts.removeAll { $0.terminal != nil && !ids.contains($0.id) }
-        if needsYouToasts.isEmpty { needsYouToastsMore = 0 }
-    }
-
     /// Back in the foreground: what waits now is taken as it stands, not announced.
     func retakeNeedsYouStock() {
         needsYouSeen = nil
-        terminalsSeen = nil
     }
 
     private func showNeedsYouToast(_ notice: NeedsYouToast) {
@@ -3160,9 +3081,6 @@ final class AppModel {
     /// notice opens the conversation that asked at its oldest pending request's card, as its push does.
     func openNeedsYouToast(_ notice: NeedsYouToast, projectInColumn: Bool = false) {
         dismissNeedsYouToast(notice.id)
-        if let request = notice.terminal {
-            return openTerminalRequests(request.id)
-        }
         guard let target = notice.target else { return }
         if let item = notice.ownerItem {
             openNeedsYouItem(target, item, projectInColumn: projectInColumn)
@@ -5344,9 +5262,6 @@ final class AppModel {
     /// needs-you banner, ⌘N, ⌘1…⌘9) call their entry point directly instead: a `Route` carries
     /// neither an origin nor an agent, and a frame pushed for a drawer row has to say both.
     func route(to route: Route) {
-        // A terminal's push or link opens Settings › Machines & models on its Needs you section,
-        // which is neither a section of its own nor a page the stack can reach by being selected.
-        if case .terminalLogin(let id) = route { return openTerminalRequests(id) }
         // A link or a notification goes somewhere, and Settings would cover it — and while Settings
         // is up a push lands on its stack, not on the route's.
         settingsPresented = false
@@ -5381,8 +5296,6 @@ final class AppModel {
             selectedTaskID = nil
         case .runner(let id):  selectedRunnerID = id
         case .watch(let id):   openWatch(id)
-        // Handled above, before Settings is put away: it opens the sheet rather than a section.
-        case .terminalLogin:   break
         }
     }
 
@@ -5879,10 +5792,6 @@ final class AppModel {
             openOwnerRequest(id)
         case .snoozeOwnerRequest(let id):
             ownerRequests?.snooze(id, for: OwnerRequests.laterSeconds)
-        case .openTerminalRequests(let requestID):
-            // Machines & models' Needs you section is where the card lives now (board
-            // docs/mocks/waiting-on-you-removal/02 ④); the push's own id lights that card.
-            openTerminalRequests(requestID)
         case .openProviders:
             // The key's or pool's row is on Providers: Settings' page on iOS, Machines & models on the Mac.
             openProviders()

@@ -507,7 +507,6 @@ import { Glyph } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
 import { LandingFixAgainLine } from './LandingFixCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
-import { TerminalsNeedsYouRow } from './TerminalRequests';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
   CHAT_FACTS_AS_ARMED,
@@ -6217,7 +6216,8 @@ export function WorkspaceView({
     setOffTop(top > 0);
     // Near the top with older history still on the server → pull in the next page.
     if (top < LOAD_OLDER_AT) loadOlder();
-    const topY = el.getBoundingClientRect().top;
+    const topInset = parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
+    const topY = el.getBoundingClientRect().top + topInset;
     setOpenItemsAbove(
       Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
@@ -7377,7 +7377,10 @@ export function WorkspaceView({
     setWaitingReveal(null);
     atBottomRef.current = false;
     setAtBottom(false);
-    holdLanding(card, (view, box) => box.top - view.top - WAITING_CARD_GAP);
+    holdLanding(
+      card,
+      (view, box, scroller) => box.top - view.top - (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0) - WAITING_CARD_GAP,
+    );
     keepLanding();
   }, [waitingReveal, selectedId, seeding, eventsSessionId, transcriptEvents, transcriptInserts, approvals, holdLanding, keepLanding]);
   // A request to open at a waiting card that never found one lapses rather than standing.
@@ -12856,7 +12859,6 @@ export function WorkspaceView({
             onScrolled={onSessionListScroll}
             renderItem={(item) => columnItem(item, listProjectId, () => (
               <>
-                {!listProjectId && <TerminalsNeedsYouRow />}
                 {listProjectId && projectPageTop(listProjectId)}
                 {listProjectId
                   ? projectPageEmpty

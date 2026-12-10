@@ -209,9 +209,9 @@ private fun Pill(model: WorktreeModel, state: WorktreeState, d: JsonObject, bran
         }
     }
     when (sheet) {
-        "diff" -> WorktreeChanges(model, state, displayBranch, files, commits, dirty == true) { sheet = null }
+        "diff" -> WorktreeChanges(model, state, files, commits, dirty == true) { sheet = null }
         // Opened from the main checkout, which names no commit: the whole branch, as the web drawer opens.
-        "diff-all" -> WorktreeChanges(model, state, displayBranch, files, commits, dirty == true, startOnAllChanges = true) { sheet = null }
+        "diff-all" -> WorktreeChanges(model, state, files, commits, dirty == true, startOnAllChanges = true) { sheet = null }
         // Once the recovery is gone — merged, or cleared — its review closes itself.
         "recovery" -> if (recovery != null) MergeRecoveryReview(model, d, recovery, turnActive, open) { sheet = null } else LaunchedEffect(Unit) { sheet = null }
     }
@@ -529,16 +529,14 @@ private fun Chip(title: String) = Text(title, color = LocalOrbitColors.current.s
 
 /** Branch history and the changed files share the same branch-wide patches and binary previews. */
 @Composable
-private fun WorktreeChanges(model: WorktreeModel, state: WorktreeState, branch: String, files: List<ChangedFile>,
+private fun WorktreeChanges(model: WorktreeModel, state: WorktreeState, files: List<ChangedFile>,
     commits: List<BranchCommit>?, dirty: Boolean, initialFile: String? = null, startOnAllChanges: Boolean = false,
     close: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
     var tab by rememberSaveable {
         mutableStateOf(if (startOnAllChanges) CommitsLogic.Tab.ALL_CHANGES else CommitsLogic.initialTab(commits?.size, initialFile))
     }
     var sha by rememberSaveable { mutableStateOf<String?>(null) }
     var file by rememberSaveable { mutableStateOf(initialFile) }
-    var copied by remember { mutableStateOf(false) }
     val commit = commits?.firstOrNull { it.sha == sha }
     // Use the branch's status for its diff (for example, a binary file removed by a later commit).
     val shown = file?.let { path ->
@@ -554,7 +552,6 @@ private fun WorktreeChanges(model: WorktreeModel, state: WorktreeState, branch: 
             else -> close()
         }
     }
-    LaunchedEffect(copied) { if (copied) { delay(1_500); copied = false } }
     val live = (state.detail?.string("runStatus") ?: state.detail?.string("status")) in setOf("RUNNING", "AWAITING_INPUT", "INTERRUPTED")
     // Re-read when a heartbeat changes the file summary while the sheet stays open.
     LaunchedEffect(files) { model.loadDiff(live) }
@@ -569,12 +566,10 @@ private fun WorktreeChanges(model: WorktreeModel, state: WorktreeState, branch: 
                         }
                     }
                     shown != null -> TextButton(onClick = back) { Text("‹ Worktree changes") }
-                    else -> TextButton(onClick = { clipboard.setText(AnnotatedString(branch)); copied = true }) {
-                        Text(if (copied) "✓ Copied" else "Copy branch")
-                    }
                 }
                 Text(shown?.path?.substringAfterLast('/') ?: commit?.let { CommitsLogic.shortSha(it.sha) } ?: "Worktree changes",
-                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    Modifier.weight(1f).then(if (commit == null && shown == null) Modifier.padding(start = 12.dp) else Modifier),
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 TextButton(onClick = close) { Text("Done") }
             }

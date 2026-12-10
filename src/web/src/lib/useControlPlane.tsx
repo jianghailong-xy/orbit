@@ -86,7 +86,7 @@ const isOpenList = (queryKey: readonly unknown[]): boolean =>
 
 /** Every entity a control-plane event can move, as the query declarations name them. Used by the
  *  reconnect's sweep, which has to reach all of them at once. */
-const ENTITIES = ['task', 'session', 'project', 'workspace', 'checkout', 'tag', 'folder', 'provider', 'watch', 'wiki', 'terminal', 'ownerRequest', 'scheduleCard'] as const;
+const ENTITIES = ['task', 'session', 'project', 'workspace', 'checkout', 'tag', 'folder', 'provider', 'watch', 'wiki', 'ownerRequest', 'scheduleCard'] as const;
 
 /**
  * Whether a cached query says, in `meta.entities`, that it derives from one of `entities`. Every
@@ -727,9 +727,6 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       // decided ops in Review, or the space's own settings or bindings moved (contract
       // `realtime.publishedWhen`).
       if (type.startsWith('wiki.')) return ['wiki'];
-      // The owner's terminals: one asked to be approved, a request was decided or collected, or one was revoked
-      // (`terminals.changed`). The approve cards and each machine's Terminals both declare `terminal`.
-      if (type === 'terminals.changed') return ['terminal'];
       // The owner's drive: a write committed (`drive.changed`, asked for with `hints=drive_changed`). The Files page's
       // reads declare `drive`; the feed's seq it carries is not needed to re-read what is on screen.
       if (type === 'drive.changed') return ['drive'];

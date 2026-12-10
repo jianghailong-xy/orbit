@@ -26,7 +26,6 @@ import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
-import { TerminalCredentials } from '../auth/terminal-credentials';
 import { hashPassword } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -72,15 +71,10 @@ test('POST /sessions workSubdir: stored when valid, refused 400 with no row othe
   const runnerToken = `runner-${randomUUID()}`;
   const runnerId = randomUUID();
   await db.runner.create({ data: { id: runnerId, ownerId, name: `work-subdir-${RUN}`, tokenHash: sha256(runnerToken), maxConcurrent: 4 } });
-  // The workspace's own setting is worktrees: the terminal's `worktree: false` overrides it.
+  // The workspace's own setting is worktrees: `worktree: false` overrides it.
   const workspaceId = randomUUID();
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `work-subdir ${RUN}`, workDir: WORK_DIR, enableWorktree: true, enabled: true },
-  });
-  const { token: terminal, tokenHash } = TerminalCredentials.newSecret();
-  const approvedAt = new Date();
-  await db.terminalCredential.create({
-    data: { tokenHash, ownerId, runnerId, machineName: 'dev-laptop', approvedAt, expiresAt: TerminalCredentials.expiryOf(approvedAt) },
   });
   // The runner daemon's claim and reclaim come over the runner link alone: the gateway forwards them to the internal
   // listener (runner-api/runner-link-required.ts).
@@ -105,15 +99,15 @@ test('POST /sessions workSubdir: stored when valid, refused 400 with no row othe
   let subdirSession = '';
   let plainSession = '';
 
-  await t.test('1. a terminal\'s POST /sessions stores a valid workSubdir, with no branch', async () => {
+  await t.test('1. POST /sessions stores a valid workSubdir, with no branch', async () => {
     for (const workSubdir of ['services/api', 'services']) {
-      const made = await api('POST', '/sessions', terminal, terminalBody({ workSubdir }));
+      const made = await api('POST', '/sessions', login, terminalBody({ workSubdir }));
       assert.equal(made.status, 201, made.text);
       const row = await db.session.findUniqueOrThrow({ where: { id: toUuid(made.json.id) }, select: { workSubdir: true, branch: true } });
       assert.deepEqual(row, { workSubdir, branch: null }, workSubdir);
       if (workSubdir === 'services/api') subdirSession = toUuid(made.json.id);
     }
-    const plain = await api('POST', '/sessions', terminal, terminalBody({}));
+    const plain = await api('POST', '/sessions', login, terminalBody({}));
     assert.equal(plain.status, 201, plain.text);
     plainSession = toUuid(plain.json.id);
     assert.equal((await db.session.findUniqueOrThrow({ where: { id: plainSession } })).workSubdir, null, 'none sent, none stored');
@@ -137,8 +131,8 @@ test('POST /sessions workSubdir: stored when valid, refused 400 with no row othe
       [42, /workSubdir must be a string/],
     ];
     const before = await sessionCount();
-    for (const bearer of [terminal, login]) {
-      const who = bearer === terminal ? 'terminal' : 'login';
+    for (const bearer of [login]) {
+      const who = 'login';
       for (const [workSubdir, message] of refused) {
         const reply = await api('POST', '/sessions', bearer, terminalBody({ workSubdir }));
         assert.equal(reply.status, 400, `${who} ${JSON.stringify(workSubdir)}: ${reply.text}`);

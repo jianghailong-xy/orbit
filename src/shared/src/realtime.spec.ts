@@ -18,7 +18,6 @@ describe('control-plane protocol', () => {
       RunEventType.PROJECT_CHANGED,
       RunEventType.WATCH_CHANGED,
       RunEventType.WIKI_CHANGED,
-      RunEventType.TERMINALS_CHANGED,
       RunEventType.TRANSLATION_STATUS_CHANGED,
       RunEventType.DRIVE_CHANGED,
       RunEventType.SCHEDULE_CARDS_CHANGED,
