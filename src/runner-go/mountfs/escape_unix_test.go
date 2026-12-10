@@ -109,7 +109,7 @@ func testMutations(t *testing.T, d *fakeDaemon) {
 	})
 	t.Run("E26_E30_E42_E45", func(t *testing.T) {
 		// LINK, special MKNOD, xattrs and FALLOCATE have no request encoding. A daemon sending any unassigned opcode is disconnected.
-		for _, op := range []uint16{20, 21, 22, 23} {
+		for _, op := range []uint16{22, 23, 24, 25} { // 20 and 21 are W4's batches
 			other := daemon(t, Config{})
 			other.send(other.makeRequest(op, RequestBody{}))
 			end := other.until(MsgTypeEnd).Body.(*EndBody)

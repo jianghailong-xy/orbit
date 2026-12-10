@@ -67,7 +67,8 @@ type Stats struct {
 var opNames = [...]string{OpTree: "TREE", OpLookup: "LOOKUP", OpGetattr: "GETATTR", OpReadlink: "READLINK",
 	OpListdir: "LISTDIR", OpOpen: "OPEN", OpRead: "READ", OpBulkread: "BULKREAD", OpWrite: "WRITE",
 	OpCreate: "CREATE", OpMkdir: "MKDIR", OpSymlink: "SYMLINK", OpUnlink: "UNLINK", OpRmdir: "RMDIR",
-	OpRename: "RENAME", OpSetattr: "SETATTR", OpFsync: "FSYNC", OpFsyncdir: "FSYNCDIR", OpStatfs: "STATFS"}
+	OpRename: "RENAME", OpSetattr: "SETATTR", OpFsync: "FSYNC", OpFsyncdir: "FSYNCDIR", OpStatfs: "STATFS",
+	OpBulkwrite: "BULKWRITE", OpBulkunlink: "BULKUNLINK"}
 
 // serverStats is guarded by its own lock, so timing a request never waits on the server's.
 type serverStats struct {
