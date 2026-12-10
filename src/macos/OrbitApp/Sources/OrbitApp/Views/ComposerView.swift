@@ -1229,6 +1229,7 @@ struct ComposerView: View {
         let reason = capsule.reason?.text
         return Button { showModeMenu = true } label: { modeCapsuleLabel(capsule) }
             .buttonStyle(.plain)
+            .keepsKeyboardOpen()
             .popover(isPresented: $showModeMenu, arrowEdge: .bottom) {
                 modeMenuPopover(capsule).presentationCompactAdaptation(.popover)
             }
@@ -1673,6 +1674,7 @@ struct ComposerView: View {
         }
         .menuOrder(.fixed)
         .footerMenuChrome()
+        .keepsKeyboardOpen()
         .accessibilityLabel(chipAccessibilityLabel)
         #endif
     }
@@ -2041,6 +2043,7 @@ struct ComposerView: View {
         // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
         // pickers); keep it neutral so the send button stays the composer box's only accent.
         .neutralMenuTint(.secondary)
+        .keepsKeyboardOpen()
         .help("Add a command, skill, shell command, or attachment")
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                       maxSelectionCount: 5, matching: .images)
