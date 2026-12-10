@@ -42,6 +42,7 @@ import {
   LeftOutlined,
   LinkOutlined,
   LoadingOutlined,
+  MenuOutlined,
   MessageOutlined,
   MinusCircleOutlined,
   MoreOutlined,
@@ -114,7 +115,8 @@ import {
 } from '../lib/transcriptDeepLink';
 import { plainPreview } from '../lib/plainPreview';
 import { navigateWithPaneSlide, showsConversation } from '../lib/paneTransition';
-import { setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
+import { conversationProjectPage, setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
+import { useOpenMobileNav } from './AppShell';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -3402,6 +3404,9 @@ export function WorkspaceView({
   // Below the mobile breakpoint the two panes stack one-at-a-time; a couple of layout
   // choices (the auto-open redirect, the in-pane back button) key off this.
   const isMobile = useIsMobile();
+  const openMobileNav = useOpenMobileNav();
+  const loc = useLocation();
+  const projectDrawerNav = (loc.state as { projectDrawer?: boolean } | null)?.projectDrawer === true;
   // The project whose sessions the phone's bottom sheet shows over the conversation (owner 2026-11-11,
   // docs/mocks/project-sessions-column board 5), or null while it is closed. The sheet draws the same
   // page the column does, from the same reads, so while it is open it is the page's project.
@@ -3463,13 +3468,15 @@ export function WorkspaceView({
   // A list's address hands its project page on to the conversation opened from it. A link that still
   // names one on a conversation (an older link, the sidebar's) is read once, and the address drops it.
   useLayoutEffect(() => {
-    const fromUrl = urlProject ? { project: urlProject, completed: urlProjectCompleted } : null;
+    const fromUrl = urlProject
+      ? { project: urlProject, completed: urlProjectCompleted, ...(projectDrawerNav ? { drawer: true } : {}) }
+      : null;
     if (!conversationRoute) {
       setConversationProjectPage(fromUrl);
       return;
     }
     if (fromUrl) setConversationProjectPage(fromUrl);
-  }, [conversationRoute, urlProject, urlProjectCompleted]);
+  }, [conversationRoute, urlProject, urlProjectCompleted, projectDrawerNav]);
   // The router drops a navigation made before its own effects run, so the address is put right in an
   // effect of its own.
   const urlNamesProjectPage = !!urlProject || searchParams.has('view');
@@ -3485,7 +3492,9 @@ export function WorkspaceView({
   // The project page shown in place: the address on a list, the store beside a conversation.
   const setProjectPage = (projectId: string | null, completed = false, replace = false): void => {
     if (conversationRoute) {
-      setConversationProjectPage(projectId ? { project: encodeId(projectId), completed } : null);
+      const encoded = projectId ? encodeId(projectId) : null;
+      const keepDrawer = encoded && conversationProjectPage()?.project === encoded && conversationProjectPage()?.drawer;
+      setConversationProjectPage(encoded ? { project: encoded, completed, ...(keepDrawer ? { drawer: true } : {}) } : null);
       return;
     }
     setSearchParams((current) => {
@@ -3498,8 +3507,11 @@ export function WorkspaceView({
     }, { replace });
   };
   // The project page a conversation about to open shows, wherever the console is now.
-  const carryProjectPage = (projectId: string): void =>
-    setConversationProjectPage({ project: encodeId(projectId), completed: false });
+  const carryProjectPage = (projectId: string, drawer?: boolean): void => {
+    const encoded = encodeId(projectId);
+    const keepDrawer = drawer ?? (conversationProjectPage()?.project === encoded && conversationProjectPage()?.drawer);
+    setConversationProjectPage({ project: encoded, completed: false, ...(keepDrawer ? { drawer: true } : {}) });
+  };
   // Installed-PWA / standalone is the only mode where ⌘N actually reaches the page
   // (a normal tab hands it to the browser). Gate the on-button shortcut hint on it.
   const isStandalone = useMediaQuery('(display-mode: standalone)');
@@ -5208,6 +5220,19 @@ export function WorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage and carryProjectPage are rebuilt each render
   }, [columnProjectId, landingsProjectId, composingRoute, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess,
     selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath]);
+  // A drawer project row on a phone lands directly on the project's coordinator conversation
+  // (matching iOS `openDrawerProject`, Android `projectDrawerRoot`, macOS and desktop web). If the
+  // project has no coordinator, it stays on the project's sessions page.
+  useEffect(() => {
+    if (!isMobile || !listProjectId || selectedId || landingsProjectId || composingRoute) return;
+    if (!storedProjectPage?.drawer && !projectDrawerNav) return;
+    if (!pageCoordinator && (!projectSessionsQ.isSuccess || !completedProjectSessionsQ.isSuccess)) return;
+    if (!pageCoordinator) return;
+    carryProjectPage(listProjectId, true);
+    navigate(sessionPath(pageCoordinator.id), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- carryProjectPage is rebuilt each render
+  }, [isMobile, listProjectId, selectedId, landingsProjectId, composingRoute, storedProjectPage?.drawer, projectDrawerNav,
+    pageCoordinator, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess, navigate, sessionPath]);
   // The open conversation promoted to its project's coordinator (project_create from this session)
   // opens that project's column beside it, unfolded even if it was folded by hand (owner 2026-11-30).
   // Only a change seen while the conversation stays open counts: opening an existing coordinator does not.
@@ -5318,7 +5343,7 @@ export function WorkspaceView({
   // it. <BrowserRouter> commits a navigation in a transition, so a repeating key arrives before the render of
   // the step before it — and a commit can still be drawing an entry the browser has already left, which is not
   // read back. Nor is any render but a navigation's: it still draws the row the key left.
-  const locationKey = useLocation().key;
+  const locationKey = loc.key;
   const stepFrom = useRef(selectedId);
   useLayoutEffect(() => {
     const entry = (window.history.state as { key?: string } | null)?.key;
@@ -12726,7 +12751,11 @@ export function WorkspaceView({
       {/* A machine with no workspace has no sessions to list: its setup page is the card alone. */}
       {!bareMachine && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
-        {listProjectId ? projectPageHead(leaveProjectSessions, FOLDER_COPY.back(headWorkspaceName), <LeftOutlined />) : openFolder ? (
+        {listProjectId ? projectPageHead(
+          isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? openMobileNav : leaveProjectSessions,
+          isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? 'Open menu' : FOLDER_COPY.back(headWorkspaceName),
+          isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? <MenuOutlined /> : <LeftOutlined />,
+        ) : openFolder ? (
           // A folder's page: back to the workspace's list, the folder (and the workspace it is in),
           // and the folder's own two entries. It lists the view it was opened from.
           // A row dragged onto the head — the back control or the title — leaves the folder (No Folder).
@@ -13007,7 +13036,16 @@ export function WorkspaceView({
         {/* A machine with no workspace: the card says whose it is, so no session title above it. A phone keeps the
             header for its way back. */}
         {(!bareMachine || isMobile) && !draftHeaderless && <div className={`workspace-header${headerJumpShown ? ' has-jump' : ''}`}>
-          {isMobile && (
+          {isMobile && (storedProjectPage?.drawer ? (
+            <button
+              type="button"
+              className="workspace-back-mobile"
+              aria-label="Open menu"
+              onClick={() => openMobileNav?.()}
+            >
+              <MenuOutlined />
+            </button>
+          ) : (
             <button
               type="button"
               className="workspace-back-mobile"
@@ -13026,7 +13064,7 @@ export function WorkspaceView({
             >
               <ArrowLeftOutlined />
             </button>
-          )}
+          ))}
           <div className="workspace-header-main">
             <div className={`workspace-title-line${isMobile && capsuleMounted && topPillShown ? ' shows-jump' : ''}`}>
               {/* Off the tail, a phone's capsule takes this row — the iOS console's nav-bar principal —
