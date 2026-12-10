@@ -34,7 +34,10 @@ const (
 	openTimeoutMs = 1000    // t_k: how long gVisor may serve an entry the daemon gave it
 	openMaxWrite  = 1 << 20 // max_write (§6.3.6)
 
-	outHighWater = 4 << 20 // bytes queued for the stream before those who fill it wait
+	// outHighWater is how much of the control lane may be queued for the stream before those who
+	// fill it wait. Only READ and BULKREAD replies use the data lane, which the daemon's own
+	// reservations bound (§6.3.7); they neither count here nor hold a PONG back.
+	outHighWater = 4 << 20
 	gateEvery    = 200 * time.Millisecond
 	skewNoteOver = 2 * time.Second
 )
@@ -186,10 +189,19 @@ type Server struct {
 	endText   string
 	offset    time.Duration // the sandbox's clock minus the runner's (§6.7.8)
 
-	out      [][]byte
-	outAt    []time.Time // when each of out was queued (stats.go)
-	outBytes int
-	stats    serverStats
+	// Two lanes onto the one ordered stream. The writer takes the control lane first, at message
+	// boundaries: CHANGE, TRUST, MODE, PONG, BARRIER, END and every reply but READ's and
+	// BULKREAD's keep their order among themselves, so a PONG still follows the CHANGEs of its
+	// drain. A data reply may be overtaken by them: the daemon drops a READ or BULKREAD answer
+	// whose file changed after it was asked for (its revision), so reading it later than a newer
+	// message is the same as the runner having read it later.
+	out       [][]byte
+	outAt     []time.Time // when each of out was queued (stats.go)
+	data      [][]byte    // the data lane
+	dataAt    []time.Time
+	outBytes  int // both lanes
+	dataBytes int // the data lane's share of outBytes
+	stats     serverStats
 
 	pings        []ping
 	pingsWaiting int
@@ -578,6 +590,7 @@ func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan 
 	st := &stream{link: link, epoch: epoch, ctx: ctx, cancel: cancel, lost: make(chan struct{})}
 	s.cur, s.accepted, s.badProofs = st, epoch, 0
 	s.out, s.outAt, s.outBytes, s.pings, s.pingsWaiting = nil, nil, 0, nil, 0
+	s.data, s.dataAt, s.dataBytes = nil, nil, 0
 	s.stats.queued(0, time.Now())
 	if again && daemonSeq < s.seq {
 		if len(s.log) == 0 || s.log[0].seq > daemonSeq+1 {
@@ -621,6 +634,7 @@ func (s *Server) detach(st *stream) {
 		return
 	}
 	s.cur, s.out, s.outAt, s.outBytes, s.pings, s.pingsWaiting = nil, nil, nil, 0, nil, 0
+	s.data, s.dataAt, s.dataBytes = nil, nil, 0
 	s.mu.Unlock()
 	s.stats.queued(0, time.Now())
 	st.cancel()
@@ -637,7 +651,7 @@ func (s *Server) kick() {
 	}
 }
 
-// enqueueLocked queues one message for the stream; with no stream up it is dropped.
+// enqueueLocked queues one message on the control lane; with no stream up it is dropped.
 func (s *Server) enqueueLocked(wire []byte) {
 	if s.cur == nil {
 		return
@@ -649,6 +663,23 @@ func (s *Server) enqueueLocked(wire []byte) {
 	s.stats.queued(s.outBytes, now)
 	s.outCond.Broadcast()
 }
+
+// enqueueDataLocked queues a READ or BULKREAD reply on the data lane.
+func (s *Server) enqueueDataLocked(wire []byte) {
+	if s.cur == nil {
+		return
+	}
+	now := time.Now()
+	s.data = append(s.data, wire)
+	s.dataAt = append(s.dataAt, now)
+	s.outBytes += len(wire)
+	s.dataBytes += len(wire)
+	s.stats.queued(s.outBytes, now)
+	s.outCond.Broadcast()
+}
+
+// controlRoomLocked says whether the control lane is under its high-water mark.
+func (s *Server) controlRoomLocked() bool { return s.outBytes-s.dataBytes < outHighWater }
 
 // send queues a message for the stream of one epoch, and drops it if that stream is gone.
 func (s *Server) send(epoch uint64, wire []byte) {
@@ -682,10 +713,18 @@ func (s *Server) reply(epoch uint64, req *Message, body *ReplyBody, more bool) {
 	if (req.Op == OpListdir || req.Op == OpTree) && s.lim.read(s.ctx, len(wire)) != nil {
 		return
 	}
-	s.send(epoch, wire)
+	if req.Op != OpRead && req.Op != OpBulkread {
+		s.send(epoch, wire)
+		return
+	}
+	s.mu.Lock()
+	if s.cur != nil && s.cur.epoch == epoch {
+		s.enqueueDataLocked(wire)
+	}
+	s.mu.Unlock()
 }
 
-// waitRoom holds a listing back while the stream has over 4 MiB queued.
+// waitRoom holds a listing back while the control lane has over 4 MiB queued.
 func (s *Server) waitRoom(ctx context.Context, epoch uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -693,7 +732,7 @@ func (s *Server) waitRoom(ctx context.Context, epoch uint64) error {
 		if s.cur == nil || s.cur.epoch != epoch || ctx.Err() != nil {
 			return errDetached
 		}
-		if s.outBytes < outHighWater {
+		if s.controlRoomLocked() {
 			return nil
 		}
 		s.outCond.Wait()
@@ -703,24 +742,35 @@ func (s *Server) waitRoom(ctx context.Context, epoch uint64) error {
 func (s *Server) writer(st *stream) {
 	for {
 		s.mu.Lock()
-		for s.cur == st && len(s.out) == 0 && !s.ended {
+		for s.cur == st && len(s.out) == 0 && len(s.data) == 0 && !s.ended {
 			s.outCond.Wait()
 		}
 		if s.cur != st {
 			s.mu.Unlock()
 			return
 		}
-		if len(s.out) == 0 { // ended, and END is written
+		if len(s.out) == 0 && (len(s.data) == 0 || s.ended) { // ended, and END is written; data is dropped
 			s.mu.Unlock()
 			s.detach(st)
 			return
 		}
-		wire, at := s.out[0], s.outAt[0]
-		s.out[0] = nil
-		s.out, s.outAt = s.out[1:], s.outAt[1:]
-		before := s.outBytes
-		s.outBytes -= len(wire)
-		crossed := before >= outHighWater && s.outBytes < outHighWater
+		var wire []byte
+		var at time.Time
+		crossed := false
+		if len(s.out) > 0 {
+			wire, at = s.out[0], s.outAt[0]
+			s.out[0] = nil
+			s.out, s.outAt = s.out[1:], s.outAt[1:]
+			before := s.outBytes - s.dataBytes
+			s.outBytes -= len(wire)
+			crossed = before >= outHighWater && before-len(wire) < outHighWater
+		} else {
+			wire, at = s.data[0], s.dataAt[0]
+			s.data[0] = nil
+			s.data, s.dataAt = s.data[1:], s.dataAt[1:]
+			s.outBytes -= len(wire)
+			s.dataBytes -= len(wire)
+		}
 		now := time.Now()
 		s.stats.queued(s.outBytes, now)
 		s.mu.Unlock()
@@ -1160,7 +1210,7 @@ func (s *Server) loop() {
 		now := s.clk.now()
 		s.mu.Lock()
 		attached := s.cur != nil
-		produce := attached && s.outBytes < outHighWater
+		produce := attached && s.controlRoomLocked()
 		asked := len(s.pings) > 0 || len(s.barrierAsk) > 0
 		s.mu.Unlock()
 
@@ -1250,7 +1300,7 @@ func (s *Server) loop() {
 		}
 		s.mu.Lock()
 		attached = s.cur != nil
-		produce = attached && s.outBytes < outHighWater
+		produce = attached && s.controlRoomLocked()
 		asked = len(s.pings) > 0 || len(s.barrierAsk) > 0
 		walkWork := len(s.expandQ) > 0 || s.scan != nil
 		more := len(s.dirty) > 0 || s.wantRescan

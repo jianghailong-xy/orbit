@@ -67,6 +67,13 @@ export const listingRowIsWorking = (row: ListingRowFacts): boolean => {
   return inFlight || (row.status === 'FAILED' && !!row.retryAt);
 };
 
+/** `sessionIsRunning`: executing now (phase RUNNING, or status RUNNING without phase), rather than queued or
+ *  waiting to retry. Leads the Working section ahead of queued rows. */
+export const listingRowIsRunning = (row: ListingRowFacts): boolean => {
+  const phase = knownPhase(row.phase);
+  return phase ? phase === 'RUNNING' : row.status === 'RUNNING';
+};
+
 /** A project's coordinator, in either lifecycle but never in Trash, as `GET /sessions/project-placement` finds it. */
 export interface ListingCoordinator {
   id: string;
@@ -117,12 +124,17 @@ export type ListingOrder = 'sectioned' | 'placed' | 'completed';
 
 /**
  * The Open view's section an entry is drawn in, as the web's `sessionTimeSections` (attention on) files it:
- * 0 Pinned, 1 Needs you, 2 Working, 3 the rest (by day). Every entry of the Completed view is 3.
+ * 0 Pinned, 1 Needs you, 2 Working (running), 3 Working (queued / retrying), 4 the rest (by day).
+ * Every entry of the Completed view is 3 (unchanged across cursor versions).
  */
-export type ListingSection = 0 | 1 | 2 | 3;
+export type ListingSection = 0 | 1 | 2 | 3 | 4;
+
+/** Cursor order tag: `'sectioned-v1'` is the pre-split `'s.'` cursor (sections 0..3), accepted by
+ *  `decodeListingCursor` so rolling upgrades restart cleanly from page 1 instead of 400ing. */
+type CursorOrder = ListingOrder | 'sectioned-v1';
 
 interface EntryKey {
-  order: ListingOrder;
+  order: CursorOrder;
   section: ListingSection;
   /** The entry's place in its order: placement under `placed`, completion under `completed` (-Infinity for none). */
   placedAt: number;
@@ -208,8 +220,8 @@ export function buildSessionListing(input: {
   };
   const known = new Set(input.folders.map((folder) => folder.id));
   const inScope = (id: string | null) => folderId ? id === folderId : !id || !known.has(id);
-  const sectionOf = (pinnedAt: Date | null, needsYou: boolean, working: boolean): ListingSection =>
-    view === 'completed' ? 3 : pinnedAt != null ? 0 : needsYou ? 1 : working ? 2 : 3;
+  const sectionOf = (pinnedAt: Date | null, needsYou: boolean, working: boolean, running: boolean): ListingSection =>
+    view === 'completed' ? 3 : pinnedAt != null ? 0 : needsYou ? 1 : working ? (running ? 2 : 3) : 4;
   // The order switches on whether anything is held, as the web's does (src/web/src/lib/sessionProjects.ts
   // `sessionProjectListing`): with no project group anywhere in the view — every folder counted — it keeps the
   // list's own order, which for Completed is GET /sessions?view=completed's; with one, it sorts every entry by
@@ -231,7 +243,7 @@ export function buildSessionListing(input: {
       entries.push({
         kind: 'session', order, rank: 0, id: session.id,
         section: sectionOf(session.pinnedAt, !!session.row && listingRowNeedsOwner(session.row),
-          !!session.row && listingRowIsWorking(session.row)),
+          !!session.row && listingRowIsWorking(session.row), !!session.row && listingRowIsRunning(session.row)),
         placedAt: sessionPlace(session), createdAt: time(session.createdAt),
       });
     }
@@ -259,7 +271,7 @@ export function buildSessionListing(input: {
     entries.push({
       kind: 'project', order, rank: 1, id: projectId,
       // A member with a background job in flight is working too (its row spins on `phase` RUNNING).
-      section: sectionOf(coordinator?.pinnedAt ?? null, projectNeedsYou, running || jobs),
+      section: sectionOf(coordinator?.pinnedAt ?? null, projectNeedsYou, running || jobs, true),
       placedAt: time(placedAtDate), createdAt: time(coordinator?.createdAt ?? latest.createdAt),
       placedAtDate, spokeAtDate: spoke.lastTurnAt ?? spoke.createdAt,
       memberCount: members.length, coordinatorId: coordinator?.id ?? null,
@@ -312,14 +324,19 @@ export function buildSessionListing(input: {
 
 /** The `after` of the page that follows `entry`: its sort key, opaque to the client. */
 export function encodeListingCursor(entry: EntryKey): string {
-  return [entry.order === 'completed' ? 'c' : entry.order === 'placed' ? 'p' : 's', entry.section, entry.placedAt, entry.rank, entry.createdAt,
-    uuidToBase62(entry.id)].join('.');
+  const tag = entry.order === 'completed' ? 'c'
+    : entry.order === 'placed' ? 'p'
+      : entry.order === 'sectioned-v1' ? 's' : 's2';
+  return [tag, entry.section, entry.placedAt, entry.rank, entry.createdAt, uuidToBase62(entry.id)].join('.');
 }
 
 /** A cursor this read wrote, or a 400. */
 export function decodeListingCursor(after: string): EntryKey {
   const parts = after.split('.');
-  const order = parts[0] === 'c' ? 'completed' : parts[0] === 'p' ? 'placed' : parts[0] === 's' ? 'sectioned' : null;
+  const order: CursorOrder | null = parts[0] === 'c' ? 'completed'
+    : parts[0] === 'p' ? 'placed'
+      : parts[0] === 's2' ? 'sectioned'
+        : parts[0] === 's' ? 'sectioned-v1' : null;
   const [section, placedAt, rank, createdAt] = parts.slice(1, 5).map(Number);
   let id: string | undefined;
   try {
@@ -327,9 +344,10 @@ export function decodeListingCursor(after: string): EntryKey {
   } catch {
     id = undefined;
   }
+  const maxSection = order === 'sectioned' ? 4 : 3;
   // Under `completed` a session with neither clock sorts last (NULLS LAST): its place is -Infinity.
   const placeOk = Number.isFinite(placedAt) || (order === 'completed' && placedAt === Number.NEGATIVE_INFINITY);
-  if (!id || !order || ![0, 1, 2, 3].includes(section) || (rank !== 0 && rank !== 1)
+  if (!id || !order || !Number.isInteger(section) || section < 0 || section > maxSection || (rank !== 0 && rank !== 1)
     || !placeOk || !Number.isFinite(createdAt)) {
     throw new BadRequestException('after is not a cursor this list wrote');
   }

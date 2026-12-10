@@ -483,6 +483,8 @@ export interface OwnerCardTranslation {
   handoverNote?: string;
   /** A MANUAL_STEP request's `steps`, the text of each. */
   steps?: Array<{ text?: string }>;
+  /** A SECRET request asking for several keys: each key's label (`secretSpecs[i].name`), index for index. */
+  secretKeys?: Array<{ name?: string }>;
   /** An owner request's `verifyHint`. */
   verifyHint?: string;
   /** A PROJECT_REOPEN request's `payload.plannedWork`. */

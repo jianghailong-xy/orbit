@@ -552,6 +552,44 @@ func TestSecretLeaseAuthorisesSameSessionOrSameTask(t *testing.T) {
 	}
 }
 
+// A key of a request asking for several is held but not leased while the control plane waits for its sibling's ack
+// (409 SECRET_GRANT_WAITING), without logging a failure; the next reconcile acknowledges it again and it is usable.
+func TestSecretWaitingAckHoldsTheKeyUntilEveryKeyIsAcknowledged(t *testing.T) {
+	home := secretTestHome(t)
+	api := newFakeSecretAPI()
+	expires := time.Now().Add(time.Hour)
+	first := envGrant("g1", "R2_ACCESS_KEY_ID", "343dlzsYWKo5z8l2M8tsB", "", expires)
+	second := envGrant("g2", "R2_SECRET_ACCESS_KEY", "343dlzsYWKo5z8l2M8tsB", "", expires)
+	api.grants[first.ID], api.grants[second.ID] = first, second
+	waiting := &transportHTTPError{method: "POST", path: "/x", statusCode: http.StatusConflict,
+		body: `{"code":"SECRET_GRANT_WAITING","message":"held"}`}
+	api.ackErr = func(id string) error {
+		if id == "g1" {
+			return waiting
+		}
+		return nil
+	}
+	store := newSecretStore(api, filepath.Join(home, "ledger.json"))
+	session := decodeSessionID("343dlzsYWKo5z8l2M8tsB")
+	logs := captureLogs(t, func() { store.reconcile(refs(first), nil) })
+	if strings.Contains(logs, "failed") {
+		t.Fatalf("a waiting ack was logged as a failure: %q", logs)
+	}
+	if _, err := store.lease("R2_ACCESS_KEY_ID", session, ""); err == nil || !strings.Contains(err.Error(), "still being delivered") {
+		t.Fatalf("a waiting key was leased: %v", err)
+	}
+	api.ackErr = nil
+	store.reconcile(refs(first, second), nil)
+	for _, name := range []string{"R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"} {
+		if _, err := store.lease(name, session, ""); err != nil {
+			t.Fatalf("%s after every ack: %v", name, err)
+		}
+	}
+	if acks := api.acks["g1"]; len(acks) != 2 || acks[1].Outcome != secretAckDelivered {
+		t.Fatalf("acks = %#v", acks)
+	}
+}
+
 func TestSecretValueNeverFormats(t *testing.T) {
 	g := envGrant("g", "N_KEY", "s", "", time.Now())
 	for _, out := range []string{

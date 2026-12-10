@@ -37,6 +37,13 @@ final class RunnersModel {
     func agentName(_ id: String) -> String { agents.first { $0.id == id }?.name ?? id }
     func agents(forRunner id: String) -> [Agent] { agents.filter { $0.runnerId == id } }
 
+    /// Seed the list from the shared runner snapshot before `load()` has answered, so opening a
+    /// machine directly from the account menu shows its page immediately without a blank flash.
+    func seedIfEmpty(_ snapshot: [Runner]) {
+        guard runners.isEmpty, !snapshot.isEmpty else { return }
+        runners = snapshot
+    }
+
     /// The newest runner release anyone can see: what the instance publishes, or any of this account's
     /// runners' own version, whichever is newer (`RunnerAttention.latestRunnerVersion`).
     var latestVersion: String? { RunnerAttention.latestRunnerVersion(publishedVersion, runners: runners) }

@@ -547,6 +547,21 @@ public final class APIClient: @unchecked Sendable {
         try await get("sandboxes/account")
     }
 
+    /// Cursor-paginated account sandboxes (`GET /sandboxes/account/page`, Settings → Sandboxes, §9).
+    public func accountSandboxesPage(
+        cursor: String? = nil,
+        limit: Int? = nil,
+        scope: String? = nil,
+        month: String? = nil
+    ) async throws -> AccountSandboxPage {
+        var query: [URLQueryItem] = []
+        if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+        if let scope, !scope.isEmpty { query.append(URLQueryItem(name: "scope", value: scope)) }
+        if let month, !month.isEmpty { query.append(URLQueryItem(name: "month", value: month)) }
+        return try await get("sandboxes/account/page", query: query)
+    }
+
     /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
     public func sandboxUsage() async throws -> SandboxUsage {
         try await get("sandboxes/usage")

@@ -77,7 +77,45 @@ const (
 	mountPingPeriod = 250 * time.Millisecond
 	mountDrain      = 5 * time.Second
 	prefetchBytes   = 8 << 20
+
+	// What is asked for in loads is bounded by what the stream brings in loadWindow at its
+	// measured rate, so a PONG behind it in the relay is never that much late (plan A1); between
+	// minLoadBytes and maxLoadBytes. A 1 MiB read and its first read-ahead always fit.
+	loadWindow   = 400 * time.Millisecond
+	minLoadBytes = 2 << 20
+	maxLoadBytes = 32 << 20
 )
+
+// downRate estimates the stream's rate toward the daemon, from the time it spent bringing data
+// while enough was asked for to keep it busy (loading).
+type downRate struct {
+	bps   float64
+	bytes int
+	busy  time.Duration
+	last  time.Time
+}
+
+func (r *downRate) observe(now time.Time, n int, busy bool) {
+	if busy && !r.last.IsZero() {
+		r.busy += min(now.Sub(r.last), time.Second)
+		r.bytes += n
+		if r.busy >= 200*time.Millisecond {
+			r.bps = 0.7*r.bps + 0.3*float64(r.bytes)/r.busy.Seconds()
+			r.bytes, r.busy = 0, 0
+		}
+	}
+	r.last = now
+}
+
+// loadBudget is the bound on the bytes loads may ask for at once.
+func (d *mountDaemon) loadBudget() int {
+	return min(max(int(d.down.bps*loadWindow.Seconds()), minLoadBytes), maxLoadBytes)
+}
+
+// aheadDepth is how many 1 MiB read-ahead chunks a sequential reader keeps on their way.
+func (d *mountDaemon) aheadDepth() int {
+	return max(d.loadBudget()/maxReadSize-1, 1)
+}
 
 type fuseCall struct {
 	unique      uint64
@@ -150,10 +188,12 @@ type mountDaemon struct {
 	statfsAt                               time.Time
 	proofs                                 chan struct{}
 	stats                                  mountStats
+	down                                   downRate
+	heldBytes                              int64 // in handles' read buffers
 }
 
 func newMountDaemon(id [16]byte, o openBody, limit int64) *mountDaemon {
-	d := &mountDaemon{id: id, open: o, now: time.Now, cache: newMountCache(limit), epoch: 1, nextID: 1,
+	d := &mountDaemon{id: id, open: o, now: time.Now, cache: newMountCache(limit), epoch: 1, nextID: 1, down: downRate{bps: 16e6},
 		reqs: make(map[uint64]*mountRPC), unanswered: make(map[uint64]bool), active: make(map[uint64]*fuseCall),
 		handles: make(map[uint64]*mountHandle), pings: make(map[int64]time.Time), ready: make(chan struct{}),
 		end: make(chan struct{}), proofs: make(chan struct{}, 4)}
@@ -385,7 +425,7 @@ func (d *mountDaemon) roomFor(r *mountRPC) bool {
 			bytes += pending.reserve
 		}
 	}
-	return (r.msg.Op != opWrite || writes < 8) && (!r.load() || loads < 16 && bytes+r.reserve <= prefetchBytes)
+	return (r.msg.Op != opWrite || writes < 8) && (!r.load() || loads < 16 && (bytes == 0 || bytes+r.reserve <= d.loadBudget()))
 }
 
 func (d *mountDaemon) begin(k *fuseCall, op uint16, b *requestBody, opt rpcOptions) (*mountRPC, unix.Errno) {
@@ -464,6 +504,18 @@ func (d *mountDaemon) await(k *fuseCall, r *mountRPC) {
 	}
 }
 
+// loading says whether at least 1 MiB the runner was asked for is on its way: the stream's rate,
+// not the round trip, then decides when it arrives.
+func (d *mountDaemon) loading() bool {
+	bytes := 0
+	for _, r := range d.reqs {
+		if r.sent {
+			bytes += r.reserve
+		}
+	}
+	return bytes >= maxReadSize
+}
+
 func runnerErrno(e uint32) unix.Errno {
 	if e == uint32(unix.ENOSYS) || e > 4095 {
 		return unix.EIO
@@ -515,6 +567,7 @@ func (d *mountDaemon) reader(st *mountStream) {
 		d.lastHeard = d.now()
 		d.heardSincePing = true
 		d.stats.bytesDown += uint64(len(b))
+		d.down.observe(time.Now(), len(b), d.loading())
 		if err := d.receive(st, m); err != nil {
 			d.endLocked(3, err.Error())
 		}

@@ -66,7 +66,7 @@ private struct MonospaceOutputViewer: View {
     // representable or discard TextKit 2's layout.
     @State private var scroll = OutputScroll()
     #elseif os(macOS)
-    @State private var macActions = MacTextActions()
+    @State private var macActions = MacCodeTextActions()
     #endif
 
     private var showingTextSource: Bool {
@@ -257,7 +257,12 @@ private struct MonospaceOutputViewer: View {
                 .overlay(alignment: .trailing) { RightOverflowFade(scroll: scroll, wrapLines: wrapLines) }
                 .overlay { ScrubRail(scroll: scroll) }
             #else
-            ScrollableMonospaceText(text: text, wrapLines: wrapLines, actions: macActions)
+            MacCodeScrollView(
+                text: text,
+                wrapLines: wrapLines,
+                font: NSFont.monospacedSystemFont(ofSize: OrbitTokens.TypeSize.mono, weight: .regular),
+                actions: macActions
+            )
             #endif
         }
     }
@@ -1034,83 +1039,6 @@ private struct ScrollableMonospaceText: UIViewRepresentable {
         _ = dynamicTypeSize
         let pointSize = UIFont.preferredFont(forTextStyle: .footnote).pointSize
         return UIFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
-    }
-}
-#elseif os(macOS)
-private final class MacTextActions {
-    weak var textView: NSTextView?
-
-    func openFind() {
-        guard let textView else { return }
-        let item = NSMenuItem()
-        item.tag = NSTextFinder.Action.showFindInterface.rawValue
-        textView.performTextFinderAction(item)
-    }
-}
-
-private struct ScrollableMonospaceText: NSViewRepresentable {
-    let text: String
-    let wrapLines: Bool
-    let actions: MacTextActions
-
-    final class Coordinator {
-        var text: String?
-        var wrapLines: Bool?
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        // AppKit's factory wires the document view, clip view, text container and autoresizing
-        // together before SwiftUI supplies a non-zero frame. Building that stack from `.zero`
-        // leaves the first text-container width at zero on some macOS layouts.
-        let scroll = NSTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = !wrapLines
-        scroll.autohidesScrollers = true
-
-        guard let view = scroll.documentView as? NSTextView else { return scroll }
-        view.isEditable = false
-        view.isSelectable = true
-        view.isRichText = false
-        view.usesFindBar = true
-        view.isIncrementalSearchingEnabled = true
-        view.drawsBackground = false
-        view.textColor = .labelColor
-        view.font = NSFont.monospacedSystemFont(ofSize: OrbitTokens.TypeSize.mono, weight: .regular)
-        view.textContainerInset = NSSize(width: 12, height: 12)
-        view.isVerticallyResizable = true
-        actions.textView = view
-        applyWrapping(wrapLines, to: scroll, view: view)
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView else { return }
-        actions.textView = view
-        if context.coordinator.wrapLines != wrapLines {
-            context.coordinator.wrapLines = wrapLines
-            applyWrapping(wrapLines, to: scroll, view: view)
-        }
-        guard context.coordinator.text != text else { return }
-        context.coordinator.text = text
-        view.string = text
-        view.scrollToBeginningOfDocument(nil)
-    }
-
-    private func applyWrapping(_ wrap: Bool, to scroll: NSScrollView, view: NSTextView) {
-        scroll.hasHorizontalScroller = !wrap
-        view.isHorizontallyResizable = !wrap
-        view.textContainer?.widthTracksTextView = wrap
-        if wrap {
-            let clipWidth = max(1, scroll.contentView.bounds.width)
-            view.textContainer?.containerSize = NSSize(width: clipWidth, height: CGFloat.greatestFiniteMagnitude)
-            view.frame.size.width = clipWidth
-        } else {
-            view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-            view.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        }
     }
 }
 #endif

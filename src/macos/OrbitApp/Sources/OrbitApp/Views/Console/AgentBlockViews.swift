@@ -106,6 +106,22 @@ struct AgentBlockLines: View {
     var endsOnCard = false
 
     var body: some View {
+        #if os(macOS)
+        // Web parity (`subagentMeta` + `SubagentLiveLine`): no live elapsed timer while running;
+        // once ended, the duration sits inline at the end of the identity line rather than floating
+        // on the far right of a third row.
+        VStack(alignment: .leading, spacing: 4) {
+            AgentIdentityLine(block: block, trailing: block.running ? nil : block.numbers)
+            if endsOnCard {
+            } else if block.running {
+                if let live {
+                    outcomeRow(text: live, italic: true, numbers: nil)
+                }
+            } else if let outcome = block.outcome {
+                outcomeRow(text: outcome, italic: false, numbers: nil)
+            }
+        }
+        #else
         VStack(alignment: .leading, spacing: 4) {
             AgentIdentityLine(block: block, trailing: endsOnCard ? block.numbers : nil)
             if endsOnCard {
@@ -119,6 +135,7 @@ struct AgentBlockLines: View {
                 outcomeRow(text: block.outcome, italic: false, numbers: block.numbers)
             }
         }
+        #endif
     }
 
     @ViewBuilder

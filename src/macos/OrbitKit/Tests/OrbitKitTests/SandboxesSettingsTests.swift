@@ -285,4 +285,104 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertTrue(app.contains("private(set) var sandboxes: SandboxesModel?"))
         XCTAssertTrue(app.contains("sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)"))
     }
+
+    func testResourceStripAndAndroidParityWithWeb() throws {
+        let cap = try capture()
+        let running = try XCTUnwrap(cap.sandboxes.first { $0.purpose?.contains("canary") == true })
+        let strip = AccountSandboxes.sandboxResourceStrip(running)
+        XCTAssertEqual(strip.cpu, "2 cores")
+        XCTAssertEqual(strip.memory, "8 GB")
+        XCTAssertEqual(strip.disk.detail, "1.2 / 20 GB")
+        XCTAssertEqual(strip.disk.percent, 6)
+        XCTAssertFalse(strip.disk.warn)
+
+        let fullDisk = AccountSandbox(
+            id: "full", state: "RUNNING", imageRef: "orbit-sandbox",
+            cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20,
+            createdAt: "2026-12-05T00:00:00Z",
+            diskUsedBytes: String(Int64(18.4 * 1_073_741_824))
+        )
+        let warnStrip = AccountSandboxes.sandboxResourceStrip(fullDisk)
+        XCTAssertEqual(warnStrip.disk.detail, "18.4 / 20 GB")
+        XCTAssertEqual(warnStrip.disk.percent, 92)
+        XCTAssertTrue(warnStrip.disk.warn)
+        XCTAssertEqual(AccountSandboxes.sandboxSizeLine(fullDisk), "2 cores · 8 GB · 20 GB disk")
+
+        // Real Android capture
+        struct AndroidCapture: Decodable {
+            struct Bucket: Decodable { let account: AccountSandboxPage }
+            let running: Bucket
+            let purged: Bucket
+        }
+        let androidData = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxAndroidPayloads.json"))
+        let androidCap = try JSONDecoder().decode(AndroidCapture.self, from: androidData)
+        let androidRow = try XCTUnwrap(androidCap.running.account.items.first)
+        XCTAssertTrue(androidRow.isAndroid)
+        XCTAssertEqual(AccountSandboxes.androidLabel(androidRow), "Android · api36-phone")
+        XCTAssertNil(AccountSandboxes.accountDiskLine(androidRow))
+        XCTAssertEqual(AccountSandboxes.sandboxSizeLine(androidRow), "2 cores · 8 GB")
+        XCTAssertEqual(AccountSandboxes.stopDescription(for: androidRow),
+                       "It stops adding core-hours. The Android device and its data are discarded. It cannot be woken.")
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 1, android: 1).description,
+                       "1 sandbox will stop. Android devices are discarded. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 2, android: 1).description,
+                       "2 sandboxes will stop. Android devices are discarded. Linux disks are kept for 30 days. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
+
+        let purgedAndroid = try XCTUnwrap(androidCap.purged.account.items.first)
+        XCTAssertTrue(AccountSandboxes.stateLine(purgedAndroid).contains("Device discarded"))
+    }
+
+    func testAPIClientAccountSandboxesPageRoute() async throws {
+        let androidData = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxAndroidPayloads.json"))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: androidData) as? [String: Any])
+        let runningBucket = try XCTUnwrap(json["running"] as? [String: Any])
+        let pageData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(runningBucket["account"]))
+
+        final class Seen: @unchecked Sendable { var urls: [String] = [] }
+        let seen = Seen()
+        AccountSandboxesProtocol.handler = { req in
+            seen.urls.append(req.url?.absoluteString ?? "")
+            return (200, pageData)
+        }
+
+        let api = client()
+        let activePage = try await api.accountSandboxesPage(scope: "active")
+        let historyPage = try await api.accountSandboxesPage(cursor: "abc123", limit: 50)
+
+        XCTAssertEqual(activePage.total, 2)
+        XCTAssertEqual(activePage.items.count, 2)
+        XCTAssertEqual(historyPage.items.first?.isAndroid, true)
+        XCTAssertEqual(seen.urls, [
+            "https://orbit.test/api/sandboxes/account/page?scope=active",
+            "https://orbit.test/api/sandboxes/account/page?cursor=abc123&limit=50",
+        ])
+    }
+
+    func testMacOSSandboxesWiringAndConventions() throws {
+        let admin = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsAdminView.swift")
+        XCTAssertTrue(admin.contains("case general, notifications, appearance, storage, sandboxes,"))
+        XCTAssertTrue(admin.contains("case .sandboxes: return SettingsHome.title(.sandboxes)"))
+        XCTAssertTrue(admin.contains("case .sandboxes: return SettingsHome.systemImage(.sandboxes)"))
+        XCTAssertTrue(admin.contains("case .sandboxes: return AccountSandboxes.pageDescription"))
+
+        let shell = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
+        XCTAssertTrue(shell.contains(".storage, .sandboxes, .profile"))
+        XCTAssertTrue(shell.contains("$0 != .sandboxes || model.user?.sandboxesAvailable == true"))
+        XCTAssertTrue(shell.contains("case .sandboxes: SettingsMacSandboxesPage()"))
+
+        let app = try raw("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(app.contains("case .sandboxes:     openSettings(page: .sandboxes)"))
+
+        let macView = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacSandboxesPage.swift")
+        XCTAssertTrue(macView.contains("struct SettingsMacSandboxesPage: View"))
+        XCTAssertTrue(macView.contains(".settingRow(\"sandboxesEnabled\")"))
+        XCTAssertTrue(macView.contains("SettingChangedLineView(key: \"sandboxesEnabled\")"))
+        XCTAssertTrue(macView.contains(".settingsAnchorScroll()"))
+        XCTAssertTrue(macView.contains(".orbitConfirmation("))
+        XCTAssertTrue(macView.contains("loadActiveAndUsage()"))
+        XCTAssertTrue(macView.contains("loadHistoryFirstPage()"))
+        XCTAssertTrue(macView.contains("loadMoreHistory()"))
+        XCTAssertFalse(macView.contains(".confirmationDialog("), "must use .orbitConfirmation, never .confirmationDialog")
+        XCTAssertFalse(macView.contains(".system(size:"), "must use Typography.swift semantic font tokens")
+    }
 }
