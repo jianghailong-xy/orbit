@@ -64,14 +64,11 @@ struct MarkdownView: View, Equatable {
         #endif
         // The inset the words take back in that bubble, and nothing at all outside one.
         let inset = inBubble && hasCards
-        #if os(iOS)
-        // Coalesce each run of flowable prose (headings, paragraphs, lists) into ONE SelectableText
-        // so a long-press can drag a selection across those blocks — a UITextView is a single
-        // selection domain, so a view-per-block capped selection at one block (the reported bug).
-        // Code blocks, tables and quotes stay their own views (a scrollable snippet / a grid / a
-        // barred quote can't live inside a shared text run), and so does a card, for the same reason:
-        // they're selection "islands" between the prose runs; the block gaps within a run are baked
-        // into the text (see ProseSegment).
+        // Coalesce each run of flowable prose (headings, paragraphs, lists — and on macOS,
+        // blockquotes too) into ONE SelectableText so drag/long-press selection spans across
+        // headings, paragraphs, and nested list items in one gesture. Code blocks, tables, images,
+        // rules, and Orbit/file cards stay as selection islands between the prose runs; inter-block
+        // gaps within a run are baked into each segment's `spacingBefore`.
         let groups = proseGroups(blocks, base: base)
         // The tail ends the last run of prose when the text ends in one; otherwise its own line.
         let tailInline: Bool = {
@@ -82,9 +79,17 @@ struct MarkdownView: View, Equatable {
             ForEach(groups.indices, id: \.self) { i in
                 switch groups[i] {
                 case .prose(let segments):
-                    SelectableText(segments: segments, ink: ink,
+                    #if os(macOS)
+                    let startsHeading: Bool = { if case .heading? = segments.first?.role { return true }; return false }()
+                    let endsHeading: Bool = { if case .heading? = segments.last?.role { return true }; return false }()
+                    #endif
+                    SelectableText(segments: segments, ink: ink, fillWidth: fillWidth,
                                    tail: tailInline && i == groups.count - 1 ? tail : nil)
                         .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
+                        #if os(macOS)
+                        .padding(.top, startsHeading && i > 0 ? 10 : 0)
+                        .padding(.bottom, endsHeading && i < groups.count - 1 ? -4 : 0)
+                        #endif
                         .modifier(BubbleProseInset(active: inset))
                 case .block(let block):
                     MarkdownBlockView(block: block, base: base, ink: ink, fillWidth: fillWidth)
@@ -106,45 +111,6 @@ struct MarkdownView: View, Equatable {
                 tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
-        #else
-        // The tail ends the last block's last line when that block is words; otherwise its own line.
-        let tailInline: Bool = {
-            guard tail != nil, case .markdown(let last)? = blocks.last else { return false }
-            return MarkdownBlockView.takesTail(last)
-        }()
-        let content = VStack(alignment: .leading, spacing: spacing) {
-            ForEach(blocks.indices, id: \.self) { i in
-                switch blocks[i] {
-                case .markdown(let block):
-                    let isHeading: Bool = { if case .heading = block { return true }; return false }()
-                    MarkdownBlockView(block: block, base: base, ink: ink, fillWidth: fillWidth,
-                                      tail: tailInline && i == blocks.count - 1 ? tail : nil)
-                        .padding(.top, isHeading && i > 0 ? 10 : 0)
-                        .padding(.bottom, isHeading && i < blocks.count - 1 ? -4 : 0)
-                        .modifier(BubbleProseInset(active: inset))
-                case .card(let ref):
-                    OrbitLinkCardView(ref: ref, inBubble: inBubble)
-                case .taskList(let refs):
-                    OrbitLinkTaskListView(refs: refs, inBubble: inBubble)
-                case .settings(let place):
-                    SettingsLinkCardView(place: place)
-                case .file(let ref):
-                    MarkdownFileLinkView(ref: ref)
-                        .modifier(BubbleProseInset(active: inset))
-                case .document(let id, let label):
-                    DriveLinkCard(entryID: id, label: label)
-                }
-            }
-            if let tail, !tailInline {
-                tail.text.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        // Opens the lines up toward web's `.md { line-height: 1.6 }` (SF's default leading is a
-        // cramped ~1.17). Platform-forked in ProseLayout: iOS prose is 17pt and CJK wants more
-        // leading than Latin, so it runs looser than macOS's 14pt. Propagates to all prose Text;
-        // code blocks tighten it back down to stay dense.
-        .lineSpacing(ProseLayout.lineSpacing)
-        #endif
         content
             .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
             // The links this message is showing, told to the one store that reads them: everything
@@ -318,10 +284,9 @@ private struct BubbleProseInset: ViewModifier {
     }
 }
 
-#if os(iOS)
-/// A render unit for the iOS transcript: either a `.prose` run of flowable blocks merged into one
-/// selectable text view, or a standalone `.block` (code/table/quote/image/rule) that renders on its
-/// own — or a `.card`/`.file`, an Orbit object or file link that became the thing it named.
+/// A render unit for both iOS and macOS `MarkdownView`: either a `.prose` run of flowable blocks
+/// merged into one `SelectableText`, or a standalone `.block` (code/table/image/rule — plus quote
+/// on iOS) that renders on its own, or a `.card`/`.file`/`.settings`/`.document` island.
 private enum ProseGroup {
     case prose([ProseSegment])
     case block(MarkdownBlock)
@@ -333,19 +298,38 @@ private enum ProseGroup {
 }
 
 /// Fold a block list into render groups: maximal runs of flowable prose (headings, paragraphs,
-/// lists) collapse into one `.prose` — a single `SelectableText`, hence one selection domain — while
-/// code/table/quote/image/rule each stay a standalone `.block`, and a card or file an island of its own.
-/// Inter-block spacing (8pt, and 6pt between list items) is carried on each segment's `spacingBefore`
-/// so the merged view reproduces the gaps the old block `VStack` drew. See `MarkdownView.body`.
+/// lists — and on macOS, blockquotes too) collapse into one `.prose` (`SelectableText`, one
+/// selection domain), while code/table/image/rule and cards/files stay standalone islands.
 private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [ProseGroup] {
+    #if os(macOS)
+    let blockGap: CGFloat = 12
+    let itemGap: CGFloat = 9
+    let headingExtraTop: CGFloat = 10
+    let headingBottomTighten: CGFloat = -4
+    let headingCodeBackground = true
+    #else
+    let blockGap: CGFloat = 8
+    let itemGap: CGFloat = 6
+    let headingExtraTop: CGFloat = 0
+    let headingBottomTighten: CGFloat = 0
+    let headingCodeBackground = false
+    #endif
+
     var groups: [ProseGroup] = []
     var pending: [ProseSegment] = []
+    var previousWasHeading = false
     func flush() {
-        if !pending.isEmpty { groups.append(.prose(pending)); pending = [] }
+        if !pending.isEmpty {
+            groups.append(.prose(pending))
+            pending = []
+        }
+        previousWasHeading = false
+    }
+    func standardGap() -> CGFloat {
+        guard !pending.isEmpty else { return 0 }
+        return previousWasHeading ? max(0, blockGap + headingBottomTighten) : blockGap
     }
     for rendered in blocks {
-        // A card ends the run of prose it interrupted — the words either side of it are two runs,
-        // not one: a card can't be merged into a text view's own selection domain.
         if case .card(let ref) = rendered {
             flush()
             groups.append(.card(ref))
@@ -374,22 +358,33 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
         guard case .markdown(let block) = rendered else { continue }
         switch block {
         case .heading(let level, let text):
+            let gap: CGFloat = pending.isEmpty ? 0 : (blockGap + headingExtraTop)
             pending.append(ProseSegment(text: text, role: .heading(level), markdown: true,
-                                        codeBackground: false, spacingBefore: pending.isEmpty ? 0 : 8))
+                                        codeBackground: headingCodeBackground, spacingBefore: gap))
+            previousWasHeading = true
         case .paragraph(let text):
             pending.append(ProseSegment(text: text, role: base, markdown: true,
-                                        spacingBefore: pending.isEmpty ? 0 : 8))
+                                        spacingBefore: standardGap()))
+            previousWasHeading = false
         case .list(let items):
             for (i, item) in items.enumerated() {
-                // First item is a block gap (8) from the prior block; siblings sit tighter (6).
-                let gap: CGFloat = pending.isEmpty ? 0 : (i == 0 ? 8 : 6)
+                let gap: CGFloat = pending.isEmpty ? 0 : (i == 0 ? standardGap() : itemGap)
                 pending.append(ProseSegment(text: item.text, role: base, markdown: true,
                                             leadingMarker: listMarker(item), markerSymbol: listMarkerSymbol(item),
-                                            indent: item.indent, spacingBefore: gap))
+                                            indent: item.indent, alignWithPreviousMarker: item.continuation,
+                                            spacingBefore: gap))
+                previousWasHeading = false
             }
-        // `.image`, like code/table/quote/rule, is an "island" that can't merge into a text run —
-        // hand it to `MarkdownBlockView`, which renders it on both platforms.
-        case .code, .table, .quote, .rule, .image:
+        case .quote(let text):
+            #if os(macOS)
+            pending.append(ProseSegment(text: text, role: base, ink: .secondary, markdown: true,
+                                        isQuote: true, spacingBefore: standardGap()))
+            previousWasHeading = false
+            #else
+            flush()
+            groups.append(.block(block))
+            #endif
+        case .code, .table, .rule, .image:
             flush()
             groups.append(.block(block))
         }
@@ -397,12 +392,12 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
     flush()
     return groups
 }
-#endif
 
-/// A list item's text marker — an ordered item's source number, or a bullet. Nil for a task item's
-/// bullet, whose slot the checkbox takes; an ordered task item keeps its number *beside* the box,
-/// the way web draws both the `<ol>` marker and the `<input>`.
+/// A list item's text marker — an ordered item's source number, or a bullet. Nil for a continuation
+/// paragraph or a task item's bullet (whose slot the checkbox takes); an ordered task item keeps its
+/// number *beside* the box, the way web draws both the `<ol>` marker and the `<input>`.
 private func listMarker(_ item: MarkdownListItem) -> String? {
+    if item.continuation { return nil }
     if item.ordered { return "\(item.number ?? 1)." }
     return item.checkbox == nil ? "•" : nil
 }
@@ -604,7 +599,8 @@ private struct MarkdownTableView: View {
                 case .image(let source, let alt):
                     MarkdownImageView(source: source, alt: alt, cap: MarkdownImageView.cellCap)
                 case .paragraph(let text):
-                    inlineMarkdownRendered(text, style: .tableCell).text
+                    let rendered = inlineMarkdownRendered(text, style: .tableCell)
+                    rendered.text.proseChipped(active: rendered.hasChips)
                 default:
                     EmptyView()
                 }

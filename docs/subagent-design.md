@@ -490,8 +490,13 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
     其他 Orbit 写操作没有放开：服务端仍只认托管父会话的 runner。
 - 看不到父会话未提交的改动：工具描述里写明「remote SubAgents run on that workspace's own HEAD and return text only」，
   父 Agent 需要它看到新代码时，自己先提交并推送（或者在 prompt 里写清楚）。
-- **续跑**：worktree 随结束删掉，对话留下。目标 runner 把结束的运行记成 `ended`（`remote-subagents/<runId>/run.json`：
-  引擎、会话 id、引擎状态目录、worktree 路径），最后一次运行后保留 7 天（`gcRemoteSubagentConversations`）。父 runner
+- **续跑**：worktree 随结束删掉，对话留下。结束与崩溃恢复（以及空闲 GC）时一并清理非对话临时文件
+  （`antigravity-cli/brain/*/scratch`、残留 OAuth token 副本、`<runId>/` 与 `scratch/` 中非引擎续跑状态的目录，以及嵌套或锁定的
+  git worktree），保留各引擎续跑所需状态（Antigravity `conversations/*.db` 与 `brain/*` 产物、Codex `meta.json` + `codex-home`、
+  Cursor `cursor/`、DSH `dsh-home/`）。目标 runner 把结束的运行记成 `ended`（`remote-subagents/<runId>/run.json`：
+  引擎、会话 id、引擎状态目录、worktree 路径）；`gcRemoteSubagentConversations` 按共享 `stateDir` 归组，最后一次运行后最多保留
+  7 天（`remoteSubagentKeep`）、空闲组上限 64（`maxRetainedRemoteSubagents`），并在磁盘或存储预算低于下限时先于休眠会话 worktree
+  （`gcResumableCheckouts`）按最久未用整组回收。父 runner
   为远程运行也写 `run.json`（带 `workspace`）；`resume` 它时带上 `resumeOf` 和新 prompt，不带 `workspace`/`needs`。服务端
   （`openRemoteResume`）把新运行派回原 workspace 和原 runner，claim 里带 `resumeOf`；运行中、原 workspace 已删或换了
   runner、目标 runner 没声明 `subagent-remote-resume/v1` 时拒绝。目标 runner 在**同一路径**重建 worktree（引擎按 cwd 找对话），

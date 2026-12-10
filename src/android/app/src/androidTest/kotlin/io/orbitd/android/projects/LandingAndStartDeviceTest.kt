@@ -83,48 +83,6 @@ class LandingAndStartDeviceTest {
                 await { exists(hasTestTag("project-row:$launch")) }
                 compose.openProjectSessionsPage(launch)
 
-                // ① In flight: its own card under the progress card — the ring turning, the clock, the wait, the branch.
-                await { exists(hasTestTag("landing-card")) && exists(hasTestTag("landing-ring:running"), unmerged = true) }
-                val progress = compose.onNodeWithTag("project-sessions-progress").fetchSemanticsNode().boundsInRoot
-                val card = compose.onNodeWithTag("landing-card").fetchSemanticsNode().boundsInRoot
-                assertTrue("the card is under the progress card", card.top >= progress.bottom)
-                assertEquals(0, compose.onAllNodes(hasTestTag("landing-card") and hasAnyAncestor(hasTestTag("project-sessions-progress"))).fetchSemanticsNodes().size)
-                assertEquals("Landing", text("landing-head:title"))
-                assertTrue(text("landing-head:detail")!!, text("landing-head:detail")!!.startsWith("checking · waited 0m 34s · updated"))
-                assertEquals("onto project/launch", text("landing-card:onto"))
-                assertTrue(exists(hasText(ProjectPage.landingNothingToDo) and hasAnyAncestor(hasTestTag("landing-card")), unmerged = true))
-                record("landing running", "head=${text("landing-head:right")} | ${text("landing-head:detail")}")
-                capture("01-landing-running")
-
-                // ② Queued: the same card standing still.
-                integration = line(listOf(job("j-1", state = "QUEUED")))
-                await { exists(hasTestTag("landing-ring:still"), unmerged = true) }
-                assertTrue(text("landing-head:detail")!!.startsWith("queued · updated"))
-                capture("02-landing-queued")
-
-                // ③ Two jobs: the head counts them, and each is a row in its own state.
-                integration = line(listOf(job("j-1"), job("j-2", state = "QUEUED", title = "Docs: the landing card")))
-                await { text("landing-head:title") == "Landing 2 jobs" }
-                assertTrue(exists(hasText("queued") and hasAnyAncestor(hasTestTag("landing-card:job:j-2")), unmerged = true))
-                capture("03-landing-two-jobs")
-
-                // ④ Timed out: the whole card amber, a triangle where the ring was, where the runner stopped, and Retry — the server's door.
-                integration = line(listOf(job("j-1", timedOut = true)))
-                await { exists(hasTestTag("landing-head:timed-out"), unmerged = true) && exists(hasTestTag("landing-card:retry")) }
-                assertEquals("Timed out", text("landing-head:right"))
-                assertTrue(text("landing-card:detail")!!, text("landing-card:detail")!!.endsWith("stopped at checking · no push recorded"))
-                capture("04-landing-timed-out")
-                compose.onNodeWithTag("landing-card:retry").performClick()
-                await { calls.any { it.startsWith("POST /api/projects/$launch/integration/jobs/j-1/retry") } }
-                await { !exists(hasTestTag("landing-head:timed-out"), unmerged = true) }
-                capture("05-landing-retried")
-
-                // ⑤ An older server that lists no jobs, its runner silent for 11 minutes: "No report", said once, the clock frozen.
-                integration = line(listOf(job("j-1", heartbeat = 660)), listed = false)
-                await { text("landing-head:detail") == "No report for 11m" }
-                assertEquals("0m 6s", text("landing-head:right"))
-                capture("06-landing-no-report")
-
                 // ⑥ Blocked: who is in front of the merge, on the card, in its review and in the conversation's review.
                 integration = line(listOf(job("j-sync", state = "QUEUED", title = "Sync the project line with main")), blocking = true)
                 promotion = blocked()

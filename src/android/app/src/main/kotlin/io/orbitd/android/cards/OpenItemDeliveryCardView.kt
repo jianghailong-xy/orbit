@@ -61,7 +61,6 @@ internal fun OpenItemDeliveryCardView(card: InteractionCard, event: RunEvent?, o
     // The app's own doors, only for an id that can name one (OrbitKit's `link`): anything else is drawn as words, or not at all.
     val taskId = task?.text("id")?.takeIf { ObjectId.canonical(it) != null }
     val sessionId = task?.text("sessionId")?.takeIf { ObjectId.canonical(it) != null }
-    val landingId = delivery.text("landingSessionId")?.takeIf { it.isNotEmpty() }
     val files = delivery.strings("files")
     Column(Modifier.conversationCard().testTag(key).background(tone.copy(alpha = 0.10f), RoundedCornerShape(8.dp))
         .border(1.dp, tone.copy(alpha = 0.35f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -118,7 +117,6 @@ internal fun OpenItemDeliveryCardView(card: InteractionCard, event: RunEvent?, o
             }
             taskId?.let { DeliveryLink(OpenItemDeliveryCopy.openTask, "$key:open-task") { open("orbit-task:$it") } }
             sessionId?.let { DeliveryLink(OpenItemDeliveryCopy.openSession, "$key:open-session") { open("orbit-session:$it") } }
-            landingId?.let { DeliveryLink(OpenItemDeliveryCopy.openLanding, "$key:open-landing") { open("orbit-session:$it") } }
         }
         OpenItemDeliveryCopy.meta(event?.ts)?.let { Text(it, Modifier.testTag("$key:foot"), style = MaterialTheme.typography.labelSmall, color = secondary) }
         // Amber, not red: the turn was handed to a session that has not confirmed it.

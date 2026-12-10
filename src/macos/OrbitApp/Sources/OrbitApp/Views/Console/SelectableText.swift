@@ -2,64 +2,78 @@ import SwiftUI
 import OrbitKit
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
-// iOS partial-text selection for the transcript. SwiftUI's `.textSelection(.enabled)` is unreliable
-// inside the `List` that backs the transcript — the collection view's own recognizers swallow the
-// long-press, so on iPhone you often can't start a selection at all, and the copy affordances the
-// macOS build reveals on hover never show. `SelectableText` renders a message's prose in a read-only,
-// self-sizing `UITextView` instead: long-press brings up the native loupe + handles, so any substring
-// can be selected and copied (web parity — a browser lets you drag-select any run of a message). It's
-// iOS-only; macOS keeps the plain `Text` (its drag-select already works and NSTableView doesn't fight
-// it). See MarkdownView / MessageBubbles for the call sites.
+// Cross-platform partial-text selection for Markdown and Wiki prose.
+//
+// - iOS: SwiftUI's `.textSelection(.enabled)` is unreliable inside the `List` that backs the
+//   transcript — the collection view's own recognizers swallow the long-press — so `SelectableText`
+//   renders flowable prose in a read-only, self-sizing TextKit 1 `UITextView`.
+// - macOS: SwiftUI's `.textSelection(.enabled)` creates an isolated selection domain per leaf `Text`,
+//   trapping drag-selection inside a single paragraph or list item. `SelectableText` renders each
+//   flowable prose run in a read-only, self-sizing TextKit 1 `NSTextView` backed by
+//   `ProseChipLayoutManager`, drawing web-parity rounded code/reference/file chips and quote bars
+//   under the selection highlight so a reader can drag-select across headings, paragraphs, nested
+//   lists, quotes, and bilingual originals in one gesture.
 
-/// The base type role for a selectable prose leaf — picks the concrete `UIFont` on iOS. Mirrors the
-/// `Font.orbit*` tokens, which on iOS are semantic text styles, so these track Dynamic Type for free.
-/// Cross-platform (the macOS build ignores it and keeps its `Text` chain).
+/// The base type role for a selectable prose leaf — picks the concrete `UIFont` / `NSFont`. Mirrors
+/// the `Font.orbit*` tokens.
 enum ProseRole: Hashable {
     case body          // orbitProse       — assistant / user prose
     case aside         // orbitProseAside  — thinking, tool-card markdown
+    case label         // orbitLabel       — compact 12pt criteria / notes
     case heading(Int)  // orbitHeading     — h1–h4 ramp
     case tableCell     // orbitTableCell
     case code          // orbitMono        — fenced code (no wrap)
+    case bilingual     // orbitNote        — bilingual interleaved original (macOS)
 }
 
-/// The resolved text colour for a selectable leaf. A small enum rather than a raw `Color` so the iOS
-/// path can map to a *dynamic* `UIColor` (baking a converted `Color` would freeze light/dark).
+/// The resolved text colour for a selectable leaf. A small enum rather than a raw `Color` so UIKit /
+/// AppKit map to a *dynamic* colour (baking a converted `Color` would freeze light/dark).
 enum ProseInk: Hashable {
     case transcript    // long-form reply ink (web --text-1)
     case secondary     // thinking, blockquotes
     case primary       // user bubble (system label)
+    case bilingual     // bilingual original ink (web --text-3)
 }
 
-#if os(iOS)
-/// One laid-out paragraph inside a `SelectableText`. A leaf view (a fenced code block, a table cell)
-/// is a single segment; a run of Markdown prose is several — headings, paragraphs and list
-/// items sharing ONE text view so a long-press can drag a selection straight across them. That
-/// sharing is the point: a `UITextView` is a single selection domain, so the old one-view-per-block
-/// layout capped a selection at a single block (you couldn't select two paragraphs, or a heading and
-/// the paragraph beneath it, in one gesture). See `MarkdownView.proseGroups`.
+/// One laid-out paragraph inside a `SelectableText`. A leaf view (a fenced code block, a standalone
+/// quote) is a single segment; a run of Markdown prose is several — headings, paragraphs, list
+/// items, quotes, and bilingual originals sharing ONE text view so a drag selects straight across
+/// them.
 struct ProseSegment: Hashable {
     var text: String
     var role: ProseRole = .body
+    /// Optional per-segment ink override (e.g. a muted quote or bilingual original inside a run).
+    var ink: ProseInk? = nil
     /// Parse `text` as inline Markdown (bold/italic/code/links/strikethrough). Off for fenced code,
     /// which is rendered verbatim.
     var markdown: Bool = false
-    /// Tint inline `code` runs, mirroring the web `.md code` chip. Off inside headings (a bar behind a
-    /// filename in a big bold heading reads as clutter — matches `inlineMarkdown(codeBackground:)`).
+    /// Tint/chip inline `code` runs, mirroring the web `.md code` chip. Off inside headings on iOS.
     var codeBackground: Bool = true
-    /// A list marker (`•` / `1.`) laid in secondary ink with a hanging indent, so the marker copies
-    /// with the item and its wrapped lines align under the text (web's `.md li`).
+    /// A list marker (`•` / `1.`) laid with a hanging indent, so the marker copies with the item and
+    /// its wrapped lines align under the text (web's `.md li`).
     var leadingMarker: String? = nil
     /// An SF Symbol drawn in place of `leadingMarker`: a GFM task item's checkbox, which web draws as
     /// a real (disabled) `<input type="checkbox">`. Takes precedence when both are set.
     var markerSymbol: String? = nil
-    /// List nesting depth; each level adds a 16pt head indent (web's nested lists).
+    /// List nesting depth; each level adds `indentStep` points of head indent (web's nested lists).
     var indent: Int = 0
-    /// Gap above this paragraph — the inter-block separation (8pt between blocks, 6pt between list
-    /// items), baked into the paragraph style so one text view reproduces the old block `VStack` gaps.
+    /// Horizontal indent per nesting level (16pt in standard Markdown lists, 20pt in macOS bilingual).
+    var indentStep: CGFloat = 16
+    /// Aligns both the first line and wrapped lines with the previous list item's text column (used
+    /// for 2nd+ continuation paragraphs in a loose list item and bilingual originals under an item).
+    var alignWithPreviousMarker: Bool = false
+    /// Draws a 3pt rounded vertical blockquote bar on the leading edge and indents the text beside it.
+    var isQuote: Bool = false
+    /// Gap above this paragraph — the inter-block separation baked into the paragraph style so one
+    /// text view reproduces the block `VStack` gaps.
     var spacingBefore: CGFloat = 0
 }
+
+#if os(iOS)
 
 /// A read-only, self-sizing `UITextView` that renders inline-Markdown (or plain) prose with native
 /// partial selection + Copy. Look matches the `Font.orbit*` tokens and the web transcript: the same
@@ -83,7 +97,7 @@ struct SelectableText: UIViewRepresentable {
     var tail: MarkdownTail? = nil
 
     /// Merged: several prose paragraphs sharing one selection domain (see `MarkdownView.proseGroups`).
-    init(segments: [ProseSegment], ink: ProseInk = .transcript, tail: MarkdownTail? = nil) {
+    init(segments: [ProseSegment], ink: ProseInk = .transcript, fillWidth: Bool = true, tail: MarkdownTail? = nil) {
         self.segments = segments
         self.ink = ink
         self.tail = tail
@@ -200,10 +214,11 @@ struct SelectableText: UIViewRepresentable {
     // MARK: - Attributed string
 
     private func build() -> NSAttributedString {
-        let color = ink.uiColor
         let result = NSMutableAttributedString()
+        var lastMarkerIndent: CGFloat = 0
         for (i, seg) in segments.enumerated() {
-            append(seg, into: result, color: color, trailingNewline: i < segments.count - 1)
+            append(seg, into: result, color: (seg.ink ?? ink).uiColor,
+                   lastMarkerIndent: &lastMarkerIndent, trailingNewline: i < segments.count - 1)
         }
         if let tail { result.append(tailRun(tail, paragraphOf: result)) }
         return result
@@ -230,27 +245,35 @@ struct SelectableText: UIViewRepresentable {
     /// Append one paragraph. `trailingNewline` opens the next segment (the break is styled here so it
     /// belongs to *this* paragraph); the next segment's own `spacingBefore` then adds the block gap.
     private func append(_ seg: ProseSegment, into result: NSMutableAttributedString,
-                        color: UIColor, trailingNewline: Bool) {
+                        color: UIColor, lastMarkerIndent: inout CGFloat, trailingNewline: Bool) {
         let base = baseFont(for: seg.role)
         let para = NSMutableParagraphStyle()
         para.lineSpacing = (seg.role == .code) ? 2 : ProseLayout.lineSpacing
         para.paragraphSpacingBefore = seg.spacingBefore
         if seg.role == .code { para.lineBreakMode = .byClipping }
 
-        // List nesting: every line hangs at `indent × 16`; a marker hangs further so wrapped lines
-        // align under the item's text rather than under its bullet.
-        let indentBase = CGFloat(seg.indent) * 16
-        para.firstLineHeadIndent = indentBase
-        para.headIndent = indentBase
+        // List nesting: every line hangs at `indent × indentStep`; a marker hangs further so wrapped
+        // lines align under the item's text rather than under its bullet.
+        let indentBase = CGFloat(seg.indent) * seg.indentStep
+        if seg.alignWithPreviousMarker && lastMarkerIndent > indentBase {
+            para.firstLineHeadIndent = lastMarkerIndent
+            para.headIndent = lastMarkerIndent
+        } else {
+            para.firstLineHeadIndent = indentBase
+            para.headIndent = indentBase
+        }
 
         if let markerRun = markerRun(for: seg, font: base) {
             let markerWidth = ceil(markerRun.size().width)
             para.headIndent = indentBase + markerWidth
+            lastMarkerIndent = indentBase + markerWidth
             para.tabStops = [NSTextTab(textAlignment: .left, location: indentBase + markerWidth, options: [:])]
             para.defaultTabInterval = markerWidth
             markerRun.addAttribute(.paragraphStyle, value: para,
                                    range: NSRange(location: 0, length: markerRun.length))
             result.append(markerRun)
+        } else if !seg.alignWithPreviousMarker {
+            lastMarkerIndent = indentBase
         }
 
         // A Markdown segment's bare URLs are already `.link` runs by here (see `inlineMarkdownAttributed`),
@@ -361,6 +384,7 @@ struct SelectableText: UIViewRepresentable {
         switch role {
         case .body:      return .preferredFont(forTextStyle: .body)
         case .aside:     return .preferredFont(forTextStyle: .callout)
+        case .label, .bilingual: return .preferredFont(forTextStyle: .footnote)
         case .tableCell: return .preferredFont(forTextStyle: .subheadline)
         case .code:      return monoFont(matching: .preferredFont(forTextStyle: .footnote))
         case .heading(let level):
@@ -553,7 +577,7 @@ private extension ProseInk {
     var uiColor: UIColor {
         switch self {
         case .transcript: return .transcriptInk
-        case .secondary:  return .secondaryLabel
+        case .secondary, .bilingual: return .secondaryLabel
         case .primary:    return .label
         }
     }
@@ -574,6 +598,1173 @@ private extension UIFont {
         let merged = fontDescriptor.symbolicTraits.union(traits)
         guard let descriptor = fontDescriptor.withSymbolicTraits(merged) else { return self }
         return UIFont(descriptor: descriptor, size: 0)   // 0 keeps the descriptor's point size
+    }
+}
+#elseif os(macOS)
+
+// MARK: - macOS TextKit 1 SelectableText & MacAttributedSelectableText
+
+extension NSAttributedString.Key {
+    /// Marks a chip run (`MacProseChipAttr`) drawn by `ProseChipLayoutManager`.
+    static let orbitProseChip = NSAttributedString.Key("io.orbitd.proseChip")
+    /// Marks an invisible leading spacer attachment inserted before a chip at line/paragraph start.
+    static let orbitChipSpacer = NSAttributedString.Key("io.orbitd.chipSpacer")
+    /// Marks the `\t` tab following a list marker (`1.` / `•` / checkbox) so Copy converts it to `" "`
+    /// (or strips it after a checkbox) while leaving literal user tabs untouched.
+    static let orbitMarkerTab = NSAttributedString.Key("io.orbitd.markerTab")
+    /// Marks a paperclip or checkbox symbol attachment (and its following thin space) to drop on Copy.
+    static let orbitDropOnCopy = NSAttributedString.Key("io.orbitd.dropOnCopy")
+    /// Marks the trailing `MarkdownTail` ("  Translated · Show original") so Copy never includes it.
+    static let orbitMarkdownTail = NSAttributedString.Key("io.orbitd.markdownTail")
+    /// Marks a blockquote paragraph (`CGFloat` bar X offset) so `ProseChipLayoutManager` draws its 3pt rail.
+    static let orbitQuoteBar = NSAttributedString.Key("io.orbitd.quoteBar")
+    /// Marks a Wiki article section heading paragraph so `ProseChipLayoutManager` draws its 1pt hairline.
+    static let orbitSectionDivider = NSAttributedString.Key("io.orbitd.sectionDivider")
+}
+
+/// Payload carried on `.orbitProseChip` runs so `ProseChipLayoutManager` can draw rounded code,
+/// Orbit reference, and inline file pills underneath AppKit's selection highlight.
+final class MacProseChipAttr: NSObject {
+    let id: Int
+    let kind: ProseChipKind
+    let font: NSFont
+    let muted: Bool
+    /// Extra kerning added to the last character of this chip because another chip immediately follows
+    /// it without intervening characters; subtracted from the chip's right edge so adjacent chips never collide.
+    var trailingSkip: CGFloat
+
+    init(id: Int, kind: ProseChipKind, font: NSFont, muted: Bool, trailingSkip: CGFloat = 0) {
+        self.id = id
+        self.kind = kind
+        self.font = font
+        self.muted = muted
+        self.trailingSkip = trailingSkip
+    }
+}
+
+/// Tracks the single active read-only prose selection so starting a drag in another message, prose
+/// group, or Wiki section immediately clears the previous view's inactive grey selection.
+@MainActor final class ActiveProseSelection {
+    static let shared = ActiveProseSelection()
+    private weak var current: MacSelectableTextView?
+
+    func activate(_ view: MacSelectableTextView) {
+        if let prev = current, prev !== view, prev.selectedRange().length > 0 {
+            prev.setSelectedRange(NSRange(location: 0, length: 0))
+        }
+        current = view
+    }
+
+    func clearIfCurrent(_ view: MacSelectableTextView) {
+        if current === view { current = nil }
+    }
+}
+
+/// TextKit 1 `NSLayoutManagerDelegate` that strips trailing `lineSpacing` on line fragments ending a
+/// paragraph (`\n`) or ending the text storage, matching SwiftUI's `Text.lineSpacing` so inter-block
+/// spacing is governed strictly by `paragraphSpacingBefore` and single-line user bubbles carry no
+/// trailing dead space.
+final class MacProseLayoutDelegate: NSObject, NSLayoutManagerDelegate {
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        lineSpacingAfterGlyphAt glyphIndex: Int,
+        withProposedLineFragmentRect rect: NSRect
+    ) -> CGFloat {
+        guard let storage = layoutManager.textStorage, storage.length > 0 else { return 0 }
+        let charIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
+        guard charIndex < storage.length else { return 0 }
+        let isStorageEnd = charIndex + 1 >= storage.length
+        let ch = (storage.string as NSString).character(at: charIndex)
+        if isStorageEnd || ch == 0x000A { return 0 }
+        guard let para = storage.attribute(.paragraphStyle, at: charIndex, effectiveRange: nil) as? NSParagraphStyle else {
+            return 0
+        }
+        return para.lineSpacing
+    }
+}
+
+/// TextKit 1 layout manager drawing rounded `ProseChips`, blockquote vertical rails, and Wiki section
+/// heading dividers *before* `super.drawBackground` so AppKit's selection highlight remains cleanly
+/// visible over chips and highlights.
+final class ProseChipLayoutManager: NSLayoutManager {
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        if NSGraphicsContext.current != nil {
+            NSGraphicsContext.saveGraphicsState()
+            drawProseChips(forGlyphRange: glyphsToShow, at: origin)
+            drawQuoteBars(forGlyphRange: glyphsToShow, at: origin)
+            drawSectionDividers(forGlyphRange: glyphsToShow, at: origin)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+
+    /// Compute the drawn rounded-rect frames for every chip slice in `glyphsToShow`. Exposed
+    /// internally so `OrbitAppTests` can assert wrapped chip gutter clamping directly.
+    func chipRects(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) -> [(chip: MacProseChipAttr, rect: CGRect)] {
+        guard let storage = textStorage, let container = textContainers.first, glyphsToShow.length > 0 else {
+            return []
+        }
+        let visibleChars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        var out: [(MacProseChipAttr, CGRect)] = []
+        storage.enumerateAttribute(.orbitProseChip, in: visibleChars, options: []) { value, attrRange, _ in
+            guard let chip = value as? MacProseChipAttr, attrRange.length > 0 else { return }
+            // Expand to the full chip range in case only part of a wrapped chip is in `visibleChars`,
+            // so `isFirstLine` / `isLastLine` decisions stay accurate during partial redraws.
+            var fullRange = NSRange(location: 0, length: 0)
+            _ = storage.attribute(.orbitProseChip, at: attrRange.location,
+                                  longestEffectiveRange: &fullRange,
+                                  in: NSRange(location: 0, length: storage.length))
+            let chipGlyphs = glyphRange(forCharacterRange: fullRange, actualCharacterRange: nil)
+            guard chipGlyphs.length > 0 else { return }
+            let para = (storage.attribute(.paragraphStyle, at: fullRange.location, effectiveRange: nil) as? NSParagraphStyle)
+                ?? NSParagraphStyle.default
+
+            var slices: [(glyphRange: NSRange, lineRect: CGRect)] = []
+            var idx = chipGlyphs.location
+            let end = NSMaxRange(chipGlyphs)
+            while idx < end {
+                var effective = NSRange(location: 0, length: 0)
+                let lineRect = lineFragmentRect(forGlyphAt: idx, effectiveRange: &effective, withoutAdditionalLayout: true)
+                let s = max(idx, effective.location)
+                let e = min(end, NSMaxRange(effective))
+                if e > s {
+                    slices.append((NSRange(location: s, length: e - s), lineRect))
+                }
+                idx = max(NSMaxRange(effective), idx + 1)
+            }
+            let verticalPad: CGFloat = chip.kind == .reference ? 1.0 : 2.0
+            for (sliceIdx, slice) in slices.enumerated() {
+                let isFirst = sliceIdx == 0
+                let isLast = sliceIdx == slices.count - 1
+                let glyphBounds = boundingRect(forGlyphRange: slice.glyphRange, in: container)
+                let firstGlyphLoc = location(forGlyphAt: slice.glyphRange.location)
+                let baselineY = origin.y + slice.lineRect.origin.y + firstGlyphLoc.y
+                let chipTop = max(origin.y, baselineY - chip.font.ascender - verticalPad)
+                let chipBottom = baselineY - chip.font.descender + verticalPad
+
+                // Clamp every slice (especially wrapped continuation lines in hanging-indented lists)
+                // to the actual first-glyph X and paragraph indent so chips never bleed into the gutter.
+                let paraIndentX = origin.x + (isFirst ? para.firstLineHeadIndent : para.headIndent)
+                let firstGlyphX = origin.x + slice.lineRect.origin.x + firstGlyphLoc.x
+                let actualStartX = max(origin.x + glyphBounds.minX, firstGlyphX, paraIndentX)
+                let actualEndX = max(actualStartX, origin.x + glyphBounds.maxX)
+
+                let leftRoom = max(0, actualStartX - paraIndentX)
+                let leftPad = isFirst ? min(chip.kind.padding, leftRoom) : min(2, leftRoom)
+                let rightAdjust: CGFloat = isLast ? -(ProseChipKind.outerGap + chip.trailingSkip) : 2
+                let rect = CGRect(
+                    x: actualStartX - leftPad,
+                    y: chipTop,
+                    width: max(4, (actualEndX - actualStartX) + leftPad + rightAdjust),
+                    height: max(12, chipBottom - chipTop)
+                )
+                out.append((chip, rect))
+            }
+        }
+        return out
+    }
+
+    private func drawProseChips(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        for (chip, rect) in chipRects(forGlyphRange: glyphsToShow, at: origin) {
+            let strokeWidth: CGFloat = chip.muted ? 0.75 : 1
+            let insetRect = rect.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
+            let path = NSBezierPath(roundedRect: insetRect, xRadius: chip.kind.radius, yRadius: chip.kind.radius)
+            chip.kind.nsFill(muted: chip.muted).setFill()
+            path.fill()
+            chip.kind.nsRing(muted: chip.muted).setStroke()
+            path.lineWidth = strokeWidth
+            path.stroke()
+        }
+    }
+
+    private func drawQuoteBars(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        guard let storage = textStorage, glyphsToShow.length > 0 else { return }
+        let visibleChars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        storage.enumerateAttribute(.orbitQuoteBar, in: visibleChars, options: []) { value, attrRange, _ in
+            guard let barX = value as? CGFloat, attrRange.length > 0 else { return }
+            var fullRange = NSRange(location: 0, length: 0)
+            _ = storage.attribute(.orbitQuoteBar, at: attrRange.location,
+                                  longestEffectiveRange: &fullRange,
+                                  in: NSRange(location: 0, length: storage.length))
+            let quoteGlyphs = glyphRange(forCharacterRange: fullRange, actualCharacterRange: nil)
+            guard quoteGlyphs.length > 0 else { return }
+            let firstRect = lineFragmentUsedRect(forGlyphAt: quoteGlyphs.location, effectiveRange: nil, withoutAdditionalLayout: true)
+            let lastGlyph = NSMaxRange(quoteGlyphs) - 1
+            let lastRect = lineFragmentUsedRect(forGlyphAt: lastGlyph, effectiveRange: nil, withoutAdditionalLayout: true)
+            let top = origin.y + firstRect.minY + 1
+            let bottom = origin.y + lastRect.maxY - 1
+            guard bottom > top else { return }
+            let bar = CGRect(x: origin.x + barX, y: top, width: 3, height: bottom - top)
+            NSColor.orbitQuoteBar.setFill()
+            NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()
+        }
+    }
+
+    private func drawSectionDividers(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        guard let storage = textStorage, let container = textContainers.first, glyphsToShow.length > 0 else { return }
+        let visibleChars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        storage.enumerateAttribute(.orbitSectionDivider, in: visibleChars, options: []) { value, attrRange, _ in
+            guard (value as? Bool) == true, attrRange.length > 0 else { return }
+            let headingGlyphs = glyphRange(forCharacterRange: attrRange, actualCharacterRange: nil)
+            guard headingGlyphs.length > 0 else { return }
+            let lastGlyph = NSMaxRange(headingGlyphs) - 1
+            let lastRect = lineFragmentUsedRect(forGlyphAt: lastGlyph, effectiveRange: nil, withoutAdditionalLayout: true)
+            let lineWidth = container.containerSize.width.isFinite && container.containerSize.width < 90_000
+                ? container.containerSize.width
+                : usedRect(for: container).width
+            let lineRect = CGRect(x: origin.x, y: origin.y + lastRect.maxY + 5, width: max(0, lineWidth), height: 1)
+            NSColor.orbitBorderSubtle.setFill()
+            lineRect.fill()
+        }
+    }
+}
+
+/// Read-only, non-scrolling TextKit 1 `NSTextView` backing `SelectableText` and
+/// `MacAttributedSelectableText`. Cleans layout sentinels on Copy, clears stale selections across
+/// sibling prose views, and exposes optional per-location context menu items (e.g. Wiki `Ask`).
+final class MacSelectableTextView: NSTextView {
+    /// Finite upper bound for unbounded `sizeThatFits(.unspecified)` probes — avoids CoreText
+    /// coordinate overflows that `.greatestFiniteMagnitude` can trigger with tabs and indents.
+    static let unboundedWidth: CGFloat = 100_000
+    static let unboundedHeight: CGFloat = 10_000_000
+
+    let proseLayoutManager: ProseChipLayoutManager
+    private let layoutDelegate = MacProseLayoutDelegate()
+    /// Optional context-menu item builder given the right-clicked (or selection-start) character index.
+    var contextMenuItemProvider: ((Int) -> NSMenuItem?)?
+
+    init() {
+        let storage = NSTextStorage()
+        let lm = ProseChipLayoutManager()
+        lm.allowsNonContiguousLayout = false
+        storage.addLayoutManager(lm)
+        let container = NSTextContainer(size: NSSize(width: Self.unboundedWidth, height: Self.unboundedHeight))
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = false
+        container.heightTracksTextView = false
+        lm.addTextContainer(container)
+        self.proseLayoutManager = lm
+        super.init(frame: .zero, textContainer: container)
+        lm.delegate = layoutDelegate
+
+        isEditable = false
+        isSelectable = true
+        isRichText = true
+        drawsBackground = false
+        backgroundColor = .clear
+        textContainerInset = .zero
+        isVerticallyResizable = false
+        isHorizontallyResizable = false
+        autoresizingMask = []
+        importsGraphics = false
+        isAutomaticLinkDetectionEnabled = false
+        isAutomaticDataDetectionEnabled = false
+        isAutomaticQuoteSubstitutionEnabled = false
+        isAutomaticDashSubstitutionEnabled = false
+        isAutomaticSpellingCorrectionEnabled = false
+        usesAdaptiveColorMappingForDarkAppearance = false
+        linkTextAttributes = [.cursor: NSCursor.pointingHand]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func layout() {
+        super.layout()
+        if let container = textContainer, bounds.width > 0 {
+            let targetWidth = bounds.width
+            if abs(container.containerSize.width - targetWidth) > 0.25 {
+                container.containerSize = NSSize(width: targetWidth, height: Self.unboundedHeight)
+            }
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        ActiveProseSelection.shared.activate(self)
+        super.mouseDown(with: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { ActiveProseSelection.shared.activate(self) }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok {
+            // Clear stale grey highlight once focus moves to another control in the same window
+            // (e.g. clicking the composer or another prose block). AppKit keeps firstResponder
+            // intact during right-click context menus and Cmd+Tab app switches.
+            if selectedRange().length > 0 {
+                setSelectedRange(NSRange(location: 0, length: 0))
+            }
+            ActiveProseSelection.shared.clearIfCurrent(self)
+        }
+        return ok
+    }
+
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard types.contains(.string) else { return false }
+        let clean = selectedPlainText()
+        guard !clean.isEmpty else { return false }
+        pboard.declareTypes([.string], owner: nil)
+        return pboard.setString(clean, forType: .string)
+    }
+
+    override func copy(_ sender: Any?) {
+        let clean = selectedPlainText()
+        guard !clean.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(clean, forType: .string)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        if let provider = contextMenuItemProvider {
+            let charIndex: Int
+            let sel = selectedRange()
+            if sel.length > 0 {
+                charIndex = sel.location
+            } else {
+                let point = convert(event.locationInWindow, from: nil)
+                charIndex = characterIndexForInsertion(at: point)
+            }
+            if let item = provider(charIndex) {
+                if !menu.items.isEmpty {
+                    menu.insertItem(.separator(), at: 0)
+                }
+                menu.insertItem(item, at: 0)
+            }
+        }
+        return menu
+    }
+
+    func selectedPlainText() -> String {
+        guard let storage = textStorage else { return "" }
+        let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+        guard !ranges.isEmpty else { return "" }
+        return ranges
+            .map { range -> String in
+                let clamped = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+                guard clamped.length > 0 else { return "" }
+                return Self.plainText(for: storage.attributedSubstring(from: clamped))
+            }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
+    /// Clean layout sentinels out of a selected attributed substring so copied prose pastes naturally:
+    /// - drops invisible leading chip spacers (`.orbitChipSpacer`), paperclip/checkbox glyphs
+    ///   (`.orbitDropOnCopy`), and trailing `MarkdownTail` actions (`.orbitMarkdownTail`);
+    /// - turns list-marker tabs (`.orbitMarkerTab`) into a single space (or drops them right after a
+    ///   dropped checkbox);
+    /// - converts soft line breaks (`\u{2028}`) back into `\n`.
+    static func plainText(for attributed: NSAttributedString) -> String {
+        guard attributed.length > 0 else { return "" }
+        var out = ""
+        var justDroppedCheckbox = false
+        let full = NSRange(location: 0, length: attributed.length)
+        attributed.enumerateAttributes(in: full, options: []) { attrs, range, _ in
+            if (attrs[.orbitMarkdownTail] as? Bool) == true { return }
+            if (attrs[.orbitChipSpacer] as? Bool) == true { return }
+            if (attrs[.orbitDropOnCopy] as? Bool) == true {
+                let raw = (attributed.string as NSString).substring(with: range)
+                if raw == "\u{FFFC}" { justDroppedCheckbox = true }
+                return
+            }
+            if (attrs[.orbitMarkerTab] as? Bool) == true {
+                if !justDroppedCheckbox { out += " " }
+                justDroppedCheckbox = false
+                return
+            }
+            justDroppedCheckbox = false
+            let piece = (attributed.string as NSString).substring(with: range)
+                .replacingOccurrences(of: "\u{2028}", with: "\n")
+                .replacingOccurrences(of: "\u{FFFC}", with: "")
+            out += piece
+        }
+        return out
+    }
+}
+
+/// Reusable read-only, self-sizing macOS `NSTextView` wrapper for prebuilt `NSAttributedString`
+/// documents (used by `MacWikiDocPage` and `MacWikiArticlePage`, and sharing the exact same TextKit 1
+/// engine, selection coordinator, and link routing as `SelectableText`).
+struct MacAttributedSelectableText: NSViewRepresentable {
+    let attributedText: NSAttributedString
+    let renderKey: Int
+    var fillWidth: Bool = true
+    var contextMenuItemProvider: ((Int) -> NSMenuItem?)? = nil
+
+    @Environment(\.openURL) private var openURL
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> MacSelectableTextView {
+        let tv = MacSelectableTextView()
+        tv.delegate = context.coordinator
+        return tv
+    }
+
+    func updateNSView(_ tv: MacSelectableTextView, context: Context) {
+        context.coordinator.openURL = openURL
+        tv.contextMenuItemProvider = contextMenuItemProvider
+        guard context.coordinator.key != renderKey else { return }
+        context.coordinator.key = renderKey
+        context.coordinator.measuredKey = nil
+        context.coordinator.measured = [:]
+        let priorSelection = tv.selectedRange()
+        let sameString = tv.textStorage?.string == attributedText.string
+        tv.textStorage?.setAttributedString(attributedText)
+        if sameString, priorSelection.length > 0, NSMaxRange(priorSelection) <= attributedText.length {
+            tv.setSelectedRange(priorSelection)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: MacSelectableTextView, context: Context) -> CGSize? {
+        guard let storage = nsView.textStorage, storage.length > 0,
+              let container = nsView.textContainer else {
+            return CGSize(width: 0, height: 0)
+        }
+        let maxWidth: CGFloat
+        if let w = proposal.width, w.isFinite, w > 0 {
+            maxWidth = w
+        } else {
+            maxWidth = MacSelectableTextView.unboundedWidth
+        }
+        let coordinator = context.coordinator
+        let current = coordinator.key == renderKey
+        if current, coordinator.measuredKey == renderKey, let cached = coordinator.measured[maxWidth] {
+            return cached
+        }
+        let previousSize = container.containerSize
+        container.containerSize = NSSize(width: maxWidth, height: MacSelectableTextView.unboundedHeight)
+        nsView.proseLayoutManager.ensureLayout(for: container)
+        let used = nsView.proseLayoutManager.usedRect(for: container)
+        container.containerSize = previousSize
+
+        let naturalWidth = ceil(used.maxX)
+        let width: CGFloat
+        if fillWidth, let w = proposal.width, w.isFinite, w > 0 {
+            width = w
+        } else {
+            width = min(maxWidth, naturalWidth)
+        }
+        let size = CGSize(width: width, height: ceil(used.height))
+        if current {
+            if coordinator.measuredKey != renderKey {
+                coordinator.measuredKey = renderKey
+                coordinator.measured = [:]
+            }
+            coordinator.measured[maxWidth] = size
+        }
+        return size
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var key: Int?
+        var measuredKey: Int?
+        var measured: [CGFloat: CGSize] = [:]
+        var openURL: OpenURLAction?
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let url: URL?
+            if let u = link as? URL {
+                url = u
+            } else if let s = link as? String {
+                url = URL(string: s)
+            } else {
+                url = nil
+            }
+            guard let url else { return true }
+            if url.scheme == "orbit-footnote" || url.scheme == "orbit-mark" || ExternalLink.mayLeaveTheApp(url) {
+                openURL?(url)
+            }
+            return true
+        }
+    }
+}
+
+/// Read-only, self-sizing macOS TextKit 1 `NSTextView` rendering one or more coalesced `ProseSegment`s
+/// with native multi-line selection, rounded `ProseChips`, blockquote rails, and link/file routing.
+struct SelectableText: NSViewRepresentable {
+    let segments: [ProseSegment]
+    var ink: ProseInk = .transcript
+    var fillWidth: Bool = true
+    var tail: MarkdownTail? = nil
+
+    init(text: String, role: ProseRole = .body, ink: ProseInk = .transcript,
+         fillWidth: Bool = true, markdown: Bool = false, codeBackground: Bool = true,
+         leadingMarker: String? = nil) {
+        self.segments = [ProseSegment(text: text, role: role, markdown: markdown,
+                                      codeBackground: codeBackground, leadingMarker: leadingMarker)]
+        self.ink = ink
+        self.fillWidth = fillWidth
+    }
+
+    init(segments: [ProseSegment], ink: ProseInk = .transcript,
+         fillWidth: Bool = true, tail: MarkdownTail? = nil) {
+        self.segments = segments
+        self.ink = ink
+        self.fillWidth = fillWidth
+        self.tail = tail
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
+    @Environment(AttachmentImageStore.self) private var attachments: AttachmentImageStore?
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.openTextFilePreview) private var openFilePreview
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    private var renderKey: Int {
+        var hasher = Hasher()
+        hasher.combine(segments)
+        hasher.combine(ink)
+        hasher.combine(tail)
+        hasher.combine(colorScheme)
+        hasher.combine(sessionPreview?.sessionID)
+        return hasher.finalize()
+    }
+
+    func makeNSView(context: Context) -> MacSelectableTextView {
+        let tv = MacSelectableTextView()
+        tv.delegate = context.coordinator
+        return tv
+    }
+
+    func updateNSView(_ tv: MacSelectableTextView, context: Context) {
+        context.coordinator.attachments = attachments ?? app?.consoleRegistry?.attachments
+        context.coordinator.app = app
+        context.coordinator.opensOverConsole = context.environment.opensPagesOverConsole
+        context.coordinator.opensOverPage = context.environment.opensTasksOverPage
+        context.coordinator.sessionID = sessionPreview?.sessionID
+        context.coordinator.openFilePreview = openFilePreview
+        context.coordinator.openURL = openURL
+
+        let key = renderKey
+        guard context.coordinator.key != key else { return }
+        context.coordinator.key = key
+        context.coordinator.measuredKey = nil
+        context.coordinator.measured = [:]
+
+        let built = Self.buildAttributedString(
+            segments: segments,
+            defaultInk: ink,
+            tail: tail,
+            sessionID: sessionPreview?.sessionID,
+            dark: colorScheme == .dark
+        )
+        let priorSelection = tv.selectedRange()
+        let sameString = tv.textStorage?.string == built.string
+        tv.textStorage?.setAttributedString(built)
+        // Hovering in/out of a translated bubble flips `tail.shown` without changing the string;
+        // preserve any live selection so leaving the bubble before ⌘C never clears what was selected.
+        if sameString, priorSelection.length > 0, NSMaxRange(priorSelection) <= built.length {
+            tv.setSelectedRange(priorSelection)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: MacSelectableTextView, context: Context) -> CGSize? {
+        guard let storage = nsView.textStorage, storage.length > 0,
+              let container = nsView.textContainer else {
+            return CGSize(width: 0, height: 0)
+        }
+        let maxWidth: CGFloat
+        if let w = proposal.width, w.isFinite, w > 0 {
+            maxWidth = w
+        } else {
+            maxWidth = MacSelectableTextView.unboundedWidth
+        }
+        let coordinator = context.coordinator
+        let key = renderKey
+        let current = coordinator.key == key
+        if current, coordinator.measuredKey == key, let cached = coordinator.measured[maxWidth] {
+            return cached
+        }
+        let previousSize = container.containerSize
+        container.containerSize = NSSize(width: maxWidth, height: MacSelectableTextView.unboundedHeight)
+        nsView.proseLayoutManager.ensureLayout(for: container)
+        let used = nsView.proseLayoutManager.usedRect(for: container)
+        container.containerSize = previousSize
+
+        let naturalWidth = ceil(used.maxX)
+        let width: CGFloat
+        if fillWidth, let w = proposal.width, w.isFinite, w > 0 {
+            width = w
+        } else {
+            width = min(maxWidth, naturalWidth)
+        }
+        let size = CGSize(width: width, height: ceil(used.height))
+        if current {
+            if coordinator.measuredKey != key {
+                coordinator.measuredKey = key
+                coordinator.measured = [:]
+            }
+            coordinator.measured[maxWidth] = size
+        }
+        return size
+    }
+
+    // MARK: - Attributed string builder (macOS)
+
+    private static let markerGap: CGFloat = 6
+    private static let quoteBarInset: CGFloat = 11   // 3pt bar + 8pt gap
+
+    /// Builds the unified `NSAttributedString` for a list of `ProseSegment`s. Exposed internally so
+    /// `OrbitAppTests` can inspect attributes, chips, paragraph geometry, and Copy sanitization.
+    static func buildAttributedString(
+        segments: [ProseSegment],
+        defaultInk: ProseInk = .transcript,
+        tail: MarkdownTail? = nil,
+        sessionID: String? = nil,
+        dark: Bool = false
+    ) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        var nextChipID = 0
+        var lastMarkerIndent: CGFloat = 0
+        for (i, seg) in segments.enumerated() {
+            append(
+                seg,
+                into: result,
+                color: (seg.ink ?? defaultInk).nsColor,
+                sessionID: sessionID,
+                dark: dark,
+                nextChipID: &nextChipID,
+                lastMarkerIndent: &lastMarkerIndent,
+                trailingNewline: i < segments.count - 1
+            )
+        }
+        if let tail { result.append(tailRun(tail, paragraphOf: result)) }
+        return result
+    }
+
+    private static func tailRun(_ tail: MarkdownTail, paragraphOf text: NSAttributedString) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.orbitMeta,
+            .foregroundColor: tail.shown ? NSColor.secondaryLabelColor : NSColor.clear,
+            .orbitMarkdownTail: true,
+        ]
+        if text.length > 0, let para = text.attribute(.paragraphStyle, at: text.length - 1, effectiveRange: nil) {
+            attributes[.paragraphStyle] = para
+        }
+        let run = NSMutableAttributedString(string: "  \(tail.lead) · ", attributes: attributes)
+        var action = attributes
+        action[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        if tail.shown { action[.link] = tail.url }
+        run.append(NSAttributedString(string: tail.action, attributes: action))
+        return run
+    }
+
+    private static func append(
+        _ seg: ProseSegment,
+        into result: NSMutableAttributedString,
+        color: NSColor,
+        sessionID: String?,
+        dark: Bool,
+        nextChipID: inout Int,
+        lastMarkerIndent: inout CGFloat,
+        trailingNewline: Bool
+    ) {
+        let base = baseFont(for: seg.role)
+        let muted = seg.role == .bilingual
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = lineSpacing(for: seg.role)
+        para.paragraphSpacingBefore = seg.spacingBefore
+        if seg.role == .code { para.lineBreakMode = .byClipping }
+
+        let indentBase = CGFloat(seg.indent) * seg.indentStep
+        let textIndentBase = seg.isQuote ? indentBase + quoteBarInset : indentBase
+        if seg.alignWithPreviousMarker && lastMarkerIndent > textIndentBase {
+            para.firstLineHeadIndent = lastMarkerIndent
+            para.headIndent = lastMarkerIndent
+        } else {
+            para.firstLineHeadIndent = textIndentBase
+            para.headIndent = textIndentBase
+        }
+
+        if let markerRun = markerRun(for: seg, font: base, ink: color, dark: dark) {
+            let markerWidth = ceil(markerRun.size().width) + markerGap
+            let tabLocation = textIndentBase + markerWidth
+            para.headIndent = tabLocation
+            lastMarkerIndent = tabLocation
+            para.tabStops = [NSTextTab(textAlignment: .left, location: tabLocation, options: [:])]
+            para.defaultTabInterval = markerWidth
+            markerRun.append(NSAttributedString(string: "\t", attributes: [
+                .font: base,
+                .orbitMarkerTab: true,
+            ]))
+            markerRun.addAttribute(.paragraphStyle, value: para,
+                                   range: NSRange(location: 0, length: markerRun.length))
+            if seg.isQuote {
+                markerRun.addAttribute(.orbitQuoteBar, value: indentBase,
+                                       range: NSRange(location: 0, length: markerRun.length))
+            }
+            result.append(markerRun)
+        } else if !seg.alignWithPreviousMarker {
+            lastMarkerIndent = textIndentBase
+        }
+
+        let paraContentStart = result.length
+        var attributed: AttributedString
+        if seg.markdown, let parsed = try? AttributedString(
+            markdown: seg.text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            attributed = parsed
+        } else {
+            attributed = AttributedString(seg.text)
+        }
+
+        // Linkify bare URLs while existing Markdown links (including file references and inert/dead
+        // links) still carry their `.link` attribute: that keeps `LinkDetection` off them AND stops
+        // `AttributedString` from coalescing a file link's range with adjacent plain or bold prose.
+        if seg.markdown {
+            attributed = LinkDetection.linkifying(attributed)
+        }
+
+        struct EmittedChip {
+            var range: NSRange
+            var attr: MacProseChipAttr
+        }
+        var chips: [EmittedChip] = []
+        var activeFileURL: URL?
+        var activeCodeChipIndex: Int?
+        var activeRefChipIndex: Int?
+        var activeRefURL: URL?
+
+        for run in attributed.runs {
+            let piece = String(attributed[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
+            guard !piece.isEmpty else { continue }
+            let intent = run.inlinePresentationIntent
+
+            if seg.markdown, let fileURL = run.link, AttachmentLink.isFileReference(fileURL) {
+                activeCodeChipIndex = nil
+                activeRefChipIndex = nil
+                activeRefURL = nil
+                let fFont = fileFont(for: seg.role)
+                let clickable = isClickableFileReference(fileURL, sessionID: sessionID)
+                let chipAttr: MacProseChipAttr
+                if activeFileURL == fileURL, let last = chips.last {
+                    chipAttr = last.attr
+                } else {
+                    activeFileURL = fileURL
+                    chipAttr = MacProseChipAttr(id: nextChipID, kind: .file, font: fFont, muted: muted)
+                    nextChipID += 1
+                    let clipStart = result.length
+                    let clip = paperclipAttachment(font: fFont, para: para, chip: chipAttr,
+                                                   link: clickable ? fileURL : nil,
+                                                   quoteBarX: seg.isQuote ? indentBase : nil,
+                                                   dark: dark)
+                    result.append(clip)
+                    chips.append(EmittedChip(range: NSRange(location: clipStart, length: clip.length), attr: chipAttr))
+                }
+                var attrs: [NSAttributedString.Key: Any] = [
+                    .font: fFont,
+                    .foregroundColor: color,
+                    .paragraphStyle: para,
+                    .orbitProseChip: chipAttr,
+                ]
+                if clickable { attrs[.link] = fileURL }
+                if seg.isQuote { attrs[.orbitQuoteBar] = indentBase }
+                let runStart = result.length
+                result.append(NSAttributedString(string: piece, attributes: attrs))
+                let lastIdx = chips.count - 1
+                chips[lastIdx].range = NSRange(location: chips[lastIdx].range.location,
+                                               length: (runStart + (piece as NSString).length) - chips[lastIdx].range.location)
+                continue
+            }
+
+            activeFileURL = nil
+            let liveLink: URL? = run.link.flatMap { url in
+                (ReferenceLink.isInert(url) || ExternalLink.isDead(url)) ? nil : url
+            }
+            let isCode = seg.markdown && seg.codeBackground && intent?.contains(.code) == true
+            let isRef = !isCode && (liveLink.map { ProseChips.isReference($0) } == true)
+
+            let runFont = font(for: seg.role, intent: intent)
+            var attrs: [NSAttributedString.Key: Any] = [
+                .font: runFont,
+                .foregroundColor: color,
+                .paragraphStyle: para,
+            ]
+            if intent?.contains(.strikethrough) == true {
+                attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+            }
+            if let link = liveLink {
+                attrs[.link] = link
+                attrs[.foregroundColor] = NSColor.orbitBrand
+            }
+            if seg.isQuote { attrs[.orbitQuoteBar] = indentBase }
+
+            let runStart = result.length
+            let runLen = (piece as NSString).length
+            if isCode {
+                activeRefChipIndex = nil
+                activeRefURL = nil
+                if let idx = activeCodeChipIndex {
+                    attrs[.orbitProseChip] = chips[idx].attr
+                    result.append(NSAttributedString(string: piece, attributes: attrs))
+                    chips[idx].range.length = result.length - chips[idx].range.location
+                } else {
+                    let chipAttr = MacProseChipAttr(id: nextChipID, kind: .code, font: runFont, muted: muted)
+                    nextChipID += 1
+                    attrs[.orbitProseChip] = chipAttr
+                    result.append(NSAttributedString(string: piece, attributes: attrs))
+                    chips.append(EmittedChip(range: NSRange(location: runStart, length: runLen), attr: chipAttr))
+                    activeCodeChipIndex = chips.count - 1
+                }
+            } else if isRef, let url = liveLink {
+                activeCodeChipIndex = nil
+                if let idx = activeRefChipIndex, activeRefURL == url {
+                    attrs[.orbitProseChip] = chips[idx].attr
+                    result.append(NSAttributedString(string: piece, attributes: attrs))
+                    chips[idx].range.length = result.length - chips[idx].range.location
+                } else {
+                    let chipAttr = MacProseChipAttr(id: nextChipID, kind: .reference, font: runFont, muted: muted)
+                    nextChipID += 1
+                    attrs[.orbitProseChip] = chipAttr
+                    result.append(NSAttributedString(string: piece, attributes: attrs))
+                    chips.append(EmittedChip(range: NSRange(location: runStart, length: runLen), attr: chipAttr))
+                    activeRefChipIndex = chips.count - 1
+                    activeRefURL = url
+                }
+            } else {
+                activeCodeChipIndex = nil
+                activeRefChipIndex = nil
+                activeRefURL = nil
+                result.append(NSAttributedString(string: piece, attributes: attrs))
+            }
+        }
+
+        // Apply horizontal padding/breathing room around each chip in reverse order so inserting a
+        // leading spacer attachment at paragraph/line start never shifts earlier chip ranges.
+        let gap = ProseChipKind.outerGap
+        for chip in chips.reversed() where chip.range.length > 0 {
+            let pad = chip.attr.kind.padding
+            let lastCharIdx = NSMaxRange(chip.range) - 1
+            let existingLastKern = (result.attribute(.kern, at: lastCharIdx, effectiveRange: nil) as? CGFloat) ?? 0
+            result.addAttribute(.kern, value: existingLastKern + pad + gap,
+                                range: NSRange(location: lastCharIdx, length: 1))
+
+            let needsLeadingSpacer: Bool
+            if chip.range.location <= paraContentStart {
+                needsLeadingSpacer = true
+            } else {
+                let prevChar = (result.string as NSString).character(at: chip.range.location - 1)
+                needsLeadingSpacer = prevChar == 0x2028 || prevChar == 0x000A || prevChar == 0x0009
+            }
+            if needsLeadingSpacer {
+                let spacer = chipSpacerAttachment(width: pad, font: base, para: para,
+                                                  quoteBarX: seg.isQuote ? indentBase : nil)
+                result.insert(spacer, at: chip.range.location)
+            } else {
+                let prevIdx = chip.range.location - 1
+                let existingPrevKern = (result.attribute(.kern, at: prevIdx, effectiveRange: nil) as? CGFloat) ?? 0
+                result.addAttribute(.kern, value: existingPrevKern + pad + gap,
+                                    range: NSRange(location: prevIdx, length: 1))
+                // If another chip ends immediately before this chip, tell it to stop short of our leading room.
+                if let prevChip = result.attribute(.orbitProseChip, at: prevIdx, effectiveRange: nil) as? MacProseChipAttr {
+                    prevChip.trailingSkip += pad + gap
+                }
+            }
+        }
+
+        if trailingNewline {
+            var nlAttrs: [NSAttributedString.Key: Any] = [.font: base, .paragraphStyle: para]
+            if seg.isQuote { nlAttrs[.orbitQuoteBar] = indentBase }
+            result.append(NSAttributedString(string: "\n", attributes: nlAttrs))
+        }
+    }
+
+    private static func isClickableFileReference(_ url: URL, sessionID: String?) -> Bool {
+        if AttachmentLink.attachmentID(url) != nil { return true }
+        guard let sessionID else { return false }
+        if AttachmentLink.runnerArtifactPath(url, sessionID: sessionID) != nil { return true }
+        return AttachmentLink.checkoutRelativeFilePath(url.absoluteString) != nil
+    }
+
+    private static func markerRun(for seg: ProseSegment, font: NSFont, ink: NSColor, dark: Bool) -> NSMutableAttributedString? {
+        guard seg.leadingMarker != nil || seg.markerSymbol != nil else { return nil }
+        let run = NSMutableAttributedString()
+        if let marker = seg.leadingMarker {
+            let markerFont = marker.first?.isNumber == true ? font.withMonospacedDigits() : font
+            run.append(NSAttributedString(string: seg.markerSymbol == nil ? marker : marker + " ",
+                                          attributes: [.font: markerFont, .foregroundColor: ink]))
+        }
+        if let symbol = seg.markerSymbol {
+            let attachment = symbolAttachment(name: symbol, font: font, tint: ink, dark: dark)
+            let box = NSMutableAttributedString(attachment: attachment)
+            box.addAttributes([.font: font, .orbitDropOnCopy: true],
+                              range: NSRange(location: 0, length: box.length))
+            run.append(box)
+        }
+        return run
+    }
+
+    private static func paperclipAttachment(
+        font: NSFont,
+        para: NSParagraphStyle,
+        chip: MacProseChipAttr,
+        link: URL?,
+        quoteBarX: CGFloat?,
+        dark: Bool
+    ) -> NSAttributedString {
+        let attachment = symbolAttachment(name: "paperclip", font: font, tint: .orbitText3, dark: dark)
+        let clip = NSMutableAttributedString(attachment: attachment)
+        clip.append(NSAttributedString(string: "\u{2009}"))
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .paragraphStyle: para,
+            .orbitProseChip: chip,
+            .orbitDropOnCopy: true,
+        ]
+        if let link { attrs[.link] = link }
+        if let quoteBarX { attrs[.orbitQuoteBar] = quoteBarX }
+        clip.addAttributes(attrs, range: NSRange(location: 0, length: clip.length))
+        return clip
+    }
+
+    private static func symbolAttachment(name: String, font: NSFont, tint: NSColor, dark: Bool) -> NSTextAttachment {
+        let attachment = NSTextAttachment()
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        var resolved = tint
+        appearance?.performAsCurrentDrawingAppearance {
+            resolved = tint.usingColorSpace(.sRGB) ?? tint
+        }
+        let cfg = NSImage.SymbolConfiguration(pointSize: font.pointSize, weight: .regular)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [resolved]))
+        if let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+            attachment.image = glyph
+            let y = round((font.capHeight - glyph.size.height) / 2)
+            attachment.bounds = CGRect(x: 0, y: y, width: glyph.size.width, height: glyph.size.height)
+        }
+        return attachment
+    }
+
+    private static func chipSpacerAttachment(
+        width: CGFloat,
+        font: NSFont,
+        para: NSParagraphStyle,
+        quoteBarX: CGFloat?
+    ) -> NSAttributedString {
+        let attachment = NSTextAttachment()
+        attachment.image = NSImage(size: NSSize(width: width, height: 1))
+        attachment.bounds = CGRect(x: 0, y: 0, width: width, height: 1)
+        let str = NSMutableAttributedString(attachment: attachment)
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .paragraphStyle: para,
+            .orbitChipSpacer: true,
+        ]
+        if let quoteBarX { attrs[.orbitQuoteBar] = quoteBarX }
+        str.addAttributes(attrs, range: NSRange(location: 0, length: str.length))
+        return str
+    }
+
+    private static func baseFont(for role: ProseRole) -> NSFont {
+        switch role {
+        case .body:               return .orbitProse
+        case .aside:              return .orbitProseAside
+        case .label:              return .orbitLabel
+        case .bilingual:          return .orbitBilingual
+        case .tableCell:          return .orbitProseAside
+        case .code:               return .orbitInlineCode
+        case .heading(let level): return .orbitHeading(level, weight: .medium)
+        }
+    }
+
+    private static func font(for role: ProseRole, intent: InlinePresentationIntent?) -> NSFont {
+        let strong = intent?.contains(.stronglyEmphasized) == true
+        let italic = intent?.contains(.emphasized) == true
+        let code = intent?.contains(.code) == true
+
+        if code {
+            switch role {
+            case .heading(let level): return .orbitHeadingInlineCode(level)
+            case .bilingual:          return .orbitBilingualInlineCode
+            default:                  return strong ? .orbitInlineCodeMedium : .orbitInlineCode
+            }
+        }
+        var f: NSFont
+        if strong {
+            switch role {
+            case .body:               f = .orbitProseStrong
+            case .aside, .tableCell:  f = .orbitProseAsideStrong
+            case .label:              f = .orbitLabelStrong
+            case .bilingual:          f = .orbitBilingualStrong
+            case .heading(let level): f = .orbitHeading(level, weight: .semibold)
+            case .code:               f = .orbitInlineCodeMedium
+            }
+        } else {
+            f = baseFont(for: role)
+        }
+        return italic ? f.withItalic() : f
+    }
+
+    private static func fileFont(for role: ProseRole) -> NSFont {
+        role == .bilingual ? .orbitBilingualFileChip : .orbitFileChip
+    }
+
+    private static func lineSpacing(for role: ProseRole) -> CGFloat {
+        switch role {
+        case .bilingual: return ProseLayout.bilingualLineSpacing
+        case .code:      return 5
+        default:         return ProseLayout.lineSpacing
+        }
+    }
+}
+
+extension SelectableText {
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var key: Int?
+        var measuredKey: Int?
+        var measured: [CGFloat: CGSize] = [:]
+        var attachments: AttachmentImageStore?
+        var app: AppModel?
+        var opensOverConsole = false
+        var opensOverPage = false
+        var sessionID: String?
+        var openFilePreview: EquatableAction<TextFilePreviewTarget>?
+        var openURL: OpenURLAction?
+        private var downloading: Set<String> = []
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let url: URL?
+            if let u = link as? URL {
+                url = u
+            } else if let s = link as? String {
+                url = URL(string: s)
+            } else {
+                url = nil
+            }
+            guard let url else { return true }
+            return handleLinkClick(url, in: textView, at: charIndex)
+        }
+
+        func handleLinkClick(_ url: URL, in textView: NSTextView? = nil, at charIndex: Int = 0) -> Bool {
+            if url.scheme == MarkdownTail.scheme {
+                openURL?(url)
+                return true
+            }
+            if AttachmentLink.isFileReference(url) {
+                openFileLink(url, in: textView, at: charIndex)
+                return true
+            }
+            if let route = ReferenceLink.route(url), let app {
+                app.openFromConversation(route, overConsole: opensOverConsole, overPage: opensOverPage)
+                return true
+            }
+            if let app, app.orbitRef(for: url) != nil || app.enrollLinkCode(in: url) != nil {
+                _ = app.openOrbitLink(url, overConsole: opensOverConsole, overPage: opensOverPage)
+                return true
+            }
+            if ExternalLink.mayLeaveTheApp(url) {
+                openURL?(url)
+            }
+            return true
+        }
+
+        private func openFileLink(_ url: URL, in textView: NSTextView?, at charIndex: Int) {
+            let label = Self.linkLabel(in: textView, at: charIndex)
+            if let id = AttachmentLink.attachmentID(url) {
+                let name = label ?? "file"
+                if let kind = FilePreviewLogic.previewKind(name: name),
+                   app?.macFilePreviewPanelAvailable == true {
+                    app?.openMacFilePreview(FilePreviewRequest(
+                        key: "attachment:\(id)", name: name, path: nil,
+                        source: .attachment(id: id), kind: kind
+                    ))
+                    return
+                }
+                downloadAttachment(id, label: label)
+                return
+            }
+            guard let sessionID else { return }
+            let path = AttachmentLink.runnerArtifactPath(url, sessionID: sessionID)
+                ?? AttachmentLink.checkoutRelativeFilePath(url.absoluteString)
+            guard let path else { return }
+            let name = AttachmentLink.fileName(inPath: path)
+            if let kind = FilePreviewLogic.previewKind(name: name),
+               app?.macFilePreviewPanelAvailable == true {
+                app?.openMacFilePreview(FilePreviewRequest(
+                    key: "artifact:\(path)", name: name, path: path,
+                    source: .artifact(sessionID: sessionID, path: path), kind: kind
+                ))
+                return
+            }
+            downloadArtifact(path)
+        }
+
+        private static func linkLabel(in textView: NSTextView?, at charIndex: Int) -> String? {
+            guard let storage = textView?.textStorage, charIndex >= 0, charIndex < storage.length else { return nil }
+            var effective = NSRange(location: 0, length: 0)
+            guard storage.attribute(.link, at: charIndex, longestEffectiveRange: &effective,
+                                    in: NSRange(location: 0, length: storage.length)) != nil else { return nil }
+            let clean = MacSelectableTextView.plainText(for: storage.attributedSubstring(from: effective))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? nil : clean
+        }
+
+        private func downloadAttachment(_ id: String, label: String?) {
+            guard let attachments, !downloading.contains(id) else { return }
+            downloading.insert(id)
+            Task { [weak self] in
+                defer { self?.downloading.remove(id) }
+                guard let data = await attachments.data(for: id), !data.isEmpty else {
+                    if let expired = attachments.expiry(id) {
+                        self?.app?.showToast(EvidenceFiles.expiredLine(expired.expiredAt), tone: .neutral)
+                    } else {
+                        self?.app?.showToast("Couldn't open that file", tone: .error)
+                    }
+                    return
+                }
+                let name = label ?? AttachmentLink.suggestedFileName(id: id, data: data)
+                if let preview = TextFilePreview(data: data, fileName: name),
+                   let openFilePreview = self?.openFilePreview {
+                    openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: name))
+                } else if !FileHandoff.deliver(data, named: name, app: self?.app) {
+                    self?.app?.showToast("Couldn't open that file", detail: name, tone: .error)
+                }
+            }
+        }
+
+        private func downloadArtifact(_ path: String) {
+            guard let attachments, let sessionID, !downloading.contains(path) else { return }
+            downloading.insert(path)
+            Task { [weak self] in
+                defer { self?.downloading.remove(path) }
+                guard let data = await attachments.artifactData(sessionID: sessionID, path: path),
+                      !data.isEmpty else {
+                    self?.app?.showToast("Couldn't open that file", detail: path, tone: .error)
+                    return
+                }
+                let name = AttachmentLink.fileName(inPath: path)
+                if let preview = TextFilePreview(data: data, fileName: name),
+                   let openFilePreview = self?.openFilePreview {
+                    openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: name))
+                } else if !FileHandoff.deliver(data, named: name, app: self?.app) {
+                    self?.app?.showToast("Couldn't open that file", detail: name, tone: .error)
+                }
+            }
+        }
+    }
+}
+
+private extension ProseInk {
+    var nsColor: NSColor {
+        switch self {
+        case .transcript: return .orbitText1
+        case .secondary:  return .secondaryLabelColor
+        case .primary:    return .labelColor
+        case .bilingual:  return .orbitText3
+        }
     }
 }
 #endif

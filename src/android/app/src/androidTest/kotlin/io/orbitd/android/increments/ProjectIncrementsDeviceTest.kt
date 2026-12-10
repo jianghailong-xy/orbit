@@ -14,9 +14,7 @@ import org.junit.runner.RunWith
 /**
  * A11 increments on a device, over the test's own fixture: a project "Launch" in workspace Alpha whose pages draw what each row needs
  * — its ending once it is DONE (A11-14), the project page's coordinator card in each of its states (A11-16), the merge check card's
- * pass line (A11-17), a task page's Run hint (A11-18), the sessions page's Landings row and the window it opens (A11-21), and the
- * project page's card for a lone merge job (A11-22). The shapes are the ones the JVM tests serve (ProjectShellFixture, ProjectPageTest,
- * ProjectMergeCopyTest, LandingEntriesShellTest, ProjectLandingCardViewTest, TaskLogicTest).
+ * pass line (A11-17), and a task page's Run hint (A11-18).
  */
 @RunWith(AndroidJUnit4::class)
 class ProjectIncrementsDeviceTest : IncrementDeviceTest() {
@@ -26,11 +24,7 @@ class ProjectIncrementsDeviceTest : IncrementDeviceTest() {
     private val shipped = "34A15cSessionShipped02"
     private val lone = "34A15cTaskLoneRun00001"
     private val chained = "34A15cTaskChained00001"
-    private val landingAwait = "34A15cLandingAwait0001"
-    private val landingOld = "34A15cLandingLanded001"
-    private val landingCancelled = "34A15cLandingCancel001"
-    private val mergeLanding = "34A15cLandingMerge0001"
-    override val ids get() = listOf(workspace, runner, launch, coord, worker, shipped, lone, chained, landingAwait, landingOld, landingCancelled, mergeLanding)
+    override val ids get() = listOf(workspace, runner, launch, coord, worker, shipped, lone, chained)
 
     /** The project's state for the test: OPEN (started), or DONE as the server derived it. */
     @Volatile private var done = false
@@ -40,8 +34,6 @@ class ProjectIncrementsDeviceTest : IncrementDeviceTest() {
     @Volatile private var integration = """{"line":"PROJECT_BRANCH","ref":"project/launch","integratingCount":0,"queuedCount":0,"inFlight":null}"""
     /** What GET …/promotions/current answers: an empty 200 (no candidate) or a candidate. */
     @Volatile private var promotion: String? = null
-    /** Landing rows riding on the project's member reads (A11-21). */
-    @Volatile private var landings = false
 
     private fun membership(role: String) = """"projectId":"$launch","projectMembership":{"projectId":"$launch","projectTitle":"Launch",
         "projectStatus":"${if (done) "DONE" else "OPEN"}","role":"$role"}"""
@@ -53,18 +45,9 @@ class ProjectIncrementsDeviceTest : IncrementDeviceTest() {
     private fun workerRow() = row(worker, "Wire tests", "RUNNING", ""","lastToolUse":"Bash",${membership("TASK")}""", lastTurn = ago(2))
     private fun shippedRow() = row(shipped, "Shipped docs", "SUCCEEDED", ""","completedAt":"${ago(2880)}",${membership("TASK")}""", "COMPLETED", ago(2880))
 
-    private fun landingRow(id: String, title: String, created: String, state: String, settledAs: String?, settledAt: String?) =
-        """{"id":"$id","title":"$title","status":"AWAITING_INPUT","createdAt":"$created","lastTurnAt":"$created","sessionKind":"LANDING",
-        "landing":{"subject":"TASK","state":"$state","settledAs":${settledAs?.let { "\"$it\"" } ?: "null"},"settledAt":${settledAt?.let { "\"$it\"" } ?: "null"}},
-        "projectMembership":{"projectId":"$launch","projectTitle":"Launch","projectStatus":"OPEN","role":"LANDING"}}"""
-    private fun landingRows() = if (!landings) emptyList() else listOf(
-        landingRow(landingAwait, "Land · stopped", ago(42), "AWAITING_DECISION", null, null),
-        landingRow(landingOld, "Land · old", ago(2880), "SETTLED", "LANDED", ago(2880)),
-        landingRow(landingCancelled, "Land · cancelled", ago(4320), "SETTLED", "CANCELLED", ago(4320)))
-
     override fun sessions(view: String, project: String?): String = when (view) {
-        "open" -> (listOf(coordRow(), workerRow()) + if (project != null) landingRows() else emptyList()).joinToString(",", "[", "]")
-        "completed" -> (listOf(shippedRow()) + if (project != null) landingRows() else emptyList()).joinToString(",", "[", "]")
+        "open" -> listOf(coordRow(), workerRow()).joinToString(",", "[", "]")
+        "completed" -> listOf(shippedRow()).joinToString(",", "[", "]")
         else -> "[]"
     }
 
@@ -83,17 +66,6 @@ class ProjectIncrementsDeviceTest : IncrementDeviceTest() {
     private fun sidebar() = if (done) "[]" else """[{"id":"$launch","title":"Launch","status":"OPEN","createdAt":"2026-10-01T00:00:00Z","buckets":{"running":1},
         "taskCounts":{"done":5,"failed":0,"total":8},"attention":{},"integration":{"line":"PROJECT_BRANCH","ref":"project/launch","activeJobCount":0},
         "startedAt":"2026-10-02T00:00:00Z","mainBranch":"main"}]"""
-    private fun openItems() = if (!landings) """{"needsYou":[],"withCoordinator":[]}"""
-        else """{"needsYou":[{"itemId":"item-holder","kind":"INTEGRATION_CHECK_FAILED","title":"Checks failed","waitingSince":"${ago(30)}",
-        "assignee":"COORDINATOR","landingSessionId":"$landingAwait"}],"withCoordinator":[]}"""
-    private fun landingDetail(id: String) = """{"id":"$id","title":"Land · Wire the page","status":"AWAITING_INPUT","sessionKind":"LANDING",
-        "workspace":null,"assignedRunner":null,"tags":[],"landing":{"sessionId":"$id","projectId":"$launch","subject":"TASK","taskId":"t-landing",
-        "promotionId":null,"episode":1,"openedAt":"${ago(600)}","settledAt":null,"settledAs":null,"checks":[],
-        "currentAttempt":{"jobId":"j-1","kind":"LAND_TASK","state":"RUNNING","generation":1,"phase":"CHECK","round":1,"step":null,"claim":1,
-        "runnerName":"wikova","sourceSessionId":"$id","targetRef":"refs/heads/project/launch","startedAt":"${ago(110)}","heartbeatAt":"${ago(0)}",
-        "outputMovedAt":"${ago(6)}","progressProtocol":"v2","check":{"name":"TASK_ACCEPTANCE","index":1,"count":3,"budgetSeconds":3600,"startedAt":"${ago(110)}"},
-        "liveness":"LIVE","blockingReason":null,"timedOut":false,"limitSeconds":600,"retryable":false,"pushBoundaryPassed":false},"todos":[],"generations":[]}}"""
-
     /** A task with no project, no prerequisite and no run time: nothing but Run starts it (A11-18); [chained] waits on a prerequisite. */
     private fun task(id: String) = """{"id":"$id","title":"${if (id == lone) "Draft the release notes" else "Publish the release notes"}","status":"OPEN",
         "createdAt":"${ago(120)}","updatedAt":"${ago(1)}","creatorName":"orbit-develop","autoRunWhenReady":false,"attachments":[],"sessions":[],
@@ -106,14 +78,11 @@ class ProjectIncrementsDeviceTest : IncrementDeviceTest() {
             req.path == "projects/sidebar" || req.path == "projects" -> json(sidebar())
             req.path == "sessions/$coord" && req.method == "GET" -> json(coordRow())
             req.path == "sessions/$coord/events/page" -> json(page(listOf(event(1, "user", """{"text":"Coordinate the launch."}"""))))
-            p.size == 2 && p[0] == "sessions" && p[1] in listOf(landingAwait, landingOld, landingCancelled, mergeLanding) && req.method == "GET" -> json(landingDetail(p[1]))
-            p[0] == "sessions" && (p.last() == "landing" || p.last() == "log") -> json("""{"jobId":"j-1","entries":[],"nextCursor":null}""")
-            req.path == "tasks/t-landing" -> json("""{"id":"t-landing","title":"Wire the page"}""")
             p.size == 2 && p[0] == "tasks" && p[1] in listOf(lone, chained) -> json(task(p[1]))
             p.size >= 2 && p[0] == "projects" && p[1] == launch -> when (p.drop(2).joinToString("/")) {
                 "" -> if (req.method == "GET") json(document()) else null
                 "integration" -> json(integration)
-                "open-items" -> json(openItems())
+                "open-items" -> json("""{"needsYou":[],"withCoordinator":[]}""")
                 "coordinator/status" -> json(coordinator)
                 "coordinator" -> if (req.method == "POST") json("""{"sessionId":"$coord","created":false,"workspaceId":"$workspace"}""") else null
                 "promotions/current" -> promotion?.let { json(it) } ?: empty200()
@@ -228,57 +197,4 @@ class ProjectIncrementsDeviceTest : IncrementDeviceTest() {
         capture("02-no-hint-with-a-prerequisite")
     }
 
-    /** A11-21, since revision 28 (owner 2026-10-27, docs/mocks/landings-one-window): the sessions page sums its landings up in one
-     *  Landings row, which opens the project's Landings window — every settled one kept, in its day, and the waiting one under Now; a
-     *  settled row opens in place to its record, read once. */
-    @Test fun theLandingsRowOpensTheWindowWithEveryLandingInItsDay() = journey {
-        landings = true
-        openSessionsPage()
-        val list = compose.onNodeWithTag("project-sessions-list")
-        // The page opens on the app's own lists, which carry no landing: the row comes with the page's member read, after its first
-        // frame, and performScrollToNode does not wait for it (the race of A15 F-51 above).
-        await("the Landings row") { exists(hasTestTag("landings-row")) }
-        list.performScrollToNode(hasTestTag("landings-row"))
-        verify("one Landings heading", count(hasText("Landings") and isHeading()) == 1)
-        verify("one Landings row", count(hasTestTag("landings-row")) == 1)
-        await("the row says what waits") { textOf("landings-row:line").startsWith("1 waiting for a decision") }
-        verify("one waits: the red ✕", exists(hasTestTag("landings-row:mark:fail"), unmerged = true))
-        verify("no landing is a row of the page", !exists(hasTestTag("landing-row:$landingAwait")) && !exists(hasTestTag("landing-row:$landingOld")))
-        verify("no landing is a member of the project's conversations", !exists(hasText("Land · stopped") and hasAnyAncestor(hasTestTag("project-row:$launch"))))
-        capture("01-landings-row")
-        compose.onNodeWithTag("landings-row").performClick()
-        await("the window, the waiting landing under Now") { exists(hasTestTag("landings-window")) && exists(hasTestTag("landing-entry:$landingAwait")) }
-        val window = compose.onNodeWithTag("landings-window-list")
-        window.performScrollToNode(hasTestTag("landing-row:$landingCancelled"))
-        verify("the cancelled one is kept, and says so", says("landing-row:$landingCancelled", "Cancelled", substring = true))
-        window.performScrollToNode(hasTestTag("landing-row:$landingOld"))
-        verify("each settled landing once", count(hasTestTag("landing-row:$landingOld")) == 1 && count(hasTestTag("landing-row:$landingCancelled")) == 1)
-        capture("02-landings-window")
-        compose.onNodeWithTag("landing-row:$landingOld").performClick()
-        await("the row opens in place to its record") {
-            calls.any { it == "GET sessions/$landingOld" } &&
-                exists(hasTestTag("landing:record-panel") and hasAnyAncestor(hasTestTag("landing-entry:$landingOld")), unmerged = true)
-        }
-        verify("read once", calls.count { it == "GET sessions/$landingOld" } == 1)
-        capture("03-landing-opened-in-place")
-    }
-
-    /** A11-22: the project page's card for a lone merge job says nothing under its head — no “Nothing to do”. */
-    @Test fun aLoneMergeJobsLandingCardOmitsNothingToDo() = journey {
-        integration = """{"line":"PROJECT_BRANCH","ref":"project/launch","integratingCount":1,"queuedCount":0,
-            "inFlight":{"taskTitle":null,"state":"RUNNING","startedAt":"${Instant.now().minusSeconds(66)}","kind":"CHECK_PROMOTION","jobId":"j-m","phase":"CHECK","heartbeatAt":"${ago(0)}"},
-            "inFlightJobs":[{"jobId":"j-m","kind":"CHECK_PROMOTION","state":"RUNNING","phase":"CHECK","taskId":null,"taskTitle":null,"generation":1,
-            "startedAt":"${Instant.now().minusSeconds(66)}","queuedAt":"${Instant.now().minusSeconds(100)}","heartbeatAt":"${ago(0)}","runnerName":null,
-            "timedOut":false,"limitSeconds":600,"retryable":false,"landingSessionId":"$mergeLanding"}]}"""
-        signIn()
-        open("orbit-project:$launch")
-        await("the project page") { exists(hasTestTag("project-detail") and hasScrollAction()) }
-        scrollProject(hasTestTag("landing-card"))
-        awaitTag("landing-head:title")
-        verify("the card is the merge check's", textOf("landing-head:title") == "Merge check")
-        verify("nothing is written under its head", !exists(hasTestTag("landing-card:what"), unmerged = true) &&
-            !exists(hasText("Nothing to do — it lands on its own."), unmerged = true))
-        verify("its landing is one press away", exists(hasTestTag("landing-card:open-landing"), unmerged = true))
-        capture("01-lone-merge-job-card")
-    }
 }

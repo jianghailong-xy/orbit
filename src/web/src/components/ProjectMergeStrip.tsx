@@ -3,10 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ProjectPromotionView } from '@orbit/shared';
 import { api } from '../api';
 import { Dialog } from './ui/Dialog';
-import { LandingJobsSheet } from './LandingJobsSheet';
-import { LandingLink } from './LandingLink';
 import {
-  LANDING_ALL_JOBS,
   LandingHead,
   landingHead,
   landingJobLines,
@@ -46,7 +43,6 @@ import {
   promotionBlockedLine,
   promotionBranchLine,
   promotionChecksSummary,
-  promotionLandingSessionId,
   promotionMergingStatus,
   promotionOnPassLine,
   promotionPageCounts,
@@ -84,8 +80,7 @@ function MergeGlyph({ size = 14 }: { size?: number }): JSX.Element {
  * The merge into main on the project's sessions view, in the list under the progress card (owner
  * decisions 2026-10-06; mocks in docs/mocks/project-merge-sessions-page and
  * docs/mocks/project-sessions-page-web). One card at four moments: the merge check running, the
- * candidate asking, merging, or blocked — and nothing at all otherwise; a merge already made is a
- * row of the project's Landings window instead (owner 2026-10-27).
+ * candidate asking, merging, or blocked — and nothing at all otherwise.
  *
  * Its presses are the card's own doors (`decidePromotion`), and Details opens the whole card — the
  * one the project page draws — for anyone who wants every row before pressing. It claims no
@@ -129,7 +124,6 @@ export function ProjectMergeStrip({
   const [detailsOpen, setDetailsOpen] = useState(false);
   // A server that lists the jobs in flight is one whose landing row opens that list.
   const listed = integration.data && typeof integration.data === 'object' && integration.data.inFlightJobs !== undefined;
-  const [jobsOpen, setJobsOpen] = useState(false);
   // The clocks move while a job runs, once a second and only then.
   const ticking = shape === 'checking' || shape === 'merging';
   useEffect(() => {
@@ -150,15 +144,6 @@ export function ProjectMergeStrip({
       ]),
   });
 
-  // Kept while open even when the card goes, so a list being read does not vanish under the reader
-  // when the merge job it was opened from finishes — and in the same place either way, beside the
-  // card, so going does not remount it.
-  const jobs = listed || jobsOpen
-    ? <LandingJobsSheet projectId={projectId} open={jobsOpen} onClose={() => setJobsOpen(false)} />
-    : null;
-  // The round's landing session (contract §2.9 LS6): the candidate's own, or the merge job's while
-  // the candidate row does not carry one. The whole merge row is this round's way in.
-  const roundLanding = promotionLandingSessionId(current, integration.data);
   const mergeJob = (integration.data?.inFlightJobs ?? []).find((job) => isMergeJob(job)) ?? null;
   const mergeJobDetail = integration.data && mergeJob
     ? landingJobLines(integration.data, now, {
@@ -166,7 +151,7 @@ export function ProjectMergeStrip({
       }).find((job) => job.jobId === mergeJob.jobId)?.detail ?? null
     : null;
   // How many jobs this round stands for: the merge's own plus everything queued beside it. The card
-  // keeps the others out of sight, so their way in is its foot — "+N job queued · All jobs ›".
+  // shows the number queued beside it in the footer.
   const jobCount = integration.data
     ? integration.data.integratingCount + integration.data.queuedCount
     : 0;
@@ -194,28 +179,15 @@ export function ProjectMergeStrip({
       qc.invalidateQueries({ queryKey: ['project', projectId] }),
     ]).then(() => undefined),
   });
-  if (shape === null) return <>{null}{jobs}</>;
+  if (shape === null) return null;
   const line = integration.data && isMergeJob(inFlight)
     ? landingLine(integration.data, now, { updatedAt: integration.dataUpdatedAt, failed: integration.isError })
     : null;
-  // The merge job's live row, in the merged line's own anatomy (owner decision 2026-10-11, board
-  // docs/mocks/project-merge-check-row): the head, and — where the server lists the jobs — the whole
-  // row as a press. Since 2026-10-19 (方案 A, board v4 04) that press opens THIS ROUND's landing
-  // session; a server that names none keeps main's press, the jobs list. No chevron either way.
   const headShape = line ? landingHead(line) : null;
   const head = line && headShape
     ? <LandingHead title={line.word}
         head={cancelling ? { ...headShape, detail: `${headShape.detail} · ${STOP_REQUESTED}` } : headShape}
         running={line.running} timedOut={line.timedOut} />
-    : null;
-  const landing = line
-    ? roundLanding
-      ? <LandingLink className="landing-head-press" sessionId={roundLanding}>{head}</LandingLink>
-      : listed ? <button type="button" className="landing-head-press" aria-haspopup="dialog"
-          onClick={() => setJobsOpen(true)}>{head}</button> : head
-    : null;
-  const openLanding = roundLanding
-    ? <LandingLink className="session-project-merge-link" sessionId={roundLanding} />
     : null;
   // The two doors a TIMED-OUT round offers (board v4 04 c5, c6): a check can be run again — the
   // candidate re-check door, J-T9 through revision 16 — while a merge that stopped at the push has
@@ -248,7 +220,7 @@ export function ProjectMergeStrip({
 
   return (
     <div className={`session-project-merge is-${shape}${line?.timedOut ? ' is-timed-out' : ''}`} data-shape={shape}>
-      {shape === 'checking' ? landing : null}
+      {shape === 'checking' ? head : null}
       {shape === 'checking' && timedOut ? (
         <>
           {/* Where the runner stopped, and — for a check — that nothing could have been pushed. */}
@@ -262,10 +234,6 @@ export function ProjectMergeStrip({
       {shape === 'checking' && !timedOut && queuedLine ? (
         <div className="session-project-merge-foot">
           <span className="session-project-merge-queued">{queuedLine}</span>
-          <span className="spl-spacer" />
-          <button type="button" className="session-project-merge-link" onClick={() => setJobsOpen(true)}>
-            {`${LANDING_ALL_JOBS} ›`}
-          </button>
         </div>
       ) : null}
       {shape === 'asking' && current ? (
@@ -309,7 +277,7 @@ export function ProjectMergeStrip({
           <div className="session-project-merge-status">
             {cancelling && !tooLate ? CANCEL_STOPS_SOON : promotionMergingStatus(current)}
           </div>
-          {landing}
+          {head}
           {timedOut ? (
             <>
               {mergeJobDetail ? <div className="session-project-merge-note">{mergeJobDetail}</div> : null}
@@ -326,16 +294,11 @@ export function ProjectMergeStrip({
               {!cancelling && queuedLine ? (
                 <div className="session-project-merge-foot">
                   <span className="session-project-merge-queued">{queuedLine}</span>
-                  <span className="spl-spacer" />
-                  <button type="button" className="session-project-merge-link" onClick={() => setJobsOpen(true)}>
-                    {`${LANDING_ALL_JOBS} ›`}
-                  </button>
                 </div>
               ) : null}
               <div className="session-project-merge-foot">
                 {cancelling ? (
                   <>
-                    {openLanding}
                     <span className="spl-spacer" />
                     <button type="button" disabled>{CANCEL_REQUESTED}</button>
                   </>
@@ -344,7 +307,6 @@ export function ProjectMergeStrip({
                     <button type="button" className="session-project-merge-link" onClick={() => setDetailsOpen(true)}>
                       {`${DETAILS} ›`}
                     </button>
-                    {openLanding}
                     <span className="spl-spacer" />
                     <button type="button" disabled={decide.isPending || current.execution?.phase === 'PUSH'}
                       onClick={() => press('cancel')}>{CANCEL_MERGE}</button>
@@ -407,7 +369,6 @@ export function ProjectMergeStrip({
           ) : null}
         </Dialog>
       ) : null}
-      {jobs}
     </div>
   );
 }

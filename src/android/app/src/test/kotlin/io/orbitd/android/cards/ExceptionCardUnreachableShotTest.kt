@@ -180,7 +180,7 @@ class ExceptionCardUnreachableShotTest {
         compose.onNodeWithTag("$key:owner").assertDoesNotExist()
         compose.onNodeWithTag("$key:required").assertDoesNotExist()
         assertText("$key:closes", "✓ ${ExceptionCards.closesByItself}")
-        assertText("$key:details", "› Details · 9 files · Open landing")
+        assertText("$key:details", "› Details · 9 files")
         shot("unreachable", "android-a.png")
     }
 

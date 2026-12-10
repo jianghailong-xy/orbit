@@ -661,10 +661,11 @@ func subagentDir(sessionID, runID string) string {
 	return filepath.Join(runDir(sessionID), "subagents", runID)
 }
 
-// gcSubagentRuns removes the SubAgent records (run.json and each attempt's engine state) of sessions the control
-// plane says are over: Completed, deleted, missing or moved off this runner, the same answer that frees their
-// checkouts. Nothing resumes a SubAgent of such a session. A live one, and any session the query cannot answer
-// for, keeps them. The rest of the session's run dir (meta.json, which `orbit resume` reads) stays.
+// gcSubagentRuns removes the SubAgent records (run.json and each attempt's engine state) and Antigravity
+// brain/*/scratch temporary outputs of sessions the control plane says are over: Completed, deleted, missing or moved
+// off this runner, the same answer that frees their checkouts. Nothing resumes a SubAgent of such a session. A live
+// one, and any session the query cannot answer for, keeps them. The rest of the session's run dir (meta.json, which
+// `orbit resume` reads, and Antigravity conversations) stays.
 func gcSubagentRuns(t *Transport, live map[string]bool) {
 	entries, err := os.ReadDir(runsDir())
 	if err != nil {
@@ -675,7 +676,8 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 		if !e.IsDir() || live[e.Name()] {
 			continue
 		}
-		if info, err := os.Stat(filepath.Join(runsDir(), e.Name(), "subagents")); err == nil && info.IsDir() {
+		dir := filepath.Join(runsDir(), e.Name())
+		if info, err := os.Stat(filepath.Join(dir, "subagents")); (err == nil && info.IsDir()) || hasAntigravityBrainScratch(dir) {
 			ids = append(ids, e.Name())
 		}
 	}
@@ -689,11 +691,18 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 			return
 		}
 		for _, id := range removable {
-			if err := os.RemoveAll(filepath.Join(runsDir(), id, "subagents")); err != nil {
-				logln("gc: removing SubAgent records of", id, "failed:", err)
-				continue
+			dir := filepath.Join(runsDir(), id)
+			subDir := filepath.Join(dir, "subagents")
+			if info, err := os.Stat(subDir); err == nil && info.IsDir() {
+				if err := os.RemoveAll(subDir); err != nil {
+					logln("gc: removing SubAgent records of", id, "failed:", err)
+				} else {
+					logln("gc: removed SubAgent records of ended session", id)
+				}
 			}
-			logln("gc: removed SubAgent records of ended session", id)
+			if pruneAntigravityBrainScratch(dir, nil) {
+				logln("gc: pruned Antigravity brain scratch of ended session", id)
+			}
 		}
 	}
 }

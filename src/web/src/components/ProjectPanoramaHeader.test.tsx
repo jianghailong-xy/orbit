@@ -19,7 +19,6 @@ import {
   integrationLanes,
   jobPhases,
   jobWords,
-  landingCard,
   landingClock,
   landingClockTime,
   landingJobLines,
@@ -378,284 +377,6 @@ describe('landingHead', () => {
   });
 });
 
-describe('the landing card', () => {
-  // The clock is read off `now`, so the render has to be told what time it is: the whole point of
-  // the card is the number, and "about a minute" is not what the mock says.
-  const at = (iso: string) => vi.setSystemTime(new Date(iso));
-  afterEach(() => vi.useRealTimers());
-
-  function renderAt(qc: QueryClient, iso: string) {
-    vi.useFakeTimers();
-    at(iso);
-    return render(qc);
-  }
-
-  function seeded(view: ProjectIntegrationView = integration()) {
-    const qc = newClient();
-    qc.setQueryData(panoramaKey, panorama());
-    qc.setQueryData(integrationKey, view);
-    return qc;
-  }
-
-  it('draws the approved card: the ring, the word, the branch, the three clocks and the sentence', () => {
-    // 80 seconds after the claim — the mock's own 1m 20s.
-    const html = renderAt(seeded(integration({ inFlightJobs: [cardJob()], landTasks: [landed('job-t2')] })),
-      '2026-09-25T13:59:20Z');
-
-    // The card of its own, in the merge card's shape: a border, a radius and the subtle wash, and
-    // the brand only while the job runs.
-    expect(html).toContain('class="session-project-landing is-running"');
-    // The head is the merged line's (owner decision 2026-10-11, docs/mocks/project-merge-check-row):
-    // the mark in its circle, the word, the live clock at the right of it, and the state, the wait
-    // and the freshness in one line under both.
-    expect(html).toContain('class="landing-head is-running"');
-    expect(html).toContain('class="landing-head-title">Landing<');
-    expect(html).toContain('class="landing-head-right">1m 20s<');
-    // The heartbeat is the claim, 80 seconds back: the clock counts them, the freshness rounds
-    // them to the minute the landing row rounds them to.
-    expect(html).toContain('class="landing-head-detail">checking · updated 1m ago<');
-    expect(html).toContain(`class="spl-what">${TITLE}<`);
-    expect(html).toContain(`class="spl-ref">onto project/${PROJECT}<`);
-    // The whole row is the press, so the chevron the head used to carry is gone.
-    expect(html).not.toContain('spl-chev');
-    expect(html).toContain('class="spl-note">Nothing to do — it lands on its own.<');
-    // The ring is the Integrating cell's own mark, inherited rather than redrawn, and the card
-    // carries no Retry: nothing about this job wants the reader.
-    expect(html).toContain('data-glyph="spinner"');
-    expect(html).not.toContain('spl-primary');
-    expect(html).not.toContain('Retry');
-  });
-
-  it('offers "Land without the check" on a checking card only where the server says it takes it', () => {
-    const offered = renderAt(seeded(integration({
-      inFlightJobs: [cardJob({ phase: 'CHECK', skippable: true })], landTasks: [landed('job-t2')],
-    })), '2026-09-25T13:59:20Z');
-    // A quiet link beside the way in, not a primary: the card still says nothing is wanted of the
-    // reader, and the press only asks before it stops anything.
-    expect(offered).toContain('class="spl-link">Land without the check<');
-    expect(offered).not.toContain('spl-confirm');
-    expect(offered).toContain('Nothing to do — it lands on its own.');
-    const withheld = renderAt(seeded(integration({
-      inFlightJobs: [cardJob({ phase: 'CHECK', skippable: false })], landTasks: [landed('job-t2')],
-    })), '2026-09-25T13:59:20Z');
-    expect(withheld).not.toContain('Land without the check');
-  });
-
-  it('draws a skip under way instead of "Nothing to do"', () => {
-    const html = renderAt(seeded(integration({
-      inFlightJobs: [cardJob({ phase: 'CHECK', skipCheck: 'STOPPING' })], landTasks: [landed('job-t2')],
-    })), '2026-09-25T13:59:20Z');
-    expect(html).toContain('class="spl-skip">Stopping — it lands again without the landing check.<');
-    expect(html).not.toContain('Nothing to do');
-  });
-
-  it('draws the queued card: still, grey, and counting from the enqueue', () => {
-    const html = renderAt(
-      seeded(integration({
-        integratingCount: 0,
-        queuedCount: 1,
-        inFlight: { taskTitle: TITLE, state: 'QUEUED', startedAt: '2026-09-25T13:58:40Z' },
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-
-    expect(html).toContain('class="session-project-landing"');
-    expect(html).not.toContain('is-running');
-    expect(html).toContain('class="landing-head-detail">queued · updated just now<');
-    expect(html).toContain('class="landing-head-right">0m 40s<');
-    // Nothing spins, and the spin is not the only thing that says so: "queued" is the word.
-    expect(html).not.toContain('data-glyph="exclamation"');
-  });
-
-  it('counts the jobs in the head and names each one in the body', () => {
-    const html = renderAt(
-      seeded(integration({
-        integratingCount: 1,
-        queuedCount: 2,
-        inFlight: { taskTitle: TITLE, state: 'RUNNING', kind: 'LAND_TASK', phase: 'CHECK',
-          startedAt: '2026-09-25T13:58:00Z', heartbeatAt: '2026-09-25T13:58:00Z' },
-        inFlightJobs: [
-          cardJob(),
-          cardJob({ jobId: 'job-2', state: 'QUEUED', phase: null, taskId: 'task-d', taskTitle: '维护：dossier 重复发出',
-            startedAt: '2026-09-25T13:58:40Z', heartbeatAt: null, runnerName: null }),
-          cardJob({ jobId: 'job-3', state: 'QUEUED', phase: null, taskId: 'task-e', taskTitle: 'P10 只读核查',
-            startedAt: '2026-09-25T13:58:50Z', heartbeatAt: null, runnerName: null }),
-        ],
-        landTasks: [landed('job-t2')],
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-
-    expect(html).toContain('class="landing-head-title">Landing 3 jobs<');
-    expect(html).toContain('class="spl-jobs"');
-    expect(html).toContain(`<span>${TITLE}</span><span class="st run">checking</span>`);
-    expect(html).toContain('<span>维护：dossier 重复发出</span><span class="st">queued</span>');
-    expect(html).toContain('<span>P10 只读核查</span><span class="st">queued</span>');
-    // The count is the head's, so no single task is also named beside it.
-    expect(html).not.toContain('spl-what');
-  });
-
-  it('draws no card at all while nothing is landing', () => {
-    const qc = newClient();
-    qc.setQueryData(panoramaKey, panorama());
-    qc.setQueryData(integrationKey, integration({ integratingCount: 0, queuedCount: 0, inFlight: null }));
-    expect(renderAt(qc, '2026-09-25T13:59:20Z')).not.toContain('session-project-landing');
-
-    // ...including when the integration read never answered: the card is the panorama's, and a card
-    // it cannot draw is absent rather than blank.
-    const only = newClient();
-    only.setQueryData(panoramaKey, panorama());
-    expect(renderAt(only, '2026-09-25T13:59:20Z')).not.toContain('session-project-landing');
-  });
-
-  it('turns amber for a runner the server judged silent, and offers Retry where it takes one', () => {
-    // The board's own 9:07 screen: a runner that took the job and said nothing for 11 minutes past
-    // a ten-minute limit.
-    const html = renderAt(
-      seeded(integration({
-        inFlight: { taskTitle: TITLE, state: 'RUNNING', kind: 'LAND_TASK', phase: 'FETCH',
-          startedAt: 'not a date', heartbeatAt: null },
-        inFlightJobs: [cardJob({ phase: 'FETCH', startedAt: 'not a date', heartbeatAt: null,
-          timedOut: true, limitSeconds: 600, retryable: true })],
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-
-    expect(html).toContain('class="session-project-landing is-timed-out"');
-    expect(html).not.toContain('is-running');
-    // A triangle where the ring was, and the words — "Timed out" — that say the same thing without
-    // the colour.
-    expect(html).toContain('data-glyph="exclamation"');
-    expect(html).not.toContain('data-glyph="spinner"');
-    expect(html).toContain('class="landing-head-title">Landing<');
-    // A timed-out job has no clock left that moves: the state takes the right slot, and the line
-    // measures the silence against the limit it went past.
-    expect(html).toContain('class="landing-head-right is-word">Timed out<');
-    expect(html).toMatch(/class="landing-head-detail">No report for \d+m · limit 10m</);
-    // Where the runner stopped, and the press — the jobs list's own door.
-    expect(html).toContain('class="spl-det">The runner took it at --:-- · stopped at fetching · no push recorded<');
-    expect(html).toContain('class="spl-primary"');
-    expect(html).toContain('>Retry<');
-    // A job nobody is waiting on: the same card, with no press at all.
-    const refused = renderAt(
-      seeded(integration({
-        inFlight: { taskTitle: TITLE, state: 'RUNNING', kind: 'LAND_TASK', phase: 'FETCH' },
-        inFlightJobs: [cardJob({ timedOut: true, limitSeconds: 600, retryable: false })],
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-    expect(refused).toContain('is-timed-out');
-    expect(refused).not.toContain('spl-primary');
-    expect(refused).not.toContain('>Retry<');
-    // "Nothing to do" is for a job that lands on its own: nobody is told that of a stopped one.
-    expect(refused).not.toContain('Nothing to do');
-  });
-
-  it('says nothing under the head of a card whose only job is a merge into main', () => {
-    // Board v4 04 draws no body under a merge job's head: it lands no task, so "Nothing to do —
-    // it lands on its own." would be about a task that is not there.
-    const check = renderAt(
-      seeded(integration({
-        inFlight: { taskTitle: null, state: 'RUNNING', kind: 'CHECK_PROMOTION', phase: 'CHECK',
-          startedAt: '2026-09-25T13:58:00Z', heartbeatAt: '2026-09-25T13:58:00Z' },
-        inFlightJobs: [cardJob({ jobId: 'job-check', kind: 'CHECK_PROMOTION', taskId: null, taskTitle: null })],
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-    expect(check).toContain('class="landing-head-title">Merge check<');
-    expect(check).not.toContain('spl-what');
-    expect(check).not.toContain('spl-note');
-    expect(check).not.toContain('Nothing to do');
-
-    const toMain = renderAt(
-      seeded(integration({
-        integratingCount: 0,
-        queuedCount: 1,
-        inFlight: { taskTitle: null, state: 'QUEUED', kind: 'LAND_PROMOTION', phase: null,
-          startedAt: '2026-09-25T13:58:40Z' },
-        inFlightJobs: [cardJob({ jobId: 'job-merge', kind: 'LAND_PROMOTION', state: 'QUEUED', phase: null,
-          taskId: null, taskTitle: null, startedAt: '2026-09-25T13:58:40Z', heartbeatAt: null })],
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-    expect(toMain).toContain('class="landing-head-title">Merge to main<');
-    expect(toMain).not.toContain('spl-note');
-    expect(toMain).not.toContain('Nothing to do');
-
-    // A server that does not list its jobs names the kind on `inFlight`, and that is enough.
-    const older = renderAt(
-      seeded(integration({
-        inFlight: { taskTitle: null, state: 'RUNNING', kind: 'CHECK_PROMOTION', phase: 'CHECK',
-          startedAt: '2026-09-25T13:58:00Z', heartbeatAt: '2026-09-25T13:58:00Z' },
-        inFlightJobs: undefined,
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-    expect(older).toContain('class="landing-head-title">Merge check<');
-    expect(older).not.toContain('spl-note');
-
-    // That server counting two jobs behind a merge check is no lone merge job: its head names two
-    // jobs, and the card keeps the sentence it says about them.
-    const olderTwo = renderAt(
-      seeded(integration({
-        integratingCount: 1,
-        queuedCount: 1,
-        inFlight: { taskTitle: null, state: 'RUNNING', kind: 'CHECK_PROMOTION', phase: 'CHECK',
-          startedAt: '2026-09-25T13:58:00Z', heartbeatAt: '2026-09-25T13:58:00Z' },
-        inFlightJobs: undefined,
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-    expect(olderTwo).toContain('class="landing-head-title">Merge check 2 jobs<');
-    expect(olderTwo).toContain('class="spl-note">Nothing to do — it lands on its own.<');
-  });
-
-  it('still says where a lone merge job’s runner stopped once it timed out', () => {
-    const html = renderAt(
-      seeded(integration({
-        inFlight: { taskTitle: null, state: 'RUNNING', kind: 'CHECK_PROMOTION', phase: 'CHECK',
-          startedAt: 'not a date', heartbeatAt: null },
-        inFlightJobs: [cardJob({ jobId: 'job-check', kind: 'CHECK_PROMOTION', taskId: null, taskTitle: null,
-          startedAt: 'not a date', heartbeatAt: null, timedOut: true, limitSeconds: 600 })],
-      })),
-      '2026-09-25T13:59:20Z',
-    );
-    expect(html).toContain('class="session-project-landing is-timed-out"');
-    expect(html).toContain('class="spl-det">The runner took it at --:-- · stopped at checking<');
-    expect(html).not.toContain('Nothing to do');
-  });
-
-  it('counts a job the server cannot date from zero rather than printing NaN', () => {
-    const html = renderAt(
-      seeded(integration({ inFlight: { taskTitle: null, state: 'RUNNING', startedAt: 'not a date',
-        heartbeatAt: '2026-09-25T13:59:00Z' } })),
-      '2026-09-25T13:59:20Z',
-    );
-    expect(html).toContain('class="landing-head-right">0m 0s<');
-    expect(html).not.toContain('NaN');
-    // A job that names no task — a promotion, a merge check — keeps the row's word and state.
-    expect(html).toContain('class="landing-head-title">Integration<');
-    expect(html).toMatch(/class="landing-head-detail">running · /);
-  });
-
-  it('presses through to the jobs list, and draws no press to a page with nothing to open', () => {
-    // The read the header itself makes: the server lists its jobs, so the card is a press and the
-    // page keeps the list behind it.
-    const listed = renderAt(seeded(integration({ inFlightJobs: [cardJob()] })), '2026-09-25T13:59:20Z');
-    expect(listed).toContain('class="spl-press"');
-    expect(listed).toContain('aria-haspopup="dialog"');
-    // The public project page hands the card in with no such read open to it: the same card, read.
-    const read = renderToStaticMarkup(
-      <MemoryRouter>
-        <ProjectPanoramaCard panorama={panorama()} projectId={PROJECT}
-          landing={landingCard(integration(), Date.parse('2026-09-25T13:59:20Z'))} />
-      </MemoryRouter>,
-    );
-    expect(read).toContain('class="session-project-landing is-running"');
-    expect(read).toContain('<div class="spl-press">');
-  });
-});
-
 describe('landingClock', () => {
   it('always shows minutes AND seconds, whatever the length', () => {
     expect(landingClock(80_000)).toBe('1m 20s');
@@ -903,14 +624,6 @@ describe('landingLine, from a server that lists its jobs', () => {
   });
 });
 
-describe('landingCard for a project with no line', () => {
-  it('is null while the integration read says line: null, whatever is queued', () => {
-    const queued = { ...listing([merge()]), line: null, lineAbsentReason: 'NOT_DECIDED' as const, ref: null };
-    expect(landingCard(queued, NOW, { updatedAt: NOW })).toBeNull();
-    expect(landingCard({ ...queued, line: 'PROJECT_BRANCH', lineAbsentReason: null }, NOW, { updatedAt: NOW })).not.toBeNull();
-  });
-});
-
 describe('landingJobLines', () => {
   it('is empty from a server that does not list its jobs', () => {
     expect(landingJobLines(integration(), NOW, { updatedAt: NOW })).toEqual([]);
@@ -1135,7 +848,6 @@ describe('§7.2 V6: the head once the server derives the claim’s liveness', ()
     const [job] = landingJobLines(view, V6_NOW, { updatedAt: V6_NOW });
     expect(job.line.state).toBe('waiting');
     expect(landingHead(job.line).detail).toBe(`waiting · ${holder} · claim 1 · round 1`);
-    expect(landingCard(view, V6_NOW, { updatedAt: V6_NOW })!.state).toBe('waiting');
 
     // A runner gone silent while it waited is the runner's fact, not the lock's.
     const silent = landingHead(landingLine(view6(
@@ -1169,14 +881,7 @@ describe('§7.2 V6: the head once the server derives the claim’s liveness', ()
     expect(promotion.detail).not.toContain('first started');
   });
 
-  it('carries the same head into the card, which the sessions page and the Work overview draw', () => {
-    const card = landingCard(view6(claimed()), V6_NOW, { updatedAt: V6_NOW })!;
-    expect(landingHead(card)).toEqual(landingHead(landingLine(view6(claimed()), V6_NOW)!));
-    expect(card).toMatchObject({
-      word: 'Landing', title: 'Landing', state: 'checking', running: true, timedOut: false,
-      clock: '1m 50s of 60m', liveness: { clock: '1m 50s of 60m', ticking: true },
-    });
-    // The jobs list's own row says the same two slots.
+  it('uses the same head for the job and integration status', () => {
     expect(landingHead(landingJobLines(view6(claimed()), V6_NOW)[0].line))
       .toEqual(landingHead(landingLine(view6(claimed()), V6_NOW)!));
   });
@@ -1212,122 +917,6 @@ describe('§7.2 V6: the head once the server derives the claim’s liveness', ()
   });
 });
 
-describe('landingCard', () => {
-  it('is the row plus the branch, the job rows and the sentence', () => {
-    const running = job({ timedOut: false, retryable: false, heartbeatAt: instant(NOW - 10_000) });
-    expect(landingCard(listing([running]), NOW, { updatedAt: NOW })).toEqual({
-      word: 'Landing',
-      title: 'Landing',
-      state: 'fetching',
-      running: true,
-      timedOut: false,
-      what: C5,
-      jobs: [{ jobId: 'job-c5', taskId: 'task-c5', word: 'Landing', landingSessionId: null,
-        mergeJob: false, title: C5, state: 'fetching', running: true,
-        timedOut: false, retryable: false, skippable: false, skipCheck: null, detail: null }],
-      target: `project/${PROJECT}`,
-      clock: '110m 26s',
-      clockLabel: 'Elapsed',
-      wait: null,
-      updated: 'Updated just now',
-      detail: null,
-      retryJobId: null,
-      skipTaskId: null,
-      skipNote: null,
-      mergeJob: false,
-    });
-  });
-
-  it('offers "Land without the check" for its one landing only where the server says the skip takes it', () => {
-    const running = job({ phase: 'CHECK', timedOut: false, retryable: false, skippable: true,
-      heartbeatAt: instant(NOW - 10_000) });
-    expect(landingCard(listing([running]), NOW, { updatedAt: NOW })!.skipTaskId).toBe('task-c5');
-    // The server's answer: an older server says nothing, and nothing is offered.
-    expect(landingCard(listing([job({ timedOut: false, retryable: false })]), NOW, { updatedAt: NOW })!
-      .skipTaskId).toBeNull();
-    // Several jobs: which landing a single press would skip is not the card's to guess.
-    expect(landingCard(listing([running, merge()]), NOW, { updatedAt: NOW })!.skipTaskId).toBeNull();
-  });
-
-  it('says where a skip stands in the place of "Nothing to do"', () => {
-    const at = (skipCheck: 'STOPPING' | 'SKIPPED' | null) => landingCard(listing([job({
-      phase: 'CHECK', timedOut: false, retryable: false, skipCheck })]), NOW, { updatedAt: NOW })!.skipNote;
-    expect(at('STOPPING')).toBe('Stopping — it lands again without the landing check.');
-    expect(at('SKIPPED')).toBe('Landing without the landing check — you skipped it.');
-    expect(at(null)).toBeNull();
-  });
-
-  it('counts several jobs in the head and names each one in the rows', () => {
-    const card = landingCard(listing([job({ timedOut: false, retryable: false }), merge()]), NOW, { updatedAt: NOW })!;
-    expect(card.title).toBe('Landing 2 jobs');
-    expect(card.what).toBeNull();
-    expect(card.jobs.map((entry) => [entry.title, entry.state])).toEqual([[C5, 'fetching'], ['Merge to main', 'queued']]);
-    // The merge job's own row is a merge's, not a task landing's: its way in is the merge card's.
-    expect(card.jobs.map((entry) => entry.mergeJob)).toEqual([false, true]);
-    // The head is the lead's, and a promotion lands no single task.
-    expect(card.state).toBe('fetching');
-    expect(card.running).toBe(true);
-  });
-
-  it('takes the timed-out detail and the Retry from the lead job’s own row', () => {
-    const card = landingCard(listing([job()]), NOW, { updatedAt: NOW })!;
-    expect(card.timedOut).toBe(true);
-    expect(card.state).toBe('Timed out');
-    expect(card.detail).toBe('Runner workstation-gpu took it at 20:07 · stopped at fetching · no push recorded');
-    expect(card.retryJobId).toBe('job-c5');
-    // The server's answer, not the timeout's.
-    expect(landingCard(listing([job({ retryable: false })]), NOW, { updatedAt: NOW })!.retryJobId).toBeNull();
-    // ...and only the LEAD's: the card describes the job in front, not the one behind it.
-    const fine = job({ jobId: 'job-t2', taskTitle: 'T2', timedOut: false, retryable: false,
-      heartbeatAt: instant(NOW - 5_000) });
-    expect(landingCard(listing([fine, job()]), NOW, { updatedAt: NOW })).toMatchObject({
-      timedOut: false, state: 'fetching', detail: null, retryJobId: null,
-    });
-  });
-
-  it('names no branch it cannot find among the project’s landings', () => {
-    // A merge check lands no task and is on no branch of the project's own.
-    expect(landingCard(listing([job({ kind: 'CHECK_PROMOTION', taskId: null, taskTitle: null })],
-      []), NOW, { updatedAt: NOW })!.target).toBeNull();
-    // `refs/heads/` is not what a person reads, and a landing that names no ref draws no line.
-    expect(landingCard(listing([job({ timedOut: false })], [landed('job-c5', 'main')]), NOW,
-      { updatedAt: NOW })!.target).toBe('main');
-    expect(landingCard(listing([job({ timedOut: false })], [landed('job-c5', '')]), NOW,
-      { updatedAt: NOW })!.target).toBeNull();
-  });
-
-  it('marks a card led by a merge into main, from the lead’s own kind', () => {
-    // Both merge kinds, listed or not: the flag is read off `inFlight`, so an older server that
-    // lists no jobs says it too.
-    for (const kind of ['CHECK_PROMOTION', 'LAND_PROMOTION'] as const) {
-      expect(landingCard(listing([merge({ kind })], []), NOW, { updatedAt: NOW })!.mergeJob).toBe(true);
-      const older = integration({ inFlight: { taskTitle: null, state: 'QUEUED', kind, startedAt: instant(NOW - 5_000) },
-        inFlightJobs: undefined, landTasks: undefined });
-      expect(landingCard(older, NOW, { updatedAt: NOW })!.mergeJob).toBe(true);
-      // The same server counting two jobs: the card holds more than the merge job.
-      const olderTwo = integration({ integratingCount: 1, queuedCount: 1,
-        inFlight: { taskTitle: null, state: 'RUNNING', kind, startedAt: instant(NOW - 5_000) },
-        inFlightJobs: undefined, landTasks: undefined });
-      expect(landingCard(olderTwo, NOW, { updatedAt: NOW })!.mergeJob).toBe(false);
-    }
-    // A task landing is none, even with a merge queued behind it, and nor is a job of no kind.
-    expect(landingCard(listing([job()]), NOW, { updatedAt: NOW })!.mergeJob).toBe(false);
-    expect(landingCard(listing([job({ timedOut: false }), merge()]), NOW, { updatedAt: NOW })!.mergeJob).toBe(false);
-    expect(landingCard(integration({ inFlight: { taskTitle: null, state: 'RUNNING', startedAt: instant(NOW - 5_000) } }),
-      NOW, { updatedAt: NOW })!.mergeJob).toBe(false);
-  });
-
-  it('is no card while nothing is landing, and what it can be from an older server', () => {
-    expect(landingCard(integration({ inFlight: null, integratingCount: 0, queuedCount: 0 }), NOW)).toBeNull();
-    const older = landingCard(integration({ inFlightJobs: undefined, landTasks: undefined }), NOW,
-      { updatedAt: NOW })!;
-    expect(older.jobs).toEqual([]);
-    expect(older.target).toBeNull();
-    expect(older.retryJobId).toBeNull();
-    expect(older.what).toBe(TITLE);
-  });
-});
-
 describe('the landing list’s words', () => {
   it('titles the list by how many jobs it holds', () => {
     expect(landingJobsTitle(1)).toBe('1 job in flight');
@@ -1352,53 +941,6 @@ describe('the landing list’s words', () => {
   });
 });
 
-describe('the landing card, from a server that lists its jobs', () => {
-  afterEach(() => vi.useRealTimers());
-
-  /** The header at NOW, its integration read made at NOW too, so the read is fresh. */
-  function renderListed(view: ProjectIntegrationView): string {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const qc = newClient();
-    qc.setQueryData(panoramaKey, panorama());
-    qc.setQueryData(integrationKey, view);
-    return render(qc);
-  }
-
-  it('draws a timed-out job with a still warning mark, and says so in words', () => {
-    const html = renderListed(listing([job(), merge()]));
-    expect(html).toContain('class="session-project-landing is-timed-out"');
-    expect(html).not.toContain('is-running');
-    expect(html).toContain('data-glyph="exclamation"');
-    expect(html).not.toContain('data-glyph="spinner"');
-    expect(html).toContain('>Timed out<');
-    expect(html).toContain('>Landing 2 jobs · 1 timed out<');
-    expect(html).toMatch(/class="landing-head-detail">No report for \d+m · limit 10m</);
-    // Both jobs, one row each, with the lead's own state in the head: nothing on a stopped row
-    // spins, and the row says it in the same word the head does.
-    expect(html).toContain('class="spl-jobs"');
-    expect(html).toContain(`<span>${C5}</span><span class="st">Timed out</span>`);
-    // The merge job lands no single task, so its row is named by its word — never left blank.
-    expect(html).toContain('<span>Merge to main</span><span class="st">queued</span>');
-  });
-
-  it('makes the card a press that opens the list, and keeps it a card to read from an older server', () => {
-    expect(renderListed(listing([job(), merge()]))).toMatch(
-      /<button type="button" class="spl-press" aria-haspopup="dialog">/,
-    );
-    // The older server's own report, claimed 80 seconds before NOW. `integration()`'s instants are
-    // UTC and NOW is local, so at NOW they are fresh only where the clock is 8+ hours ahead of UTC.
-    const older = renderListed(integration({ inFlight: {
-      ...integration().inFlight!, startedAt: instant(NOW - 80_000), heartbeatAt: instant(NOW - 80_000),
-    } }));
-    expect(older).toContain('class="session-project-landing is-running"');
-    // No jobs listed, so nothing opens: the card is drawn to read, and there is no "All jobs" to
-    // offer either.
-    expect(older).toContain('<div class="spl-press">');
-    expect(older).not.toContain('All jobs');
-  });
-});
-
 describe('manual ready work', () => {
   const manual = { count: 1, taskId: 'manual-task', title: 'Check the lock order' };
   function card(over: Partial<React.ComponentProps<typeof ProjectPanoramaCard>> = {}) {
@@ -1409,14 +951,14 @@ describe('manual ready work', () => {
   }
 
   it('offers the named manual task without diagnosing a runner problem, including during landing', () => {
-    const html = card({ landing: landingCard(integration(), Date.parse('2026-09-25T13:59:20Z')) });
+    const html = card({ landingInFlight: true });
     expect(html).toContain('Ready to start');
     expect(html).toContain('1 task is set to start manually.');
     expect(html).toContain('can start manually');
     expect(html).toContain('Check the lock order');
     expect(html).toContain(`/projects/${PROJECT}/tasks/manual-task`);
     expect(html).toContain('Open task');
-    expect(html).toContain('Landing');
+    expect(html).not.toContain('session-project-landing');
     expect(html).not.toMatch(/Dispatch needs attention|Check providers|var\(--warning-bg\)/);
     // A card handed no way to open the list draws the card to read, not to press.
     expect(html).not.toContain('aria-haspopup');
@@ -1456,8 +998,6 @@ describe('the landing card’s styles', () => {
     expect(css).toMatch(/\.landing-head-right \{[\s\S]*?font-variant-numeric: tabular-nums;/);
     // The tasks get two lines without squeezing the head's line off a phone — the card's title and
     // the jobs list's own.
-    expect(css).toMatch(/\.landing-jobs-what \{[\s\S]*?-webkit-line-clamp: 2;/);
-    expect(css).toMatch(/\.session-project-landing \.spl-what \{[\s\S]*?-webkit-line-clamp: 2;/);
   });
 
   it('draws a timed-out row’s mark and words in amber, and never spins it', () => {
@@ -1466,17 +1006,14 @@ describe('the landing card’s styles', () => {
   });
 
   it('draws the card in the merge card’s shape, and only a running one in brand', () => {
-    expect(css).toMatch(/\.session-project-landing \{[\s\S]*?border: 1px solid var\(--border\);[\s\S]*?border-radius: 10px;[\s\S]*?background: var\(--bg-subtle\);/);
     // The brand is a RUNNING job's, as the landing row's own rule has it; a queued card wears the
     // grey the state word does.
     expect(css).toMatch(/\.landing-head\.is-running \.landing-head-mark \{[\s\S]*?background: var\(--brand-tint\);[\s\S]*?color: var\(--brand\);/);
     expect(css).toMatch(/\.landing-head\.is-running \.landing-head-right \{\s*color: var\(--brand\);/);
     // A runner the server judged silent is the merge card's blocked amber, whole.
-    expect(css).toMatch(/\.session-project-landing\.is-timed-out \{\s*border-color: var\(--warning-border\);[\s\S]*?background: var\(--warning-bg\);/);
     expect(css).toMatch(/\.landing-head\.is-timed-out \.landing-head-title \{\s*color: var\(--warning\);/);
     expect(css).toMatch(/\.landing-head\.is-timed-out \.landing-head-right \{\s*color: var\(--warning\);/);
     // Retry is the merge card's primary, and the only press the card itself carries.
-    expect(css).toMatch(/\.session-project-landing \.spl-primary \{[\s\S]*?background: var\(--brand\);/);
   });
 });
 

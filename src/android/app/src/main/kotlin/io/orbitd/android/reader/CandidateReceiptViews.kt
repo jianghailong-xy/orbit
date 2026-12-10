@@ -257,7 +257,6 @@ internal fun CandidateReceiptCard(
                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
                     CandidateStepRow(
                         step = step,
-                        landingSessionId = candidate.landingSessionId,
                         onOpenSession = onOpenSession,
                         now = now,
                         tag = "$tag:step:${step.id.ifEmpty { idx.toString() }}",
