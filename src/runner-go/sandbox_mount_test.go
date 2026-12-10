@@ -212,7 +212,7 @@ type mountTestRelay struct {
 	dropAttaches      bool // accept every op=mount-attach upgrade and close it at once
 	attachDrops       int
 	direct            *mountDirectDouble // offers and grants the direct path (plan §6.13) when set
-	writeBehind       bool               // announce FeatureWriteBehind in mounted
+	writeBehind       bool               // announce FeatureWriteBehind in mounted and attached
 	onDrain           func(p *mountTestPeer, id uint64)
 	unappliedOnEnd    []mountfs.UnappliedEntry
 	sandboxState      string // the sandbox's state in GET /runner/sandboxes; "" reads as RUNNING
@@ -324,6 +324,10 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 		t.Errorf("unexpected op %s", op)
 		return
 	}
+	features := []string{mountfs.FeatureMkdirGeneration}
+	if f.writeBehind {
+		features = append(features, mountfs.FeatureWriteBehind)
+	}
 	m, err := p.read()
 	if err != nil {
 		t.Error(err)
@@ -393,6 +397,8 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 			return
 		}
 		p.open = prev.open
+		// As the supervisor and the apiserver: ctl mount-attach says `attached` before it relays a message.
+		relayControl(conn, map[string]any{"type": "attached", "direct": f.direct != nil, "features": features})
 		var nonce [32]byte
 		rand.Read(nonce[:])
 		proof := mountfs.MACDaemonProof(p.open.K[:], hello.MountID[:], m.ID, hello.Nr[:], nonce[:])
@@ -416,10 +422,6 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	f.last = p
 	f.mu.Unlock()
 	if op == "mount" { // as the supervisor: ctl mount-attach sends no `mounted`
-		features := []string{mountfs.FeatureMkdirGeneration}
-		if f.writeBehind {
-			features = append(features, mountfs.FeatureWriteBehind)
-		}
 		relayControl(conn, map[string]any{"type": "mounted", "direct": f.direct != nil, "features": features})
 	}
 	f.accepted <- p
