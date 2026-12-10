@@ -337,6 +337,9 @@ same branch may be checked out on a Mac or on Windows.
   - **Filtered `config`.** `.git/config` is synthesized on the runner from the repository's `config` and (for a linked
     worktree) `config.worktree` alone, with `--no-includes` and without reading `/etc/gitconfig` or `~/.gitconfig`. Only
     an explicit allowlist of safe read-only keys is emitted (`core.*` structural/behavior keys with `core.bare = false`,
+    and always `core.checkStat = minimal` and `core.trustctime = false`: the index records the runner's file owner, the
+    mount presents every file as root's, and under Orbit Cloud's uid 10001 the default checks re-hashed every tracked
+    file, 110-230 s and about 1 GB a `git status`, against 5.7 s with minimal (2026-12-10);
     safe `extensions.*` omitting `worktreeConfig`, `branch.<name>.{remote,merge,description,rebase}`,
     `remote.<name>.fetch`, and non-program display keys under `diff.*`, `status.*`, `log.*`, `format.pretty`, `i18n.*`,
     and `submodule.<name>.ignore`). Every credential key (`credential.*`, `http.*`, `https.*`, `url.*`, `remote.*.url`,
