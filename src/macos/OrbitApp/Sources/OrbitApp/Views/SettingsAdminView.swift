@@ -96,9 +96,9 @@ struct SettingsView: View {
     /// run 43775274262).
     private var form: some View {
         Group {
-            // The main window's General is the web's page of cards (New sessions, Translation, Orchestration); the
-            // Settings window (⌘,) keeps every section in the one grouped form.
-            if visiblePage == .general { generalPage } else { groupedForm }
+            // General is the web's page of cards (New sessions, Translation, Orchestration); ⌘, opens the same shell
+            // (main fdb3670d2c), so there is no separate Settings window form any more.
+            if macPage == .general { generalPage } else { groupedForm }
         }
         // Persisted the moment it flips: the Save button lives in another section, and a capability
         // switch that looks set but was never written is the one kind of lie this screen cannot
