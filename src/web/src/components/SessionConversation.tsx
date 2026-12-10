@@ -8,7 +8,7 @@ import type { SessionStream } from '../lib/useSessionStream';
 import { OrbitLinkCardsProvider } from './OrbitLinkCard';
 import { BgJobHostCtx, JobQueuedWakesCtx } from './JobCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
-import { SubagentQueuedWakesCtx } from './SubagentCardEnd';
+import { SubagentQueuedWakesCtx, SubagentStopCtx } from './SubagentCardEnd';
 import { isSandboxLiveNoticeText } from '../lib/orbitWrittenNotice';
 import { useSessionSandboxes } from './SessionSandboxesStrip';
 import { WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
@@ -68,6 +68,7 @@ export function SessionConversation({
   subagentWaiting = NO_SUBAGENT_WAITING,
   subagentRuns: givenRuns,
   subagentQueuedWakes = NO_QUEUED_WAKES,
+  onStopSubagent = null,
   jobQueuedWakes = NO_QUEUED_WAKES,
   jobWhere = null,
 }: {
@@ -102,13 +103,19 @@ export function SessionConversation({
   subagentRuns?: ReadonlyMap<string, SubagentRunView>;
   /** Each SubAgent end turn still on the queue, by run id: its `Don't send` (`SubagentQueuedWakesCtx`). */
   subagentQueuedWakes?: ReadonlyMap<string, () => void>;
+  /** Stop a queued or running SubAgent by run id (`SubagentStopCtx`). */
+  onStopSubagent?: ((runId: string) => void) | null;
   /** Each background job's wake still on the queue, by job id: its `Don't send` (`JobQueuedWakesCtx`). */
   jobQueuedWakes?: ReadonlyMap<string, () => void>;
   /** Where the session runs, as a bg_run job's opened card names it (`BgJobHost.where`). */
   jobWhere?: string | null;
 }) {
   const navigate = useNavigate();
-  const ownRuns = useSubagentRuns(givenRuns ? '' : sessionId, givenRuns ? NO_EVENTS : stream.transcriptEvents);
+  const ownRuns = useSubagentRuns(
+    givenRuns ? '' : sessionId,
+    givenRuns ? NO_EVENTS : stream.transcriptEvents,
+    givenRuns ? 0 : stream.subagentRefreshTick,
+  );
   const subagentRuns = givenRuns ?? ownRuns;
   const workflowRuns = useWorkflowRuns(sessionId, stream.transcriptEvents);
   const hasSandboxNotice = useMemo(
@@ -145,6 +152,7 @@ export function SessionConversation({
                     <WorkflowRunsCtx.Provider value={workflowRuns}>
                     <SubagentWaitingCtx.Provider value={subagentWaiting}>
                     <SubagentQueuedWakesCtx.Provider value={subagentQueuedWakes}>
+                    <SubagentStopCtx.Provider value={onStopSubagent}>
                     <BgJobHostCtx.Provider value={jobHost}>
                     <JobQueuedWakesCtx.Provider value={jobQueuedWakes}>
                     <StreamingDraftsCtx.Provider value={stream.streamingDrafts}>
@@ -175,6 +183,7 @@ export function SessionConversation({
                     </StreamingDraftsCtx.Provider>
                     </JobQueuedWakesCtx.Provider>
                     </BgJobHostCtx.Provider>
+                    </SubagentStopCtx.Provider>
                     </SubagentQueuedWakesCtx.Provider>
                     </SubagentWaitingCtx.Provider>
                     </WorkflowRunsCtx.Provider>

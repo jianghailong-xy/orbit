@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { conversationProjectPage, setConversationProjectPage } from '../lib/conversationProjectPage';
+import { MobileNavContext } from './AppShell';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as listingRules from '../../../apiserver/src/sessions/session-listing';
@@ -181,6 +182,8 @@ let openItemsCalls = 0;
 let integrationView: Record<string, unknown> | null = null;
 /** What the owner-request door serves: the requests sessions asked the owner. */
 let ownerRequests: Array<Record<string, unknown>> = [];
+let mobileNavOpens = 0;
+let mobileNavProvided = false;
 
 function LocationProbe() {
   underTask = useTaskColumnProject();
@@ -217,7 +220,7 @@ async function settle(): Promise<void> {
     });
   }
 }
-async function mount(ready: () => void = () => expect(projectRows()).toHaveLength(1), path = `/sessions/${LOOSE.id}`): Promise<void> {
+async function mount(ready: () => void = () => expect(projectRows()).toHaveLength(1), path: string | { pathname: string; search?: string; state?: unknown } = `/sessions/${LOOSE.id}`): Promise<void> {
   const nextClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
   const nextContainer = document.createElement('div');
   const nextRoot = createRoot(nextContainer);
@@ -225,6 +228,7 @@ async function mount(ready: () => void = () => expect(projectRows()).toHaveLengt
     <Route path="/projects/:id" element={<div>Project destination</div>} />
     <Route path="*" element={<WorkspaceView runner={RUNNER} />} />
   </Routes>;
+  const wrapped = withControlPlane ? <ControlPlaneProvider>{view}</ControlPlaneProvider> : view;
   root = nextRoot;
   client = nextClient;
   container = nextContainer;
@@ -233,7 +237,7 @@ async function mount(ready: () => void = () => expect(projectRows()).toHaveLengt
     nextRoot.render(
       <QueryClientProvider client={nextClient}>
         <MemoryRouter initialEntries={[path]}>
-          {withControlPlane ? <ControlPlaneProvider>{view}</ControlPlaneProvider> : view}
+          {mobileNavProvided ? <MobileNavContext.Provider value={() => { mobileNavOpens += 1; }}>{wrapped}</MobileNavContext.Provider> : wrapped}
           <SessionSearch />
           <LocationProbe />
         </MemoryRouter>
@@ -296,6 +300,8 @@ beforeEach(() => {
   openItemsCalls = 0;
   integrationView = null;
   ownerRequests = [];
+  mobileNavOpens = 0;
+  mobileNavProvided = false;
   FakeEventSource.streams = [];
   vi.mocked(apiModule.pinSession).mockReset().mockResolvedValue({});
   vi.mocked(apiModule.unpinSession).mockReset().mockResolvedValue({});
@@ -1586,6 +1592,8 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
     it('opens the coordinator when the coordinator itself is waiting, at its question', async () => {
       rows = [LOOSE, waitingCoordinator, waitingMember];
       ownerRequests = [];
+  mobileNavOpens = 0;
+  mobileNavProvided = false;
       needsYouItems = [{
         itemId: 'item-question', kind: 'COORDINATOR_QUESTION', title: 'Coordinator asks: Can you restore Nacos?',
         detailLine: null, assignee: 'OWNER', assigneeReason: 'DEFAULT', escalateAt: null, escalatedAt: null,
@@ -1612,6 +1620,8 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
     it('opens the coordinator when nobody is waiting', async () => {
       rows = [LOOSE, COORDINATOR, TASK];
       ownerRequests = [];
+  mobileNavOpens = 0;
+  mobileNavProvided = false;
       await mount();
       await click(projectRow(), 'the project row');
       await until(() => expect(shown()).toBe(coordinatorAddress));
@@ -2676,5 +2686,35 @@ describe('the source work session’s landing label', () => {
   it('draws none on a conversation that fed no landing work', async () => {
     await openSource(null);
     expect(chip()).toBeNull();
+  });
+});
+
+describe('mobile drawer project row opens coordinator conversation directly', () => {
+  it('opens the project coordinator conversation and shows the drawer menu button on a phone', async () => {
+    mobile = true;
+    mobileNavProvided = true;
+    rows = [LOOSE, COORDINATOR, TASK];
+    await mount(
+      () => expect(address).toBe(`/sessions/${COORDINATOR.id}`),
+      { pathname: `/workspaces/${WORKSPACE_ID}`, search: `?project=${PROJECT_ID}`, state: { projectDrawer: true } },
+    );
+    expect(conversationProjectPage()).toEqual({ project: PROJECT_ID, completed: false, drawer: true });
+    const menuBtn = mounted().querySelector<HTMLButtonElement>('.workspace-back-mobile');
+    expect(menuBtn?.getAttribute('aria-label')).toBe('Open menu');
+    await act(async () => menuBtn?.click());
+    expect(mobileNavOpens).toBe(1);
+  });
+
+  it('stays on the project sessions page on a phone when the project has no coordinator', async () => {
+    mobile = true;
+    mobileNavProvided = true;
+    rows = [LOOSE, TASK];
+    await mount(
+      () => expect(mounted().querySelector('.session-project-page-header')).not.toBeNull(),
+      { pathname: `/workspaces/${WORKSPACE_ID}`, search: `?project=${PROJECT_ID}`, state: { projectDrawer: true } },
+    );
+    await settle();
+    expect(address).toBe(`/workspaces/${WORKSPACE_ID}?project=${PROJECT_ID}`);
+    expect(mounted().querySelector('.session-folder-back')?.getAttribute('aria-label')).toBe('Open menu');
   });
 });

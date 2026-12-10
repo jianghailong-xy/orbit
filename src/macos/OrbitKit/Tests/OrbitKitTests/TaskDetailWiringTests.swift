@@ -214,7 +214,9 @@ final class TaskDetailWiringTests: XCTestCase {
         let model = try section(view, from: "private func modelPicker(_ task: TaskItem) -> some View {",
                                 to: "private func listPicker(")
         XCTAssertFalse(model.contains("modelRouting"), "no per-Agent flag: the account's switch alone decides")
-        XCTAssertTrue(model.contains("TaskDetailCopy.smartSelectionPlaceholder : \"Provider default\""))
+        XCTAssertTrue(model.contains("TaskDetailCopy.smartSelectionPlaceholder"))
+        XCTAssertTrue(model.contains("pin.runsWithModel"))
+        XCTAssertTrue(model.contains("\"Provider default\""))
     }
 
     func testARoutedRunSaysWhatItRanOnAndOpensItsWhy() throws {

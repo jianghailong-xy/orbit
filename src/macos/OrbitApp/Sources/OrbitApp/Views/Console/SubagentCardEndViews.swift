@@ -95,6 +95,90 @@ struct SubagentFoldedEnd: View {
     }
 }
 
+/// The row's status while waiting in a runner's FIFO slot queue: calm grey `queued` chip + clock glyph.
+struct SubagentQueuedStatus: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(SubagentBlock.queuedChip)
+                .font(.orbitMonoFine)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+            Image(systemName: "clock")
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SubagentBlock.queuedChip)
+        .accessibilityIdentifier("subagent-queued-status")
+    }
+}
+
+/// Folded single-line slot-wait status with live wait timer.
+struct SubagentQueuedLine: View {
+    let slotWait: SubagentSlotWait
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(SubagentBlock.queuedLine(slotWait))
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+                Text(SubagentBlock.waitingElapsed(since: slotWait.since, now: context.date))
+                    .font(.orbitMonoFine).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+            }
+        }
+        .accessibilityIdentifier("subagent-queued-line")
+    }
+}
+
+/// Opened detail box for a queued SubAgent, with live wait timer and a Stop button.
+struct SubagentQueuedDetail: View {
+    let slotWait: SubagentSlotWait
+    let runId: String?
+    @Environment(\.subagentStopAction) private var stopAction
+    @State private var stopping = false
+
+    var body: some View {
+        let whereText = slotWait.runnerName.map { $0.trimmingCharacters(in: .whitespaces) }
+            .flatMap { $0.isEmpty ? nil : " on \($0)" } ?? ""
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("Waiting for a free slot\(whereText)")
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 4)
+                if let stopAction, let runId {
+                    Button(stopping ? "Stopping…" : "Stop") {
+                        stopping = true
+                        stopAction(runId)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(Color.red)
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.red.opacity(0.24)))
+                    .disabled(stopping)
+                }
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text("\(SubagentBlock.queuedDetail(slotWait)) · \(SubagentBlock.waitingElapsed(since: slotWait.since, now: context.date))")
+                    .font(.orbitSubtext)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityIdentifier("subagent-queued-detail")
+    }
+}
+
 /// While the end turn waits on the queue: the agent has not read it yet, and it can still be kept back.
 struct SubagentWakeQueuedLine: View {
     let onDontSend: () -> Void
@@ -186,6 +270,10 @@ private struct SubagentQueuedWakesKey: EnvironmentKey {
     static let defaultValue: SubagentQueuedWakes? = nil
 }
 
+private struct SubagentStopActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String) -> Void)? = nil
+}
+
 extension EnvironmentValues {
     /// The SubAgent end turns the console holds, by run id (`SubagentCardEnd.wakes`).
     var subagentWakes: [String: SubagentCardEnd.WakeSeen] {
@@ -197,5 +285,11 @@ extension EnvironmentValues {
     var subagentQueuedWakes: SubagentQueuedWakes? {
         get { self[SubagentQueuedWakesKey.self] }
         set { self[SubagentQueuedWakesKey.self] = newValue }
+    }
+
+    /// Action to stop a queued or running SubAgent by run id. Nil where no console sets it.
+    var subagentStopAction: (@MainActor (String) -> Void)? {
+        get { self[SubagentStopActionKey.self] }
+        set { self[SubagentStopActionKey.self] = newValue }
     }
 }

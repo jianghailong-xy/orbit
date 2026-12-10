@@ -1227,6 +1227,27 @@ describe('the task page led by the run', () => {
     }), false, qc);
     expect(keyed).toContain('tdp-envelope-chip-label">Provider</span>anthropic-work');
 
+    // Coordinator's model: with smart selection on, Model still shows Smart selection; with smart selection off,
+    // an unpinned task shows the coordinator's model instead of Provider default.
+    const withSmartSelection = renderPanel(task({
+      runsWith: { ...coordinator, model: 'claude-opus-5-5' },
+    }), false, qc);
+    expect(withSmartSelection).toContain('tdp-envelope-chip-label">Model</span>✦ Smart selection');
+
+    qc.setQueryData(['user', 'me'], { preferences: { modelRouting: false } });
+    const withModel = renderPanel(task({
+      runsWith: { ...coordinator, model: 'claude-opus-5-5' },
+    }), false, qc);
+    expect(withModel).toContain('tdp-envelope-chip-label">Model</span>claude-opus-5-5');
+    expect(withModel).not.toContain('tdp-envelope-chip-label">Model</span>Provider default');
+
+    // A pinned model wins over the coordinator's model.
+    const pinnedModel = renderPanel(task({
+      model: 'claude-sonnet-5-5',
+      runsWith: { ...coordinator, model: 'claude-sonnet-5-5' },
+    }), false, qc);
+    expect(pinnedModel).toContain('tdp-envelope-chip-label">Model</span>claude-sonnet-5-5');
+
     // An older server sends none: the assignee's lastEngine, as before.
     expect(renderPanel(task(), false, qc)).toContain('tdp-envelope-chip-label">Engine</span>Codex');
 

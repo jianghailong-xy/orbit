@@ -803,15 +803,25 @@ export async function remoteSubagentHeartbeat(
   db: Prisma.TransactionClient,
   runnerId: string,
 ): Promise<{ remoteSubagentRuns: string[]; stopSubagentRunIds: string[] }> {
-  const rows = await db.$queryRaw<Array<{ id: string; claimed: boolean; stop: boolean }>>`
-    SELECT r."id", r."claimed_at" IS NOT NULL AS "claimed", ${PARENT_GONE} AS "stop"
+  const rows = await db.$queryRaw<Array<{ id: string; claimed: boolean; stop: boolean; local: boolean }>>`
+    SELECT r."id",
+           r."claimed_at" IS NOT NULL AS "claimed",
+           CASE
+             WHEN r."target_runner_id" IS NULL THEN r."stop_requested_at" IS NOT NULL
+             ELSE ${PARENT_GONE}
+           END AS "stop",
+           r."target_runner_id" IS NULL AS "local"
     FROM "subagent_run" r JOIN "session" s ON s."id" = r."session_id"
-    WHERE r."target_runner_id" = ${runnerId}::uuid AND r."status" = 'RUNNING'
+    WHERE r."status" = 'RUNNING'
+      AND (
+        r."target_runner_id" = ${runnerId}::uuid
+        OR (r."target_runner_id" IS NULL AND s."assigned_runner_id" = ${runnerId}::uuid AND r."stop_requested_at" IS NOT NULL)
+      )
     ORDER BY r."created_at" ASC
   `;
   return {
-    remoteSubagentRuns: rows.filter((r) => !r.claimed && !r.stop).map((r) => r.id),
-    // An unclaimed one too, whose parent ended: nothing runs it, and the runner's STOPPED report is what ends it.
+    remoteSubagentRuns: rows.filter((r) => !r.local && !r.claimed && !r.stop).map((r) => r.id),
+    // An unclaimed remote one too, whose parent ended, plus any owner-stopped local run on this runner.
     stopSubagentRunIds: rows.filter((r) => r.stop).map((r) => r.id),
   };
 }

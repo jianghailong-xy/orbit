@@ -98,9 +98,10 @@ class TaskDetailAgentFirstTest {
     /** "Runs with" reads the server's `runsWith` (web `unpinnedRuns`) for an unpinned task; a pin is the pins' to say, and an older
      * server sends none. */
     @Test fun runsWithIsTheServersForAnUnpinnedTask() {
-        val coordinator = json("""{"id":"T","runsWith":{"engine":"codex","provider":"codex","providerBuiltin":true,"source":"PROJECT_COORDINATOR",
+        val coordinator = json("""{"id":"T","runsWith":{"engine":"codex","provider":"codex","providerBuiltin":true,"model":"gpt-5.6-sol","source":"PROJECT_COORDINATOR",
          "anchorSessionId":"C","refusal":null}}""")
         assertEquals("codex", TaskDetailLogic.unpinnedRuns(coordinator)?.text("engine"))
+        assertEquals("gpt-5.6-sol", TaskDetailLogic.unpinnedRuns(coordinator)?.text("model"))
         assertEquals("WORKSPACE", TaskDetailLogic.unpinnedRuns(json("""{"id":"T","runsWith":{"engine":"claude","provider":"claude","source":"WORKSPACE"}}"""))
             ?.text("source"))
         assertNull("under a pin", TaskDetailLogic.unpinnedRuns(json("""{"id":"T","engine":"claude","runsWith":{"engine":"claude","source":"TASK_PIN"}}""")))
