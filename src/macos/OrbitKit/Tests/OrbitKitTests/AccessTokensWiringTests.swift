@@ -54,8 +54,8 @@ final class AccessTokensWiringTests: XCTestCase {
     }
 
     private func macSection() throws -> String {
-        code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                       from: "private struct AccessTokensSection: View {", to: "\n#endif"))
+        code(try slice(try appSource("Views/SettingsMacCorePages.swift"),
+                       from: "struct SettingsMacAccessTokensPage: View {", to: "// MARK: - Updates"))
     }
 
     /// Settings' Account group opens the page from its own row, which says how many tokens work.
@@ -96,31 +96,20 @@ final class AccessTokensWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("show(AccessTokensList.notRevoked(reason))"), "a failed revoke says why")
     }
 
-    /// macOS: a section of the one grouped form, between Change password and Updates, read when the
-    /// form opens, with each working token's Revoke button asking on its own row.
+    /// macOS: its own `SettingsMacAccessTokensPage` in `SettingsMacShell`, read when the page opens,
+    /// with each working token's Revoke button asking on its own row.
     func testTheMacFormHasTheSectionAndRevokesOnlyAfterAsking() throws {
-        let form = code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                                  from: "#if os(macOS)\n/// macOS Settings", to: "private struct AccessTokensSection"))
-        // The Form lists its sections by property (the release build could not type-check them inline), so
-        // the order is the list's, and each property still draws its section.
-        let list = try slice(form, from: "Form {", to: "}")
-        let order = ["passwordSection", "AccessTokensSection()", "updatesSection"]
-            .map { list.range(of: $0)?.lowerBound }
-        XCTAssertFalse(order.contains(where: { $0 == nil }), "the form lost one of \(order)")
-        if let a = order[0], let b = order[1], let c = order[2] {
-            XCTAssertTrue(a < b && b < c, "Access tokens sits between Change password and Updates")
-        }
-        XCTAssertTrue(try slice(form, from: "private var passwordSection", to: "}").contains("Section(\"Change password\")"))
-        XCTAssertTrue(try slice(form, from: "private var updatesSection", to: "}").contains("Section(\"Updates\")"))
-        XCTAssertTrue(form.contains(".task { await model.accessTokens?.load() }"))
+        let shell = code(try appSource("Views/SettingsMacShell.swift"))
+        XCTAssertTrue(shell.contains("case .accessTokens: SettingsMacAccessTokensPage()"))
 
         let section = try macSection()
-        XCTAssertTrue(section.contains("Section(AccessTokensList.title) {"))
-        XCTAssertTrue(section.contains("Text(AccessTokensList.subtitle + \" \" + AccessTokensList.issuedOnTheWeb)"))
-        XCTAssertTrue(section.contains("ForEach(AccessTokensList.Tab.allCases)"))
+        XCTAssertTrue(section.contains(".task { await model.accessTokens?.load() }"))
+        XCTAssertTrue(section.contains("Text(AccessTokensList.issuedOnTheWeb)"))
+        XCTAssertTrue(section.contains("SettingsMacTabs("))
+        XCTAssertTrue(section.contains("AccessTokensList.Tab.allCases"))
         XCTAssertTrue(section.contains("AccessTokenRow(token: token, now: Date())"))
         XCTAssertTrue(section.contains("if AccessTokensList.canRevoke(token) {"))
-        XCTAssertTrue(section.contains("Button(AccessTokensList.revoke + \"…\", role: .destructive) { pendingRevoke = token }"),
+        XCTAssertTrue(section.contains("Button(AccessTokensList.revoke) { pendingRevoke = token }"),
                       "the row's button only asks")
         XCTAssertTrue(section.contains(".orbitConfirmation(AccessTokensList.revokeTitle(token), isPresented: revokeAsked(token)) {"))
         XCTAssertTrue(section.contains("Button(AccessTokensList.revoke, role: .destructive) { Task { await revoke(token) } }"))
