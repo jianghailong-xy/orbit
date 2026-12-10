@@ -35,7 +35,7 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
         let json = """
         {"provider": "antigravity", "buckets": [
           {"id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.33, "resetTime": "2026-12-16T01:45:00Z"},
-          {"id": "gemini-5h", "window": "5h", "remainingFraction": 0.88, "resetTime": "2026-12-10T06:45:00Z"},
+          {"id": "gemini-5h", "window": "5h", "remainingFraction": 0.88, "resetTime": "2026-12-12T06:45:00Z"},
           {"id": "3p-weekly", "window": "weekly", "remainingFraction": 0.72, "resetTime": "2026-12-16T01:45:00Z"}]}
         """
         return try JSONDecoder().decode(PlanUsageSnapshot.self, from: Data(json.utf8))
@@ -93,18 +93,41 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: baseRep)
             baseRep.draw(in: NSRect(origin: .zero, size: winSize))
         }
-        if let panelContent = panel.contentView,
-           let panelRep = panelContent.bitmapImageRepForCachingDisplay(in: panelContent.bounds) {
-            panelContent.cacheDisplay(in: panelContent.bounds, to: panelRep)
-            let contentOrigin = window.contentRect(forFrameRect: wf).origin
-            let panelScreenOrigin = panel.convertToScreen(panelContent.convert(panelContent.bounds, to: nil)).origin
-            let dest = NSRect(
-                x: panelScreenOrigin.x - contentOrigin.x,
-                y: panelScreenOrigin.y - contentOrigin.y,
-                width: panelContent.bounds.width,
-                height: panelContent.bounds.height
-            )
-            panelRep.draw(in: dest)
+        if let panelContent = panel.contentView {
+            let bounds = panelContent.bounds
+            let scale: CGFloat = 2
+            if let panelRep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: max(1, Int(ceil(bounds.width * scale))),
+                pixelsHigh: max(1, Int(ceil(bounds.height * scale))),
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .calibratedRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) {
+                panelRep.size = bounds.size
+                NSGraphicsContext.saveGraphicsState()
+                if let ctx = NSGraphicsContext(bitmapImageRep: panelRep) {
+                    NSGraphicsContext.current = ctx
+                    NSColor.clear.setFill()
+                    bounds.fill()
+                    panelContent.displayIgnoringOpacity(bounds, in: ctx)
+                }
+                NSGraphicsContext.restoreGraphicsState()
+                let contentOrigin = window.contentRect(forFrameRect: wf).origin
+                let panelScreenOrigin = panel.convertToScreen(panelContent.convert(bounds, to: nil)).origin
+                let dest = NSRect(
+                    x: panelScreenOrigin.x - contentOrigin.x,
+                    y: panelScreenOrigin.y - contentOrigin.y,
+                    width: bounds.width,
+                    height: bounds.height
+                )
+                panelRep.draw(in: dest, from: .zero, operation: .sourceOver, fraction: 1.0,
+                              respectFlipped: false, hints: nil)
+            }
         }
         canvas.unlockFocus()
         if let tiff = canvas.tiffRepresentation,

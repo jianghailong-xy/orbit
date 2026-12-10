@@ -172,6 +172,10 @@ private final class OrbitHoverPopoverContainerView: NSView {
     init(rootView: AnyView) {
         self.hostingView = NSHostingView(rootView: rootView)
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hostingView)
         NSLayoutConstraint.activate([
@@ -181,6 +185,8 @@ private final class OrbitHoverPopoverContainerView: NSView {
             hostingView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
+
+    override var isOpaque: Bool { false }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
