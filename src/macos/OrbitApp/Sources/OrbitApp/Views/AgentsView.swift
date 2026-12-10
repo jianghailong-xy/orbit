@@ -1055,7 +1055,9 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
-            // The list's first day heading 37.5 under the search field's middle, as the web's (parity run 48482277262).
+            // New session 2 under the 40pt head and the first day heading 37.5 under the search field's middle,
+            // as the web's (parity runs 48482277262 and 48490407608).
+            .padding(.top, 2)
             .padding(.bottom, 1)
         }
         .background(OrbitTokens.Palette.bgBase)
@@ -2727,6 +2729,8 @@ struct AgentSessionRow: View {
                         rowTime
                         SessionCoordinatorBadge(session: session)
                     }
+                    // The web's line heights (14 × 1.35 and 13 × 1.35), so the row is the web's 53.5 tall with its border.
+                    .frame(minHeight: 19)
                     HStack(spacing: 7) {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
                         // hover says the title and progress, and the context menu's Sessions opens it.
@@ -2741,6 +2745,7 @@ struct AgentSessionRow: View {
                             SessionMarkPills(marks: rowMarks)
                         }
                     }
+                    .frame(minHeight: 17.5)
                 }
                 if let n = session.pendingApprovals, n > 0 {
                     Text("\(n)").font(.orbitMeta.bold())
@@ -2750,6 +2755,8 @@ struct AgentSessionRow: View {
             }
             .padding(.horizontal, OrbitTokens.Space.listRowH)
             .padding(.vertical, OrbitTokens.Space.listRowV)
+            // The web row's 1px bottom border, which the hairline overlay draws inside this.
+            .padding(.bottom, 1)
         }
         #endif
     }
