@@ -26,6 +26,15 @@ it, and a daemon takes a reply with or without it. An older daemon announces not
 older runner sends attributes only and the daemon falls back to the LOOKUP. Two vectors were added
 (`reply-mkdir-generation`, `reply-symlink-generation`); every other layout is byte-identical.
 
+**Amendment 2026-12-10 (fuse-optimization plan W3): Write-behind with bounded journal and DRAIN.** A daemon that
+supports bounded write-behind announces `write-behind` in `features` of the `mounted` control message (§10). When both
+ends support it on a read-write mount, the runner enlarges its mutating id-table window from 128 to **2,048**
+(`IDTableWindow` stays 128 for older peers) and sends `DRAIN` (type **17**, empty body) with `id = 0` to enable
+write-behind on the daemon (and again after each reattach). To drain the daemon's journal (at command end, unmount,
+and turn-end commit), the runner sends `DRAIN` with a nonzero `id`; the daemon replies with `DRAIN` carrying the same
+`id` once every journalled mutation present at receipt has received its runner `REPLY`. One vector was added (`drain`);
+every other layout is byte-identical.
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:
@@ -82,6 +91,7 @@ Every message opens with:
 | 14 | PING | daemon → runner | §6.12 |
 | 15 | PONG | runner → daemon | §6.13 |
 | 16 | END | both | §6.14 |
+| 17 | DRAIN | runner → daemon and back | empty; `id = 0` enables write-behind, nonzero `id` drains the journal (amendment 2026-12-10) |
 
 Any other value is `UNKNOWN_TYPE`.
 

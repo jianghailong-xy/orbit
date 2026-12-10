@@ -35,6 +35,7 @@ const (
 	MsgTypePing    = 14
 	MsgTypePong    = 15
 	MsgTypeEnd     = 16
+	MsgTypeDrain   = 17
 )
 
 // Operations (contract §4): nineteen, and nothing else.
@@ -77,8 +78,9 @@ const (
 	MaxReadSize      = 1 << 20
 	MaxPathParts     = 64
 	MaxBulkNames     = 256
-	IDTableWindow    = 128 // §6.4.2 of the plan
-	MaxWaitingPings  = 16  // §4 of the plan
+	IDTableWindow       = 128  // §6.4.2 of the plan (baseline v1)
+	WriteBehindIDWindow = 2048 // W3 write-behind id window (amendment 2026-12-10)
+	MaxWaitingPings     = 16   // §4 of the plan
 	ErrStale       = 116 // ESTALE
 )
 
@@ -607,7 +609,7 @@ func DecodeMessage(wire []byte) (*Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	if typ < MsgTypeOpen || typ > MsgTypeEnd {
+	if typ < MsgTypeOpen || typ > MsgTypeDrain {
 		return nil, newProtocolError(ProtoUnknownType, "a type of %d is unknown", typ)
 	}
 	if typ == MsgTypeRequest || typ == MsgTypeReply {
@@ -668,7 +670,7 @@ func DecodeMessage(wire []byte) (*Message, error) {
 		var refused bool
 		refused, err = c.boolByte("mode refused")
 		body = &ModeBody{Refused: refused}
-	case MsgTypeBarrier, MsgTypeCancel:
+	case MsgTypeBarrier, MsgTypeCancel, MsgTypeDrain:
 		body = &struct{}{}
 	case MsgTypeHello:
 		body, err = decodeHelloBody(c)
@@ -1437,7 +1439,7 @@ func EncodeMessage(m *Message) ([]byte, error) {
 		w.u8(b.Reason)
 		w.u16str(b.Text)
 	case *struct{}:
-		// BARRIER and CANCEL carry no body.
+		// BARRIER, CANCEL and DRAIN carry no body.
 	default:
 		return nil, fmt.Errorf("cannot encode a body of type %T", m.Body)
 	}
@@ -1656,10 +1658,13 @@ func JoinFragments(frags [][]byte) ([]byte, error) {
 
 // ---- the id table's rules (plan §6.4.2; contract §8) ----
 
-// CheckMutatingID applies the runner's rules to the id of a mutating request. The table maps id to
-// the request's SHA-256 digest. It returns true when the id is already in the table (a duplicate,
-// to be answered from the stored reply), false when the id is new, and a protocol error otherwise.
+// CheckMutatingID applies the runner's rules to the id of a mutating request using the baseline
+// IDTableWindow.
 func CheckMutatingID(id, floor, highestSeen uint64, table map[uint64][32]byte, digest [32]byte) (duplicate bool, err error) {
+	return checkMutatingIDWindow(id, floor, highestSeen, table, digest, IDTableWindow)
+}
+
+func checkMutatingIDWindow(id, floor, highestSeen uint64, table map[uint64][32]byte, digest [32]byte, window int) (duplicate bool, err error) {
 	if id < floor {
 		return false, newProtocolError(ProtoIDBelowFloor, "id %d is below the floor %d", id, floor)
 	}
@@ -1670,7 +1675,7 @@ func CheckMutatingID(id, floor, highestSeen uint64, table map[uint64][32]byte, d
 		return true, nil
 	}
 	if id > highestSeen {
-		if len(table) >= IDTableWindow {
+		if len(table) >= window {
 			return false, newProtocolError(ProtoIDWindowFull, "a new id while %d entries are held", len(table))
 		}
 		return false, nil

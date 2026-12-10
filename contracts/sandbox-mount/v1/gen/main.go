@@ -136,6 +136,7 @@ const (
 	typePing    = 14
 	typePong    = 15
 	typeEnd     = 16
+	typeDrain   = 17
 )
 
 const (
@@ -177,7 +178,7 @@ var typeNames = map[int]string{
 	typeOpen: "OPEN", typeReady: "READY", typeRequest: "REQUEST", typeReply: "REPLY",
 	typeChange: "CHANGE", typeTrust: "TRUST", typeMode: "MODE", typeBarrier: "BARRIER",
 	typeCancel: "CANCEL", typeHello: "HELLO", typeProve: "PROVE", typeAccept: "ACCEPT",
-	typeRefuse: "REFUSE", typePing: "PING", typePong: "PONG", typeEnd: "END",
+	typeRefuse: "REFUSE", typePing: "PING", typePong: "PONG", typeEnd: "END", typeDrain: "DRAIN",
 }
 
 func msg(typ, op int, flags uint32, id, floor, seq uint64, body *buf) []byte {
@@ -764,6 +765,10 @@ func main() {
 	// BARRIER (the same id both ways).
 	add("barrier", "BARRIER with id 7: empty body; the daemon answers with the same id (README §3).",
 		typeBarrier, 0, 0, 7, 0, 0, &buf{}, nil)
+
+	// DRAIN (write-behind amendment 2026-12-10: empty body, id 0 enables, nonzero drains).
+	add("drain", "DRAIN with id 3: empty body; the daemon answers with the same id once drained.",
+		typeDrain, 0, 0, 3, 0, 0, &buf{}, nil)
 
 	// CANCEL
 	add("cancel", "CANCEL of request 19 (README §6.4.4 of the plan).",

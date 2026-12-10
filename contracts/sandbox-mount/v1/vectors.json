@@ -774,6 +774,18 @@
       }
     },
     {
+      "name": "drain",
+      "note": "DRAIN with id 3: empty body; the daemon answers with the same id once drained.",
+      "wire": "EQEAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "header": {
+        "type": "DRAIN",
+        "flags": null,
+        "id": 3,
+        "floor": 0,
+        "seq": 0
+      }
+    },
+    {
       "name": "cancel",
       "note": "CANCEL of request 19 (README §6.4.4 of the plan).",
       "wire": "CQEAAAAAAAAAAAAAAAAAEwAAAAAAAAATAAAAAAAAAC4AAAAAAAAAAA==",

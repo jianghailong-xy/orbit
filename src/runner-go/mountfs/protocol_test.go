@@ -391,6 +391,8 @@ func mountTypeName(v uint8) string {
 		return "PONG"
 	case MsgTypeEnd:
 		return "END"
+	case MsgTypeDrain:
+		return "DRAIN"
 	}
 	return "UNKNOWN"
 }

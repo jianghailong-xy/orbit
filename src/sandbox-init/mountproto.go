@@ -33,6 +33,7 @@ const (
 	msgTypePing    = 14
 	msgTypePong    = 15
 	msgTypeEnd     = 16
+	msgTypeDrain   = 17
 )
 
 // Operations (contract §4): nineteen, and nothing else.
@@ -75,8 +76,9 @@ const (
 	maxReadSize      = 1 << 20
 	maxPathParts     = 64
 	maxBulkNames     = 256
-	idTableWindow    = 128 // §6.4.2 of the plan
-	maxWaitingPings  = 16  // §4 of the plan
+	idTableWindow    = 128  // §6.4.2 of the plan (baseline v1)
+	idTableWindowWB  = 2048 // W3 write-behind id window (amendment 2026-12-10)
+	maxWaitingPings  = 16   // §4 of the plan
 	errnoStale       = 116 // ESTALE
 )
 
@@ -609,7 +611,7 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	if typ < msgTypeOpen || typ > msgTypeEnd {
+	if typ < msgTypeOpen || typ > msgTypeDrain {
 		return nil, protoErr(protoUnknownType, "a type of %d is unknown", typ)
 	}
 	if typ == msgTypeRequest || typ == msgTypeReply {
@@ -670,7 +672,7 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 		var refused bool
 		refused, err = c.boolByte("mode refused")
 		body = &modeBody{Refused: refused}
-	case msgTypeBarrier, msgTypeCancel:
+	case msgTypeBarrier, msgTypeCancel, msgTypeDrain:
 		body = &struct{}{}
 	case msgTypeHello:
 		body, err = decodeHelloBody(c)
@@ -1440,7 +1442,7 @@ func encodeMountMessage(m *mountMessage) ([]byte, error) {
 		w.u8(b.Reason)
 		w.u16str(b.Text)
 	case *struct{}:
-		// BARRIER and CANCEL carry no body.
+		// BARRIER, CANCEL and DRAIN carry no body.
 	default:
 		return nil, fmt.Errorf("cannot encode a body of type %T", m.Body)
 	}

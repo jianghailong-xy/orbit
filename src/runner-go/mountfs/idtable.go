@@ -25,10 +25,19 @@ type idTable struct {
 	digests map[uint64][32]byte
 	floor   uint64
 	highest uint64
+	window  int
 }
 
 func newIDTable() *idTable {
-	return &idTable{entries: map[uint64]*idEntry{}, digests: map[uint64][32]byte{}}
+	return &idTable{entries: map[uint64]*idEntry{}, digests: map[uint64][32]byte{}, window: IDTableWindow}
+}
+
+func (t *idTable) setWindow(n int) {
+	t.mu.Lock()
+	if n > t.window {
+		t.window = n
+	}
+	t.mu.Unlock()
 }
 
 // requestDigest is the SHA-256 of a request as sent, without the header's floor and seq, which a
@@ -80,7 +89,7 @@ func (t *idTable) highestSeen() uint64 {
 func (t *idTable) admit(id uint64, digest [32]byte, epoch uint64, cancel context.CancelFunc) (isNew bool, stored []byte, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	duplicate, err := CheckMutatingID(id, t.floor, t.highest, t.digests, digest)
+	duplicate, err := checkMutatingIDWindow(id, t.floor, t.highest, t.digests, digest, t.window)
 	if err != nil {
 		return false, nil, err
 	}
