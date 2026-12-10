@@ -5793,7 +5793,6 @@ button.toast--pill:focus-visible {
   flex: 1;
   min-width: 0;
   font-size: 14px;
-  font-weight: 500;
   color: var(--text-1);
   line-height: 1.35;
   white-space: nowrap;

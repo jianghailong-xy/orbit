@@ -290,7 +290,7 @@ describe('the session list row with three marks', { timeout: 60_000 }, () => {
     expect(rule('.session-sub > .session-marks')).toContain('flex-wrap: wrap');
     expect(rule('.session-row')).toContain('min-height: 64px');
     expect(rule('.session-row')).not.toMatch(/\n  height:/);
-    expect(rule('.session-title')).toContain('font-weight: 500');
+    expect(rule('.session-title')).not.toMatch(/\n  font-weight:/);
     expect(rule('.session-sub')).toContain('margin-top: 3px');
     expect(rule('.session-row.active')).toContain('border-bottom-color: transparent');
   });
