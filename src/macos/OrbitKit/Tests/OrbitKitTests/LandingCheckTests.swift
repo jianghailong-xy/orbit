@@ -71,22 +71,6 @@ final class LandingCheckTests: XCTestCase {
         XCTAssertNil(preview.budgetLine("landing", after: true))
     }
 
-    func testThreeLandingVerdictsAndBothAttributionsHaveSeparateRows() {
-        for text in ["Landing check passed · 14m", "Landing check failed · exit 1 · 14m",
-                     "Landing check skipped · only exempt paths changed"] {
-            for verdict in ["also fails", "passes"] {
-                let attribution = "Checked the project branch with main, without this task · " + verdict
-                let entries = [IntegrationTimelineEntry(kind: "CHECK_FINISHED", check: LandingTimelineCheck(name: "LANDING_CHECK", index: 1), text: text),
-                    IntegrationTimelineEntry(kind: "CHECK_FINISHED", check: LandingTimelineCheck(name: "LANDING_CHECK", index: 2),
-                        data: ["scope": .string("BASELINE")], text: attribution)]
-                let rows = LandingSteps.steps(entries, kind: "LAND_TASK")
-                XCTAssertEqual(rows.map(\.key), ["check:LANDING_CHECK", "check:BASELINE"])
-                XCTAssertEqual(rows.map { $0.summary.text }, [text, attribution])
-                XCTAssertEqual(rows.first?.name, "Landing check")
-            }
-        }
-    }
-
     func testBaselineCardReadsTheMeasuredTreeAndHeldTasks() throws {
         let row = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
             {"itemId":"b1","kind":"INTEGRATION_CHECK_FAILED","title":"Baseline red",

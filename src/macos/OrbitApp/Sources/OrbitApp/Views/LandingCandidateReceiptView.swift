@@ -463,10 +463,6 @@ struct LandingCandidateReceiptView: View {
             Button("\(label) ›") { openSession(verifierId) }
                 .buttonStyle(.borderless)
                 .font(.orbitMeta.weight(.semibold))
-        } else if step.kind == .shell, let landingSessionId = candidate.landingSessionId, !landingSessionId.isEmpty {
-            Button("\(InlineLandingCopy.logLink) ›") { openSession(landingSessionId) }
-                .buttonStyle(.borderless)
-                .font(.orbitMeta.weight(.semibold))
         }
     }
 

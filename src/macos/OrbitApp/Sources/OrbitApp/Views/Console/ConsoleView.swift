@@ -655,12 +655,9 @@ struct ConsoleView: View {
                 }
             }
             .modifier(TypingFold(folded: foldsChrome(console)))
-            // The landing this conversation's work fed, at the session's own bottom (owner
-            // 2026-10-19, board v4 06 e): absent from a session that produced no landing work.
             // A fix this task's session committed, queued to land again (revision 42; board
             // landing-fix-own-session 02 b ③): the one line the session gains.
             LandingFixAgainLine(console: console)
-            SourceLandingChip(console: console)
             // A coordinator handing itself over (board 02): the note being written, the handover, or
             // its failure above the composer; the composer locked while it runs; and once it is done,
             // the way to the successor in the composer's place.
@@ -707,16 +704,7 @@ struct ConsoleView: View {
 
     private func consoleBody(navTitleWidth: CGFloat) -> some View {
         Group {
-            // A LANDING session is platform work, not a conversation (§2.9 LS6): the same frame
-            // (`.console`, so every push, `orbit-session:` and `/sessions/<id>` link still lands
-            // here) draws its project's Landings window focused on it (revision 28, owner
-            // 2026-10-27) instead of a transcript, and nothing ever creates a console model for it.
-            if let landing = appModel.session(id: sessionID), landing.isLanding {
-                ProjectLandingsWindowView(
-                    projectID: landing.landing.flatMap { $0.projectId.isEmpty ? nil : $0.projectId }
-                        ?? landing.projectMembership?.projectId,
-                    focusID: sessionID)
-            } else if let console = registry.peek(sessionID) {
+            if let console = registry.peek(sessionID) {
                 // Erased on purpose: the two dozen modifiers below each wrapped the transcript and the
                 // whole band's view type, and resolving and sizing that nested type at launch ran the
                 // iPhone's 1 MB main-thread stack out (TestFlight 0.1.261 (13668), 2026-11-21).
@@ -828,9 +816,6 @@ struct ConsoleView: View {
         // view's lifecycle) — so backing out to the list reliably drops the connection even if SwiftUI
         // keeps this off-screen view cached, and at most one session ever streams.
         .task(id: sessionID) {
-            // Platform work has no transcript to hydrate, and a console model for one would write
-            // an empty store beside a page that never shows it.
-            guard appModel.session(id: sessionID)?.isLanding != true else { return }
             await registry.preloadOffMain(sessionID)
             guard !Task.isCancelled else { return }
             _ = registry.model(for: sessionID, agentID: agentID)
@@ -887,17 +872,12 @@ struct ConsoleView: View {
                     ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    // A landing session is platform work (LS6): its page carries the ⋯ menu the design
-                    // gives it, and none of the conversation's own actions — no rename, share, pin,
-                    // move or complete. The frame still shows Back, which is how a reader leaves.
-                    if appModel.session(id: sessionID)?.isLanding != true {
-                        if let session = appModel.session(id: sessionID) {
-                            sessionMenu(session)
-                        } else {
-                            Button {} label: { Image(systemName: "ellipsis") }
-                                .disabled(true)
-                                .accessibilityLabel("Session actions")
-                        }
+                    if let session = appModel.session(id: sessionID) {
+                        sessionMenu(session)
+                    } else {
+                        Button {} label: { Image(systemName: "ellipsis") }
+                            .disabled(true)
+                            .accessibilityLabel("Session actions")
                     }
                 }
             }
@@ -1109,17 +1089,15 @@ struct ConsoleView: View {
                     iPadTaskBadge(session)
                 }
                 Spacer(minLength: 8)
-                if session?.isLanding != true {
-                    if let session {
-                        sessionMenu(session)
-                            .tint(.primary)
-                            .frame(width: 32, height: 32)
-                    } else {
-                        Button {} label: { Image(systemName: "ellipsis") }
-                            .disabled(true)
-                            .frame(width: 32, height: 32)
-                            .accessibilityLabel("Session actions")
-                    }
+                if let session {
+                    sessionMenu(session)
+                        .tint(.primary)
+                        .frame(width: 32, height: 32)
+                } else {
+                    Button {} label: { Image(systemName: "ellipsis") }
+                        .disabled(true)
+                        .frame(width: 32, height: 32)
+                        .accessibilityLabel("Session actions")
                 }
             }
             .padding(.leading, 16)

@@ -388,7 +388,7 @@ final class LandingPolicyTests: XCTestCase {
                        "Verified Wiki badge must only appear inside the expanded in-place Landing policy editor")
     }
 
-    func testInlineCoordinatorChatAndLandingsAndFixCardAreWired() throws {
+    func testInlineCoordinatorChatAndFixCardAreWiredWithoutLegacyLandings() throws {
         let toolCards = try appSource("Views/Console/ToolCards.swift")
         XCTAssertTrue(toolCards.contains("InlineLandingCandidateCardView(call: landingCall)"))
 
@@ -398,13 +398,26 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertTrue(inlineCard.contains("approveLandingCandidate"))
         XCTAssertTrue(inlineCard.contains("declineLandingCandidate"))
         XCTAssertTrue(inlineCard.contains("cancelLandingCandidate"))
-
-        let landingsWindow = try appSource("Views/ProjectLandingsWindowView.swift")
-        XCTAssertTrue(landingsWindow.contains("projectLandingCandidates("))
-        XCTAssertTrue(landingsWindow.contains("LandingCandidateReceiptView("))
+        XCTAssertFalse(inlineCard.contains("openLandings"), "Dead Landings ledger link must stay removed")
+        XCTAssertFalse(inlineCard.contains(".landings("), "Dead Landings ledger route must stay removed")
 
         let fixView = try appSource("Views/LandingFixViews.swift")
         XCTAssertTrue(fixView.contains("LandingEvidenceThumbnailGrid("))
         XCTAssertTrue(fixView.contains("landing-fix-evidence-screenshots"))
+        XCTAssertFalse(fixView.contains("LandingEntryLink"), "Dead LandingEntryLink must stay removed")
+        XCTAssertFalse(fixView.contains("LandingFixingDoors"), "Legacy Landings window Fixing card must stay removed")
+
+        let consoleView = try appSource("Views/Console/ConsoleView.swift")
+        XCTAssertFalse(consoleView.contains("ProjectLandingsWindowView"), "Legacy Landings ledger window must stay removed")
+        XCTAssertFalse(consoleView.contains("SourceLandingChip"), "Dead SourceLandingChip must stay removed")
+
+        let projectPage = try appSource("Views/SessionProjectPage.swift")
+        XCTAssertFalse(projectPage.contains("landingsRow"), "Legacy Landings sidebar row must stay removed")
+        XCTAssertFalse(projectPage.contains("ProjectLandingCardView"), "Legacy project-header Landing card must stay removed")
+        XCTAssertFalse(projectPage.contains("ProjectLandingJobsSheet"), "Legacy Landing jobs sheet must stay removed")
+
+        let projectsView = try appSource("Views/ProjectsView.swift")
+        XCTAssertFalse(projectsView.contains("ProjectLandingCardView"), "Legacy overview Landing card must stay removed")
+        XCTAssertFalse(projectsView.contains("ProjectLandingJobsSheet"), "Legacy Landing jobs sheet must stay removed")
     }
 }

@@ -187,8 +187,6 @@ final class ListFreshnessWiringTests: XCTestCase {
         XCTAssertTrue(folder.contains("await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {"))
         XCTAssertFalse(folder.contains("try? await Task.sleep(nanoseconds: 4_000_000_000)"))
 
-        let landings = try source("Views/ProjectLandingsWindowView.swift")
-        XCTAssertTrue(landings.contains("inFlight: { model.cardRunning ? 4 : nil }"), "4 s only while a card runs")
         let page = try source("Views/SessionProjectPage.swift")
         XCTAssertTrue(page.contains("inFlight: { app.projectSessionsLandingRunning ? 4 : nil }"))
         XCTAssertTrue(page.contains("inFlight: { app.projectSessionsMergeRunning ? 4 : nil }"))
@@ -237,8 +235,6 @@ final class ListFreshnessWiringTests: XCTestCase {
                      "private func pollBusyDetail() async {"] {
             XCTAssertTrue(try slice(tasks, from: loop, to: "\n    }").contains("if !model.appVisible { continue }"), loop)
         }
-        XCTAssertTrue(try source("Views/LandingSessionPageView.swift")
-            .contains("if app.appVisible, let api, let page = try? await api.landingLog(sessionID: sessionID, selectors) {"))
     }
 
     /// The floors the stream keeps current wait a minute between reads while it is live.

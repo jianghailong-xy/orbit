@@ -72,7 +72,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(rowBody.contains(".listRowSeparator(.hidden)"))
         XCTAssertTrue(rowBody.contains(".listRowBackground(Color.clear)"))
 
-        let highlight = try slice(shell, from: "private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {", to: "#endif")
+        let highlight = try slice(shell, from: "private struct MacSessionRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains("@State private var hovering = false"),
                       "hover state stays isolated inside MacSessionRowHighlight")
         XCTAssertTrue(highlight.contains("OrbitTokens.Palette.bgHover"),

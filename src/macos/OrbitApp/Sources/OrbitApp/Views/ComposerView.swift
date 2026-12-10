@@ -1570,16 +1570,8 @@ struct ComposerView: View {
             // what the web draws as the title's border — `→ Codex` appears only while a held pick
             // will carry the next turn to another engine.
             Section {
-                #if os(macOS)
-                Label {
-                    Text(engineTitleLabel).lineLimit(1)
-                } icon: {
-                    ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
-                }
-                #else
                 Text(engineTitleLabel)
                     .lineLimit(1)
-                #endif
             }
             // A task run on smart selection's pick opens on why it is this model, and on where to fix
             // the model for every run (model routing §9; web parity: the `smart-route` group).

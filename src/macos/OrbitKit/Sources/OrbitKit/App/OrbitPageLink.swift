@@ -30,8 +30,6 @@ public enum OrbitPage: Equatable, Sendable {
     /// A project's task: `/projects/<id>/tasks/<task>`. Opened as any task link is, which puts it over
     /// its project's page. Public spelling.
     case task(String)
-    /// A project's page reached through one of its own sub-pages (`/projects/<id>/landings`).
-    case project(String)
     /// A wiki entry: `/wiki/<space>/e/<id>`. Public spelling.
     case wikiEntry(String)
     /// One watch on Following: `/following?watch=<id>`.
@@ -62,11 +60,10 @@ public enum OrbitPageLink {
         case nil: return .home
         case "projects":
             if segments.count == 1 { return .section(.projects) }
-            guard let project = publicID(segments[1]) else { return nil }
+            guard publicID(segments[1]) != nil else { return nil }
             if segments.count == 4, segments[2] == "tasks", let task = publicID(segments[3]) {
                 return .task(task)
             }
-            if segments.count == 3, segments[2] == "landings" { return .project(project) }
             return nil
         case "tasks" where segments.count == 1: return .section(.tasks)
         case "wiki":

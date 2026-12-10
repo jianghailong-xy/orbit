@@ -72,10 +72,6 @@ struct WhoFixesItBody: View {
         drawn.contains(.openTaskSession) ? ExceptionCards.openTaskSessionLink(row) : nil
     }
 
-    private var landingURL: URL? {
-        drawn.contains(.openLanding) ? ExceptionCards.landingLink(row) : nil
-    }
-
     /// The server's other doors onto the work, each only where this client can make it.
     private var youDoors: [WhoFixesYouDoor] {
         ExceptionCards.youDoors(row, mergeCard: console.mergeCardPromotionID).compactMap { press in
@@ -472,36 +468,19 @@ struct WhoFixesItBody: View {
 
     // MARK: Details
 
-    /// Folded (board ② 4): "Details · 9 files · Open landing" until opened, then the facts, how long
-    /// the coordinator had it, and the landing.
+    /// Folded (board ② 4): "Details · 9 files" until opened, then the facts and how long
+    /// the coordinator had it.
     private var details: some View {
-        let landing = landingURL
-        return DisclosureGroup(isExpanded: $detailsOpen) {
+        DisclosureGroup(isExpanded: $detailsOpen) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(ExceptionCards.detailRows(row, projectName: projectName), id: \.label) { fact in
                     factRow(fact)
-                }
-                if let landing {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(ExceptionCards.landingFactLabel)
-                            .font(.orbitLabel).foregroundStyle(.secondary)
-                            .frame(width: 90, alignment: .leading)
-                        Button {
-                            PlatformHaptics.tap()
-                            openURL(landing)
-                        } label: { Text(ExceptionCards.openLanding) }
-                        .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
-                        Text("— \(ExceptionCards.openLandingDetail)")
-                            .font(.orbitLabel)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
                 }
             }
             .padding(.top, 4)
         } label: {
             Text(detailsOpen ? ExceptionCards.detailsLabel
-                             : ExceptionCards.detailsSummary(row, landing: landing != nil))
+                             : ExceptionCards.detailsSummary(row, landing: false))
                 .font(.orbitLabel).foregroundStyle(.secondary)
         }
     }
@@ -554,9 +533,8 @@ struct WhoFixesItBody: View {
 
     /// Folded: "Details · check failed · 1 failing test". Open: the whole task title, the facts,
     /// the check's command on one line with Copy command, how it failed, the failing lines (at
-    /// most three) in a small mono box, then "Full output (N lines)" and Open landing.
+    /// most three) in a small mono box, then "Full output (N lines)".
     private var phoneDetails: some View {
-        let landing = landingURL
         let check = row.facts?.check
         let failing = ExceptionCards.failingLines(check?.outputTail)
         return DisclosureGroup(isExpanded: $detailsOpen) {
@@ -571,10 +549,7 @@ struct WhoFixesItBody: View {
                 if let failing, !failing.shown.isEmpty {
                     failingBox(failing.shown)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) { outputLinks(failing, landing: landing, dot: true) }
-                    VStack(alignment: .leading, spacing: 4) { outputLinks(failing, landing: landing, dot: false) }
-                }
+                outputLinks(failing)
             }
             .padding(.top, 4)
         } label: {
@@ -663,24 +638,13 @@ struct WhoFixesItBody: View {
         return Text("✖").foregroundColor(.red) + Text(line.dropFirst())
     }
 
-    /// "Full output (N lines) · Open landing".
-    @ViewBuilder private func outputLinks(_ failing: ExceptionCards.FailingLines?, landing: URL?,
-                                          dot: Bool) -> some View {
+    /// "Full output (N lines)".
+    @ViewBuilder private func outputLinks(_ failing: ExceptionCards.FailingLines?) -> some View {
         if let failing {
             Button {
                 PlatformHaptics.tap()
                 outputOpen = true
             } label: { Text(ExceptionCards.fullOutputLabel(failing.total)) }
-            .buttonStyle(.plain).font(.caption).foregroundStyle(.tint)
-        }
-        if failing != nil && landing != nil && dot {
-            Text("·").font(.caption).foregroundStyle(.secondary)
-        }
-        if let landing {
-            Button {
-                PlatformHaptics.tap()
-                openURL(landing)
-            } label: { Text(ExceptionCards.openLanding) }
             .buttonStyle(.plain).font(.caption).foregroundStyle(.tint)
         }
     }

@@ -189,7 +189,7 @@ final class WikiChatWiringTests: XCTestCase {
                                    "ApprovalReviewSheet(console: console, target: target)"], "the transcript's surroundings")
         // Every observable object a transcript row reads is handed down.
         let console = code(try source("Views/Console/ConsoleView.swift"))
-        let body = try slice(console, from: "} else if let console = registry.peek(sessionID) {", to: ".imagePreview(")
+        let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: ".imagePreview(")
         for object in [".environment(registry.attachments)", ".environment(console.createdTasks)"] {
             XCTAssertTrue(body.contains(object), "the session page hands \(object) down; so must the panel")
         }
