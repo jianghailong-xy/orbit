@@ -37,7 +37,10 @@ import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate
 import { SANDBOX_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
-import { sandboxDeploymentId, sandboxPodOfName } from './managed-sandbox-pods';
+import { sandboxDeploymentId, sandboxPodOfName, WINDOWS_CONTAINER, WINDOWS_INIT } from './managed-sandbox-pods';
+import { isWindowsSandboxPath } from './windows-sandbox-path';
+
+const WINDOWS_EXEC_REFUSED: PodAdmissionDecision = { allowed: false, code: 'WINDOWS_EXEC_REFUSED', message: 'The sandbox does not authorize this command.' };
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 import { decideMountPeerPolicyAdmission, sandboxOfMountPeerPolicy, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 
@@ -170,7 +173,7 @@ export async function reviewSandboxPodAdmission(
         reservedCpu: true,
         reservedMemoryMiB: true,
         reservedEphemeralMiB: true,
-        reservedPods: true, kind: true, androidProfile: true, reservedDiskGiB: true, reservedAttachments: true,
+        reservedPods: true, kind: true, androidProfile: true, windowsProfile: true, reservedDiskGiB: true, reservedAttachments: true,
       },
     })
     : null;
@@ -236,13 +239,23 @@ export class ManagedRunnerAdmissionController {
 
   private async reviewExec(request: PodAdmissionRequest, profile: ManagedRunnerProfile): Promise<PodAdmissionDecision> {
     const decision = decidePodExecAdmission(request, profile.sandbox);
+    const named = sandboxPodOfName(request.name);
+    const managerInSandboxes = request.userInfo?.username === profile.sandbox?.context.username && request.namespace === profile.sandbox?.context.namespace;
+    // docs/windows-sandbox-design.md §4: exec into a Windows canary, and attach or port-forward to a Windows machine,
+    // are refused with the Windows guard's own code.
+    if (!decision.allowed && managerInSandboxes && named?.kind === 'canary' && request.name?.startsWith('sandbox-windows-canary-')) return WINDOWS_EXEC_REFUSED;
+    if (!decision.allowed && managerInSandboxes && named?.kind === 'run' && request.subResource !== 'exec') {
+      const owner = await this.prisma.managedSandbox.findUnique({ where: { id: named.id, deploymentId: sandboxDeploymentId(profile) }, select: { kind: true } });
+      return owner?.kind === 'WINDOWS' ? WINDOWS_EXEC_REFUSED : decision;
+    }
     if (!decision.allowed || decision.reason !== 'AUTHORIZED') return decision;
-    const id = sandboxPodOfName(request.name)!.id;
+    const id = named!.id;
     const row = await this.prisma.managedSandbox.findUnique({
       where: { id, deploymentId: sandboxDeploymentId(profile) }, select: { kind: true, state: true, podName: true, stopReason: true },
     });
     if (!row) return { allowed: false, code: 'NO_SUCH_SANDBOX', message: 'No sandbox owns this Pod.' };
     if (row.kind === 'LINUX') return decision;
+    if (row.kind === 'WINDOWS') return (await this.windowsExecAllowed(request, id, row)) ? decision : WINDOWS_EXEC_REFUSED;
     const refused: PodAdmissionDecision = { allowed: false, code: 'ANDROID_EXEC_REFUSED', message: 'The device does not authorize this command.' };
     const options = request.object as unknown as { container?: string; tty?: boolean; stdin?: boolean; stdout?: boolean; stderr?: boolean; command?: string[] } | undefined;
     const argv = options?.command;
@@ -259,6 +272,38 @@ export class ManagedRunnerAdmissionController {
       if (pending) return decision;
     }
     return refused;
+  }
+
+  /**
+   * The Windows exec allowlist (docs/windows-sandbox-design.md §4): the live run Pod, container `vm`, no TTY, stdout
+   * and stderr on, and exactly one `orbit-win-init ctl` argv with the stdin and row state its verb needs. The user's
+   * command travels in the first `run` frame, never in the argv, so nothing here is a command of theirs.
+   */
+  private async windowsExecAllowed(request: PodAdmissionRequest, id: string,
+    row: { state: string; podName: string | null; stopReason: string | null }): Promise<boolean> {
+    const options = request.object as unknown as { container?: string; tty?: boolean; stdin?: boolean; stdout?: boolean; stderr?: boolean; command?: unknown } | undefined;
+    const argv = options?.command;
+    if (row.podName !== request.name || options?.container !== WINDOWS_CONTAINER || options.tty || !options.stdout || !options.stderr
+        || !Array.isArray(argv) || argv.some(arg => typeof arg !== 'string') || argv[0] !== WINDOWS_INIT || argv[1] !== 'ctl') return false;
+    const [verb, ...args] = (argv as string[]).slice(2);
+    const stdin = options.stdin === true;
+    const live = row.state === 'SEEDING' || row.state === 'RUNNING';
+    const commandId = (value: string | undefined) => value !== undefined && /^[0-9a-f]{16}$/.test(value);
+    const offset = (value: string | undefined) => value !== undefined && /^\d{1,16}$/.test(value) && Number.isSafeInteger(Number(value));
+    switch (args.length === 0 ? verb : `${verb}/${args.length}`) {
+      case 'status': return !stdin && ['STARTING', 'SEEDING', 'RUNNING', 'STOPPING'].includes(row.state);
+      case 'screenshot': return !stdin && row.state === 'RUNNING';
+      case 'run/1': return stdin && live && args[0] === '--frames';
+      case 'attach/3': return stdin && live && args[0] === '--frames' && commandId(args[1]) && offset(args[2]);
+      case 'kill/1': return !stdin && live && commandId(args[0]);
+      case 'tar-in/1': return stdin && live && isWindowsSandboxPath(args[0]);
+      case 'tar-out/1': return !stdin && live && isWindowsSandboxPath(args[0]);
+      case 'reset/1': {
+        if (stdin || !/^[0-9a-f]{32}$/.test(args[0]) || row.state !== 'STOPPING' || row.stopReason !== null) return false;
+        return !!await this.prisma.managedSandboxExec.findFirst({ where: { sandboxId: id, state: 'RUNNING', commandId: 'reset-' + args[0] }, select: { id: true } });
+      }
+      default: return false;
+    }
   }
 
   /** Every refusal is said here: the API server keeps no record of who was refused or why. */

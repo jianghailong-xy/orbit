@@ -8,7 +8,7 @@ import type { Pod, SandboxKubeClient } from '../managed-runners/kube-client';
 import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
 import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
 import { reviewSandboxPodAdmission } from '../managed-runners/managed-runner-admission.controller';
-import { sandboxPodOfName, sandboxRunPodName, sandboxUnpackPodName } from '../managed-runners/managed-sandbox-pods';
+import { buildWindowsCanaryPod, sandboxPodOfName, sandboxRunPodName, sandboxUnpackPodName } from '../managed-runners/managed-sandbox-pods';
 import { SandboxLifecycle } from '../managed-runners/sandbox-lifecycle';
 import { SandboxReadiness } from '../managed-runners/sandbox-readiness';
 import type { ResolvedSandboxImage, SandboxImageResolver } from '../managed-runners/sandbox-registry';
@@ -187,7 +187,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const told: Array<{ accountId: string; sessionId: string; key: string; text: string }> = [];
   const notifier: SandboxNotifier = { tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }) };
   const now = () => clock.now;
-  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: async () => undefined }) : null;
+  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: async () => undefined, windowsCanaryPod: buildWindowsCanaryPod }) : null;
   const images: SandboxImageResolver = { resolve: async () => POSTGRES };
   const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, ...(readiness ? { readiness } : {}) });
   const sweep = new SandboxSweep(db, kube, lifecycle, readiness, { now, log, notifier });

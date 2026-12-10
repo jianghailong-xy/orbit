@@ -16,13 +16,14 @@ import {
 } from './managed-runner-resources';
 import {
   buildSandboxCanaryPod, buildAndroidCanaryPod, buildAndroidSandboxRunPod,
-  buildSandboxRunPod,
+  buildSandboxRunPod, buildWindowsCanaryPod, buildWindowsSandboxRunPod,
   buildSandboxUnpackPod,
   sandboxPodDifference,
   sandboxPodOfName,
   sandboxPvcName,
   type SandboxPodRow,
 } from './managed-sandbox-pods';
+import { windowsProfiles } from './windows-sandbox-profile';
 
 /**
  * The single-Pod admission guard (docs/managed-runner-design.md, "Single Pod and single writer
@@ -359,6 +360,7 @@ export function admissionReviewResponse(uid: string, decision: PodAdmissionDecis
 export interface SandboxAdmissionRow extends SandboxPodRow {
   kind?: 'ANDROID' | 'LINUX' | 'WINDOWS';
   androidProfile?: string | null;
+  windowsProfile?: string | null;
   reservedDiskGiB?: number;
   reservedAttachments?: number;
   state: ManagedSandboxState;
@@ -438,8 +440,24 @@ export function decideSandboxPodAdmission(
     const profile = pod.metadata.labels?.['orbit.dev/android-profile'];
     if (!config?.enabled || (profile !== 'api36-phone' && profile !== 'api36-tablet')) return deny('NO_PROFILE', 'Unknown Android canary profile.');
     expected = buildAndroidCanaryPod(named.id, policy.deploymentId, policy.sandbox, config, profile);
+  } else if (named.kind === 'canary' && name?.startsWith('sandbox-windows-canary-')) {
+    // A Windows canary has no row: only its own deterministic template, for a configured profile.
+    const config = policy.sandbox.windows;
+    const profile = windowsProfiles.find(known => known === pod.metadata.labels?.['orbit.dev/windows-profile']);
+    if (!config?.enabled || !profile) return deny('NO_PROFILE', 'Unknown Windows canary profile.');
+    expected = buildWindowsCanaryPod(named.id, policy.deploymentId, policy.sandbox, config, profile);
   } else if (named.kind === 'canary') {
     expected = buildSandboxCanaryPod(named.id, policy.deploymentId, policy.sandbox);
+  } else if (row?.kind === 'WINDOWS') {
+    // docs/windows-sandbox-design.md §4: the row's kind, never the Pod's labels, chooses the template, so a Linux or
+    // Android row builds its own Pod and a Windows-shaped one differs from it; and a Windows row builds only this one.
+    if (row.id !== named.id || row.deploymentId !== policy.deploymentId || named.kind !== 'run'
+        || row.pvcName !== null || row.reservedDiskGiB !== 0 || row.reservedAttachments !== 0 || row.reservedPods !== 1
+        || !(row.state === 'STARTING' || (row.state === 'QUEUED' && row.queuedFrom === 'STARTING'))) {
+      return deny('NOT_EXPECTED_NOW', 'The Windows row does not authorize this run Pod.');
+    }
+    try { expected = buildWindowsSandboxRunPod(row, policy.sandbox); }
+    catch { return deny('NO_PROFILE', 'Windows image or reservation differs from its configured profile.'); }
   } else if (row?.kind === 'ANDROID') {
     if (row.id !== named.id || row.deploymentId !== policy.deploymentId || named.kind !== 'run'
         || row.pvcName !== null || row.reservedDiskGiB !== 0 || row.reservedAttachments !== 0 || row.reservedPods !== 1
@@ -473,6 +491,7 @@ function sandboxShapeProblem(pod: Pod, expected: Pod): string | null {
   const spec = pod.spec as Record<string, unknown>;
   const all = [...containersOf(pod, 'initContainers'), ...containersOf(pod, 'containers')];
   if (spec.hostNetwork === true || spec.hostPID === true || spec.hostIPC === true || spec.hostUsers === true) return 'it uses a host namespace';
+  if (spec.hostUsers !== undefined) return 'it sets hostUsers';
   if (volumesOf(pod).some((v) => v.hostPath !== undefined)) return 'it has a host path';
   if (all.some((c) => (c.securityContext as Record<string, unknown> | undefined)?.privileged === true)) return 'a container is privileged';
   if (containersOf(pod, 'ephemeralContainers').length > 0) return 'it has ephemeral containers';
@@ -486,7 +505,18 @@ function sandboxShapeProblem(pod: Pod, expected: Pod): string | null {
   const capabilities = all.map((c) => ((c.securityContext as Record<string, any> | undefined)?.capabilities?.add ?? []) as unknown[]);
   const expectedCapabilities = expectedAll.map((c) => ((c.securityContext as Record<string, any> | undefined)?.capabilities?.add ?? []) as unknown[]);
   if (!sameJson(capabilities, expectedCapabilities)) return 'a container adds a capability the shape does not';
+  // Only the two Windows Localhost profiles, and only where the shape has them: any other type or name is refused.
+  if (!sameJson(securityProfilesOf(pod), securityProfilesOf(expected))) return 'a seccompProfile or appArmorProfile differs from the shape';
   return sandboxPodDifference(pod, expected);
+}
+
+function securityProfilesOf(pod: Pod): unknown[] {
+  const of = (context: unknown) => {
+    const c = (context ?? {}) as Record<string, unknown>;
+    return [c.seccompProfile ?? null, c.appArmorProfile ?? null];
+  };
+  const spec = pod.spec as Record<string, unknown>;
+  return [of(spec.securityContext), ...[...containersOf(pod, 'initContainers'), ...containersOf(pod, 'containers')].map(c => of(c.securityContext))];
 }
 
 /** A Pod request in the sandbox namespace on a deployment whose profile has no sandbox section: refused, closed. */
