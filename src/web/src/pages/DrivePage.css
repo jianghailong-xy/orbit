@@ -564,6 +564,27 @@ span.files-title-parent {
   color: var(--text-3);
   font-size: 13px;
 }
+/* Full-screen reading mode: expand documents edge-to-edge, keeping Markdown prose at a comfortable reading measure. */
+.orbit-image-preview-fullscreen .files-doc {
+  width: 100%;
+  max-width: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+.orbit-image-preview-fullscreen .files-doc-markdown {
+  padding: 48px 32px 96px;
+}
+.orbit-image-preview-fullscreen .files-doc-markdown .markdown-body {
+  max-width: 860px;
+  margin: 0 auto;
+}
+.orbit-image-preview-fullscreen .files-doc-text .files-doc-code {
+  padding-bottom: 84px;
+}
+.orbit-image-preview-fullscreen .files-video {
+  border-radius: 0;
+  box-shadow: none;
+}
 /* The details pane as the viewer's Details panel: its facts, under the viewer's close button. */
 .files-pane.in-viewer {
   width: auto;

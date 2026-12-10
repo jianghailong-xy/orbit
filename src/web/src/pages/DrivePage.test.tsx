@@ -491,11 +491,12 @@ describe('the folder tree and the list', () => {
       expect(location).toBe('/drive?folder=f-ui&file=notes');
       await until(() => expect(viewer()!.querySelector('.files-doc-markdown h1')?.textContent).toBe('Migration notes'));
       expect(shown()).toBeNull();
-      // A page has no zoom or rotate, only the viewer's own buttons.
+      // A page has no zoom or rotate, only the viewer's own buttons plus Full screen.
       expect([...viewer()!.querySelectorAll('.orbit-image-preview-action')].map((b) => b.getAttribute('aria-label'))).toEqual([
         'Download',
         'Share link…',
         'Details',
+        'Full screen',
       ]);
       await key(document.body, 'ArrowRight');
       expect(caption()).toContain('sign-in-v3.png');

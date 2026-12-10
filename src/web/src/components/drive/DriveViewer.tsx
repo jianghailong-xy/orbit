@@ -192,6 +192,7 @@ export function DriveViewer({
       group={Boolean(onView)}
       open
       whole
+      allowFullscreen
       items={files.map((each) => ({ src: urls.get(pictureKey(each)), alt: each.name }))}
       current={current}
       onCurrentChange={onView ? (index) => onView(files[index]!) : undefined}

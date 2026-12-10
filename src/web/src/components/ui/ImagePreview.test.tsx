@@ -517,4 +517,77 @@ describe('what a caller adds to the viewer', () => {
     await key(button('Close')!, 'ArrowRight');
     expect(onChange).toHaveBeenCalledWith(2);
   });
+
+  it('toggles full-screen reading with the button and F, ignores Ctrl/Cmd+F, and exits full screen on first Esc', async () => {
+    const onClose = vi.fn();
+    let fullscreenEl: Element | null = null;
+    const requestFullscreen = vi.fn(async function (this: Element) {
+      fullscreenEl = this;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    const exitFullscreen = vi.fn(async () => {
+      fullscreenEl = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreenEl });
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exitFullscreen });
+    try {
+      await render(
+        <ImagePreview
+          group
+          open
+          allowFullscreen
+          onClose={onClose}
+          items={ITEMS}
+          current={0}
+          stage={<div className="doc">Document</div>}
+          aside={<input className="aside-input" />}
+        />,
+      );
+      const popup = document.querySelector<HTMLElement>('.orbit-image-preview')!;
+      popup.requestFullscreen = requestFullscreen as unknown as HTMLElement['requestFullscreen'];
+
+      const enterBtn = button('Full screen')!;
+      expect(enterBtn.getAttribute('aria-pressed')).toBe('false');
+      await click(enterBtn);
+      expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(true);
+      expect(button('Exit full screen')?.getAttribute('aria-pressed')).toBe('true');
+      expect(requestFullscreen).toHaveBeenCalledTimes(1);
+
+      // Browser exiting native fullscreen syncs state without closing the viewer.
+      await act(async () => {
+        fullscreenEl = null;
+        document.dispatchEvent(new Event('fullscreenchange'));
+      });
+      await settle();
+      expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(false);
+      expect(onClose).not.toHaveBeenCalled();
+
+      // Ctrl+F / Cmd+F and field-focused F do not toggle fullscreen; plain F does.
+      await act(async () => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true }));
+      });
+      expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(false);
+      const input = popup.querySelector<HTMLInputElement>('.aside-input')!;
+      input.focus();
+      await key(input, 'f');
+      expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(false);
+
+      await key(button('Close')!, 'f');
+      expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(true);
+
+      // First Esc exits full-screen reading without closing; second Esc closes the viewer.
+      await key(button('Close')!, 'Escape');
+      expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(false);
+      expect(exitFullscreen).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+
+      await key(button('Close')!, 'Escape');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (document as { fullscreenElement?: Element | null }).fullscreenElement;
+      delete (document as { exitFullscreen?: () => Promise<void> }).exitFullscreen;
+    }
+  });
 });
