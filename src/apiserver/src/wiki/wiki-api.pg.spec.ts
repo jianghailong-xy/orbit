@@ -1517,6 +1517,69 @@ test('0307 · a space reads back what it holds', { skip, concurrency: 1, timeout
     assert.equal(filtered.body.length, 0);
   });
 
+  await t.test('GET /runner/wiki/entries/:id exposes openChallenges [{ opId, reason, createdAt }] for P1 answersChallenge', async () => {
+    const owner = await account(h, 'open-challenges');
+    const machine = await runner(h, owner.id);
+    const ws = await workspace(h, owner.id, { repoUrl: 'github.com/orbit/open-challenges.git' });
+    const ses = await session(h, owner.id, { workspaceId: ws, runnerId: machine.id });
+    const tool = await toolCall(h, ses, 'Bash', 'open challenge evidence');
+
+    // Create an active owner entry first.
+    const created = await call(h, { bearer: owner.bearer }, 'POST', '/wiki/spaces', {
+      slug: `oc-${randomUUID().slice(0, 8)}`,
+      title: 'Open Challenges Space',
+    });
+    expectStatus(created, 201, 'space created');
+    const spaceId = created.body.id as string;
+    await h.prisma.wikiSpaceWorkspace.create({
+      data: { ownerId: owner.id, spaceId: toUuid(spaceId), workspaceId: ws },
+    });
+
+    const added = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spaceId}/changesets`, {
+      rationale: 'seed entry',
+      ops: [addOp({ title: 'Entry for open challenge test', summary: 'Initial summary' }, [{ kind: 'tool_call', ref: tool, quote: 'open challenge evidence' }])],
+    });
+    expectStatus(added, 200, 'owner entry added');
+    const entryId = added.body.ops[0].entryId as string;
+
+    const before = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'GET', `/runner/wiki/entries/${entryId}`);
+    expectStatus(before, 200, 'runner get before challenge');
+    assert.deepEqual(before.body.openChallenges, []);
+
+    const challenged = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'challenge entry',
+      ops: [
+        {
+          op: 'challenge',
+          entryId,
+          reason: 'Needs updated command flag.',
+          sources: [{ kind: 'tool_call', ref: tool, quote: 'open challenge evidence' }],
+        },
+      ],
+    });
+    expectStatus(challenged, 200, 'challenge filed');
+    const challengeOpId = challenged.body.ops[0].opId as string;
+
+    const during = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'GET', `/runner/wiki/entries/${entryId}`);
+    expectStatus(during, 200, 'runner get during challenge');
+    assert.equal(during.body.challenged, true);
+    assert.equal(during.body.openChallenges.length, 1);
+    assert.equal(during.body.openChallenges[0].opId, challengeOpId);
+    assert.equal(during.body.openChallenges[0].reason, 'Needs updated command flag.');
+    assert.ok(typeof during.body.openChallenges[0].createdAt === 'string' && during.body.openChallenges[0].createdAt.length > 0);
+
+    // Owner answers the challenge via Keep; openChallenges should clear.
+    const decided = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/changesets/${challenged.body.changesetId}/decide`, {
+      decisions: [{ opId: challengeOpId, action: 'reconfirm' }],
+    });
+    expectStatus(decided, 200, 'challenge answered');
+
+    const after = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'GET', `/runner/wiki/entries/${entryId}`);
+    expectStatus(after, 200, 'runner get after challenge');
+    assert.equal(after.body.challenged, false);
+    assert.deepEqual(after.body.openChallenges, []);
+  });
+
   await t.test('a waiting op carries the title of the entry it names, which no window of entries has to hold', async () => {
     const owner = await account(h, 'titles');
     const machine = await runner(h, owner.id);

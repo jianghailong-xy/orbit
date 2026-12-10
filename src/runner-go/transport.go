@@ -3345,6 +3345,9 @@ func (t *Transport) searchWiki(sessionID string, query wikiSearchQuery) (json.Ra
 	if query.Limit > 0 {
 		values.Set("limit", strconv.Itoa(query.Limit))
 	}
+	if query.IncludeChallenged {
+		values.Set("includeChallenged", "true")
+	}
 	path := "/runner/wiki/search"
 	if encoded := values.Encode(); encoded != "" {
 		path += "?" + encoded

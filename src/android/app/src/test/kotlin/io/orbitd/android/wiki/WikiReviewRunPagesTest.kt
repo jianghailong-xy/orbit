@@ -141,8 +141,8 @@ class WikiReviewRunPagesTest {
         assertEquals("all as wide", 1, answers.map { it.boundsInRoot.width }.toSet().size)
         assertTrue("the After row is right above the answers",
             compose.onNodeWithTag("wiki-review-after").fetchSemanticsNode().boundsInRoot.bottom <= answers.first().boundsInRoot.top)
-        assertEquals(listOf("After", "Keep · Agents get this entry again. You can still retire it later.",
-            "Amend · Agents get your version, and its anchors are checked again.", "Retire · Agents stop getting it. This cannot be undone."),
+        assertEquals(listOf("After", "Keep · Clears the challenge and restores normal search visibility. You can still retire it later.",
+            "Amend · Publishes your version, clears the challenge, and re-checks its anchors.", "Retire · Removes it from search and active knowledge. This cannot be undone."),
             afterLines())
         compose.onNodeWithTag("wiki-review-reconfirm").assertDoesNotExist()
         compose.onNodeWithTag("wiki-review-keep").performScrollTo().performClick()
@@ -161,8 +161,8 @@ class WikiReviewRunPagesTest {
         compose.onNodeWithTag("wiki-review-amend").assertDoesNotExist()
         compose.onNodeWithTag("wiki-review-keep").performScrollTo().assertTextEquals("Keep")
         compose.onNodeWithTag("wiki-review-challenge-retire").performScrollTo().assertTextEquals("Retire…")
-        assertEquals(listOf("After", "Keep · Agents get this entry again. You can still retire it later.",
-            "Retire · Agents stop getting it. This cannot be undone."), afterLines())
+        assertEquals(listOf("After", "Keep · Clears the challenge and restores normal search visibility. You can still retire it later.",
+            "Retire · Removes it from search and active knowledge. This cannot be undone."), afterLines())
     }
 
     /** Until its entry is read, a challenge's kind is not known: Amend… is there, and waits for the entry its form edits. */

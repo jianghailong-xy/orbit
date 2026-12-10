@@ -73,6 +73,7 @@ export class WikiController {
     @Query('limit') limit?: string,
     @Query('semantic') semantic?: string,
     @Query('include') include?: string,
+    @Query('includeChallenged') includeChallenged?: string,
   ) {
     if (space) await this.wiki.requireSpace(user.userId, space);
     return this.retrieval.search({
@@ -87,6 +88,7 @@ export class WikiController {
       limit: limit === undefined ? undefined : Number(limit),
       semantic: flagParam(semantic),
       include: listParam(include),
+      includeChallenged: flagParam(includeChallenged),
     });
   }
 

@@ -258,10 +258,10 @@ public enum WikiModeCopy {
     public static let retire = "Retire"                                           // WIKI_RETIRE
     public static let retireAnswer = "Retire…"                                    // WIKI_RETIRE_ANSWER
     /// The After row above the answers: what each one does to the entry, and that Retire cannot be undone.
-    public static let afterKeep = "Agents get this entry again. You can still retire it later."   // WIKI_CHALLENGE_AFTER_KEEP
-    public static let afterAmend = "Agents get your version, and its anchors are checked again."  // WIKI_CHALLENGE_AFTER_AMEND
-    public static let afterRetire = "Agents stop getting it. This cannot be undone."              // WIKI_CHALLENGE_AFTER_RETIRE
-    public static let challengeWaits = "Agents stop getting this entry until you answer."   // WIKI_CHALLENGE_WAITS
+    public static let afterKeep = "Clears the challenge and restores normal search visibility. You can still retire it later."   // WIKI_CHALLENGE_AFTER_KEEP
+    public static let afterAmend = "Publishes your version, clears the challenge, and re-checks its anchors."  // WIKI_CHALLENGE_AFTER_AMEND
+    public static let afterRetire = "Removes it from search and active knowledge. This cannot be undone."              // WIKI_CHALLENGE_AFTER_RETIRE
+    public static let challengeWaits = "Quarantined in default search until you answer (confirmed entries remain visible with a warning)."   // WIKI_CHALLENGE_WAITS
     public static let challenged = "Challenged"                                   // WIKI_CHALLENGED
     public static let amendNote = "Your version replaces the entry, and its anchors are checked again."
     /// `checked on main at 1588c3b` (`wikiCheckedOnMain`).

@@ -3000,9 +3000,9 @@
     "toolSpecs": {
       "wiki_search": {
         "readOnly": true,
-        "params": { "query": "required", "kinds": "optional", "topic": "optional", "paths": "optional", "limit": "optional, 1 to limits.searchLimitMax" },
-        "returns": "entries only: id, kind, title, summary, trust, anchorState, match (searchMatches), score, and how old each one is (age)",
-        "hit": ["id", "kind", "title", "summary", "trust", "anchorState", "match", "score", "recordedAt", "changedAt", "anchorCheckedRef", "anchorCheckedAt"],
+        "params": { "query": "required", "kinds": "optional", "topic": "optional", "paths": "optional", "limit": "optional, 1 to limits.searchLimitMax", "includeChallenged": "optional: include challenged or missing-anchor Machine-Tier entries (default false)" },
+        "returns": "entries only: id, kind, title, summary, trust, anchorState, match (searchMatches), score, how old each one is (age), and challenged/challengeReason when challenged",
+        "hit": ["id", "kind", "title", "summary", "trust", "anchorState", "match", "score", "recordedAt", "changedAt", "anchorCheckedRef", "anchorCheckedAt", "challenged", "challengeReason"],
         "age": {
           "why": "So that a caller can judge for itself how old what an entry says is (the wiki_search review, 2026-11-06): anchorState verified says that the last check found the anchors as recorded (anchorStates), never that what the entry says still holds. Every hit carries all four, on the runner door and on the owner's GET /api/wiki/search alike; a time is ISO 8601 in UTC.",
           "recordedAt": "When the entry was recorded: the birth of its lineage (wiki_entry.recorded_at), when it was first proposed or written. No amend moves it; a supersede is a lineage of its own.",
@@ -3014,7 +3014,7 @@
       "wiki_get": {
         "readOnly": true,
         "params": { "ids": "required, 1 to limits.getIdsMax", "include": "optional: sources, anchors, history" },
-        "returns": "whole entries; each anchor with its last check (the ref and the time); each source with its orbit-* link"
+        "returns": "whole entries; each anchor with its last check (the ref and the time); each source with its orbit-* link; open pending challenges [{ opId, reason, createdAt }]"
       },
       "wiki_propose": {
         "readOnly": false,

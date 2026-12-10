@@ -5642,6 +5642,23 @@ export class WikiService {
     });
     if (!entry) throw new NotFoundException('no such wiki entry');
     const view: Record<string, unknown> = entryView(entry);
+    // Expose open pending challenges so sessions can discover challenge opIds for P1 answersChallenge
+    // and avoid duplicate challenges.
+    const challengeOps = entry.challenged
+      ? await this.prisma.wikiChangesetOp.findMany({
+          where: { entryId, ownerId, op: 'challenge', decision: 'pending' },
+          orderBy: [{ changeset: { createdAt: 'asc' } }, { seq: 'asc' }],
+          select: { id: true, payload: true, changeset: { select: { createdAt: true } } },
+        })
+      : [];
+    view.openChallenges = challengeOps.map((op) => ({
+      opId: op.id,
+      reason:
+        typeof (op.payload as { reason?: unknown } | null)?.reason === 'string'
+          ? (op.payload as { reason: string }).reason
+          : '',
+      createdAt: op.changeset.createdAt.toISOString(),
+    }));
     // The owner's read says where the current revision came from (contract `reviewModes.run.entry`).
     if (include.appliedBy) Object.assign(view, await entryAppliedBy(this.prisma, ownerId, entry));
     if (include.sources) {

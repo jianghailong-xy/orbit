@@ -549,10 +549,10 @@ export const WIKI_AMEND_ANSWER = 'Amend…';
 export const WIKI_RETIRE = 'Retire';
 export const WIKI_RETIRE_ANSWER = 'Retire…';
 /** The After row above the answers: what each one does to the entry, and that Retire cannot be undone. */
-export const WIKI_CHALLENGE_AFTER_KEEP = 'Agents get this entry again. You can still retire it later.';
-export const WIKI_CHALLENGE_AFTER_AMEND = 'Agents get your version, and its anchors are checked again.';
-export const WIKI_CHALLENGE_AFTER_RETIRE = 'Agents stop getting it. This cannot be undone.';
-export const WIKI_CHALLENGE_WAITS = 'Agents stop getting this entry until you answer.';
+export const WIKI_CHALLENGE_AFTER_KEEP = 'Clears the challenge and restores normal search visibility. You can still retire it later.';
+export const WIKI_CHALLENGE_AFTER_AMEND = 'Publishes your version, clears the challenge, and re-checks its anchors.';
+export const WIKI_CHALLENGE_AFTER_RETIRE = 'Removes it from search and active knowledge. This cannot be undone.';
+export const WIKI_CHALLENGE_WAITS = 'Quarantined in default search until you answer (confirmed entries remain visible with a warning).';
 export const WIKI_CHALLENGED = 'Challenged';
 export const WIKI_AMEND_NOTE = 'Your version replaces the entry, and its anchors are checked again.';
 export const wikiCheckedOnMain = (ref: string): string => `checked on main at ${shortSha(ref)}`;

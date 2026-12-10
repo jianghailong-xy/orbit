@@ -181,7 +181,9 @@ describe('a challenge card', () => {
       'card-action card-action--secondary',
       'card-action card-action--danger',
     ]);
-    expect(card.querySelector('.card-actions .note')?.textContent).toBe('Agents stop getting this entry until you answer.');
+    expect(card.querySelector('.card-actions .note')?.textContent).toBe(
+      'Quarantined in default search until you answer (confirmed entries remain visible with a warning).',
+    );
     await act(async () => button('Keep', card).click());
     await settle();
     expect(decides).toEqual([[{ opId: OP_ID, action: 'reconfirm' }]]);
@@ -193,9 +195,9 @@ describe('a challenge card', () => {
     expect(keys[keys.length - 1]).toBe('After');
     const lines = [...card.querySelectorAll('.wk-challenge-after > div')].map((node) => node.textContent);
     expect(lines).toEqual([
-      'Keep · Agents get this entry again. You can still retire it later.',
-      'Amend · Agents get your version, and its anchors are checked again.',
-      'Retire · Agents stop getting it. This cannot be undone.',
+      'Keep · Clears the challenge and restores normal search visibility. You can still retire it later.',
+      'Amend · Publishes your version, clears the challenge, and re-checks its anchors.',
+      'Retire · Removes it from search and active knowledge. This cannot be undone.',
     ]);
     expect(card.querySelector('.wk-challenge-after .wk-danger')?.textContent).toBe('Retire');
   });
@@ -259,8 +261,8 @@ describe('a challenge card', () => {
       expect([...card.querySelectorAll('.card-actions .card-action')].map((node) => node.textContent)).toEqual(['Keep', 'Retire…']),
     { timeout: 10_000 });
     expect([...card.querySelectorAll('.wk-challenge-after > div')].map((node) => node.textContent)).toEqual([
-      'Keep · Agents get this entry again. You can still retire it later.',
-      'Retire · Agents stop getting it. This cannot be undone.',
+      'Keep · Clears the challenge and restores normal search visibility. You can still retire it later.',
+      'Retire · Removes it from search and active knowledge. This cannot be undone.',
     ]);
   });
 
