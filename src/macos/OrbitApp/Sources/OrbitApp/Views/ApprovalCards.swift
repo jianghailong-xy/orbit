@@ -823,7 +823,7 @@ private struct OrbitAskBody: View {
                 // same string web hands its Markdown component — so a multi-line criterion reads as
                 // its own list instead of as one bullet holding its raw markup. A `- [ ]` item keeps
                 // its checked state and draws a checkbox, the way web's remark-gfm does.
-                MarkdownView(source: rows.joined(separator: "\n"), base: .aside, ink: .secondary)
+                MarkdownView(source: rows.joined(separator: "\n"), base: .label, ink: .secondary)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
