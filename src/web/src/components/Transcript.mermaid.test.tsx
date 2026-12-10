@@ -66,10 +66,35 @@ describe('Mermaid charts in session transcript markdown', () => {
     expect(container.querySelector('.md-codeblock pre')).toBeNull();
     expect(mermaid.render).not.toHaveBeenCalled();
 
-    const copyBtn = container.querySelector<HTMLButtonElement>('.md-codeblock .md-copy');
+    const copyBtn = container.querySelector<HTMLButtonElement>('.md-codeblock button[aria-label="Copy code"]');
     expect(copyBtn).not.toBeNull();
     await act(async () => copyBtn?.click());
     expect(writeText).toHaveBeenCalledWith(FLOWCHART);
+
+    // Toggle to source code and back to diagram.
+    const viewCodeBtn = container.querySelector<HTMLButtonElement>('.md-codeblock button[aria-label="View code"]');
+    expect(viewCodeBtn).not.toBeNull();
+    await act(async () => viewCodeBtn?.click());
+    expect(container.querySelector('.md-codeblock pre code')?.textContent?.trim()).toBe(FLOWCHART);
+    expect(container.querySelector('.md-codeblock figure.md-diagram')).toBeNull();
+
+    const viewDiagramBtn = container.querySelector<HTMLButtonElement>('.md-codeblock button[aria-label="View diagram"]');
+    expect(viewDiagramBtn).not.toBeNull();
+    await act(async () => viewDiagramBtn?.click());
+    await waitUntil(() => {
+      expect(container.querySelector('.md-codeblock figure.md-diagram svg')).not.toBeNull();
+    });
+
+    // Expand into the zoomable dialog and adjust zoom.
+    const expandBtn = container.querySelector<HTMLButtonElement>('.md-codeblock button[aria-label="Expand diagram"]');
+    expect(expandBtn).not.toBeNull();
+    await act(async () => expandBtn?.click());
+    await waitUntil(() => {
+      expect(document.querySelector('.md-diagram-dialog .md-diagram-expanded svg')).not.toBeNull();
+    });
+    const zoomInBtn = document.querySelector<HTMLButtonElement>('.md-diagram-dialog button[aria-label="Zoom in"]');
+    await act(async () => zoomInBtn?.click());
+    expect(document.querySelector('.md-diagram-zoom-pct')?.textContent).toBe('125%');
   });
 
   it('matches mermaid language tags case-insensitively and renders multiple charts in one reply', async () => {

@@ -74,12 +74,12 @@ internal object WikiDiagramPage {
     val DRAW = """
         // wiki diagram drawing: from here
         const colors = {
-          light: { bg: '#f7f8fa', fg: '#1f2329', line: '#9aa0a8', accent: '#646a73', muted: '#646a73', surface: '#ffffff', border: '#d5d8dd' },
-          dark: { bg: '#17171a', fg: '#c9ced5', line: '#6e737b', accent: '#a7adb6', muted: '#a7adb6', surface: '#25262b', border: '#3e4047' },
+          light: { bg: '#f7f8fa', fg: '#1f2329', line: '#8c95a3', accent: '#646a73', muted: '#57606a', surface: '#ffffff', border: '#cbd2dc' },
+          dark: { bg: '#17171a', fg: '#d4d9e0', line: '#7d8594', accent: '#9ba3b2', muted: '#9ba3b2', surface: '#23252b', border: '#424752' },
         };
         const c = dark ? colors.dark : colors.light;
         const fontFamily = getComputedStyle(document.body).fontFamily;
-        const options = { ...c, transparent: true, padding: 16, nodeSpacing: 24, layerSpacing: 32 };
+        const options = { ...c, transparent: true, padding: 16, nodeSpacing: 22, layerSpacing: 28 };
         const CJK = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/u;
         const vlen = (text) => {
           let n = 0;
@@ -109,6 +109,19 @@ internal object WikiDiagramPage {
         const wrap = (src) => !/^\s*(?:flowchart|graph)\s+/iu.test(src) ? src : src.split('\n').map((line) =>
           /^\s*subgraph\b/iu.test(line) ? line : line.replace(/([\[({])"([^"\n]+)"([\])}])/gu, (_, o, l, cl) => o + '"' + wrapLabel(l, o === '{' ? 22 : 34) + '"' + cl)
         ).join('\n');
+        const roundTopRect = (rect, r) => {
+          const x = Number(rect.getAttribute('x')), y = Number(rect.getAttribute('y'));
+          const w = Number(rect.getAttribute('width')), h = Number(rect.getAttribute('height'));
+          if (!Number.isFinite(x) || !Number.isFinite(y) || w <= 0 || h <= 0) return;
+          const cr = Math.min(r, w / 2, h);
+          const path = document.createElementNS(rect.namespaceURI, 'path');
+          path.setAttribute('d', 'M' + x + ',' + (y + h) + ' V' + (y + cr) + ' A' + cr + ',' + cr + ' 0 0 1 ' + (x + cr) + ',' + y + ' H' + (x + w - cr) + ' A' + cr + ',' + cr + ' 0 0 1 ' + (x + w) + ',' + (y + cr) + ' V' + (y + h) + ' Z');
+          for (const attr of ['fill', 'stroke', 'stroke-width', 'class']) {
+            const val = rect.getAttribute(attr);
+            if (val !== null) path.setAttribute(attr, val);
+          }
+          rect.replaceWith(path);
+        };
         const entities = { '#quot;': '"', '#35;': '#', '#lt;': '<', '#gt;': '>', '#amp;': '&' };
         const finish = (svg, id) => {
           if (id && !svg.id) svg.setAttribute('id', id);
@@ -117,6 +130,23 @@ internal object WikiDiagramPage {
             let css = style.textContent.replace(/^\s*@import\s+url\([^)]*\);\s*$/gmu, '');
             if (fontFamily) css = css.replace(/text\s*\{\s*font-family:[^}]*\}/u, 'text { font-family: ' + fontFamily + '; }');
             style.textContent = css;
+          }
+          for (const rect of svg.querySelectorAll('g.node[data-shape="rectangle"] > rect')) { rect.setAttribute('rx', '6'); rect.setAttribute('ry', '6'); }
+          for (const shape of svg.querySelectorAll('g.node rect, g.node polygon, g.node ellipse, g.node line')) {
+            if (shape.getAttribute('stroke-width') === '0.75') shape.setAttribute('stroke-width', '1');
+          }
+          for (const edge of svg.querySelectorAll('polyline.edge')) { edge.setAttribute('stroke-width', '1.2'); edge.setAttribute('stroke-linejoin', 'round'); }
+          for (const pill of svg.querySelectorAll('g.edge-label > rect')) {
+            const y = Number(pill.getAttribute('y')), h = Number(pill.getAttribute('height'));
+            if (Number.isFinite(y) && h >= 26) { pill.setAttribute('y', String(y + 4)); pill.setAttribute('height', String(h - 8)); }
+            pill.setAttribute('rx', '6'); pill.setAttribute('ry', '6');
+          }
+          for (const [selector, radius] of [['g.subgraph', 8], ['g.entity', 6]]) {
+            for (const group of svg.querySelectorAll(selector)) {
+              const rects = Array.from(group.children).filter((child) => child.tagName.toLowerCase() === 'rect');
+              if (rects[0]) { rects[0].setAttribute('rx', String(radius)); rects[0].setAttribute('ry', String(radius)); }
+              if (rects[1]) roundTopRect(rects[1], radius);
+            }
           }
           for (const node of svg.querySelectorAll('text, tspan')) {
             for (const child of node.childNodes) {

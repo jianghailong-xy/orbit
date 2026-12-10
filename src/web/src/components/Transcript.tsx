@@ -11,6 +11,7 @@ import {
   CopyOutlined,
   DownOutlined,
   EditOutlined,
+  ExpandOutlined,
   EyeOutlined,
   DownloadOutlined,
   FileAddOutlined,
@@ -29,6 +30,8 @@ import {
   SearchOutlined,
   ToolOutlined,
   WarningFilled,
+  ZoomInOutlined,
+  ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Image } from './ui/Image';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
@@ -4692,13 +4695,18 @@ function mermaidSourceFromPre(node: unknown): string | null {
 // block itself is the hover area and the button sits inside it, so the pointer never leaves on
 // the way over. Copy reads the rendered <pre>'s textContent — highlight.js spans flatten back
 // to exactly the raw code, so "copy this whole HTML and save as a file" gets clean source.
-// A fenced `mermaid` block renders as a diagram (WikiDiagram) once complete, keeping the copy
-// button for its source and falling back to `<pre>` if Mermaid cannot draw it.
+// A fenced `mermaid` block renders as a diagram (WikiDiagram) once complete, adding hover
+// toggles to view source or expand into a zoomable dialog, and falling back to `<pre>` if it
+// cannot draw.
 function CodeBlock({ node, children }: any) {
   const preRef = useRef<HTMLPreElement>(null);
   const renderDiagrams = useContext(MdDiagramCtx);
   const diagramSource = renderDiagrams ? mermaidSourceFromPre(node) : null;
   const [copied, setCopied] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [diagramStatus, setDiagramStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copiedReset.current), []);
@@ -4712,26 +4720,85 @@ function CodeBlock({ node, children }: any) {
       copiedReset.current = setTimeout(() => setCopied(false), 1600);
     });
   };
+  const showDiagramControls = diagramSource !== null && diagramStatus !== 'failed';
+  const zoomOut = () => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))));
+  const zoomIn = () => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))));
   return (
     <div className="md-codeblock">
-      <Tooltip content={copied ? 'Copied' : 'Copy code'}>
-        <button
-          type="button"
-          className="md-copy"
-          onClick={copy}
-          aria-label={copied ? 'Copied' : 'Copy code'}
-        >
-          {copied ? <CheckOutlined /> : <CopyOutlined />}
-        </button>
-      </Tooltip>
-      {diagramSource !== null ? (
+      <div className="md-codeblock-actions">
+        {showDiagramControls && !showSource && (
+          <Tooltip content="Expand diagram">
+            <button
+              type="button"
+              className="md-copy"
+              onClick={() => { setZoom(1); setExpanded(true); }}
+              aria-label="Expand diagram"
+            >
+              <ExpandOutlined />
+            </button>
+          </Tooltip>
+        )}
+        {showDiagramControls && (
+          <Tooltip content={showSource ? 'View diagram' : 'View code'}>
+            <button
+              type="button"
+              className="md-copy"
+              onClick={() => setShowSource((v) => !v)}
+              aria-label={showSource ? 'View diagram' : 'View code'}
+            >
+              {showSource ? <ApartmentOutlined /> : <CodeOutlined />}
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip content={copied ? 'Copied' : 'Copy code'}>
+          <button
+            type="button"
+            className="md-copy"
+            onClick={copy}
+            aria-label={copied ? 'Copied' : 'Copy code'}
+          >
+            {copied ? <CheckOutlined /> : <CopyOutlined />}
+          </button>
+        </Tooltip>
+      </div>
+      {diagramSource !== null && !showSource ? (
         <WikiDiagram
           source={diagramSource}
           className="wk-dc-diagram md-diagram"
           fallback={<pre ref={preRef}>{children}</pre>}
+          onStatus={setDiagramStatus}
         />
       ) : (
         <pre ref={preRef}>{children}</pre>
+      )}
+      {diagramSource !== null && expanded && (
+        <Dialog
+          open={expanded}
+          onClose={() => setExpanded(false)}
+          title="Diagram"
+          width="min(1200px, 94vw)"
+          className="md-diagram-dialog"
+          footer={
+            <div className="md-diagram-dialog-foot">
+              <div className="md-diagram-zoom">
+                <Button size="small" icon={<ZoomOutOutlined />} disabled={zoom <= 0.5} onClick={zoomOut} aria-label="Zoom out" />
+                <button type="button" className="md-diagram-zoom-pct" onClick={() => setZoom(1)} aria-label="Reset zoom">
+                  {Math.round(zoom * 100)}%
+                </button>
+                <Button size="small" icon={<ZoomInOutlined />} disabled={zoom >= 2} onClick={zoomIn} aria-label="Zoom in" />
+              </div>
+              <Button size="small" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copy}>
+                {copied ? 'Copied' : 'Copy code'}
+              </Button>
+            </div>
+          }
+        >
+          <div className="md-diagram-dialog-stage">
+            <div className="md-diagram-dialog-zoom" style={{ zoom }}>
+              <WikiDiagram source={diagramSource} className="wk-dc-diagram md-diagram-expanded" />
+            </div>
+          </div>
+        </Dialog>
       )}
     </div>
   );

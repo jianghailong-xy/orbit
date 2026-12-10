@@ -48,14 +48,14 @@ function usePageTheme(): Theme {
  * (WikiDiagram.swift, WikiDiagram.kt).
  */
 export const WIKI_DIAGRAM_COLORS = {
-  light: { bg: '#f7f8fa', fg: '#1f2329', line: '#9aa0a8', accent: '#646a73', muted: '#646a73', surface: '#ffffff', border: '#d5d8dd' },
-  dark: { bg: '#17171a', fg: '#c9ced5', line: '#6e737b', accent: '#a7adb6', muted: '#a7adb6', surface: '#25262b', border: '#3e4047' },
+  light: { bg: '#f7f8fa', fg: '#1f2329', line: '#8c95a3', accent: '#646a73', muted: '#57606a', surface: '#ffffff', border: '#cbd2dc' },
+  dark: { bg: '#17171a', fg: '#d4d9e0', line: '#7d8594', accent: '#9ba3b2', muted: '#9ba3b2', surface: '#23252b', border: '#424752' },
 } as const;
 
 /** Options for beautiful-mermaid: Orbit's light/dark palette, transparent over the figure's fill, and compact spacing. */
 export function wikiDiagramOptions(dark: boolean): BeautifulOptions {
   const c = dark ? WIKI_DIAGRAM_COLORS.dark : WIKI_DIAGRAM_COLORS.light;
-  return { ...c, transparent: true, padding: 16, nodeSpacing: 24, layerSpacing: 32 };
+  return { ...c, transparent: true, padding: 16, nodeSpacing: 22, layerSpacing: 28 };
 }
 
 /** Fallback Mermaid options for diagram kinds beautiful-mermaid does not cover (gantt, pie, mindmap, gitGraph, etc.). */
@@ -162,26 +162,100 @@ const MERMAID_ENTITIES: Readonly<Record<string, string>> = {
   '#amp;': '&',
 };
 
+/** Convert a sharp header `<rect>` inside a rounded container into a top-only rounded `<path>`. */
+function roundTopRect(rect: Element, r: number): void {
+  const x = Number(rect.getAttribute('x'));
+  const y = Number(rect.getAttribute('y'));
+  const w = Number(rect.getAttribute('width'));
+  const h = Number(rect.getAttribute('height'));
+  if (!Number.isFinite(x) || !Number.isFinite(y) || w <= 0 || h <= 0) return;
+  const cr = Math.min(r, w / 2, h);
+  const path = document.createElementNS(rect.namespaceURI, 'path');
+  path.setAttribute(
+    'd',
+    `M${x},${y + h} V${y + cr} A${cr},${cr} 0 0 1 ${x + cr},${y} H${x + w - cr} A${cr},${cr} 0 0 1 ${x + w},${y + cr} V${y + h} Z`,
+  );
+  for (const attr of ['fill', 'stroke', 'stroke-width', 'class']) {
+    const val = rect.getAttribute(attr);
+    if (val !== null) path.setAttribute(attr, val);
+  }
+  rect.replaceWith(path);
+}
+
 /**
  * What beautiful-mermaid drew, finished: remove its Google Fonts `@import` (CSP-safe, zero network),
- * apply the page's font family, scope its `<style>` rules to `#id` when present so inline SVGs never
- * leak CSS across the page, and decode Mermaid's label entity codes safely via text nodes.
+ * apply the page's font family, scope `<style>` rules and `<defs>` marker IDs to `#id` so multiple
+ * inline SVGs never collide, decode Mermaid's label entity codes safely, and align corners, strokes,
+ * and edge-label pills with Orbit's card styling.
  */
 export function wikiDiagramFinish(svg: Element, fontFamily?: string): void {
+  const prefix = svg.id ? `${svg.id}-` : '';
   const style = svg.querySelector('style');
   if (style && style.textContent) {
     let css = style.textContent.replace(/^\s*@import\s+url\([^)]*\);\s*$/gmu, '');
     if (fontFamily) {
       css = css.replace(/text\s*\{\s*font-family:[^}]*\}/u, `text { font-family: ${fontFamily}; }`);
     }
-    const prefix = svg.id ? `#${svg.id}` : '';
-    if (prefix) {
+    if (svg.id) {
+      const sel = `#${svg.id}`;
       css = css
-        .replace(/(^|\n)(\s*)text\s*\{/gu, `$1$2${prefix} text {`)
-        .replace(/(^|\n)(\s*)\.mono\s*\{/gu, `$1$2${prefix} .mono {`)
-        .replace(/(^|\n)(\s*)svg\s*\{/gu, `$1$2${prefix} {`);
+        .replace(/(^|\n)(\s*)text\s*\{/gu, `$1$2${sel} text {`)
+        .replace(/(^|\n)(\s*)\.mono\s*\{/gu, `$1$2${sel} .mono {`)
+        .replace(/(^|\n)(\s*)svg\s*\{/gu, `$1$2${sel} {`);
     }
     style.textContent = css;
+  }
+  // Scope <defs> IDs (e.g. #arrowhead, #seq-arrow) so multiple diagrams on one page never collide.
+  if (prefix) {
+    const renamed = new Map<string, string>();
+    for (const def of svg.querySelectorAll('defs [id]')) {
+      const oldId = def.getAttribute('id');
+      if (!oldId || oldId.startsWith(prefix)) continue;
+      const nextId = prefix + oldId;
+      def.setAttribute('id', nextId);
+      renamed.set(oldId, nextId);
+    }
+    if (renamed.size > 0) {
+      for (const el of svg.querySelectorAll('*')) {
+        for (const attr of ['marker-start', 'marker-mid', 'marker-end', 'clip-path', 'mask', 'fill', 'stroke']) {
+          const val = el.getAttribute(attr);
+          if (!val || !val.includes('url(#')) continue;
+          el.setAttribute(attr, val.replace(/url\(#([^)]+)\)/gu, (m, ref: string) => (renamed.has(ref) ? `url(#${renamed.get(ref)})` : m)));
+        }
+      }
+    }
+  }
+  // Polish shapes: rounded rectangle cards, rounded subgraph/entity frames, crisp strokes, sleek edge pills.
+  for (const rect of svg.querySelectorAll('g.node[data-shape="rectangle"] > rect')) {
+    rect.setAttribute('rx', '6');
+    rect.setAttribute('ry', '6');
+  }
+  for (const shape of svg.querySelectorAll('g.node rect, g.node polygon, g.node ellipse, g.node line')) {
+    if (shape.getAttribute('stroke-width') === '0.75') shape.setAttribute('stroke-width', '1');
+  }
+  for (const edge of svg.querySelectorAll('polyline.edge')) {
+    edge.setAttribute('stroke-width', '1.2');
+    edge.setAttribute('stroke-linejoin', 'round');
+  }
+  for (const pill of svg.querySelectorAll('g.edge-label > rect')) {
+    const y = Number(pill.getAttribute('y'));
+    const h = Number(pill.getAttribute('height'));
+    if (Number.isFinite(y) && h >= 26) {
+      pill.setAttribute('y', String(y + 4));
+      pill.setAttribute('height', String(h - 8));
+    }
+    pill.setAttribute('rx', '6');
+    pill.setAttribute('ry', '6');
+  }
+  for (const [selector, radius] of [['g.subgraph', 8], ['g.entity', 6]] as const) {
+    for (const group of svg.querySelectorAll(selector)) {
+      const rects = Array.from(group.children).filter((child) => child.tagName.toLowerCase() === 'rect');
+      if (rects[0]) {
+        rects[0].setAttribute('rx', String(radius));
+        rects[0].setAttribute('ry', String(radius));
+      }
+      if (rects[1]) roundTopRect(rects[1], radius);
+    }
   }
   for (const node of svg.querySelectorAll('text, tspan')) {
     for (const child of node.childNodes) {
@@ -246,16 +320,21 @@ export function WikiDiagram({
   source,
   className = 'wk-dc-diagram',
   fallback,
+  onStatus,
 }: {
   source: string;
   className?: string;
   fallback?: ReactNode;
+  onStatus?: (status: 'loading' | 'ready' | 'failed') => void;
 }) {
   const theme = usePageTheme();
   const id = `wk-diagram-${useId().replace(/[^A-Za-z0-9_-]/gu, '')}`;
   const [figure, setFigure] = useState<HTMLElement | null>(null);
   const room = useRoom(figure);
   const [drawn, setDrawn] = useState<{ written: Picture; turned: Picture | null } | 'failed' | null>(null);
+  useEffect(() => {
+    onStatus?.(drawn === null ? 'loading' : drawn === 'failed' ? 'failed' : 'ready');
+  }, [drawn, onStatus]);
   useEffect(() => {
     let live = true;
     void (async () => {

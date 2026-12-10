@@ -10698,11 +10698,16 @@ button.chat-jump-start:hover {
 .md-codeblock {
   position: relative;
 }
-.md-copy {
+.md-codeblock-actions {
   position: absolute;
   top: 6px;
   right: 6px;
   z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.md-copy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -10722,6 +10727,7 @@ button.chat-jump-start:hover {
   transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
 .md-codeblock:hover .md-copy,
+.md-codeblock:focus-within .md-copy,
 .md-copy:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -13287,6 +13293,51 @@ button.chat-jump-start:hover {
   border: none;
   padding: 0;
   font-size: inherit;
+}
+.md-diagram-dialog-stage {
+  max-height: 75vh;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--fill-inset);
+  border: 1px solid var(--border-subtle);
+  padding: 16px;
+}
+.md-diagram-dialog-zoom {
+  width: fit-content;
+  margin: 0 auto;
+}
+.md-diagram-expanded {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+.md-diagram-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+.md-diagram-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.md-diagram-zoom-pct {
+  min-width: 46px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.md-diagram-zoom-pct:hover {
+  color: var(--text-1);
+  background: var(--bg-hover);
 }
 /* Inline code in prose, a conversation's or a wiki document's (lib/codeWords): a word stays whole, and a line may end
    before the code. */

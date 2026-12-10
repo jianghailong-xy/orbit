@@ -98,8 +98,8 @@ describe("a section's diagram", () => {
       ...WIKI_DIAGRAM_COLORS.light,
       transparent: true,
       padding: 16,
-      nodeSpacing: 24,
-      layerSpacing: 32,
+      nodeSpacing: 22,
+      layerSpacing: 28,
     });
     expect(mermaid.render).not.toHaveBeenCalled();
   });
@@ -172,7 +172,7 @@ describe("a section's diagram", () => {
     expect(wikiDiagramWrap(seq)).toBe(seq);
   });
 
-  it('strips external font imports, scopes inline styles to #id, and decodes Mermaid entity codes safely', () => {
+  it('strips external font imports, scopes styles and marker IDs, polishes shapes, and decodes entity codes', () => {
     const template = document.createElement('template');
     template.innerHTML = [
       '<svg id="wk-diagram-1" viewBox="0 0 200 100">',
@@ -182,6 +182,12 @@ describe("a section's diagram", () => {
       "  .mono { font-family: 'JetBrains Mono', monospace; }",
       '  svg { --_text: var(--fg); }',
       '</style>',
+      '<defs><marker id="arrowhead"><polygon points="0 0, 8 2.5, 0 5" /></marker></defs>',
+      '<g class="subgraph"><rect x="10" y="10" width="180" height="80" rx="0" ry="0" /><rect x="10" y="10" width="180" height="28" rx="0" ry="0" fill="var(--_group-hdr)" /></g>',
+      '<polyline class="edge" points="10,50 90,50" stroke-width="1" marker-end="url(#arrowhead)" />',
+      '<g class="edge-label"><rect x="30" y="35" width="40" height="30.3" rx="2" ry="2" /></g>',
+      '<g class="node" data-shape="rectangle"><rect x="20" y="40" width="60" height="36" rx="0" ry="0" stroke-width="0.75" /></g>',
+      '<g class="node" data-shape="diamond"><polygon points="100,20 120,40 100,60 80,40" stroke-width="0.75" /></g>',
       '<text>Turn #quot;stored#quot; #amp; #lt;ok#gt; #35;1</text>',
       '</svg>',
     ].join('\n');
@@ -193,6 +199,17 @@ describe("a section's diagram", () => {
     expect(css).toContain('#wk-diagram-1 text { font-family: system-ui, sans-serif; }');
     expect(css).toContain('#wk-diagram-1 .mono {');
     expect(css).toContain('#wk-diagram-1 {');
+    expect(svg.querySelector('defs marker')?.id).toBe('wk-diagram-1-arrowhead');
+    expect(svg.querySelector('polyline.edge')?.getAttribute('marker-end')).toBe('url(#wk-diagram-1-arrowhead)');
+    expect(svg.querySelector('polyline.edge')?.getAttribute('stroke-width')).toBe('1.2');
+    expect(svg.querySelector('polyline.edge')?.getAttribute('stroke-linejoin')).toBe('round');
+    expect(svg.querySelector('g.node[data-shape="rectangle"] rect')?.getAttribute('rx')).toBe('6');
+    expect(svg.querySelector('g.node[data-shape="rectangle"] rect')?.getAttribute('stroke-width')).toBe('1');
+    expect(svg.querySelector('g.node[data-shape="diamond"] polygon')?.getAttribute('stroke-width')).toBe('1');
+    expect(svg.querySelector('g.edge-label rect')?.getAttribute('height')).toBe('22.3');
+    expect(svg.querySelector('g.edge-label rect')?.getAttribute('rx')).toBe('6');
+    expect(svg.querySelector('g.subgraph > rect')?.getAttribute('rx')).toBe('8');
+    expect(svg.querySelector('g.subgraph > path')?.getAttribute('fill')).toBe('var(--_group-hdr)');
     expect(svg.querySelector('text')?.textContent).toBe('Turn "stored" & <ok> #1');
   });
 

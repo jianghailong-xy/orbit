@@ -60,9 +60,9 @@ class WikiDiagramTest {
         // Its look is the web's, line by line: the colours, beautiful-mermaid options, finish, and turn.
         val web = wikiShared("src/web/src/components/WikiDiagram.tsx").readText()
         listOf(
-            """light: { bg: '#f7f8fa', fg: '#1f2329', line: '#9aa0a8', accent: '#646a73', muted: '#646a73', surface: '#ffffff', border: '#d5d8dd' },""",
-            """dark: { bg: '#17171a', fg: '#c9ced5', line: '#6e737b', accent: '#a7adb6', muted: '#a7adb6', surface: '#25262b', border: '#3e4047' },""",
-            "{ ...c, transparent: true, padding: 16, nodeSpacing: 24, layerSpacing: 32 };",
+            """light: { bg: '#f7f8fa', fg: '#1f2329', line: '#8c95a3', accent: '#646a73', muted: '#57606a', surface: '#ffffff', border: '#cbd2dc' },""",
+            """dark: { bg: '#17171a', fg: '#d4d9e0', line: '#7d8594', accent: '#9ba3b2', muted: '#9ba3b2', surface: '#23252b', border: '#424752' },""",
+            "{ ...c, transparent: true, padding: 16, nodeSpacing: 22, layerSpacing: 28 };",
             """style.textContent.replace(/^\s*@import\s+url\([^)]*\);\s*$/gmu, '')""",
             """child.nodeValue.replace(/#(?:quot|35|lt|gt|amp);/gu,""",
             """/^flowchart LR\n/u.test(source) ? source.replace(/^flowchart LR/u, 'flowchart TB') : null;""",
