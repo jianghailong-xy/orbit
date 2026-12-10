@@ -758,14 +758,16 @@ struct ComposerView: View {
                         }
                     }
                     // Settings › Translation (6A): "Chinese → English" on the box's right while the
-                    // account translates; pressed, it opens the setting. Like the placeholder, it shows
-                    // only while the box is empty, so typed text gets the whole width.
+                    // account translates; tapping it focuses the box instead of jumping away, and
+                    // holding opens the setting. Like the placeholder, it shows only while the box is
+                    // empty, so typed text gets the whole width.
                     .padding(.trailing, showsTranslationTag ? translationTagWidth + 8 : 0)
                     .overlay(alignment: .topTrailing) {
                         if showsTranslationTag {
                             ComposerTranslationTag(language: SessionTranslation.language(app.user?.preferences),
                                                    agentLanguage: SessionTranslation.agentLanguage(app.user?.preferences),
                                                    unavailableUntil: SessionTranslation.temporarilyUnavailableUntil(app.user),
+                                                   focus: requestFocus,
                                                    open: openTranslationSettings)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { translationTagWidth = $0 }
                         }

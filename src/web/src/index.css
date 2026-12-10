@@ -10349,9 +10349,10 @@ button.chat-jump-start:hover {
 }
 /* The composer's "<Language> → <Agent language>" tag (6A), drawn the way the Apple clients draw
    theirs (ComposerTranslationTag): a quiet capsule on the empty box's first line, at its right
-   edge, which opens Settings › Translation. It shows only while the box is empty and gives the
-   line up to a suggestion — the tag is about words being typed, and the guess needs the width.
-   The field reserves its width from that line (`--composer-tag-reserve`). */
+   edge. Tapping focuses the box instead of jumping away; holding opens Settings › Translation. It
+   shows only while the box is empty and gives the line up to a suggestion — the tag is about words
+   being typed, and the guess needs the width. The field reserves its width from that line
+   (`--composer-tag-reserve`). */
 .composer-translation-tag {
   position: absolute;
   top: 12px;
@@ -10371,7 +10372,10 @@ button.chat-jump-start:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
+  cursor: text;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .composer-translation-tag:hover {
   background: var(--bg-hover-strong);

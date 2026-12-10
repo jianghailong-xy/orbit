@@ -3191,6 +3191,9 @@ function trayPictures(
 /** How long Send is held before it offers to queue the message instead (a phone has no ⌥Enter). */
 const QUEUE_OFFER_HOLD_MS = 450;
 
+/** How long the composer's translation tag is held before opening Settings › Translation. */
+const TRANSLATION_TAG_HOLD_MS = 450;
+
 /** What withdrawing a queued wake costs, said when the action asks to confirm. */
 const WAKE_WITHDRAW_CONSEQUENCE =
   "If withdrawn, this session is not woken this time, and the watch won't send it again.";
@@ -14721,6 +14724,18 @@ export function SessionComposer({
   const [composerScroll, setComposerScroll] = useState(0);
   const [queueOffer, setQueueOffer] = useState(false);
   const queueOfferRef = useRef<HTMLDivElement>(null);
+  // The press now on the translation tag, and whether it was held long enough to open Settings
+  // instead of focusing the input box.
+  const translationTagHold = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
+  const releaseTranslationTagHold = () => {
+    const hold = translationTagHold.current;
+    if (hold && !hold.fired) {
+      clearTimeout(hold.timer);
+      translationTagHold.current = null;
+    }
+  };
+  useEffect(() => () => releaseTranslationTagHold(), []);
+  const openTranslationSettings = () => navigate('/settings/general', { state: { settingsAnchor: 'translationEnabled' } });
   // The press now on Send, and whether it was held long enough to open the offer instead of sending.
   const sendHold = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const releaseSendHold = () => {
@@ -15588,7 +15603,8 @@ export function SessionComposer({
       )}
       {/* Settings › Translation is on (6A): what is typed here is translated into the agent language
           when it is sent, never while it is typed. Drawn on the empty box's first line, at its right
-          edge, as the Apple clients draw it; pressing it opens the setting. */}
+          edge, as the Apple clients draw it; tapping focuses the box instead of jumping away, and
+          holding opens the setting. */}
       {showsTranslationTag && (
         <button
           ref={translationTagRef}
@@ -15596,10 +15612,38 @@ export function SessionComposer({
           className={`composer-translation-tag${translationUnavailable ? ' is-unavailable' : ''}`}
           title={
             translationUnavailable
-              ? `${translationTagText}. The translator is failing, so a message sent now is held until you Retry or Send as written. Open Settings › Translation`
-              : 'Messages are translated before the agent gets them. Open Settings › Translation'
+              ? `${translationTagText}. The translator is failing, so a message sent now is held until you Retry or Send as written. Hold to open Settings › Translation`
+              : 'Messages are translated before the agent gets them. Hold to open Settings › Translation'
           }
-          onClick={() => navigate('/settings/general', { state: { settingsAnchor: 'translationEnabled' } })}
+          onClick={() => {
+            if (translationTagHold.current?.fired) {
+              translationTagHold.current = null;
+              return;
+            }
+            taRef.current?.focus();
+          }}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            releaseTranslationTagHold();
+            const hold = {
+              fired: false,
+              timer: setTimeout(() => {
+                hold.fired = true;
+                openTranslationSettings();
+              }, TRANSLATION_TAG_HOLD_MS),
+            };
+            translationTagHold.current = hold;
+          }}
+          onPointerUp={releaseTranslationTagHold}
+          onPointerLeave={releaseTranslationTagHold}
+          onPointerCancel={releaseTranslationTagHold}
+          onContextMenu={(e) => e.preventDefault()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openTranslationSettings();
+            }
+          }}
         >
           {translationTagText}
         </button>
