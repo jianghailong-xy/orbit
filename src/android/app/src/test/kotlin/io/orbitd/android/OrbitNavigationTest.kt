@@ -170,6 +170,32 @@ class OrbitNavigationTest {
         assertEquals(OrbitRoute(Destination.PROJECT, publicId, origin = Origin.EXTERNAL), projectRoot(publicId, DirectoryData(), null, Origin.EXTERNAL))
     }
 
+    /** A drawer project row opens its coordinator conversation directly as the project destination's root when held,
+     * falling back to its sessions page when no coordinator is loaded yet. */
+    @Test fun aDrawerProjectRowOpensItsCoordinatorConversationAtRoot() {
+        val workspaces = listOf(DirectoryWorkspace("w2", "Beta", "r1", position = 1), DirectoryWorkspace("w1", "Alpha", "r1", position = 0))
+        val coordinator = DirectorySession("c1", agentId = "w2",
+            projectMembership = SessionProjectMembership(uuid, role = "COORDINATOR"))
+        val member = DirectorySession("m1", agentId = "w1", projectMembership = SessionProjectMembership(uuid, role = "TASK"))
+        val data = DirectoryData(workspaces = workspaces, sessions = mapOf("open" to listOf(member, coordinator)))
+
+        val root = projectDrawerRoot(publicId, data, "w1")
+        assertEquals(OrbitRoute(Destination.SESSION, "c1", "w2", origin = Origin.DRAWER), root)
+        val nav = OrbitNavigation().bindAccount("server|user").select(projectDestination(publicId), root)
+        assertFalse(nav.canGoBack)
+        assertEquals(projectDestination(publicId), nav.section)
+
+        // Swapping to another member from the project sessions sheet keeps the drawer destination at root.
+        val swapped = nav.replaceTop(OrbitRoute(Destination.SESSION, "m1", "w1", origin = Origin.LIST))
+        assertFalse(swapped.canGoBack)
+        assertEquals("m1", swapped.current.id)
+
+        // Without a coordinator in memory, falls back to the project's sessions page with Origin.DRAWER.
+        val noCoordinator = data.copy(sessions = mapOf("open" to listOf(member)))
+        assertEquals(OrbitRoute(Destination.PROJECT_SESSIONS, publicId, "w2", origin = Origin.DRAWER),
+            projectDrawerRoot(publicId, noCoordinator, "w2"))
+    }
+
     /** A05-3: a session completed or moved to Trash from its own page leaves the stack, in either spelling of its id
      * (iOS `NavState.removeConsole`); a stack it is not on stays as it is. */
     @Test fun aSessionLeavingItsPageLeavesTheStack() {
