@@ -660,7 +660,7 @@ func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan 
 		s.enqueueLocked(wire)
 	}
 	if s.writeBehind.Load() {
-		if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: 0, Body: &struct{}{}}); err == nil {
+		if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: 0, Seq: batchLevel, Body: &struct{}{}}); err == nil {
 			s.enqueueLocked(wire)
 		}
 		var drainIDs []uint64
@@ -886,7 +886,7 @@ func (s *Server) reader(st *stream) {
 
 func mutating(m *Message) bool {
 	switch m.Op {
-	case OpWrite, OpCreate, OpMkdir, OpSymlink, OpUnlink, OpRmdir, OpRename, OpSetattr:
+	case OpWrite, OpCreate, OpMkdir, OpSymlink, OpUnlink, OpRmdir, OpRename, OpSetattr, OpBulkwrite, OpBulkunlink:
 		return true
 	case OpOpen:
 		return m.Body.(*RequestBody).OpenTruncate
@@ -919,6 +919,18 @@ func checkNames(m *Message) error {
 	case OpBulkread:
 		for _, n := range b.Names {
 			if err := bad(n.Name); err != nil {
+				return err
+			}
+		}
+	case OpBulkwrite:
+		for _, p := range b.Puts {
+			if err := bad(p.Name); err != nil {
+				return err
+			}
+		}
+	case OpBulkunlink:
+		for _, u := range b.Unlinks {
+			if err := bad(u.Name); err != nil {
 				return err
 			}
 		}
@@ -982,6 +994,10 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 	s.ids.noteFloor(m.Floor)
 	if err := checkNames(m); err != nil {
 		return err
+	}
+	if bulkOp(m.Op) && !s.writeBehind.Load() {
+		// A batch is the write-behind journal's (W4): the runner never said it takes one here.
+		return newProtocolError(ProtoUnknownOp, "a batch of op %d on a mount without write-behind", m.Op)
 	}
 	select {
 	case s.lim.slots <- struct{}{}:
@@ -1088,6 +1104,11 @@ func (s *Server) tokens(ctx context.Context, m *Message) error {
 			return err
 		}
 		return s.lim.wrote(ctx, len(b.Data))
+	case OpBulkwrite, OpBulkunlink: // the ops bucket counts per file (§4, as amended for W4)
+		if err := s.lim.ops.take(ctx, float64(bulkEntries(m))); err != nil {
+			return err
+		}
+		return s.lim.wrote(ctx, bulkBytes(b))
 	}
 	return s.lim.ops.take(ctx, 1)
 }
@@ -1158,7 +1179,9 @@ func (s *Server) mutWorker() {
 func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time) {
 	finish := func(body *ReplyBody) {
 		errno := Errno(body.Errno)
-		if errno != OK {
+		if bulkOp(m.Op) {
+			s.recordBulkRefusals(m, body)
+		} else if errno != OK {
 			s.recordRefusal(m, errno)
 		}
 		wire := s.encodeReply(m, body, false)
@@ -1194,6 +1217,8 @@ func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time)
 		return
 	}
 	switch m.Op {
+	case OpBulkwrite, OpBulkunlink: // entry by entry, each under the view as it would be alone
+		finish(s.applyBulk(m, computed))
 	case OpUnlink, OpRmdir, OpRename: // their replies carry nothing the daemon keeps
 		finish(s.perform(ctx, m, computed))
 	default:

@@ -85,6 +85,10 @@ func opName(op uint16) string {
 		return "setattr"
 	case OpOpen:
 		return "truncate"
+	case OpBulkwrite:
+		return "create"
+	case OpBulkunlink:
+		return "unlink"
 	default:
 		return fmt.Sprintf("op-%d", op)
 	}
@@ -172,7 +176,7 @@ func (s *Server) enableWriteBehind() {
 	s.ids.setWindow(WriteBehindIDWindow)
 	s.mu.Lock()
 	if s.cur != nil && !s.ended {
-		if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: 0, Body: &struct{}{}}); err == nil {
+		if wire, err := EncodeMessage(&Message{Type: MsgTypeDrain, ID: 0, Seq: batchLevel, Body: &struct{}{}}); err == nil {
 			s.enqueueLocked(wire)
 		}
 	}

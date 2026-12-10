@@ -57,6 +57,10 @@ const (
 	opFsync    = 17
 	opFsyncdir = 18
 	opStatfs   = 19
+	// Write-behind batches (fuse-optimization plan W4, amendment 2026-12-10): only between a daemon
+	// and a runner that both run write-behind, and only after the runner's DRAIN(0) said so.
+	opBulkwrite  = 20
+	opBulkunlink = 21
 )
 
 // Header flags (contract §2).
@@ -76,25 +80,26 @@ const (
 	maxReadSize      = 1 << 20
 	maxPathParts     = 64
 	maxBulkNames     = 256
-	idTableWindow    = 128  // §6.4.2 of the plan (baseline v1)
-	idTableWindowWB  = 2048 // W3 write-behind id window (amendment 2026-12-10)
-	maxWaitingPings  = 16   // §4 of the plan
-	errnoStale       = 116 // ESTALE
+	maxBulkWriteFile = 256 << 10 // one BULKWRITE file's data (W4)
+	idTableWindow    = 128       // §6.4.2 of the plan (baseline v1)
+	idTableWindowWB  = 2048      // W3 write-behind id window (amendment 2026-12-10)
+	maxWaitingPings  = 16        // §4 of the plan
+	errnoStale       = 116       // ESTALE
 )
 
 // Protocol error codes (contract §8).
 const (
-	protoBadVersion     = "BAD_VERSION"
-	protoUnknownType    = "UNKNOWN_TYPE"
-	protoUnknownOp      = "UNKNOWN_OP"
-	protoMalformedPath  = "MALFORMED_PATH"
-	protoMalformed      = "MALFORMED"
-	protoIDBelowFloor   = "ID_BELOW_FLOOR"
+	protoBadVersion       = "BAD_VERSION"
+	protoUnknownType      = "UNKNOWN_TYPE"
+	protoUnknownOp        = "UNKNOWN_OP"
+	protoMalformedPath    = "MALFORMED_PATH"
+	protoMalformed        = "MALFORMED"
+	protoIDBelowFloor     = "ID_BELOW_FLOOR"
 	protoIDDigestMismatch = "ID_DIGEST_MISMATCH"
-	protoIDWindowFull   = "ID_WINDOW_FULL"
-	protoIDSkipped      = "ID_SKIPPED"
-	protoSecondTree     = "SECOND_TREE"
-	protoPingOverflow   = "PING_OVERFLOW"
+	protoIDWindowFull     = "ID_WINDOW_FULL"
+	protoIDSkipped        = "ID_SKIPPED"
+	protoSecondTree       = "SECOND_TREE"
+	protoPingOverflow     = "PING_OVERFLOW"
 )
 
 // A protocolError is a violation of the contract that ends the mount (contract §8).
@@ -103,7 +108,9 @@ type protocolError struct {
 	text string
 }
 
-func (e *protocolError) Error() string { return fmt.Sprintf("mount protocol error %s: %s", e.code, e.text) }
+func (e *protocolError) Error() string {
+	return fmt.Sprintf("mount protocol error %s: %s", e.code, e.text)
+}
 
 func protoErr(code, format string, args ...any) *protocolError {
 	return &protocolError{code: code, text: fmt.Sprintf(format, args...)}
@@ -125,11 +132,11 @@ const (
 
 // BULKREAD outcomes (contract §6.4).
 const (
-	bulkServed         = 0
-	bulkChanged        = 1
-	bulkTooLarge       = 2
-	bulkNotServedFile  = 3
-	bulkPrefetchEmpty  = 4
+	bulkServed        = 0
+	bulkChanged       = 1
+	bulkTooLarge      = 2
+	bulkNotServedFile = 3
+	bulkPrefetchEmpty = 4
 )
 
 // SETATTR time kinds (contract §6.3).
@@ -156,11 +163,11 @@ type mountFileID struct {
 }
 
 type mountGeneration struct {
-	ID       mountFileID
-	Size     uint64
-	Mtime    int64
-	Ctime    int64
-	Settled  bool
+	ID      mountFileID
+	Size    uint64
+	Mtime   int64
+	Ctime   int64
+	Settled bool
 }
 
 type mountAttrs struct {
@@ -218,26 +225,55 @@ type bulkName struct {
 // requestBody holds every op's fields; the encoder and decoder use the ones the op defines
 // (contract §6.3).
 type requestBody struct {
-	Path, Parent, ToParent       mountPath
-	Name, ToName                 string
-	ID                           mountFileID
-	Offset                       uint64
-	Size                         uint32
-	Data                         []byte
-	Append, Truncate, Exclusive  bool
-	OpenTruncate                 bool
-	Mode                         uint32
-	Target                       string
-	Names                        []bulkName
-	Flags                        uint32
-	Valid                        uint32
-	SetSize                      uint64
-	SetMode                      uint32
-	AtimeKind                    uint8
-	Atime                        int64
-	MtimeKind                    uint8
-	Mtime                        int64
-	Datasync                     bool
+	Path, Parent, ToParent      mountPath
+	Name, ToName                string
+	ID                          mountFileID
+	Offset                      uint64
+	Size                        uint32
+	Data                        []byte
+	Append, Truncate, Exclusive bool
+	OpenTruncate                bool
+	Mode                        uint32
+	Target                      string
+	Names                       []bulkName
+	Flags                       uint32
+	Valid                       uint32
+	SetSize                     uint64
+	SetMode                     uint32
+	AtimeKind                   uint8
+	Atime                       int64
+	MtimeKind                   uint8
+	Mtime                       int64
+	Datasync                    bool
+	Puts                        []bulkPut    // BULKWRITE
+	Unlinks                     []bulkUnlink // BULKUNLINK
+}
+
+// A bulkPut is one file of a BULKWRITE (W4): a new file's CREATE, its data from offset 0 and the
+// SETATTR the daemon folded into it, applied by the runner in that order with every check.
+type bulkPut struct {
+	Name                 string
+	Mode                 uint32
+	Exclusive, Truncate  bool
+	Valid                uint32 // mode, atime and mtime bits only
+	SetMode              uint32
+	AtimeKind, MtimeKind uint8
+	Atime, Mtime         int64
+	Data                 []byte
+}
+
+// A bulkUnlink is one name of a BULKUNLINK (W4).
+type bulkUnlink struct {
+	Name string
+	ID   mountFileID
+}
+
+// A bulkEntryResult is one entry's result in a BULKWRITE or BULKUNLINK reply: an errno, and for a
+// written file the attributes and generation it was left with.
+type bulkEntryResult struct {
+	Errno uint32
+	Attrs *mountAttrs
+	Gen   *mountGeneration
 }
 
 type bulkResult struct {
@@ -268,18 +304,19 @@ type pathEntry struct {
 
 type replyBody struct {
 	Errno     uint32
-	Entry     *mountProtoEntry    // LOOKUP; also ESTALE replies that carry what the runner saw
-	Attrs     *mountAttrs    // GETATTR, OPEN, CREATE, MKDIR, SYMLINK, SETATTR
-	Gen       *mountGeneration // GETATTR, OPEN, READ, CREATE, SETATTR; READ: the generation read under
-	Target    string         // READLINK
-	Data      []byte         // READ
-	Count     uint32         // WRITE
-	GenBefore mountGeneration // WRITE
-	GenAfter  mountGeneration // WRITE
-	Tree      []pathEntry    // TREE chunks (path-carrying entries)
-	Entries   []mountProtoEntry   // LISTDIR chunks
-	Bulk      []bulkResult   // BULKREAD
-	Statfs    *statfsBody    // STATFS
+	Entry     *mountProtoEntry  // LOOKUP; also ESTALE replies that carry what the runner saw
+	Attrs     *mountAttrs       // GETATTR, OPEN, CREATE, MKDIR, SYMLINK, SETATTR
+	Gen       *mountGeneration  // GETATTR, OPEN, READ, CREATE, SETATTR; READ: the generation read under
+	Target    string            // READLINK
+	Data      []byte            // READ
+	Count     uint32            // WRITE
+	GenBefore mountGeneration   // WRITE
+	GenAfter  mountGeneration   // WRITE
+	Tree      []pathEntry       // TREE chunks (path-carrying entries)
+	Entries   []mountProtoEntry // LISTDIR chunks
+	Bulk      []bulkResult      // BULKREAD
+	Statfs    *statfsBody       // STATFS
+	Results   []bulkEntryResult // BULKWRITE, BULKUNLINK: one per entry, in the request's order
 }
 
 type changeItem struct {
@@ -319,7 +356,7 @@ type proveBody struct {
 }
 
 type acceptBody struct {
-	Macr         [32]byte
+	Macr          [32]byte
 	HighestIDSeen uint64
 }
 
@@ -615,7 +652,7 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 		return nil, protoErr(protoUnknownType, "a type of %d is unknown", typ)
 	}
 	if typ == msgTypeRequest || typ == msgTypeReply {
-		if op < opTree || op > opStatfs {
+		if op < opTree || op > opBulkunlink {
 			return nil, protoErr(protoUnknownOp, "an op of %d is unknown", op)
 		}
 	} else if op != 0 {
@@ -700,7 +737,6 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 	}
 	return m, nil
 }
-
 
 func decodeOpenBody(c *cursor) (*openBody, error) {
 	b := &openBody{}
@@ -1106,6 +1142,85 @@ func decodeRequestBody(c *cursor, op uint16) (*requestBody, error) {
 		if b.Mtime, err = c.i64("mtime"); err != nil {
 			return nil, err
 		}
+	case opBulkwrite:
+		if b.Path, err = c.path(); err != nil {
+			return nil, err
+		}
+		n, err := bulkCount(c, "bulkwrite")
+		if err != nil {
+			return nil, err
+		}
+		for i := 0; i < n; i++ {
+			var p bulkPut
+			if p.Name, err = c.u8str("bulkwrite name"); err != nil {
+				return nil, err
+			}
+			if err = checkComponent(p.Name); err != nil {
+				return nil, err
+			}
+			if p.Mode, err = c.u32("mode"); err != nil {
+				return nil, err
+			}
+			if p.Exclusive, err = c.boolByte("exclusive"); err != nil {
+				return nil, err
+			}
+			if p.Truncate, err = c.boolByte("truncate"); err != nil {
+				return nil, err
+			}
+			if p.Valid, err = c.u32("valid mask"); err != nil {
+				return nil, err
+			}
+			if p.Valid&^(uint32(setattrMode)|uint32(setattrAtime)|uint32(setattrMtime)) != 0 {
+				return nil, protoErr(protoMalformed, "unknown bulkwrite valid bits %#x", p.Valid)
+			}
+			if p.SetMode, err = c.u32("mode"); err != nil {
+				return nil, err
+			}
+			if p.AtimeKind, err = timeKind(c, "atime"); err != nil {
+				return nil, err
+			}
+			if p.Atime, err = c.i64("atime"); err != nil {
+				return nil, err
+			}
+			if p.MtimeKind, err = timeKind(c, "mtime"); err != nil {
+				return nil, err
+			}
+			if p.Mtime, err = c.i64("mtime"); err != nil {
+				return nil, err
+			}
+			size, err := c.u32("bulkwrite data length")
+			if err != nil {
+				return nil, err
+			}
+			if size > maxBulkWriteFile {
+				return nil, protoErr(protoMalformed, "a bulkwrite file of %d bytes is over %d", size, maxBulkWriteFile)
+			}
+			if p.Data, err = c.take(int(size), "bulkwrite data"); err != nil {
+				return nil, err
+			}
+			b.Puts = append(b.Puts, p)
+		}
+	case opBulkunlink:
+		if b.Path, err = c.path(); err != nil {
+			return nil, err
+		}
+		n, err := bulkCount(c, "bulkunlink")
+		if err != nil {
+			return nil, err
+		}
+		for i := 0; i < n; i++ {
+			var u bulkUnlink
+			if u.Name, err = c.u8str("bulkunlink name"); err != nil {
+				return nil, err
+			}
+			if err = checkComponent(u.Name); err != nil {
+				return nil, err
+			}
+			if u.ID, err = c.fileid(); err != nil {
+				return nil, err
+			}
+			b.Unlinks = append(b.Unlinks, u)
+		}
 	case opFsync, opFsyncdir:
 		if b.Path, err = c.path(); err != nil {
 			return nil, err
@@ -1118,6 +1233,18 @@ func decodeRequestBody(c *cursor, op uint16) (*requestBody, error) {
 		}
 	}
 	return b, nil
+}
+
+// bulkCount reads a BULKWRITE or BULKUNLINK count: 1 to 256 entries (W4).
+func bulkCount(c *cursor, what string) (int, error) {
+	n, err := c.u16(what + " count")
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 || n > maxBulkNames {
+		return 0, protoErr(protoMalformed, "a %s of %d entries is outside 1 to %d", what, n, maxBulkNames)
+	}
+	return int(n), nil
 }
 
 func timeKind(c *cursor, what string) (uint8, error) {
@@ -1272,6 +1399,29 @@ func decodeReplyBody(c *cursor, op uint16) (*replyBody, error) {
 				return nil, err
 			}
 			b.Gen = &g
+		}
+	case opBulkwrite, opBulkunlink:
+		n, err := bulkCount(c, "bulk reply")
+		if err != nil {
+			return nil, err
+		}
+		for i := 0; i < n; i++ {
+			var r bulkEntryResult
+			if r.Errno, err = c.u32("entry errno"); err != nil {
+				return nil, err
+			}
+			if r.Errno == 0 && op == opBulkwrite {
+				a, err := c.attrs()
+				if err != nil {
+					return nil, err
+				}
+				g, err := c.generation()
+				if err != nil {
+					return nil, err
+				}
+				r.Attrs, r.Gen = &a, &g
+			}
+			b.Results = append(b.Results, r)
 		}
 	case opUnlink, opRmdir, opRename, opFsync, opFsyncdir:
 		// empty success bodies
@@ -1518,6 +1668,30 @@ func encodeRequestBody(w *writer, op uint16, b *requestBody) {
 		w.i64(b.Atime)
 		w.u8(b.MtimeKind)
 		w.i64(b.Mtime)
+	case opBulkwrite:
+		w.path(b.Path)
+		w.u16(uint16(len(b.Puts)))
+		for _, p := range b.Puts {
+			w.u8str(p.Name)
+			w.u32(p.Mode)
+			w.boolByte(p.Exclusive)
+			w.boolByte(p.Truncate)
+			w.u32(p.Valid)
+			w.u32(p.SetMode)
+			w.u8(p.AtimeKind)
+			w.i64(p.Atime)
+			w.u8(p.MtimeKind)
+			w.i64(p.Mtime)
+			w.u32(uint32(len(p.Data)))
+			w.raw(p.Data)
+		}
+	case opBulkunlink:
+		w.path(b.Path)
+		w.u16(uint16(len(b.Unlinks)))
+		for _, u := range b.Unlinks {
+			w.u8str(u.Name)
+			w.fileid(u.ID)
+		}
 	case opFsync, opFsyncdir:
 		w.path(b.Path)
 		w.fileid(b.ID)
@@ -1593,6 +1767,18 @@ func encodeReplyBody(w *writer, op uint16, b *replyBody) error {
 		w.attrs(*b.Attrs)
 		if b.Gen != nil {
 			w.generation(*b.Gen)
+		}
+	case opBulkwrite, opBulkunlink:
+		w.u16(uint16(len(b.Results)))
+		for _, r := range b.Results {
+			w.u32(r.Errno)
+			if r.Errno == 0 && op == opBulkwrite {
+				if r.Attrs == nil || r.Gen == nil {
+					return fmt.Errorf("a BULKWRITE entry lacks attributes or generation")
+				}
+				w.attrs(*r.Attrs)
+				w.generation(*r.Gen)
+			}
 		}
 	case opUnlink, opRmdir, opRename, opFsync, opFsyncdir:
 	case opStatfs:

@@ -437,6 +437,10 @@ func mountOpName(v uint16) string {
 		return "FSYNCDIR"
 	case OpStatfs:
 		return "STATFS"
+	case OpBulkwrite:
+		return "BULKWRITE"
+	case OpBulkunlink:
+		return "BULKUNLINK"
 	}
 	return "UNKNOWN"
 }
@@ -501,6 +505,9 @@ func checkExpect(t *testing.T, m *Message, ex vectorExpect) {
 		switch b := m.Body.(type) {
 		case *RequestBody:
 			data = b.Data
+			for _, p := range b.Puts {
+				data = append(data, p.Data...)
+			}
 		case *ReplyBody:
 			data = b.Data
 		}
@@ -544,6 +551,11 @@ func firstGeneration(m *Message) (Generation, bool) {
 	case *ReplyBody:
 		if b.Gen != nil {
 			return *b.Gen, true
+		}
+		for _, r := range b.Results {
+			if r.Gen != nil {
+				return *r.Gen, true
+			}
 		}
 		for _, e := range b.Entries {
 			if e.Kind == EntryServed {

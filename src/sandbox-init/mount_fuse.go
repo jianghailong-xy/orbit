@@ -122,6 +122,9 @@ func (d *mountDaemon) release(fh uint64) {
 	}
 	h.n.open--
 	h.released = true
+	if h.n.open == 0 && h.n.put != nil {
+		defer d.pumpJournal() // a put held while its file was open may go now (W4)
+	}
 	d.dropHeld(h)
 	d.cache.treeBytes -= h.dirBytes
 	delete(d.handles, fh)

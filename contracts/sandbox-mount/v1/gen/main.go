@@ -159,6 +159,8 @@ const (
 	opFsync    = 17
 	opFsyncdir = 18
 	opStatfs   = 19
+	opBulkwrite  = 20
+	opBulkunlink = 21
 )
 
 const (
@@ -172,6 +174,7 @@ var opNames = map[int]string{
 	opWrite: "WRITE", opCreate: "CREATE", opMkdir: "MKDIR", opSymlink: "SYMLINK",
 	opUnlink: "UNLINK", opRmdir: "RMDIR", opRename: "RENAME", opSetattr: "SETATTR",
 	opFsync: "FSYNC", opFsyncdir: "FSYNCDIR", opStatfs: "STATFS",
+	opBulkwrite: "BULKWRITE", opBulkunlink: "BULKUNLINK",
 }
 
 var typeNames = map[int]string{
@@ -640,6 +643,60 @@ func main() {
 		typeRequest, opUnlink, 0, 16, 16, 0, b, nil)
 	addReply("reply-unlink", "REPLY UNLINK: empty success body.", 0, opUnlink, 0, 16, &buf{}, nil)
 
+	// REQUEST / REPLY BULKWRITE (W4 amendment 2026-12-10): two new files of one directory, the second
+	// with a folded SETATTR (a mode and a literal mtime); the reply refuses the first.
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(2)
+	b.u8str("a.txt")
+	b.u32(0o100644)
+	b.u8(0) // exclusive
+	b.u8(1) // truncate
+	b.u32(0)
+	b.u32(0)
+	b.u8(0)
+	b.i64(0)
+	b.u8(0)
+	b.i64(0)
+	b.u32(5)
+	b.raw([]byte("hello"))
+	b.u8str("b.sh")
+	b.u32(0o100644)
+	b.u8(1) // exclusive
+	b.u8(0)
+	b.u32(0x2 | 0x8) // mode | mtime
+	b.u32(0o755)
+	b.u8(0)
+	b.i64(0)
+	b.u8(1) // mtime: a time
+	b.i64(1700000500_000000000)
+	b.u32(0)
+	add("request-bulkwrite", "REQUEST BULKWRITE: a directory and up to 256 new files, each with CREATE's mode and flags, a folded SETATTR (valid mask of mode, atime and mtime) and its data from offset 0 (README, amendment W4).",
+		typeRequest, opBulkwrite, 0, 22, 22, 0, b, &expectVec{DataBytes: 5})
+	b = &buf{}
+	b.u16(2)
+	b.u32(13) // EACCES
+	b.u32(0)
+	b.attrs(fileAttrs(0o100755, 1, 0))
+	b.gen(unsettledGen(0x801, 1010, 0))
+	addReply("reply-bulkwrite", "REPLY BULKWRITE: one result per file in the request's order: an errno, and for a written file its attributes and generation.", 0, opBulkwrite, 0, 22, b, &expectVec{Settled: boolp(false)})
+
+	// REQUEST / REPLY BULKUNLINK (W4 amendment 2026-12-10)
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(2)
+	b.u8str("old.go")
+	b.fileid(fidA)
+	b.u8str("older.go")
+	b.fileid(fidB)
+	add("request-bulkunlink", "REQUEST BULKUNLINK: a directory and up to 256 names, each with the target's expected file id (README, amendment W4).",
+		typeRequest, opBulkunlink, 0, 23, 23, 0, b, nil)
+	b = &buf{}
+	b.u16(2)
+	b.u32(0)
+	b.u32(2) // ENOENT
+	addReply("reply-bulkunlink", "REPLY BULKUNLINK: one errno per name in the request's order.", 0, opBulkunlink, 0, 23, b, nil)
+
 	// REQUEST / REPLY RMDIR
 	b = &buf{}
 	b.path([]string{"pkg"})
@@ -834,8 +891,8 @@ func main() {
 	unk[0] = 99
 	addErr("unknown-type", "UNKNOWN_TYPE", unk)
 
-	// UNKNOWN_OP: a REQUEST with op 20 — how a hostile daemon's LINK arrives (README §4).
-	addErr("unknown-op-link", "UNKNOWN_OP", msg(typeRequest, 20, 0, 30, 30, 46, &buf{}))
+	// UNKNOWN_OP: a REQUEST with op 22 — how a hostile daemon's LINK arrives (README §4).
+	addErr("unknown-op-link", "UNKNOWN_OP", msg(typeRequest, 22, 0, 30, 30, 46, &buf{}))
 
 	// MALFORMED_PATH: a component "..".
 	b = &buf{}
@@ -851,6 +908,30 @@ func main() {
 	}
 	b.fileid(fidA)
 	addErr("malformed-path-count", "MALFORMED", msg(typeRequest, opGetattr, 0, 32, 32, 46, b))
+
+	// MALFORMED: a BULKUNLINK of no names (a batch carries 1 to 256 entries, W4).
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(0)
+	addErr("malformed-bulk-empty", "MALFORMED", msg(typeRequest, opBulkunlink, 0, 33, 33, 46, b))
+
+	// MALFORMED: a BULKWRITE file over 256 KiB (W4).
+	b = &buf{}
+	b.path([]string{"pkg"})
+	b.u16(1)
+	b.u8str("big.bin")
+	b.u32(0o100644)
+	b.u8(0)
+	b.u8(0)
+	b.u32(0)
+	b.u32(0)
+	b.u8(0)
+	b.i64(0)
+	b.u8(0)
+	b.i64(0)
+	b.u32(256<<10 + 1)
+	b.raw(make([]byte, 256<<10+1))
+	addErr("malformed-bulkwrite-file", "MALFORMED", msg(typeRequest, opBulkwrite, 0, 34, 34, 46, b))
 
 	// Id-table scenarios (README §8, plan §6.4.2).
 	scen := func(name, code string, floor, highest uint64, tableN int, incoming uint64, sameDigest bool) {

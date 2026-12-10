@@ -35,6 +35,18 @@ and turn-end commit), the runner sends `DRAIN` with a nonzero `id`; the daemon r
 `id` once every journalled mutation present at receipt has received its runner `REPLY`. One vector was added (`drain`);
 every other layout is byte-identical.
 
+**Amendment 2026-12-10 (fuse-optimization plan W4): batches.** Two mutating ops are added, used only under
+write-behind: **BULKWRITE** (op **20**) carries up to 256 new files of one directory, each a CREATE with its data
+from offset 0 (at most 256 KiB a file) and the SETATTR the daemon folded into it (mode, atime and mtime; a size is
+folded into the data); **BULKUNLINK** (op **21**) carries up to 256 names of one directory, each with its expected file
+id. The runner applies a batch entry by entry, in order, with every check a single CREATE, WRITE, SETATTR or UNLINK
+gets, and answers one result per entry; a batch is not atomic, and one id (one id-table entry) covers the whole
+batch. A runner that accepts them says so by setting the header's `seq` to **2** on the `DRAIN` with `id = 0` that
+enables write-behind (a W3 runner sends 0, and a W3 daemon does not read it); a daemon sends neither op to a runner
+that has not. Six vectors were added (`request-bulkwrite`, `reply-bulkwrite`, `request-bulkunlink`,
+`reply-bulkunlink`, and the protocol errors `malformed-bulk-empty` and `malformed-bulkwrite-file`); the
+`unknown-op-link` vector moved from op 20 to op 22. Every other layout is byte-identical.
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:
@@ -97,7 +109,7 @@ Any other value is `UNKNOWN_TYPE`.
 
 ## 4. Operations (§6.3.5)
 
-Nineteen, and nothing else:
+Twenty-one, and nothing else:
 
 | Value | Op | Mutating | Value | Op | Mutating |
 | --- | --- | --- | --- | --- | --- |
@@ -110,10 +122,11 @@ Nineteen, and nothing else:
 | 7 | READ | no | 17 | FSYNC | no |
 | 8 | BULKREAD | no | 18 | FSYNCDIR | no |
 | 9 | WRITE | yes | 19 | STATFS | no |
-| 10 | CREATE | yes | | | |
+| 10 | CREATE | yes | 20 | BULKWRITE (W4) | yes |
+| | | | 21 | BULKUNLINK (W4) | yes |
 
 Any other op value on REQUEST or REPLY is `UNKNOWN_OP`. The runner has no LINK operation (§6.3.4): a hostile
-daemon's LINK arrives as an op code outside 1–19 and ends the mount through this rule (§6.4.6).
+daemon's LINK arrives as an op code outside 1–21 and ends the mount through this rule (§6.4.6).
 
 ## 5. Shared encodings
 
@@ -225,6 +238,8 @@ makes the object (§6.3.3).
 | SETATTR | path; fileid; valid u32 (bit 0 size, bit 1 mode, bit 2 atime, bit 3 mtime); size u64; mode u32; atime: kind u8 (1 a time, 2 "now") then i64; mtime: kind u8 then i64. Fields the mask does not name carry zero |
 | FSYNC, FSYNCDIR | path; fileid; datasync u8 |
 | STATFS | empty |
+| BULKWRITE | directory path; count u16 (1–256); then per file: name; mode u32; exclusive u8; truncate u8 (as CREATE); valid u32 (bit 1 mode, bit 2 atime, bit 3 mtime; no size); mode u32; atime: kind u8 then i64; mtime: kind u8 then i64 (as SETATTR); data length u32 (≤ 256 KiB); the data, written from offset 0 |
+| BULKUNLINK | directory path; count u16 (1–256); then per name: name; fileid of the target |
 
 ### 6.4 REPLY bodies, per op
 
@@ -247,6 +262,8 @@ name empty), so the daemon can refresh the node (§6.3.7); on every other op EST
 | MKDIR, SYMLINK | attributes; then, to a daemon that announced `mkdir-generation`, the new object's generation (amendment 2026-12-10) |
 | UNLINK, RMDIR, RENAME | empty |
 | SETATTR | attributes; generation |
+| BULKWRITE | count u16 (the request's), then per file in its order: errno u32; on 0, the attributes and generation the file was left with |
+| BULKUNLINK | count u16 (the request's), then per name in its order: errno u32 |
 | FSYNC, FSYNCDIR | empty |
 | STATFS | blocks u64; free blocks u64; files u64; free files u64; name limit u32 |
 
@@ -315,9 +332,9 @@ stream is up, and logs why (§6.3.2, §6.4.2, §4). The codes:
 | --- | --- |
 | BAD_VERSION | version is not 1 (§6.3.2) |
 | UNKNOWN_TYPE | a type outside §3 |
-| UNKNOWN_OP | an op outside 1–19 on REQUEST or REPLY (a LINK included; §6.4.6) |
+| UNKNOWN_OP | an op outside 1–21 on REQUEST or REPLY (a LINK included; §6.4.6) |
 | MALFORMED_PATH | a component `.`, `..`, empty, or holding `/` or NUL (§3.3, E35) |
-| MALFORMED | a message that cannot be parsed, a field out of range (a path over 64 components, a BULKREAD over 256 names, a READ over 1 MiB, WRITE data over max_write, unknown flag bits, nonzero reserved bytes), or a message over 1 MiB + 64 KiB (§6.3.2) |
+| MALFORMED | a message that cannot be parsed, a field out of range (a path over 64 components, a BULKREAD over 256 names, a BULKWRITE or BULKUNLINK of no entries or over 256, a BULKWRITE file over 256 KiB, a READ over 1 MiB, WRITE data over max_write, unknown flag bits, nonzero reserved bytes), or a message over 1 MiB + 64 KiB (§6.3.2) |
 | ID_BELOW_FLOOR | a mutating request id below the daemon's floor (§6.4.2 rule 1) |
 | ID_DIGEST_MISMATCH | an id in the runner's table with a different request digest (§6.4.2 rule 3) |
 | ID_WINDOW_FULL | a new mutating id while the table holds 128 entries (§6.4.2) |
