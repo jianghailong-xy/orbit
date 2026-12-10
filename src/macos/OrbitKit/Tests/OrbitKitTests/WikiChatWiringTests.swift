@@ -156,12 +156,13 @@ final class WikiChatWiringTests: XCTestCase {
                             "private var collapsedGrabberBar: some View {", "onExpand?()"],
                     "header visibility and collapsed grabber bar")
         let head = try slice(panel, from: "private var head: some View {", to: "private var historyTitle: some View {")
-        assertOrder(head, ["if compact {",
-                           "headButton(\"square.and.pencil\", WikiChatCopy.newChat,",
-                           "disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {",
-                           "chat.newChat()",
-                           "} else {",
-                           "headButton(\"plus\", WikiChatCopy.newChat) { chat.newChat() }"],
+        let newChatBranch = try slice(head, from: "Spacer(minLength: 8)", to: "if chat.origin != .drive {")
+        assertOrder(newChatBranch, ["if compact {",
+                                    "headButton(\"square.and.pencil\", WikiChatCopy.newChat,",
+                                    "disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {",
+                                    "chat.newChat()",
+                                    "} else {",
+                                    "headButton(\"plus\", WikiChatCopy.newChat) { chat.newChat() }"],
                     "compact expanded New Session button")
         let menu = try slice(panel, from: "private var historyMenu: some View {", to: "private func headButton(")
         XCTAssertTrue(menu.contains("Image(systemName: \"chevron.down\")"), "compact switcher displays its chevron")
