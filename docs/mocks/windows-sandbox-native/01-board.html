@@ -14,10 +14,10 @@
   .b-grid { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 14px 18px; align-items: start; }
   .b-grid > .b-plat { font-weight: 700; padding-top: 30px; }
   .b-grid > .b-head { font-weight: 700; color: #6b7280; font-size: 13px; }
-  .b-fig { margin: 0; background: #fff; border: 1px solid #d5d8de; border-radius: 10px; padding: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .b-fig { margin: 0; background: #fff; border: 1px solid #d5d8de; border-radius: 10px; padding: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
   .b-fig img { display: block; border-radius: 6px; border: 1px solid #e5e7eb; }
   .b-fig img.b-phone { width: 270px; }
-  .b-fig img.b-mac { width: 600px; }
+  .b-fig img.b-mac { width: 100%; }
   .b-fig .b-miss { color: #9ca3af; font-size: 13px; padding: 30px 10px; }
   .b-notes { margin: 12px 0 0; padding-left: 22px; max-width: 1300px; }
   .b-notes li { margin: 3px 0; }
@@ -122,12 +122,13 @@
     <p>Web 的“排队”那条卡片（沙箱还在排队就被删）对 Windows 没改，仍写 <code>Sandbox deleted · Left queue · deleted</code>。方案 A：原生端照抄 Web（一字不差）。方案 B：Web 和原生一起改成 <code>Stopped … · files deleted</code>。<span class="b-rec">建议 A</span>：排队的沙箱从没开过机，“deleted”就是事实；四端一致。</p>
   </div>
   <div class="b-q">
-    <h3>Q4 Android 沙箱条里已清除的行，标题被挤成 “Check th…”</h3>
-    <p>Android 把状态放在标题右边同一行，<code>Stopped: stopped by you · Files deleted 45m ago</code> 太长，标题只剩几个字（见 ①）。方案 A：照现在（状态完整、标题截断）。方案 B：已清除行的状态移到第二行，接在 <code>Windows · win11-dev</code> 后面。<span class="b-rec">建议 B</span>：标题才是认这台机器的依据；只改 Android 这一处布局，iOS/macOS 见 ① 的截图再定。</p>
+    <h3>Q4 手机上已清除的行：状态太长，标题被挤窄</h3>
+    <p>沙箱条把状态放在标题右边同一行。<code>Stopped: stopped by you · Files deleted 45m ago</code> 很长：Android 的标题被截成 <code>Check th…</code>，iPhone 的标题被挤成一字一行的窄列（见 ①）。macOS 够宽，不受影响。方案 A：照现在。方案 B：在 iOS 和 Android 上，已清除行的状态改放到第二行，接在 <code>Windows · win11-dev</code> 后面（文案不变，只换位置；macOS 不动）。<span class="b-rec">建议 B</span>：用户靠标题认出是哪台机器。</p>
   </div>
   <h3>同时会改（不单独出图）</h3>
   <ul class="b-notes">
     <li>Android 设备的重置也读 <code>Resetting</code>（Web W7 已这样）；iOS Settings 顺带补上 Android 的停止确认和“Device discarded”。</li>
+    <li>macOS 截图里 Enable sandboxes 开关显示为灰色，很可能是测试窗口不在前台（非活动窗口的开关不着色）；今天和提议两边一样，与本次改动无关。</li>
     <li>没有 <code>kind</code> 的旧 payload 仍按 Linux 显示，单测覆盖；四端开关说明的 parity 测试读 <code>settingsIndex.ts</code>。</li>
   </ul>
 </section>
@@ -135,24 +136,28 @@
 <script>
   // Each part lists its scene names; draw one row per platform with before | after.
   const PLATS = [
-    { key: 'ios', label: 'iOS', cls: 'b-phone', ext: '-ios.png' },
-    { key: 'macos', label: 'macOS', cls: 'b-mac', ext: '-mac.png' },
-    { key: 'android', label: 'Android', cls: 'b-phone', ext: '-light.png' },
+    { key: 'ios', label: 'iOS', cls: 'b-phone', ext: '-light-ios.png', dark: '-dark-ios.png' },
+    { key: 'macos', label: 'macOS', cls: 'b-mac', ext: '-light-mac.png', dark: '-dark-mac.png' },
+    { key: 'android', label: 'Android', cls: 'b-phone', ext: '-light.png', dark: '-dark.png' },
   ];
+  // Apple pictures: one per scene (the panel shot holds the folded and the open card; Settings is the whole page).
   const APPLE = {
-    'panel-running-queued-folded': 'panel-running-queued-folded',
+    'panel-running-queued-folded': '',
     'panel-running-queued': 'panel-running-queued',
     'panel-resetting-stopping': 'panel-resetting-stopping',
     'panel-stop-confirm': 'panel-stop-confirm',
-    'settings-running-queued-top': 'settings-running-queued',
-    'settings-running-queued-running': null,
-    'settings-resetting-stopping-running': 'settings-resetting-stopping',
+    'settings-running-queued-top': 'settings-running-queued-top',
+    'settings-running-queued-running': '',
+    'settings-resetting-stopping-running': 'settings-resetting-stopping-running',
     'settings-stop-confirm': 'settings-stop-confirm',
-    'settings-running-queued-history': null,
+    'settings-running-queued-history': 'settings-running-queued-history',
     'transcript-card': 'transcript-card',
-    'transcript-card-open': null,
+    'transcript-card-open': '',
   };
-  const DARK = ['panel-running-queued', 'settings-running-queued-running', 'transcript-card-open'];
+  const DARK = {
+    android: ['panel-running-queued', 'settings-running-queued-running', 'transcript-card-open'],
+    apple: ['panel-running-queued', 'settings-running-queued', 'transcript-card'],
+  };
   const have = window.BOARD_FILES || null;
   function img(src, cls) {
     if (have && !have.includes(src)) return '';
@@ -166,17 +171,18 @@
     for (const p of PLATS) {
       const cell = (side) => {
         let html = '';
+        let note = '';
         if (scenes[0] === 'dark') {
-          if (p.key === 'android') for (const s of DARK) html += img(`android/${side}/${s}-dark.png`, p.cls);
-          else html += img(`${p.key}/${side}/dark${p.ext}`, p.cls);
+          for (const s of DARK[p.key === 'android' ? 'android' : 'apple']) html += img(`${p.key}/${side}/${s}${p.dark}`, p.cls);
         } else {
           for (const s of scenes) {
             const name = p.key === 'android' ? s : APPLE[s];
+            if (name && name.startsWith('※')) { note = name.slice(1).trim(); continue; }
             if (!name) continue;
             html += img(`${p.key}/${side}/${name}${p.ext}`, p.cls);
           }
         }
-        return `<figure class="b-fig">${html || '<span class="b-miss">（同上一格，或此端没有这一屏）</span>'}</figure>`;
+        return `<figure class="b-fig">${html || `<span class="b-miss">${note || '（此端没有这一屏）'}</span>`}</figure>`;
       };
       grid.insertAdjacentHTML('beforeend', `<div class="b-plat">${p.label}</div>${cell('before')}${cell('after')}`);
     }
