@@ -33,8 +33,28 @@ struct FilePreviewPanel: View {
     @State private var data: Data?
     @State private var failed = false
     @State private var attempt = 0
-    @State private var zoom: FilePreviewZoom = .fit
+    @State private var zoom: FilePreviewZoom
     @State private var bodyWidth: CGFloat = 0
+
+    init(
+        file: FilePreviewRequest,
+        back: FilePreviewBackTarget? = nil,
+        expanded: Bool = false,
+        onExpandedChange: ((Bool) -> Void)? = nil,
+        onClose: @escaping () -> Void,
+        isDialog: Bool = false,
+        preloadedData: Data? = nil,
+        initialZoom: FilePreviewZoom = .fit
+    ) {
+        self.file = file
+        self.back = back
+        self.expanded = expanded
+        self.onExpandedChange = onExpandedChange
+        self.onClose = onClose
+        self.isDialog = isDialog
+        self.preloadedData = preloadedData
+        _zoom = State(initialValue: initialZoom)
+    }
 
     private var subtitle: String {
         FilePreviewLogic.subtitle(name: file.name, path: file.path, mime: file.mime)
@@ -738,11 +758,12 @@ private struct MacHtmlFileView: NSViewRepresentable {
     let zoom: FilePreviewZoom
     let panelWidth: CGFloat
 
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var loadedHTML: String?
         private var initialLoadAllowed = false
 
-        func load(_ html: String, into webView: WKWebView) {
+        func load(_ html: String, into webView: MacHtmlPreviewWebView) {
             loadedHTML = html
             initialLoadAllowed = true
             webView.loadHTMLString(html, baseURL: nil)
@@ -755,45 +776,112 @@ private struct MacHtmlFileView: NSViewRepresentable {
                 decisionHandler(.allow)
                 return
             }
-            // Allow in-page anchor jumps (`about:blank#...`) and subframe initial loads; cancel external navigation.
-            if let url = navigationAction.request.url, url.scheme == "about" {
+            // Allow same-document anchor jumps (`about:blank#...`) and inert inline subframes; cancel external navigation.
+            if let url = navigationAction.request.url,
+               url.scheme?.lowercased() == "about",
+               (url.fragment != nil || navigationAction.targetFrame?.isMainFrame == false) {
                 decisionHandler(.allow)
                 return
             }
             decisionHandler(.cancel)
         }
 
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            (webView as? MacHtmlPreviewWebView)?.applyZoom()
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            guard let html = loadedHTML, let preview = webView as? MacHtmlPreviewWebView else { return }
+            load(html, into: preview)
+        }
+
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             nil
+        }
+
+        func webView(_ webView: WKWebView,
+                     runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping () -> Void) {
+            completionHandler()
+        }
+
+        func webView(_ webView: WKWebView,
+                     runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (Bool) -> Void) {
+            completionHandler(false)
+        }
+
+        func webView(_ webView: WKWebView,
+                     runJavaScriptTextInputPanelWithPrompt prompt: String,
+                     defaultText: String?,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (String?) -> Void) {
+            completionHandler(nil)
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> MacHtmlPreviewWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        let webView = WKWebView(frame: .zero, configuration: config)
+        config.defaultWebpagePreferences.allowsContentJavaScript = true
+        let webView = MacHtmlPreviewWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
+        webView.underPageBackgroundColor = .white
         webView.allowsBackForwardNavigationGestures = false
+        webView.allowsMagnification = false
+        webView.zoomMode = zoom
+        webView.fallbackPanelWidth = panelWidth
         context.coordinator.load(html, into: webView)
-        applyZoom(to: webView)
         return webView
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ webView: MacHtmlPreviewWebView, context: Context) {
+        webView.zoomMode = zoom
+        webView.fallbackPanelWidth = panelWidth
         if context.coordinator.loadedHTML != html {
             context.coordinator.load(html, into: webView)
         }
-        applyZoom(to: webView)
+    }
+}
+
+/// `WKWebView` subclass that keeps `pageZoom` synced with its bounds width in `Fit` mode
+/// (`width / 1440`) on layout, resize, and load completion.
+private final class MacHtmlPreviewWebView: WKWebView {
+    var zoomMode: FilePreviewZoom = .fit {
+        didSet {
+            guard oldValue != zoomMode else { return }
+            applyZoom()
+        }
     }
 
-    private func applyZoom(to webView: WKWebView) {
-        let scale = FilePreviewLogic.htmlFitScale(panelWidth: Double(panelWidth), zoom: zoom)
-        if abs(webView.pageZoom - scale) > 0.001 {
-            webView.pageZoom = scale
+    var fallbackPanelWidth: CGFloat = 0 {
+        didSet {
+            guard abs(oldValue - fallbackPanelWidth) > 0.5 else { return }
+            applyZoom()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        applyZoom()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        applyZoom()
+    }
+
+    func applyZoom() {
+        let width = bounds.width > 0 ? bounds.width : fallbackPanelWidth
+        let scale = FilePreviewLogic.htmlFitScale(panelWidth: Double(width), zoom: zoomMode)
+        if abs(pageZoom - scale) > 0.0005 {
+            pageZoom = scale
         }
     }
 }

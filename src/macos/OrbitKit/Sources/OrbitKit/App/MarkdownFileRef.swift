@@ -23,6 +23,8 @@ public struct MarkdownFileRef: Equatable, Sendable {
 
     public var isImage: Bool { AttachmentLink.looksLikeImage(path: fileName) }
 
+    public var isHTML: Bool { AttachmentLink.looksLikeHTML(path: fileName) }
+
     /// Legacy attachment links may have neither a filename nor an extension in their label.
     /// Let the image decoder identify those, while known documents still load only on a tap.
     public var shouldLoadImage: Bool {
