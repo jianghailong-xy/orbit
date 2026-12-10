@@ -137,6 +137,7 @@ private struct OrbitRenderCacheKey: Hashable {
 }
 
 @MainActor private var orbitRenderBlockCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
+@MainActor private var orbitRenderBlockPreviousCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
 
 /// A message's blocks, with every Orbit link that stands for itself replaced by the card drawn in
 /// its place (`OrbitLinkPlacement`), and source-file links replaced by a file card. Shared by the two
@@ -145,7 +146,18 @@ private struct OrbitRenderCacheKey: Hashable {
 @MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?) -> [MarkdownRenderBlock] {
     let key = OrbitRenderCacheKey(source: source, host: cards?.host)
     if let hit = orbitRenderBlockCache[key] { return hit }
-    if orbitRenderBlockCache.count >= 512 { orbitRenderBlockCache.removeAll(keepingCapacity: true) }
+    if let hit = orbitRenderBlockPreviousCache[key] {
+        if orbitRenderBlockCache.count >= 512 {
+            orbitRenderBlockPreviousCache = orbitRenderBlockCache
+            orbitRenderBlockCache.removeAll(keepingCapacity: true)
+        }
+        orbitRenderBlockCache[key] = hit
+        return hit
+    }
+    if orbitRenderBlockCache.count >= 512 {
+        orbitRenderBlockPreviousCache = orbitRenderBlockCache
+        orbitRenderBlockCache.removeAll(keepingCapacity: true)
+    }
     let blocks = cachedMarkdownBlocks(source)
     let placed: [OrbitRenderBlock]
     if let cards {
@@ -412,14 +424,26 @@ private func listMarkerSymbol(_ item: MarkdownListItem) -> String? {
     return checked ? "checkmark.square.fill" : "square"
 }
 
-/// Parse cache backing `MarkdownView` (main-actor only, like the view bodies that call it).
-/// Bounded as a leak backstop: past the cap it resets wholesale — visible rows repopulate it
-/// lazily on their next body pass, so a reset costs one parse per on-screen Markdown row.
+/// Two-generation parse cache backing `MarkdownView` (main-actor only, like the view bodies that
+/// call it). Rotating `current` into `previous` instead of wiping on overflow keeps active
+/// on-screen rows warm without a full-viewport re-parse spike.
 @MainActor private var markdownBlockCache: [String: [MarkdownBlock]] = [:]
+@MainActor private var markdownBlockPreviousCache: [String: [MarkdownBlock]] = [:]
 
 @MainActor private func cachedMarkdownBlocks(_ source: String) -> [MarkdownBlock] {
     if let hit = markdownBlockCache[source] { return hit }
-    if markdownBlockCache.count >= 512 { markdownBlockCache.removeAll(keepingCapacity: true) }
+    if let hit = markdownBlockPreviousCache[source] {
+        if markdownBlockCache.count >= 512 {
+            markdownBlockPreviousCache = markdownBlockCache
+            markdownBlockCache.removeAll(keepingCapacity: true)
+        }
+        markdownBlockCache[source] = hit
+        return hit
+    }
+    if markdownBlockCache.count >= 512 {
+        markdownBlockPreviousCache = markdownBlockCache
+        markdownBlockCache.removeAll(keepingCapacity: true)
+    }
     let blocks = parseMarkdownBlocks(source)
     markdownBlockCache[source] = blocks
     return blocks
@@ -1455,6 +1479,7 @@ private struct InlineMarkdownCacheKey: Hashable {
 }
 
 @MainActor private var inlineMarkdownCache: [InlineMarkdownCacheKey: (text: Text, hasChips: Bool)] = [:]
+@MainActor private var inlineMarkdownPreviousCache: [InlineMarkdownCacheKey: (text: Text, hasChips: Bool)] = [:]
 
 /// Cached inline-Markdown render for `MarkdownBlockView` and bilingual originals: avoids re-parsing
 /// CommonMark, re-running `LinkDetection` and re-building `ProseChips` on repeated SwiftUI passes,
@@ -1467,7 +1492,18 @@ private struct InlineMarkdownCacheKey: Hashable {
 ) -> (text: Text, hasChips: Bool) {
     let key = InlineMarkdownCacheKey(source: s, codeBackground: codeBackground, style: style)
     if let hit = inlineMarkdownCache[key] { return hit }
-    if inlineMarkdownCache.count >= 1024 { inlineMarkdownCache.removeAll(keepingCapacity: true) }
+    if let hit = inlineMarkdownPreviousCache[key] {
+        if inlineMarkdownCache.count >= 1024 {
+            inlineMarkdownPreviousCache = inlineMarkdownCache
+            inlineMarkdownCache.removeAll(keepingCapacity: true)
+        }
+        inlineMarkdownCache[key] = hit
+        return hit
+    }
+    if inlineMarkdownCache.count >= 1024 {
+        inlineMarkdownPreviousCache = inlineMarkdownCache
+        inlineMarkdownCache.removeAll(keepingCapacity: true)
+    }
     guard var attributed = try? AttributedString(
         markdown: s,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -1580,16 +1616,55 @@ private struct InlineMarkdownCacheKey: Hashable {
     inlineMarkdownRendered(s, codeBackground: codeBackground).text
 }
 
-/// The same inline-Markdown parse as `inlineMarkdown`, but returning the raw `AttributedString` so the
-/// iOS `SelectableText` can restyle it into a read-only `UITextView` (bold/italic/code/links become
-/// concrete `UIFont`s + attributes there; the inline-code tint is applied per run at that point, not
-/// baked here). Falls back to the plain string on a parse failure.
+/// Thread-safe two-generation cache for parsed + linkified inline `AttributedString` values shared
+/// by both macOS and iOS `SelectableText` builders (`AttributedString` is a pure value type).
+private final class InlineMarkdownAttributedCache: @unchecked Sendable {
+    static let shared = InlineMarkdownAttributedCache()
+    private static let cap = 512
+
+    private let lock = NSLock()
+    private var current: [String: AttributedString] = [:]
+    private var previous: [String: AttributedString] = [:]
+
+    func get(_ source: String) -> AttributedString? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = current[source] { return hit }
+        if let hit = previous[source] {
+            if current.count >= Self.cap {
+                previous = current
+                current.removeAll(keepingCapacity: true)
+            }
+            current[source] = hit
+            return hit
+        }
+        return nil
+    }
+
+    func set(_ value: AttributedString, for source: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if current.count >= Self.cap {
+            previous = current
+            current.removeAll(keepingCapacity: true)
+        }
+        current[source] = value
+    }
+}
+
+/// The same inline-Markdown parse as `inlineMarkdown`, but returning the raw `AttributedString` so
+/// `SelectableText` (macOS and iOS) can restyle it into a read-only text view. Cached in a bounded
+/// two-generation store so scrolling, hover tail toggles, and session revisits skip CommonMark
+/// re-parsing and `LinkDetection`. Falls back to the plain string on a parse failure.
 func inlineMarkdownAttributed(_ s: String) -> AttributedString {
+    if let cached = InlineMarkdownAttributedCache.shared.get(s) { return cached }
     let parsed = (try? AttributedString(
         markdown: s,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     )) ?? AttributedString(s)
-    return LinkDetection.linkifying(parsed)
+    let linked = LinkDetection.linkifying(parsed)
+    InlineMarkdownAttributedCache.shared.set(linked, for: s)
+    return linked
 }
 
 /// Words a `MarkdownView` draws at the end of its last line: a translated reply's

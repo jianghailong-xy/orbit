@@ -293,4 +293,50 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertFalse(menuBar.contains(".task { await control.refresh() }"),
                        "MenuBarContent must not trigger full log/server refresh on popover open")
     }
+
+    func testRound13NoBlockingHostNameGuardedSnapshotsAndTextCaches() throws {
+        let runnerControl = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/RunnerControl.swift")
+        XCTAssertFalse(runnerControl.contains("ProcessInfo.processInfo.hostName"),
+                       "RunnerControl.init must never call ProcessInfo.processInfo.hostName (triggers blocking NSHost reverse-DNS/mDNS hang on launch)")
+        XCTAssertFalse(runnerControl.contains("Host.current()"),
+                       "RunnerControl.init must avoid Host.current() on launch")
+        XCTAssertTrue(runnerControl.contains("gethostname(")
+                      && runnerControl.contains("SCDynamicStoreCopyComputerName("),
+                      "RunnerControl.init must read BSD hostname via gethostname(2) and computer name via SystemConfiguration")
+
+        let consoleModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertTrue(consoleModel.contains("if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }")
+                      && consoleModel.contains("if serverCapabilities != session.capabilities { serverCapabilities = session.capabilities }")
+                      && consoleModel.contains("if permissionMode != resolvedMode { permissionMode = resolvedMode }"),
+                      "ConsoleModel.adoptServerSnapshot and adoptPermissionMode must guard @Observable writes with != checks")
+
+        let link = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/LinkDetection.swift")
+        XCTAssertTrue(link.contains("guard mayContainScheme(attributed) else { return attributed }"),
+                      "LinkDetection.linkifying must short-circuit without String(attributed.characters) when no :// scheme exists")
+
+        let markdown = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
+        XCTAssertTrue(markdown.contains("orbitRenderBlockPreviousCache")
+                      && markdown.contains("markdownBlockPreviousCache")
+                      && markdown.contains("inlineMarkdownPreviousCache")
+                      && markdown.contains("InlineMarkdownAttributedCache"),
+                      "MarkdownView caches must use two-generation rotation and cache inlineMarkdownAttributed")
+
+        let selectable = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
+        XCTAssertTrue(selectable.contains("let attributed = seg.markdown ? inlineMarkdownAttributed(seg.text) : AttributedString(seg.text)"),
+                      "macOS SelectableText.append must reuse the cached inlineMarkdownAttributed parser")
+
+        let grouping = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/SessionProjectGrouping.swift")
+        XCTAssertTrue(grouping.contains("guard session.folderId != targetFolder else { return session }")
+                      && grouping.contains("let summaryByID = Dictionary("),
+                      "SessionProjectGrouping must skip no-op settingFolder copies and look up project summaries in O(1)")
+
+        let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        XCTAssertTrue(row.contains("let sessionStorageKey: String")
+                      && row.contains("let projectStorageKey: String?"),
+                      "MacSessionRowHighlight must pre-resolve PublicID storage keys at init")
+
+        let share = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ShareHandoff.swift")
+        XCTAssertTrue(share.contains("if launching {\n            Task.detached(priority: .utility)"),
+                      "noticeSharedItems(launching: true) must run App Group inbox sweep off the main thread")
+    }
 }

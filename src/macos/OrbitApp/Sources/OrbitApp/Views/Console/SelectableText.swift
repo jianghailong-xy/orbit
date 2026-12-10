@@ -1815,22 +1815,10 @@ struct SelectableText: NSViewRepresentable {
         }
 
         let paraContentStart = result.length
-        var attributed: AttributedString
-        if seg.markdown, let parsed = try? AttributedString(
-            markdown: seg.text,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            attributed = parsed
-        } else {
-            attributed = AttributedString(seg.text)
-        }
-
-        // Linkify bare URLs while existing Markdown links (including file references and inert/dead
-        // links) still carry their `.link` attribute: that keeps `LinkDetection` off them AND stops
-        // `AttributedString` from coalescing a file link's range with adjacent plain or bold prose.
-        if seg.markdown {
-            attributed = LinkDetection.linkifying(attributed)
-        }
+        // Reuse the shared inline CommonMark + `LinkDetection` cache so scrolling, hover tail
+        // flips, and session revisits avoid re-parsing unchanged paragraphs while existing Markdown
+        // links still carry their `.link` attribute before chip emission below.
+        let attributed = seg.markdown ? inlineMarkdownAttributed(seg.text) : AttributedString(seg.text)
 
         struct EmittedChip {
             var range: NSRange
