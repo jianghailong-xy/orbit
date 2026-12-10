@@ -43,7 +43,7 @@ private struct OrbitHoverPopoverSurface<Body: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var appeared: Bool
 
-    private static let cornerRadius: CGFloat = 12
+    private var cornerRadius: CGFloat { 12 }
 
     init(
         bodySize: CGSize,
@@ -114,7 +114,7 @@ private struct OrbitHoverPopoverSurface<Body: View>: View {
         ZStack(alignment: .topLeading) {
             // Card + rounded callout arrow composited together so the edge & shadow follow the arrow seamlessly.
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(OrbitTokens.Palette.bgRaised)
                     .frame(width: bodySize.width, height: bodySize.height)
                     .offset(x: bubbleOrigin.x, y: bubbleOrigin.y)
@@ -132,7 +132,7 @@ private struct OrbitHoverPopoverSurface<Body: View>: View {
 
             content
                 .frame(width: bodySize.width, height: bodySize.height, alignment: .topLeading)
-                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .offset(x: bubbleOrigin.x, y: bubbleOrigin.y)
         }
         .frame(width: calloutSize.width, height: calloutSize.height, alignment: .topLeading)
