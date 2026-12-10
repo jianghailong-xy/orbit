@@ -54,9 +54,32 @@ func (r *mountRecord) takeAttempt(now time.Time) bool {
 
 type liveMount struct {
 	*mountClient
-	cancel context.CancelFunc
-	done   chan struct{}
-	err    error // published by closing done
+	cancel         context.CancelFunc
+	done           chan struct{}
+	settled        chan struct{} // closed once afterEnd has fetched any unapplied journal entries
+	err            error         // published by closing done
+	unappliedMu    sync.Mutex
+	unapplied      []mountfs.UnappliedEntry
+	unappliedKnown bool
+}
+
+func (l *liveMount) setUnapplied(entries []mountfs.UnappliedEntry, known bool) {
+	l.unappliedMu.Lock()
+	if len(entries) > 0 || !l.unappliedKnown {
+		if len(entries) > 0 {
+			l.unapplied = slices.Clone(entries)
+		}
+		if known {
+			l.unappliedKnown = true
+		}
+	}
+	l.unappliedMu.Unlock()
+}
+
+func (l *liveMount) getUnapplied() ([]mountfs.UnappliedEntry, bool) {
+	l.unappliedMu.Lock()
+	defer l.unappliedMu.Unlock()
+	return slices.Clone(l.unapplied), l.unappliedKnown
 }
 type sessionMount struct {
 	mu         sync.Mutex
@@ -94,7 +117,7 @@ func (s *bgJobService) mountRoot() (string, error) {
 func (m *sessionMount) exec() *sandboxExecClient {
 	return newSandboxExecClientFor(m.svc.t, m.sandbox, publicID(m.svc.sessionID), nil, io.Discard, io.Discard)
 }
-func (m *sessionMount) stopRemote(ctx context.Context, id string) (string, error) {
+func (m *sessionMount) stopRemote(ctx context.Context, id string) (string, []mountfs.UnappliedEntry, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return unmountSandbox(ctx, m.exec(), id)
@@ -105,6 +128,7 @@ type mountResult struct {
 	Mode      string   `json:"mode"`
 	Unwatched int      `json:"unwatched"`
 	Notes     []string `json:"notes,omitempty"`
+	Holding   bool     `json:"holding,omitempty"`
 }
 
 func (s *bgJobService) mountRefusal() string {
@@ -157,10 +181,16 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 		Refuses: func() bool { return m.svc.mountRefusal() != "" },
 		Logf:    func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }}
 	var endWrites func()
+	var liveRef atomic.Pointer[liveMount]
 	if !cfg.ReadOnly {
 		cfg.BeforeServe = func() error {
 			var err error
-			endWrites, err = beginWorktreeMount(m.svc.sessionID, root)
+			endWrites, err = beginWorktreeMountWithDrain(m.svc.sessionID, root, func(ctx context.Context) mountfs.DrainResult {
+				if l := liveRef.Load(); l != nil {
+					return m.drainMount(ctx, l, 0)
+				}
+				return mountfs.DrainResult{Drained: true}
+			})
 			return err
 		}
 	}
@@ -177,11 +207,16 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(m.svc.mountCtx)
-	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{})}
+	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{}), settled: make(chan struct{})}
+	liveRef.Store(live)
 	m.live = live
 	m.serving.Store(live)
 	go func() {
 		live.err = c.run(ctx)
+		var end *mountEnd
+		if errors.As(live.err, &end) && len(end.unapplied) > 0 {
+			live.setUnapplied(end.unapplied, true)
+		}
 		cancel()
 		server.Close()
 		m.serving.CompareAndSwap(live, nil)
@@ -190,6 +225,7 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 		}
 		close(live.done)
 		m.afterEnd(live)
+		close(live.settled)
 	}()
 	select {
 	case <-live.ready:
@@ -274,6 +310,14 @@ func (m *sessionMount) unmountLocked(anyMount bool) (string, error) {
 	}
 	old := m.record.ID
 	if m.live != nil {
+		if m.live.server.WriteBehind() {
+			drainCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			dr := m.live.server.Drain(drainCtx, 0)
+			cancel()
+			for _, note := range mountfs.FormatDrainNotes(dr) {
+				logln("mount unmount drain:", note)
+			}
+		}
 		m.live.cancel()
 		<-m.live.done
 		m.live = nil
@@ -285,15 +329,40 @@ func (m *sessionMount) unmountLocked(anyMount bool) (string, error) {
 	if anyMount {
 		target = "" // the account's explicit unmount also ends another session's mount
 	}
-	id, err := m.stopRemote(context.Background(), target)
+	id, unapplied, err := m.stopRemote(context.Background(), target)
 	if err != nil && !(old != "" && mountAlreadyGone(err)) {
 		return "", err
+	}
+	if len(unapplied) > 0 {
+		logln(fmt.Sprintf("mount %s unmounted with %d unapplied journal entries", old, len(unapplied)))
 	}
 	m.record.ID, m.record.EndReason = "", ""
 	if id == "" {
 		id = old
 	}
 	return id, m.save()
+}
+
+// drainMount drains live's write-behind journal and, if the mount ended before draining, resolves
+// any unapplied journal entries reported by END or remote unmount against the runner's id table.
+func (m *sessionMount) drainMount(ctx context.Context, live *liveMount, cursor int) mountfs.DrainResult {
+	dr := live.server.Drain(ctx, cursor)
+	if dr.Drained || !live.server.WriteBehind() {
+		return dr
+	}
+	select {
+	case <-live.settled:
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+	}
+	raw, known := live.getUnapplied()
+	if len(raw) > 0 {
+		dr.Lost = live.server.FilterUnapplied(raw)
+	} else if !known {
+		dr.LostUnknown = true
+	}
+	dr.Refused = live.server.RefusalsSince(cursor)
+	return dr
 }
 func mountAlreadyGone(err error) bool {
 	var e *sandboxDialError
@@ -319,7 +388,9 @@ func (m *sessionMount) afterEnd(live *liveMount) {
 		return
 	}
 	if !requestedMountEnd(live.err) {
-		_, _ = m.stopRemote(m.svc.mountCtx, live.id)
+		if _, unapplied, err := m.stopRemote(m.svc.mountCtx, live.id); err == nil {
+			live.setUnapplied(unapplied, true)
+		}
 	}
 	m.record.ID = ""
 	if err := m.save(); err != nil {
@@ -378,7 +449,7 @@ func (m *sessionMount) recover(generation uint64, restart bool) {
 				makeAgain = false
 			}
 			if same && row.Mount.State == "RUNNING" {
-				if _, err := m.stopRemote(ctx, old); err != nil && !mountAlreadyGone(err) {
+				if _, _, err := m.stopRemote(ctx, old); err != nil && !mountAlreadyGone(err) {
 					m.mu.Unlock()
 					if waitMount(ctx, time.Second) != nil {
 						return
@@ -420,7 +491,7 @@ func (m *sessionMount) recover(generation uint64, restart bool) {
 			m.live = nil
 		}
 		if m.record.ID != "" {
-			_, _ = m.stopRemote(ctx, m.record.ID)
+			_, _, _ = m.stopRemote(ctx, m.record.ID)
 		}
 		m.record.ID = ""
 		m.record.EndReason = err.Error()

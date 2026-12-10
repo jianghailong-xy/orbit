@@ -440,8 +440,18 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 			c := newSandboxExecClientFor(t, id, sessionID, nil, nil, nil)
 			ctx, cancel := context.WithTimeout(context.Background(), bgSocketTimeout)
 			defer cancel()
-			ended, err := unmountSandbox(ctx, c, "")
-			return map[string]string{"unmounted": ended}, err
+			ended, unapplied, err := unmountSandbox(ctx, c, "")
+			res := map[string]any{"unmounted": ended}
+			if len(unapplied) > 0 {
+				paths := make([]string, 0, len(unapplied))
+				for _, u := range unapplied {
+					if u.Path != "" {
+						paths = append(paths, u.Path)
+					}
+				}
+				res["unapplied"] = paths
+			}
+			return res, err
 		}
 		if sessionID == "" {
 			return nil, errors.New("Only a session with its own worktree can mount that worktree in a sandbox.")

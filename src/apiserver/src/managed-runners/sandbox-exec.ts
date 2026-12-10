@@ -395,7 +395,7 @@ export class ExecRelay {
       } else if (frames) {
         if (!this.exited) this.lost(exitCode);
       } else if (op === 'unmount') {
-        this.answerUnmount(exitCode, since);
+        this.answerUnmount(Buffer.concat(out), exitCode, since);
       } else if (op === 'mount-direct') {
         this.answerDirect(Buffer.concat(out), exitCode);
       } else if (query) {
@@ -497,25 +497,26 @@ export class ExecRelay {
         }));
       }
       if (control.end !== undefined) {
-        const end = (control.end !== null && typeof control.end === 'object' ? control.end : { reason: control.end }) as { reason?: unknown; message?: unknown };
+        const end = (control.end !== null && typeof control.end === 'object' ? control.end : { reason: control.end }) as { reason?: unknown; message?: unknown; unapplied?: unknown };
         const reason = typeof end.reason === 'string' && end.reason ? end.reason : 'ended';
         const said = typeof end.message === 'string' && end.message ? end.message : null;
+        const unapplied = Array.isArray(end.unapplied) ? end.unapplied : undefined;
         this.exited = true;
         const at = this.mountAt;
         if (at) {
           const unmounted = reason === 'unmounted';
           this.record(() => endMount(this.deps.prisma, at.execId, unmounted ? 'EXITED' : 'LOST', unmounted ? null : (said ?? `The supervisor ended the mount: ${reason}.`).slice(0, 500), this.deps.now()));
         }
-        this.mountOver(reason, said);
+        this.mountOver(reason, said, unapplied);
         return;
       }
     }
   }
 
   /** The mount is over, and the client is told so: no reattach. */
-  private mountOver(reason: string, said: string | null): void {
+  private mountOver(reason: string, said: string | null, unapplied?: unknown[]): void {
     if (this.ended) return;
-    this.send(controlMessage({ type: 'end', reason, ...(said ? { message: said } : {}) }));
+    this.send(controlMessage({ type: 'end', reason, ...(said ? { message: said } : {}), ...(unapplied && unapplied.length > 0 ? { unapplied } : {}) }));
     this.end('sandbox', `the mount is over (${reason})`, 1000);
   }
 
@@ -664,16 +665,26 @@ export class ExecRelay {
     });
   }
 
-  private answerUnmount(exitCode: number, since: Date): void {
+  private answerUnmount(output: Buffer, exitCode: number, since: Date): void {
     if (this.ended) return;
     if (exitCode === 2) return this.refuseOlderImage();
     if (exitCode !== 0) {
       this.fail(this.stderrTail.trim().replace(/^orbit-sandbox-init: /, '') || `ctl unmount exited ${exitCode}`);
       return;
     }
+    let unapplied: unknown[] | undefined;
+    const text = output.toString('utf8').trim();
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as { unapplied?: unknown };
+        if (Array.isArray(parsed.unapplied) && parsed.unapplied.length > 0) unapplied = parsed.unapplied;
+      } catch {
+        // older or plain output
+      }
+    }
     const target = this.unmounting!;
     this.record(() => unmountedMount(this.deps.prisma, target.execId, since, this.deps.now()));
-    this.send(controlMessage({ type: 'unmounted', id: target.mountId }));
+    this.send(controlMessage({ type: 'unmounted', id: target.mountId, ...(unapplied ? { unapplied } : {}) }));
     this.send(controlMessage({ type: 'exit', code: 0 }));
     this.end('sandbox', 'the unmount was answered', 1000);
   }

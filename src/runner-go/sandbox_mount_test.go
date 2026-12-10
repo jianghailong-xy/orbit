@@ -93,6 +93,8 @@ type mountTestPeer struct {
 	id      string
 	open    mountfs.OpenBody
 	replies chan *mountfs.Message
+	mu      sync.Mutex
+	onDrain func(p *mountTestPeer, id uint64)
 }
 
 func (p *mountTestPeer) send(m *mountfs.Message) error {
@@ -174,6 +176,20 @@ func (p *mountTestPeer) serve() {
 			if err := p.send(m); err != nil {
 				return
 			}
+		case mountfs.MsgTypeDrain:
+			if m.ID == 0 {
+				continue
+			}
+			p.mu.Lock()
+			fn := p.onDrain
+			p.mu.Unlock()
+			if fn != nil {
+				fn(p, m.ID)
+				continue
+			}
+			if err := p.send(&mountfs.Message{Type: mountfs.MsgTypeDrain, ID: m.ID, Body: &struct{}{}}); err != nil {
+				return
+			}
 		case mountfs.MsgTypeReply:
 			p.replies <- m
 		case mountfs.MsgTypeEnd:
@@ -196,6 +212,9 @@ type mountTestRelay struct {
 	dropAttaches      bool // accept every op=mount-attach upgrade and close it at once
 	attachDrops       int
 	direct            *mountDirectDouble // offers and grants the direct path (plan §6.13) when set
+	writeBehind       bool               // announce FeatureWriteBehind in mounted
+	onDrain           func(p *mountTestPeer, id uint64)
+	unappliedOnEnd    []mountfs.UnappliedEntry
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
@@ -254,14 +273,21 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	if dropAttach {
 		return
 	}
-	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8)}
+	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8), onDrain: f.onDrain}
 	switch op {
 	case "unmount":
 		if id != "" && prev != nil && id != prev.id {
 			t.Errorf("unmounted %s while holding %s", id, prev.id)
 		}
+		f.mu.Lock()
+		unapplied := slices.Clone(f.unappliedOnEnd)
+		f.mu.Unlock()
 		f.row("", "")
-		relayControl(conn, map[string]any{"type": "unmounted", "id": id})
+		msg := map[string]any{"type": "unmounted", "id": id}
+		if len(unapplied) > 0 {
+			msg["unapplied"] = unapplied
+		}
+		relayControl(conn, msg)
 		return
 	case "run":
 		relayControl(conn, map[string]any{"type": "started", "id": "cmd", "offset": 0})
@@ -371,7 +397,11 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	f.last = p
 	f.mu.Unlock()
 	if op == "mount" { // as the supervisor: ctl mount-attach sends no `mounted`
-		relayControl(conn, map[string]any{"type": "mounted", "direct": f.direct != nil, "features": []string{mountfs.FeatureMkdirGeneration}})
+		features := []string{mountfs.FeatureMkdirGeneration}
+		if f.writeBehind {
+			features = append(features, mountfs.FeatureWriteBehind)
+		}
+		relayControl(conn, map[string]any{"type": "mounted", "direct": f.direct != nil, "features": features})
 	}
 	f.accepted <- p
 	p.serve()

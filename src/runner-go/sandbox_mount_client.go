@@ -21,7 +21,10 @@ import (
 const sandboxKindMount = 4
 
 // A control message ending a mount is different from the loss of its relay.
-type mountEnd struct{ reason, message string }
+type mountEnd struct {
+	reason, message string
+	unapplied       []mountfs.UnappliedEntry
+}
 
 func (e *mountEnd) Error() string {
 	if e.message != "" {
@@ -64,6 +67,7 @@ func (l *mountLink) ReadFragment() ([]byte, error) {
 				Type, Reason, Message, Code string
 				Features                    []string
 				Direct                      bool
+				Unapplied                   []mountfs.UnappliedEntry
 			}
 			if json.Unmarshal(p[1:], &c) != nil {
 				return nil, l.remember(&mountEnd{reason: "protocol", message: "The mount relay sent an invalid control message."})
@@ -75,7 +79,7 @@ func (l *mountLink) ReadFragment() ([]byte, error) {
 				}
 				l.mounted(c.Features)
 			case "end":
-				return nil, l.remember(&mountEnd{reason: c.Reason, message: c.Message})
+				return nil, l.remember(&mountEnd{reason: c.Reason, message: c.Message, unapplied: c.Unapplied})
 			case "error":
 				diagnostic = c.Message // A 1011 on attach retries even after an error.
 			}
@@ -234,9 +238,9 @@ func (c *mountClient) run(ctx context.Context) error {
 			case <-c.server.Done():
 				reason, why := c.server.Ended()
 				if reason == mountfs.EndUnmount {
-					return &mountEnd{"unmounted", why}
+					return &mountEnd{reason: "unmounted", message: why}
 				}
-				return &mountEnd{"ended", why}
+				return &mountEnd{reason: "ended", message: why}
 			case <-tree:
 				tree = nil
 			case <-reports.C:
@@ -331,33 +335,36 @@ func newMountClient(c *sandboxExecClient, s *mountfs.Server, cfg mountfs.Config)
 
 // Any session or the owner can unmount. Cleanup and recovery always name their
 // own mount id so a late teardown cannot end its replacement.
-func unmountSandbox(ctx context.Context, c *sandboxExecClient, id string) (string, error) {
+func unmountSandbox(ctx context.Context, c *sandboxExecClient, id string) (string, []mountfs.UnappliedEntry, error) {
 	q := url.Values{"v": {sandboxExecProtocol}, "op": {"unmount"}}
 	if id != "" {
 		q.Set("id", id)
 	}
 	conn, err := c.dial(ctx, q, nil)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer conn.CloseNow()
 	for {
 		typ, p, err := conn.Read(ctx)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if typ != websocket.MessageBinary || len(p) < 2 || p[0] != sandboxKindControl {
 			continue
 		}
-		var ctl struct{ Type, ID, Message string }
+		var ctl struct {
+			Type, ID, Message string
+			Unapplied         []mountfs.UnappliedEntry
+		}
 		if err := json.Unmarshal(p[1:], &ctl); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		switch ctl.Type {
 		case "unmounted":
-			return ctl.ID, nil
+			return ctl.ID, ctl.Unapplied, nil
 		case "error":
-			return "", fmt.Errorf("unmount: %s", ctl.Message)
+			return "", nil, fmt.Errorf("unmount: %s", ctl.Message)
 		}
 	}
 }
