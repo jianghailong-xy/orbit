@@ -595,7 +595,7 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     // Details, folded (board ② 4): the facts, how long the coordinator had it, and the landing.
     var unfolded by rememberSaveable(key) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("${if (unfolded) "⌄" else "›"} ${if (unfolded) ExceptionCards.detailsLabel else ExceptionCards.detailsSummary(row, false)}",
+        Text("${if (unfolded) "⌄" else "›"} ${if (unfolded) ExceptionCards.detailsLabel else ExceptionCards.detailsSummary(row)}",
             Modifier.clickable(role = Role.Button) { unfolded = !unfolded }.padding(vertical = 6.dp).testTag("$key:details"),
             style = MaterialTheme.typography.bodySmall, color = secondary)
         if (unfolded) Column(Modifier.testTag("$key:details-body"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
