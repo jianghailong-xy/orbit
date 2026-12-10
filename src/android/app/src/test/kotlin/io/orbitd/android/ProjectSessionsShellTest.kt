@@ -88,7 +88,7 @@ class ProjectSessionsShellTest {
         await { exists(hasText("Launch") and hasText("Project · $counted sessions")) }
         assertEquals(counted, buttonCount())
         compose.onNodeWithContentDescription("Open Project").assertExists()
-        assertTrue(ProjectShell.calls.any { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}&includeLanding=1" })
+        assertTrue(ProjectShell.calls.any { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}" })
         assertEquals(listOf("Coordinator", "Coordinate launch", "Today", "Wire tests", "Quota retry", "2–7 days ago", "Shipped docs"), pageLines())
         compose.onNode(hasTestTag("project-sessions-progress-line") and hasText("3/8 done · 1 running")).assertExists()
         // ✕ closes it; the conversation stays, its button still saying what the sheet's head said.
@@ -306,11 +306,11 @@ class ProjectSessionsShellTest {
     }
 
     /** The drawer's project row: the project's sessions page as its destination's root — the drawer's button, not Back, leads it. */
-    @Test fun theDrawersProjectRowOpensTheSessionsPageAsItsRoot() {
+    @Test fun theDrawersProjectRowOpensTheCoordinatorAsItsRoot() {
         signIn(); openAlpha()
         openDrawer(); await { exists(drawerRow("Launch")) }
         compose.onNode(drawerRow("Launch")).performClick()
-        await { exists(hasTestTag("project-sessions")) && exists(hasText("Shipped docs")) }
+        await { ProjectShell.calls.any { it == "GET sessions/${ProjectShell.COORD}" } && exists(hasContentDescription("Project sessions")) }
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         openDrawer(); compose.onNode(drawerRow("Launch")).assertIsSelected(); compose.onNode(drawerRow("Alpha")).assertIsNotSelected()
     }
@@ -498,7 +498,7 @@ class ProjectSessionsShellTest {
     /** A wait on the fixture or the store, not the screen: it idles the UI on every look, or the store's coroutines (on the main
      * looper) would never run. */
     private fun settled(condition: () -> Boolean) = await { compose.waitForIdle(); condition() }
-    private fun completedReads() = ProjectShell.calls.count { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}&includeLanding=1" }
+    private fun completedReads() = ProjectShell.calls.count { it == "GET sessions?view=completed&projectId=${ProjectShell.LAUNCH}" }
     private fun toastShows(text: String) = exists(hasText(text) and hasAnyAncestor(hasTestTag("toast")))
     private fun memberAction(session: String, action: String) {
         compose.onNode(hasRowMenu("Options for $session")).performScrollTo().openRowMenu()
