@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -14,9 +16,9 @@ import (
 
 // TestW3LinkCutDaemon is the sandbox-side helper for src/runner-go/sandbox_mount_w3_linkcut_test.go:
 // it runs the real mountDaemon on a real Linux /dev/fuse mountpoint, accepts reattaches via the
-// real HELLO/PROVE/ACCEPT listener on ORBIT_W3_LINKCUT_REATTACH, persists unapplied journal entries
-// to ORBIT_W3_LINKCUT_LOST, and exits on SIGTERM (drain unmount) or SIGUSR1 (link-cut expiry L).
-// Skipped unless ORBIT_W3_LINKCUT_POINT is set.
+// real HELLO/PROVE/ACCEPT listener on ORBIT_W3_LINKCUT_REATTACH, keeps its unapplied list and its
+// ledger as ctl lays them out in the ORBIT_W3_LINKCUT_RECORDS directory, and exits on SIGTERM (drain
+// unmount) or SIGUSR1 (link-cut expiry L). Skipped unless ORBIT_W3_LINKCUT_POINT is set.
 func TestW3LinkCutDaemon(t *testing.T) {
 	point := os.Getenv("ORBIT_W3_LINKCUT_POINT")
 	if point == "" {
@@ -25,7 +27,7 @@ func TestW3LinkCutDaemon(t *testing.T) {
 	sock := os.Getenv("ORBIT_W3_LINKCUT_SOCK")
 	reattachSock := os.Getenv("ORBIT_W3_LINKCUT_REATTACH")
 	id := os.Getenv("ORBIT_W3_LINKCUT_ID")
-	lostPath := os.Getenv("ORBIT_W3_LINKCUT_LOST")
+	records := os.Getenv("ORBIT_W3_LINKCUT_RECORDS")
 	readyPath := os.Getenv("ORBIT_W3_LINKCUT_READY")
 	rate, rtt := 25.0, 12.0
 	if v := os.Getenv("ORBIT_W3_LINKCUT_RATE_MBPS"); v != "" {
@@ -66,13 +68,20 @@ func TestW3LinkCutDaemon(t *testing.T) {
 	defer dev.Close()
 
 	d := newMountDaemon(mountID(id), *m.Body.(*openBody), 4<<30)
-	if lostPath != "" {
-		lf, err := os.OpenFile(lostPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	if records != "" {
+		// As ctl start does: both files created empty, the daemon given each.
+		lf, err := os.OpenFile(filepath.Join(records, id+".lost.json"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer lf.Close()
 		d.lostFile = lf
+		ledger, err := os.OpenFile(filepath.Join(records, id+".lost.log"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ledger.Close()
+		d.ledger = newMountLedger(ledger)
 	}
 
 	// Shape initial stream and reattaches with optional RTT/rate so journal fills naturally.
@@ -189,4 +198,22 @@ func TestW3LinkCutDaemon(t *testing.T) {
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// TestW3LinkCutLost is ctl's reading of a mount's unapplied list for the same test: the final list
+// the daemon left in ORBIT_W3_LINKCUT_RECORDS, or its ledger's once it no longer runs
+// (ORBIT_W3_LINKCUT_RUNNING=0). It prints {"known":…,"unapplied":[…]}.
+func TestW3LinkCutLost(t *testing.T) {
+	records := os.Getenv("ORBIT_W3_LINKCUT_RECORDS")
+	if records == "" || os.Getenv("ORBIT_W3_LINKCUT_POINT") != "" {
+		t.Skip("runs only as ctl's half of TestMountW3LinkCut")
+	}
+	dir, err := os.Open(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	unapplied, known := readLostList(dir, os.Getenv("ORBIT_W3_LINKCUT_ID"), os.Getenv("ORBIT_W3_LINKCUT_RUNNING") != "0")
+	b, _ := json.Marshal(map[string]any{"known": known, "unapplied": unappliedList(unapplied)})
+	fmt.Printf("W3LOST %s\n", b)
 }

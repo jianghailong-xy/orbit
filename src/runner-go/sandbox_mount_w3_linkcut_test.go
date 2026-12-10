@@ -38,7 +38,9 @@ import (
 //   - daemon-gives-up: the daemon's L runs out first, and its list of the changes it had not applied
 //     comes back with the runner's reattach;
 //   - both-give-up: the runner gives up too, and the list comes from the sandbox once it is back;
-//   - never-back: the sandbox stays out of reach, and the result says changes may be missing.
+//   - never-back: the sandbox stays out of reach, and the result says changes may be missing;
+//   - daemon-killed: the daemon is SIGKILLed while the link is down, before it can leave its list,
+//     and the list comes from the ledger it kept as it answered each change.
 //
 // Each runs on a standing mount and on a per-call one. The command's result is what the CLI
 // printed and the status it exited with.
@@ -275,6 +277,14 @@ var w3Cuts = []w3Cut{
 			h.expireDaemon()
 		})
 	}, false},
+	{"daemon-killed", func(h *w3Harness) {
+		h.goCut(func() {
+			h.cutLink()
+			time.Sleep(150 * time.Millisecond)
+			h.killDaemon()
+			h.linkUp()
+		})
+	}, true},
 }
 
 // w3CommandResult is a command's changes, as it reported them, and its result, as the CLI gave it.
@@ -425,7 +435,7 @@ type w3Harness struct {
 	daemonBin    string
 	wt           *Worktree
 	point        string
-	lostPath     string
+	records      string // ctl's mount records directory: <id>.lost.json and <id>.lost.log
 	initSock     string
 	reattachSock string
 	readyPath    string
@@ -436,7 +446,8 @@ type w3Harness struct {
 	exited       chan struct{} // closed once the daemon has exited
 	activeWS     *websocket.Conn
 	activeUnix   net.Conn
-	down         bool // the sandbox is out of reach: every mount operation is refused
+	mountID      string // the mount the running daemon serves
+	down         bool   // the sandbox is out of reach: every mount operation is refused
 	workload     func(root string) (stdout string, code int)
 	reattaches   atomic.Int32
 	cuts         sync.WaitGroup // the cut in progress: the command's result is read once it is over
@@ -456,12 +467,12 @@ func startW3Harness(t *testing.T, daemonBin string, standing bool) *w3Harness {
 		daemonBin:    daemonBin,
 		wt:           &Worktree{Path: filepath.Join(base, "wt"), Session: "sW3LC"},
 		point:        filepath.Join(base, "mnt"),
-		lostPath:     filepath.Join(base, "lost.json"),
+		records:      filepath.Join(base, "records"),
 		initSock:     filepath.Join(base, "init.sock"),
 		reattachSock: filepath.Join(base, "reattach.sock"),
 		readyPath:    filepath.Join(base, "ready"),
 	}
-	for _, dir := range []string{h.wt.Path, h.point} {
+	for _, dir := range []string{h.wt.Path, h.point, h.records} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -621,30 +632,57 @@ func (h *w3Harness) expireDaemon() {
 	}
 }
 
-// readLost reads the daemon's list as ctl does (sandbox-init's readLostRecord): only a final record
-// is a list, and an empty final one says every change was applied.
-func (h *w3Harness) readLost() ([]mountfs.UnappliedEntry, bool) {
-	raw, err := os.ReadFile(h.lostPath)
-	if err != nil || len(raw) == 0 {
-		return nil, false
+// killDaemon kills the daemon as an OOM or a crash would, before it can leave its list, and waits
+// for it to be gone.
+func (h *w3Harness) killDaemon() {
+	h.mu.Lock()
+	cmd, exited := h.daemon, h.exited
+	h.mu.Unlock()
+	_ = cmd.Process.Kill()
+	select {
+	case <-exited:
+	case <-time.After(15 * time.Second):
+		h.failed("the daemon did not die on SIGKILL")
 	}
+}
+
+// readLost reads the list of the mount id's daemon with ctl's own code (sandbox-init's readLostList,
+// run as TestW3LinkCutLost): the final list the daemon left or, once it is gone, its ledger's.
+func (h *w3Harness) readLost(id string) ([]mountfs.UnappliedEntry, bool) {
+	h.mu.Lock()
+	current, exited := h.mountID, h.exited
+	h.mu.Unlock()
+	if id == "" {
+		id = current
+	}
+	running := "0"
+	if id == current && exited != nil {
+		select {
+		case <-exited:
+		default:
+			running = "1"
+		}
+	}
+	cmd := exec.Command(h.daemonBin, "-test.run", "^TestW3LinkCutLost$")
+	cmd.Env = append(os.Environ(), "ORBIT_W3_LINKCUT_RECORDS="+h.records, "ORBIT_W3_LINKCUT_ID="+id, "ORBIT_W3_LINKCUT_RUNNING="+running)
+	out, err := cmd.Output()
+	_, line, found := strings.Cut(string(out), "W3LOST ")
+	line, _, _ = strings.Cut(line, "\n")
 	var r struct {
-		Final     bool                     `json:"final"`
+		Known     bool                     `json:"known"`
 		Unapplied []mountfs.UnappliedEntry `json:"unapplied"`
 	}
-	if json.Unmarshal(raw, &r) != nil || !r.Final {
+	if err != nil || !found || json.Unmarshal([]byte(line), &r) != nil {
+		h.failed(fmt.Sprintf("ctl could not read the list: %v, %q", err, out))
 		return nil, false
 	}
-	if r.Unapplied == nil {
-		r.Unapplied = []mountfs.UnappliedEntry{}
-	}
-	return r.Unapplied, true
+	return r.Unapplied, r.Known
 }
 
 // lostEnd is ctl's `end` control for a daemon that is over, with its list when it left one.
-func (h *w3Harness) lostEnd(message string) map[string]any {
+func (h *w3Harness) lostEnd(id, message string) map[string]any {
 	end := map[string]any{"type": "end", "reason": "lost", "message": message}
-	if unapplied, known := h.readLost(); known {
+	if unapplied, known := h.readLost(id); known {
 		end["unapplied"] = unapplied
 	}
 	return end
@@ -697,13 +735,13 @@ func (h *w3Harness) handleRelay(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		select {
 		case <-exited:
-			relayControl(conn, h.lostEnd("The mount is gone."))
+			relayControl(conn, h.lostEnd(id, "The mount is gone."))
 			_ = conn.Close(websocket.StatusNormalClosure, "lost")
 			return
 		default:
 		}
 		if daemon, err = net.DialTimeout("unix", h.reattachSock, 2*time.Second); err != nil {
-			relayControl(conn, h.lostEnd("The mount is gone."))
+			relayControl(conn, h.lostEnd(id, "The mount is gone."))
 			_ = conn.Close(websocket.StatusNormalClosure, "lost")
 			return
 		}
@@ -756,7 +794,7 @@ func (h *w3Harness) serveUnmount(conn *websocket.Conn, id string) {
 		}
 	}
 	msg := map[string]any{"type": "unmounted", "id": id}
-	if unapplied, known := h.readLost(); known {
+	if unapplied, known := h.readLost(id); known {
 		msg["unapplied"] = unapplied
 	}
 	h.row("")
@@ -767,6 +805,8 @@ func (h *w3Harness) serveUnmount(conn *websocket.Conn, id string) {
 // startDaemon is ctl mount: start the daemon on the mount point and say `mounted` once its tree is in.
 func (h *w3Harness) startDaemon(conn *websocket.Conn, id string) net.Conn {
 	_ = os.Remove(h.readyPath)
+	// A killed daemon leaves its FUSE mount behind, as ctl start finds it: detached first.
+	_ = syscall.Unmount(h.point, syscall.MNT_DETACH)
 	ln, err := net.Listen("unix", h.initSock)
 	if err != nil {
 		relayControl(conn, map[string]any{"type": "error", "message": err.Error()})
@@ -779,7 +819,7 @@ func (h *w3Harness) startDaemon(conn *websocket.Conn, id string) net.Conn {
 		"ORBIT_W3_LINKCUT_REATTACH="+h.reattachSock,
 		"ORBIT_W3_LINKCUT_POINT="+h.point,
 		"ORBIT_W3_LINKCUT_ID="+id,
-		"ORBIT_W3_LINKCUT_LOST="+h.lostPath,
+		"ORBIT_W3_LINKCUT_RECORDS="+h.records,
 		"ORBIT_W3_LINKCUT_READY="+h.readyPath,
 		// The relay's rate and round trip, as in the lab.
 		"ORBIT_W3_LINKCUT_RATE_MBPS=25",
@@ -794,7 +834,7 @@ func (h *w3Harness) startDaemon(conn *websocket.Conn, id string) net.Conn {
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	h.mu.Lock()
-	h.daemon, h.exited = cmd, exited
+	h.daemon, h.exited, h.mountID = cmd, exited, id
 	h.mu.Unlock()
 	accepted := make(chan net.Conn, 1)
 	go func() {
@@ -874,7 +914,10 @@ func (h *w3Harness) relay(conn *websocket.Conn, daemon net.Conn) {
 				}
 			}
 			if len(wire) > 0 && wire[0] == mountfs.MsgTypeEnd {
-				relayControl(conn, h.lostEnd("The mount ended."))
+				h.mu.Lock()
+				id := h.mountID
+				h.mu.Unlock()
+				relayControl(conn, h.lostEnd(id, "The mount ended."))
 				_ = conn.Close(websocket.StatusNormalClosure, "ended")
 				return
 			}
