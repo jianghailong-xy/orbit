@@ -110,8 +110,10 @@ struct SettingsMacSidebar: View {
     @ViewBuilder private var machinesGroup: some View {
         let runners = model.runners?.runners ?? []
         let shown = runners.filter { matches(RunnerPageFormat.displayName($0)) }
-        let overview = matches(SettingsMacPage.machines.title)
-        if overview || !shown.isEmpty {
+        let thisMacMatches = matches(SettingsMacPage.thisMac.title)
+            || matches("proxy")
+            || matches("local runner")
+        if thisMacMatches || !shown.isEmpty {
             HStack {
                 head("Machines")
                 Spacer()
@@ -122,11 +124,18 @@ struct SettingsMacSidebar: View {
                 .help("Add a machine")
                 .padding(.trailing, 20).padding(.top, 14)
             }
-            if overview {
-                row(icon: SettingsMacPage.machines.symbol, title: SettingsMacPage.machines.title,
-                    selected: model.selectedSection == .runners && model.selectedRunnerID == nil) {
-                    model.selectedRunnerID = nil
-                    model.selectedSection = .runners
+            if thisMacMatches {
+                let running = model.runnerControl?.status.running == true
+                row(icon: SettingsMacPage.thisMac.symbol, title: SettingsMacPage.thisMac.title,
+                    selected: inSettings && nav.workspaceID == nil && nav.page == .thisMac,
+                    trailing: AnyView(
+                        Circle()
+                            .fill(running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.45))
+                            .frame(width: 8, height: 8)
+                    )) {
+                    nav.page = .thisMac
+                    nav.workspaceID = nil
+                    model.selectedSection = .settings
                 }
             }
             ForEach(shown, id: \.id) { runner in
@@ -263,6 +272,7 @@ struct SettingsMacContent: View {
         case .routing: ModelRoutingPage(showsDescription: false)
         case .storage: SettingsMacStoragePage()
         case .sandboxes: SettingsMacSandboxesPage()
+        case .thisMac: SettingsMacThisMacPage()
         default: SettingsView(macPage: nav.page)
         }
     }

@@ -1,4 +1,5 @@
 import Foundation
+import CFNetwork
 import OrbitKit
 
 /// Manages this Mac's background Orbit connection — the native-only half. Reads ~/.orbit/config.json
@@ -26,6 +27,12 @@ final class RunnerControl {
     private(set) var installing = false
     /// Why the last install put nothing in place, said for the window's Try Again row.
     private(set) var installError: String?
+    /// Active proxy configuration read from the installed LaunchAgent plist (or pending before install).
+    private(set) var proxyConfig: RunnerProxyConfig = .disabled
+    /// Applying proxy changes to the LaunchAgent plist and reloading if running.
+    private(set) var savingProxy = false
+    /// Validation or file error from the last proxy edit.
+    private(set) var proxyError: String?
 
     /// Fired after connect, install, or disconnect so the main app's machine list stays fresh.
     var onRunnerChanged: (() -> Void)?
@@ -52,12 +59,42 @@ final class RunnerControl {
         // Read the local config up front (a tiny file read) so `hasLocalRunner` is correct on the
         // first render — the tray shows this Mac's name immediately and the window doesn't flash
         // its connect screen before the async `refresh()` lands.
-        self.config = RunnerEnvironment.readConfig(at: paths)
+        let initialConfig = RunnerEnvironment.readConfig(at: paths)
+        self.config = initialConfig
+        let installedPlist = try? String(contentsOf: paths.plistFile, encoding: .utf8)
+        self.proxyConfig = LaunchdPlist.readProxy(
+            from: installedPlist,
+            serverURL: initialConfig?.serverUrl ?? baseURL.absoluteString
+        )
     }
 
     var hasLocalRunner: Bool { config != nil }
     var serverURLString: String { baseURL.absoluteString }
     var isStarting: Bool { enrolling || installing }
+    var isBusy: Bool { enrolling || installing || unregistering || savingProxy }
+
+    /// The Orbit server host name for display beside the "Bypass proxy for Orbit server" toggle.
+    var orbitServerHost: String? {
+        RunnerProxyConfig.serverHost(from: config?.serverUrl ?? baseURL.absoluteString)
+    }
+
+    /// Whether `runnerID` is the server record for this Mac's local runner on the current server.
+    func matchesLocalRunner(_ runnerID: String) -> Bool {
+        guard let cfg = config, matchesCurrentServer else { return false }
+        return PublicID.storageKey(cfg.runnerId) == PublicID.storageKey(runnerID)
+    }
+
+    /// Reads the Mac's currently enabled manual system proxy (HTTP, HTTPS, or SOCKS5) if any.
+    func detectSystemProxy() -> RunnerProxyConfig? {
+        guard let raw = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+        return RunnerProxyConfig.fromSystemProxySettings(raw)
+    }
+
+    func clearProxyError() {
+        proxyError = nil
+    }
 
     /// Whether the local `config.json` points at the Orbit server this app is currently signed into.
     var matchesCurrentServer: Bool {
@@ -78,6 +115,10 @@ final class RunnerControl {
     func refresh() async {
         config = RunnerEnvironment.readConfig(at: paths)
         logLines = RunnerEnvironment.readLogTail(at: paths, lines: 200)
+        if let installed = try? String(contentsOf: paths.plistFile, encoding: .utf8) {
+            proxyConfig = LaunchdPlist.readProxy(from: installed,
+                                                 serverURL: config?.serverUrl ?? baseURL.absoluteString)
+        }
         let result = await Self.launchctl(Launchctl.list())
         status = Launchctl.parseList(result.output)
         if let cfg = config, matchesCurrentServer {
@@ -153,9 +194,90 @@ final class RunnerControl {
         serverRunnerMissing = false
         status = .notLoaded
         logLines = []
+        proxyConfig = .disabled
+        proxyError = nil
         installError = nil
         message = nil
         onRunnerChanged?()
+    }
+
+    /// Persist proxy settings to the LaunchAgent plist (non-destructively) and reload launchd if
+    /// the service is currently loaded (`launchctl kickstart -k` does not re-read plist env vars).
+    @discardableResult
+    func saveProxy(_ proxy: RunnerProxyConfig) async -> Bool {
+        guard !isBusy else { return false }
+        if let validation = proxy.validationError() {
+            proxyError = validation
+            return false
+        }
+
+        savingProxy = true
+        proxyError = nil
+        message = nil
+        defer { savingProxy = false }
+
+        let serverURL = config?.serverUrl ?? baseURL.absoluteString
+        guard serviceInstalled else {
+            proxyConfig = proxy
+            message = proxy.isEnabled
+                ? "Proxy settings saved. They will apply when the service starts."
+                : "Proxy disabled."
+            return true
+        }
+
+        do {
+            let installed = try String(contentsOf: paths.plistFile, encoding: .utf8)
+            guard let updated = LaunchdPlist.updatingProxy(in: installed, proxy: proxy, serverURL: serverURL) else {
+                proxyError = "Couldn't read the installed LaunchAgent plist."
+                return false
+            }
+            try Data(updated.utf8).write(to: paths.plistFile, options: .atomic)
+        } catch {
+            proxyError = "Couldn't save proxy settings — \(error.localizedDescription)"
+            return false
+        }
+
+        proxyConfig = proxy
+        let currentStatus = Launchctl.parseList(await Self.launchctl(Launchctl.list()).output)
+        guard currentStatus.loaded else {
+            status = currentStatus
+            message = proxy.isEnabled
+                ? "Proxy settings saved. They will apply on next start."
+                : "Proxy cleared."
+            return true
+        }
+
+        message = "Applying proxy settings. Active sessions can take up to a minute to finish."
+        let targetDomain = domain
+        let bootedByLabel = await Self.launchctl(Launchctl.bootoutService(domain: targetDomain)).status == 0
+        let bootedByPath = bootedByLabel
+            ? false
+            : await Self.launchctl(Launchctl.bootout(domain: targetDomain, plistPath: paths.plistFile.path)).status == 0
+        _ = await Self.launchctl(Launchctl.enable(domain: targetDomain))
+
+        let maxAttempts = (bootedByLabel || bootedByPath) ? 65 : 3
+        var lastBootstrap: (status: Int32, output: String) = (Int32(-1), "")
+        for attempt in 0..<maxAttempts {
+            lastBootstrap = await Self.launchctl(Launchctl.bootstrap(domain: targetDomain, plistPath: paths.plistFile.path))
+            if lastBootstrap.status == 0 { break }
+            if attempt + 1 < maxAttempts {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+        await refresh()
+        if status.running {
+            message = proxy.isEnabled ? "Proxy settings applied and runner restarted." : "Proxy cleared and runner restarted."
+            await refreshUntilOnline()
+            onRunnerChanged?()
+            return true
+        } else {
+            let detail = lastBootstrap.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            proxyError = detail.isEmpty
+                ? "Proxy saved, but the service didn't restart."
+                : "Proxy saved, but launchctl failed: \(detail)"
+            message = nil
+            return false
+        }
     }
 
     /// Install + start the background service entirely from the app — no Terminal. Downloads the
@@ -164,7 +286,7 @@ final class RunnerControl {
     /// user-writable `~/.orbit/bin/orbit` that updates itself afterwards, writes the LaunchAgent
     /// plist, then enables + bootstraps it (RunAtLoad starts it). A failed download or check
     /// installs nothing and leaves `installError`, which the window shows beside Try Again.
-    func installService() async {
+    func installService(proxy: RunnerProxyConfig? = nil) async {
         guard !installing else { return }
         installing = true
         installError = nil
@@ -174,7 +296,17 @@ final class RunnerControl {
             installing = false
             if !enrolling { enrollStage = nil }
         }
-        let staleDomain = domain   // the plist below replaces the record of where the old agent is
+        let existingPlist = try? String(contentsOf: paths.plistFile, encoding: .utf8)
+        let staleDomain = LaunchdPlist.domain(installed: existingPlist, uid: uid)
+        let serverURL = config?.serverUrl ?? baseURL.absoluteString
+        let effectiveProxy: RunnerProxyConfig
+        if let proxy {
+            effectiveProxy = proxy
+        } else if let existingPlist {
+            effectiveProxy = LaunchdPlist.readProxy(from: existingPlist, serverURL: serverURL)
+        } else {
+            effectiveProxy = proxyConfig
+        }
         do {
             let machine = Self.machineArchitecture()
             guard let platformKey = RunnerDownload.platformKey(machine: machine) else {
@@ -188,10 +320,12 @@ final class RunnerControl {
             let path = LoginPath.assemble(loginPath: await Self.loginShellPath(), home: NSHomeDirectory())
             let plist = LaunchdPlist.make(label: RunnerPaths.launchdLabel, programPath: paths.binFile.path,
                                           orbitHome: paths.home.path, home: NSHomeDirectory(),
-                                          path: path, logPath: paths.logFile.path)
+                                          path: path, logPath: paths.logFile.path,
+                                          proxyEnv: effectiveProxy.serviceEnvironment(serverURL: serverURL))
             try FileManager.default.createDirectory(at: paths.plistFile.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            try Data(plist.utf8).write(to: paths.plistFile)
+            try Data(plist.utf8).write(to: paths.plistFile, options: .atomic)
+            proxyConfig = effectiveProxy
         } catch let error as RunnerDownloadError {
             installError = error.errorDescription
             return
@@ -293,16 +427,21 @@ final class RunnerControl {
     /// a numeric suffix on conflict without interrupting the user or replacing another machine),
     /// self-approve as the signed-in user, poll immediately for the credential, write `0600` config
     /// with `autoInstallEngines: true`, then download and start the background service.
-    func enroll(name: String) async {
+    func enroll(name: String, proxy: RunnerProxyConfig? = nil) async {
         guard !enrolling, !installing else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             message = "Name can't be empty."
             return
         }
+        if let proxy, let validation = proxy.validationError() {
+            proxyError = validation
+            return
+        }
 
         enrolling = true
         message = nil
+        proxyError = nil
         installError = nil
         enrollStage = "Checking local storage…"
         defer {
@@ -334,7 +473,8 @@ final class RunnerControl {
                     deviceCode: start.deviceCode,
                     interval: start.interval,
                     expiresIn: start.expiresIn,
-                    requestedName: candidate
+                    requestedName: candidate,
+                    proxy: proxy
                 )
                 return
             }
@@ -346,7 +486,8 @@ final class RunnerControl {
     }
 
     private func approveAndFinish(userCode: String, deviceCode: String, interval: Int,
-                                  expiresIn: Int, requestedName: String) async throws {
+                                  expiresIn: Int, requestedName: String,
+                                  proxy: RunnerProxyConfig?) async throws {
         try await api.approveDevice(userCode: userCode)
 
         let step = max(1, interval)
@@ -373,7 +514,7 @@ final class RunnerControl {
                 try RunnerEnvironment.writePrivateConfig(cfg, to: paths)
                 config = cfg
                 serverRunnerMissing = false
-                await installService()   // download + verify the binary, write + load the LaunchAgent
+                await installService(proxy: proxy)   // download + verify the binary, write + load the LaunchAgent
                 return
             case .denied:
                 message = "Connection was denied."

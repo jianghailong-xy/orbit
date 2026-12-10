@@ -419,6 +419,7 @@ struct MenuBarRunnerSnapshot {
 /// settings. Refreshes its launchd/server state each time the menu opens.
 private struct RunnerTraySection: View {
     let control: RunnerControl
+    @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @State private var actionBusy = false
@@ -463,8 +464,14 @@ private struct RunnerTraySection: View {
 
     private func openManager() {
         dismiss()
-        openWindow(id: OrbitApp.runnerWindowID)
+        model.openSettings(page: .thisMac)
         NSApp.activate(ignoringOtherApps: true)
+        if let main = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+            main.deminiaturize(nil)
+            main.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: OrbitApp.runnerWindowID)
+        }
     }
 }
 

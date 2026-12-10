@@ -185,7 +185,7 @@ struct MainView: View {
             .onChange(of: model.selectedAgentID) { _, _ in
                 if macSidebarPeek { setMacSidebarPeek(false) }
             }
-            .onChange(of: model.settingsPageAsked) { _, page in
+            .onChange(of: model.settingsPageAsked, initial: true) { _, page in
                 guard let page else { return }
                 settingsNav.page = page
                 settingsNav.workspaceID = nil
