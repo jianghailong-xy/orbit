@@ -1,0 +1,94 @@
+import Foundation
+import XCTest
+
+/// Pins the macOS composer card's surface, 24pt corner-stop geometry, placeholder ink, `+` button,
+/// and `Auto` mode pill to the web composer's CSS rules (`src/web/src/index.css`).
+final class MacComposerParityWiringTests: XCTestCase {
+    private func repoSource(_ relative: String) throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try String(contentsOf: candidate, encoding: .utf8)
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        throw NSError(domain: "MacComposerParityWiringTests", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "\(relative) not found"])
+    }
+
+    private func slice(_ text: String, from start: String, to end: String) throws -> String {
+        guard let s = text.range(of: start),
+              let e = text.range(of: end, range: s.upperBound..<text.endIndex)
+        else {
+            throw NSError(domain: "MacComposerParityWiringTests", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Markers \(start) .. \(end) not found"])
+        }
+        return String(text[s.lowerBound..<e.lowerBound])
+    }
+
+    func testMacComposerMatchesWebSurfaceAndShadow() throws {
+        let css = try repoSource("src/web/src/index.css")
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        let tokens = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitTokens.swift")
+
+        let cssBox = try slice(css, from: ".composer-box {", to: ".composer-box-shell,")
+        XCTAssertTrue(cssBox.contains("border: 1px solid var(--border-subtle);"))
+        XCTAssertTrue(cssBox.contains("border-radius: 24px;"))
+        XCTAssertTrue(cssBox.contains("background: var(--bg-raised);"))
+        XCTAssertTrue(cssBox.contains("box-shadow: var(--panel-shadow);"))
+        XCTAssertTrue(cssBox.contains("border-color: color-mix(in srgb, var(--text-1) 28%, var(--border));"))
+
+        let surface = try slice(composer, from: "composerCardSurface(", to: "#if os(iOS)\n/// Whether the composer card's glass")
+        XCTAssertTrue(surface.contains("shape.fill(OrbitTokens.Palette.bgRaised)"),
+                      "macOS composer fills with web --bg-raised")
+        XCTAssertTrue(surface.contains(".shadow(color: .black.opacity(0.04), radius: 1, y: 1)"),
+                      "macOS composer uses web --panel-shadow instead of a heavy focus-growing drop shadow")
+
+        XCTAssertTrue(composer.contains("boxFocused ? OrbitTokens.Palette.composerBorderFocused"),
+                      "macOS composer border deepens to web's focused border color")
+        XCTAssertTrue(composer.contains(": OrbitTokens.Palette.borderSubtle"),
+                      "macOS composer border rests on web --border-subtle")
+        XCTAssertTrue(tokens.contains("static let composerBorderFocused = Color(light: OrbitTokens.hex(0xA9ABAF), dark: OrbitTokens.hex(0x68696E))"))
+    }
+
+    func testMacComposerAlignsTextAttachmentsAndPlusTo24ptCornerStop() throws {
+        let css = try repoSource("src/web/src/index.css")
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+
+        XCTAssertTrue(css.contains("padding: 12px 23px 2px;"), "web text starts at 24px (1px border + 23px)")
+        XCTAssertTrue(css.contains("padding: 4px 13.43px 7px;"), "web toolbar places + ink left edge at 24px")
+        XCTAssertTrue(css.contains("padding: 12px 23px 0;"), "web attachments start at 24px")
+
+        let inputSection = try slice(composer, from: "inputField", to: "toolbar\n")
+        XCTAssertTrue(inputSection.contains(".padding(.horizontal, 23)"))
+        XCTAssertTrue(inputSection.contains(".padding(.top, 15)"))
+        XCTAssertTrue(inputSection.contains(".padding(.bottom, 5)"))
+
+        let toolbarSection = try slice(composer, from: "private var toolbar: some View {", to: "private var contextActions:")
+        XCTAssertTrue(toolbarSection.contains(".padding(.horizontal, 14.5)"))
+        XCTAssertTrue(toolbarSection.contains(".padding(.top, 4)"))
+        XCTAssertTrue(toolbarSection.contains(".padding(.bottom, 8)"))
+
+        let attachments = try slice(composer, from: "struct ComposerAttachmentsView: View {", to: "private func attachmentChip(")
+        XCTAssertTrue(attachments.contains(".padding(.horizontal, 24)"))
+    }
+
+    func testMacComposerPlaceholderPlusAndModePillMatchWeb() throws {
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        let typography = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Typography.swift")
+
+        XCTAssertTrue(composer.contains("prompt: Text(boxFocused ? placeholder : \"\").foregroundStyle(OrbitTokens.Palette.composerPlaceholder)"),
+                      "macOS composer placeholder uses web's quiet grey when focused and an overlay when unfocused")
+        XCTAssertTrue(composer.contains("MacMenuIconTrigger(systemImage: \"plus\", isOpen: isOpen, size: 32, cornerRadius: 16,"),
+                      "macOS + button uses a circular 32pt trigger like web's border-radius: 50%")
+        XCTAssertTrue(composer.contains("private let addGlyphFont: Font = .orbitComposerPlus"))
+        XCTAssertTrue(typography.contains("static let orbitComposerPlus: Font = .system(size: 16, weight: .light)"))
+
+        let modeMenu = try slice(composer, from: "private struct MacComposerModeMenuView: View {", to: "struct ComposerView: View {")
+        XCTAssertTrue(modeMenu.contains(".padding(.horizontal, 13)"))
+        XCTAssertTrue(modeMenu.contains("RoundedRectangle(cornerRadius: 6, style: .continuous)"))
+        XCTAssertTrue(modeMenu.contains("OrbitTokens.Palette.bgHover"))
+        XCTAssertFalse(modeMenu.contains("Color.orange"), "open mode pill stays neutral text2 instead of flashing orange")
+    }
+}

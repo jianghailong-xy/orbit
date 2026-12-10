@@ -166,6 +166,8 @@ extension Font {
     /// A row's one quiet line under its title (a held task's): 11pt.
     static let orbitRowNote: Font = .system(size: 11)
     static let orbitGlyph: Font = .system(size: 15)
+    /// The composer toolbar's `+` icon (`.composer-attach-btn`, 16px `PlusOutlined`): light stroke matching web.
+    static let orbitComposerPlus: Font = .system(size: 16, weight: .light)
     static let orbitHeroGlyph: Font = .system(size: 44)
     static let orbitGraphTitle: Font = .system(size: 12, weight: .semibold)
     static let orbitGraphMeta: Font = .system(size: 10.5)

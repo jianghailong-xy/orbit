@@ -213,8 +213,10 @@ extension View {
                 .shadow(color: .black.opacity(focused ? 0.12 : 0.06), radius: focused ? 7 : 4, y: 1.5))
         }
         #else
-        background(shape.fill(Color.editorSurface)
-            .shadow(color: .black.opacity(focused ? 0.12 : 0.06), radius: focused ? 7 : 4, y: 1.5))
+        // Web parity (`.composer-box`, board docs/mocks/composer-shadow option 3): `--bg-raised`
+        // fill and `--panel-shadow` (`0 1px 2px rgba(0, 0, 0, 0.04)`), constant across focus.
+        background(shape.fill(OrbitTokens.Palette.bgRaised)
+            .shadow(color: .black.opacity(0.04), radius: 1, y: 1))
         #endif
     }
 }
@@ -296,6 +298,7 @@ private struct MacComposerModeMenuView: View {
     let console: ConsoleModel
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
+    @State private var hovering = false
 
     private func modeRunnable(_ mode: PermissionMode) -> Bool {
         AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot)
@@ -320,7 +323,7 @@ private struct MacComposerModeMenuView: View {
                 }
             }
         } label: { isOpen in
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 switch capsule.gap {
                 case .switching:
                     ProgressView()
@@ -338,9 +341,17 @@ private struct MacComposerModeMenuView: View {
                 Text(capsule.label)
                     .lineLimit(1)
                     .foregroundStyle(capsule.gap != .none ? PermissionModeLineView.gapAmber
-                                     : isOpen ? Color.orange : OrbitTokens.Palette.text2)
-                    .contentShape(Rectangle())
+                                     : OrbitTokens.Palette.text2)
             }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isOpen ? OrbitTokens.Palette.fillMuted
+                          : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { hovering = $0 }
         }
         .accessibilityLabel("Mode: \(capsule.label)")
         .accessibilityHint(reason ?? "")
@@ -747,6 +758,24 @@ struct ComposerView: View {
                 ComposerAttachmentsView(console: console, leading: leadingAttachments)
 
                 inputField
+                    #if os(macOS)
+                    // AppKit's NSTextField draws unfocused prompt text in darker system
+                    // placeholderTextColor, ignoring prompt.foregroundStyle until focused. Draw
+                    // the placeholder in web's exact quiet grey while unfocused (where no IME is
+                    // active), then hand off to TextField's native prompt once focused — same 24pt
+                    // x-position, zero jump.
+                    .overlay(alignment: .topLeading) {
+                        if !boxFocused, console.composerText.isEmpty, !placeholder.isEmpty {
+                            Text(placeholder)
+                                .font(.orbitComposer)
+                                .foregroundStyle(OrbitTokens.Palette.composerPlaceholder)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    #endif
                     // The guess sits on the empty field's first line, where the placeholder would.
                     .overlay(alignment: .topLeading) {
                         if let suggestion = offeredSuggestion {
@@ -785,9 +814,18 @@ struct ComposerView: View {
                         }
                         console.noteComposerTextChanged(console.composerText)
                     }
+                    #if os(macOS)
+                    // Web parity (`.composer-field textarea.orbit-textarea`): 23pt + AppKit
+                    // TextField's 1pt internal inset aligns text to the 24pt corner stop, keeping
+                    // web's compact 83pt resting card height.
+                    .padding(.horizontal, 23)
+                    .padding(.top, 15)
+                    .padding(.bottom, 5)
+                    #else
                     .padding(.horizontal, 16)
                     .padding(.top, 15)
                     .padding(.bottom, 8)
+                    #endif
 
                 toolbar
                     .opacity(console.sendBlockedMessage != nil && !showsInterrupt ? 0.55 : 1)
@@ -800,8 +838,15 @@ struct ComposerView: View {
             // corner's own centre. On iOS 26 the surface is glass instead (`composerCardSurface`).
             .composerCardSurface(cornerRadius: Self.cardRadius, focused: boxFocused)
             .overlay {
+                #if os(macOS)
+                RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
+                    .strokeBorder(boxFocused ? OrbitTokens.Palette.composerBorderFocused
+                                             : OrbitTokens.Palette.borderSubtle,
+                                  lineWidth: 1)
+                #else
                 RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
                     .strokeBorder(Color.primary.opacity(boxFocused ? 0.22 : 0.10), lineWidth: 1)
+                #endif
             }
             .animation(.easeOut(duration: 0.15), value: boxFocused)
             // The `/` menu FLOATS above the card instead of sitting in the band's stack (web parity:
@@ -914,7 +959,9 @@ struct ComposerView: View {
                           suggestion: offeredSuggestion, useSuggestion: useSuggestionByTouch)
             .frame(maxWidth: .infinity)
         #else
-        TextField(placeholder, text: $console.composerText, axis: .vertical)
+        TextField(placeholder, text: $console.composerText,
+                  prompt: Text(boxFocused ? placeholder : "").foregroundStyle(OrbitTokens.Palette.composerPlaceholder),
+                  axis: .vertical)
             .textFieldStyle(.plain)
             .font(.orbitComposer)
             .lineLimit(1...6)
@@ -1045,9 +1092,17 @@ struct ComposerView: View {
             }
             sendControls
         }
+        #if os(macOS)
+        // Web parity (`.composer-toolbar` `padding: 4px 13.43px 7px` + 1px border): places `+`'s
+        // left ink edge on the 24pt corner stop aligned with the text, and mirrors Send on the right.
+        .padding(.horizontal, 14.5)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        #else
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        #endif
         // The toolbar's words are tappable controls, not metadata — list-subtitle size on iOS (15pt)
         // for comfortable targets; macOS keeps the dense web-parity caption.
         .font(.orbitListSubtitle)
@@ -2000,7 +2055,7 @@ struct ComposerView: View {
                 }
             }
         } label: { isOpen in
-            MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 10,
+            MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 16,
                                font: addGlyphFont, foreground: OrbitTokens.Palette.text1)
         }
         .help("Add a command, skill, shell command, or attachment")
@@ -2607,7 +2662,7 @@ private struct PromptSuggestionLine: View {
         #if os(iOS)
         Color(uiColor: .placeholderText)
         #else
-        Color(nsColor: .placeholderTextColor)
+        OrbitTokens.Palette.composerPlaceholder
         #endif
     }
 }
@@ -2652,7 +2707,13 @@ struct ComposerAttachmentsView: View {
             }
             // Inset from the card's edges; the text below brings its own top padding, so this
             // row owns no gap beneath it.
+            #if os(macOS)
+            // Web parity (`.composer-attachments` `padding: 12px 23px 0` + 1px border): thumbnails
+            // share the 24pt left edge with the text and `+`.
+            .padding(.horizontal, 24)
+            #else
             .padding(.horizontal, 12)
+            #endif
             .padding(.top, 12)
             // The staged images are one group: clicking/tapping any of them opens a viewer over all
             // of them, the same way this turn's attachments will page together once the message lands.
@@ -3825,7 +3886,7 @@ private let sendGlyphFont: Font = .title
 #if os(iOS)
 private let addGlyphFont: Font = .title3
 #else
-private let addGlyphFont: Font = .orbitGlyph
+private let addGlyphFont: Font = .orbitComposerPlus
 #endif
 
 // The staged-attachment remove (✕) badge. On iOS it steps up from the 11pt caption2 metadata size so

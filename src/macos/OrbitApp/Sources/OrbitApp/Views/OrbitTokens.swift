@@ -202,6 +202,10 @@ extension OrbitTokens.Palette {
     static let badgeWarningBg = Color(light: OrbitTokens.hex(0xFFF7E6), dark: OrbitTokens.hex(0x271F15))
     /// `.session-folder-icon` `color`: Move's indigo (`#5856d6` light, `#7d7aff` dark), not a `:root` custom property.
     static let folderIcon = Color(light: OrbitTokens.hex(0x5856D6), dark: OrbitTokens.hex(0x7D7AFF))
+    /// `.composer-box:focus-within` `border-color`: `color-mix(in srgb, var(--text-1) 28%, var(--border))`.
+    static let composerBorderFocused = Color(light: OrbitTokens.hex(0xA9ABAF), dark: OrbitTokens.hex(0x68696E))
+    /// `.composer-field textarea.orbit-textarea::placeholder`: `--orbit-control-disabled-text` (light) / `--text-4` (dark).
+    static let composerPlaceholder = Color(light: Color.black.opacity(0.25), dark: OrbitTokens.Palette.text4)
 }
 
 extension OrbitTokens.TypeSize {
