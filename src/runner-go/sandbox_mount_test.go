@@ -371,7 +371,7 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	f.last = p
 	f.mu.Unlock()
 	if op == "mount" { // as the supervisor: ctl mount-attach sends no `mounted`
-		relayControl(conn, map[string]any{"type": "mounted", "direct": f.direct != nil})
+		relayControl(conn, map[string]any{"type": "mounted", "direct": f.direct != nil, "features": []string{mountfs.FeatureMkdirGeneration}})
 	}
 	f.accepted <- p
 	p.serve()
@@ -425,6 +425,11 @@ func TestMountRelayReattach(t *testing.T) {
 	first := p.reply(t, req)
 	if first.Errno != 0 {
 		t.Fatal(first.Errno)
+	}
+	// ctl's `mounted` named mkdir-generation, so MKDIR answers with the new directory's id (one round trip).
+	made := p.reply(t, &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpMkdir, ID: 3, Floor: 2, Body: &mountfs.RequestBody{Name: "made", Mode: 0o755}})
+	if made.Errno != 0 || made.Gen == nil || made.Gen.ID == (mountfs.FileID{}) {
+		t.Fatalf("MKDIR after mkdir-generation: %+v", made)
 	}
 	f.mu.Lock()
 	f.attachRefusals = []int{429, 408, 503}

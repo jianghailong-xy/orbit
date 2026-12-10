@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -223,9 +224,11 @@ func testMutations(t *testing.T, d *fakeDaemon) {
 		g.ask(OpCreate, RequestBody{Name: "config.inc", Mode: 0644}, EACCES)
 		g.ask(OpCreate, RequestBody{Name: "first", Mode: 0644}, EACCES)
 		put(t, r, "config.inc", "[core]\n hooksPath = second-dir\n")
+		time.Sleep(gitCheckEvery) // A4c: a change governs mutations from at most gitCheckEvery after it
 		g.ask(OpCreate, RequestBody{Name: "second-dir", Mode: 0644}, EACCES)
 		g.ask(OpCreate, RequestBody{Name: "first", Mode: 0644}, OK)
 		gitIn(t, r, "config", "core.hooksPath", ".")
+		time.Sleep(gitCheckEvery)
 		g.ask(OpCreate, RequestBody{Name: "current-root", Mode: 0644}, EACCES)
 	})
 	t.Run("E33", func(t *testing.T) {

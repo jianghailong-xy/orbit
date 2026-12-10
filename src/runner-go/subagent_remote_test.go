@@ -4,6 +4,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -325,7 +327,7 @@ func TestRemoteSubagentInPlaceRunsReadOnlyInTheWorkDir(t *testing.T) {
 	}
 	// A restart's recovery and the GC never touch a workDir a run in place worked in.
 	recoverRemoteSubagents(r.t)
-	gcRemoteSubagentConversations(time.Now().Add(remoteSubagentKeep + time.Hour))
+	gcRemoteSubagentConversations(time.Now().Add(remoteSubagentKeep+time.Hour), worktreeGCPressure{})
 	if _, err := os.Stat(filepath.Join(plain, "my.cnf")); err != nil {
 		t.Fatalf("the workDir was removed by the cleanup: %v", err)
 	}
@@ -639,7 +641,7 @@ func TestGCRemoteSubagentConversationsKeepsWhatAResumeUses(t *testing.T) {
 	write(remoteSubagentRecord{RunID: "c", EngineSession: "c2", StateDir: state("c"), Ended: true}, old)
 	write(remoteSubagentRecord{RunID: "d", EngineSession: "c3", StateDir: state("d")}, old)
 
-	gcRemoteSubagentConversations(time.Now())
+	gcRemoteSubagentConversations(time.Now(), worktreeGCPressure{})
 	if !exists("a") || !exists("b") {
 		t.Fatal("a conversation a kept run continues was removed")
 	}
@@ -649,7 +651,7 @@ func TestGCRemoteSubagentConversationsKeepsWhatAResumeUses(t *testing.T) {
 	if !exists("d") {
 		t.Fatal("a run that has not ended was removed")
 	}
-	gcRemoteSubagentConversations(time.Now().Add(remoteSubagentKeep))
+	gcRemoteSubagentConversations(time.Now().Add(remoteSubagentKeep), worktreeGCPressure{})
 	if exists("a") || exists("b") {
 		t.Fatal("a conversation past its keep was not removed")
 	}
@@ -697,5 +699,427 @@ func TestRemoteSubagentDoneEndCarriesNoFailure(t *testing.T) {
 		if _, ok := end[key]; ok {
 			t.Fatalf("a DONE end carries %s: %v", key, end)
 		}
+	}
+}
+
+// On finish, a remote SubAgent drops stray sibling dirs, non-engine-state scratch dirs, Antigravity brain/*/scratch
+// build output, leftover OAuth token copies, and nested/locked git worktrees while preserving every engine's
+// resume state and never following symlinks outside the run directory.
+func TestRemoteSubagentFinishPrunesScratchStrayDirsAndNestedWorktrees(t *testing.T) {
+	r := newRemoteRig(t)
+	sharedBin := t.TempDir()
+	sharedEncoder := writeTestFile(t, filepath.Join(sharedBin, "webm_encoder"), "bin")
+
+	bin := t.TempDir()
+	script := `#!/bin/sh
+set -e
+read -r frame
+run_dir="$(dirname "$PWD")"
+scratch="$run_dir/scratch"
+git -C "$REMOTE_WORK_DIR" worktree add -q --lock --detach "$run_dir/verify-wt" HEAD
+mkdir -p "$scratch/gates/ro"
+printf 'x' > "$scratch/gates/ro/file"
+chmod 0444 "$scratch/gates/ro/file"
+chmod 0555 "$scratch/gates/ro"
+agy="$scratch/antigravity/antigravity-cli"
+mkdir -p "$agy/brain/conv-1/scratch/ios-dd/Build" "$agy/brain/conv-1/.system_generated/logs" "$agy/conversations"
+printf 'obj' > "$agy/brain/conv-1/scratch/ios-dd/Build/foo.o"
+git -C "$REMOTE_WORK_DIR" worktree add -q --detach "$agy/brain/conv-1/scratch/head" HEAD
+printf 'db' > "$agy/conversations/conv-1.db"
+printf 'log' > "$agy/brain/conv-1/.system_generated/logs/transcript.jsonl"
+printf 'plan' > "$agy/brain/conv-1/plan.md"
+printf 'secret' > "$agy/antigravity-oauth-token"
+ln -s "$REMOTE_SHARED_BIN" "$agy/bin"
+mkdir -p "$scratch/codex-home" "$scratch/cursor/data" "$scratch/dsh-home"
+printf '{}' > "$scratch/meta.json"
+printf 'sq' > "$scratch/codex-home/state.sqlite"
+printf 'db' > "$scratch/cursor/data/db"
+printf '{}' > "$scratch/dsh-home/orbit-owner.json"
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"child"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("REMOTE_WORK_DIR", r.workDir)
+	t.Setenv("REMOTE_SHARED_BIN", sharedBin)
+
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusDone {
+		t.Fatalf("run-1 ended as %v", end)
+	}
+	waitUntil(t, func() bool { rec, _ := readRemoteSubagentRecord("run-1"); return rec.Ended }, "run-1 was not kept ended")
+
+	dir := remoteSubagentDir("run-1")
+	scratch := filepath.Join(dir, "scratch")
+	agy := filepath.Join(scratch, "antigravity", "antigravity-cli")
+	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+	for _, gone := range []string{
+		filepath.Join(dir, "tree"),
+		filepath.Join(dir, "verify-wt"),
+		filepath.Join(scratch, "gates"),
+		filepath.Join(agy, "brain", "conv-1", "scratch"),
+		filepath.Join(agy, "antigravity-oauth-token"),
+	} {
+		if exists(gone) {
+			t.Errorf("expected %s to be pruned on finish", gone)
+		}
+	}
+	for _, kept := range []string{
+		filepath.Join(dir, "run.json"),
+		filepath.Join(agy, "conversations", "conv-1.db"),
+		filepath.Join(agy, "brain", "conv-1", ".system_generated", "logs", "transcript.jsonl"),
+		filepath.Join(agy, "brain", "conv-1", "plan.md"),
+		filepath.Join(scratch, "meta.json"),
+		filepath.Join(scratch, "codex-home", "state.sqlite"),
+		filepath.Join(scratch, "cursor", "data", "db"),
+		filepath.Join(scratch, "dsh-home", "orbit-owner.json"),
+		sharedEncoder,
+	} {
+		if !exists(kept) {
+			t.Errorf("expected %s to remain after finish prune", kept)
+		}
+	}
+	if list := gitLines(t, r.workDir, "worktree", "list"); len(list) != 1 {
+		t.Fatalf("worktrees left registered after finish: %v", list)
+	}
+}
+
+// A resumed run (run-2 resuming run-1) executes in run-1/tree with stateDir=run-1/scratch; on finish it prunes
+// stray siblings and Antigravity brain/*/scratch under run-1/ as well as run-2/scratch itself.
+func TestRemoteSubagentResumeFinishPrunesOpeningRunsStateDirAndSiblings(t *testing.T) {
+	r := newRemoteRig(t)
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	r.stub.awaitEnd(t)
+	waitUntil(t, func() bool { rec, _ := readRemoteSubagentRecord("run-1"); return rec.Ended }, "run-1 was not kept ended")
+
+	run1Dir := remoteSubagentDir("run-1")
+	run1Agy := filepath.Join(run1Dir, "scratch", "antigravity", "antigravity-cli")
+	writeTestFile(t, filepath.Join(run1Agy, "conversations", "conv-1.db"), "db")
+
+	bin := t.TempDir()
+	script := `#!/bin/sh
+set -e
+read -r frame
+owner_dir="$(dirname "$PWD")"
+mkdir -p "$owner_dir/verify-wt" "$owner_dir/scratch/antigravity/antigravity-cli/brain/conv-1/scratch/dd"
+printf 'wt' > "$owner_dir/verify-wt/a.txt"
+printf 'dd' > "$owner_dir/scratch/antigravity/antigravity-cli/brain/conv-1/scratch/dd/out.o"
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"child"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"resumed done"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	r.stub.mu.Lock()
+	r.stub.claim["runId"], r.stub.claim["resumeOf"], r.stub.claim["prompt"] = "run-2", "run-1", "verify again"
+	r.stub.mu.Unlock()
+	remoteSubagents.onHeartbeat(r.t, []string{"run-2"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusDone {
+		t.Fatalf("run-2 ended as %v", end)
+	}
+	waitUntil(t, func() bool { rec, _ := readRemoteSubagentRecord("run-2"); return rec.Ended }, "run-2 was not kept ended")
+
+	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+	for _, gone := range []string{
+		filepath.Join(run1Dir, "verify-wt"),
+		filepath.Join(run1Agy, "brain", "conv-1", "scratch"),
+		filepath.Join(remoteSubagentDir("run-2"), "scratch"),
+	} {
+		if exists(gone) {
+			t.Errorf("expected %s to be pruned on resumed run finish", gone)
+		}
+	}
+	for _, kept := range []string{
+		filepath.Join(run1Agy, "conversations", "conv-1.db"),
+		filepath.Join(remoteSubagentDir("run-2"), "run.json"),
+	} {
+		if !exists(kept) {
+			t.Errorf("expected %s to remain after resumed run finish", kept)
+		}
+	}
+}
+
+// Symlinks at any intermediate segment under antigravity-cli/brain must never be followed into outside directories.
+func TestPruneAntigravityBrainScratchRefusesIntermediateSymlinks(t *testing.T) {
+	outside := t.TempDir()
+	keep := writeTestFile(t, filepath.Join(outside, "scratch", "keep.txt"), "do not touch")
+
+	// Case 1: brain/<conv-id> is a symlink to outside.
+	scratch1 := t.TempDir()
+	brain1 := filepath.Join(scratch1, "antigravity", "antigravity-cli", "brain")
+	if err := os.MkdirAll(brain1, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(brain1, "evil")); err != nil {
+		t.Fatal(err)
+	}
+	if pruneAntigravityBrainScratch(scratch1, nil) {
+		t.Fatal("pruneAntigravityBrainScratch reported removal across a symlinked conversation dir")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("file outside scratch was removed via symlinked conv dir: %v", err)
+	}
+
+	// Case 2: antigravity-cli itself is a symlink to outside.
+	outside2 := t.TempDir()
+	keep2 := writeTestFile(t, filepath.Join(outside2, "brain", "c1", "scratch", "keep.txt"), "do not touch")
+	scratch2 := t.TempDir()
+	agy2 := filepath.Join(scratch2, "antigravity")
+	if err := os.MkdirAll(agy2, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside2, filepath.Join(agy2, "antigravity-cli")); err != nil {
+		t.Fatal(err)
+	}
+	if pruneAntigravityBrainScratch(scratch2, nil) {
+		t.Fatal("pruneAntigravityBrainScratch reported removal across a symlinked antigravity-cli dir")
+	}
+	if _, err := os.Stat(keep2); err != nil {
+		t.Fatalf("file outside scratch was removed via symlinked antigravity-cli: %v", err)
+	}
+}
+
+func writeRemoteSubagentFixture(t *testing.T, rec remoteSubagentRecord, age time.Duration) string {
+	t.Helper()
+	dir := remoteSubagentDir(rec.RunID)
+	if err := os.MkdirAll(filepath.Join(dir, "scratch"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "run.json")
+	if err := writeJSONFile(path, rec); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-age)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func budgetPressureUnderFloor(limitBytes, floorBytes, shortfallBytes int64) (*checkoutStorage, worktreeGCPressure) {
+	measuredAt := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	usage := limitBytes - floorBytes + shortfallBytes
+	storage := budgetStorage(&StorageBudget{
+		LimitBytes: limitBytes, UsageBytes: usage, MeasuredAt: measuredAt, FloorBytes: floorBytes,
+	})
+	var reread func() worktreeGCPressure
+	reread = func() worktreeGCPressure {
+		p := storage.judge(roomyStatfs())
+		p.reread = reread
+		return p
+	}
+	return storage, reread()
+}
+
+// Under a storage budget below its floor, GC evicts whole conversation groups in oldest lastActive order
+// (taking max mtime across a resume chain so a resumed conversation is newer than an unresumed one) and stops
+// once pressure.again() is back above the floor.
+func TestGCRemoteSubagentConversationsEvictsByGroupUnderPressureAndStopsAtFloor(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	state := func(id string) string { return filepath.Join(remoteSubagentDir(id), "scratch") }
+	exists := func(id string) bool { _, err := os.Stat(remoteSubagentDir(id)); return err == nil }
+
+	// Group A: run-1 (-4h, 4 MiB) resumed by run-2 (-1h) -> lastActive = -1h (newest).
+	writeRemoteSubagentFixture(t, remoteSubagentRecord{RunID: "run-1", EngineSession: "cA", StateDir: state("run-1"), Ended: true}, 4*time.Hour)
+	writeSparse(t, filepath.Join(state("run-1"), "codex-home", "state.db"), 4*oneMiB)
+	writeRemoteSubagentFixture(t, remoteSubagentRecord{RunID: "run-2", EngineSession: "cA", StateDir: state("run-1"), Ended: true}, 1*time.Hour)
+	// Group B: run-3 (-3h, 6 MiB) -> oldest group.
+	writeRemoteSubagentFixture(t, remoteSubagentRecord{RunID: "run-3", EngineSession: "cB", StateDir: state("run-3"), Ended: true}, 3*time.Hour)
+	writeSparse(t, filepath.Join(state("run-3"), "codex-home", "state.db"), 6*oneMiB)
+	// Group C: run-4 (-2h, 6 MiB) -> middle group.
+	writeRemoteSubagentFixture(t, remoteSubagentRecord{RunID: "run-4", EngineSession: "cC", StateDir: state("run-4"), Ended: true}, 2*time.Hour)
+	writeSparse(t, filepath.Join(state("run-4"), "codex-home", "state.db"), 6*oneMiB)
+
+	// 5 MiB below floor: evicting Group B (6 MiB) lifts back above floor, leaving Group C and Group A intact.
+	storage, pressure := budgetPressureUnderFloor(100*oneMiB, 20*oneMiB, 5*oneMiB)
+	gcRemoteSubagentConversations(time.Now(), pressure)
+	if exists("run-3") {
+		t.Fatal("oldest group run-3 was not evicted under pressure")
+	}
+	if !exists("run-4") || !exists("run-1") || !exists("run-2") {
+		t.Fatalf("evicted past the floor: run-4=%v run-1=%v run-2=%v", exists("run-4"), exists("run-1"), exists("run-2"))
+	}
+
+	// Lower headroom by another 10 MiB (total shortfall now 15 MiB; 6 MiB already removed -> 9 MiB short):
+	// Group C (6 MiB) is not enough, so Group A (run-2 and run-1) must be evicted together in one pass.
+	storage.budget.Store(&StorageBudget{
+		LimitBytes: 100 * oneMiB, UsageBytes: 95 * oneMiB,
+		MeasuredAt: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano), FloorBytes: 20 * oneMiB,
+	})
+	gcRemoteSubagentConversations(time.Now(), pressure.again())
+	if exists("run-4") || exists("run-2") || exists("run-1") {
+		t.Fatalf("expected remaining groups to be evicted together: run-4=%v run-2=%v run-1=%v", exists("run-4"), exists("run-2"), exists("run-1"))
+	}
+}
+
+// Because worktreeGCPressure is passed by value, gcRemoteSubagentConversations must re-read pressure via
+// pressure.again() so space already freed by gcWorktrees on the same checkoutStorage prevents unnecessary eviction.
+func TestGCRemoteSubagentConversationsSkipsStalePressureAfterPriorSweepFreedEnough(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	state := filepath.Join(remoteSubagentDir("run-1"), "scratch")
+	writeRemoteSubagentFixture(t, remoteSubagentRecord{RunID: "run-1", EngineSession: "c1", StateDir: state, Ended: true}, time.Hour)
+	writeSparse(t, filepath.Join(state, "codex-home", "state.db"), 4*oneMiB)
+
+	storage, stalePressure := budgetPressureUnderFloor(100*oneMiB, 20*oneMiB, 4*oneMiB)
+	if !stalePressure.belowFloor() {
+		t.Fatal("precondition: stalePressure must start below floor")
+	}
+	// Simulate gcWorktrees freeing 6 MiB on the shared storage after stalePressure was captured by value.
+	removeCounted(t, storage, 6*oneMiB)
+
+	gcRemoteSubagentConversations(time.Now(), stalePressure)
+	if _, err := os.Stat(remoteSubagentDir("run-1")); err != nil {
+		t.Fatalf("run-1 was evicted on a stale pressure reading after gcWorktrees freed enough: %v", err)
+	}
+}
+
+// A live resumed run (takeTree held on run-1/tree, even before run-2/run.json exists on disk) must shield
+// run-1's directory, tree, and brain/*/scratch from both idle pruning and pressure eviction.
+func TestGCRemoteSubagentConversationsProtectsLiveResumedGroupFromPruneAndEviction(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	run1Dir := remoteSubagentDir("run-1")
+	run1Tree := filepath.Join(run1Dir, "tree")
+	run1State := filepath.Join(run1Dir, "scratch")
+	writeRemoteSubagentFixture(t, remoteSubagentRecord{
+		RunID: "run-1", Tree: run1Tree, StateDir: run1State, EngineSession: "c1", Ended: true,
+	}, 2*time.Hour)
+	treeFile := writeTestFile(t, filepath.Join(run1Tree, "README.md"), "live tree")
+	scratchFile := writeTestFile(t, filepath.Join(run1State, "antigravity", "antigravity-cli", "brain", "c1", "scratch", "live.txt"), "live scratch")
+
+	if !remoteSubagents.takeTree(run1Tree) {
+		t.Fatal("failed to reserve run-1 tree")
+	}
+	defer remoteSubagents.releaseTree(run1Tree)
+
+	gcRemoteSubagentConversations(time.Now(), diskUnderTheFloor())
+	for _, kept := range []string{run1Dir, treeFile, scratchFile} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("live resumed group path %s was touched by GC: %v", kept, err)
+		}
+	}
+}
+
+// Idle pruning runs before pressure eviction: stripping 8 MiB of pre-upgrade Antigravity brain/*/scratch lifts the
+// storage budget back above its floor so the 1 MiB conversation DB and run.json survive.
+func TestGCRemoteSubagentConversationsHealsPreUpgradeScratchBeforeEvictingConversations(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	state := filepath.Join(remoteSubagentDir("run-1"), "scratch")
+	writeRemoteSubagentFixture(t, remoteSubagentRecord{RunID: "run-1", EngineSession: "c1", StateDir: state, Ended: true}, 30*time.Minute)
+	agy := filepath.Join(state, "antigravity", "antigravity-cli")
+	writeSparse(t, filepath.Join(agy, "brain", "c1", "scratch", "dd", "big.o"), 8*oneMiB)
+	convDB := filepath.Join(agy, "conversations", "c1.db")
+	writeSparse(t, convDB, 1*oneMiB)
+
+	_, pressure := budgetPressureUnderFloor(100*oneMiB, 20*oneMiB, 5*oneMiB)
+	gcRemoteSubagentConversations(time.Now(), pressure)
+
+	if _, err := os.Stat(filepath.Join(agy, "brain", "c1", "scratch")); !os.IsNotExist(err) {
+		t.Fatal("pre-upgrade brain/*/scratch was not pruned during idle GC")
+	}
+	if _, err := os.Stat(convDB); err != nil {
+		t.Fatalf("conversation DB was evicted even though pruning brain/*/scratch freed enough: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(remoteSubagentDir("run-1"), "run.json")); err != nil {
+		t.Fatalf("run.json was evicted even though pruning brain/*/scratch freed enough: %v", err)
+	}
+}
+
+// On a roomy disk (no floor pressure), idle ended groups are capped at maxRetainedRemoteSubagents, oldest evicted first.
+func TestGCRemoteSubagentConversationsCapsIdleGroupsAtMaxRetained(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	total := maxRetainedRemoteSubagents + 5
+	for i := 0; i < total; i++ {
+		id := fmt.Sprintf("run-%03d", i)
+		// i=0 is oldest, i=total-1 is newest; all within 2 hours (well under 7d TTL).
+		age := time.Duration(total-i) * time.Minute
+		writeRemoteSubagentFixture(t, remoteSubagentRecord{
+			RunID: id, EngineSession: "c-" + id, StateDir: filepath.Join(remoteSubagentDir(id), "scratch"), Ended: true,
+		}, age)
+	}
+
+	gcRemoteSubagentConversations(time.Now(), worktreeGCPressure{})
+
+	for i := 0; i < total; i++ {
+		id := fmt.Sprintf("run-%03d", i)
+		_, err := os.Stat(remoteSubagentDir(id))
+		exists := err == nil
+		wantExists := i >= 5
+		if exists != wantExists {
+			t.Fatalf("%s exists=%v, want %v", id, exists, wantExists)
+		}
+	}
+}
+
+// addRemoteSubagentTree populates via copy-on-write clones when the filesystem supports them, discards uncommitted
+// edits in the template workDir, leaves sessionCheckoutRoom untouched, and falls back cleanly on midway clone failure.
+func TestRemoteSubagentTreeClonesWhenFilesystemSupportsIt(t *testing.T) {
+	r := newRemoteRig(t)
+	writeTestFile(t, filepath.Join(r.workDir, "a.txt"), "alpha\n")
+	writeTestFile(t, filepath.Join(r.workDir, "b.txt"), "beta\n")
+	for _, args := range [][]string{{"add", "a.txt", "b.txt"}, {"commit", "-q", "-m", "add files"}} {
+		cmd := exec.Command("git", append([]string{"-C", r.workDir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	// Dirty the template workDir; the cloned detached tree must reflect HEAD cleanly.
+	writeTestFile(t, filepath.Join(r.workDir, "a.txt"), "dirty local edit\n")
+
+	storage := budgetStorage(budgetMeasured(10*oneGiB, time.Now().Add(-time.Minute)))
+	sessionCheckoutRoom.Store(&checkoutRoom{storage: storage})
+	defer sessionCheckoutRoom.Store(nil)
+
+	rec := useFakeClones(t)
+	tree1 := filepath.Join(remoteSubagentDir("clone-1"), "tree")
+	if err := addRemoteSubagentTree("clone-1", r.workDir, tree1); err != nil {
+		t.Fatalf("addRemoteSubagentTree: %v", err)
+	}
+	defer removeRemoteSubagentTree(r.workDir, tree1)
+
+	if len(rec.made) == 0 {
+		t.Fatal("expected addRemoteSubagentTree to clone tracked files")
+	}
+	if got, _ := os.ReadFile(filepath.Join(tree1, "a.txt")); string(got) != "alpha\n" {
+		t.Fatalf("cloned tree leaked dirty workDir edit: got %q, want %q", got, "alpha\n")
+	}
+	if status := gitLines(t, tree1, "status", "--porcelain"); len(status) != 0 {
+		t.Fatalf("cloned tree is not clean: %v", status)
+	}
+	if got, _ := os.ReadFile(filepath.Join(r.workDir, "a.txt")); string(got) != "dirty local edit\n" {
+		t.Fatalf("workDir dirty edit was altered: got %q", got)
+	}
+	if added := storage.addedSince(time.Now().Add(-time.Hour)); added != 0 {
+		t.Fatalf("addRemoteSubagentTree must not credit sessionCheckoutRoom, got added=%d", added)
+	}
+
+	// Midway clone failure must fall back cleanly to a plain detached checkout.
+	rec.mu.Lock()
+	rec.failure = func(made int) error {
+		if made >= 1 {
+			return errors.New("simulated midway clone failure")
+		}
+		return nil
+	}
+	rec.made = map[string]*os.File{}
+	rec.mu.Unlock()
+
+	tree2 := filepath.Join(remoteSubagentDir("clone-2"), "tree")
+	if err := addRemoteSubagentTree("clone-2", r.workDir, tree2); err != nil {
+		t.Fatalf("addRemoteSubagentTree fallback failed: %v", err)
+	}
+	defer removeRemoteSubagentTree(r.workDir, tree2)
+	if got, _ := os.ReadFile(filepath.Join(tree2, "b.txt")); string(got) != "beta\n" {
+		t.Fatalf("fallback tree b.txt = %q, want %q", got, "beta\n")
+	}
+	if status := gitLines(t, tree2, "status", "--porcelain"); len(status) != 0 {
+		t.Fatalf("fallback tree is not clean: %v", status)
 	}
 }

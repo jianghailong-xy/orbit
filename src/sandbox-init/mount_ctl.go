@@ -61,6 +61,11 @@ func readMountFrames(r io.Reader) ([]byte, error) {
 	}
 }
 
+// mountFeatures are the additions to contract v1 this daemon reads, announced in `mounted` for the
+// runner, which uses one only when it is named here. "mkdir-generation": a MKDIR or SYMLINK reply may
+// carry the new object's generation after its attributes.
+var mountFeatures = []string{"mkdir-generation"}
+
 func mountControl(w io.Writer, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -220,7 +225,8 @@ func relayMount(in io.Reader, out io.Writer, id, mode string, st *ctlMountStream
 	}
 	for {
 		if !mounted && bound == nil && loaded == nil {
-			if mountControl(out, map[string]any{"mounted": map[string]string{"id": id, "mode": mode}}) != nil {
+			said := map[string]any{"id": id, "mode": mode, "features": mountFeatures}
+			if mountControl(out, map[string]any{"mounted": said}) != nil {
 				return exitLost
 			}
 			mounted = true

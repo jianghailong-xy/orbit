@@ -110,3 +110,40 @@ func TestAntigravityChildSaysWhenItsConversationIsGone(t *testing.T) {
 		t.Fatalf("result = %+v, conversation %q, err %v", res, conv, err)
 	}
 }
+
+func TestAntigravitySubagentPrunesBrainScratchOnFinish(t *testing.T) {
+	bin := t.TempDir()
+	script := `gd=""
+for a in "$@"; do
+  case "$a" in
+    --gemini_dir=*) gd="${a#--gemini_dir=}" ;;
+  esac
+done
+mkdir -p "$gd/antigravity-cli/brain/child-conv/scratch" "$gd/antigravity-cli/conversations"
+printf 'big' > "$gd/antigravity-cli/brain/child-conv/scratch/build.tmp"
+printf 'db' > "$gd/antigravity-cli/conversations/child-conv.db"
+echo '{"event":"init","conversation_id":"child-conv","init":{"cwd":"x","tools":[],"permission_mode":"auto"}}'
+while IFS= read -r line; do
+  echo '{"event":"result","result":{"conversation_id":"child-conv","status":"SUCCESS","response":"ok","num_turns":1}}'
+done`
+	writeFakeBin(t, bin, agyExecutable, script)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	state := t.TempDir()
+	parent := &ClaimedSession{SessionID: "s-parent", Provider: providerAntigravity}
+	res, conv, err := runAntigravityChild(context.Background(), subagentChild{
+		parent: parent, exec: AgentExecConfig{Provider: providerAntigravity, PermissionMode: "dontAsk"},
+		runID: "run1", cwd: t.TempDir(), scratch: t.TempDir(), stateDir: state, prompt: "build",
+		emit: func(string, map[string]interface{}) {},
+	})
+	if err != nil || res.Status != stSucceeded || conv != "child-conv" {
+		t.Fatalf("result = %+v, conv=%q, err=%v", res, conv, err)
+	}
+	agy := filepath.Join(state, "antigravity", "antigravity-cli")
+	if _, err := os.Stat(filepath.Join(agy, "brain", "child-conv", "scratch")); !os.IsNotExist(err) {
+		t.Fatal("antigravity brain/*/scratch was not pruned when local SubAgent finished")
+	}
+	if _, err := os.Stat(filepath.Join(agy, "conversations", "child-conv.db")); err != nil {
+		t.Fatalf("conversation DB was removed: %v", err)
+	}
+}

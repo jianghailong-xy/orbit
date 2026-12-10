@@ -144,6 +144,8 @@ type flight struct {
 
 // A Server serves one mount of one worktree.
 type Server struct {
+	mkdirGen atomic.Bool // the daemon named FeatureMkdirGeneration (PeerFeatures)
+
 	cfg     Config
 	clk     *clock
 	root    *root
@@ -170,7 +172,10 @@ type Server struct {
 	mutateMu sync.Mutex   // the namespace and growth checks belong to the mutation they authorize
 	intakeMu sync.Mutex   // finish admitting an old frame before installing its replacement stream
 	viewMu   sync.RWMutex // see changes.go: held from looking at an object until its message is queued
-	listMu   sync.Mutex   // one listing is put together at a time
+	// viewWaiting counts requests waiting for viewMu's read side; the change loop's exclusive holds
+	// let them in between two paths (yieldView) rather than at the end of a chunk.
+	viewWaiting atomic.Int32
+	listMu      sync.Mutex // one listing is put together at a time
 
 	walkAt time.Time // the change loop's own: when its walk debt is paid
 
@@ -334,7 +339,7 @@ func newGitConfig(root string, env []string) *gitConfig {
 		cmd.Env = env
 		return cmd.Output()
 	}
-	g := &gitConfig{root: root, list: func() ([]byte, error) { return run("config", "--list", "--show-origin", "-z") }}
+	g := &gitConfig{root: root, now: time.Now, list: func() ([]byte, error) { return run("config", "--list", "--show-origin", "-z") }}
 	for _, kv := range env {
 		key, value, _ := strings.Cut(kv, "=")
 		switch key {
@@ -360,6 +365,21 @@ func newGitConfig(root string, env []string) *gitConfig {
 }
 
 // ---- the mount's life ----
+
+// FeatureMkdirGeneration is the daemon's word that it reads a MKDIR or SYMLINK reply carrying the new
+// object's generation after its attributes, and so asks no LOOKUP for its id (contract v1, amendment
+// 2026-12-10). A daemon from before it announces nothing and gets attributes only.
+const FeatureMkdirGeneration = "mkdir-generation"
+
+// PeerFeatures takes the additions to contract v1 the daemon announced in its `mounted` control
+// message. A reattach announces nothing, so what a mount learned holds for its life.
+func (s *Server) PeerFeatures(features []string) {
+	for _, f := range features {
+		if f == FeatureMkdirGeneration {
+			s.mkdirGen.Store(true)
+		}
+	}
+}
 
 // Done is closed when the mount has ended.
 func (s *Server) Done() <-chan struct{} { return s.done }
@@ -681,6 +701,11 @@ func (s *Server) send(epoch uint64, wire []byte) {
 }
 
 func (s *Server) encodeReply(req *Message, body *ReplyBody, more bool) []byte {
+	if (req.Op == OpMkdir || req.Op == OpSymlink) && body.Gen != nil && !s.mkdirGen.Load() {
+		b := *body // a daemon that has not named FeatureMkdirGeneration reads attributes only
+		b.Gen = nil
+		body = &b
+	}
 	m := &Message{Type: MsgTypeReply, Op: req.Op, ID: req.ID, Body: body}
 	if more {
 		m.Flags = FlagMore
@@ -1029,14 +1054,15 @@ func (s *Server) runPlain(ctx context.Context, st *stream, f *flight, m *Message
 	case OpBulkread:
 		s.opBulkread(ctx, m, func(body *ReplyBody, more bool) { s.reply(epoch, m, body, more) })
 	case OpRead:
-		body := s.perform(ctx, m, nil)
+		buf := readBufs.Get().(*[MaxReadSize]byte)
+		body := s.opRead(m.Body.(*RequestBody), buf[:])
 		s.lim.unread(int(m.Body.(*RequestBody).Size) - len(body.Data))
-		s.reply(epoch, m, body, false)
+		s.reply(epoch, m, body, false) // encodes a copy: buf is free after it
+		readBufs.Put(buf)
 	case OpFsync, OpFsyncdir, OpStatfs:
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 	default: // LOOKUP, GETATTR, READLINK, OPEN: an answer the daemon keeps, so under the view
-		s.viewMu.RLock()
-		locked = time.Since(started)
+		locked = s.viewRLock()
 		s.reply(epoch, m, s.perform(ctx, m, nil), false)
 		s.viewMu.RUnlock()
 	}
@@ -1082,12 +1108,19 @@ func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time)
 	case OpUnlink, OpRmdir, OpRename: // their replies carry nothing the daemon keeps
 		finish(s.perform(ctx, m, computed))
 	default:
-		t := time.Now()
-		s.viewMu.RLock()
-		locked = time.Since(t)
+		locked = s.viewRLock()
 		finish(s.perform(ctx, m, computed))
 		s.viewMu.RUnlock()
 	}
+}
+
+// viewRLock takes the view's read side for a request and returns how long that waited.
+func (s *Server) viewRLock() time.Duration {
+	t := time.Now()
+	s.viewWaiting.Add(1)
+	s.viewMu.RLock()
+	s.viewWaiting.Add(-1)
+	return time.Since(t)
 }
 
 // sendMode tells the daemon when the gate's answer has changed (§6.7.4), or in any case.

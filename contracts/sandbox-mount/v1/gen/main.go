@@ -610,6 +610,10 @@ func main() {
 	b = &buf{}
 	b.attrs(fileAttrs(0o40755, 2, 4096))
 	addReply("reply-mkdir", "REPLY MKDIR: attributes.", 0, opMkdir, 0, 14, b, nil)
+	b = &buf{}
+	b.attrs(fileAttrs(0o40755, 2, 4096))
+	b.gen(unsettledGen(0x801, 1008, 4096))
+	addReply("reply-mkdir-generation", "REPLY MKDIR to a daemon that announced mkdir-generation (README, amendment 2026-12-10): attributes and the new directory's (unsettled) generation.", 0, opMkdir, 0, 14, b, &expectVec{Settled: boolp(false)})
 
 	// REQUEST / REPLY SYMLINK
 	b = &buf{}
@@ -621,6 +625,10 @@ func main() {
 	b = &buf{}
 	b.attrs(fileAttrs(0o120777, 1, 7))
 	addReply("reply-symlink", "REPLY SYMLINK: attributes.", 0, opSymlink, 0, 15, b, nil)
+	b = &buf{}
+	b.attrs(fileAttrs(0o120777, 1, 7))
+	b.gen(unsettledGen(0x801, 1009, 7))
+	addReply("reply-symlink-generation", "REPLY SYMLINK to a daemon that announced mkdir-generation (README, amendment 2026-12-10): attributes and the new link's (unsettled) generation.", 0, opSymlink, 0, 15, b, &expectVec{Settled: boolp(false)})
 
 	// REQUEST / REPLY UNLINK
 	b = &buf{}

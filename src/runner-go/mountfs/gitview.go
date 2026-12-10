@@ -676,7 +676,7 @@ func (s *Server) readGitObject(obj gitObject, off int64, size int) ([]byte, Gene
 	if e != OK || raw.foreign || raw.reparse || raw.typ != ObjTypeFile || raw.id != obj.st.id {
 		return nil, Generation{}, ENOENT
 	}
-	return s.readFile(d, name, raw, off, size)
+	return s.readFile(d, name, raw, off, size, nil)
 }
 
 // ---- Server handlers for `.git` read operations ----

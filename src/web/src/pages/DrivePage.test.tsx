@@ -491,11 +491,12 @@ describe('the folder tree and the list', () => {
       expect(location).toBe('/drive?folder=f-ui&file=notes');
       await until(() => expect(viewer()!.querySelector('.files-doc-markdown h1')?.textContent).toBe('Migration notes'));
       expect(shown()).toBeNull();
-      // A page has no zoom or rotate, only the viewer's own buttons.
+      // A page has no zoom or rotate, only the viewer's own buttons plus Full screen.
       expect([...viewer()!.querySelectorAll('.orbit-image-preview-action')].map((b) => b.getAttribute('aria-label'))).toEqual([
         'Download',
         'Share link…',
         'Details',
+        'Full screen',
       ]);
       await key(document.body, 'ArrowRight');
       expect(caption()).toContain('sign-in-v3.png');
@@ -682,9 +683,16 @@ describe('the folder tree and the list', () => {
       await key(document.body, 'ArrowLeft');
       await key(document.body, 'ArrowLeft');
       await key(document.body, 'ArrowLeft');
-      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toMatch(/^blob:file-/));
-      const pdf = made[Number(viewer()!.querySelector('iframe.files-doc-pdf')!.getAttribute('src')!.slice('blob:file-'.length)) - 1];
+      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toMatch(/^blob:file-\d+#navpanes=0$/));
+      const pdfSrc = viewer()!.querySelector('iframe.files-doc-pdf')!.getAttribute('src')!;
+      const pdf = made[Number(pdfSrc.slice('blob:file-'.length, pdfSrc.indexOf('#'))) - 1];
       expect(pdf.type).toBe('application/pdf');
+      // Paging away and back keeps the cached PDF blob URL without re-fetching it.
+      const pdfReadsBefore = reads().filter((u) => u === '/api/drive/entries/pdf/content').length;
+      await key(document.body, 'ArrowRight');
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toBe(pdfSrc));
+      expect(reads().filter((u) => u === '/api/drive/entries/pdf/content').length).toBe(pdfReadsBefore);
 
       await key(document.body, 'ArrowLeft');
       await until(() => expect(viewer()!.querySelector('.files-doc-html iframe')).toBeTruthy());
