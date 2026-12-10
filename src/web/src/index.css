@@ -1183,8 +1183,9 @@ button.toast--pill:focus-visible {
   font-weight: 600;
   color: var(--text-2);
 }
-/* The Workspaces head's + (matching macOS NewWorkspaceButton): always visible in brand blue,
-   anchored at the trailing edge. */
+/* The Workspaces head's + (matching macOS NewWorkspaceButton): anchored at the trailing edge in
+   brand blue, hidden until the header is hovered (matching .tp-caret) or focused via keyboard,
+   and kept visible while its machine menu is open or on touch screens. */
 .tp-group-add {
   margin-left: auto;
   display: inline-flex;
@@ -1200,6 +1201,13 @@ button.toast--pill:focus-visible {
   font-size: 13px;
   cursor: pointer;
   flex: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.tp-group-head:hover .tp-group-add,
+.tp-group-add:focus-visible,
+.tp-group-add[data-popup-open] {
+  opacity: 1;
 }
 .tp-group-add:hover,
 .tp-group-add:focus-visible {
@@ -1208,6 +1216,11 @@ button.toast--pill:focus-visible {
 }
 .tp-group-add[data-popup-open] {
   background: var(--brand-tint);
+}
+@media (hover: none) {
+  .tp-group-add {
+    opacity: 1;
+  }
 }
 .tp-new-workspace-menu {
   min-width: 240px;

@@ -6,11 +6,12 @@ import OrbitKit
 /// Nothing while the account has none.
 struct NewWorkspaceButton: View {
     let machines: [NewWorkspaceMachine]
+    var visible: Bool = true
     let open: (String) -> Void
 
     var body: some View {
         if machines.count == 1, let only = machines.first {
-            Button { open(only.id) } label: { plus }
+            Button { open(only.id) } label: { plus.opacity(visible ? 1 : 0) }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(NewWorkspaceCopy.NEW_WORKSPACE)
                 .accessibilityIdentifier("new-workspace")
@@ -27,7 +28,7 @@ struct NewWorkspaceButton: View {
                         }
                     }
                 }
-            } label: { _ in plus }
+            } label: { isOpen in plus.opacity(visible || isOpen ? 1 : 0) }
             #if os(macOS)
             .fixedSize()
             #endif
