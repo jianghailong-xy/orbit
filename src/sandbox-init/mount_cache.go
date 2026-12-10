@@ -33,6 +33,11 @@ type mountNode struct {
 	pinIno         bool          // keep n.ino as st_ino even after runner assigns Gen.ID.Ino
 	pendingErr     unix.Errno    // runner refusal errno to surface at next fsync/close
 	put            *journalEntry // W4: this new file's open put in the journal (mount_batch.go)
+	// seenAt is when the runner's last reply describing this node arrived (LOOKUP, GETATTR, OPEN or
+	// its parent's LISTDIR); listedAt is when a whole LISTDIR of this directory last arrived, and is
+	// cleared when anything else removes a child. In the `.git` view they answer lookups and
+	// attributes within the freshness bound (see gitSeen).
+	seenAt, listedAt time.Time
 }
 
 // sameContents reports whether two generations describe the same contents: everything but the
@@ -381,6 +386,7 @@ func (c *mountCache) remove(n *mountNode) {
 		n.dirLRU = nil
 	}
 	delete(n.parent.children, n.Name)
+	n.parent.listedAt = time.Time{}
 	if len(n.parent.children) == 0 {
 		n.parent.children = nil
 		if el := n.parent.dirLRU; el != nil {

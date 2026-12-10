@@ -265,8 +265,7 @@ describe('the Settings window', () => {
   it('has the settings groups, and a + in the heading of Machines, Providers and Workspaces only', async () => {
     await visit('/settings/general');
     const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(titles).toEqual(['Profile', 'Personal', 'Resources', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
-    expect(group('Profile').querySelector('.settings-nav-add')).toBeNull();
+    expect(titles).toEqual(['Personal', 'Resources', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
     expect(group('Personal').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Resources').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Integrations').querySelector('.settings-nav-add')).toBeNull();
@@ -294,12 +293,14 @@ describe('the Settings window', () => {
     }
   });
 
-  it('lists Profile card, Personal, Resources, each machine with its status dot, API keys and Account pools, and each workspace with its machine', async () => {
+  it('lists Profile identity row, Personal, Resources, each machine with its status dot, API keys and Account pools, and each workspace with its machine', async () => {
     account = { name: 'Ada Lovelace', email: 'ada@orbit.dev' };
     await visit('/settings/general');
-    const profileLink = group('Profile').querySelector<HTMLAnchorElement>('a.settings-nav-profile');
+    const profileLink = nav().querySelector<HTMLAnchorElement>('a.settings-nav-profile');
     expect(profileLink?.getAttribute('href')).toBe('/settings/profile');
     expect(profileLink?.querySelector('.settings-nav-label')?.textContent).toBe('Ada Lovelace');
+    expect(profileLink?.querySelector('.settings-nav-profile-email')?.textContent).toBe('ada@orbit.dev');
+    expect(profileLink?.querySelector('.settings-nav-profile-arrow')).toBeNull();
     expect(rows('Personal').map((r) => [r.label, r.href])).toEqual([
       ['General', '/settings/general'],
       ['Notifications', '/settings/notifications'],
@@ -381,7 +382,7 @@ describe('the Settings window', () => {
     account = { sandboxesAvailable: false };
     await visit('/settings/general');
     const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(titles).toEqual(['Profile', 'Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
+    expect(titles).toEqual(['Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
   });
 
   it('draws Providers as the one way to connect a provider while there is no key and no pool', async () => {

@@ -209,6 +209,57 @@ final class Phase4LogicTests: XCTestCase {
         XCTAssertEqual(LogTail.lastLines("", 5), [])
     }
 
+    func testReadLogTailSeeksFromEndAcrossChunksAndPreservesUTF8() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("orbit-log-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let paths = RunnerPaths(home: dir, plistFile: dir.appendingPathComponent("x.plist"))
+
+        // Missing and empty files both return [].
+        XCTAssertEqual(RunnerEnvironment.readLogTail(at: paths, lines: 200), [])
+        try Data().write(to: paths.logFile)
+        XCTAssertEqual(RunnerEnvironment.readLogTail(at: paths, lines: 200), [])
+
+        // Multi-chunk log (> 200 KiB) returns the exact last 200 lines without dropping or splitting line 0.
+        let totalLines = 3_000
+        let payload = (1...totalLines).map { i in
+            String(format: "2026-12-10T10:00:00Z [runner] line-%05d heartbeat ok payload=0123456789abcdef0123456789abcdef", i)
+        }.joined(separator: "\n") + "\n"
+        try Data(payload.utf8).write(to: paths.logFile)
+
+        let last200 = RunnerEnvironment.readLogTail(at: paths, lines: 200)
+        XCTAssertEqual(last200.count, 200)
+        XCTAssertEqual(last200.first, "2026-12-10T10:00:00Z [runner] line-02801 heartbeat ok payload=0123456789abcdef0123456789abcdef")
+        XCTAssertEqual(last200.last, "2026-12-10T10:00:00Z [runner] line-03000 heartbeat ok payload=0123456789abcdef0123456789abcdef")
+
+        // CRLF and trailing empty line match LogTail.lastLines.
+        let crlf = "first\r\nsecond\r\nthird\r\n\r\n"
+        try Data(crlf.utf8).write(to: paths.logFile)
+        XCTAssertEqual(RunnerEnvironment.readLogTail(at: paths, lines: 2), LogTail.lastLines(crlf, 2))
+        XCTAssertEqual(RunnerEnvironment.readLogTail(at: paths, lines: 2), ["third", ""])
+
+        // Multi-byte UTF-8 (2-byte and 4-byte sequences) split across a tight maxBytes boundary
+        // decodes cleanly without returning [].
+        let multibyte = String(repeating: "log-café-😀\n", count: 50)
+        try Data(multibyte.utf8).write(to: paths.logFile)
+        let bounded = RunnerEnvironment.readLogTail(at: paths, lines: 3, maxBytes: 40)
+        XCTAssertEqual(bounded.last, "log-café-😀")
+        XCTAssertFalse(bounded.isEmpty)
+
+        // Stray invalid UTF-8 byte in runner output must not blank out the entire log tail.
+        var dirty = Data([0xFF, 0xFE, 0x0A])
+        dirty.append(Data("clean-line-1\nclean-line-2\n".utf8))
+        try dirty.write(to: paths.logFile)
+        XCTAssertEqual(RunnerEnvironment.readLogTail(at: paths, lines: 2), ["clean-line-1", "clean-line-2"])
+
+        // A single giant line without newlines is bounded by maxBytes.
+        let giant = Data(repeating: UInt8(ascii: "x"), count: 100_000)
+        try giant.write(to: paths.logFile)
+        let capped = RunnerEnvironment.readLogTail(at: paths, lines: 200, maxBytes: 1_024)
+        XCTAssertEqual(capped.count, 1)
+        XCTAssertEqual(capped[0].count, 1_024)
+    }
+
     // MARK: device enrollment DTOs
 
     func testDeviceResponsesDecode() throws {

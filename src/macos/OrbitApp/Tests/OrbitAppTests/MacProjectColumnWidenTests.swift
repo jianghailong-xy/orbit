@@ -148,4 +148,18 @@ final class MacProjectColumnWidenTests: XCTestCase {
         XCTAssertNotNil(f.app.macProjectColumnAddress, "the column still opens")
         XCTAssertTrue(f.app.macProjectColumnOverlay, "with no room the column floats over the conversation")
     }
+
+    func testTheDefaultWindowWidthDocksTheColumnWithoutGrowing() throws {
+        // `OrbitApp`'s `.defaultSize(width: 1440, …)`: a first launch has room for the column.
+        let f = try open(width: 1440)
+        defer { f.window.orderOut(nil) }
+        XCTAssertFalse(f.app.macProjectColumnVisibility.crowds, "the default window has room for the column")
+        let before = f.window.frame
+        pressProjectButton(f.app)
+        pump()
+        try snapshot("6-default-width-docked", f.window)
+        XCTAssertEqual(f.window.frame, before, "no widening needed at the default width")
+        XCTAssertNotNil(f.app.macProjectColumnAddress)
+        XCTAssertFalse(f.app.macProjectColumnOverlay)
+    }
 }

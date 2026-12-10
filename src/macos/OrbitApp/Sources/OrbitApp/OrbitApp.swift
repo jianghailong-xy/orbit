@@ -67,7 +67,9 @@ struct OrbitApp: App {
                     HotKeyManager.register { HotKeyManager.summonApp() }   // ⌥Space summons Orbit
                 }
         }
-        .defaultSize(width: 1100, height: 720)
+        // Wide enough to dock the project sessions column beside a conversation on first launch
+        // (owner 2026-12-09): sidebar + session list + 480 conversation + 320 column need 1418.
+        .defaultSize(width: 1440, height: 720)
         .commands {
             // ⌘N → New Session for the current agent, or with none the first online machine's new
             // session page. Replaces SwiftUI's default File ▸ New Window (Orbit is single-window), so
