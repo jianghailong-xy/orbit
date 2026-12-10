@@ -65,34 +65,39 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: baseRep)
             baseRep.draw(in: NSRect(origin: .zero, size: winSize))
         }
-        if let popContent = popoverWindow.contentView,
-           let popRep = popContent.bitmapImageRepForCachingDisplay(in: popContent.bounds) {
-            popContent.cacheDisplay(in: popContent.bounds, to: popRep)
-            let contentOrigin = window.contentRect(forFrameRect: wf).origin
-            let popScreenOrigin = popoverWindow.convertToScreen(popContent.convert(popContent.bounds, to: nil)).origin
-            let dest = NSRect(
-                x: popScreenOrigin.x - contentOrigin.x,
-                y: popScreenOrigin.y - contentOrigin.y,
-                width: popContent.bounds.width,
-                height: popContent.bounds.height
-            )
-            NSGraphicsContext.saveGraphicsState()
-            let path = NSBezierPath(roundedRect: dest, xRadius: 12, yRadius: 12)
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(dark ? 0.45 : 0.16)
-            shadow.shadowBlurRadius = 18
-            shadow.shadowOffset = NSSize(width: 0, height: -6)
-            shadow.set()
-            (dark ? NSColor(srgbRed: 0.145, green: 0.145, blue: 0.16, alpha: 1) : NSColor.white).setFill()
-            path.fill()
-            NSGraphicsContext.restoreGraphicsState()
-            NSGraphicsContext.saveGraphicsState()
-            path.addClip()
-            popRep.draw(in: dest)
-            NSGraphicsContext.restoreGraphicsState()
-            (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.12)).setStroke()
-            path.lineWidth = 0.75
-            path.stroke()
+        if let popContent = popoverWindow.contentView {
+            popoverWindow.appearance = window.appearance
+            popContent.appearance = window.appearance
+            popContent.needsDisplay = true
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            if let popRep = popContent.bitmapImageRepForCachingDisplay(in: popContent.bounds) {
+                popContent.cacheDisplay(in: popContent.bounds, to: popRep)
+                let contentOrigin = window.contentRect(forFrameRect: wf).origin
+                let popScreenOrigin = popoverWindow.convertToScreen(popContent.convert(popContent.bounds, to: nil)).origin
+                let dest = NSRect(
+                    x: popScreenOrigin.x - contentOrigin.x,
+                    y: popScreenOrigin.y - contentOrigin.y,
+                    width: popContent.bounds.width,
+                    height: popContent.bounds.height
+                )
+                NSGraphicsContext.saveGraphicsState()
+                let path = NSBezierPath(roundedRect: dest, xRadius: 12, yRadius: 12)
+                let shadow = NSShadow()
+                shadow.shadowColor = NSColor.black.withAlphaComponent(dark ? 0.45 : 0.16)
+                shadow.shadowBlurRadius = 18
+                shadow.shadowOffset = NSSize(width: 0, height: -6)
+                shadow.set()
+                (dark ? NSColor(srgbRed: 0.169, green: 0.169, blue: 0.180, alpha: 1) : NSColor.white).setFill()
+                path.fill()
+                NSGraphicsContext.restoreGraphicsState()
+                NSGraphicsContext.saveGraphicsState()
+                path.addClip()
+                popRep.draw(in: dest)
+                NSGraphicsContext.restoreGraphicsState()
+                (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.12)).setStroke()
+                path.lineWidth = 0.75
+                path.stroke()
+            }
         }
         canvas.unlockFocus()
         if let tiff = canvas.tiffRepresentation,
@@ -130,7 +135,7 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
             account: PlanUsageAccount(label: "work@example.com", note: "Automatic — moves to another account when this one hits its limit"),
             resetConsole: nil
         )
-        let winSize = CGSize(width: 560, height: 420)
+        let winSize = CGSize(width: 560, height: 500)
 
         // 1. Live composer footer + clicked Plan usage popover (Light & Dark)
         for dark in [false, true] {
