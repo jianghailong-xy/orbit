@@ -1183,42 +1183,60 @@ button.toast--pill:focus-visible {
   font-weight: 600;
   color: var(--text-2);
 }
-/* The Workspaces head's one action: Edit, then Done while the rows are arranged. It shows on hover
-   like the caret beside it (opacity, so the keyboard can still reach it), and always in the touch
-   drawer, which has no hover. */
-.tp-group-action {
+/* The Workspaces head's + (matching macOS NewWorkspaceButton): always visible in brand blue,
+   anchored at the trailing edge. */
+.tp-group-add {
   margin-left: auto;
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-3);
-  font: inherit;
+  color: var(--brand);
   font-size: 13px;
-  line-height: 20px;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.15s ease;
+  flex: none;
 }
-.tp-group-head:hover .tp-group-action,
-.tp-group-action:focus-visible,
-.tp-group-action.editing {
-  opacity: 1;
-}
-.tp-group-action:hover,
-.tp-group-action:focus-visible {
+.tp-group-add:hover,
+.tp-group-add:focus-visible {
   background: var(--bg-hover-strong);
-  color: var(--text-1);
   outline: none;
 }
-.tp-group-action.editing {
-  color: var(--brand);
+.tp-group-add[data-popup-open] {
+  background: var(--brand-tint);
+}
+.tp-new-workspace-menu {
+  min-width: 240px;
+}
+.tp-new-workspace-menu .orbit-menu-group-label {
+  font-size: 12px;
+  font-weight: 500;
+}
+.tp-new-workspace-menu .orbit-menu-group-list {
+  margin: 0;
+}
+.tp-new-workspace-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.tp-new-workspace-name {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-1);
+}
+.tp-new-workspace-name.cloud {
   font-weight: 600;
 }
-@media (max-width: 960px) {
-  .tp-group-action {
-    opacity: 1;
-  }
+.tp-new-workspace-detail {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-3);
 }
 /* A Workspace row's ⋯ (Configure, Delete): it takes the ⌘N's or the needs-you count's place while the
    row is hovered or its menu is open, and always shows in the touch drawer, which has no hover. A
@@ -1255,25 +1273,35 @@ button.toast--pill:focus-visible {
     display: flex;
   }
 }
-/* A Workspace row while the list is arranged: it opens nothing, and a drag handle like a machine
-   card's on Infrastructure stands in the folder's column. */
-.tp-item.editing {
-  cursor: default;
+/* Workspace rows drag directly to reorder; a subtle grip sits in the left gutter on hover/focus
+   so the folder icon and its status badges stay untouched. */
+.tp-workspace-sortable {
+  position: relative;
 }
 .tp-workspace-handle {
+  position: absolute;
+  top: 8px;
+  left: -6px;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 28px;
-  margin: 0 -2px;
+  width: 14px;
+  height: 20px;
   padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
   color: var(--text-4);
-  font-size: 15px;
+  font-size: 12px;
   cursor: grab;
   touch-action: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.tp-workspace-sortable:hover .tp-workspace-handle,
+.tp-workspace-sortable.dragging .tp-workspace-handle,
+.tp-workspace-handle:focus-visible {
+  opacity: 1;
 }
 .tp-workspace-handle:hover,
 .tp-workspace-handle:focus-visible {
@@ -1289,12 +1317,12 @@ button.toast--pill:focus-visible {
   opacity: 0.45;
 }
 .tp-workspace-sortable.dragging {
-  position: relative;
   z-index: 1;
 }
 .tp-workspace-sortable.dragging .tp-item {
   background: var(--bg-raised);
   box-shadow: 0 8px 24px rgba(31, 35, 41, 0.16), 0 0 0 1px var(--brand-border);
+  cursor: grabbing;
 }
 .tp-add {
   color: var(--text-3);

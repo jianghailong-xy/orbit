@@ -324,6 +324,7 @@ import { orderWorkspaces, workspaceRunnerId } from '../lib/workspaceOrder';
 import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
+import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { FreeModelCard } from './FreeModelCard';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
@@ -3385,8 +3386,11 @@ export function WorkspaceView({
   const workspaceMatch = workspacesMatch ?? agentsMatch;
   const lockedWorkspaceId = routeId(workspaceMatch?.params.id);
   // A machine's own new session page (lib/machineSetup `machineDraftPath`): no workspace to name, so
-  // none is locked, picked or sent, and what the page asks for instead is the setup card's.
+  // none is locked, picked or sent, and what the page asks for instead is the setup card's. With
+  // `?add=1` (from the sidebar Workspaces `+`), the same page adds another workspace on a machine
+  // that already has one, keeping the sidebar visible (matching macOS `openNewWorkspace`).
   const machineDraft = !!useMatch('/runners/:id/new');
+  const addsWorkspace = machineDraft && searchParams.get('add') === '1';
   const composingRoute = (workspaceMatch?.params['*'] ?? '') === 'new' || machineDraft;
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
@@ -5356,17 +5360,17 @@ export function WorkspaceView({
     () => (workspacesQ.data ?? []).filter((a) => a.runnerId === runner.id),
     [workspacesQ.data, runner.id],
   );
-  // The setup card's page: this machine has no workspace, so its first one comes from the first
-  // message (board rule 1). Only while the list says so; a machine with one is sent on to it
-  // (WorkspaceConsole).
+  // The setup card's page: either this machine has no workspace yet (`bareMachine`) or the user
+  // clicked Workspaces `+` to add another workspace on it (`addsWorkspace`).
   const bareMachine = machineDraft && workspacesQ.isSuccess && workspacesForRunner.length === 0;
+  const setupCardPage = bareMachine || addsWorkspace;
   const managedSetup = managedSetupState(runner.id, managed?.status);
   // While the card is up its machine is read every few seconds, and more often while it is still connecting:
   // its first heartbeat is what opens the folder step (lib/machineSetup SETUP_POLL_MS).
-  const machineConnecting = bareMachine && isConnecting(runner);
+  const machineConnecting = setupCardPage && isConnecting(runner);
   useQuery({
     ...runnersQuery(),
-    enabled: bareMachine,
+    enabled: setupCardPage,
     refetchInterval: machineConnecting ? SETUP_CONNECTING_POLL_MS : SETUP_POLL_MS,
   });
   const lockedWorkspace = useMemo(
@@ -5641,8 +5645,8 @@ export function WorkspaceView({
   // Nothing on this machine can run the draft and nobody picked anything else: sending would only be
   // refused, so the send waits while the hero says why (board frame ④).
   const draftCantRun = !selected && !machineDraft && !draftHere && !fallback && !!rememberedDraftEngine.unavailable;
-  const newAccount = useNewAccount(composing && bareMachine);
-  const machineWelcome = newAccount && bareMachine;
+  const newAccount = useNewAccount(composing && bareMachine && !addsWorkspace);
+  const machineWelcome = newAccount && bareMachine && !addsWorkspace;
   // The credentials the composer's engine runs on here — the Provider menu's rows — and how any one
   // provider of it reads, listed or not (a key since removed, the legacy built-in `dsh`).
   const shownEngineProviders = useMemo(
@@ -9313,8 +9317,15 @@ export function WorkspaceView({
       if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
       if (draftHere) setDraftPick({ ...draftHere, workspaceId: made.id });
       await qc.invalidateQueries({ queryKey: ['workspaces'] });
+      // For a bare machine, WorkspaceConsole moves on to the first workspace once the list updates;
+      // when adding another workspace (`?add=1`), navigate straight to the new workspace's draft.
+      if (addsWorkspace) navigate(`/workspaces/${encodeId(made.id)}/new`);
     },
   });
+  const resetCreateWorkspace = createWorkspace.reset;
+  useEffect(() => {
+    resetCreateWorkspace();
+  }, [runner.id, resetCreateWorkspace]);
 
   // The free-model trial (board free-model-trial/01): whether a new session's first message here is offered an
   // OpenCode free model, because the owner has no model connected. Asked on the new-session page only; with a
@@ -12636,8 +12647,8 @@ export function WorkspaceView({
 
   return (
     <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
-      {/* A machine with no workspace has no sessions to list: its setup page is the card alone. */}
-      {!bareMachine && <>
+      {/* A machine's setup / add-workspace page has no sessions to list: it is the card alone. */}
+      {!setupCardPage && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
         {listProjectId ? projectPageHead(
           isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? openMobileNav : leaveProjectSessions,
@@ -12897,9 +12908,9 @@ export function WorkspaceView({
             <PaperClipOutlined /> Drop files to upload
           </div>
         )}
-        {/* A machine with no workspace: the card says whose it is, so no session title above it. A phone keeps the
+        {/* A machine's setup / add-workspace card says whose it is, so no session title above it. A phone keeps the
             header for its way back. */}
-        {(!bareMachine || isMobile) && !draftHeaderless && <div className={`workspace-header${headerJumpShown ? ' has-jump' : ''}`}>
+        {(!setupCardPage || isMobile) && !draftHeaderless && <div className={`workspace-header${headerJumpShown ? ' has-jump' : ''}`}>
           {isMobile && (storedProjectPage?.drawer ? (
             <button
               type="button"
@@ -12957,9 +12968,11 @@ export function WorkspaceView({
                 </button>
               ) : (
                 <div className="workspace-name">
-                  {composing
-                    ? 'New session'
-                    : (selected?.title ?? (selectedMissing ? 'Session not found' : selectedId ? 'Starting…' : headWorkspaceName))}
+                  {addsWorkspace
+                    ? NEW_WORKSPACE
+                    : composing
+                      ? 'New session'
+                      : (selected?.title ?? (selectedMissing ? 'Session not found' : selectedId ? 'Starting…' : headWorkspaceName))}
                 </div>
               )}
               {/* docs/mocks/session-header-project-link (C): a coordinator session is named after its project, so the
@@ -13823,18 +13836,20 @@ export function WorkspaceView({
               </QuestionTranslationsCtx.Provider>
               </TranslationCtx.Provider>
             </div>
-          ) : bareMachine ? (
+          ) : setupCardPage ? (
             // A scroller of its own, not `scrollRef`: this is no conversation, and the card is read from
             // its top, where the tail pin would take a pane shorter than the card away from it.
-            <div key="machine-setup" className="workspace-sessions workspace-draft">
+            <div key={`machine-setup:${runner.id}`} className="workspace-sessions workspace-draft">
               <div className="msc-draft">
                 <MachineSetupCard
+                  key={runner.id}
                   runner={runner}
                   managed={managed}
                   onCreate={(folder, name, history) => createWorkspace.mutate({ folder, name, history })}
                   creating={createWorkspace.isPending}
                   createError={createWorkspace.error?.message ?? null}
                   welcome={machineWelcome}
+                  fullPathHint={addsWorkspace}
                 />
                 {localStatusCards.map((card) => (
                   <RevealedOnArrival key={card.id}>
@@ -13919,8 +13934,8 @@ export function WorkspaceView({
           )}
         </div>
 
-      {/* A machine with no workspace has nothing to send to: its setup card makes the workspace. */}
-      {!bareMachine && !(scheduleRunCard && !selectedTrashed) && <div className="workspace-composer">
+      {/* A machine setup / add-workspace page has nothing to send to: its setup card makes the workspace. */}
+      {!setupCardPage && !(scheduleRunCard && !selectedTrashed) && <div className="workspace-composer">
         {/* The reader's messages nothing has read yet: the conversation's next lines, so the band's
             first member, right under the conversation and above the parking strip below
             (docs/mocks/pending-tray-above-parking, decided 2026-10-28). */}

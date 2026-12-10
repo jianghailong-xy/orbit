@@ -19,7 +19,7 @@ import { WorkspaceView } from './WorkspaceView';
 // transcript or reloads the session list) on an in-console navigation.
 export function WorkspaceConsole() {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const workspaces = useQuery({
     queryKey: ['workspaces'],
     meta: { entities: ['workspace', 'checkout'] },
@@ -48,9 +48,11 @@ export function WorkspaceConsole() {
   const sessionQ = useQuery(sessionQuery(selectedSessionId));
   const openWorkspaceId = workspaceMatch ? routeId(workspaceMatch.params.id) : null;
   const openWorkspace = (workspaces.data ?? []).find((a: any) => a.id === openWorkspaceId) ?? null;
-  // A machine's new session page names the machine, so nothing below has to guess.
+  // A machine's new session page names the machine, so nothing below has to guess. `?add=1` opens
+  // the same setup card to add another workspace on a machine that already has one.
   const machineMatch = useMatch('/runners/:id/new');
   const draftRunnerId = machineMatch ? routeId(machineMatch.params.id) : null;
+  const addsWorkspace = !!draftRunnerId && new URLSearchParams(search).get('add') === '1';
   // Prefer the workspace's runner; fall back to treating the id as a runner so older
   // /workspaces/<runner> links still resolve, then to the open session's runner.
   const runnerId =
@@ -77,7 +79,7 @@ export function WorkspaceConsole() {
       ? machineDraftPath(selectedRunner.id)
       : draftRunnerId && !selectedRunner
         ? '/'
-        : draftRunnerId
+        : draftRunnerId && !addsWorkspace
           ? (() => {
               const first = firstOpenableWorkspace(
                 (workspaces.data ?? []).filter((a: any) => a.runnerId === draftRunnerId),
