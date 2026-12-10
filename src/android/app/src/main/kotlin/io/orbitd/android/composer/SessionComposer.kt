@@ -461,8 +461,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)
                     .graphicsLayer { alpha = if (blockedMessage != null && !stop) 0.55f else 1f }) {
                     val fixed = TOOLBAR_PLUS + TOOLBAR_SEND + (if (planRow != null) TOOLBAR_CAPSULE else TOOLBAR_RING) +
-                        measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_MODE_PILL +
-                        measure(MODE_ARROW, toolbarStyle)
+                        measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_TEXT_PAD
                     val chipWithEffort = measure(chipName, toolbarStyle.copy(fontWeight = FontWeight.SemiBold)) + TOOLBAR_TEXT_PAD +
                         (chipEffort?.let { 5f + measure(it, toolbarStyle) } ?: 0f) + (if (smart != null) 30f else 0f)
                     // PromptOptimizeButton's full pill: its mark (✦, or the 12 dp spinner), 4 dp, the word, 9 dp each side, 2 dp around.

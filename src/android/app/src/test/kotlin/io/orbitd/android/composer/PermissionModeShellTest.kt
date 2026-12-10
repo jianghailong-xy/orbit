@@ -250,16 +250,16 @@ class PermissionModeShellTest : ComposerShellTest() {
     // ⑤ The capsule and its menu as the board draws them (03-android-01, 02, 04).
 
     /** The menu lists the board's order — Default, Plan, Accept Edits, Auto, Don't Ask, Bypass — top to bottom, its ticked row tinted
-     * and said as selected; the capsule is a pill with ▾, and the menu opens at the toolbar's left, above the capsule. */
+     * and said as selected; the capsule is a borderless label with no chevron (aligned with iOS `modeCapsuleLabel`), and the menu opens
+     * at the toolbar's left, above the capsule. */
     @Test fun theMenuIsInTheBoardsOrderAndOpensAboveTheCapsule() {
         session("running-auto")
         signIn(); openSession()
         await { has(hasTestTag("composer-mode") and hasText("Auto")) }
         compose.onNodeWithTag("composer-mode-pill", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("composer-mode-arrow", useUnmergedTree = true).assertExists()
+        assertFalse(has(hasTestTag("composer-mode-arrow"), unmerged = true))
         mode().assertTextEquals("Auto")
         val pill = compose.onNodeWithTag("composer-mode-pill", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(32f, pill.height / compose.density.density, 0.5f)
         openModeMenu()
         val order = listOf("default", "plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions")
         val tops = order.map { top("composer-toolbar-mode:$it") }
@@ -289,16 +289,16 @@ class PermissionModeShellTest : ComposerShellTest() {
         shot("09-root-runner-menu")
     }
 
-    /** A gap that stands draws the pill amber: the dot, the mode and ▾ inside an amber border (board 03-android-04). */
+    /** A gap that stands draws the amber dot beside the mode label inside the borderless capsule (aligned with iOS). */
     @Test fun aGapThatStandsIsAnAmberPillWithItsDot() {
         session("no-auto-model")
         signIn(); openSession()
         await { has(hasTestTag("composer-mode") and hasText("Default")) }
         compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).assertExists()
+        assertFalse(has(hasTestTag("composer-mode-arrow"), unmerged = true))
         val pill = compose.onNodeWithTag("composer-mode-pill", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val dot = compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val arrow = compose.onNodeWithTag("composer-mode-arrow", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("the dot and ▾ sit inside the pill", dot.left >= pill.left && arrow.right <= pill.right && dot.left < arrow.left)
+        assertTrue("the dot sits inside the capsule", dot.left >= pill.left && dot.right <= pill.right)
         shot("10-gap-pill")
     }
 
