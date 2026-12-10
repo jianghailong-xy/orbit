@@ -125,6 +125,12 @@ func mountDaemonMain(args []string) error {
 			defer lost.Close()
 		}
 	}
+	if ledger := os.NewFile(7, "mount ledger"); ledger != nil {
+		if st, err := ledger.Stat(); err == nil && st.Mode().IsRegular() {
+			d.ledger = newMountLedger(ledger)
+			defer ledger.Close()
+		}
+	}
 	d.accessEnosys = mountAccessEnosys == "true"
 	r.Memory.BudgetBytes = d.cache.treeBudget + d.cache.dataBudget + 20<<20
 	save := func() {
