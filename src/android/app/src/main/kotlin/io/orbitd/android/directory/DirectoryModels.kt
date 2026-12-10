@@ -106,6 +106,7 @@ data class DirectorySession(
     val queuedReason: String? = null, val queuedActive: Int? = null, val queuedLimit: Int? = null,
     /** Of [queuedActive], the slots background jobs hold; beside `runner_at_capacity` only ([QueuedCapacity]). */
     val queuedHeldByJobs: Int? = null,
+    val queuedSubagents: Int? = null,
     /** Beside queuedReason `runner_updating` only, kept as the JSON it came as and read by [QueuedRunnerUpdate.of]. */
     val queuedRunnerUpdate: JsonElement? = null,
     /** Beside a capacity gate: whether Run now can start this queued message over the limit, and the server's sentence where it

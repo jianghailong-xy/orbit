@@ -570,4 +570,51 @@ final class SubagentBlockTests: XCTestCase {
         XCTAssertTrue(macBranch.contains("AgentIdentityLine(block: block, trailing: block.running ? nil : block.numbers)"),
                       "macOS Agent card must place completed duration inline on AgentIdentityLine")
     }
+
+    func testQueuedSubagentBlockGroupAndSummary() throws {
+        let wait = SubagentSlotWait(runnerName: "orbit-ws05", active: 2, limit: 2, position: 1,
+                                    queuedTotal: 2, since: "2026-11-11T08:00:00.000Z")
+        let queuedRun = SubagentRunView(
+            runId: "sa_q1", toolUseId: "toolu_q1", type: "general", background: true, status: "RUNNING",
+            model: "gemini-4-neon", modelLabel: "Gemini 4 Neon",
+            createdAt: "2026-11-11T08:00:00.000Z", startedAt: nil, endedAt: nil, slotWait: wait,
+            workspaceName: "orbit-ws05", description: "Build and profile", engine: "antigravity"
+        )
+        let runningRun = SubagentRunView(
+            runId: "sa_r1", toolUseId: "toolu_r1", type: "general", background: true, status: "RUNNING",
+            model: "gemini-4-neon", modelLabel: "Gemini 4 Neon",
+            createdAt: "2026-11-11T07:59:00.000Z", startedAt: "2026-11-11T07:59:20.000Z", endedAt: nil,
+            workspaceName: "orbit-ws05", description: "Compile OrbitApp", engine: "antigravity"
+        )
+        let qBlock = SubagentBlock.describe(input: .object([:]), run: queuedRun, status: .ok)
+        XCTAssertTrue(qBlock.queued)
+        XCTAssertEqual(SubagentBlock.queuedLine(wait), "Waiting for a free slot on orbit-ws05 (2/2) · #1 in queue")
+        XCTAssertEqual(SubagentBlock.queuedDetail(wait), "2 of 2 slots are in use · #1 in FIFO queue. Starts automatically as soon as a slot frees.")
+
+        let rBlock = SubagentBlock.describe(input: .object([:]), run: runningRun, status: .ok)
+        XCTAssertFalse(rBlock.queued)
+        let group = SubagentGroup.describe([rBlock, qBlock], runs: [runningRun, queuedRun], parentEngine: "claude")
+        XCTAssertEqual(group.running, 1)
+        XCTAssertEqual(group.queued, 1)
+        XCTAssertEqual(group.progress, "1 running · 1 queued")
+
+        let summary = try XCTUnwrap(SubagentSessionSummary.make([queuedRun, runningRun]))
+        XCTAssertEqual(summary.running, 1)
+        XCTAssertEqual(summary.queued, 1)
+        XCTAssertEqual(summary.band, "1 running · 1 queued")
+        XCTAssertEqual(summary.rows.map(\.toolUseId), ["toolu_r1", "toolu_q1"])
+
+        let onlyQueued = try XCTUnwrap(SubagentSessionSummary.make([queuedRun]))
+        XCTAssertEqual(onlyQueued.running, 0)
+        XCTAssertEqual(onlyQueued.queued, 1)
+        XCTAssertEqual(onlyQueued.band, "Waiting for a free slot · Build and profile")
+
+        // Duration uses startedAt when present so queue wait isn't counted as execution time.
+        let finished = SubagentRunView(
+            toolUseId: "toolu_done", type: "general", background: true, status: "DONE",
+            createdAt: "2026-11-11T08:00:00.000Z", startedAt: "2026-11-11T08:01:00.000Z",
+            endedAt: "2026-11-11T08:01:40.000Z"
+        )
+        XCTAssertEqual(SubagentBlock.duration(finished), "40s")
+    }
 }

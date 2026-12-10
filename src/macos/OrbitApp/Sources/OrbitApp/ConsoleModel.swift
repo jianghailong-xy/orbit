@@ -1848,7 +1848,13 @@ final class ConsoleModel {
                             // from run_event until leased. The nudge carries no duplicate payload;
                             // reconcile the authoritative REST list without delaying this stream.
                             if ev.type == .queuedTurnsChanged {
-                                Task { [weak self] in await self?.refreshQueuedTurns() }
+                                Task { [weak self] in
+                                    guard let self else { return }
+                                    await self.refreshQueuedTurns()
+                                    if self.subagentRuns.values.contains(where: \.isRunning) {
+                                        self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
+                                    }
+                                }
                                 reconnectPolicy.noteHealthy()
                                 continue
                             }
@@ -2193,6 +2199,17 @@ final class ConsoleModel {
                 let nextFlows = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
                 if nextFlows != self.workflowRuns { self.workflowRuns = nextFlows }
             }
+        }
+    }
+
+    /// Stop a queued or running SubAgent run of this session and refresh the run list.
+    func stopSubagentRun(runID: String) {
+        guard !sessionID.isEmpty, !runID.isEmpty else { return }
+        let sid = sessionID
+        Task { [weak self] in
+            guard let self else { return }
+            try? await self.api.stopSubagentRun(sessionID: sid, runID: runID)
+            self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
         }
     }
 

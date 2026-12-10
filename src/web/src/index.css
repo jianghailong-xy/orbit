@@ -27760,6 +27760,75 @@ div.landing-jobs-open {
   background: var(--fill-muted);
   color: var(--text-2);
 }
+.chat-subagent-end-chip.is-queued {
+  background: var(--fill-muted);
+  color: var(--text-2);
+}
+.chat-tool-status.queued {
+  color: var(--text-3);
+}
+.chat-tool-card.is-queued {
+  border-left-color: color-mix(in srgb, var(--tone-agent, #b833d6) 45%, transparent);
+}
+.chat-subagent-slot-wait {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 10px 6px 58px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.chat-subagent-slot-wait-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-subagent-slot-wait-age {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.chat-subagent-slot-detail {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  font-size: 12px;
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.chat-subagent-slot-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.chat-subagent-slot-detail-body {
+  color: var(--text-2);
+}
+.chat-subagent-stop-btn {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--error) 28%, transparent);
+  background: var(--error-bg);
+  color: var(--error);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chat-subagent-stop-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 /* The stop mark: a grey disc with a square in it, the size of the other status icons. */
 .chat-tool-status.stopped {
   position: relative;

@@ -76,7 +76,7 @@ import {
   FREE_MODEL_UNAVAILABLE,
   openCodeFreeModelFallback,
 } from '@orbit/shared';
-import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
+import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentIsQueued, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
 import { fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
 import {
@@ -127,6 +127,9 @@ import {
   SubagentEndStatus,
   subagentEnded,
   SubagentFoldedEnd,
+  SubagentQueuedDetail,
+  SubagentQueuedLine,
+  SubagentQueuedStatus,
   SubagentQueuedWakesCtx,
   SubagentWakeQueued,
   type SubagentWakeSeen,
@@ -5615,7 +5618,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   const taskLookup = useContext(TaskLookupCtx);
   // A background SubAgent that has ended: its card draws the end (SubagentCardEnd), joined to its end turn by run id.
   const ended = isDelegate ? subagentEnded(run) : undefined;
-  const runId = isDelegate && node.result ? delegateRunId(resultContent) : null;
+  const runId = isDelegate ? (run?.runId ?? (node.result ? delegateRunId(resultContent) : null)) : null;
   const endWake = useContext(SubagentWakesCtx).get(runId ?? '');
   const dontSend = useContext(SubagentQueuedWakesCtx).get(runId ?? '');
   const meta = isDelegate ? subagentMeta(run) ?? undefined : toolMeta;
@@ -5630,7 +5633,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // A workflow is named by its launch receipt once that lands — see describeTool.
   const title = node.name === 'Workflow' ? workflowTitle(input, resultContent) ?? summary : summary;
   const p = path ? splitPath(path) : null;
-  const hasDetail = !!body || node.children.length > 0 || !!node.result;
+  const hasDetail = !!body || node.children.length > 0 || !!node.result || (isDelegate && subagentIsQueued(run));
   // While an AskUserQuestion or ExitPlanMode is still awaiting the user, the
   // interactive card (ApprovalPanel) is shown separately — don't also render this
   // read-only copy in the transcript (it would duplicate the question/plan). Once
@@ -5703,6 +5706,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         // Where the composer band's Agents list finds a run's block (SessionAgentsStrip).
         data-delegate-call={isDelegate ? node.id : undefined}
         className={`chat-tool-card chat-tone-${tone ?? 'default'}${isSubWorkspace ? ' chat-tool-task' : ''}${
+          isDelegate && subagentIsQueued(run) ? ' is-queued' : ''
+        }${
           hasDetail && open ? ' is-open' : ''
         }`}
       >
@@ -5743,7 +5748,9 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         {isBackgroundTask &&
           !(hasDetail && open) &&
           (waitingLine ??
-            (ended ? (
+            (isDelegate && subagentIsQueued(run) ? (
+              <SubagentQueuedLine slotWait={run.slotWait} />
+            ) : ended ? (
               <SubagentFoldedEnd run={ended} onShowFiles={() => setManualOpen(true)} />
             ) : (
               <SubagentLiveLine node={node} live={live} />
@@ -5757,6 +5764,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         )}
         {hasDetail && open && (
           <div className="chat-tool-detail">
+            {isDelegate && subagentIsQueued(run) && <SubagentQueuedDetail slotWait={run.slotWait} runId={runId} />}
             {why && <SubagentWhy why={why} run={run} />}
             {/* A failed call is opened to find out why, and the input is rarely the answer — a
                 heredoc alone clamps to sixteen lines, which is enough to push the reason off the
@@ -6002,7 +6010,9 @@ function TaskBadgeAndStatus({
   return (
     <>
       {badge && <span className="chat-tool-meta">{badge}</span>}
-      {lookup.running(node.id) ? (
+      {subagentIsQueued(run) ? (
+        <SubagentQueuedStatus />
+      ) : lookup.running(node.id) ? (
         <LoadingOutlined className="chat-tool-status running" spin />
       ) : run && run.status !== 'RUNNING' ? (
         // ✓ for DONE; the mark and a word for every other end, grey for a stop (SubagentCardEnd).

@@ -415,6 +415,7 @@ import {
   retryTurnTranslation,
   sendTurnAsWritten,
   retryReplyTranslation,
+  stopSubagentRun,
 } from '../api';
 import { DshRepairCard } from './Transcript';
 import { useAgentFix } from './AgentFix';
@@ -6145,7 +6146,21 @@ export function WorkspaceView({
   const capsuleMounted = !!selectedId && !composing && !selectedTrashed;
   const headerJumpShown = !isMobile && capsuleMounted && topPillShown;
   // The session's SubAgent runs, read once for the transcript's blocks and the composer band's Agents line.
-  const subagentRuns = useSubagentRuns(selectedId ?? '', transcriptEvents);
+  const [subagentStopBump, setSubagentStopBump] = useState(0);
+  const subagentRuns = useSubagentRuns(
+    selectedId ?? '',
+    transcriptEvents,
+    stream.subagentRefreshTick + subagentStopBump,
+  );
+  const onStopSubagent = useCallback(
+    (runId: string) => {
+      if (!selectedId) return;
+      void stopSubagentRun(selectedId, runId)
+        .catch(() => undefined)
+        .finally(() => setSubagentStopBump((n) => n + 1));
+    },
+    [selectedId],
+  );
   // Settings › Translation (@orbit/shared translation.ts): what a translated conversation can do —
   // retry a held message's translation or send it as written (1A), retry a reply's (2A) — and whether
   // the account translates now, which greys a streaming reply. The queue is refetched on the stream's
@@ -13561,6 +13576,7 @@ export function WorkspaceView({
                 subagentWaiting={subagentWaiting}
                 subagentRuns={subagentRuns}
                 subagentQueuedWakes={subagentQueuedWakes}
+                onStopSubagent={onStopSubagent}
                 jobQueuedWakes={jobQueuedWakes}
                 jobWhere={shownWorkspaceName ?? null}
               />
