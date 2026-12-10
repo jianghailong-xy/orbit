@@ -1,8 +1,10 @@
+import { openWikiChallenges, researchWikiChallenge, type ChallengeSnapshot, type WikiChallengeResearch } from './wiki-challenge-research';
 import { createHash } from 'node:crypto';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   WIKI_ANCHOR_RULES,
+  WIKI_CHALLENGE_TRIAGE,
   WIKI_BACKFILL,
   WIKI_DOCS_BUILD_JOB,
   WIKI_MAINTAIN_JOB,
@@ -727,6 +729,10 @@ class WikiMaintainRun {
     await this.keep();
   }
 
+  private canTriage(): boolean {
+    return this.context.reviewMode === 'automatic' && !this.backfill && this.snapshot !== null;
+  }
+
   /**
    * The pipeline in order (`wikiMaintainRun.steps`), answering where it stopped, or null.
    *
@@ -735,10 +741,6 @@ class WikiMaintainRun {
    * checks below read, and a file a check reads is read whole at that commit — where the runner fetched a
    * checkout and read it.
    */
-  private canTriage(): boolean {
-    return this.context.reviewMode === 'automatic' && !this.backfill && this.snapshot !== null;
-  }
-
   private async steps(): Promise<WikiMaintainStop | null> {
     let step = 'repo';
     try {
@@ -770,6 +772,10 @@ class WikiMaintainRun {
       await this.verify();
       step = 'anchors';
       await this.anchors();
+      if (this.canTriage()) {
+        step = 'triageChallenges';
+        await this.triageChallenges();
+      }
       if (!this.backfill) {
         step = 'docs';
         await this.docs();
@@ -1415,7 +1421,7 @@ class WikiMaintainRun {
     const challenges = this.canTriage() ? await this.deps.prisma.wikiChangesetOp.count({
       where: { ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId } },
     }) : 0;
-    const remaining = available - Math.min(Math.ceil(available / 2), challenges, this.deps.triageChallengesMax ?? 50);
+    const remaining = available - Math.min(Math.ceil(available / 2), challenges, this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max);
     const named = this.backfill?.sessions ?? null;
     const held = wikiMaintainBreakerHold(batches, this.pageOf, named ? named.length : Math.max(this.pages.length, 1), remaining);
     if (held.stop === null) return batches;
@@ -1764,6 +1770,36 @@ class WikiMaintainRun {
     }
     this.jobContext.log(`re-checked the anchors of ${entries} entr(ies): ${changed} changed, ${missing} missing; `
       + `left ${skipped} entr(ies) alone: every anchor of theirs still held at this commit`);
+  }
+
+  private async triageChallenges(): Promise<void> {
+    const snapshot = this.snapshot!;
+    const { ownerId, spaceId, id: jobId } = this.jobContext.job;
+    const challenges = await openWikiChallenges(this.deps.prisma, ownerId, spaceId, this.deps.triageChallengesMax);
+    if (!challenges.length) return;
+    const literals = await ownerEnvLiterals(this.deps.prisma, ownerId);
+    const diffs = new Map<string, Awaited<ReturnType<ChallengeSnapshot['diff']>>>();
+    const repo: ChallengeSnapshot = {
+      sha: snapshot.sha, source: snapshot.source, commits: new Set(snapshot.index.commits),
+      diff: async (base) => {
+        if (!diffs.has(base)) diffs.set(base, (await this.diffOf(base, snapshot.sha)).files);
+        return diffs.get(base)!;
+      },
+      files: async (paths) => {
+        const available = paths.filter(path => snapshot.sizes.has(path));
+        const reads = available.length ? await this.readFiles(snapshot.sha, available, snapshot.sizes) : null;
+        return Object.fromEntries(paths.map(path => [path, wikiRepoFileText(reads?.get(path)).slice(0, 8000) || null]));
+      },
+    };
+    const research: WikiChallengeResearch[] = [];
+    for (const challenge of challenges) {
+      research.push(await researchWikiChallenge(challenge, repo, literals, async (id, system, prompt) => {
+        const unit = id + '#' + createHash('sha256').update(prompt).digest('hex').slice(0, 16);
+        return (await this.ask('triageChallenges', unit, system, prompt, 600)).text;
+      }));
+      if (this.snapshot?.sha !== snapshot.sha) return;
+    }
+    await this.deps.wiki.applyChallengeResearch(ownerId, spaceId, jobId, research);
   }
 
   /**

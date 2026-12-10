@@ -15,6 +15,7 @@ import {
   WIKI_ANSWERED_BY,
   WIKI_AUTHOR_KINDS,
   WIKI_CHALLENGE_ANSWERS,
+  WIKI_CHALLENGE_TRIAGE,
   WIKI_CHANGESET_ORIGINS,
   WIKI_CHANGESET_STATUSES,
   WIKI_CONTRACT_VERSION,
@@ -1321,7 +1322,9 @@ describe('wiki contract', () => {
     const docsStep = steps.find((step) => step.startsWith('docs:'));
     expect(docsStep).toMatch(/only the sections the run's facts touched/u);
     expect(docsStep).toMatch(/no_confirmed_plan/u);
-    expect(steps.indexOf(docsStep!)).toBe(steps.findIndex((step) => step.startsWith('anchors:')) + 1);
+    const triage = steps.findIndex(step => step.startsWith('triageChallenges:'));
+    expect(triage).toBe(steps.findIndex(step => step.startsWith('anchors:')) + 1);
+    expect(steps.indexOf(docsStep!)).toBe(triage + 1);
     expect(job.docs.rules).toEqual(WIKI_MAINTENANCE_DOCS_RULES);
     expect(job.docs.skipped).toEqual([...WIKI_MAINTENANCE_DOCS_SKIPPED]);
     expect(job.docs.byRepo).toMatch(/never the whole repository/u);
@@ -1482,7 +1485,9 @@ describe('wiki contract', () => {
     expect(CONTRACT.effectPolicy.decide.challengeAnswers).toMatch(/anchorRules\.verify\.answers/u);
     // A challenge has a second answer since P1: an amend that names it, and only then (reviewModes.challenge).
     const challenge = CONTRACT.reviewModes.challenge;
-    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner']);
+    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'triage']);
+    expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
+    expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
     expect(challenge.answeredBy).toEqual([...WIKI_ANSWERED_BY]);
     expect(challenge.answersChallenge).toMatch(/refused WIKI_SCHEMA/u);
     expect(challenge.answer).toMatch(/an amend that names none leaves it pending/u);

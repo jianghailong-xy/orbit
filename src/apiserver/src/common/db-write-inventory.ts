@@ -3320,6 +3320,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'After the commit and outside the closure: one `wiki.changed` for the space once any verdict of the request was recorded, and — only for the verdict whose compare-and-set moved the space to Tiered — one push notification to the owner (`PushService.notifyWikiVerificationTripped`). Neither is inside a closure, so a retried attempt sends neither twice.',
     answer: 'Typed 503 from the global boundary; the verifier reports again, and a verdict already recorded answers with itself.',
   },
+  {
+    at: 'wiki/wiki.service.ts#applyChallengeResearch',
+    shape: 'TX_RETRIED',
+    locks: 'Pending challenge ops by UPDATE, their changesets and entries, then one maintenance changeset and its applied ops through recordOp. applyOp withdraws affected document sentences.',
+    identity: 'One changeset keyed by job and only pending challenge IDs at their researched revisions.',
+    isolation: 'SERIALIZABLE',
+    attempts: 4,
+    replay: 'Read mode, trust, owner revisions, challenge state and breaker usage inside the retried transaction.',
+    effects: 'Repository reads and model research precede the transaction.',
+    answer: 'The maintenance job can retry against the recorded changeset.',
+  },
   // The anchor re-verification (contracts/wiki.contract.json `anchorRules.verify`, criterion 4): what a
   // maintenance run's `orbit wiki anchors verify` found on origin/main. ONE TRANSACTION PER ENTRY, as a
   // verdict is, so what one entry's check recorded stands whatever the next entry of the report meets.

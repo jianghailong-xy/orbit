@@ -529,7 +529,7 @@ const runLog: string[] = [];
  * its jobs' lease and how often it is renewed: the deployment's, unless a case wants a worker whose job lease runs out only when
  * the case says so (the replay cases).
  */
-function worker(h: Harness, over: { repoWaitMs?: number; wake?: boolean; leaseMs?: number; renewMs?: number } = {}): { queue: WikiModelRequestQueue; executor: WikiJobExecutor } {
+function worker(h: Harness, over: { triageChallengesMax?: number; repoWaitMs?: number; wake?: boolean; leaseMs?: number; renewMs?: number } = {}): { queue: WikiModelRequestQueue; executor: WikiJobExecutor } {
   const options = { leaseMs: HARNESS_LEASE_MS, renewMs: HARNESS_RENEW_MS, partialMs: 40, pollMs: 30 };
   const config_ = config(h);
   const queue = new WikiModelRequestQueue(
@@ -546,6 +546,7 @@ function worker(h: Harness, over: { repoWaitMs?: number; wake?: boolean; leaseMs
     model: MODEL,
     modelBaseUrl: h.model.base,
     repoWaitMs: over.repoWaitMs ?? 5_000,
+    triageChallengesMax: over.triageChallengesMax,
     ...(over.wake === true ? { repoWake: REPO_WAKE } : {}),
   };
   const maintain = wikiMaintainJobRunner(deps);
@@ -1394,7 +1395,6 @@ test('a folder that is not git, on a runner that reads folders: tier folder; its
   // The folder moved on: every path and symbol is checked again at the new tree hash, and the section written at the old
   // one is taken as changed — its material read at the new tree is the same, so its fingerprint leaves it unwritten.
   await holdFolderSnapshot(h, fx.spaceId, TREE_TWO);
-  const calls = h.model.hits.length;
   const moved = await runAgain(h, fx);
   await pass(h, worker(h), settled(moved.jobId), at(TREE_TWO));
   const movedJob = await jobOf(h, moved.jobId);
@@ -1407,7 +1407,7 @@ test('a folder that is not git, on a runner that reads folders: tier folder; its
   assert.equal(movedDocs.affected.byRepo, 1, 'written at another tree hash, the section is taken as changed');
   assert.equal(movedDocs.sections.written, 0, JSON.stringify(movedDocs));
   assert.ok(movedDocs.sections.unchanged >= 1, JSON.stringify(movedDocs));
-  assert.equal(h.model.hits.length, calls, 'its fingerprint held: no writer call');
+  assert.ok((await requestsOf(h, moved.jobId)).every(row => row.step === 'triageChallenges'), 'its fingerprint held: no writer call');
 });
 
 test('a runner that cannot read folders is not allowed one: a folder that is not git is tier sessions for not_git, and the run says to upgrade the runner', { skip }, async () => {
@@ -5408,4 +5408,162 @@ test('the notes pass is replayed the same way: a session that wrote another note
   assert.deepEqual(await ownVerdicts(h, fx.jobId), { verdicts: 2, waiting: 0 });
   const ops = await h.prisma.wikiChangesetOp.findMany({ where: { ownerId: h.ownerId, changeset: { spaceId: fx.spaceId } }, select: { promptedBy: true } });
   assert.deepEqual(ops.filter((op) => op.promptedBy !== null).map((op) => op.promptedBy), [{ eventId: noted.writes.get('note-1.md'), file: 'note-1.md' }], 'the first note\'s entry, once');
+});
+
+test('automatic challenge research applies one reversible batch and leaves vouched rulings in Review', { skip }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { capabilities: FOLDER_RUNNER, snapshotRow: false });
+  await holdFolderSnapshot(h, fx.spaceId, TREE_ONE);
+  noDossiers(h, fx);
+  const verdicts = ['retire', 'amend', 'keep', 'escalate'] as const;
+  const cases = [false, true].flatMap(vouched => verdicts.map(verdict => ({ vouched, verdict })));
+  cases.push({ vouched: false, verdict: 'keep' });
+  const rebaseline = cases.length - 1;
+  const ids = await anchoredEntries(h, fx.spaceId, 'abcd0488', cases.map((_, i) => [
+    { type: 'path', path: 'src/app.go' }, ...(i === rebaseline ? [{ type: 'path', path: 'src/gone.go' }] : []),
+  ]));
+  const ownerId = h.ownerId;
+  const group = await h.prisma.wikiChangeset.create({ data: { ownerId, spaceId: fx.spaceId, origin: 'owner',
+    status: 'pending', expiresAt: new Date(Date.now() + 60_000) } });
+  for (const [seq, { vouched, verdict }] of cases.entries()) {
+    const id = ids[seq]!;
+    const entry = await h.prisma.wikiEntry.update({ where: { id }, data: {
+      trust: seq === 5 ? 'unreviewed' : vouched ? 'confirmed' : 'auto', challenged: true,
+      ...(seq === 6 ? { kind: 'principle', trust: 'owner' } : {}),
+    } });
+    await h.prisma.wikiEntryRevision.create({ data: { ownerId, entryId: id, revision: 1, title: entry.title,
+      summary: entry.summary, fields: entry.fields as Prisma.InputJsonObject, topics: [], aliases: [],
+      anchors: entry.anchors as Prisma.InputJsonArray, contentSha256: 'a'.repeat(64), authorKind: seq === 5 ? 'owner' : 'system', authorUserId: seq === 5 ? ownerId : null } });
+    await h.prisma.wikiChangesetOp.create({ data: { ownerId, changesetId: group.id, seq, entryId: id,
+      op: 'challenge', payload: { reason: verdict } } });
+  }
+  const doc = await h.prisma.wikiDoc.create({ data: { ownerId, spaceId: fx.spaceId, slug: 'triage', planId: randomUUID(),
+    planDocId: randomUUID(), planVersion: 1, repoSha: REPO.sha } });
+  const section = await h.prisma.wikiDocSection.create({ data: { docId: doc.id, ownerId, key: 'triage',
+    planSectionId: randomUUID(), materialSha256: 'a'.repeat(64), blocks: [], repoSha: REPO.sha } });
+  const sentence = await h.prisma.wikiDocSentence.create({ data: { ownerId, sectionId: section.id, position: 0,
+    block: 0, status: 'sourced', text: 'The app starts here.' } });
+  await h.prisma.wikiDocFootnote.create({ data: { ownerId, sentenceId: sentence.id, position: 0, kind: 'code',
+    ref: 'src/app.go', sha: REPO.sha, lineStart: 1, lineEnd: 1, verdict: 'verified', quote: 'package main',
+    checkedBy: 'runner', viaEntryId: ids[0] } });
+  h.model.answer = hit => {
+    const material = JSON.parse(hit.prompt);
+    assert.equal(material.files['src/app.go'], FOLDER_APP);
+    return JSON.stringify({ verdict: material.reason, summary: 'The app starts here.', rationale: 'src/app.go declares main.' });
+  };
+  await pass(h, worker(h, { wake: true }), async () => ['failed', 'succeeded'].includes((await jobOf(h, fx.jobId)).state),
+    { snapshotSha: TREE_ONE, filesAt: { [TREE_ONE]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt(['src/gone.go']) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.deepEqual(await diffsAsked(h, fx.jobId), []);
+  assert.equal((await h.prisma.wikiDocSentence.findUniqueOrThrow({ where: { id: sentence.id } })).withdrawnReason, 'retired');
+  const ops = await h.prisma.wikiChangesetOp.findMany({ where: { changesetId: group.id }, orderBy: { seq: 'asc' } });
+  for (const [i, { vouched, verdict }] of cases.entries()) {
+    const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: ids[i] } });
+    const open = vouched || verdict === 'escalate';
+    assert.equal(entry.challenged, open);
+    assert.equal(entry.trust, i === 5 ? 'unreviewed' : i === 6 ? 'owner' : vouched ? 'confirmed' : 'auto');
+    assert.equal(entry.status, !vouched && verdict === 'retire' ? 'retired' : 'active');
+    assert.equal(entry.currentRevision, !vouched && (verdict === 'amend' || i === rebaseline) ? 2 : 1);
+    assert.equal(ops[i]!.decision, open ? 'pending' : verdict === 'keep' && i !== rebaseline ? 'accepted' : 'edited');
+    assert.equal(ops[i]!.answeredBy, open ? null : 'research');
+    assert.equal(ops[i]!.appliedByMode, null);
+    assert.equal((ops[i]!.payload as { research: { verdict: string } }).research.verdict, verdict);
+  }
+  const sets = await h.prisma.wikiChangeset.findMany({ where: { jobId: fx.jobId }, include: { ops: true } });
+  assert.equal(sets.length, 1);
+  assert.equal(sets[0]!.origin, 'maintenance');
+  assert.deepEqual(sets[0]!.ops.map(o => o.answersChallenge).sort(), [ops[0]!, ops[1]!, ops[rebaseline]!].map(o => o.id).sort());
+  assert.ok(sets[0]!.ops.every(o => o.appliedByMode === 'automatic'));
+  await h.service.revertChangeset(ownerId, ownerId, sets[0]!.id, null);
+  for (const id of ids.slice(0, 2)) {
+    const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id } });
+    assert.equal(entry.status, 'active');
+    assert.equal(entry.summary, 'a live entry');
+  }
+});
+
+async function pendingChallenges(h: Harness, fx: Fixture, count: number): Promise<string[]> {
+  const ownerId = h.ownerId;
+  const ids = await anchoredEntries(h, fx.spaceId, randomUUID().slice(0, 8),
+    Array.from({ length: count }, () => [{ type: 'path', path: 'src/app.go' }]));
+  const group = await h.prisma.wikiChangeset.create({ data: { ownerId, spaceId: fx.spaceId, origin: 'owner',
+    status: 'pending', expiresAt: new Date(Date.now() + 86_400_000) } });
+  await h.prisma.wikiChangesetOp.createMany({ data: ids.map((entryId, seq) => ({ ownerId, changesetId: group.id,
+    seq, entryId, op: 'challenge', payload: { reason: 'Check the startup claim.' } })) });
+  await h.prisma.wikiEntry.updateMany({ where: { ownerId, id: { in: ids } }, data: { challenged: true } });
+  return ids;
+}
+
+test('open challenges reserve half the breaker before adds', { skip }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { activeEntries: 95, wholeFile: true });
+  await pendingChallenges(h, fx, 5);
+  const extract = extractor(fx, 6);
+  h.model.answer = hit => hit.prompt.startsWith('{"reason"')
+    ? JSON.stringify({ verdict: 'retire', rationale: 'src/app.go has replaced that startup path.' }) : extract(hit);
+  h.maintenance.dossierPage = (async () => ({ ...(pageOf(fx) as Record<string, unknown>), from: encodeCursorToken(fx.spaceId, null) })) as unknown as WikiMaintenance['dossierPage'];
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  const report = (await runRow(h, fx.runId)).report as unknown as { ops: { heldBackByBreaker: number } };
+  assert.equal(report.ops.heldBackByBreaker, 6);
+  assert.equal(await h.prisma.wikiEntry.count({ where: { spaceId: fx.spaceId, status: 'retired' } }), 5);
+});
+
+for (const mode of ['offline', 'backfill', 'manual', 'tiered'] as const) {
+  test(`triage guard keeps open challenges untouched during ${mode} runs`, { skip }, async () => {
+    const h = await boot();
+    await clearWork(h);
+    const fx = mode === 'backfill' ? await backfillFixture(h) : await fixture(h,
+      mode === 'offline' ? { workspace: false } : { reviewMode: mode });
+    await pendingChallenges(h, fx, 1);
+    const run = mode === 'backfill' ? await backfill(h, fx, [{ sessionId: fx.sessionId }]) : fx;
+    if (mode !== 'backfill') noDossiers(h, fx);
+    await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, run.jobId)).state),
+      { checkAnchor: runnerAt([]) });
+    const job = await jobOf(h, run.jobId);
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    assert.equal((await requestsOf(h, run.jobId)).filter(row => row.step === 'triageChallenges').length, 0);
+    const op = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { changeset: { spaceId: fx.spaceId }, op: 'challenge' } });
+    assert.equal(op.decision, 'pending');
+    assert.equal((op.payload as Prisma.JsonObject).research, undefined);
+  });
+}
+
+test('git challenge research follows a rename from the cited commit and caps the oldest-first batch', { skip }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const base = 'b'.repeat(40);
+  const fx = await fixture(h, { wholeFile: true, snapshot: { files: {}, commits: [base] } });
+  noDossiers(h, fx);
+  const ids = await pendingChallenges(h, fx, 2);
+  await h.prisma.wikiEntry.update({ where: { id: ids[0] }, data: {
+    anchors: [{ type: 'path', path: 'src/old.go' }, { type: 'commit', sha: base }],
+  } });
+  let material: { ref: string; base: string; diff: unknown[]; files: Record<string, unknown> } | undefined;
+  h.model.answer = hit => {
+    material = JSON.parse(hit.prompt);
+    return JSON.stringify({ verdict: 'retire', rationale: 'An unrelated file proves the claim obsolete.' });
+  };
+  const rename = { from: 'src/old.go', path: 'src/app.go', status: 'R100' };
+  await pass(h, worker(h, { wake: true, triageChallengesMax: 1 }),
+    async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), {
+      filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt(['src/old.go'], [base]),
+      diffs: { [base]: { files: [rename], docs: [] } },
+    });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal(material?.ref, REPO.sha);
+  assert.equal(material?.base, base);
+  assert.deepEqual(material?.diff, [rename]);
+  assert.equal(material?.files['src/app.go'], FOLDER_APP);
+  const ops = await h.prisma.wikiChangesetOp.findMany({ where: { op: 'challenge', changeset: { spaceId: fx.spaceId } },
+    orderBy: { seq: 'asc' } });
+  assert.equal((ops[0]!.payload as { research: { verdict: string } }).research.verdict, 'escalate');
+  assert.equal((ops[1]!.payload as Prisma.JsonObject).research, undefined);
+  assert.ok(ops.every(op => op.decision === 'pending'));
 });

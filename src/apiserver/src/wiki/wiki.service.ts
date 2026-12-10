@@ -1,3 +1,4 @@
+import type { WikiChallengeResearch } from '../wiki-worker/wiki-challenge-research';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -3620,6 +3621,76 @@ export class WikiService {
          AND "owner_id" = ${ownerId}::uuid
          AND "settings"->>'reviewMode' = 'automatic'`;
     return switched === 1 ? { spaceId, title: space.title, unsupported, window } : null;
+  }
+
+  /** Commit one researched batch atomically. Owner actions between research and apply take precedence. */
+  async applyChallengeResearch(ownerId: string, spaceId: string, jobId: string, research: WikiChallengeResearch[]): Promise<void> {
+    if (!research.length) return;
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId } });
+      if (wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return;
+      const key = `challenge-triage:${jobId}`;
+      if (await tx.wikiChangeset.findFirst({ where: { ownerId, idempotencyKey: key } })) return;
+      const run = await wikiMaintenanceRunChanges(tx, ownerId, spaceId, { jobId, sessionId: null });
+      const active = await tx.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }) - run.activeDelta;
+      const limit = active < WIKI_REVIEW_RULES.breakerMinActiveEntries ? Infinity
+        : Math.floor(active * WIKI_REVIEW_RULES.breakerMaxChangedPercent / 100);
+      const changed = new Set(run.changed);
+      const principal: WikiPrincipal = { ownerId, origin: 'maintenance', authorKind: 'system', sessionId: null, userId: null, jobId };
+      let changesetId: string | undefined;
+      let seq = 0;
+      for (const result of research) {
+        const challenge = await tx.wikiChangesetOp.findFirst({ where: {
+          id: result.challengeId, ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId },
+        } });
+        if (!challenge?.entryId) continue;
+        const entry = await this.ownEntry(tx, ownerId, spaceId, challenge.entryId);
+        if (entry.currentRevision !== result.revision || entry.status !== 'active'
+          || JSON.stringify(entry.anchors) !== result.anchorFingerprint) continue;
+        const trust = await this.reviewTarget(tx, ownerId, entry);
+        const machine = trust.machineWritten && !trust.ownerVouched && entry.kind !== 'principle';
+        const rebaseline = rebaselinedAnchors(storedAnchors(entry.anchors));
+        const changes: WikiEntryChanges = {};
+        if (result.verdict === 'amend' && result.summary) changes.summary = result.summary;
+        if (rebaseline.changed) changes.anchors = rebaseline.anchors;
+        const amend = result.verdict === 'amend' || (result.verdict === 'keep' && rebaseline.changed);
+        const { anchorFingerprint, ...metadata } = result;
+        const payload = { ...(challenge.payload as Prisma.JsonObject), research: { ...metadata, jobId } };
+        const close = machine && result.verdict === 'keep' && !rebaseline.changed
+          && (entry.anchorState === 'verified' || storedAnchors(entry.anchors).length === 0);
+        const wrote = await tx.wikiChangesetOp.updateMany({
+          where: { id: challenge.id, ownerId, decision: 'pending' },
+          data: { payload, ...(close ? { decision: 'accepted', decidedAt: new Date(), answeredBy: 'research' } : {}) },
+        });
+        if (!wrote.count) continue;
+        if (close) {
+          await this.recomputeFlags(tx, ownerId, entry.id);
+          await this.settleChangeset(tx, ownerId, challenge.changesetId);
+          continue;
+        }
+        if (!machine || (!amend && result.verdict !== 'retire') || seq >= WIKI_LIMITS.opsPerChangeset) continue;
+        if (amend && (!KIND_SPECS[entry.kind as WikiKind].amendable
+          || (result.verdict === 'amend' && (!changes.summary || validateWikiEntryChanges({ summary: changes.summary }, entry.kind as WikiKind, 'changes').length)))) continue;
+        if (!changed.has(entry.id) && changed.size >= limit) continue;
+        if (!changesetId) {
+          const row = await tx.wikiChangeset.create({ data: { ownerId, spaceId, jobId, origin: 'maintenance',
+            rationale: 'Resolve challenges against the maintenance repository snapshot.', status: 'settled', decidedAt: new Date(),
+            idempotencyKey: key, requestSha256: sha256(key) } });
+          changesetId = row.id;
+        }
+        const op = amend ? 'amend' : 'retire';
+        await this.recordOp(tx, principal, spaceId, changesetId, seq, {
+          seq, op, entryId: entry.id, baseRevision: entry.currentRevision, applied: true, verifying: false,
+          spotCheck: false, waitsForOwner: false, byMode: { mode: 'automatic', trust: null },
+          draft: null, changes, similar: [], tainted: false, answersChallenge: challenge.id,
+          sources: await this.liveSourcesOf(tx, ownerId, entry),
+          payload: { op, entryId: entry.id, baseRevision: entry.currentRevision, answersChallenge: challenge.id,
+            ...(amend ? { changes } : { reason: result.rationale }) },
+        }, false);
+        changed.add(entry.id);
+        seq++;
+      }
+    }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: 'Serializable', timeout: 60000 } }));
   }
 
   /** Record the operator's topic-only amends inside the restructure transaction. */

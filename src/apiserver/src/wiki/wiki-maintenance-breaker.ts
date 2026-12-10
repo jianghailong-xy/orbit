@@ -10,7 +10,7 @@ import { Prisma } from '@prisma/client';
  * the run's instead: every entry the run's earlier changesets changed through the review mode (an op the
  * mode applied, or one that waits for its verification and so will apply on a verdict) is already
  * spent, and the space's active entries are counted as they stood when the run began — the active entries
- * now, less the ones the run's own adds made active since.
+ * now, adjusted for the lineages the run activated and retired.
  *
  * The run is its wiki job: a run the server's worker executes has no session, and every changeset it records
  * names the wiki job that runs it (`wiki_changeset.job_id`, migration 0407). A maintenance task's run before
@@ -37,7 +37,7 @@ export async function wikiMaintenanceRunChanges(
   const scope = run.sessionId !== null
     ? Prisma.sql`c."session_id" = ${run.sessionId}::uuid`
     : Prisma.sql`c."session_id" IS NULL AND c."job_id" = ${run.jobId}::uuid`;
-  const rows = await db.$queryRaw<Array<{ entryId: string; activeDelta: number }>>`
+  const [row] = await db.$queryRaw<Array<{ changed: string[]; activeDelta: number }>>`
     WITH effects AS (
       SELECT o."entry_id", o."result_entry_id", o."op", o."applied_by_mode"
         FROM "wiki_changeset_op" o JOIN "wiki_changeset" c ON c."id" = o."changeset_id"
@@ -45,17 +45,16 @@ export async function wikiMaintenanceRunChanges(
          AND ${scope} AND c."origin" = 'maintenance'
          AND o."op" IN ('add', 'amend', 'retire', 'supersede')
          AND (o."applied_by_mode" IS NOT NULL OR o."decision" = 'verifying')
+    ), born AS (
+      SELECT DISTINCT result_entry_id AS id FROM effects WHERE op IN ('add', 'supersede')
+    ), removed AS (
+      SELECT DISTINCT entry_id AS id FROM effects
+       WHERE op IN ('retire', 'supersede') AND applied_by_mode IS NOT NULL
+      EXCEPT SELECT id FROM born
     )
-    SELECT COALESCE(entry_id, result_entry_id)::text AS "entryId",
-           sum(CASE WHEN op = 'add' AND e.status = 'active' THEN 1
-                    WHEN op = 'retire' AND applied_by_mode IS NOT NULL AND e.status = 'retired'
-                         AND NOT EXISTS (SELECT 1 FROM effects a WHERE a.op = 'add' AND a.result_entry_id = e.id)
-                    THEN -1 ELSE 0 END)::int AS "activeDelta"
-      FROM effects LEFT JOIN wiki_entry e ON e.id = COALESCE(entry_id, result_entry_id)
-     WHERE COALESCE(entry_id, result_entry_id) IS NOT NULL
-     GROUP BY 1`;
-  return {
-    changed: rows.map((row) => row.entryId),
-    activeDelta: rows.reduce((sum, row) => sum + row.activeDelta, 0),
-  };
+    SELECT ARRAY(SELECT DISTINCT COALESCE(entry_id, result_entry_id)::text FROM effects
+                  WHERE COALESCE(entry_id, result_entry_id) IS NOT NULL) AS changed,
+           ((SELECT count(*) FROM born JOIN wiki_entry USING (id) WHERE status = 'active') -
+            (SELECT count(*) FROM removed JOIN wiki_entry USING (id) WHERE status IN ('retired', 'superseded')))::int AS "activeDelta"`;
+  return row!;
 }

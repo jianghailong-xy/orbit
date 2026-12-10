@@ -142,6 +142,9 @@ export const WIKI_DECIDE_ACTIONS = ['accept', 'edit', 'reject', 'reconfirm', 'am
 export type WikiDecideAction = (typeof WIKI_DECIDE_ACTIONS)[number];
 
 /** The decide actions that answer a challenge op, and only a challenge op. */
+export const WIKI_CHALLENGE_TRIAGE = { max: 50, verdicts: ['retire', 'amend', 'keep', 'escalate'] } as const;
+export type WikiChallengeVerdict = (typeof WIKI_CHALLENGE_TRIAGE.verdicts)[number];
+
 export const WIKI_CHALLENGE_ANSWERS = ['reconfirm', 'amend', 'retire'] as const;
 export type WikiChallengeAnswer = (typeof WIKI_CHALLENGE_ANSWERS)[number];
 
