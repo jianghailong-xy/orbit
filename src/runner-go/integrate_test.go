@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -108,7 +109,7 @@ func (r *integrationRepo) originRev(ref string) string {
 // command is the job as the control plane would send it, with the parts every case shares.
 func (r *integrationRepo) command(sourceBranch, targetBranch string, checks ...IntegrationCheckSpec) IntegrationJobCommand {
 	return IntegrationJobCommand{
-		JobID:        strings.ReplaceAll(r.t.Name(), "/", "-"),
+		JobID:        r.jobID(),
 		Kind:         "LAND_TASK",
 		WorkDir:      r.work,
 		RemoteName:   "origin",
@@ -119,6 +120,13 @@ func (r *integrationRepo) command(sourceBranch, targetBranch string, checks ...I
 		Checks:       checks,
 		scratchRoot:  r.scratch,
 	}
+}
+
+// jobID is this test's job id: short, as the control plane's are, and the same for every job of the test. The test's
+// name would do on Linux, but a job's scratch worktree is named after its id, and Git for Windows refuses a worktree
+// whose git directory passes its path limit (260 characters, 220 for $GIT_DIR) under a test's long temp directory.
+func (r *integrationRepo) jobID() string {
+	return fmt.Sprintf("job-%x", sha256.Sum256([]byte(r.t.Name())))[:16]
 }
 
 // scratchPath is where this repo's jobs stage their scratch worktree for one job id.
@@ -1710,7 +1718,7 @@ func TestIntegrationLeavesNoWorktreeBehind(t *testing.T) {
 // ref being written and the ref being merged into, and the branch under offer is the source.
 func (r *integrationRepo) promotionCommand(kind, sourceBranch, sourceKind string) IntegrationJobCommand {
 	return IntegrationJobCommand{
-		JobID:               strings.ReplaceAll(r.t.Name(), "/", "-"),
+		JobID:               r.jobID(),
 		Kind:                kind,
 		WorkDir:             r.work,
 		RemoteName:          "origin",
@@ -2496,7 +2504,7 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 
 func (r *integrationRepo) stageCommand(sourceBranch, sourceSha, targetRef string, checks ...IntegrationCheckSpec) IntegrationJobCommand {
 	cmd := IntegrationJobCommand{
-		JobID:        strings.ReplaceAll(r.t.Name(), "/", "-"),
+		JobID:        r.jobID(),
 		Kind:         "STAGE_TASK",
 		WorkDir:      r.work,
 		RemoteName:   "origin",

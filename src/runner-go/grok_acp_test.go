@@ -782,8 +782,10 @@ func TestGrokACPCancelNotification(t *testing.T) {
 
 func TestGrokMCPServersDeclaration(t *testing.T) {
 	prev := grokOrbitMCPCommand
-	grokOrbitMCPCommand = func() (string, []string) { return "/usr/local/bin/orbit", []string{"mcp"} }
+	grokOrbitMCPCommand = func() (string, []string) { return testOrbitExe, []string{"mcp"} }
 	t.Cleanup(func() { grokOrbitMCPCommand = prev })
+	// Grok takes only absolute commands, and "/usr/bin/env" is not one on Windows.
+	localTool := filepath.Join(t.TempDir(), "env")
 
 	job := &ClaimedSession{
 		SessionID: "sess-mcp-1",
@@ -791,7 +793,7 @@ func TestGrokMCPServersDeclaration(t *testing.T) {
 			Provider: providerGrok,
 			McpConfig: map[string]interface{}{
 				"local_tool": map[string]interface{}{
-					"command": "/usr/bin/env",
+					"command": localTool,
 					"args":    []interface{}{"foo"},
 					"env":     map[string]interface{}{"BAR": "baz"},
 				},
@@ -810,7 +812,7 @@ func TestGrokMCPServersDeclaration(t *testing.T) {
 		t.Fatalf("len(servers) = %d, want 3: %+v", len(servers), servers)
 	}
 	first := mapValue(servers[0])
-	if firstString(first, "name") != "orbit" || firstString(first, "command") != "/usr/local/bin/orbit" {
+	if firstString(first, "name") != "orbit" || firstString(first, "command") != testOrbitExe {
 		t.Fatalf("first MCP server = %+v", first)
 	}
 }
@@ -820,7 +822,7 @@ func TestGrokSessionLoopRunsTurnAndRefusesSteer(t *testing.T) {
 	orbitHome := t.TempDir()
 	t.Setenv("ORBIT_HOME", orbitHome)
 	prevMCP := grokOrbitMCPCommand
-	grokOrbitMCPCommand = func() (string, []string) { return "/bin/true", []string{} }
+	grokOrbitMCPCommand = func() (string, []string) { return testOrbitExe, []string{} }
 	t.Cleanup(func() { grokOrbitMCPCommand = prevMCP })
 
 	cwd := t.TempDir()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -286,7 +287,7 @@ func TestRemovalScanRecordsADanglingGitDirCheckoutFileSoItIsRefusedAfterTheValue
 		t.Fatalf("recorded ids: %v (readable %v), want the file's SHA-1 and SHA-256 blob ids", ids, ok)
 	}
 	for _, path := range ids {
-		if path != filepath.Join("config", "leak.env") {
+		if path != "config/leak.env" {
 			t.Fatalf("recorded path %q", path)
 		}
 	}
@@ -294,7 +295,8 @@ func TestRemovalScanRecordsADanglingGitDirCheckoutFileSoItIsRefusedAfterTheValue
 	if strings.Contains(string(raw), testSecretValue) {
 		t.Fatal("the record holds the value")
 	}
-	if !strings.Contains(string(raw), `"repo": "checkout:`+realPath(dir)+`"`) {
+	key, _ := json.Marshal(deadCheckoutTaintKey(dir)) // a Windows path's backslashes are escaped in the record
+	if !strings.Contains(string(raw), `"repo": `+string(key)) {
 		t.Fatalf("the entry is not keyed by the checkout: %s", raw)
 	}
 	// No repository's own reader takes the dead checkout's key for its own.
