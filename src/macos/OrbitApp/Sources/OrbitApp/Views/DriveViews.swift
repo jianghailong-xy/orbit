@@ -306,6 +306,8 @@ private struct DriveListColumn: View {
             columns[visibility: "writer"] = shows ? .visible : .hidden
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { listWidth = $0 }
+        // The columns fit the pane: SwiftUI's table kept Name at its first width and scrolled sideways.
+        .background(DriveTableFit(key: "\(Int(listWidth))-\(showsWriter)-\(model.searching)"))
         .contextMenu(forSelectionType: String.self) { ids in
             rowMenu(ids)
         } primaryAction: { ids in
@@ -857,6 +859,47 @@ private struct DriveTreeNode: View {
         .task(id: model.changes) {
             children = await model.folders(in: id)?.children
         }
+    }
+}
+
+/// Fits the Drive table's columns to its width whenever `key` changes (the pane's width, a column shown or hidden):
+/// the AppKit table under SwiftUI's `Table` left its columns at their first widths, so a narrower pane or a column
+/// coming back pushed Size and Modified out of sight behind a sideways scroller.
+private struct DriveTableFit: NSViewRepresentable {
+    let key: String
+
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard context.coordinator.key != key else { return }
+        context.coordinator.key = key
+        DispatchQueue.main.async {
+            guard let table = Self.nearestTable(from: view) else { return }
+            table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+            table.sizeToFit()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var key = ""
+    }
+
+    /// The table beside this view: the first one under the closest ancestor that holds one.
+    private static func nearestTable(from view: NSView) -> NSTableView? {
+        var ancestor = view.superview
+        while let current = ancestor {
+            if let table = firstTable(in: current) { return table }
+            ancestor = current.superview
+        }
+        return nil
+    }
+
+    private static func firstTable(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        for sub in view.subviews { if let table = firstTable(in: sub) { return table } }
+        return nil
     }
 }
 
