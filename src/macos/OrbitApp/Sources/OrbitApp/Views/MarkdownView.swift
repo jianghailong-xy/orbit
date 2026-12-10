@@ -570,7 +570,7 @@ private struct MarkdownTableView: View {
         // on a narrow iPhone. Wrap it in a horizontal ScrollView — the wide grid scrolls within its
         // own bounds instead, mirroring web's `.md table` overflow-x and the CodeBlockView above. A
         // table narrower than the pane still hugs the left via the outer `maxWidth: .infinity`.
-        ScrollView(.horizontal, showsIndicators: false) {
+        HorizontalScrollView(showsIndicators: false) {
             Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(table.headers.indices, id: \.self) { c in
@@ -647,7 +647,7 @@ private struct CodeBlockView: View {
     @State private var copied = false
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        HorizontalScrollView(showsIndicators: false) {
             // iOS: a read-only UITextView so a snippet can still be selected + copied by hand in
             // addition to the always-visible whole-block copy button. It doesn't wrap — the natural
             // width scrolls here, web parity. macOS keeps `Text` plus its hover copy button.

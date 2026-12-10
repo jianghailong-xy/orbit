@@ -1360,7 +1360,346 @@ private struct MacEscapeKeyHook: NSViewRepresentable {
         }
     }
 }
+
+/// Holds the inner horizontal `NSScrollView` located by `InnerHorizontalScrollProbe` so
+/// `VerticalScrollWheelPassthrough` targets its own horizontal scroller even when several code
+/// blocks or tables share one hosting view.
+private final class InnerHorizontalScrollBox {
+    weak var inner: NSScrollView?
+}
+
+/// Inert probe placed inside `HorizontalScrollView`'s content so AppKit's superview chain names
+/// that exact horizontal `NSScrollView` unambiguously.
+private struct InnerHorizontalScrollProbe: NSViewRepresentable {
+    let box: InnerHorizontalScrollBox
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView(box: box) }
+
+    func updateNSView(_ view: ProbeView, context: Context) {
+        view.box = box
+        view.capture()
+    }
+
+    final class ProbeView: NSView {
+        var box: InnerHorizontalScrollBox
+
+        init(box: InnerHorizontalScrollBox) {
+            self.box = box
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            capture()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            capture()
+        }
+
+        func capture() {
+            if let scroll = enclosingScrollView {
+                box.inner = scroll
+                return
+            }
+            var node = superview
+            while let current = node {
+                if let scroll = current as? NSScrollView {
+                    box.inner = scroll
+                    return
+                }
+                node = current.superview
+            }
+        }
+    }
+}
+
+/// Overlay on a nested macOS horizontal `ScrollView` that intercepts only `.scrollWheel` events:
+/// clicks, hover, text selection, links, and copy buttons pass straight through untouched.
+/// Vertical wheel ticks (and all wheel ticks when the content does not overflow horizontally) are
+/// forwarded to the enclosing vertical `NSScrollView`; horizontal swipes and Shift+wheel stay on
+/// the inner horizontal `NSScrollView`.
+private struct VerticalScrollWheelPassthrough: NSViewRepresentable {
+    let box: InnerHorizontalScrollBox
+
+    func makeNSView(context: Context) -> PassthroughView { PassthroughView(box: box) }
+
+    func updateNSView(_ view: PassthroughView, context: Context) {
+        view.box = box
+    }
+
+    final class PassthroughView: NSView {
+        var box: InnerHorizontalScrollBox
+        private var router = HorizontalScrollWheelRouter()
+        private var pendingEvents: [NSEvent] = []
+        private var forwarding = false
+
+        init(box: InnerHorizontalScrollBox) {
+            self.box = box
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard NSApp.currentEvent?.type == .scrollWheel else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            guard !forwarding else {
+                nextResponder?.scrollWheel(with: event)
+                return
+            }
+            forwarding = true
+            defer { forwarding = false }
+
+            let kind = Self.eventKind(for: event)
+            if kind == .discrete || event.phase.contains(.mayBegin) {
+                pendingEvents.removeAll(keepingCapacity: true)
+            }
+
+            let inner = resolveInnerScrollView()
+            let outer = resolveOuterVerticalScrollView(skipping: inner)
+            let decision = router.route(
+                kind: kind,
+                deltaX: Double(event.scrollingDeltaX),
+                deltaY: Double(event.scrollingDeltaY),
+                canScrollHorizontally: Self.canScrollHorizontally(inner)
+            )
+
+            switch decision {
+            case .pending:
+                pendingEvents.append(event)
+            case .drop:
+                pendingEvents.removeAll(keepingCapacity: true)
+            case .outerVertical:
+                let batch = pendingEvents + [event]
+                pendingEvents.removeAll(keepingCapacity: true)
+                if let outer {
+                    for item in batch { outer.scrollWheel(with: item) }
+                } else {
+                    for item in batch { nextResponder?.scrollWheel(with: item) }
+                }
+            case .innerHorizontal:
+                let batch = pendingEvents + [event]
+                pendingEvents.removeAll(keepingCapacity: true)
+                if let inner {
+                    for item in batch { inner.scrollWheel(with: item) }
+                } else if let outer {
+                    for item in batch { outer.scrollWheel(with: item) }
+                } else {
+                    for item in batch { nextResponder?.scrollWheel(with: item) }
+                }
+            }
+        }
+
+        private static func eventKind(for event: NSEvent) -> HorizontalScrollWheelRouter.EventKind {
+            if event.phase.isEmpty && event.momentumPhase.isEmpty {
+                return .discrete
+            }
+            if event.phase.contains(.mayBegin) || event.phase.contains(.began) {
+                return .began
+            }
+            if event.phase.contains(.cancelled)
+                || event.momentumPhase.contains(.ended)
+                || event.momentumPhase.contains(.cancelled) {
+                return .ended
+            }
+            if event.phase.contains(.ended) {
+                return .gestureEnded
+            }
+            return .active
+        }
+
+        private static func canScrollHorizontally(_ scrollView: NSScrollView?) -> Bool {
+            guard let scrollView, let doc = scrollView.documentView else { return false }
+            return doc.frame.width > scrollView.contentView.bounds.width + 0.5
+        }
+
+        private func resolveInnerScrollView() -> NSScrollView? {
+            if let inner = box.inner { return inner }
+            guard let superview, window != nil else { return nil }
+            let selfRect = convert(bounds, to: nil)
+            for sibling in superview.subviews where sibling !== self {
+                if let scroll = Self.matchingScrollView(in: sibling, matchingWindowRect: selfRect) {
+                    box.inner = scroll
+                    return scroll
+                }
+            }
+            return nil
+        }
+
+        private static func matchingScrollView(in view: NSView, matchingWindowRect target: NSRect) -> NSScrollView? {
+            if let scroll = view as? NSScrollView {
+                let rect = scroll.convert(scroll.bounds, to: nil)
+                if abs(rect.minX - target.minX) <= 2,
+                   abs(rect.minY - target.minY) <= 2,
+                   abs(rect.width - target.width) <= 2,
+                   abs(rect.height - target.height) <= 2 {
+                    return scroll
+                }
+            }
+            for sub in view.subviews {
+                if let found = matchingScrollView(in: sub, matchingWindowRect: target) {
+                    return found
+                }
+            }
+            return nil
+        }
+
+        private func resolveOuterVerticalScrollView(skipping inner: NSScrollView?) -> NSScrollView? {
+            var node = (inner ?? self).superview
+            var fallbackVertical: NSScrollView?
+            while let current = node {
+                if let scroll = current as? NSScrollView, scroll !== inner {
+                    if let doc = scroll.documentView,
+                       doc.frame.height > scroll.contentView.bounds.height + 1 {
+                        return scroll
+                    }
+                    if fallbackVertical == nil && scroll.hasVerticalScroller {
+                        fallbackVertical = scroll
+                    }
+                }
+                node = current.superview
+            }
+            return fallbackVertical
+        }
+    }
+}
+
+/// Non-observable box holding recent discrete mouse-wheel activity on macOS so `ScrollTracker`
+/// can read `isActive` during `onScrollGeometryChange` without triggering SwiftUI view updates.
+final class MacWheelActivity {
+    private var state = DiscreteWheelActivity()
+
+    func record(at now: Date = Date()) {
+        state.record(at: now)
+    }
+
+    func isActive(at now: Date = Date()) -> Bool {
+        state.isActive(at: now)
+    }
+}
+
+/// Passive `.scrollWheel` observer hung behind the macOS transcript `List` so discrete mouse-wheel
+/// notches — which do not reliably drive SwiftUI's `.onScrollPhaseChange(.interacting)` — still
+/// release `TranscriptLanding` and mark `ScrollTracker.readerIsMoving` true during the tick.
+struct MacTranscriptWheelObserver: NSViewRepresentable {
+    let activity: MacWheelActivity
+    let onWheel: () -> Void
+
+    func makeNSView(context: Context) -> ObserverView {
+        ObserverView(activity: activity, onWheel: onWheel)
+    }
+
+    func updateNSView(_ view: ObserverView, context: Context) {
+        view.activity = activity
+        view.onWheel = onWheel
+        view.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ view: ObserverView, coordinator: ()) {
+        view.removeMonitor()
+    }
+
+    final class ObserverView: NSView {
+        var activity: MacWheelActivity
+        var onWheel: () -> Void
+        private var monitor: Any?
+
+        init(activity: MacWheelActivity, onWheel: @escaping () -> Void) {
+            self.activity = activity
+            self.onWheel = onWheel
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, event.window === window,
+                          !self.isHiddenOrHasHiddenAncestor else { return event }
+                    guard event.momentumPhase.isEmpty, abs(event.scrollingDeltaY) > 0 else { return event }
+                    let visible = self.visibleRect
+                    guard !visible.isEmpty,
+                          self.convert(visible, to: nil).contains(event.locationInWindow) else {
+                        return event
+                    }
+                    if event.phase.isEmpty {
+                        self.activity.record(at: Date())
+                    }
+                    self.onWheel()
+                    return event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+    }
+}
 #endif
+
+/// A horizontal `ScrollView` that forwards vertical mouse-wheel and vertical trackpad scrolls to
+/// the enclosing vertical scroll view on macOS instead of stalling on the inner `NSScrollView`.
+/// On iOS it is a plain horizontal `ScrollView`.
+struct HorizontalScrollView<Content: View>: View {
+    let showsIndicators: Bool
+    let content: Content
+    #if os(macOS)
+    @State private var scrollBox = InnerHorizontalScrollBox()
+    #endif
+
+    init(showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {
+        self.showsIndicators = showsIndicators
+        self.content = content()
+    }
+
+    var body: some View {
+        #if os(macOS)
+        ScrollView(.horizontal, showsIndicators: showsIndicators) {
+            content
+                .background { InnerHorizontalScrollProbe(box: scrollBox) }
+        }
+        .overlay { VerticalScrollWheelPassthrough(box: scrollBox) }
+        #else
+        ScrollView(.horizontal, showsIndicators: showsIndicators) {
+            content
+        }
+        #endif
+    }
+}
 
 #if os(iOS)
 /// Adds a single window-level tap recognizer that lowers the keyboard on a tap outside any text

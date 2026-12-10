@@ -3188,6 +3188,11 @@ private struct ScrollTracker: ViewModifier {
     /// where it reports them (a List's animated `scrollTo` read `idle` throughout on iOS 26): the
     /// geometry is followed only under a list at rest. See `TailPinning.followsGeometry`.
     @State private var scrolling = false
+    #if os(macOS)
+    /// Non-observable box recording recent discrete mouse-wheel ticks so `readerIsMoving` sees
+    /// notched wheels even when SwiftUI's `.onScrollPhaseChange` does not emit `.interacting`.
+    @State private var wheelActivity = MacWheelActivity()
+    #endif
 
     /// What the platform can say about that — see `TailPinning.ReaderEvidence`. iOS reports drags,
     /// measured with a synthesized one on the simulator: `interacting` for the finger and
@@ -3201,12 +3206,15 @@ private struct ScrollTracker: ViewModifier {
     #endif
 
     /// The reader's own movement, from the phase plus — on iOS — UIKit's unambiguous "a finger is
-    /// down", so a drag is never missed because SwiftUI happened to be animating something else.
+    /// down", and — on macOS — recent discrete mouse-wheel ticks so a notched wheel is never
+    /// missed because `.onScrollPhaseChange` stayed `.idle`.
     private var readerIsMoving: Bool {
         if readerDriven { return true }
         #if os(iOS)
         guard let v = scroll.view else { return false }
         return v.isTracking || v.isDragging
+        #elseif os(macOS)
+        return wheelActivity.isActive(at: Date())
         #else
         return false
         #endif
@@ -3214,7 +3222,7 @@ private struct ScrollTracker: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 15, iOS 18, *) {
-            content
+            let tracked = content
                 .onScrollPhaseChange { _, phase in
                     readerDriven = phase != .idle && phase != .animating
                     scrolling = phase != .idle
@@ -3257,6 +3265,13 @@ private struct ScrollTracker: ViewModifier {
                         follow()
                     }
                 }
+            #if os(macOS)
+            tracked.background {
+                MacTranscriptWheelObserver(activity: wheelActivity, onWheel: readerScrolled)
+            }
+            #else
+            tracked
+            #endif
         } else {
             content
         }
