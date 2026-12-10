@@ -37,6 +37,9 @@ func (s *Server) look(d *dir, dcanon []string, name string) view {
 	if e != OK {
 		return view{kind: viewAbsent}
 	}
+	if len(dcanon) == 0 && name == ".git" && s.gitView != nil {
+		return s.gitView.rootView()
+	}
 	canon := append(dcanon[:len(dcanon):len(dcanon)], canonical(name))
 	if s.pol.hiddenLast(canon, st.typ == ObjTypeDir) {
 		return view{kind: viewHidden, st: st}
@@ -248,6 +251,9 @@ func (s *Server) perform(ctx context.Context, m *Message, computed [][]string) *
 }
 
 func (s *Server) opLookup(b *RequestBody) *ReplyBody {
+	if s.isGitPath(childPath(b.Parent, b.Name)) {
+		return s.gitLookup(b.Parent, b.Name)
+	}
 	t, e := s.resolve(b.Parent, b.Name, forRead, false, nil)
 	if e != OK {
 		return fail(e)
@@ -262,6 +268,9 @@ func (s *Server) opLookup(b *RequestBody) *ReplyBody {
 }
 
 func (s *Server) opGetattr(b *RequestBody) *ReplyBody {
+	if s.isGitPath(b.Path) {
+		return s.gitGetattr(b.Path, b.ID)
+	}
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e == ESTALE {
 		return s.stale(v)
@@ -278,6 +287,9 @@ func (s *Server) opGetattr(b *RequestBody) *ReplyBody {
 }
 
 func (s *Server) opReadlink(b *RequestBody) *ReplyBody {
+	if s.isGitPath(b.Path) {
+		return s.gitReadlink(b.Path, b.ID)
+	}
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e != OK {
 		return fail(e)
@@ -295,6 +307,9 @@ func (s *Server) opReadlink(b *RequestBody) *ReplyBody {
 // opOpen answers an open. Only one with O_TRUNC changes anything (§6.3.5), and it has a
 // truncate's checks.
 func (s *Server) opOpen(b *RequestBody, computed [][]string) *ReplyBody {
+	if s.isGitPath(b.Path) {
+		return s.gitOpen(b)
+	}
 	in := forRead
 	if b.OpenTruncate {
 		in = forChange
@@ -353,6 +368,9 @@ func (s *Server) truncate(t *target, v view, size uint64) (objStat, Errno) {
 }
 
 func (s *Server) opRead(b *RequestBody) *ReplyBody {
+	if s.isGitPath(b.Path) {
+		return s.gitRead(b)
+	}
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e == ESTALE {
 		return s.stale(v)
@@ -399,6 +417,9 @@ func (s *Server) readFile(d *dir, name string, st objStat, off int64, size int) 
 }
 
 func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
+	if s.isGitPath(b.Path) {
+		return fail(EROFS)
+	}
 	t, v, e := s.object(b.Path, forChange, b.ID, computed)
 	if e != OK {
 		return fail(e)
@@ -481,6 +502,9 @@ func (s *Server) thirdOfRepo(d *dir, name string) bool {
 }
 
 func (s *Server) opCreate(b *RequestBody, computed [][]string) *ReplyBody {
+	if s.isGitPath(childPath(b.Parent, b.Name)) {
+		return fail(EROFS)
+	}
 	t, e := s.resolve(b.Parent, b.Name, forMake, false, computed)
 	if e != OK {
 		return fail(e)
@@ -528,6 +552,9 @@ func (s *Server) opCreate(b *RequestBody, computed [][]string) *ReplyBody {
 }
 
 func (s *Server) opMkdir(b *RequestBody, computed [][]string) *ReplyBody {
+	if s.isGitPath(childPath(b.Parent, b.Name)) {
+		return fail(EROFS)
+	}
 	t, e := s.resolve(b.Parent, b.Name, forMake, true, computed)
 	if e != OK {
 		return fail(e)
@@ -598,6 +625,9 @@ func (s *Server) linkAllowed(dir Path, target string, computed [][]string) bool 
 }
 
 func (s *Server) opSymlink(b *RequestBody, computed [][]string) *ReplyBody {
+	if s.isGitPath(childPath(b.Parent, b.Name)) {
+		return fail(EROFS)
+	}
 	t, e := s.resolve(b.Parent, b.Name, forMake, false, computed)
 	if e != OK {
 		return fail(e)
@@ -643,6 +673,9 @@ func freed(st objStat) int64 {
 
 // opRemove is UNLINK and RMDIR.
 func (s *Server) opRemove(b *RequestBody, computed [][]string, wantDir bool) *ReplyBody {
+	if s.isGitPath(childPath(b.Parent, b.Name)) {
+		return fail(EROFS)
+	}
 	t, e := s.resolve(b.Parent, b.Name, forChange, false, computed)
 	if e != OK {
 		return fail(e)
@@ -755,6 +788,9 @@ func (s *Server) movable(ctx context.Context, t *target, v view, to Path, comput
 }
 
 func (s *Server) opRename(ctx context.Context, b *RequestBody, computed [][]string) *ReplyBody {
+	if s.isGitPath(childPath(b.Parent, b.Name)) || s.isGitPath(childPath(b.ToParent, b.ToName)) {
+		return fail(EROFS)
+	}
 	if b.Flags&^(renameNoReplace|renameExchange) != 0 || b.Flags == renameNoReplace|renameExchange {
 		return fail(EINVAL) // RENAME_WHITEOUT included (§5.5)
 	}
@@ -813,6 +849,9 @@ func (s *Server) opRename(ctx context.Context, b *RequestBody, computed [][]stri
 func (s *Server) opSetattr(b *RequestBody, computed [][]string) *ReplyBody {
 	if len(b.Path) == 0 {
 		return fail(EPERM) // E41: the root
+	}
+	if s.isGitPath(b.Path) {
+		return fail(EROFS)
 	}
 	t, v, e := s.object(b.Path, forChange, b.ID, computed)
 	if e == ESTALE {
@@ -876,6 +915,9 @@ func (s *Server) opSetattr(b *RequestBody, computed [][]string) *ReplyBody {
 }
 
 func (s *Server) opFsync(b *RequestBody, ofDir bool) *ReplyBody {
+	if s.isGitPath(b.Path) {
+		return s.gitFsync(b, ofDir)
+	}
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e != OK {
 		return fail(e)
@@ -915,6 +957,10 @@ func (s *Server) opFsync(b *RequestBody, ofDir bool) *ReplyBody {
 // PREFETCH; every other file draws on the prefetch bucket and is left out when that is empty.
 func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBody, bool)) {
 	b := m.Body.(*RequestBody)
+	if s.isGitPath(b.Path) {
+		s.gitBulkread(ctx, m, emit)
+		return
+	}
 	t, tv, e := s.object(b.Path, forRead, FileID{}, nil)
 	if e == OK {
 		defer t.close()

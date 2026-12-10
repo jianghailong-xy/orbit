@@ -147,9 +147,10 @@ type Server struct {
 	cfg    Config
 	clk    *clock
 	root   *root
-	pol    *policy
-	git    *gitConfig
-	lim    *limits
+	pol     *policy
+	git     *gitConfig
+	gitView *gitView
+	lim     *limits
 	tune   tuning
 	ids    *idTable
 	w      *watcher
@@ -265,13 +266,16 @@ func New(cfg Config) (*Server, error) {
 		r.close()
 		return nil, err
 	}
+	pol := newPolicy(excludes, locals)
 	git := newGitConfig(r.final, cfg.GitEnv)
 	if _, err := git.current(); err != nil {
 		r.close()
 		return nil, fmt.Errorf("The worktree's git configuration could not be read: %v.", err)
 	}
+	gv := openGitView(r, pol, clk.now)
 	w, err := newWatcher()
 	if err != nil {
+		gv.close()
 		r.close()
 		return nil, fmt.Errorf("The worktree's watcher could not be started: %v.", err)
 	}
@@ -281,8 +285,8 @@ func New(cfg Config) (*Server, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		cfg: cfg, clk: clk, root: r, git: git, w: w,
-		pol:    newPolicy(excludes, locals),
+		cfg: cfg, clk: clk, root: r, git: git, gitView: gv, w: w,
+		pol:    pol,
 		lim:    newLimits(clk, cfg.Runner, r.dev, space),
 		tune:   cfg.tune.withDefaults(),
 		ids:    newIDTable(),
@@ -294,6 +298,11 @@ func New(cfg Config) (*Server, error) {
 		barriers: map[uint64]chan struct{}{}, flying: map[uint64]*flight{}, treeCh: make(chan struct{}),
 		dirs: map[string]*dirState{}, wds: map[int32]string{}, untrusted: map[string]int{},
 		pending: map[string]bool{}, dirty: map[string]int{}, settleDue: map[string]int64{},
+	}
+	if gv != nil {
+		// The virtual `.git` view is served live from the runner without burning inotify watches
+		// or counting against Unwatched (0 directories added to s.unwatched).
+		s.untrusted[".git"] = 0
 	}
 	s.outCond = sync.NewCond(&s.mu)
 	s.stats.started = time.Now()
@@ -401,6 +410,7 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 			s.mu.Unlock()
 			s.cfg.Runner.releaseWatches(held)
 			s.w.close()
+			s.gitView.close()
 			s.root.close()
 			close(s.closed)
 		}()
