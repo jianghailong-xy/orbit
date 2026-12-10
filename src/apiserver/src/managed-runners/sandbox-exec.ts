@@ -471,7 +471,7 @@ export class ExecRelay {
         continue;
       }
       if (kind !== KIND_CONTROL) continue;
-      let control: { mounted?: unknown; end?: unknown; error?: unknown };
+      let control: { mounted?: unknown; attached?: unknown; end?: unknown; error?: unknown };
       try {
         control = JSON.parse(payload.toString('utf8'));
       } catch {
@@ -492,6 +492,15 @@ export class ExecRelay {
         this.send(controlMessage({
           ...(control.mounted !== null && typeof control.mounted === 'object' ? control.mounted : {}),
           type: 'mounted',
+          ...(this.direct.offer ? { direct: true } : {}),
+        }));
+      }
+      // `ctl mount-attach` reached the daemon: its features, which a mount whose first relay was lost before `mounted`
+      // never heard, and the same offer as `mounted` (§6.13.7).
+      if (control.attached !== undefined) {
+        this.send(controlMessage({
+          ...(control.attached !== null && typeof control.attached === 'object' ? control.attached : {}),
+          type: 'attached',
           ...(this.direct.offer ? { direct: true } : {}),
         }));
       }
@@ -1236,8 +1245,9 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     }
     const relaying = request.op === 'mount' || request.op === 'mount-attach';
     const mountRow = relaying ? attachment!.execId : direct.grant?.execId ?? null;
-    // A mount's `mounted` offers the direct path to a Cloud runner it reaches while the profile's switch is on (§6.13.7).
-    if (request.op === 'mount' && deps.runtime.lifecycle.sandbox.mountDirect === true) {
+    // A mount's `mounted`, and a reattach's `attached`, offer the direct path to a Cloud runner it reaches while the
+    // profile's switch is on (§6.13.7).
+    if (relaying && deps.runtime.lifecycle.sandbox.mountDirect === true) {
       direct = { offer: (await directPeer(this.prisma, caller.managedRunner, deps.runtime.lifecycle.runners)) !== null };
     }
     const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => {

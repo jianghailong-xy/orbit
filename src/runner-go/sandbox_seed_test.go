@@ -338,6 +338,21 @@ func shortSeedPoll(t *testing.T) {
 	t.Cleanup(func() { sandboxSeedPollEvery = old })
 }
 
+// A create that waits for capacity is QUEUED before it reaches SEEDING: the seed waits through the queue too, rather
+// than leaving the sandbox in SEEDING with no seed coming.
+func TestSandboxSeederWaitsThroughTheQueue(t *testing.T) {
+	shortSeedPoll(t)
+	checkout, _ := seedTestRepo(t)
+	f := newFakeSandbox(t)
+	newTestSeeder(t, f, checkout, "QUEUED", "QUEUED", "PROVISIONING", "QUEUED", "STARTING", "SEEDING").run(context.Background())
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.ends) != 1 || f.ends[0]["failure"] != nil {
+		t.Fatalf("seed ends = %+v, want one with no failure after the queue", f.ends)
+	}
+}
+
 // The seed waits through STARTING, then sends the bundle, clones it into /work, applies the deletions and the overlay,
 // and tells the server it moved and that it ended with no failure: /work's git status reads as the checkout's does.
 func TestSandboxSeederSeedsTheCheckoutIntoWork(t *testing.T) {

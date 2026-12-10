@@ -212,9 +212,11 @@ type mountTestRelay struct {
 	dropAttaches      bool // accept every op=mount-attach upgrade and close it at once
 	attachDrops       int
 	direct            *mountDirectDouble // offers and grants the direct path (plan §6.13) when set
-	writeBehind       bool               // announce FeatureWriteBehind in mounted
+	writeBehind       bool               // announce FeatureWriteBehind in mounted and attached
 	onDrain           func(p *mountTestPeer, id uint64)
 	unappliedOnEnd    []mountfs.UnappliedEntry
+	sandboxState      string // the sandbox's state in GET /runner/sandboxes; "" reads as RUNNING
+	rowMount          any    // the sandbox's mount in that list, kept so a state change leaves it as it is
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
@@ -231,10 +233,27 @@ func (f *mountTestRelay) row(id, state string) {
 	if id != "" {
 		view = map[string]string{"mountId": id, "state": state}
 	}
-	body, _ := json.Marshal([]map[string]any{{"id": testSandbox, "state": "RUNNING", "mount": view}})
 	f.fakeRelay.mu.Lock()
-	f.list = string(body)
+	f.rowMount = view
+	f.writeListLocked()
 	f.fakeRelay.mu.Unlock()
+}
+
+// sandbox sets the sandbox's own state in the list, as the server moves it (QUEUED, then RUNNING).
+func (f *mountTestRelay) sandbox(state string) {
+	f.fakeRelay.mu.Lock()
+	f.sandboxState = state
+	f.writeListLocked()
+	f.fakeRelay.mu.Unlock()
+}
+
+func (f *mountTestRelay) writeListLocked() {
+	state := f.sandboxState
+	if state == "" {
+		state = "RUNNING"
+	}
+	body, _ := json.Marshal([]map[string]any{{"id": testSandbox, "state": state, "mount": f.rowMount}})
+	f.list = string(body)
 }
 func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -305,6 +324,10 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 		t.Errorf("unexpected op %s", op)
 		return
 	}
+	features := []string{mountfs.FeatureMkdirGeneration}
+	if f.writeBehind {
+		features = append(features, mountfs.FeatureWriteBehind)
+	}
 	m, err := p.read()
 	if err != nil {
 		t.Error(err)
@@ -374,6 +397,8 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 			return
 		}
 		p.open = prev.open
+		// As the supervisor and the apiserver: ctl mount-attach says `attached` before it relays a message.
+		relayControl(conn, map[string]any{"type": "attached", "direct": f.direct != nil, "features": features})
 		var nonce [32]byte
 		rand.Read(nonce[:])
 		proof := mountfs.MACDaemonProof(p.open.K[:], hello.MountID[:], m.ID, hello.Nr[:], nonce[:])
@@ -397,10 +422,6 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	f.last = p
 	f.mu.Unlock()
 	if op == "mount" { // as the supervisor: ctl mount-attach sends no `mounted`
-		features := []string{mountfs.FeatureMkdirGeneration}
-		if f.writeBehind {
-			features = append(features, mountfs.FeatureWriteBehind)
-		}
 		relayControl(conn, map[string]any{"type": "mounted", "direct": f.direct != nil, "features": features})
 	}
 	f.accepted <- p

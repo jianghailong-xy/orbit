@@ -655,3 +655,47 @@ func remarshal(v, out any) error {
 	}
 	return json.Unmarshal(b, out)
 }
+
+// A create that waits for capacity (QUEUED) keeps its create-time mount: the mount attaches once the sandbox runs, as
+// for one that starts at once. Found in production 2026-12-10: a create queued ~18 min for CPU reached RUNNING with
+// no /mnt/worktree, because the pending mount took QUEUED for a sandbox that would never run and dropped the request.
+func TestMountCreateTimeMountSurvivesTheQueue(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f := newMountTestRelay(t)
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sQueued")
+	s, _ := f.service(t, wt, t.TempDir())
+	f.sandbox("QUEUED") // capacity is full: the create answered 202 with the sandbox QUEUED
+	// What sandbox_create sends the job service once the server accepted the create (sandbox_tools.go).
+	if _, err := s.mountOperation(mountConfigOp, map[string]any{"id": testSandbox, "mount": mountRW}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := s.mountSlot(testSandbox)
+	// Several of the pending mount's 1 s reads see QUEUED. It must still be waiting, with no mount made.
+	time.Sleep(2500 * time.Millisecond)
+	m.mu.Lock()
+	standing, pending, live := m.record.Standing, m.record.Pending, m.live
+	m.mu.Unlock()
+	if !standing || !pending || live != nil {
+		t.Fatalf("while QUEUED: standing=%v pending=%v live=%v; the create-time mount must wait for the sandbox to run", standing, pending, live != nil)
+	}
+	select {
+	case p := <-f.accepted:
+		t.Fatalf("mounted %s while the sandbox was still QUEUED", p.id)
+	default:
+	}
+
+	f.sandbox("RUNNING") // room freed: the queue admits it
+	p := f.next(t)
+	r := p.reply(t, &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpStatfs, ID: 3, Floor: 1, Body: &mountfs.RequestBody{}})
+	if r.Errno != 0 {
+		t.Fatalf("the mount made after the queue does not serve: errno %d", r.Errno)
+	}
+	linkWaitFor(t, 4*time.Second, "standing mount after the queue", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.live != nil && m.record.Standing && !m.record.Pending && m.record.ID == p.id && m.record.Options.Mode == mountRW
+	})
+}

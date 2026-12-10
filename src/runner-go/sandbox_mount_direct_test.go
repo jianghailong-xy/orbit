@@ -301,6 +301,45 @@ func TestMountDirectCutFallsBackToRelay(t *testing.T) {
 	}
 }
 
+// The first relay lost after the tree and before `mounted`, as live behind a 5.5 MB TREE on a slow relay:
+// the reattach's `attached` still brings the daemon's features and the direct offer, so the mount goes
+// direct with write-behind instead of staying on the relay for its life (live: 2.95 s per 1 MiB WRITE).
+func TestMountDirectAfterRelayLostBeforeMounted(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f, d := newDirectRelay(t)
+	f.writeBehind = true
+	f.dropBeforeMounted = 1
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sDirectAfterLoss")
+	s, _ := f.service(t, wt, t.TempDir())
+	m, _ := s.mountSlot(testSandbox)
+	_, live, err := m.acquire(mountOptions{Mode: mountRW}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := f.next(t); p.direct != nil {
+		t.Fatal("the reattach must go through the relay")
+	}
+	direct := f.next(t)
+	if direct.direct == nil {
+		t.Fatal("the runner did not go direct after a reattach that offered it")
+	}
+	d.waitClaim(t)
+	if !live.server.WriteBehind() {
+		t.Fatal("write-behind is off after the reattach")
+	}
+	if r := direct.reply(t, directWrite(2, "direct\n")); r.Errno != 0 {
+		t.Fatal(r.Errno)
+	}
+	want := []string{"mount", "mount-attach", "mount-direct"}
+	if ops := f.ops(); fmt.Sprint(ops) != fmt.Sprint(want) {
+		t.Fatalf("calls %v, want %v", ops, want)
+	}
+	m.release(live)
+}
+
 // A daemon that cannot show the mount's key is refused in TLS, before any mount message: the mount stays
 // on the relay, no bad proof is spent, and after 3 such attempts the client stops asking. A grant refused
 // for good stops it at once.
