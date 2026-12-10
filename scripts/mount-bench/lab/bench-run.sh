@@ -6,9 +6,11 @@
 #
 # The lab stands for two machines on one host: the runner host is RUNNER_CPUS (default 0-19), where the rig and,
 # in the loaded condition, the load run; the sandbox's node is the CPUs lab.sh up pinned the container to. The load
-# is stress-ng at twice RUNNER_CPUS's count of CPU hogs, plus IO and a modest memory hog (the shared host is not
-# ours to swap out). RIG_PREFIX runs the rig under a prefix, e.g. a systemd scope carrying the runner unit's
-# priority: RIG_PREFIX="systemd-run --scope -q -p CPUWeight=1000 -p IOWeight=1000".
+# is LOAD_HOGS busy loops (default two per CPU) pinned to RUNNER_CPUS in a systemd scope of default CPU weight in
+# fp1-bench.slice. ws01 disables stress-ng (a 24-worker run starved the host), so a loaded run sets RUNNER_CPUS to
+# a couple of CPUs: the loops contend with the rig there and leave the host's other CPUs alone. RIG_PREFIX runs
+# the rig under a prefix, e.g. a sibling scope carrying the runner unit's priority:
+# RIG_PREFIX="systemd-run --scope -q --slice=fp1-bench.slice -p CPUWeight=1000".
 set -euo pipefail
 : "${LAB:?LAB must name the lab directory}"
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +22,11 @@ rm -rf "$out" && mkdir -p "$out"
 wt=$LAB/wt
 cpus=$(taskset -c "$RUNNER_CPUS" nproc)
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+loadunit=fp1-load-$label
+cleanup() {
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  systemctl stop "$loadunit.scope" 2>/dev/null || true
+}
 trap cleanup EXIT
 
 {
@@ -32,9 +38,13 @@ trap cleanup EXIT
 ( while sleep 10; do echo "$(date -u +%T) $(cut -d' ' -f1-3 /proc/loadavg)"; done ) >"$out/load.log" &
 pids+=($!)
 if [ "$cond" = loaded ]; then
-  taskset -c "$RUNNER_CPUS" stress-ng --cpu $((2 * cpus)) --io 2 --vm 2 --vm-bytes 512M >"$out/stress.log" 2>&1 &
-  pids+=($!)
-  sleep 20 # let the load average climb
+  hogs=${LOAD_HOGS:-$((2 * cpus))}
+  systemd-run --scope -q --slice=fp1-bench.slice -p CPUWeight=100 --unit="$loadunit" taskset -c "$RUNNER_CPUS" \
+    sh -c "for i in \$(seq $hogs); do (while :; do :; done) & done; wait" >"$out/load-hogs.log" 2>&1 &
+  sleep 5
+  systemctl is-active -q "$loadunit.scope" || { echo "the load never started" >&2; exit 1; }
+  echo "load: $hogs busy loops on CPUs $RUNNER_CPUS, scope $loadunit (CPUWeight=100)" >>"$out/meta.txt"
+  sleep 15 # let the load average climb
 fi
 
 # shellcheck disable=SC2086
