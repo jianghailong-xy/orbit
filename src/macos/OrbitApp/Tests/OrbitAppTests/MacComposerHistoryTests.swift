@@ -240,18 +240,22 @@ final class MacComposerHistoryTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
+    /// Dispatches `event` through `NSApp.sendEvent`, installing a downstream local monitor after
+    /// the composer's hook to verify whether the composer's monitor swallowed the event (`true`)
+    /// or let it pass through (`false`).
     private func dispatchKeyDown(_ event: NSEvent) -> Bool {
-        NSApp.postEvent(event, atStart: false)
-        if let unhandled = NSApp.nextEvent(
-            matching: .keyDown,
-            until: Date().addingTimeInterval(0.05),
-            inMode: .default,
-            dequeue: true
-        ) {
-            NSApp.sendEvent(unhandled)
-            return false
+        var passedThrough = false
+        let probe = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { incoming in
+            if incoming.keyCode == event.keyCode && incoming.window === event.window {
+                passedThrough = true
+            }
+            return incoming
         }
-        return true
+        defer {
+            if let probe { NSEvent.removeMonitor(probe) }
+        }
+        NSApp.sendEvent(event)
+        return !passedThrough
     }
 
     func testLiveSwiftUIComposerViewRecallsHistoryAndParksCaretOnArrowKeys() throws {
@@ -355,5 +359,8 @@ final class MacComposerHistoryTests: XCTestCase {
         XCTAssertEqual(console.composerText, "")
         XCTAssertEqual(textView.string, "")
         XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
+
+        // 5. Down when no longer recalling passes through to AppKit (not swallowed).
+        XCTAssertFalse(dispatchKeyDown(down), "Down outside history recall should pass through")
     }
 }
