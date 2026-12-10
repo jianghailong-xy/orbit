@@ -124,10 +124,9 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:policy-agent:transcript").performClick()
         assertEquals("sess-policy-1", opened.last())
 
-        // Live SHELL (Log ›) and AGENT (Watch ›) rows
         compose.onNodeWithTag("$tag:steps:s1:kind").assertTextEquals("SHELL")
-        compose.onNodeWithTag("$tag:steps:s1:action").assertTextEquals("Log ›").performClick()
-        assertEquals("sess-land-1", opened.last())
+        compose.onNodeWithTag("$tag:steps:s1:action").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:open-landings").assertDoesNotExist()
 
         compose.onNodeWithTag("$tag:steps:s3:kind").assertTextEquals("AGENT")
         compose.onNodeWithTag("$tag:steps:s3:action").assertTextEquals("Watch ›").performClick()
