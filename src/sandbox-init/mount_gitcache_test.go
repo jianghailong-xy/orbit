@@ -73,6 +73,14 @@ func (r *mountRig) age(t *testing.T) {
 	for el := r.d.cache.contents.Front(); el != nil; el = el.Next() {
 		el.Value.(*extent).at = old
 	}
+	var walk func(n *mountNode)
+	walk = func(n *mountNode) {
+		n.seenAt, n.listedAt = old, old
+		for _, c := range n.children {
+			walk(c)
+		}
+	}
+	walk(r.d.cache.root)
 	r.d.confirmed = old
 }
 
@@ -109,7 +117,8 @@ func TestMountGitViewReadsCloseToOpen(t *testing.T) {
 }
 
 // The index replaced by rename (git's lock file renamed over it) has a new file id: the next OPEN
-// learns it, and the new contents are read from the runner, never the old ones from the cache.
+// learns it, the next lookup names the new file (from that OPEN's reply, or past the freshness
+// bound from the runner), and the new contents are read from the runner, never the old ones.
 func TestMountGitViewRenameReplacedFileIsReread(t *testing.T) {
 	idx := fixture(".git/index", 10, unix.S_IFREG|0444, 6000)
 	r := gitRig(t, idx)
@@ -128,9 +137,14 @@ func TestMountGitViewRenameReplacedFileIsReread(t *testing.T) {
 	id := r.issue(t, fOpen, ii, words32(0, 0))
 	r.reply(t, r.req(t, opOpen), &replyBody{Attrs: &renamed.Attrs, Gen: &renamed.Gen})
 	r.answer(t, id, unix.ESTALE)
-	ni := r.remoteLookup(t, gi, "index", renamed)
+	ni := r.lookup(t, gi, "index")
+	r.quiet(t)
 	if ni == ii {
 		t.Fatal("the renamed-over index kept the old inode")
+	}
+	r.age(t)
+	if again := r.remoteLookup(t, gi, "index", renamed); again != ni {
+		t.Fatalf("the runner's lookup gave inode %d, the OPEN's %d", again, ni)
 	}
 	fh = r.openAt(t, ni, renamed)
 	if got := r.fromRunner(t, ni, fh, 0, 8192, fresh, renamed.Gen); !bytes.Equal(got, fresh) {
@@ -258,4 +272,58 @@ func TestMountHeldChunkFreshFromArrival(t *testing.T) {
 		}
 	}
 	r.call(t, fRelease, ino, words64(fh, 0), 0)
+}
+
+// Git lists objects/pack, then looks up each pack's .idx, .pack, .keep, .promisor and .mtimes and
+// stats two of them. Within the freshness bound of the listing those are answered from it, misses
+// included; past it each asks the runner again.
+func TestMountGitViewLookupsWithinFreshness(t *testing.T) {
+	idx := fixture(".git/objects/pack/pack-1.idx", 20, unix.S_IFREG|0444, 4096)
+	pack := fixture(".git/objects/pack/pack-1.pack", 21, unix.S_IFREG|0444, 1<<20)
+	r := gitRig(t, idx, pack)
+	gi := r.remoteLookup(t, 1, ".git", fixture(".git", 2, unix.S_IFDIR|0555, 0))
+	oi := r.remoteLookup(t, gi, "objects", fixture(".git/objects", 3, unix.S_IFDIR|0555, 0))
+	pi := r.remoteLookup(t, oi, "pack", fixture(".git/objects/pack", 4, unix.S_IFDIR|0555, 0))
+	id := r.issue(t, fOpendir, pi, nil)
+	r.reply(t, r.req(t, opListdir), &replyBody{Entries: []mountProtoEntry{entryOf(idx), entryOf(pack)}})
+	r.answer(t, id, 0)
+
+	ii := r.lookup(t, pi, "pack-1.idx")
+	r.lookup(t, pi, "pack-1.pack")
+	r.call(t, fLookup, pi, []byte("pack-1.keep\x00"), unix.ENOENT)
+	r.call(t, fGetattr, ii, nil, 0)
+	r.quiet(t)
+
+	r.age(t)
+	id = r.issue(t, fLookup, pi, []byte("pack-1.keep\x00"))
+	r.reply(t, r.req(t, opLookup), &replyBody{Errno: uint32(unix.ENOENT)})
+	r.answer(t, id, unix.ENOENT)
+	id = r.issue(t, fGetattr, ii, nil)
+	r.reply(t, r.req(t, opGetattr), &replyBody{Attrs: &idx.Attrs, Gen: &idx.Gen})
+	r.answer(t, id, 0)
+	// The runner's GETATTR reply is itself fresh for the next one.
+	r.call(t, fGetattr, ii, nil, 0)
+	r.quiet(t)
+}
+
+// A miss is answered from a listing only while the listing is whole: a child the cache dropped for
+// any other reason, or a node the runner refused (here an OPEN of a file deleted meanwhile), sends
+// the next lookup to the runner.
+func TestMountGitViewRefusedNodeAsksRunner(t *testing.T) {
+	head := fixture(".git/HEAD", 20, unix.S_IFREG|0444, 41)
+	r := gitRig(t, head)
+	gi := r.remoteLookup(t, 1, ".git", fixture(".git", 2, unix.S_IFDIR|0555, 0))
+	id := r.issue(t, fOpendir, gi, nil)
+	r.reply(t, r.req(t, opListdir), &replyBody{Entries: []mountProtoEntry{entryOf(head)}})
+	r.answer(t, id, 0)
+	hi := r.lookup(t, gi, "HEAD")
+	r.quiet(t)
+
+	id = r.issue(t, fOpen, hi, words32(0, 0))
+	r.reply(t, r.req(t, opOpen), &replyBody{Errno: uint32(unix.ENOENT)})
+	r.answer(t, id, unix.ENOENT)
+	moved := fixture(".git/HEAD", 30, unix.S_IFREG|0444, 41)
+	if again := r.remoteLookup(t, gi, "HEAD", moved); again == hi {
+		t.Fatal("the lookup after the runner's miss kept the old inode")
+	}
 }

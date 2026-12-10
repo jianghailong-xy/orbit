@@ -329,10 +329,11 @@ same branch may be checked out on a Mac or on Windows.
     `reftable/`, `packed-refs`, `shallow`, and safe `info/` files (`exclude`, `attributes`, `refs`, `grafts`), all opened
     read-only without following symlinks or crossing mounts (`openRoot` / `RESOLVE_NO_SYMLINKS` / `RESOLVE_NO_XDEV`,
     regular files and directories only, lock files omitted). The virtual `.git` subtree is marked untrusted
-    (`TRUST {.git, false}`) with zero added unwatched count, so lookups, listings and opens always ask the runner
+    (`TRUST {.git, false}`) with zero added unwatched count, so listings and opens always ask the runner
     without spending inotify watches on the object store. File contents under `.git` are read **close to open**
     (§6.3.7): every OPEN asks the runner for the file's generation, and bytes the daemon holds under that generation
-    answer reads with no freshness bound.
+    answer reads with no freshness bound. Lookups and attributes there are answered from the runner's replies for
+    the freshness bound (§6.3.7).
   - **Filtered `config`.** `.git/config` is synthesized on the runner from the repository's `config` and (for a linked
     worktree) `config.worktree` alone, with `--no-includes` and without reading `/etc/gitconfig` or `~/.gitconfig`. Only
     an explicit allowlist of safe read-only keys is emitted (`core.*` structural/behavior keys with `core.bare = false`,
@@ -1051,9 +1052,14 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   generation answer reads with no freshness bound and are kept like any other contents; a miss asks for a whole
   1 MiB chunk. This is safe because the sandbox cannot write `.git`, git replaces the index, `HEAD` and refs by
   rename (a new file id), pack and object files never change once named, and a write in place moves ctime. The
-  freshness a reader gets is therefore as of its OPEN, which is what git relies on. Elsewhere TRUST off still means
-  every read asks the runner. Measured before it, a repeated `git status` on this repository took 224 s and
-  25 MB over the relay and 14 s and 15.4 MB in the lab, nearly all in reading `.git`.
+  freshness a reader gets is therefore as of its OPEN, which is what git relies on. Lookups and GETATTRs in the view
+  are answered from the runner's last reply about the node (LOOKUP, GETATTR, OPEN) or a whole LISTDIR of its
+  parent, for the freshness bound from that reply's arrival, misses included; a refused request, or a child dropped
+  for any other reason, ends that. Git lists `objects/pack` and then looks up each pack's `.idx`, `.pack`, `.keep`,
+  `.promisor` and `.mtimes` and stats two, which on this repository's 61 packs was 488 of a warm status's 676
+  round trips. Elsewhere TRUST off still means every read asks the runner. Measured before it, a repeated
+  `git status` on this repository took 224 s and 25 MB over the relay and 14 s and 15.4 MB in the lab, nearly all in
+  reading `.git`; with contents close to open alone, 12.2 s and 0.14 MB in the lab, and with lookups too, 5.6 s.
 - **Budgets** (review finding 9). Bytes are the one limit for each:
   - **the tree: 1/16 of the Pod's memory limit, at most 256 MiB.** The target is **at most 512 bytes an entry**,
     so that the budget holds 500,000 entries at v1's default 4 GiB and 250,000 at 2 GiB; SUP's spec loads this

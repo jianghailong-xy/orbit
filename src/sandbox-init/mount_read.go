@@ -74,6 +74,22 @@ func closeToOpen(n *mountNode, trusted bool) bool {
 	return !trusted && !n.local && underDotGit(n)
 }
 
+// gitSeen reports whether a lookup of cp in the `.git` view may be answered from the cache with no
+// request: the runner described the child, or listed the whole parent, within the freshness bound
+// (§6.3.8), timed from the reply's arrival. A GETATTR of such a node is answered the same way. Git
+// lists objects/pack and then looks up each pack five times (.idx, .pack, .keep, .promisor,
+// .mtimes) and stats two, a round trip each without this. It is no looser than the kernel's own
+// entry cache, which may keep any lookup for t_k, and an OPEN still asks the runner (closeToOpen).
+func (d *mountDaemon) gitSeen(parent, child *mountNode, cp mountPath) bool {
+	if cp[0] != ".git" || d.cache.trusted(cp) || d.cache.unseen[child] {
+		return false
+	}
+	if child != nil {
+		return !child.local && d.recent(child.seenAt)
+	}
+	return parent.loading == 0 && !parent.partial && d.recent(parent.listedAt)
+}
+
 // readChunk takes one READ reply in stream order. What the shared cache cannot keep (an unsettled
 // or untrusted file) the handle keeps for its next reads, for at most the freshness bound (A2),
 // counted from the reply's arrival: over a link slower than the bound, a chunk timed from its
