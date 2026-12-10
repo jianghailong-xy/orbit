@@ -310,12 +310,16 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
     let itemGap: CGFloat = 1
     let headingExtraTop: CGFloat = 16
     let headingBottomTighten: CGFloat = 2
+    // A heading right after another heading: the web's 12 px heading `margin-top` (main cf46f47995), which main
+    // drew as its blockGap of 12; the 6 above is the paragraph gap only.
+    let headingAfterHeadingGap: CGFloat = 12
     let headingCodeBackground = true
     #else
     let blockGap: CGFloat = 8
     let itemGap: CGFloat = 6
     let headingExtraTop: CGFloat = 0
     let headingBottomTighten: CGFloat = 0
+    let headingAfterHeadingGap: CGFloat = blockGap
     let headingCodeBackground = false
     #endif
 
@@ -363,8 +367,8 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
         switch block {
         case .heading(let level, let text):
             // A heading immediately after another heading (e.g. `##` then `###`) collapses to web's
-            // 12px `margin-top` (`blockGap`) rather than stacking `headingExtraTop` on top of it.
-            let gap: CGFloat = pending.isEmpty ? 0 : (previousWasHeading ? blockGap : blockGap + headingExtraTop)
+            // 12px `margin-top` (`headingAfterHeadingGap`) rather than stacking `headingExtraTop` on top of it.
+            let gap: CGFloat = pending.isEmpty ? 0 : (previousWasHeading ? headingAfterHeadingGap : blockGap + headingExtraTop)
             pending.append(ProseSegment(text: text, role: .heading(level), markdown: true,
                                         codeBackground: headingCodeBackground, spacingBefore: gap))
             previousWasHeading = true
