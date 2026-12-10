@@ -4,13 +4,11 @@
 #
 #   LAB=/mnt/tmp/fp1 bench-run.sh LABEL RIG idle|loaded [bench.py args...]
 #
-# The lab stands for two machines on one host: the runner host is RUNNER_CPUS (default 0-19), where the rig and,
-# in the loaded condition, the load run; the sandbox's node is the CPUs lab.sh up pinned the container to. The load
-# is LOAD_HOGS busy loops (default two per CPU) pinned to RUNNER_CPUS in a systemd scope of default CPU weight in
-# fp1-bench.slice. ws01 disables stress-ng (a 24-worker run starved the host), so a loaded run sets RUNNER_CPUS to
-# a couple of CPUs: the loops contend with the rig there and leave the host's other CPUs alone. RIG_PREFIX runs
-# the rig under a prefix, e.g. a sibling scope carrying the runner unit's priority:
-# RIG_PREFIX="systemd-run --scope -q --slice=fp1-bench.slice -p CPUWeight=1000".
+# The lab stands for two machines on one host: the runner host is RUNNER_CPUS (default 0-19), where the rig runs;
+# the sandbox's node is the CPUs lab.sh up pinned the container to. The loaded condition is the slow link only: the
+# relay at LOADED_RATE (default 4.8e6 bytes/s) instead of the rig's 30 MB/s. It puts no stress on the host: ws01
+# disables stress-ng (a 24-worker run starved it), and by the project coordinator's ruling no substitute CPU or
+# memory hog stands in for it, so host load is measured on production. RIG_PREFIX runs the rig under a prefix.
 set -euo pipefail
 : "${LAB:?LAB must name the lab directory}"
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,13 +18,8 @@ RUNNER_CPUS=${RUNNER_CPUS:-0-19}
 out=$LAB/results/$label
 rm -rf "$out" && mkdir -p "$out"
 wt=$LAB/wt
-cpus=$(taskset -c "$RUNNER_CPUS" nproc)
 pids=()
-loadunit=fp1-load-$label
-cleanup() {
-  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
-  systemctl stop "$loadunit.scope" 2>/dev/null || true
-}
+cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
 
 {
@@ -37,19 +30,15 @@ trap cleanup EXIT
 
 ( while sleep 10; do echo "$(date -u +%T) $(cut -d' ' -f1-3 /proc/loadavg)"; done ) >"$out/load.log" &
 pids+=($!)
+rigargs=${RIG_ARGS:-}
 if [ "$cond" = loaded ]; then
-  hogs=${LOAD_HOGS:-$((2 * cpus))}
-  systemd-run --scope -q --slice=fp1-bench.slice -p CPUWeight=100 --unit="$loadunit" taskset -c "$RUNNER_CPUS" \
-    sh -c "for i in \$(seq $hogs); do (while :; do :; done) & done; wait" >"$out/load-hogs.log" 2>&1 &
-  sleep 5
-  systemctl is-active -q "$loadunit.scope" || { echo "the load never started" >&2; exit 1; }
-  echo "load: $hogs busy loops on CPUs $RUNNER_CPUS, scope $loadunit (CPUWeight=100)" >>"$out/meta.txt"
-  sleep 15 # let the load average climb
+  rigargs="-rate ${LOADED_RATE:-4.8e6} $rigargs"
+  echo "loaded: the relay at ${LOADED_RATE:-4.8e6} bytes/s; no host stress" >>"$out/meta.txt"
 fi
 
 # shellcheck disable=SC2086
 ${RIG_PREFIX:-} taskset -c "$RUNNER_CPUS" "$rig" -root "$wt" -runsc "$LAB/g/runsc" -runsc-root "$LAB/runsc-root" \
-  -container "${LAB_ID:-fp1sbx}" -stats "$out/runner-stats.json" ${RIG_ARGS:-} >"$out/rig.log" 2>&1 &
+  -container "${LAB_ID:-fp1sbx}" -stats "$out/runner-stats.json" $rigargs >"$out/rig.log" 2>&1 &
 rigpid=$!
 for _ in $(seq 120); do grep -q '^mounted' "$out/rig.log" && break; sleep 0.5; done
 grep -q '^mounted' "$out/rig.log" || { cat "$out/rig.log"; exit 1; }
