@@ -462,6 +462,19 @@ extension View {
         #endif
     }
 
+    /// iOS: taps inside this view's bounds do not trigger the window-level background-tap keyboard
+    /// dismiss (`KeyboardDismissInstaller`). Attach to composer toolbar controls that present an
+    /// anchored menu or popover (`addMenu`, `modeMenu`, `modelMenu`) so touch-up does not lower the
+    /// keyboard out from under the presentation and leave it stranded at pre-collapse coordinates.
+    /// No-op on macOS.
+    @ViewBuilder func keepsKeyboardOpen() -> some View {
+        #if os(iOS)
+        self.background(KeyboardKeepOpenInstaller())
+        #else
+        self
+        #endif
+    }
+
     /// A link-style button — borderless blue text. macOS has `.link`; iOS has no `LinkButtonStyle`,
     /// so it approximates with a plain button tinted to the accent colour.
     @ViewBuilder func linkButtonStyle() -> some View {
@@ -1938,17 +1951,102 @@ private struct KeyboardDismissInstaller: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-        // Ignore taps that land inside a text input, so tapping the composer field to move the cursor
-        // keeps focus instead of dismissing-then-refocusing (a keyboard flicker).
+        // Ignore taps inside a text input (so tapping the composer field to move the cursor keeps
+        // focus instead of flickering) or on a primary-action menu control (`Menu` — `+`, model
+        // picker, guest attach): touch-down opens the context menu anchored to the control's
+        // keyboard-up frame, so resigning first responder on touch-up collapses the keyboard out
+        // from under the open menu and strands it mid-screen. Anchored popover triggers in the
+        // composer toolbar (`modeMenu`) opt out via `.keepsKeyboardOpen()` for the same reason.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             // Every tap: the session search spots a press of its X with this (`BottomSearchMode`).
             SearchCloseTap.record(touch)
             var view = touch.view
             while let current = view {
                 if current is UITextField || current is UITextView { return false }
+                if let control = current as? UIControl, control.showsMenuAsPrimaryAction { return false }
                 view = current.superview
             }
+            if KeyboardKeepOpenRegion.contains(touch) { return false }
             return true
+        }
+    }
+}
+
+/// Tracks live views whose bounds should not trigger `KeyboardDismissInstaller` (e.g. composer
+/// toolbar popovers and menus). Stored weakly so dismantling or deallocating a view cleans up
+/// automatically.
+private enum KeyboardKeepOpenRegion {
+    private struct Entry { weak var view: UIView? }
+    private static var entries: [Entry] = []
+
+    static func register(_ view: UIView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+        entries.append(Entry(view: view))
+    }
+
+    static func unregister(_ view: UIView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+    }
+
+    static func contains(_ touch: UITouch) -> Bool {
+        entries.removeAll { $0.view == nil }
+        guard let touchWindow = touch.window, let touchView = touch.view else { return false }
+        for entry in entries {
+            guard let region = entry.view,
+                  region.window === touchWindow,
+                  isVisible(region),
+                  !region.bounds.isEmpty,
+                  region.bounds.contains(touch.location(in: region)) else { continue }
+            // Keep the match within the same presentation hierarchy so a composer occluded behind
+            // a presented sheet never suppresses keyboard dismissal inside the sheet.
+            if let hostView = nearestControllerView(of: region), !touchView.isDescendant(of: hostView) {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func isVisible(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let v = current {
+            if v.isHidden || v.alpha <= 0.01 { return false }
+            current = v.superview
+        }
+        return true
+    }
+
+    private static func nearestControllerView(of view: UIView) -> UIView? {
+        var responder: UIResponder? = view.next
+        while let current = responder {
+            if let vc = current as? UIViewController { return vc.view }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+private struct KeyboardKeepOpenInstaller: UIViewRepresentable {
+    func makeUIView(context: Context) -> RegionView { RegionView() }
+    func updateUIView(_ uiView: RegionView, context: Context) {}
+    static func dismantleUIView(_ uiView: RegionView, coordinator: ()) {
+        KeyboardKeepOpenRegion.unregister(uiView)
+    }
+
+    final class RegionView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                KeyboardKeepOpenRegion.register(self)
+            } else {
+                KeyboardKeepOpenRegion.unregister(self)
+            }
         }
     }
 }

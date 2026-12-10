@@ -907,6 +907,10 @@ final class AppModel {
         }
         #if os(macOS)
         runnerControl = RunnerControl(baseURL: url, tokenStore: tokenStore)
+        runnerControl?.onRunnerChanged = { [weak self] in
+            self?.scheduleLibraryRefresh(.agents)
+            Task { await self?.runners?.load() }
+        }
         #endif
     }
 
@@ -4255,11 +4259,73 @@ final class AppModel {
                 nav.popToRoot()
             }
         case .project(let projectID):
-            openProjectSessions(projectID, inColumn: inColumn)
+            openDrawerProject(projectID, inColumn: inColumn)
         case .machine(let runnerID):
             openMachineDraft(runnerID)
         case .guestSession(let sessionID):
             openGuestSession(sessionID)
+        }
+    }
+
+    /// A drawer project row's tap: opens the project's coordinator conversation directly (matching
+    /// macOS and desktop web). On a phone the conversation is that drawer row's own root page — the
+    /// drawer's hamburger, left-edge swipe opens the drawer, and the bar's project button opens its
+    /// sessions sheet. When the coordinator is not yet in the held lists, puts up the project's
+    /// sessions page while loading and switches to the coordinator once it answers (staying on the
+    /// sessions page if the project has no coordinator). On an iPad opens the project's sessions
+    /// column and selects the coordinator in the detail pane.
+    func openDrawerProject(_ projectID: String, inColumn: Bool) {
+        let key = PublicID.storageKey(projectID)
+        let coordinator = (sessions + (agents?.allSessions ?? [])).first {
+            $0.projectMembership?.role == .coordinator
+                && $0.projectMembership.map { PublicID.storageKey($0.projectId) } == key
+        }
+        guard let agentID = coordinator.flatMap({ $0.agent?.id ?? $0.agentId })
+                ?? selectedAgentID ?? orderedAgents.first?.id else { return openProject(projectID) }
+        selectedSection = .agents
+        if selectedAgentID != agentID {
+            selectedAgentID = agentID
+            nav.popToRoot()
+        }
+        let address = SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open)
+        if inColumn {
+            nav.enterProjectSessions(address, asDestination: true)
+            if let coordinator {
+                openProjectMember(coordinator, push: false)
+            } else {
+                openProjectCoordinatorDefault(address, inColumn: true)
+            }
+            return
+        }
+        if let coordinator {
+            sessionDetails.store(coordinator)
+            nav.path = [.console(sessionID: coordinator.id, origin: .projectDestination(projectID: projectID))]
+            return
+        }
+        nav.path = [.sessionProject(address, asDestination: true)]
+        openProjectCoordinatorDefault(address, inColumn: false)
+    }
+
+    private func openProjectCoordinatorDefault(_ address: SessionProjectAddress, inColumn: Bool) {
+        Task {
+            await loadProjectSessions(address)
+            let members = projectSessions.filter { !$0.isLanding }
+            guard let target = members.first(where: { $0.projectMembership?.role == .coordinator })
+                    ?? (inColumn ? members.first : nil) else { return }
+            if inColumn {
+                guard nav.projectSessionsColumn == address else { return }
+                let key = PublicID.storageKey(address.projectID)
+                if let selectedID = selectedAgentSessionID,
+                   let currentProject = session(id: selectedID)?.projectMembership?.projectId,
+                   PublicID.storageKey(currentProject) == key {
+                    return
+                }
+                openProjectMember(target, push: false)
+            } else {
+                guard nav.path == [.sessionProject(address, asDestination: true)] else { return }
+                sessionDetails.store(target)
+                nav.path = [.console(sessionID: target.id, origin: .projectDestination(projectID: address.projectID))]
+            }
         }
     }
 

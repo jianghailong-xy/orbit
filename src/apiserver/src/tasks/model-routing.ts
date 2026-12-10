@@ -1359,7 +1359,7 @@ function ownStanding(
       ? { removed: { provider: credential, engine: own, model: null, effort: null, reason: verdict.reason, health: verdict.health } }
       : {};
   }
-  const model = input.task.model ?? null;
+  const model = input.task.model ?? input.baseline.model ?? null;
   const modelOut = model ? verdict.modelHealth.get(model) : undefined;
   if (model && modelOut) {
     return { removed: { provider: credential, engine: own, model, effort: null, reason: healthLine(modelOut, own), health: modelOut } };

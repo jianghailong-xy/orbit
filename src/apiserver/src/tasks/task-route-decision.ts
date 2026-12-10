@@ -268,6 +268,7 @@ async function routeBaseline(
   let providerBuiltin: boolean | null = null;
   let providerSource: 'task-pin' | 'engine-pin' | 'agent-seed';
   let seedEngine: AgentProvider | null = null;
+  let seedModel: string | null = null;
   if (pinnedProvider) {
     provider = pinnedProvider;
     providerSource = 'task-pin';
@@ -283,6 +284,7 @@ async function routeBaseline(
     provider = seed.provider;
     providerBuiltin = seed.providerBuiltin;
     seedEngine = seed.engine;
+    seedModel = seed.anchor?.inheritModel ? (seed.model ?? null) : null;
     providerSource = 'agent-seed';
   }
   const { credential, engines, runtime } = await reads.engine(provider, providerBuiltin);
@@ -295,6 +297,7 @@ async function routeBaseline(
     engineSource: pinnedEngine ? 'task-pin' : providerSource === 'task-pin' ? 'provider-pin' : 'agent-seed',
     provider,
     providerSource,
+    seedModel,
     /** Every engine the baseline credential runs on: where a route may take it along (§4.4). */
     engines,
     credential,
@@ -702,13 +705,14 @@ export async function planTaskRunRoute(
   const effort = normalizeEffortForProvider(env.engine as AgentProvider, named) || null;
   const modelHint = MODEL_ROUTING_LEVELS.find((level) => level === task.modelHint) ?? null;
   const engines = await routeEngines(reads, task);
+  const baselineModel = task.model ?? env.seedModel ?? null;
   // The pool the SubAgent router picks from, read for this Agent's runner the way a SubAgent there reads it.
   const pool = await subagentRouteInput(prisma as unknown as Prisma.TransactionClient, {
     ownerId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
     dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
-    parent: { engine: env.engine, provider: env.provider, model: task.model ?? '', effort },
+    parent: { engine: env.engine, provider: env.provider, model: baselineModel ?? '', effort },
     now: reads.now,
     health: health ?? await reads.health(),
   });
@@ -762,7 +766,7 @@ export async function planTaskRunRoute(
       modelHint,
       modelHintReason: task.modelHintReason ?? null,
     },
-    baseline: { engine: env.engine, engines: env.engines, provider: env.provider, model: task.model ?? null, effort },
+    baseline: { engine: env.engine, engines: env.engines, provider: env.provider, model: baselineModel, effort },
     history,
     environment: {
       runtime: env.runtime,
@@ -815,7 +819,7 @@ export async function planTaskRunRoute(
       provider: env.provider,
       providerSource: env.providerSource,
       // Null is the runtime default, which the first claim resolves.
-      model: task.model ?? null,
+      model: baselineModel,
       runtimeDefaultModel: env.hasOwnModelSpace
         ? null
         : env.runtimeDefaultModels[env.runtime as AgentProvider]
@@ -884,18 +888,19 @@ async function baselineHealthPlan(
   const index = health ?? await reads.health();
   if (![...index.values()].some((entries) => entries.length > 0)) return null;
   const env = await routeEnvironment(reads, task, workspace.id, workspace.runnerId);
+  const baselineModel = task.model ?? env.seedModel ?? null;
   const pool = await subagentRouteInput(reads.prisma as unknown as Prisma.TransactionClient, {
     ownerId: reads.ownerId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
     dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
-    parent: { engine: env.engine, provider: env.provider, model: task.model ?? '', effort: null },
+    parent: { engine: env.engine, provider: env.provider, model: baselineModel ?? '', effort: null },
     now: reads.now,
     health: index,
   });
   const verdict = baselineHealth({
     task: { engine: task.engine ?? null, provider: task.provider ?? null, model: task.model ?? null },
-    baseline: { engine: env.engine, engines: env.engines, provider: env.provider, model: task.model ?? null, effort: null },
+    baseline: { engine: env.engine, engines: env.engines, provider: env.provider, model: baselineModel, effort: null },
     history: [],
     environment: { runtime: env.runtime },
     pool,
