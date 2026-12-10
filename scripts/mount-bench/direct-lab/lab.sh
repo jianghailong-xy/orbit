@@ -214,7 +214,16 @@ up)
     tc qdisc replace dev "$HOST_IF" root netem delay "${DIRECT_DELAY_US}us"
     ip netns exec "$NS" tc qdisc replace dev "$SBX_IF" root netem delay "${DIRECT_DELAY_US}us"
   fi
-  (cd "$LAB/bundle" && setsid taskset -c "$SANDBOX_CPUS" "$RUNSC" --root "$LAB/runsc-root" run "$ID" >"$LAB/serve.log" 2>&1 </dev/null &)
+  # The sandbox outlives this script, so it gets none of the caller's descriptors: run as `flock LOCK lab.sh up`,
+  # it would otherwise hold LOCK until `down`.
+  (
+    cd "$LAB/bundle"
+    for fd in /proc/$BASHPID/fd/*; do
+      fd=${fd##*/}
+      [ "$fd" -le 2 ] || eval "exec $fd>&-"
+    done
+    setsid taskset -c "$SANDBOX_CPUS" "$RUNSC" --root "$LAB/runsc-root" run "$ID" >"$LAB/serve.log" 2>&1 </dev/null &
+  )
   for _ in $(seq 90); do
     if rs exec "$ID" /.orbit/init ctl status 2>/dev/null | grep -q '"confined"'; then
       say "up: $ID at $NET.2"
