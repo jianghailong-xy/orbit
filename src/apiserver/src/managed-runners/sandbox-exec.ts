@@ -1185,7 +1185,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     let direct: RelayDirect = {};
     try {
       if (request.op === 'emu-reset') {
-        const reset = await deps.runtime.lifecycle.beginAndroidReset(caller.accountId, sandboxId, caller.sessionId, request.id);
+        const reset = await deps.runtime.lifecycle.beginReset(caller.accountId, sandboxId, caller.sessionId, request.id);
         resetRow = reset.id;
       } else if (request.op === 'adb') {
         attachment = await attachAdb(this.prisma, sandboxId, caller.accountId, caller.sessionId, request.id, request.resume, deps.now());

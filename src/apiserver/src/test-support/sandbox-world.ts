@@ -32,7 +32,11 @@ export const POSTGRES: ResolvedSandboxImage = {
   sizeBytes: 158_000_000,
 };
 
-/** What k3s v1.36.5 writes into a Pod before admission sees it (managed-sandbox-admission.fixture.json, DEFAULTED_SPEC). */
+/**
+ * What k3s v1.36.5 writes into a Pod before admission sees it (managed-sandbox-admission.fixture.json, DEFAULTED_SPEC),
+ * and, for a container with a Localhost AppArmor profile (the Windows Pods), the deprecated annotation the Pod strategy
+ * syncs from that field.
+ */
 export function asTheApiServerSendsIt(request: PodAdmissionRequest): PodAdmissionRequest {
   const pod = structuredClone(request.object) as Pod & { spec: Record<string, unknown> };
   const defaults: Record<string, unknown> = {
@@ -53,6 +57,10 @@ export function asTheApiServerSendsIt(request: PodAdmissionRequest): PodAdmissio
     for (const c of (pod.spec[list] as Array<Record<string, unknown>> | undefined) ?? []) {
       c.terminationMessagePath ??= '/dev/termination-log';
       c.terminationMessagePolicy ??= 'File';
+      const appArmor = (c.securityContext as { appArmorProfile?: { type?: string; localhostProfile?: string } } | undefined)?.appArmorProfile;
+      if (appArmor?.type === 'Localhost') {
+        pod.metadata.annotations = { ...pod.metadata.annotations, [`container.apparmor.security.beta.kubernetes.io/${String(c.name)}`]: `localhost/${appArmor.localhostProfile}` };
+      }
     }
   }
   return { ...request, object: pod };

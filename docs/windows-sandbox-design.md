@@ -283,6 +283,7 @@ template from the same row and the trusted deployment profile.
   - Pod or container security context, including **any** seccomp or AppArmor type or name other than the two above.
 
   Reject extra containers, capabilities, host namespaces, ports, Secrets, projected credentials, annotations, owners and finalizers. Deny resize and ephemeral containers.
+  The one annotation allowed is the API server's own: `container.apparmor.security.beta.kubernetes.io/vm: localhost/orbit-win-passt`, which the Pod strategy copies from the `appArmorProfile` field before admission. Any other annotation, or that one with another value, is refused.
 
   The negative matrix to cover: `privileged`; `hostPath: /dev/kvm`; `hostNetwork`; `hostUsers: false`; a sidecar; `kvm: 2`; a tampered command; a missing selector; a floating tag; extra env; an added Secret; `NET_ADMIN` or `SYS_ADMIN`; seccomp or AppArmor `Unconfined`; another Localhost name.
 - **CONNECT.** Resolve the owning row before choosing the Linux, Android or Windows guard. For Windows require:

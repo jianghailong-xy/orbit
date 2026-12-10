@@ -680,7 +680,7 @@ export class SandboxControl {
     const stopped: string[] = [];
     try {
       const rows = await inSandboxAccount(this.prisma, accountId, (tx) =>
-        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: 'ANDROID', state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
+        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: { in: ['ANDROID', 'WINDOWS'] }, state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
       for (const { id } of rows) {
         await lifecycle.stop(accountId, id, 'TURNED_OFF_IN_SETTINGS');
         stopped.push(id);

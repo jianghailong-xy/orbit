@@ -1,7 +1,7 @@
 import { EXEC_STALE_MS } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
-import type { ManagedSandbox, ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
+import type { ManagedSandbox, ManagedSandboxStopReason, Prisma, PrismaClient } from '@prisma/client';
 
 import { sessionHasEnded } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
@@ -63,7 +63,8 @@ export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
 /** A Pod no row knows is deleted once it has been seen so for this long (§6). */
 export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
 
-const RESETTING = { kind: 'ANDROID', state: 'STOPPING', stopReason: null } as const;
+/** An Android device or Windows machine being reset in place: STOPPING with no stop reason. */
+const RESETTING: Prisma.ManagedSandboxWhereInput = { kind: { in: ['ANDROID', 'WINDOWS'] }, state: 'STOPPING', stopReason: null };
 const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
 /** Everything a switch-off stops: what holds compute, is on its way to, or is queued for room. */
 const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'] as const;
@@ -224,10 +225,10 @@ export class SandboxSweep {
         // S12: active while a command runs or a client is attached, or the session it runs for has a turn or a job.
         // A supervisor that does not answer proves nothing, so it is not counted idle this minute.
         const active = typeof status === 'string' || status.commandsRunning > 0 || status.attached > 0
-          || (row.kind === 'ANDROID' && !!await this.prisma.managedSandboxExec.findFirst({ where: { sandboxId: row.id, state: 'RUNNING', attachedCount: { gt: 0 }, heartbeatAt: { gt: new Date(now.getTime() - EXEC_STALE_MS) } }, select: { id: true } }))
+          || (isEphemeralSandbox(row.kind) && !!await this.prisma.managedSandboxExec.findFirst({ where: { sandboxId: row.id, state: 'RUNNING', attachedCount: { gt: 0 }, heartbeatAt: { gt: new Date(now.getTime() - EXEC_STALE_MS) } }, select: { id: true } }))
           || (row.runsForSession !== null && isSessionExecuting(row.runsForSession));
         let lastActiveAt = row.lastActiveAt ?? row.runStartedAt ?? now;
-        if (row.kind === 'ANDROID' && row.lastExecAt && row.lastExecAt > lastActiveAt) lastActiveAt = row.lastExecAt;
+        if (isEphemeralSandbox(row.kind) && row.lastExecAt && row.lastExecAt > lastActiveAt) lastActiveAt = row.lastExecAt;
         if (active) {
           lastActiveAt = now;
           await this.lifecycle.note(row, { lastActiveAt: now });

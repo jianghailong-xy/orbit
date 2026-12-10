@@ -342,7 +342,7 @@ Module._load = function (request) {
     await w.drive(device.id, 'RUNNING');
     const live = await w.drive(second.id, 'RUNNING');
     const running = await capture();
-    const reset = await w.lifecycle.beginAndroidReset(accountId, second.id, null, 'a'.repeat(32));
+    const reset = await w.lifecycle.beginReset(accountId, second.id, null, 'a'.repeat(32));
     assert.equal((await w.row(second.id)).state, 'STOPPING');
     const restored = await w.drive(second.id, 'RUNNING');
     assert.equal(restored.stopsAt?.getTime(), live.stopsAt?.getTime());
@@ -391,7 +391,7 @@ Module._load = function (request) {
     w.later(30_000);
     await w.lifecycle.queuePass();
     await w.drive(device.id, 'RUNNING');
-    const reset = await w.lifecycle.beginAndroidReset(accountId, device.id, null, 'b'.repeat(32));
+    const reset = await w.lifecycle.beginReset(accountId, device.id, null, 'b'.repeat(32));
     await w.lifecycle.delete(accountId, device.id, 'OWNER');
     const gone = await w.drive(device.id, 'PURGED');
     assert.deepEqual([gone.stopReason, gone.purgeReason, gone.reservedPods], ['OWNER', 'OWNER', 0]);

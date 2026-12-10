@@ -126,7 +126,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     const data = { ...sandboxData(accountId), kind: 'ANDROID' as const, diskGiB: 0, pvcName: null, androidProfile: 'api36-phone' };
     await db.managedSandbox.create({ data });
     for (const invalid of [{ androidProfile: null }, { androidProfile: 'other' }, { pvcName: 'disk' }, { diskGiB: 1 },
-      { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { seedRequested: true }, { kind: 'LINUX' as const }, { windowsProfile: 'win2025-dev' },
+      { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { seedRequested: true }, { kind: 'LINUX' as const }, { windowsProfile: 'win11-dev' },
       { kind: 'WINDOWS' as const }]) {
       await assert.rejects(db.managedSandbox.create({ data: { ...data, ...invalid } }), /managed_sandbox_kind_shape/);
     }
@@ -154,16 +154,16 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
 
   await t.test('2262: Windows rows are ephemeral, take a curated profile and may be seeded', async () => {
     const accountId = await makeUser('windows');
-    const data = { ...sandboxData(accountId), kind: 'WINDOWS' as const, diskGiB: 0, pvcName: null, windowsProfile: 'win2025-dev' };
+    const data = { ...sandboxData(accountId), kind: 'WINDOWS' as const, diskGiB: 0, pvcName: null, windowsProfile: 'win11-dev' };
     const made = await db.managedSandbox.create({ data });
-    assert.deepEqual([made.kind, made.windowsProfile, made.androidProfile, made.pvcName], ['WINDOWS', 'win2025-dev', null, null]);
+    assert.deepEqual([made.kind, made.windowsProfile, made.androidProfile, made.pvcName], ['WINDOWS', 'win11-dev', null, null]);
     await db.managedSandbox.create({ data: { ...data, windowsProfile: 'win11-dev', seedRequested: true, reservedCpu: 2000, reservedMemoryMiB: 8192, reservedEphemeralMiB: 16384, reservedPods: 1 } });
     for (const invalid of [{ windowsProfile: null }, { windowsProfile: 'win2022-dev' }, { windowsProfile: 'api36-phone' }, { androidProfile: 'api36-phone' },
       { pvcName: 'disk' }, { diskGiB: 1 }, { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { kind: 'LINUX' as const }, { kind: 'ANDROID' as const }]) {
       await assert.rejects(db.managedSandbox.create({ data: { ...data, ...invalid } }), /managed_sandbox_kind_shape/, JSON.stringify(invalid));
     }
     // A Linux row cannot carry a Windows profile either.
-    await assert.rejects(db.managedSandbox.create({ data: sandboxData(accountId, { windowsProfile: 'win2025-dev' }) }), /managed_sandbox_kind_shape/);
+    await assert.rejects(db.managedSandbox.create({ data: sandboxData(accountId, { windowsProfile: 'win11-dev' }) }), /managed_sandbox_kind_shape/);
   });
 
   await t.test('(3) a deployment\'s PVC name is one row, and a command goes with its sandbox', async () => {

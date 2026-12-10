@@ -28,7 +28,7 @@ import { sandboxSizes } from './sandbox-sizes';
 import type { SandboxRuntime } from './sandbox-worker';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const IMAGE = 'registry.example/orbit/win2025@sha256:' + 'b'.repeat(64);
+const IMAGE = 'registry.example/orbit/win11@sha256:' + 'c'.repeat(64);
 
 test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
   const url = URL!;
@@ -49,7 +49,7 @@ test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600
   const pvcCalls = () => w.cluster.calls.filter((call) => call.kind === 'persistentvolumeclaims').length;
 
   /** A Windows row as admission writes it (managed-sandbox-capacity.ts), `keptLimit` as a spec sets it. */
-  const windows = async (accountId: string, profile: 'win2025-dev' | 'win11-dev' = 'win2025-dev', keptLimit?: number) => {
+  const windows = async (accountId: string, profile = 'win11-dev', keptLimit?: number) => {
     const id = randomUUID();
     return createSandbox(db, {
       id, accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, deploymentId: w.lifecycle.deploymentId,
@@ -68,7 +68,7 @@ test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600
     await w.lifecycle.stop(accountId, kept.id, 'AGENT');
     await w.drive(kept.id, 'STOPPED');
     const calls = pvcCalls();
-    const { created, recycled } = await windows(accountId, 'win11-dev', 1);
+    const { created, recycled } = await windows(accountId, undefined, 1);
     assert.equal(recycled, null, 'at the kept limit, the stopped Linux sandbox is not recycled for a Windows one');
     assert.deepEqual(
       [created.kind, created.windowsProfile, created.androidProfile, created.state, created.pvcName, created.seedRequested],
@@ -113,7 +113,7 @@ test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600
   await t.test('a delete of a starting or running machine stops it and purges it with its reason', async () => {
     const accountId = await w.account();
     const starting = (await windows(accountId)).created;
-    const running = (await windows(accountId, 'win11-dev')).created;
+    const running = (await windows(accountId)).created;
     await run(running.id);
     const calls = pvcCalls();
     for (const id of [starting.id, running.id]) {
@@ -129,7 +129,7 @@ test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600
     const accountId = await w.account();
     const running = (await windows(accountId)).created;
     await run(running.id);
-    await windows(accountId, 'win11-dev');
+    await windows(accountId);
     const calls = pvcCalls();
     const runtime = { enabled: true, lifecycle: w.lifecycle, readiness: w.readiness, sweep: w.sweep } as unknown as SandboxRuntime;
     await purgeAccountSandboxes(db, runtime, accountId);
