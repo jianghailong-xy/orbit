@@ -126,11 +126,10 @@ struct WikiChatHost: ViewModifier {
     }
 
     /// Whether the panel stays folded until the button opens it: a phone, and on a Mac a window narrower than the web's
-    /// docking width (`WIKI_CHAT_WIDTH.docked`, 1200), where the web shows only the round button. The window is the
-    /// page's width plus the rail and the panel's gap.
-    private var foldedUntilOpened: Bool {
+    /// docking width (`WIKI_CHAT_WIDTH.docked`, 1200), where the web shows only the round button.
+    private func foldedUntilOpened(for chat: WikiChatModel) -> Bool {
         #if os(macOS)
-        return available + OrbitTokens.Sidebar.width + OrbitTokens.Space.panelGap < 1200
+        return MacRightSidebarLayout.chatPlacement(windowWidth: Double(chat.windowWidth)) == .overlay
         #else
         return compact
         #endif
@@ -186,7 +185,7 @@ struct WikiChatHost: ViewModifier {
             .onChange(of: chat.focusedSessionID) { _, _ in model.syncConsoleFocus() }
             .onAppear { model.syncConsoleFocus() }
             .onDisappear { model.syncConsoleFocus() }
-            .onChange(of: foldedUntilOpened, initial: true) { _, sheet in
+            .onChange(of: foldedUntilOpened(for: chat), initial: true) { _, sheet in
                 chat.asSheet = sheet
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: space.id, settingsOnTop: model.nav.wikiSettingsOnTop)
@@ -249,11 +248,9 @@ struct WikiChatHost: ViewModifier {
                 }
         }
         #else
+        // macOS renders the Wiki chat in MacPagePanel's unified MacRightSidebar shell
+        // (docked rounded card >= 1200pt, floating trailing overlay < 1200pt).
         content
-            .inspector(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {
-                panel.inspectorColumnWidth(min: CGFloat(WikiChatLogic.Column.min), ideal: CGFloat(WikiChatLogic.Column.ideal(Double(available))),
-                                           max: CGFloat(WikiChatLogic.Column.max(Double(available))))
-            }
         #endif
     }
 }

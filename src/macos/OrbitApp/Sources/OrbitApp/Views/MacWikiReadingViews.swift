@@ -370,7 +370,7 @@ struct MacWikiDocPage: View {
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .padding(.top, 8)
         case .code:
-            ScrollView(.horizontal, showsIndicators: false) {
+            HorizontalScrollView(showsIndicators: false) {
                 Text(block.text ?? "")
                     .font(.orbitWikiCode)
                     .foregroundStyle(OrbitTokens.Palette.text1)

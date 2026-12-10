@@ -194,14 +194,20 @@ final class DriveChatWiringTests: XCTestCase {
     func testMacDetailsOverlayTheListWhileTheChatIsOpen() throws {
         let mac = code(try source("Views/DriveViews.swift"))
         let overlay = try slice(mac, from: ".overlay(alignment: .trailing) {", to: ".onChange(of: model.selection)")
-        assertOrder(overlay, ["if overlaysDetails {", "DriveInspector(model: model)", ".frame(width: 280)",
-                              "Button { overlayClosedFor = model.selection }", ".keyboardShortcut(.cancelAction)", ".shadow("],
+        assertOrder(overlay, ["if overlaysDetails {", "MacRightSidebarOverlay(width: 280, onDismiss: { overlayClosedFor = model.selection })",
+                              "DriveInspector(model: model)",
+                              "Button { overlayClosedFor = model.selection }", ".keyboardShortcut(.cancelAction)"],
                     "the overlay")
         let rule = try slice(mac, from: "private var overlaysDetails: Bool {", to: "private var table: some View {")
         assertOrder(rule, ["chat.presented, !chat.asSheet, model.selection.count == 1",
                            "DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))"], "when it overlays")
-        let views = code(try source("Views/DriveChatViews.swift"))
-        assertOrder(views, ["if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)), drive.selection.count == 1 {",
-                            "DriveDetailColumn().frame(width: 280)", "panel(chat)"], "four columns at 1760")
+        let main = code(try source("Views/MainView.swift"))
+        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
+        assertOrder(panel, ["if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)),",
+                            "drive.selection.count == 1 {",
+                            "MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius)",
+                            "DriveDetailColumn()",
+                            "MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),"],
+                    "four columns at 1760 in the unified macOS right sidebar shell")
     }
 }

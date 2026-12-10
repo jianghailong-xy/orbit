@@ -398,6 +398,7 @@ struct SandboxesSettingsPage: View {
         let factsText: String = {
             if isQueued {
                 return [AccountSandboxes.queuedLine(row), AccountSandboxes.accountDiskLine(row)]
+                    .compactMap { $0 }
                     .joined(separator: " · ")
             }
             let lead = row.deleted

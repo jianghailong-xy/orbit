@@ -1378,6 +1378,8 @@ model RunnerPresence {
   /// How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner) currently hold
   /// beyond active session turns, as its last beat reported (migration 2254, RunnerHeartbeatRequest.subagentSlots).
   subagentSlots           Int      @default(0) @map("subagent_slots")
+  /// SubAgent run IDs waiting in FIFO order for a slot on this runner (migration 2267, RunnerHeartbeatRequest.queuedSubagentRunIds).
+  queuedSubagentRunIds    String[] @default([]) @map("queued_subagent_run_ids") @db.Uuid
 
   @@map("runner_presence")
 }
@@ -3555,6 +3557,8 @@ model SubagentRun {
   costUsd          Float     @default(0) @map("cost_usd")
   usage            Json?
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// When execution actually began (remote claim or local slot admission); null while queued or on older rows (migration 2267).
+  startedAt        DateTime? @map("started_at") @db.Timestamptz(3)
   endedAt          DateTime? @map("ended_at") @db.Timestamptz(3)
   /// The delegate call's own 3-to-8-word description, which the wake for its end names.
   description      String?
@@ -9142,7 +9146,7 @@ model OwnerRequest {
   /// The one delivery of its ending to the asking session (migration 0504), written with the ending.
   deliveries          WatchDelivery[]
   /// SECRET: the value's grant to one runner (migration 0506), once the owner has entered one.
-  secretGrant         OwnerRequestSecret?
+  secretGrants        OwnerRequestSecret[]
 
   @@unique([askedBySessionId, clientRequestId], map: "owner_request_session_client_key")
   @@index([ownerId, state, createdAt], map: "owner_request_owner_state_idx")
@@ -9159,8 +9163,11 @@ model OwnerRequestSecret {
   id          String       @id @default(uuid(7)) @db.Uuid
   ownerId     String       @map("owner_id") @db.Uuid
   owner       User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  requestId   String       @unique(map: "owner_request_secret_request_key") @map("request_id") @db.Uuid
+  requestId   String       @map("request_id") @db.Uuid
   request     OwnerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  /// Which key of its request this grant holds: its index in `secret_spec.keys`, 0 for a single-key request
+  /// (migration 2271, board docs/mocks/owner-request-multi-secret).
+  keyIndex    Int          @default(0) @map("key_index")
   runnerId    String?      @map("runner_id") @db.Uuid
   sessionId   String       @map("session_id") @db.Uuid
   taskId      String?      @map("task_id") @db.Uuid
@@ -9177,6 +9184,9 @@ model OwnerRequestSecret {
   /// When the runner first fetched the value: a grant ended before its ack is REMOVING once fetched (§2).
   fetchedAt   DateTime?    @map("fetched_at") @db.Timestamptz(3)
   deliveredAt DateTime?    @map("delivered_at") @db.Timestamptz(3)
+  /// When the runner acknowledged holding it (migration 2271). A key of a request asking for several stays
+  /// PENDING_DELIVERY with this set until every key of the request is acknowledged; then all become ACTIVE at once.
+  ackedAt     DateTime?    @map("acked_at") @db.Timestamptz(3)
   removedAt   DateTime?    @map("removed_at") @db.Timestamptz(3)
   removalNote String?      @map("removal_note")
   /// The saved secret "Use saved" made this grant from (migration 1400); NULL once that saved secret is deleted.
@@ -9189,6 +9199,7 @@ model OwnerRequestSecret {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  @@unique([requestId, keyIndex], map: "owner_request_secret_request_key_index_key")
   @@index([runnerId, state], map: "owner_request_secret_runner_state_idx")
   @@map("owner_request_secret")
 }

@@ -66,6 +66,9 @@ type HeartbeatRequest struct {
 	// SubagentSlots is how many runner slots executing SubAgents (local non-exempt and remote
 	// hosted on this runner) currently consume beyond active session turns (sessionPool.subagentSlots).
 	SubagentSlots int `json:"subagentSlots,omitempty"`
+	// QueuedSubagentRunIDs are the SubAgent run IDs currently waiting for a concurrency slot in this
+	// runner's FIFO subagentQueue, oldest first (sessionPool.queuedSubagentRunIDs). Omitted when empty.
+	QueuedSubagentRunIDs []string `json:"queuedSubagentRunIds,omitempty"`
 	// Executing states, for each session this process supervises, what is executing in it now, whole
 	// (session_executing.go): the control plane replaces its inferred sets with it. An older control
 	// plane ignores the member. Omitted when no session run has installed its probe.

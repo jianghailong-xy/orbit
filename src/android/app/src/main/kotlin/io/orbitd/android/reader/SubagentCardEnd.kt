@@ -242,3 +242,107 @@ internal fun SubagentEndBlock(run: SubagentRun, runId: String?, wake: SubagentWa
         }
     }
 }
+
+/** The row's status while waiting in a runner's FIFO slot queue: calm grey `queued` chip + clock glyph. */
+@Composable
+internal fun SubagentQueuedStatus() {
+    val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.testTag("subagent-queued-status").semantics(mergeDescendants = true) { contentDescription = SubagentBlock.QUEUED_CHIP },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            SubagentBlock.QUEUED_CHIP,
+            Modifier
+                .background(grey.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+            color = grey,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+        Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(14.dp), tint = grey)
+    }
+}
+
+/** Folded single-line slot-wait status with live wait timer. */
+@Composable
+internal fun SubagentQueuedLine(slotWait: SubagentSlotWait, modifier: Modifier = Modifier) {
+    val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(slotWait.since) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000L)
+            now = Instant.now()
+        }
+    }
+    Row(
+        modifier.fillMaxWidth().testTag("subagent-queued-line"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            SubagentBlock.queuedLine(slotWait),
+            Modifier.weight(1f),
+            color = grey,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            SubagentBlock.waitingElapsed(slotWait.since, now),
+            color = grey,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Opened detail block for a queued SubAgent, with live wait timer and Stop button. */
+@Composable
+internal fun SubagentQueuedDetail(slotWait: SubagentSlotWait, runId: String?) {
+    val stopAction = LocalSubagentStopAction.current
+    var stopping by remember(runId) { mutableStateOf(false) }
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(slotWait.since) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000L)
+            now = Instant.now()
+        }
+    }
+    val where = slotWait.runnerName?.trim()?.takeIf { it.isNotEmpty() }?.let { " on $it" }.orEmpty()
+    val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("subagent-queued-detail"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Waiting for a free slot$where", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            if (stopAction != null && runId != null) {
+                Text(
+                    if (stopping) "Stopping…" else "Stop",
+                    Modifier
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.1f), RoundedCornerShape(5.dp))
+                        .clickable(enabled = !stopping, role = Role.Button) {
+                            stopping = true
+                            stopAction(runId)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        Text(
+            "${SubagentBlock.queuedDetail(slotWait)} · ${SubagentBlock.waitingElapsed(slotWait.since, now)}",
+            color = grey,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}

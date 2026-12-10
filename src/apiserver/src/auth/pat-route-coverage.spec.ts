@@ -141,6 +141,7 @@ const UNJUDGED_IDS: Readonly<Record<string, string>> = {
   triggerId: "Run Now's press: an idempotency key the caller makes up, not a thing it names",
   commentId: 'a comment of the task :id names; the service finds it only under that task',
   turnId: 'a queued turn of the session :id names; the service finds it only under that session',
+  runId: 'a SubAgent run of the session :id names; the service finds it only under that session',
   ruleId: 'a permission rule of the workspace :id names; the service finds it only under that workspace',
   around: 'a turn, event or tool call of the session :id names; the page is read only from that session',
 };

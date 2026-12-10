@@ -7,7 +7,7 @@ struct LandingStageStripView: View {
     let stages: [InlineLandingCopy.StagePill]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        HorizontalScrollView(showsIndicators: false) {
             HStack(spacing: 4) {
                 ForEach(Array(stages.enumerated()), id: \.element.id) { index, pill in
                     if index > 0 {

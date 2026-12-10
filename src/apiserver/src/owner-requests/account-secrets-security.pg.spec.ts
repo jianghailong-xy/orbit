@@ -126,7 +126,7 @@ test('the Secrets page routes return no value, and refuse acting sessions, token
       secretSpec: { name: 'API key', runnerId: a.runnerId, envVar: 'ACCOUNT_SECRETS_KEY' },
     },
   })).id;
-  const grantOf = async (requestId: string) => db.ownerRequestSecret.findUniqueOrThrow({ where: { requestId } });
+  const grantOf = async (requestId: string) => db.ownerRequestSecret.findFirstOrThrow({ where: { requestId } });
 
   canaries.card = canary();
   canaries.added = canary();
@@ -148,7 +148,7 @@ test('the Secrets page routes return no value, and refuse acting sessions, token
   // Use saved "added key" on a second card, delivered (ACTIVE): a live copy made from it.
   const usedRequest = await secretRequest();
   ok(await api('Use saved', 'POST', `/owner-requests/${usedRequest}/secret`, a.login, { savedSecretId: addedId }), 200, 'Use saved');
-  await db.ownerRequestSecret.update({ where: { requestId: usedRequest }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
+  await db.ownerRequestSecret.updateMany({ where: { requestId: usedRequest }, data: { state: 'ACTIVE', deliveredAt: new Date() } });
   const usedGrant = await grantOf(usedRequest);
   assert.equal(usedGrant.savedSecretId, addedId);
 

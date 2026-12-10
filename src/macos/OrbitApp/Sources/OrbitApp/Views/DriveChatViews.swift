@@ -99,7 +99,28 @@ extension View {
     fileprivate func driveChatLive(_ chat: WikiChatModel, sheet: Bool, shown: Bool) -> some View {
         modifier(DriveChatLive(chat: chat, sheet: sheet, shown: shown))
     }
+
+    #if os(macOS)
+    /// Keeps the Drive chat live on macOS while `MacPagePanel` hosts the right-sidebar panel.
+    func driveChatMacLive() -> some View {
+        modifier(DriveChatMacLiveHost())
+    }
+    #endif
 }
+
+#if os(macOS)
+private struct DriveChatMacLiveHost: ViewModifier {
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        if let chat = app.driveChat, let drive = app.drive {
+            content.driveChatLive(chat, sheet: false, shown: DriveChatLogic.shown(drive.place))
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 /// The round button for Drive: the Wiki's, its words the drive's, at the bottom right of the column it is in.
 private struct DriveChatButton: View {

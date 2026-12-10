@@ -33,7 +33,7 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
 
     func testMacPagePanelIgnoresTopSafeAreaOnRootAndClipsAllFourCorners() throws {
         let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
-        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
+        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
 
         XCTAssertTrue(
             panelBody.contains(".clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))"),
@@ -210,9 +210,9 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "MainView must clamp MacPagePanel minWidth to 0 so it never pushes the sidebar off the left edge"
         )
 
-        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
+        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
         XCTAssertTrue(
-            panelBody.contains(".frame(minWidth: fixedDetail == nil ? 0 : nil,"),
+            panelBody.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)"),
             "SectionDetail must clamp flexible minWidth to 0 so wide detail content never inflates the HStack"
         )
         XCTAssertTrue(

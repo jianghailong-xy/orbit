@@ -589,8 +589,10 @@ struct ProjectDetailView: View {
                 case .coordinatorChange:
                     CoordinatorChangeSheet(projectTitle: document.title,
                                            sessionID: CoordinatorChangeLogic.conversationID(store.coordinator),
-                                           currentWorkspaceID: store.coordinator?.coordination.workspaceId,
-                                           currentWorkspaceName: store.coordinator?.coordination.workspaceName) { row, targets in
+                                           currentWorkspaceID: store.coordinator?.coordination.workspaceId
+                                               ?? store.coordinator?.openability.landing?.workspaceId,
+                                           currentWorkspaceName: store.coordinator?.coordination.workspaceName
+                                               ?? store.coordinator?.openability.landing?.workspaceName) { row, targets in
                         pageSheet = nil
                         // The question goes up once the sheet is down: one panel at a time.
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -894,16 +896,59 @@ struct ProjectDetailView: View {
             .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
         }
     }
+    #else
+    /// The web's never-opened coordinator card on iOS: what the conversation is for, and a 1-tap
+    /// disclosure row to choose another workspace before starting (or the no-landing explanation
+    /// when no task names a workspace yet).
+    @ViewBuilder
+    private func iosNeverOpened(_ store: ProjectDetailModel, _ status: ProjectCoordinatorStatus) -> some View {
+        let landingName = status.openability.landing?.workspaceName ?? status.coordination.workspaceName
+        let noLanding = status.openability.refusalCode == "NO_LANDING_WORKSPACE" || landingName == nil
+        Text("This conversation is where you and it **decide what runs next** — and where every judgment this project needs is answered.")
+            .font(.orbitSubtext)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if noLanding {
+            let prompt = status.openability.refusalDetail == "NO_TASK_ASSIGNEE"
+                ? "No task here is assigned to a workspace yet, so there is none to borrow. Name the one this conversation runs in."
+                : (status.openability.requiredAction ?? "There is no workspace to open in yet — name the one this conversation runs in.")
+            Text(prompt)
+                .font(.orbitSubtext)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let name = landingName {
+            Button { pageSheet = .coordinatorChange } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("Opens in")
+                            .foregroundStyle(Color.primary)
+                        Spacer(minLength: 8)
+                        Text(name)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: "chevron.forward")
+                            .font(.orbitMeta.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    Text("You can move it to another workspace later.")
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(store.busy || changeMoving)
+            .accessibilityIdentifier("coordinator-workspace-row")
+        }
+    }
     #endif
 
-    /// Whether the coordinator card says its run facts (workspace, wake-ups, today's budget). The Mac's, like the
-    /// web's, says none for a project whose coordinator has never been opened.
+    /// Whether the coordinator card says its run facts (workspace, wake-ups, today's budget). Both
+    /// Apple shells, like the web, show none for a project whose coordinator has never been opened.
     private func showsRunFacts(_ status: ProjectCoordinatorStatus) -> Bool {
-        #if os(macOS)
-        return status.state != .neverOpened
-        #else
-        return true
-        #endif
+        status.state != .neverOpened
     }
 
     /// Above the DONE header: one row for each agent request to reopen this project, with Reopen and Chat about this
@@ -1603,9 +1648,39 @@ struct ProjectDetailView: View {
                 }
                 #if os(macOS)
                 if status.state == .neverOpened { macNeverOpened(status) }
+                #else
+                if status.state == .neverOpened { iosNeverOpened(store, status) }
                 #endif
                 if showsRunFacts(status), let workspace = coordination.workspaceName {
+                    #if os(iOS)
+                    Button { pageSheet = .coordinatorChange } label: {
+                        HStack(spacing: 8) {
+                            Text("Workspace")
+                                .foregroundStyle(Color.primary)
+                            Spacer(minLength: 8)
+                            if changeMoving {
+                                ProgressView().controlSize(.small)
+                                Text(SessionMoveCopy.moving)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else {
+                                Text(workspace)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Image(systemName: "chevron.forward")
+                                    .font(.orbitMeta.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.busy || changeMoving)
+                    .accessibilityIdentifier("coordinator-workspace-row")
+                    #else
                     LabeledContent("Workspace", value: workspace)
+                    #endif
                 }
                 if showsRunFacts(status), let wakeups = coordination.wakeups {
                     LabeledContent("Wake-ups", value: ProjectPage.wakeupsLine(wakeups, now: now))
@@ -1628,9 +1703,16 @@ struct ProjectDetailView: View {
                         .disabled(store.busy || changeMoving)
                 }
                 if changeMoving {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(SessionMoveCopy.moving).font(.orbitLabel).foregroundStyle(.secondary)
+                    #if os(iOS)
+                    let inlineMoving = showsRunFacts(status) && coordination.workspaceName != nil
+                    #else
+                    let inlineMoving = false
+                    #endif
+                    if !inlineMoving {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(SessionMoveCopy.moving).font(.orbitLabel).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 if status.state == .live, coordination.session != nil {
@@ -1689,24 +1771,40 @@ struct ProjectDetailView: View {
                         .opacity((store.busy || changeMoving) ? 0.5 : 1)
                         .disabled(store.busy || changeMoving)
                         #else
-                        Menu {
-                            Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }
+                        HStack(spacing: 8) {
                             Button {
-                                if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                                openCoordinator(store, focus: nil)
                             } label: {
-                                Text(ProjectPage.startNewCoordinator)
-                                Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
+                                Text(ProjectPage.coordinatorPress(finished: finished,
+                                                                  waiting: coordination.session?.pendingApprovals ?? 0))
+                                    .frame(maxWidth: .infinity)
                             }
-                        } label: {
-                            Text(ProjectPage.coordinatorPress(finished: finished,
-                                                              waiting: coordination.session?.pendingApprovals ?? 0))
-                                .frame(maxWidth: .infinity)
-                        } primaryAction: {
-                            openCoordinator(store, focus: nil)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+
+                            Menu {
+                                Button {
+                                    pageSheet = .coordinatorChange
+                                } label: {
+                                    Label(CoordinatorChangeCopy.button, systemImage: "folder")
+                                }
+                                Button {
+                                    if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                                } label: {
+                                    Text(ProjectPage.startNewCoordinator)
+                                    Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .frame(minWidth: 22, minHeight: 22)
+                            }
+                            .menuStyle(.button)
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .accessibilityLabel("Coordinator options")
+                            .accessibilityIdentifier("coordinator-options-menu")
                         }
-                        .menuStyle(.button)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
                         .disabled(store.busy || changeMoving)
                         #endif
                     }
@@ -1725,6 +1823,17 @@ struct ProjectDetailView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
+                    .disabled(store.busy || changeMoving)
+                } else if status.state == .neverOpened {
+                    #if os(iOS)
+                    Button { pageSheet = .coordinatorChange } label: {
+                        Text("Choose a workspace…")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(store.busy || changeMoving)
+                    #endif
                 }
             } header: {
                 HStack(spacing: 8) {

@@ -71,7 +71,7 @@ public enum AttachmentLink {
         let ext = path.split(separator: ".").last.map(String.init)?.lowercased() ?? ""
         return [
             "bmp", "c", "cc", "cpp", "csv", "css", "doc", "docx", "gif", "go", "h", "heic", "heif",
-            "hpp", "html", "java", "jpeg", "jpg", "js", "json", "jsx", "kt", "markdown", "md", "mdown",
+            "hpp", "htm", "html", "java", "jpeg", "jpg", "js", "json", "jsx", "kt", "markdown", "md", "mdown",
             "mkd", "mkdn", "mjs", "pdf",
             "png", "ppt", "pptx", "py", "rs", "sh", "sql", "svg", "swift", "tif", "tiff", "ts", "tsx",
             "txt", "vue", "webp", "xls", "xlsx", "xml", "yaml", "yml", "zip",
@@ -119,6 +119,45 @@ public enum AttachmentLink {
     public static func runnerArtifactPath(source: String, sessionID: String) -> String? {
         guard let url = URL(string: source) else { return nil }
         return runnerArtifactPath(url, sessionID: sessionID)
+    }
+
+    /// A checkout-relative file path from a reply (`docs/mocks/x/board.html`, `src/web/App.tsx:42`,
+    /// `./README.md`), matching web's `checkoutRelativeFilePath` in `Transcript.tsx` and the server's
+    /// `isWorktreeArtifactPath`. Strips any `:line` location suffix and leading `./`. Returns `nil`
+    /// for URLs, absolute/home paths, query/fragment strings, `..`/`.git` segments, or extensionless names.
+    public static func checkoutRelativeFilePath(_ raw: String) -> String? {
+        var path = pathWithoutSourceLocation(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        while path.hasPrefix("./") {
+            path = String(path.dropFirst(2))
+        }
+        guard !path.isEmpty,
+              !path.contains("?"),
+              !path.contains("#"),
+              !path.contains("\\"),
+              !path.hasPrefix("/"),
+              !path.hasPrefix("~") else { return nil }
+        // Reject scheme prefixes (http:, mailto:, orbit-attachment:, Windows drive C:).
+        if let colon = path.firstIndex(of: ":") {
+            let prefix = path[..<colon]
+            if !prefix.isEmpty, prefix.first?.isLetter == true,
+               prefix.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "+" || $0 == "." || $0 == "-" }) {
+                return nil
+            }
+        }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.isEmpty,
+              parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0.lowercased() != ".git" }) else {
+            return nil
+        }
+        guard let last = parts.last,
+              let dot = last.lastIndex(of: "."),
+              dot > last.startIndex else { return nil }
+        let ext = last[last.index(after: dot)...]
+        guard (1...10).contains(ext.count),
+              ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else {
+            return nil
+        }
+        return path
     }
 
     /// Whether a path names something the clients can draw as a picture. The extension is all there

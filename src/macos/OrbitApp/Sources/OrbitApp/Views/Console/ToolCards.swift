@@ -239,7 +239,7 @@ struct ToolCardView: View {
     private var hasResult: Bool { card.result?.isEmpty == false || !card.resultImages.isEmpty || card.resultHasImage }
     private var hasDetail: Bool {
         if isDelegate {
-            return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil || endedRun != nil
+            return subagentResultText != nil || !nestedItems.isEmpty || subagent?.why != nil || endedRun != nil || subagent?.queued == true
         }
         return d.hasBody || hasResult || !nestedItems.isEmpty || taskProgress != nil
     }
@@ -261,7 +261,7 @@ struct ToolCardView: View {
     /// A background SubAgent that has ended: its card draws the end (`SubagentCardEnd`), joined to its end
     /// turn by the run its call's receipt names.
     private var endedRun: SubagentRunView? { isDelegate ? SubagentCardEnd.ended(subagentRun) : nil }
-    private var subagentRunId: String? { isDelegate ? SubagentFinishedText.delegateRunId(result) : nil }
+    private var subagentRunId: String? { isDelegate ? (subagentRun?.runId ?? SubagentFinishedText.delegateRunId(result)) : nil }
     /// Its end turn still on the queue: the agent has not read it, and the reader can keep it back.
     private var dontSend: (@MainActor () -> Void)? {
         guard endedRun != nil, let runId = subagentRunId else { return nil }
@@ -514,7 +514,11 @@ struct ToolCardView: View {
         .padding(.trailing, 10)
         .padding(.vertical, 6)
         .background(isOpen ? Color.gray.opacity(0.06) : Color.clear)
-        .overlay(alignment: .leading) { Rectangle().fill(d.tone.color).frame(width: 3) }
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(subagent?.queued == true ? d.tone.color.opacity(0.45) : d.tone.color)
+                .frame(width: 3)
+        }
         .clipShape(RoundedRectangle(cornerRadius: isOpen ? 8 : 0))
         .overlay {
             // Faded, not inserted: a view appearing is a structural change,
@@ -611,6 +615,8 @@ struct ToolCardView: View {
         if case .replied? = questionOutcome {
             // The engine files "Chat about this" as the call's error; it is the person's reply.
             Image(systemName: "bubble.left.fill").font(.orbitLabel).foregroundStyle(.secondary)
+        } else if isDelegate, let run = subagentRun, run.isQueued {
+            SubagentQueuedStatus()
         } else if isDelegate, let run = subagentRun, !run.isRunning {
             // A SubAgent's end is its run's, not its call's: a background call's receipt is ✓ the moment it
             // starts. ✓ alone for DONE; the mark and a word for every other end, grey for a stop.
@@ -672,6 +678,9 @@ private struct ToolCardDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if isDelegate, let wait = subagent?.slotWait, subagent?.running == true {
+                SubagentQueuedDetail(slotWait: wait, runId: subagentRunId)
+            }
             // A SubAgent opens on its router's reasons, then its steps, then the result (board 03).
             // The server's one-line Why, at most two lines; the full reasons sit behind Details.
             if let why = subagent?.why {

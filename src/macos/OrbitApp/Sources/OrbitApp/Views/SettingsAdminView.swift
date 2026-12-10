@@ -787,7 +787,7 @@ struct NewUserSheet: View {
 #if os(macOS)
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
-    case general, notifications, appearance, storage, profile, sharedLinks, accessTokens, secrets, updates, github, machines
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, updates, github, machines
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
     var id: String { rawValue }
@@ -798,6 +798,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .notifications: return "Notifications"
         case .appearance: return "Appearance"
         case .storage: return SettingsHome.title(.storage)
+        case .sandboxes: return SettingsHome.title(.sandboxes)
         case .sharedLinks: return "Shared links"
         case .secrets: return "Secrets"
         case .apiKeys: return "API keys"
@@ -817,6 +818,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .notifications: return "bell"
         case .appearance: return "sun.max"
         case .storage: return SettingsHome.systemImage(.storage)
+        case .sandboxes: return SettingsHome.systemImage(.sandboxes)
         case .sharedLinks: return "link"
         case .secrets: return "lock"
         case .apiKeys: return "cloud"
@@ -836,6 +838,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .general: return "How new sessions start, account-wide."
         // The web's Notifications and Appearance pages have a title and no line under it.
         case .notifications, .appearance, .storage: return ""
+        case .sandboxes: return AccountSandboxes.pageDescription
         case .sharedLinks: return SharedLinksList.subtitle
         case .secrets: return "Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."
         case .apiKeys: return "Keys on your account, usable from every machine and billed per token."

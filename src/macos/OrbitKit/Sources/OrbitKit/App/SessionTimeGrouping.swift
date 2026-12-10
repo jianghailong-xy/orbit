@@ -59,7 +59,12 @@ public enum SessionTimeGrouping {
         var out: [SessionTimeSection] = []
         if !pinned.isEmpty { out.append(SessionTimeSection(title: "Pinned", sessions: ordered(pinned))) }
         if !needsYou.isEmpty { out.append(SessionTimeSection(title: "Needs you", sessions: ordered(needsYou))) }
-        if !working.isEmpty { out.append(SessionTimeSection(title: "Working", sessions: ordered(working))) }
+        if !working.isEmpty {
+            let orderedWorking = ordered(working)
+            let rows = keepOrder ? orderedWorking
+                : orderedWorking.filter(isRunning) + orderedWorking.filter { !isRunning($0) }
+            out.append(SessionTimeSection(title: "Working", sessions: rows))
+        }
         for (i, items) in buckets.enumerated() where !items.isEmpty {
             out.append(SessionTimeSection(title: titles[i], sessions: ordered(items)))
         }
@@ -84,6 +89,13 @@ public enum SessionTimeGrouping {
         case .failed: return s.retryAt != nil
         default: return false
         }
+    }
+
+    /// Executing now, rather than queued or waiting to retry: leads the Working section ahead of
+    /// queued sessions.
+    private static func isRunning(_ s: Session) -> Bool {
+        if let phase = s.phase { return phase == .running }
+        return s.effectiveRunState == .running
     }
 
     /// The bucket titles, in order — `bucketIndex` indexes into these.

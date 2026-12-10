@@ -16,7 +16,14 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { runnerIsOnline, runnerPresenceSql } from '../runners/runner-presence';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
-import { OWNER_SECRET_MAX_DAYS, OWNER_REQUEST_NOT_PENDING, type OwnerRequestSecretSpec } from './owner-request';
+import {
+  OWNER_SECRET_MAX_DAYS,
+  OWNER_REQUEST_NOT_PENDING,
+  secretKeysOf,
+  secretKeyTarget,
+  type OwnerRequestSecretKey,
+  type OwnerRequestSecretSpec,
+} from './owner-request';
 import { enqueueResolutions } from './owner-request-endings';
 import {
   SECRET_STORE_UNAVAILABLE,
@@ -123,12 +130,65 @@ export interface OwnerSecretGrantView {
   runnerLastSeenAt: Date | null;
   /** Whether the grant ends with a task (TASK_ENDED) rather than with its session (§6.1). Not the task's id. */
   taskScoped: boolean;
+  /** How many keys the owner entered on this request: one grant per key, which move together. */
+  keyCount: number;
+  /** A request asking for several keys whose delivery failed: the env var or path of the key that failed. */
+  failedKey: string | null;
 }
+
+/** The note on a key of a multi-key request that was not delivered because another of its keys failed. */
+export const SIBLING_NOT_DELIVERED_NOTE = 'Not delivered: another key of this request did not reach the runner.';
+
+/** A runner's DELIVERED ack of one key of a multi-key request whose other keys it has not all acknowledged yet. */
+export const SECRET_GRANT_WAITING = 'SECRET_GRANT_WAITING';
 
 export interface SecretSubmission {
   value?: string;
   saveAs?: string;
   savedSecretId?: string;
+  /** A request asking for several keys: one entry per key, each naming the key as filed. */
+  keys?: SecretKeySubmission[];
+}
+
+/** One key's entry in a multi-key submit. */
+export interface SecretKeySubmission {
+  name?: string;
+  value?: string;
+  saveAs?: string;
+  savedSecretId?: string;
+}
+
+/** A single-key submit (`{ value }` or `{ savedSecretId }`) on a request that asks for several keys: an older client. */
+export const SECRET_KEYS_REQUIRED = 'SECRET_KEYS_REQUIRED';
+
+/**
+ * Which entry answers each key of the request: `order[keyIndex]` is the entry's index. Every key needs exactly one entry,
+ * named as filed; a single-key request also takes the single-key form, and a `keys` entry with no name.
+ */
+function keysInOrder(keys: OwnerRequestSecretKey[], entries: SecretKeySubmission[], multi: boolean): number[] {
+  if (keys.length === 0) throw new ConflictException('this request names no key; the agent has to file it again');
+  if (!multi) {
+    if (keys.length > 1) {
+      throw new BadRequestException({
+        code: SECRET_KEYS_REQUIRED,
+        message: `This request asks for ${keys.length} keys; update Orbit to answer it, or answer it on the web.`,
+      });
+    }
+    return [0];
+  }
+  if (keys.length === 1 && entries.length === 1 && (!entries[0].name || entries[0].name === keys[0].name)) return [0];
+  const order: number[] = [];
+  entries.forEach((entry, at) => {
+    const index = keys.findIndex((key) => key.name === entry.name);
+    if (index < 0) throw new BadRequestException(`keys names “${entry.name ?? ''}”, which this request does not ask for`);
+    if (order[index] !== undefined) throw new BadRequestException(`keys names “${entry.name}” twice`);
+    order[index] = at;
+  });
+  const missing = keys.filter((_, index) => order[index] === undefined).map((key) => key.name);
+  if (missing.length > 0) {
+    throw new BadRequestException(`this request asks for ${keys.length} keys; send one for each (missing: ${missing.join(', ')})`);
+  }
+  return order;
 }
 
 /** A value the owner typed, checked before it is sealed. The message never quotes it. */
@@ -208,39 +268,35 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
    * SECRET request, its session is still on the runner the card names, and no grant of it was delivered yet. A grant
    * waiting for delivery is replaced (a typo fix) by one with a new id, so a runner that fetched the old one is told
    * 404 when it acknowledges and drops it.
+   *
+   * A request asking for several keys (board docs/mocks/owner-request-multi-secret) takes them all in one submit,
+   * `keys`, one entry per key it asks for, and makes one grant per key in the same transaction: all of them or, on any
+   * refusal, none.
    */
   async submit(ownerId: string, requestId: string, given: SecretSubmission): Promise<void> {
     if (!ownerSecretStoreAvailable()) {
       throw new ConflictException({ code: SECRET_STORE_UNAVAILABLE, message: 'this Orbit server cannot keep a secret' });
     }
-    const usesSaved = given.savedSecretId !== undefined;
-    if (usesSaved && (given.value !== undefined || given.saveAs !== undefined)) {
-      throw new BadRequestException('send either a value (optionally with saveAs) or savedSecretId, not both');
+    const multi = given.keys !== undefined;
+    if (multi && (given.value !== undefined || given.saveAs !== undefined || given.savedSecretId !== undefined)) {
+      throw new BadRequestException('send keys, one entry per key; value, saveAs and savedSecretId are for a single-key request');
     }
-    let value: string;
-    if (usesSaved) {
-      const saved = await this.prisma.accountSecret.findFirst({
-        where: { id: given.savedSecretId, ownerId },
-        select: { id: true, valueEnc: true },
-      });
-      if (!saved) throw new NotFoundException('saved secret not found');
+    const entries: SecretKeySubmission[] = multi ? given.keys! : [given];
+    if (entries.length === 0) throw new BadRequestException('keys needs an entry for each key the request asks for');
+    const labels = entries.map((entry) => entry.saveAs?.trim()).filter((label): label is string => Boolean(label));
+    if (new Set(labels).size !== labels.length) {
+      throw new BadRequestException('each key is saved under a label of its own');
+    }
+    // Each value, checked or read from the saved secret, before anything is locked. A message never quotes a value.
+    const resolved = await Promise.all(entries.map(async (entry) => {
+      const named = multi && entry.name ? `${entry.name}: ` : '';
       try {
-        value = openOwnerSecret(saved.valueEnc, savedSecretAad(saved.id, ownerId));
-      } catch {
-        throw new ConflictException({
-          code: 'KEY_UNREADABLE',
-          message: 'this saved secret can no longer be read (the server key changed); replace or delete it',
-        });
+        return await this.submittedValue(ownerId, entry);
+      } catch (error) {
+        if (named && error instanceof BadRequestException) throw new BadRequestException(`${named}${error.message}`);
+        throw error;
       }
-    } else {
-      const invalid = ownerSecretValueError(given.value);
-      if (invalid) throw new BadRequestException(invalid);
-      value = given.value as string;
-    }
-    const saveAs = given.saveAs?.trim();
-    if (given.saveAs !== undefined && (!saveAs || saveAs.length > 100)) {
-      throw new BadRequestException('saveAs is a label of 1 to 100 characters');
-    }
+    }));
 
     let runnerId = '';
     await withTransactionRetry(this.prisma, async (tx) => {
@@ -258,6 +314,9 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       }
       const spec = (request.secret_spec ?? {}) as Partial<OwnerRequestSecretSpec>;
       if (!spec.runnerId) throw new ConflictException('this request names no runner; the agent has to file it again');
+      const keys = secretKeysOf(request.secret_spec);
+      // Which key each entry is: a single-key request's one entry is its one key, by name or not.
+      const order = keysInOrder(keys, entries, multi);
       const session = await tx.session.findFirst({
         where: { id: request.asked_by_session_id, ownerId, deletedAt: null },
         select: { assignedRunnerId: true, taskId: true },
@@ -268,58 +327,99 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           message: 'the session that asked is no longer on the runner this card names; nothing was stored',
         });
       }
-      const existing = await tx.ownerRequestSecret.findUnique({ where: { requestId }, select: { state: true } });
-      if (existing?.state === 'REMOVING') {
+      const existing = await tx.ownerRequestSecret.findMany({ where: { requestId }, select: { state: true } });
+      if (existing.some((grant) => grant.state === 'REMOVING')) {
         throw new ConflictException({
           code: SECRET_ALREADY_DELIVERED,
-          message: 'the earlier key is still being removed from the runner; enter one again once the runner confirms it is gone',
+          message: keys.length > 1
+            ? 'the earlier keys are still being removed from the runner; enter them again once the runner confirms they are gone'
+            : 'the earlier key is still being removed from the runner; enter one again once the runner confirms it is gone',
         });
       }
-      if (existing && existing.state !== 'PENDING_DELIVERY' && existing.state !== 'REMOVED') {
+      if (existing.some((grant) => grant.state !== 'PENDING_DELIVERY' && grant.state !== 'REMOVED')) {
         throw new ConflictException({
           code: SECRET_ALREADY_DELIVERED,
-          message: 'a key was already delivered for this request; revoke it on the card and let the agent ask again',
+          message: keys.length > 1
+            ? 'the keys were already delivered for this request; revoke them on the card and let the agent ask again'
+            : 'a key was already delivered for this request; revoke it on the card and let the agent ask again',
         });
       }
-      if (existing) await tx.ownerRequestSecret.delete({ where: { requestId } });
-      const [{ id }] = await tx.$queryRaw<Array<{ id: string }>>`SELECT gen_random_uuid()::text AS id`;
+      if (existing.length > 0) await tx.ownerRequestSecret.deleteMany({ where: { requestId } });
       const now = new Date();
-      if (usesSaved) {
-        // Under the saved secret's row lock, as its delete takes it: a saved secret deleted since it was read makes no
-        // grant, and one deleted after this commits sees this grant among its live copies.
-        const used = await tx.accountSecret.updateMany({ where: { id: given.savedSecretId, ownerId }, data: { lastUsedAt: now } });
-        if (used.count === 0) throw new NotFoundException('saved secret not found');
-      }
       // The runner's name now, so a copy left on a runner deleted later is still named.
       const runner = await tx.runner.findFirst({ where: { id: spec.runnerId, ownerId }, select: { name: true } });
       // The task's epoch now: reopening the task later starts a new one, which the grant does not live into (§6.1).
       const taskEpoch = session.taskId
         ? (await tx.taskProgress.findUnique({ where: { taskId: session.taskId }, select: { lifecycleEpoch: true } }))?.lifecycleEpoch ?? 0
         : null;
-      await tx.ownerRequestSecret.create({
-        data: {
-          id,
-          ownerId,
-          requestId,
-          runnerId: spec.runnerId,
-          sessionId: request.asked_by_session_id,
-          taskId: session.taskId,
-          taskEpoch,
-          name: spec.envVar ?? null,
-          exposure: spec.envVar ? 'ENV' : 'FILE',
-          filePath: spec.envVar ? null : (spec.filePath ?? null),
-          valueEnc: sealOwnerSecret(value, grantAad(id, ownerId, spec.runnerId)),
-          state: 'PENDING_DELIVERY',
-          expiresAt: new Date(now.getTime() + OWNER_SECRET_MAX_DAYS * 24 * 60 * 60 * 1000),
-          savedSecretId: usesSaved ? given.savedSecretId : null,
-          runnerName: runner?.name ?? null,
-        },
-        select: { id: true },
-      });
-      if (saveAs) await this.saveInTx(tx, ownerId, saveAs, value);
+      const expiresAt = new Date(now.getTime() + OWNER_SECRET_MAX_DAYS * 24 * 60 * 60 * 1000);
+      for (const [keyIndex, key] of keys.entries()) {
+        const at = order[keyIndex];
+        const { value, savedSecretId } = resolved[at];
+        const saveAs = entries[at].saveAs?.trim();
+        if (savedSecretId) {
+          // Under the saved secret's row lock, as its delete takes it: a saved secret deleted since it was read makes no
+          // grant, and one deleted after this commits sees this grant among its live copies.
+          const used = await tx.accountSecret.updateMany({ where: { id: savedSecretId, ownerId }, data: { lastUsedAt: now } });
+          if (used.count === 0) throw new NotFoundException('saved secret not found');
+        }
+        const [{ id }] = await tx.$queryRaw<Array<{ id: string }>>`SELECT gen_random_uuid()::text AS id`;
+        await tx.ownerRequestSecret.create({
+          data: {
+            id,
+            ownerId,
+            requestId,
+            keyIndex,
+            runnerId: spec.runnerId,
+            sessionId: request.asked_by_session_id,
+            taskId: session.taskId,
+            taskEpoch,
+            name: key.envVar ?? null,
+            exposure: key.envVar ? 'ENV' : 'FILE',
+            filePath: key.envVar ? null : (key.filePath ?? null),
+            valueEnc: sealOwnerSecret(value, grantAad(id, ownerId, spec.runnerId)),
+            state: 'PENDING_DELIVERY',
+            expiresAt,
+            savedSecretId: savedSecretId ?? null,
+            runnerName: runner?.name ?? null,
+          },
+          select: { id: true },
+        });
+        if (saveAs) await this.saveInTx(tx, ownerId, saveAs, value);
+      }
       runnerId = spec.runnerId;
     }, loggedRetry(this.logger, 'ownerSecrets.submit'));
     this.realtime?.markRunnerChanged(runnerId);
+  }
+
+  /** One entry's value: as typed (checked), or read from the saved secret it names. Never quoted in a refusal. */
+  private async submittedValue(ownerId: string, given: SecretSubmission): Promise<{ value: string; savedSecretId?: string }> {
+    const usesSaved = given.savedSecretId !== undefined;
+    if (usesSaved && (given.value !== undefined || given.saveAs !== undefined)) {
+      throw new BadRequestException('send either a value (optionally with saveAs) or savedSecretId, not both');
+    }
+    if (usesSaved) {
+      const saved = await this.prisma.accountSecret.findFirst({
+        where: { id: given.savedSecretId, ownerId },
+        select: { id: true, valueEnc: true },
+      });
+      if (!saved) throw new NotFoundException('saved secret not found');
+      try {
+        return { value: openOwnerSecret(saved.valueEnc, savedSecretAad(saved.id, ownerId)), savedSecretId: saved.id };
+      } catch {
+        throw new ConflictException({
+          code: 'KEY_UNREADABLE',
+          message: 'this saved secret can no longer be read (the server key changed); replace or delete it',
+        });
+      }
+    }
+    const invalid = ownerSecretValueError(given.value);
+    if (invalid) throw new BadRequestException(invalid);
+    const saveAs = given.saveAs?.trim();
+    if (given.saveAs !== undefined && (!saveAs || saveAs.length > 100)) {
+      throw new BadRequestException('saveAs is a label of 1 to 100 characters');
+    }
+    return { value: given.value as string };
   }
 
   /** The owner takes back a key that has not been delivered yet: the ciphertext goes, the card returns to its input. */
@@ -343,12 +443,14 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
 
   /** The owner's Revoke on a delivered key (§6.1): REMOVING at once, the runner removes it on its next heartbeat. */
   async revoke(ownerId: string, requestId: string): Promise<void> {
-    const grant = await this.prisma.ownerRequestSecret.findFirst({
+    // Every key of the request together: they were delivered together and are removed together.
+    const grants = await this.prisma.ownerRequestSecret.findMany({
       where: { requestId, ownerId },
       select: { state: true, runnerId: true },
     });
+    const grant = grants[0];
     if (!grant) await this.requireRequest(ownerId, requestId, 'no key was delivered on this request');
-    if (grant?.state === 'PENDING_DELIVERY') return this.cancel(ownerId, requestId);
+    if (grants.some((g) => g.state === 'PENDING_DELIVERY')) return this.cancel(ownerId, requestId);
     const ended = await this.prisma.ownerRequestSecret.updateMany({
       where: { requestId, ownerId, state: 'ACTIVE' },
       data: { state: 'REMOVING', endReason: 'REVOKED', valueEnc: null },
@@ -363,15 +465,20 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     throw new ConflictException(conflict);
   }
 
-  /** The card's view of each request's grant, by request id. */
+  /**
+   * The card's view of each request's grant, by request id. A request asking for several keys has a grant per key, and
+   * they move together; its view is the one that says the most about what the card can do next — a key still being
+   * removed, then one on its way, then the delivered ones, then the ended ones, the key whose delivery failed first.
+   */
   async grantViews(ownerId: string, requestIds: string[]): Promise<Map<string, OwnerSecretGrantView>> {
     const views = new Map<string, OwnerSecretGrantView>();
     if (requestIds.length === 0) return views;
     const grants = await this.prisma.ownerRequestSecret.findMany({
       where: { ownerId, requestId: { in: requestIds } },
+      orderBy: [{ requestId: 'asc' }, { keyIndex: 'asc' }],
       select: {
         requestId: true, runnerId: true, state: true, endReason: true, exposure: true, expiresAt: true,
-        deliveredAt: true, removedAt: true, removalNote: true, taskId: true,
+        deliveredAt: true, removedAt: true, removalNote: true, taskId: true, name: true, filePath: true,
       },
     });
     const runnerIds = [...new Set(grants.map((g) => g.runnerId).filter((id): id is string => Boolean(id)))];
@@ -380,19 +487,30 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, status: true, lastHeartbeatAt: true },
     });
     const byId = new Map(runners.map((r) => [r.id, r]));
-    for (const g of grants) {
+    const byRequest = new Map<string, typeof grants>();
+    for (const g of grants) byRequest.set(g.requestId, [...(byRequest.get(g.requestId) ?? []), g]);
+    const failedOwn = (g: (typeof grants)[number]) =>
+      g.endReason === 'DELIVERY_FAILED' && g.removalNote !== SIBLING_NOT_DELIVERED_NOTE;
+    const rank = (g: (typeof grants)[number]): number =>
+      ({ REMOVING: 0, PENDING_DELIVERY: 1, ACTIVE: 2 } as Record<string, number>)[g.state] ?? (failedOwn(g) ? 3 : 4);
+    for (const [requestId, mine] of byRequest) {
+      const g = [...mine].sort((x, y) => rank(x) - rank(y))[0];
       const runner = g.runnerId ? byId.get(g.runnerId) : undefined;
-      views.set(g.requestId, {
+      const failed = mine.length > 1 ? mine.find(failedOwn) : undefined;
+      views.set(requestId, {
         state: g.state,
         endReason: g.endReason,
         exposure: g.exposure,
         expiresAt: g.expiresAt,
         deliveredAt: g.deliveredAt,
         removedAt: g.removedAt,
-        removalNote: g.removalNote,
+        // A sibling's own note says only that another key failed: the card reads the failed key's reason.
+        removalNote: failed && g.removalNote === SIBLING_NOT_DELIVERED_NOTE ? failed.removalNote : g.removalNote,
         runnerOnline: runner?.status === 'ONLINE',
         runnerLastSeenAt: runner?.lastHeartbeatAt ?? null,
         taskScoped: g.taskId !== null,
+        keyCount: mine.length,
+        failedKey: failed ? secretKeyTarget({ envVar: failed.name ?? undefined, filePath: failed.filePath ?? undefined }) : null,
       });
     }
     return views;
@@ -620,30 +738,60 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
         });
         return ended.count === 1 ? { state: 'REMOVING', resolved: false, ended: true } : null;
       }
-      // Lock order: the request, then the grant — as submit takes them.
+      // Lock order: the request, then the grant — as submit takes them. Every key of a multi-key request is
+      // acknowledged under this one lock, so two keys' acks never decide the request at once.
       await tx.$queryRaw`SELECT 1 FROM "owner_request" WHERE "id" = ${grant.request_id}::uuid FOR UPDATE`;
+      const now = new Date();
       if (outcome === 'FAILED') {
         const note = [code, message].filter(Boolean).join(': ').slice(0, 500) || 'delivery failed';
         const failed = await tx.ownerRequestSecret.updateMany({
           where: { id: grantId, state: 'PENDING_DELIVERY' },
-          data: { state: 'REMOVED', endReason: 'DELIVERY_FAILED', valueEnc: null, removedAt: new Date(), removalNote: note },
+          data: { state: 'REMOVED', endReason: 'DELIVERY_FAILED', valueEnc: null, removedAt: now, removalNote: note },
         });
-        return failed.count === 1 ? { state: 'REMOVED', resolved: false } : null;
+        if (failed.count !== 1) return null;
+        // All or none: the request's other keys go with it, a fetched one REMOVING until its runner confirms it is gone
+        // (§2). None of them was ACTIVE: a multi-key request's keys become ACTIVE only together.
+        const fetched = await tx.ownerRequestSecret.updateMany({
+          where: { requestId: grant.request_id, id: { not: grantId }, state: 'PENDING_DELIVERY', fetchedAt: { not: null } },
+          data: { state: 'REMOVING', endReason: 'DELIVERY_FAILED', valueEnc: null, removalNote: SIBLING_NOT_DELIVERED_NOTE },
+        });
+        await tx.ownerRequestSecret.updateMany({
+          where: { requestId: grant.request_id, id: { not: grantId }, state: 'PENDING_DELIVERY', fetchedAt: null },
+          data: { state: 'REMOVED', endReason: 'DELIVERY_FAILED', valueEnc: null, removedAt: now, removalNote: SIBLING_NOT_DELIVERED_NOTE },
+        });
+        return { state: 'REMOVED', resolved: false, ended: fetched.count > 0 };
       }
       const live = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT g."id" FROM "owner_request_secret" g
          WHERE g."id" = ${grantId}::uuid AND g."state" = 'PENDING_DELIVERY' AND ${LIVE} FOR UPDATE OF g`;
       if (live.length === 0) return null;
-      const now = new Date();
-      await tx.ownerRequestSecret.update({ where: { id: grantId }, data: { state: 'ACTIVE', deliveredAt: now } });
+      await tx.ownerRequestSecret.updateMany({ where: { id: grantId, ackedAt: null }, data: { ackedAt: now } });
+      const pending = await tx.ownerRequestSecret.findMany({
+        where: { requestId: grant.request_id, state: 'PENDING_DELIVERY' },
+        select: { id: true, ackedAt: true },
+      });
+      // Another key of this request is not on the runner yet: this one waits, held but unusable, so that a failure of
+      // that one delivers neither.
+      if (pending.some((g) => g.id !== grantId && g.ackedAt === null)) return { state: 'PENDING_DELIVERY', waiting: true };
+      await tx.ownerRequestSecret.updateMany({
+        where: { requestId: grant.request_id, state: 'PENDING_DELIVERY' },
+        data: { state: 'ACTIVE', deliveredAt: now },
+      });
       const done = await tx.ownerRequest.updateMany({
         where: { id: grant.request_id, state: 'PENDING' },
         data: { state: 'DONE', resolvedAt: now, resolvedByUserId: runner.ownerId },
       });
       if (done.count === 1) await enqueueResolutions(tx, [grant.request_id]);
-      return { state: 'ACTIVE', resolved: done.count === 1, requestId: grant.request_id as string };
+      // The keys that waited are acknowledged again on the runner's next full reconcile: bring it forward.
+      return { state: 'ACTIVE', resolved: done.count === 1, requestId: grant.request_id as string, ended: pending.length > 1 };
     }, loggedRetry(this.logger, 'ownerSecrets.ack'));
     if (!result) throw new NotFoundException('secret grant not found');
+    if ('waiting' in result) {
+      throw new ConflictException({
+        code: SECRET_GRANT_WAITING,
+        message: 'held: this key becomes usable once the runner has acknowledged every key of its request',
+      });
+    }
     if (result.resolved) {
       this.delivery?.kick();
       // The asking session's row stops counting the request the moment its key is delivered.

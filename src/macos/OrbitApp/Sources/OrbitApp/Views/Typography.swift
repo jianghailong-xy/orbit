@@ -171,6 +171,9 @@ extension Font {
     static let orbitGraphMeta: Font = .system(size: 10.5)
     static let orbitFigure: Font = .system(size: 28, weight: .semibold)
     static let orbitFigureUnit: Font = .system(size: 16, weight: .medium)
+    /// Settings → Sandboxes monthly core-hours hero figure and unit (`.sandbox-hero-figure`, `.sandbox-hero-unit`): 34 semi / 15.
+    static let orbitSandboxHeroFigure: Font = .system(size: 34, weight: .semibold)
+    static let orbitSandboxHeroUnit: Font = .system(size: 15)
     // The web's Projects, project and Tasks pages (index.css sizes).
     /// A project page's title (`.project-detail-identity .page-title`): 33 at the Mac's widths.
     static let orbitProjectTitle: Font = .system(size: 33, weight: .semibold)

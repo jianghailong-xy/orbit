@@ -1056,13 +1056,13 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(macListColumn.contains("SessionProjectPage("),
                        "the Mac keeps the workspace session list in the middle column")
         let main = code(try appSource("Views/MainView.swift"))
-        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
-        XCTAssertTrue(panel.contains("let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !model.macProjectColumnOverlay)"),
+        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
+        XCTAssertTrue(panel.contains("let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && !model.macProjectColumnOverlay)"),
                       "the Mac draws the project sessions column as a separate rounded panel beside the conversation when wide enough")
-        XCTAssertTrue(panel.contains("let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && model.macProjectColumnOverlay)"),
+        XCTAssertTrue(panel.contains("let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)"),
                       "and floats it as a rounded overlay panel when unfolded on demand in a narrow window (board 4)")
-        XCTAssertTrue(panel.contains("PanelGapDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)"),
-                      "docked project panel sits across an 8pt canvas gap resize handle matching web")
+        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480)"),
+                      "docked project panel sits across the shared 8pt canvas gap resize handle matching web")
         XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
                       "the right-hand panel renders SessionProjectPage")
         XCTAssertTrue(panel.contains("onClose: { model.setMacProjectColumnFolded(true) })"),

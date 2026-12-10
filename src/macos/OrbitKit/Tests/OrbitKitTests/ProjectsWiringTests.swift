@@ -296,13 +296,17 @@ final class ProjectsWiringTests: XCTestCase {
                                  "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["OrbitMenuAction(AppSection.settings.title", "model.selectedSection = .settings",
+        try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user)", "model.openSettings(page: .profile)",
+                                   "AccountMenuLogic.appearanceTitle", "AccountMenuLogic.ThemeChoice.allCases",
+                                   "AccountMenuLogic.machinesTitle", "AccountMenuLogic.addMachineTitle",
+                                   "ModelRouting.title", "model.openSettings(page: .routing)",
+                                   "AccountMenuLogic.helpCenterTitle", "model.helpCenterWebURL",
+                                   "OrbitMenuAction(AppSection.settings.title", "model.openSettings(page: .general)",
                                    "if isAdmin {", "OrbitMenuAction(AppSection.admin.title", "model.selectedSection = .admin",
-                                   "OrbitMenuAction(AppSection.following.title", "model.selectedSection = .following",
-                                   "OrbitMenuAction(\"Sign out\"", "role: .destructive)"],
-                          "the account menu")
+                                   "SettingsCopy.signOut", "role: .destructive"],
+                          "the web-aligned account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
-                       "no gear beside the account (owner ruling 3): Settings is the menu's first item, and ⌘,")
+                       "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")
     }
 
     /// The `#if os(macOS)` … `#endif` blocks at the top level of a file, nested `#if`s inside them

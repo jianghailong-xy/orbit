@@ -312,6 +312,8 @@ public enum TaskRunSidebarMemory {
 public enum TaskRunSidebarLayout {
     public static let minWidth: Double = 360
     public static let maxWidth: Double = 420
+    /// Maximum user-dragged width for the docked task right sidebar on macOS.
+    public static let macDragMaxWidth: Double = 640
     public static let iPadInspectorMinWidth: Double = 320
     public static let iPadInspectorIdealWidth: Double = 380
     public static let iPadInspectorMaxWidth: Double = 420

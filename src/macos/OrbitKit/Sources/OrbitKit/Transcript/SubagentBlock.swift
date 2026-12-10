@@ -58,7 +58,11 @@ public struct SubagentBlock: Equatable, Sendable {
     /// Whether the run is still going (a background call answers at once, so its card's status is
     /// already `ok` while the work goes on).
     public let running: Bool
-    /// When the run started, for the running line's clock.
+    /// Non-nil while the run is waiting in a runner's FIFO slot queue before starting.
+    public let slotWait: SubagentSlotWait?
+    /// Whether the run is alive and waiting for a runner slot.
+    public var queued: Bool { running && slotWait != nil }
+    /// When the run started executing (or entered the queue), for the running line's clock.
     public let startedAt: Date?
 
     /// `result` is what the opened block ends with (`SubagentResult.text`), whose first line the third
@@ -123,8 +127,33 @@ public struct SubagentBlock: Equatable, Sendable {
             details: details(run),
             changedFiles: files,
             running: running,
-            startedAt: run.flatMap { RelativeTime.parse($0.createdAt) },
+            slotWait: running ? run?.slotWait : nil,
+            startedAt: run.flatMap { RelativeTime.parse($0.startedAt ?? $0.createdAt) },
         )
+    }
+
+    public static let queuedChip = "queued"
+
+    /// Folded single-line slot-wait status: `Waiting for a free slot on orbit-ws05 (2/2) · #1 in queue`.
+    public static func queuedLine(_ wait: SubagentSlotWait) -> String {
+        let whereText = wait.runnerName.map { $0.trimmingCharacters(in: .whitespaces) }
+            .flatMap { $0.isEmpty ? nil : " on \($0)" } ?? ""
+        let slots = wait.limit > 0 ? " (\(wait.active)/\(wait.limit))" : ""
+        let pos = wait.position.map { " · #\($0) in queue" } ?? ""
+        return "Waiting for a free slot\(whereText)\(slots)\(pos)"
+    }
+
+    /// Opened detail sentence for a queued SubAgent run.
+    public static func queuedDetail(_ wait: SubagentSlotWait) -> String {
+        let slots = wait.limit > 0 ? "\(wait.active) of \(wait.limit) slots are in use" : "All runner slots are in use"
+        let pos = wait.position.map { " · #\($0) in FIFO queue" } ?? ""
+        return "\(slots)\(pos). Starts automatically as soon as a slot frees."
+    }
+
+    /// `waiting 24s`, counting from when the run entered the queue.
+    public static func waitingElapsed(since: String, now: Date) -> String {
+        let secs = RelativeTime.parse(since).map { max(0, now.timeIntervalSince($0)) } ?? 0
+        return "waiting \(WikiRunsLogic.duration(secs))"
     }
 
     /// The engine as the chip says it: short, since the model follows it.
@@ -205,7 +234,7 @@ public struct SubagentBlock: Equatable, Sendable {
     /// How long the run took, once it has ended. A run still going has no duration to show yet.
     public static func duration(_ run: SubagentRunView?) -> String? {
         guard let run, !run.isRunning, let endedAt = run.endedAt,
-              let start = RelativeTime.parse(run.createdAt), let end = RelativeTime.parse(endedAt) else {
+              let start = RelativeTime.parse(run.startedAt ?? run.createdAt), let end = RelativeTime.parse(endedAt) else {
             return nil
         }
         return WikiRunsLogic.duration(end.timeIntervalSince(start))
@@ -290,18 +319,24 @@ public struct SubagentGroup: Equatable, Sendable {
     public let engines: String?
     /// `2 machines` when some ran on another workspace.
     public let machines: String?
-    /// How many ended well, how many failed, how many still run: the head's bar.
+    /// How many ended well, how many failed, how many actively run, and how many are queued: the head's bar.
     public let done: Int
     public let failed: Int
     public let running: Int
+    public let queued: Int
 
     public static func describe(_ blocks: [SubagentBlock], runs: [SubagentRunView?],
                                 parentEngine: String?) -> SubagentGroup {
-        let running = blocks.filter(\.running).count
+        let queued = blocks.filter(\.queued).count
+        let running = blocks.filter { $0.running && !$0.queued }.count
         let failed = blocks.filter(\.outcomeIsFailure).count
-        let done = blocks.count - running - failed
+        let done = blocks.count - running - queued - failed
         let progress: String
-        if running > 0 {
+        if queued > 0 && running > 0 {
+            progress = "\(running) running · \(queued) queued"
+        } else if queued > 0 {
+            progress = done + failed > 0 ? "\(done + failed) of \(blocks.count) done · \(queued) queued" : "\(queued) queued"
+        } else if running > 0 {
             progress = "\(done + failed) of \(blocks.count) done"
         } else if failed > 0 {
             progress = failed == 1 ? "1 failed" : "\(failed) failed"
@@ -319,7 +354,7 @@ public struct SubagentGroup: Equatable, Sendable {
         let places = Set(runs.map { $0?.workspaceName ?? "" })
         let machines = places.count > 1 ? "\(places.count) machines" : nil
         return SubagentGroup(title: "\(blocks.count) Agents", progress: progress, engines: engines,
-                             machines: machines, done: done, failed: failed, running: running)
+                             machines: machines, done: done, failed: failed, running: running, queued: queued)
     }
 }
 
@@ -329,9 +364,10 @@ public struct SubagentGroup: Equatable, Sendable {
 public struct SubagentSessionSummary: Equatable, Sendable {
     public let count: Int
     public let running: Int
+    public let queued: Int
     /// `4`: the capsule's words after its mark.
     public let capsule: String
-    /// The runs, the running ones first, then the rest newest first.
+    /// The runs, actively running first, then queued, then the rest newest first.
     public let rows: [SubagentRunView]
     /// The models the runs took, most runs first.
     public let models: [ModelCount]
@@ -369,7 +405,13 @@ public struct SubagentSessionSummary: Equatable, Sendable {
     /// what was done, and each run's title is on its row in the sheet. The session list's row says the
     /// same thing in its own words (`SessionLine.subagentRunningLine`).
     public var band: String {
-        guard running > 0 else { return "\(count)" }
+        if running == 0 && queued == 0 { return "\(count)" }
+        if running == 0 && queued > 0 {
+            let newest = Self.described(current)
+            if newest.isEmpty { return "\(count) · \(queued) queued" }
+            return queued > 1 ? "\(queued) queued · \(newest)" : "Waiting for a free slot · \(newest)"
+        }
+        if queued > 0 { return "\(running) running · \(queued) queued" }
         let newest = Self.described(current)
         if newest.isEmpty { return "\(count) · \(running) running" }
         return running > 1 ? "\(running) running · \(newest)" : newest
@@ -378,7 +420,7 @@ public struct SubagentSessionSummary: Equatable, Sendable {
     /// What VoiceOver says for the band: "Agents: 12, 4 machines, Opus 5.5 9 runs".
     public var spoken: String {
         var parts = ["Agents: \(band)"]
-        if running > 0 {
+        if running > 0 || queued > 0 {
             if let place = current?.workspaceName, !place.isEmpty { parts.append("on \(place)") }
         } else {
             if spread {
@@ -426,9 +468,11 @@ public struct SubagentSessionSummary: Equatable, Sendable {
     public static func make(_ runs: [SubagentRunView], parentEngine: String? = nil,
                             parentModel: String? = nil) -> SubagentSessionSummary? {
         guard !runs.isEmpty else { return nil }
-        let running = runs.filter(\.isRunning).count
-        let rows = runs.filter(\.isRunning).sorted { $0.createdAt > $1.createdAt }
-            + runs.filter { !$0.isRunning }.sorted { $0.createdAt > $1.createdAt }
+        let executing = runs.filter { $0.isRunning && !$0.isQueued }.sorted { $0.createdAt > $1.createdAt }
+        let waiting = runs.filter(\.isQueued).sorted { $0.createdAt > $1.createdAt }
+        let running = executing.count
+        let queued = waiting.count
+        let rows = executing + waiting + runs.filter { !$0.isRunning }.sorted { $0.createdAt > $1.createdAt }
         var models: [ModelCount] = []
         var machines: [MachineCount] = []
         // Oldest first, so a tie keeps the order the runs were started in.
@@ -451,7 +495,7 @@ public struct SubagentSessionSummary: Equatable, Sendable {
         let own = { (run: SubagentRunView) in ownModel(run, parentEngine: parentEngine, parentModel: parentModel) }
         let current = rows.first(where: \.isRunning)
         return SubagentSessionSummary(
-            count: runs.count, running: running, capsule: "\(runs.count)", rows: rows,
+            count: runs.count, running: running, queued: queued, capsule: "\(runs.count)", rows: rows,
             models: stableByCount(models), machines: stableByCount(machines),
             elsewhere: runs.contains { nonEmpty($0.workspaceName) != nil },
             spread: runs.contains { nonEmpty($0.workspaceName) != nil || !own($0) },

@@ -29,7 +29,7 @@ struct WikiDiagram: View {
         if failed || WikiDiagramPage.mermaid == nil {
             WikiDocCode(text: source)
         } else {
-            ScrollView(.horizontal) {
+            HorizontalScrollView {
                 WikiDiagramWeb(source: source, dark: colorScheme == .dark, room: room) { drawn in
                     if let drawn { size = drawn } else { failed = true }
                 }
@@ -304,41 +304,10 @@ private struct WikiDiagramWeb: NSViewRepresentable {
     }
 }
 
-/// A web view that is a picture. A click, a hover or a menu goes to the page around it. A scroll it takes only to hand
-/// on: sideways to the figure's own scroll view, up and down to the nearest scroll view that moves that way — which the
-/// figure's sideways one would otherwise keep, leaving the page still under a wheel turned over the diagram.
+/// A web view that is a picture: clicks, hovers, menus, and wheel events all pass through it so
+/// the enclosing `HorizontalScrollView` routes vertical wheels to the page and sideways scrolls to
+/// the figure (across both the diagram itself and its surrounding margins).
 private final class WikiDiagramPicture: WKWebView {
-    /// The scroll under way goes up and down: decided as it begins, so one slanted swipe stays with one scroll view.
-    private var upDown = true
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        NSApp.currentEvent?.type == .scrollWheel && frame.contains(point) ? self : nil
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        // A trackpad's gesture as it begins; a mouse wheel's every turn is one of its own.
-        if event.phase == .began || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
-            upDown = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX)
-        }
-        if upDown, let page = pageScrollView() {
-            page.scrollWheel(with: event)
-        } else {
-            nextResponder?.scrollWheel(with: event)
-        }
-    }
-
-    /// The nearest scroll view around the figure's own whose content is taller than it: the document page's. The
-    /// figure's own is passed over: with scroll bars always shown, its scroller can leave its content a little taller.
-    private func pageScrollView() -> NSScrollView? {
-        var view = enclosingScrollView?.superview
-        while let current = view {
-            if let scroll = current as? NSScrollView, let content = scroll.documentView,
-               content.frame.height > scroll.contentView.bounds.height {
-                return scroll
-            }
-            view = current.superview
-        }
-        return nil
-    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 #endif

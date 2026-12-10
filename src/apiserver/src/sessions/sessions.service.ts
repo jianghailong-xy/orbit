@@ -1,10 +1,14 @@
 import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff';
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
-import type { BackgroundJobStopResponse, BackgroundJobTailResponse, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunView, WorkflowRunView } from '@orbit/shared';
+import type { BackgroundJobStopResponse, BackgroundJobTailResponse, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
 import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, cloneRootFor, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
-import { modelLabels, subagentRunView } from '../runner-api/subagent-run';
+import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
+import { STOPPED_BEFORE_CLAIM_RESULT } from '../runner-api/subagent-remote';
+import { fileSubagentWake } from '../runner-api/subagent-wake';
+import { reapApprovalsOfEndedSubagents } from './abandoned-approvals';
+import { runningSessionCounts } from '../runners/runner-background-holders';
 import { WORKFLOW_RUN_VIEW_SELECT, workflowRunView } from '../runner-api/workflow-run';
 import { checkedWorkSubdir } from './work-subdir';
 import { visibleQuestions, questionsWithCoordinator } from './run-question';
@@ -247,7 +251,7 @@ import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
 import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
 import { reachesPastOneMcpTool } from './remember-rules';
-import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerSubagentSlots } from '../common/session-tree-sql';
+import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerQueuedSubagents, runnerSubagentSlots } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
 import { queuedGateLateral, queuedRunNowOf } from './queued-gate';
 import { grantRunNow, refuseRunNowForSession } from './run-now';
@@ -5669,12 +5673,14 @@ export class SessionsService {
       queuedActive: number | null;
       queuedLimit: number | null;
       queuedHeldByJobs: number | bigint | null;
+      queuedSubagents: number | bigint | null;
       queuedRunnerOverflow: boolean | null;
       queuedPassPending: boolean | null;
       runnerLabel: string | null;
       overLimitActive: number | bigint | null;
       slotWaitActive: number | bigint | null;
       slotWaitHeld: number | bigint | null;
+      slotWaitQueuedSubagents: number | bigint | null;
       slotWaitLimit: number | null;
       overLimitLimit: number | null;
       queuedRunnerSelfUpdate: Prisma.JsonValue;
@@ -5909,6 +5915,7 @@ export class SessionsService {
         q.active  AS "queuedActive",
         q."limit" AS "queuedLimit",
         q.held    AS "queuedHeldByJobs",
+        q."queuedSubagents" AS "queuedSubagents",
         -- Run now (docs/mocks/queued-run-now): what the runner's capability says about starting this queued message
         -- over the limit (runNowOf), and the name its sentences use.
         q."runnerOverflow" AS "queuedRunnerOverflow",
@@ -5933,6 +5940,9 @@ export class SessionsService {
         CASE WHEN s.engine_phase = 'waiting_for_slot' THEN
           ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
         END AS "slotWaitHeld",
+        CASE WHEN s.engine_phase = 'waiting_for_slot' THEN
+          ${runnerQueuedSubagents(Prisma.sql`s.assigned_runner_id`)}
+        END AS "slotWaitQueuedSubagents",
         CASE WHEN s.engine_phase = 'waiting_for_slot' THEN r.max_concurrent END AS "slotWaitLimit",
         -- What the runner_updating explanation names (docs/runner-update-drain-design.md §3): the
         -- release it is updating to, the owner's turns it waits for, and the clock "Waiting 38 min"
@@ -6081,6 +6091,8 @@ export class SessionsService {
         queuedLimit: r.queuedLimit == null ? null : Number(r.queuedLimit),
         // Of queuedActive, the slots background jobs hold; beside runner_at_capacity only.
         queuedHeldByJobs: r.queuedHeldByJobs == null ? null : Number(r.queuedHeldByJobs),
+        // SubAgents waiting ahead in FIFO on the full runner; beside runner_at_capacity only.
+        ...(r.queuedSubagents != null && Number(r.queuedSubagents) > 0 ? { queuedSubagents: Number(r.queuedSubagents) } : {}),
         // Only beside queuedReason 'runner_updating'; null on every other row.
         queuedRunnerUpdate: queuedRunnerUpdateOf(r),
         // Run now (docs/mocks/queued-run-now) beside a slot gate.
@@ -6088,7 +6100,14 @@ export class SessionsService {
         // Beside enginePhase waiting_for_slot only: what holds the runner's slots, the part background jobs hold, the limit.
         slotWait: r.slotWaitActive == null || r.slotWaitHeld == null || r.slotWaitLimit == null
           ? null
-          : { active: Number(r.slotWaitActive), heldByJobs: Number(r.slotWaitHeld), limit: r.slotWaitLimit },
+          : {
+            active: Number(r.slotWaitActive),
+            heldByJobs: Number(r.slotWaitHeld),
+            limit: r.slotWaitLimit,
+            ...(r.slotWaitQueuedSubagents != null && Number(r.slotWaitQueuedSubagents) > 0
+              ? { queuedSubagents: Number(r.slotWaitQueuedSubagents) }
+              : {}),
+          },
         // A turn its owner started over the runner's limit, while it runs: "over limit · 17/16".
         runningOverLimit: r.overLimitActive == null || r.overLimitLimit == null
           ? null
@@ -7341,7 +7360,7 @@ export class SessionsService {
   async listSubagentRuns(userId: string, id: string): Promise<SubagentRunView[]> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
-      select: { assignedRunner: { select: { modelCatalog: true } } },
+      select: { assignedRunnerId: true, assignedRunner: { select: { modelCatalog: true } } },
     });
     if (!session) throw new NotFoundException('session not found');
     const rows = await this.prisma.subagentRun.findMany({
@@ -7357,7 +7376,158 @@ export class SessionsService {
     });
     const catalog = session.assignedRunner?.modelCatalog as RunnerModelCatalog | null | undefined;
     const labels = modelLabels(providers.map((row) => withPreset(row)), catalog);
-    return rows.map((row) => subagentRunView(row, labels));
+
+    // Derive FIFO slotWait for any RUNNING rows from the runner(s) hosting them.
+    const running = rows.filter((row) => row.status === 'RUNNING');
+    const runnerIds = [...new Set(
+      running.map((row) => row.targetRunnerId ?? session.assignedRunnerId).filter((rid): rid is string => Boolean(rid)),
+    )];
+    const slotWaits = new Map<string, SubagentSlotWait>();
+    if (runnerIds.length > 0) {
+      const now = Date.now();
+      const runners = await this.prisma.runner.findMany({
+        where: { id: { in: runnerIds } },
+        select: {
+          id: true,
+          name: true,
+          displayName: true,
+          status: true,
+          maxConcurrent: true,
+          lastHeartbeatAt: true,
+          presence: {
+            select: {
+              lastBeatAt: true,
+              lastHeardAt: true,
+              backgroundJobSessionIds: true,
+              subagentSlots: true,
+              queuedSubagentRunIds: true,
+            },
+          },
+        },
+      });
+      const activeCounts = await runningSessionCounts(this.prisma, runners, now);
+      const runnerById = new Map(runners.map((r) => [r.id, r]));
+      // Fallback FIFO order for unclaimed remote runs on runners that have not reported queuedSubagentRunIds yet.
+      const unclaimedRemoteRunnerIds = [...new Set(
+        running
+          .filter((row) => row.targetRunnerId && !row.claimedAt)
+          .map((row) => row.targetRunnerId!),
+      )];
+      const unclaimedByRunner = new Map<string, string[]>();
+      if (unclaimedRemoteRunnerIds.length > 0) {
+        const unclaimed = await this.prisma.subagentRun.findMany({
+          where: {
+            targetRunnerId: { in: unclaimedRemoteRunnerIds },
+            status: 'RUNNING',
+            claimedAt: null,
+            stopRequestedAt: null,
+          },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, targetRunnerId: true },
+        });
+        for (const u of unclaimed) {
+          if (!u.targetRunnerId) continue;
+          const list = unclaimedByRunner.get(u.targetRunnerId) ?? [];
+          list.push(u.id);
+          unclaimedByRunner.set(u.targetRunnerId, list);
+        }
+      }
+      for (const row of running) {
+        const hostRunnerId = row.targetRunnerId ?? session.assignedRunnerId;
+        if (!hostRunnerId) continue;
+        const runner = runnerById.get(hostRunnerId);
+        if (!runner || !runnerIsOnline(runner, now)) continue;
+        const queuedIds = runner.presence?.queuedSubagentRunIds ?? [];
+        const runnerLabel = (runner.displayName?.trim() || runner.name || row.workspace?.name || null);
+        const active = activeCounts.get(runner.id) ?? 0;
+        const limit = runner.maxConcurrent;
+        const idx = queuedIds.indexOf(row.id);
+        if (idx >= 0) {
+          slotWaits.set(row.id, {
+            runnerName: row.workspace?.name ?? runnerLabel,
+            active: Math.max(active, limit),
+            limit,
+            position: idx + 1,
+            queuedTotal: queuedIds.length,
+            since: row.createdAt.toISOString(),
+          });
+        } else if (row.targetRunnerId && !row.claimedAt && active >= limit) {
+          const fallbackList = unclaimedByRunner.get(row.targetRunnerId) ?? [];
+          const fallbackIdx = fallbackList.indexOf(row.id);
+          slotWaits.set(row.id, {
+            runnerName: row.workspace?.name ?? runnerLabel,
+            active,
+            limit,
+            position: fallbackIdx >= 0 ? fallbackIdx + 1 : null,
+            queuedTotal: Math.max(fallbackList.length, 1),
+            since: row.createdAt.toISOString(),
+          });
+        }
+      }
+    }
+    return rows.map((row) => subagentRunView(row, labels, slotWaits.get(row.id) ?? null));
+  }
+
+  /**
+   * The owner's stop of one running or queued SubAgent run (POST /sessions/:id/subagents/:runId/stop).
+   * An unclaimed remote run ends STOPPED immediately; a claimed remote run or local run is stamped
+   * `stopRequestedAt` and the hosting runner is woken to stop it (via heartbeat `stopSubagentRunIds`).
+   */
+  async stopSubagentRun(ownerId: string, id: string, runId: string): Promise<SubagentRunUpdateResponse> {
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      const session = await tx.session.findFirst({
+        where: { id, ownerId },
+        select: { id: true, sessionKind: true, assignedRunnerId: true },
+      });
+      if (!session) throw new NotFoundException('session not found');
+      // Stopping a SubAgent is an engine door (§2.9 LS6): landing containers run no SubAgents.
+      assertEngineSessionRow(session);
+      await tx.$queryRaw`SELECT 1 FROM "session" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      const run = await tx.subagentRun.findFirst({ where: { id: runId, sessionId: id } });
+      if (!run) throw new NotFoundException('SubAgent run not found');
+      if (run.status !== 'RUNNING') {
+        return { answer: { runId, status: run.status as SubagentRunStatus, applied: false }, ended: false, wakeRunner: null };
+      }
+      if (run.targetRunnerId && !run.claimedAt) {
+        const attempts = attemptsOf(run.attempts);
+        const last = attempts.at(-1);
+        if (last?.outcome === 'RUNNING') Object.assign(last, { outcome: 'STOPPED', endedAt: new Date().toISOString() });
+        const now = new Date();
+        await tx.subagentRun.update({
+          where: { id: run.id },
+          data: {
+            status: 'STOPPED',
+            resultSummary: STOPPED_BEFORE_CLAIM_RESULT,
+            endedAt: now,
+            stopRequestedAt: now,
+            attempts: attempts as unknown as Prisma.InputJsonValue,
+          },
+        });
+        await reapApprovalsOfEndedSubagents(tx, id, run.id);
+        return {
+          answer: { runId, status: 'STOPPED' as SubagentRunStatus, applied: true },
+          ended: true,
+          wakeRunner: run.targetRunnerId,
+        };
+      }
+      const alreadyRequested = Boolean(run.stopRequestedAt);
+      if (!alreadyRequested) {
+        await tx.subagentRun.update({ where: { id: run.id }, data: { stopRequestedAt: new Date() } });
+      }
+      return {
+        answer: { runId, status: 'RUNNING' as SubagentRunStatus, applied: !alreadyRequested },
+        ended: false,
+        wakeRunner: run.targetRunnerId ?? session.assignedRunnerId,
+      };
+    }, loggedRetry(this.logger, 'sessions.stopSubagentRun'));
+    if (outcome.ended) {
+      await fileSubagentWake(this.prisma, this, runId).catch((error) =>
+        this.logger.warn(`the wake for stopped SubAgent run ${runId} was not filed yet: ${(error as Error).message}`),
+      );
+    }
+    if (outcome.wakeRunner) this.realtime.markRunnerChanged(outcome.wakeRunner);
+    this.realtime.publishQueuedTurnsChanged(id);
+    return outcome.answer;
   }
 
   /**
