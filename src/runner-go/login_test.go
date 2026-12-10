@@ -391,7 +391,7 @@ func TestKimiLoginFlowUsesDeviceAuth(t *testing.T) {
 func TestKimiLoginCleanExitIsSuccess(t *testing.T) {
 	dir := t.TempDir()
 	writeFakeBin(t, dir, providerKimi, "exit 0")
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	got := make(chan LoginResultRequest, 1)
 	(&loginRelay{}).start(LoginCommand{Action: "start", Engine: providerKimi, Attempt: "kimi-clean-exit"}, func(res LoginResultRequest) { got <- res })
