@@ -892,8 +892,11 @@ struct QuestionCard: View {
         let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius)
         let rule = Rectangle().fill(Color.blue.opacity(0.28)).frame(height: 1)
         return VStack(alignment: .leading, spacing: 0) {
-            ApprovalHeader(symbol: "questionmark.circle.fill", title: "A question for you", tone: .blue)
-                .padding(.horizontal, 14).padding(.vertical, 10)
+            // Web's `.approval-head`: the ❓ and its words, on the card's tint.
+            Text("❓ Claude has a question for you")
+                .font(.orbitProse.bold())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, 12)
             rule
             questionList
                 .padding(.horizontal, 14).padding(.vertical, 6)
@@ -929,6 +932,13 @@ struct QuestionCard: View {
     }
     #endif
 
+    /// Where "Multiple choice" goes: a chip beside the label on a phone; on macOS web's grey words under the field.
+    #if os(macOS)
+    private static let multiInHeader = false
+    #else
+    private static let multiInHeader = true
+    #endif
+
     /// Between two options: web's `.chat-q-opts` 4px on macOS.
     #if os(macOS)
     private static let optionGap: CGFloat = 4
@@ -940,7 +950,7 @@ struct QuestionCard: View {
         VStack(alignment: .leading, spacing: 8) {
             // The header line also carries the "Multiple choice" chip: under the options (where it
             // used to sit) the hint arrived after the choice was already made.
-            if nonEmpty(q.header) != nil || q.multiSelect {
+            if nonEmpty(q.header) != nil || (q.multiSelect && Self.multiInHeader) {
                 HStack(spacing: 6) {
                     if let header = nonEmpty(q.header) {
                         #if os(macOS)
@@ -951,7 +961,7 @@ struct QuestionCard: View {
                         Text(header).font(.orbitLabel.bold()).foregroundStyle(.secondary)
                         #endif
                     }
-                    if q.multiSelect { multiChip }
+                    if q.multiSelect && Self.multiInHeader { multiChip }
                     Spacer(minLength: 0)
                 }
             }
@@ -972,6 +982,12 @@ struct QuestionCard: View {
                     }
                 }
                 customField(q)
+                #if os(macOS)
+                // Web's `.chat-q-multi`: grey words under the field.
+                if q.multiSelect {
+                    Text("Multiple choice").font(.orbitMeta).foregroundStyle(.secondary)
+                }
+                #endif
             }
         }
     }
@@ -1084,11 +1100,20 @@ private struct OptionRow: View {
             toggle()
         } label: {
             HStack(alignment: .top, spacing: Self.glyphGap) {
+                #if os(macOS)
+                // Web's `.chat-q-opt-btn`: no mark until picked, then a ✓ before the label.
+                #else
                 Image(systemName: glyph)
                     .font(.orbitGlyph)
                     .foregroundStyle(picked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                #endif
                 VStack(alignment: .leading, spacing: 2) {
+                    #if os(macOS)
+                    (picked ? Text("✓ ").foregroundColor(.accentColor) + Text(option.label) : Text(option.label))
+                        .font(Self.labelFont).foregroundStyle(.primary)
+                    #else
                     Text(option.label).font(Self.labelFont).foregroundStyle(.primary)
+                    #endif
                     if let description = nonEmpty(option.description) {
                         Text(description).font(.orbitLabel).foregroundStyle(.secondary)
                     }
@@ -1101,7 +1126,7 @@ private struct OptionRow: View {
                         in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius)
-                    .strokeBorder(picked ? Color.accentColor.opacity(0.55) : Color.primary.opacity(Self.restEdge))
+                    .strokeBorder(picked ? Color.accentColor.opacity(Self.pickedEdge) : Color.primary.opacity(Self.restEdge))
             }
             .contentShape(Rectangle())
         }
@@ -1118,6 +1143,7 @@ private struct OptionRow: View {
     private static let glyphGap: CGFloat = 8
     private static let restFill = 0.03
     private static let restEdge = 0.13
+    private static let pickedEdge = 1.0
     #else
     private static let labelFont: Font = .orbitProse
     private static let padH: CGFloat = 12
@@ -1125,6 +1151,7 @@ private struct OptionRow: View {
     private static let glyphGap: CGFloat = 10
     private static let restFill = 0.05
     private static let restEdge = 0.10
+    private static let pickedEdge = 0.55
     #endif
 
     private var glyph: String {
