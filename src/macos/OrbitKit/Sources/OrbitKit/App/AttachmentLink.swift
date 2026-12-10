@@ -71,7 +71,7 @@ public enum AttachmentLink {
         let ext = path.split(separator: ".").last.map(String.init)?.lowercased() ?? ""
         return [
             "bmp", "c", "cc", "cpp", "csv", "css", "doc", "docx", "gif", "go", "h", "heic", "heif",
-            "hpp", "html", "java", "jpeg", "jpg", "js", "json", "jsx", "kt", "markdown", "md", "mdown",
+            "hpp", "htm", "html", "java", "jpeg", "jpg", "js", "json", "jsx", "kt", "markdown", "md", "mdown",
             "mkd", "mkdn", "mjs", "pdf",
             "png", "ppt", "pptx", "py", "rs", "sh", "sql", "svg", "swift", "tif", "tiff", "ts", "tsx",
             "txt", "vue", "webp", "xls", "xlsx", "xml", "yaml", "yml", "zip",
@@ -121,6 +121,45 @@ public enum AttachmentLink {
         return runnerArtifactPath(url, sessionID: sessionID)
     }
 
+    /// A checkout-relative file path from a reply (`docs/mocks/x/board.html`, `src/web/App.tsx:42`,
+    /// `./README.md`), matching web's `checkoutRelativeFilePath` in `Transcript.tsx` and the server's
+    /// `isWorktreeArtifactPath`. Strips any `:line` location suffix and leading `./`. Returns `nil`
+    /// for URLs, absolute/home paths, query/fragment strings, `..`/`.git` segments, or extensionless names.
+    public static func checkoutRelativeFilePath(_ raw: String) -> String? {
+        var path = pathWithoutSourceLocation(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        while path.hasPrefix("./") {
+            path = String(path.dropFirst(2))
+        }
+        guard !path.isEmpty,
+              !path.contains("?"),
+              !path.contains("#"),
+              !path.contains("\\"),
+              !path.hasPrefix("/"),
+              !path.hasPrefix("~") else { return nil }
+        // Reject scheme prefixes (http:, mailto:, orbit-attachment:, Windows drive C:).
+        if let colon = path.firstIndex(of: ":") {
+            let prefix = path[..<colon]
+            if !prefix.isEmpty, prefix.first?.isLetter == true,
+               prefix.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "+" || $0 == "." || $0 == "-" }) {
+                return nil
+            }
+        }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.isEmpty,
+              parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0.lowercased() != ".git" }) else {
+            return nil
+        }
+        guard let last = parts.last,
+              let dot = last.lastIndex(of: "."),
+              dot > last.startIndex else { return nil }
+        let ext = last[last.index(after: dot)...]
+        guard (1...10).contains(ext.count),
+              ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else {
+            return nil
+        }
+        return path
+    }
+
     /// Whether a path names something the clients can draw as a picture. The extension is all there
     /// is to go on before the bytes are in hand, and it is enough: an agent's mock ends in `.png`
     /// because that is what it wrote.
@@ -133,6 +172,45 @@ public enum AttachmentLink {
         let clean = pathWithoutSourceLocation(path)
         let ext = (clean.split(separator: ".").last.map(String.init) ?? "").lowercased()
         return ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"].contains(ext)
+    }
+
+    /// Whether a path or MIME type names an HTML document that renders in the HTML preview panel
+    /// (mirrors web's `isHtml` / `previewFileKind`).
+    public static func looksLikeHTML(path: String, mime: String? = nil) -> Bool {
+        let clean = pathWithoutSourceLocation(path)
+        let stripped = clean.split(separator: "?").first.map(String.init) ?? clean
+        let barePath = stripped.split(separator: "#").first.map(String.init) ?? stripped
+        let ext = (barePath.split(separator: ".").last.map(String.init) ?? "").lowercased()
+        if ext == "html" || ext == "htm" { return true }
+        let bareMime = mime?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        return bareMime == "text/html"
+    }
+
+    /// Internal scheme used on macOS to make inline HTML file chips clickable inside `Text` without
+    /// leaving the app (`ExternalLink.isDead` treats every `orbit-*` scheme as in-app).
+    public static let htmlPreviewScheme = "orbit-html-preview"
+
+    /// Encodes an inline HTML file reference into an in-app URL handled by the conversation's `openURL`.
+    public static func htmlPreviewLinkURL(href: String, name: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = htmlPreviewScheme
+        components.host = "open"
+        components.queryItems = [
+            URLQueryItem(name: "href", value: href),
+            URLQueryItem(name: "name", value: name),
+        ]
+        return components.url
+    }
+
+    /// Decodes an `orbit-html-preview://open?href=...&name=...` URL back to its original link and name.
+    public static func parseHtmlPreviewLink(_ url: URL) -> (href: String, name: String)? {
+        guard url.scheme?.lowercased() == htmlPreviewScheme,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let href = components.queryItems?.first(where: { $0.name == "href" })?.value,
+              !href.isEmpty else { return nil }
+        let rawName = components.queryItems?.first(where: { $0.name == "name" })?.value ?? ""
+        let name = rawName.isEmpty ? fileName(inPath: href) : rawName
+        return (href, name)
     }
 
     /// The file name at the end of a path — what a save or a share sheet should call it, since the

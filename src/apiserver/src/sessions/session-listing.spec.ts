@@ -4,8 +4,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import {
-  buildSessionListing, compareListingKeys, decodeListingCursor, encodeListingCursor, listingPage, listingRowIsWorking, listingRowNeedsOwner,
-  type ListingCoordinator, type ListingRowFacts, type ListingSession,
+  buildSessionListing, compareListingKeys, decodeListingCursor, encodeListingCursor, listingPage, listingRowIsRunning,
+  listingRowIsWorking, listingRowNeedsOwner, type ListingCoordinator, type ListingRowFacts, type ListingSession,
 } from './session-listing';
 
 /**
@@ -103,10 +103,14 @@ test('pages neither skip nor repeat entries that share a place, and a cursor rou
   });
   // Written under one order and read under the other, a cursor starts again from the top: never a mixed page.
   assert.deepEqual(listingPage(entries, last, 3, 'placed').page.map((e) => e.id), entries.slice(0, 3).map((e) => e.id));
-  for (const bad of ['', 'x', 'p.1.2.3.4', 'p.4.1.0.1.abc', 'p.-1.1.0.1.abc', 'p.0.1.0.1.!!', 'p.0.NaN.0.1.abc', 'x.0.1.0.1.abc',
+  for (const bad of ['', 'x', 'p.1.2.3.4', 'p.4.1.0.1.abc', 's.4.1.0.1.abc', 's2.5.1.0.1.abc', 'p.-1.1.0.1.abc', 'p.0.1.0.1.!!', 'p.0.NaN.0.1.abc', 'x.0.1.0.1.abc',
     'p.0.-Infinity.0.1.abc', '0.1.0.1.abc']) {
     assert.throws(() => decodeListingCursor(bad), /after is not a cursor/, bad);
   }
+  // A legacy `s.` cursor from before the Working running/queued split decodes cleanly and restarts from page 1.
+  const legacyCursor = decodeListingCursor(`s.3.${at}.0.${at}.0000000000000000000001`);
+  assert.equal(legacyCursor.order, 'sectioned-v1');
+  assert.deepEqual(listingPage(entries, legacyCursor, 3, 'sectioned').page.map((e) => e.id), entries.slice(0, 3).map((e) => e.id));
 });
 
 test('at the same place, Completed puts a session before a project; Open goes by createdAt as compareListed does', () => {
@@ -118,23 +122,30 @@ test('at the same place, Completed puts a session before a project; Open goes by
   assert.ok(compareListingKeys({ ...session, order: 'sectioned' }, { ...project, order: 'sectioned' }) > 0,
     'sectioned: the project, created later, first');
   const cursor = encodeListingCursor({ ...project, order: 'sectioned', section: 1 });
-  assert.ok(cursor.startsWith('s.1.'), cursor);
+  assert.ok(cursor.startsWith('s2.1.'), cursor);
 });
 
 test('the attention sections read a row as sessionGrouping.ts does', () => {
-  const row = (facts: ListingRowFacts) => ({ needs: listingRowNeedsOwner(facts), working: listingRowIsWorking(facts) });
+  const row = (facts: ListingRowFacts) => ({
+    needs: listingRowNeedsOwner(facts),
+    working: listingRowIsWorking(facts),
+    running: listingRowIsRunning(facts),
+  });
   // With the phase fields: a release by a failed turn nobody ended needs you, unless a retry is armed (Working).
-  assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED' }), { needs: true, working: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED' }), { needs: true, working: false, running: false });
   assert.deepEqual(row({ phase: 'RUNNING', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED', retryAt: new Date() }),
-    { needs: false, working: true });
+    { needs: false, working: true, running: true });
+  assert.deepEqual(row({ phase: 'PENDING', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED', retryAt: new Date() }),
+    { needs: false, working: true, running: false });
   // A release somebody asked for is no failure, whatever the last turn did.
   assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: 'user', status: 'CANCELLED' }),
-    { needs: false, working: false });
-  assert.deepEqual(row({ phase: 'PENDING', released: false, status: 'QUEUED' }), { needs: false, working: true });
+    { needs: false, working: false, running: false });
+  assert.deepEqual(row({ phase: 'PENDING', released: false, status: 'QUEUED' }), { needs: false, working: true, running: false });
   // Without them (an unknown phase reads as none), the status word decides.
-  assert.deepEqual(row({ phase: 'LATER', status: 'PENDING' }), { needs: false, working: true });
-  assert.deepEqual(row({ status: 'FAILED' }), { needs: true, working: false });
-  assert.deepEqual(row({ status: 'AWAITING_INPUT', pendingApprovals: 2 }), { needs: true, working: false });
+  assert.deepEqual(row({ phase: 'LATER', status: 'PENDING' }), { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'LATER', status: 'RUNNING' }), { needs: false, working: true, running: true });
+  assert.deepEqual(row({ status: 'FAILED' }), { needs: true, working: false, running: false });
+  assert.deepEqual(row({ status: 'AWAITING_INPUT', pendingApprovals: 2 }), { needs: true, working: false, running: false });
 });
 
 test('a folder lights for a session in it running a task it created, though the session itself is idle', () => {
@@ -212,7 +223,7 @@ test('a project with a failed coordinator (no retry) or paused COORDINATOR_ENDED
   const byId = new Map(built.entries.map((e) => [e.id, e.section]));
   assert.equal(byId.get('p-failed'), 1, 'failed coordinator project lands in Needs you');
   assert.equal(byId.get('p-ended'), 1, 'COORDINATOR_ENDED paused project lands in Needs you');
-  assert.equal(byId.get('p-retrying'), 3, 'retrying coordinator stays out of Needs you');
-  assert.equal(byId.get('plain-newer'), 3, 'healthy newer plain session stays in Today behind Needs you');
+  assert.equal(byId.get('p-retrying'), 4, 'retrying coordinator stays out of Needs you');
+  assert.equal(byId.get('plain-newer'), 4, 'healthy newer plain session stays in Today behind Needs you');
   assert.equal(built.folders.find((f) => f.folderId === 'f1')?.needsYou, 1, 'folder tallies COORDINATOR_ENDED project');
 });

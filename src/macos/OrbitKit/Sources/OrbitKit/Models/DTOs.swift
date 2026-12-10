@@ -729,6 +729,11 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         get { storage.fields.queuedHeldByJobs }
         set { ensureUnique(); storage.fields.queuedHeldByJobs = newValue }
     }
+    /// SubAgents waiting ahead in FIFO on the full runner; beside `runner_at_capacity` only (`QueuedCapacity`).
+    public var queuedSubagents: Int? {
+        get { storage.fields.queuedSubagents }
+        set { ensureUnique(); storage.fields.queuedSubagents = newValue }
+    }
     /// Beside `queuedReason` `runner_updating` only: what the update is and what it waits for.
     public var queuedRunnerUpdate: QueuedRunnerUpdate? {
         get { storage.fields.queuedRunnerUpdate }
@@ -1247,6 +1252,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var queuedActive: Int? = nil
         var queuedLimit: Int? = nil
         var queuedHeldByJobs: Int? = nil
+        var queuedSubagents: Int? = nil
         var queuedRunnerUpdate: QueuedRunnerUpdate? = nil
         var runningOverLimit: RunningOverLimit? = nil
         var runNowAvailable: Bool? = nil
@@ -1368,6 +1374,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             queuedActive = try? values.decodeIfPresent(Int.self, forKey: .queuedActive)
             queuedLimit = try? values.decodeIfPresent(Int.self, forKey: .queuedLimit)
             queuedHeldByJobs = try? values.decodeIfPresent(Int.self, forKey: .queuedHeldByJobs)
+            queuedSubagents = try? values.decodeIfPresent(Int.self, forKey: .queuedSubagents)
             queuedRunnerUpdate = try? values.decodeIfPresent(QueuedRunnerUpdate.self, forKey: .queuedRunnerUpdate)
             runningOverLimit = try? values.decodeIfPresent(RunningOverLimit.self, forKey: .runningOverLimit)
             runNowAvailable = try? values.decodeIfPresent(Bool.self, forKey: .runNowAvailable)

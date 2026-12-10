@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   CheckCircleFilled,
+  ClockCircleOutlined,
   CloseCircleFilled,
   DesktopOutlined,
   LoadingOutlined,
@@ -12,6 +13,7 @@ import {
   agentRunIsOwn,
   agentShortName,
   subagentDuration,
+  subagentIsQueued,
   subagentRunFailed,
   subagentSessionSummary,
   type AgentMachineCount,
@@ -75,7 +77,8 @@ export function SessionAgentsStrip({
           onClick={() => reveal(run.toolUseId, run.runId)}
         >
           <RunGlyph
-            running={run.status === "RUNNING"}
+            running={run.status === "RUNNING" && !subagentIsQueued(run)}
+            queued={subagentIsQueued(run)}
             failed={subagentRunFailed(run)}
             stopped={run.status === "STOPPED"}
           />
@@ -109,7 +112,11 @@ export function SessionAgentsStrip({
         </Tooltip>
         <Spread summary={summary} parent={parent} />
         <span className="wt-spacer" />
-        {summary.running > 0 && <RunGlyph running failed={false} />}
+        {summary.running > 0 ? (
+          <RunGlyph running failed={false} />
+        ) : summary.queued > 0 ? (
+          <RunGlyph running={false} queued failed={false} />
+        ) : null}
         <button
           type="button"
           className="wt-expand"
@@ -131,8 +138,19 @@ export function SessionAgentsStrip({
   );
 }
 
-/** Running, failed, stopped or done, in the tool cards' own marks. */
-function RunGlyph({ running, failed, stopped = false }: { running: boolean; failed: boolean; stopped?: boolean }) {
+/** Running, queued, failed, stopped or done, in the tool cards' own marks. */
+function RunGlyph({
+  running,
+  queued = false,
+  failed,
+  stopped = false,
+}: {
+  running: boolean;
+  queued?: boolean;
+  failed: boolean;
+  stopped?: boolean;
+}) {
+  if (queued) return <ClockCircleOutlined className="chat-tool-status queued" aria-label="queued" />;
   if (running)
     return <LoadingOutlined spin className="chat-tool-status running" />;
   if (failed) return <CloseCircleFilled className="chat-tool-status err" />;
@@ -149,7 +167,7 @@ function Spread({
   parent?: AgentParent;
 }) {
   const current = summary.current;
-  if (summary.running > 0) {
+  if (summary.running > 0 || summary.queued > 0) {
     if (!current) return null;
     const label = agentModelLabel(current);
     return (
@@ -253,8 +271,14 @@ function RowFacts({ run }: { run: SubagentRunView }) {
         : `${run.changedFiles.length} files`
       : null;
   const duration = subagentDuration(run);
+  const queuedPos = subagentIsQueued(run)
+    ? run.slotWait.position != null
+      ? `#${run.slotWait.position} in queue`
+      : "queued"
+    : null;
   return (
     <span className="bg-shell-age ag-facts">
+      {queuedPos && <span className="chat-subagent-end-chip is-queued">{queuedPos}</span>}
       {run.workspaceName && <MachineFact text={run.workspaceName} />}
       {label && <AgentChip engine={run.engine} label={label} />}
       {run.readonly && <span className="ag-fact">Read-only</span>}
@@ -268,7 +292,7 @@ function RowFacts({ run }: { run: SubagentRunView }) {
 function spokenLine(summary: SubagentSessionSummary): string {
   const parts = [`Agents: ${summary.band}`];
   const current = summary.current;
-  if (summary.running > 0) {
+  if (summary.running > 0 || summary.queued > 0) {
     if (current?.workspaceName) parts.push(`on ${current.workspaceName}`);
   } else {
     if (summary.spread) {

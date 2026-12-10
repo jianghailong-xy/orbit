@@ -1,3 +1,4 @@
+import { toUuid } from '@orbit/shared';
 import { heldFilter } from '../common/session-release';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -51,6 +52,62 @@ export async function ownBackgroundJobSessionIds(
 export function sanitizeSubagentSlots(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) return 0;
   return Math.min(value, BACKGROUND_JOB_SESSIONS_MAX);
+}
+
+/** At most this many queued SubAgent run IDs are kept in FIFO order from one beat. */
+export const QUEUED_SUBAGENT_RUNS_MAX = 64;
+
+/**
+ * The queued SubAgent run IDs as stored on runner_presence: raw UUIDs in lower case, preserving the runner's
+ * FIFO order and deduplicating. Accepts either raw UUIDs or base62 public IDs; ignores any malformed entry so
+ * one bad ID never breaks a heartbeat.
+ */
+export function sanitizeQueuedSubagentRunIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of value) {
+    if (typeof raw !== 'string' || !raw) continue;
+    let uuid: string;
+    try {
+      uuid = toUuid(raw);
+    } catch {
+      continue;
+    }
+    if (!UUID_RE.test(uuid)) continue;
+    const normalized = uuid.toLowerCase();
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+    if (out.length >= QUEUED_SUBAGENT_RUNS_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * Of the queued SubAgent run IDs a heartbeat over HTTPS names, keep only those hosted by `runnerId`
+ * (either remote runs targeting it or local runs of sessions assigned to it), preserving the runner's
+ * FIFO order so another tenant's run ID can never be stored or notified.
+ */
+export async function ownQueuedSubagentRunIds(
+  prisma: Partial<Pick<PrismaService, 'subagentRun'>>,
+  runnerId: string,
+  ids: readonly string[],
+): Promise<string[]> {
+  if (ids.length === 0 || !prisma.subagentRun?.findMany) return [];
+  const rows = await prisma.subagentRun.findMany({
+    where: {
+      id: { in: [...ids] },
+      status: 'RUNNING',
+      OR: [
+        { targetRunnerId: runnerId },
+        { targetRunnerId: null, session: { assignedRunnerId: runnerId } },
+      ],
+    },
+    select: { id: true },
+  });
+  const allowed = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => allowed.has(id));
 }
 
 /** A runner as runningSessionCounts reads it: its liveness, and the presence row's holders. */

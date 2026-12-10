@@ -110,14 +110,17 @@ final class TaskOverPageWiringTests: XCTestCase {
         // The Mac floats it as the web's `.project-task-panel` card, its own top bar carrying ✕ (owner ruling H).
         let macPanel = try slice(panel, from: "#else", to: "#endif")
         XCTAssertFalse(macPanel.contains("closeButton"), "no Close strip of the Mac's own")
-        // After the project column's overlay, so the task floats over that column too.
-        let float = try slice(main, from: ".overlay(alignment: .topTrailing) {", to: ".onGeometryChange(for: CGFloat.self) { proxy in")
-        try assertInOrder(main, [".overlay(alignment: .trailing) {", "if let address = overlayProjectAddress {",
-                                 ".overlay(alignment: .topTrailing) {\n            if model.taskOverPageID != nil && !dockedTask {"],
-                          "the task's card draws over the project column")
-        try assertInOrder(float, ["if model.taskOverPageID != nil && !dockedTask {", "TaskOverPagePanel()",
-                                  ".frame(width: taskPanelWidth)", ".background { floatingPanelSurface }"],
-                          "a card clamp(460px, 52vw, 780px) wide at the window's right, floating")
+        // In the shared right-sidebar overlay, ahead of the project column (which it hides), so the task floats
+        // over that column too.
+        let float = try slice(main, from: "} else if openFilePreview == nil, overlayTask {",
+                              to: "} else if openFilePreview == nil, let address = overlayProjectAddress {")
+        try assertInOrder(float, ["MacRightSidebarOverlay(width: taskPanelWidth", "TaskOverPagePanel()"],
+                          "the full panel, a card clamp(460px, 52vw, 780px) wide at the window's right, floating")
+        XCTAssertFalse(float.contains("docked: true"), "over a page it is the web's panel, not the compact run card")
+        XCTAssertTrue(main.contains("let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask"),
+                      "the task's card draws over the project column")
+        // Docked by the web's rule: from a 1640-wide window, at 420 (owner ruling G).
+        XCTAssertTrue(main.contains("let autoWidth = TaskRunSidebarLayout.macWebColumnWidth(windowWidth: Double(proxy.frame(in: .global).maxX))"))
         let tasks = code(try source("Views/TasksView.swift"))
         XCTAssertTrue(tasks.contains("besideTable || (overPage && !docked)"),
                       "over a page the Mac draws the web panel's top bar, presses and Runs with chips")

@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Owner request · SECRET · 一张卡要多个 key · 效果图</title>
+<style>
+  :root { --border:#dee0e3; --t1:#1f2329; --t2:#646a73; --t3:#8f959e; --brand:#3370ff; --tint:#eaf1ff; --bborder:#bcd3ff; --warn:#c2710c; --warnbg:#fff6e8; --warnbd:#f5d7a8; --ok:#1f8a3b; --red:#d83931; }
+  body { margin:0; background:#f4f4f6; font:15px/1.55 "Inter","Noto Sans SC",sans-serif; color:#1d1d1f; }
+  .b-part { width:1440px; margin:0 auto; padding:36px 44px 40px; box-sizing:border-box; background:#fff; border-bottom:1px solid #e3e3e8; font:15px/1.6 "Inter","Noto Sans SC",sans-serif; }
+  h1 { font-size:26px; margin:0 0 6px; } h2 { font-size:20px; margin:0 0 14px; } h3 { font-size:16px; margin:0 0 8px; }
+  .b-sub { color:#6e6e73; margin:0 0 20px; }
+  .b-row { display:flex; gap:34px; align-items:flex-start; flex-wrap:wrap; }
+  .b-col { display:flex; flex-direction:column; gap:10px; }
+  .b-cap { font-size:14px; font-weight:700; margin:0 0 8px; }
+  .b-cap.old { color:#8e8e93; } .b-cap.new { color:var(--ok); }
+  .b-n { display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; border-radius:11px; background:#ff3b30; color:#fff; font-size:13px; font-weight:700; margin-right:4px; font-style:normal; }
+  .b-mk { position:absolute; z-index:9; right:-12px; }
+  .b-notes { margin-top:18px; display:grid; grid-template-columns:1fr 1fr; gap:8px 34px; font-size:14px; }
+  .b-notes p { margin:0; }
+  .b-mono { font-family:"JetBrains Mono","DejaVu Sans Mono",monospace; font-size:12.5px; }
+  .b-warn { border-left:4px solid #ff9f0a; background:#fff8ec; padding:10px 14px; border-radius:6px; margin-top:14px; font-size:14px; }
+  .b-code { background:#f6f8fa; border:1px solid #e1e4e8; border-radius:8px; padding:12px 14px; font:12.5px/1.55 "JetBrains Mono",monospace; white-space:pre; overflow:hidden; }
+  table.b-t { border-collapse:collapse; width:100%; font-size:14px; }
+  .b-t th, .b-t td { border:1px solid #e0e0e5; padding:8px 10px; vertical-align:top; text-align:left; }
+  .b-t th { background:#f6f6f8; } .b-t td.rec { background:#f1fbf3; }
+  .b-tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:8px; background:#34a853; color:#fff; margin-left:6px; }
+
+  /* ── iPhone frame ── */
+  .phone { width:393px; height:852px; border-radius:54px; border:10px solid #1c1c1e; background:#f2f2f7; position:relative; overflow:hidden; box-sizing:content-box; font-family:"Inter","Noto Sans SC",sans-serif; }
+  .phone.tall { height:1130px; }
+  .phone.and { border-radius:36px; background:#fef7ff; }
+  .ph-status { height:54px; display:flex; justify-content:space-between; align-items:flex-end; padding:0 34px 6px; font-size:15px; font-weight:600; }
+  .ph-nav { height:44px; display:flex; align-items:center; padding:0 16px; font-size:17px; font-weight:600; justify-content:center; position:relative; }
+  .ph-nav .bk { position:absolute; left:16px; color:#007aff; font-weight:400; font-size:22px; }
+  .and .ph-nav { justify-content:flex-start; padding-left:56px; font-size:20px; font-weight:500; }
+  .and .ph-nav .bk { color:#1d1b20; }
+  .ph-body { padding:6px 12px; }
+  .fold { position:absolute; left:0; right:0; top:852px; border-top:2px dashed #ff3b30; }
+  .fold span { position:absolute; left:8px; top:2px; font-size:11px; color:#ff3b30; background:#fff; padding:0 4px; }
+
+  /* card on iOS (OwnerRequestViews.swift, shared with macOS) */
+  .pc { background:#fff; border-radius:14px; overflow:visible; font-size:14.5px; color:#1c1c1e; margin-bottom:12px; position:relative; }
+  .and .pc { border-radius:16px; border:1px solid #e7e0ec; background:#fff; }
+  .pc-h { background:#fff4e5; border-radius:14px 14px 0 0; padding:7px 14px; font-size:12.5px; display:flex; gap:7px; align-items:center; color:#b25e00; font-weight:600; }
+  .and .pc-h { border-radius:16px 16px 0 0; }
+  .pc-h .age { margin-left:auto; color:#8a8a8e; font-weight:400; }
+  .pc-h .dot { width:7px; height:7px; border-radius:50%; background:#ff9500; }
+  .pc-b { padding:12px 14px 14px; display:flex; flex-direction:column; gap:10px; }
+  .pc-tr { display:flex; gap:8px; align-items:baseline; }
+  .pc-t { font-size:17px; font-weight:600; line-height:1.3; }
+  .pc-k { font-size:10px; font-weight:700; color:#8a8a8e; letter-spacing:.05em; border:1px solid #d1d1d6; border-radius:4px; padding:0 5px; white-space:nowrap; }
+  .pc-w { color:#3a3a3c; font-size:14px; line-height:1.45; }
+  .pc-w code, .pc code { font-family:"JetBrains Mono",monospace; font-size:12px; background:#f2f2f7; border-radius:4px; padding:0 3px; }
+  .facts { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-size:13px; }
+  .facts dt { color:#8a8a8e; } .facts dd { margin:0; }
+  .tchip { display:inline-block; background:rgba(0,122,255,.10); color:#007aff; border-radius:10px; padding:0 8px; font-size:12.5px; }
+  .and .tchip { background:#e8def8; color:#4a4458; }
+  .keys { display:flex; flex-direction:column; gap:0; border:1px solid #e5e5ea; border-radius:12px; position:relative; }
+  .and .keys { border-color:#e7e0ec; }
+  .key { padding:10px 12px; display:flex; flex-direction:column; gap:7px; position:relative; }
+  .key + .key { border-top:1px solid #e5e5ea; }
+  .key .nm { font-size:13.5px; font-weight:600; display:flex; gap:8px; align-items:baseline; }
+  .key .nm code { font-weight:400; color:#6e6e73; background:none; padding:0; }
+  .key .nm .ok { margin-left:auto; color:#34c759; font-size:13px; font-weight:600; }
+  .fld { border:1px solid #d1d1d6; border-radius:8px; height:32px; display:flex; align-items:center; padding:0 10px; font-size:14px; color:#c7c7cc; background:#fff; }
+  .fld.on { color:#1c1c1e; letter-spacing:2px; border-color:#007aff; box-shadow:0 0 0 2px rgba(0,122,255,.15); }
+  .fld.full { color:#1c1c1e; letter-spacing:2px; }
+  .and .fld { border-radius:4px; border-color:#79747e; height:40px; }
+  .and .fld.on { border:2px solid #6750a4; box-shadow:none; }
+  .saved { font-size:12.5px; color:#6e6e73; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .chip { border:1px solid #d1d1d6; border-radius:12px; padding:1px 9px; font-size:12.5px; color:#007aff; background:#fff; }
+  .and .chip { border-radius:8px; border-color:#79747e; color:#49454f; padding:3px 10px; }
+  .using { font-size:13px; display:flex; gap:10px; align-items:center; }
+  .using a { color:#007aff; } .and .using a { color:#6750a4; }
+  .tog { display:flex; align-items:center; gap:8px; font-size:12.5px; color:#3a3a3c; }
+  .tog .sw { width:34px; height:20px; border-radius:10px; background:#e9e9eb; position:relative; flex:none; }
+  .tog .sw::after { content:""; position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); }
+  .tog .sw.on { background:#34c759; } .tog .sw.on::after { left:16px; }
+  .and .tog .sw { width:40px; height:22px; border:2px solid #79747e; box-sizing:border-box; background:#e6e0e9; }
+  .and .tog .sw::after { width:10px; height:10px; top:4px; left:4px; background:#79747e; box-shadow:none; }
+  .notice { font-size:12.5px; color:#6e6e73; line-height:1.45; display:flex; gap:6px; }
+  .notice .lk { flex:none; }
+  .pbtn { display:block; text-align:center; padding:11px 0; border-radius:12px; font-size:16px; background:#e9e9ee; color:#007aff; }
+  .pbtn.pri { background:#007aff; color:#fff; font-weight:600; }
+  .pbtn.pri.dis { background:#b9d6fb; color:#fff; }
+  .and .pbtn { border-radius:20px; background:transparent; border:1px solid #79747e; color:#6750a4; font-weight:500; padding:9px 0; }
+  .and .pbtn.pri { background:#6750a4; color:#fff; border-color:#6750a4; }
+  .and .pbtn.pri.dis { background:#e3dfe7; border-color:#e3dfe7; color:#a8a3ad; }
+  .exits { display:flex; gap:14px; font-size:14px; color:#007aff; align-items:center; }
+  .exits .r { margin-left:auto; color:#007aff; }
+  .and .exits, .and .exits .r { color:#6750a4; }
+  .unans { font-size:12px; color:#6e6e73; border-top:1px dashed #d1d1d6; padding-top:8px; }
+  .way { font-size:13.5px; display:flex; gap:6px; align-items:center; }
+  .err { background:#fdecea; border:1px solid #f6c6c1; color:#a1251b; border-radius:10px; padding:8px 10px; font-size:13px; }
+  .err b { display:block; }
+  .pended { background:#fff; border-radius:14px; padding:12px 14px; display:flex; gap:10px; font-size:14px; margin-bottom:12px; }
+  .pended .ic { width:20px; height:20px; border-radius:50%; background:#34c759; color:#fff; font-size:12px; line-height:20px; text-align:center; flex:none; }
+  .pended .s { color:#6e6e73; font-size:12.5px; }
+  .asst { font-size:14px; color:#1c1c1e; line-height:1.5; margin:4px 4px 12px; }
+  .asst code { font-family:"JetBrains Mono",monospace; font-size:12px; background:#e5e5ea; border-radius:4px; padding:0 3px; }
+  .dim { opacity:.45; }
+
+  /* web */
+  .win { border:1px solid #d6d7da; border-radius:12px; overflow:hidden; background:#fff; box-shadow:0 6px 24px rgba(0,0,0,.07); position:relative; width:620px; }
+  .win-top { height:30px; background:#f3f4f6; border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 12px; gap:6px; }
+  .win-top i { width:11px; height:11px; border-radius:6px; background:#d0d2d6; display:inline-block; }
+  .pane-body { padding:16px 20px; background:#fff; font-size:13.5px; color:var(--t1); }
+  .web .pc { border:1px solid var(--warnbd); border-radius:12px; font-size:13.5px; }
+  .web .pc-h { background:var(--warnbg); border-bottom:1px solid var(--warnbd); border-radius:11px 11px 0 0; font-size:12px; color:var(--warn); }
+  .web .pc-h .dot { background:#e8890c; }
+  .web .pc-t { font-size:16px; }
+  .web .pc-w { color:var(--t2); font-size:13.5px; }
+  .web .facts { grid-template-columns:90px 1fr; font-size:12.5px; }
+  .web .facts dt { color:var(--t3); }
+  .web .tchip { border:1px solid var(--bborder); background:var(--tint); color:var(--brand); border-radius:6px; }
+  .web .keys { border-color:var(--border); border-radius:10px; background:#fafbfc; }
+  .web .key + .key { border-top-color:var(--border); }
+  .web .fld { border-color:#c9cdd4; border-radius:6px; height:30px; }
+  .web .chip { border-color:var(--bborder); background:var(--tint); color:var(--brand); border-radius:6px; }
+  .web .cb { width:14px; height:14px; border:1px solid #c9cdd4; border-radius:3px; display:inline-block; background:#fff; flex:none; }
+  .web .acts { display:flex; align-items:center; gap:14px; }
+  .web .btn { font-size:13px; border:1px solid var(--border); border-radius:8px; padding:5px 14px; background:#fff; color:var(--t1); white-space:nowrap; }
+  .web .btn.pri { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:500; }
+  .web .lnk { color:var(--brand); font-size:13px; } .web .lnk.g { color:var(--t2); }
+
+  /* macOS */
+  .mac { border:1px solid #cfd0d4; border-radius:12px; overflow:hidden; background:#fff; box-shadow:0 10px 30px rgba(0,0,0,.10); width:640px; position:relative; }
+  .mac-top { height:38px; background:#ececee; border-bottom:1px solid #d6d6da; display:flex; align-items:center; padding:0 14px; gap:7px; font-size:13px; font-weight:600; color:#3a3a3c; }
+  .mac-top i { width:12px; height:12px; border-radius:6px; display:inline-block; }
+  .mac-main { padding:16px 20px; }
+  .mac .pc { border:1px solid #e0e0e4; border-radius:10px; font-size:13px; }
+  .mac .pc-t { font-size:15px; }
+  .mac .pc-w { font-size:13px; }
+  .mac .facts { font-size:12px; }
+  .mac .fld { height:24px; border-radius:5px; font-size:13px; }
+  .mac .cb { width:14px; height:14px; border:1px solid #b0b0b5; border-radius:3px; display:inline-block; background:#fff; flex:none; }
+  .mac .macbtns { display:flex; gap:8px; align-items:center; }
+  .mac .mb { font-size:13px; border:1px solid #c7c7cc; border-radius:6px; padding:3px 12px; background:#fff; }
+  .mac .mb.pri { background:#0a66ff; border-color:#0a66ff; color:#fff; font-weight:600; }
+  .mac .exits { font-size:13px; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Owner request · SECRET：一张卡要多个 key</h1>
+  <p class="b-sub">12-09 你遇到的：Cloudflare R2 要 <span class="b-mono">R2_ACCESS_KEY_ID</span> + <span class="b-mono">R2_SECRET_ACCESS_KEY</span>，agent 只能发两张卡，各自 Provide / Decline / Remind，答两次，还可能一张给了一张拒了。改成：<b>一张卡、两个输入、一个 Provide、一个 Decline</b>。iOS 是布局基准；文案全英文。</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap old">① 今天：两张卡</p>
+      <div class="phone" id="ph-today"></div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap new">② 新：一张卡，空</p>
+      <div class="phone tall" id="ph-empty"></div>
+    </div>
+    <div class="b-col" style="width:440px">
+      <p class="b-cap">要点</p>
+      <div class="b-notes" style="grid-template-columns:1fr; margin-top:0">
+        <p><i class="b-n">1</i>标题 / why / Holding up 和今天一样，是 agent 写的。</p>
+        <p><i class="b-n">2</i><b>Delivered to</b> 一行列出所有 key：同一台 runner（agent 选不了，取自发起会话），各 key 的 env var（或文件路径）。</p>
+        <p><i class="b-n">3</i><b>Removed</b> 一行，覆盖全部 key：任务 / 会话结束，或 7 天，同一条规则。</p>
+        <p><i class="b-n">4</i>每个 key 一块：agent 给的名字（如 “Access key ID”）+ 变量名；自己的输入框、<b>Use saved</b> chips、<b>Save to my account secrets</b> 开关（默认关，§9 决定 3）。打开开关才出现 “Name to save it under”，默认填 key 的名字。</p>
+        <p><i class="b-n">5</i>锁的那句说明只出现一次，写成复数（“these keys”）。</p>
+        <p><i class="b-n">6</i><b>Provide 2 keys</b>：每个 key 都有值（输入或 Use saved）才可点；一个 <b>Decline…</b> 拒整张卡，理由只写一次；Remind me later 也只有一个。</p>
+        <p>iOS 今天 Use saved 是按钮行里的一个 “Use saved <i>label</i>” 按钮（只给第一个已存 secret）。多 key 卡里改成每个 key 下面一排 chips，和 web 一致。<b>单 key 卡保持今天的样子</b>（见“待定”A）。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>iOS：填写 → 送出 → 结果</h2>
+  <div class="b-row">
+    <div class="b-col"><p class="b-cap">③ 填了一个：Provide 仍灰</p><div class="phone" id="ph-half"></div></div>
+    <div class="b-col"><p class="b-cap">④ 都有值（一个用已存的）：可点</p><div class="phone" id="ph-ready"></div></div>
+    <div class="b-col"><p class="b-cap">⑤ 送达中 / runner 离线</p><div class="phone" id="ph-way"></div></div>
+  </div>
+  <div class="b-row" style="margin-top:28px">
+    <div class="b-col"><p class="b-cap">⑥ 有一个没送到：两个都不算送达</p><div class="phone" id="ph-fail"></div></div>
+    <div class="b-col"><p class="b-cap">⑦ 送达后：一行收起；agent 收到一个回合</p><div class="phone" id="ph-done"></div></div>
+    <div class="b-col" style="width:440px">
+      <div class="b-notes" style="grid-template-columns:1fr; margin-top:34px">
+        <p><b>③</b> 输入框打字时每个 key 独立；已填的 key 名字右侧出现 ✓。按钮写明数量：<b>Provide 2 keys</b>。</p>
+        <p><b>④</b> 第二个 key 点了 chip “r2-backup-secret”：输入框换成 “Using saved … · Enter a key instead”，和今天单 key 卡一样。</p>
+        <p><b>⑤</b> 一次送出所有 key；卡上只说一句 “2 keys are on their way to HPC.”，按钮变 Cancel（一起撤回）。</p>
+        <p><b>⑥ 全有或全无。</b>runner 写不进其中一个（例如文件路径已存在），服务器把这次的全部 key 都撤掉（已取走的那个让 runner 删除），请求保持 PENDING，卡回到输入态，红条说哪个 key 失败、为什么。agent 什么都听不到，不会拿到一半。</p>
+        <p><b>⑦</b> 只有<b>每个</b> key 都被 runner 确认，请求才 DONE，agent 才收到一个回合（只有变量名，没有值）。收起行列出全部变量名；Revoke 一次撤回全部。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>web · macOS · Android（状态 ④：都有值）</h2>
+  <div class="b-row">
+    <div class="b-col"><p class="b-cap">web（OwnerRequestCard）</p><div class="win" id="web"></div></div>
+    <div class="b-col"><p class="b-cap">macOS（与 iOS 同一份 SwiftUI，按钮一行）</p><div class="mac" id="mac"></div></div>
+  </div>
+  <div class="b-row" style="margin-top:28px">
+    <div class="b-col"><p class="b-cap">Android（Material 3，同 iOS 结构）</p><div class="phone and" id="ph-and"></div></div>
+    <div class="b-col" style="width:760px">
+      <div class="b-notes" style="grid-template-columns:1fr; margin-top:34px">
+        <p>四端同一结构：facts（Delivered to / Removed）→ key 列表（每个 key 一块）→ 一句锁说明 → 一组按钮。不新造外观：输入框、chips、开关、Alert 都是各端今天单 key 卡已有的组件。</p>
+        <p>web：每个 key 的 “Save to my account secrets for later runs” 是今天的 Checkbox；macOS 是 checkbox 样式的 Toggle；iOS / Android 是开关。</p>
+        <p>翻译：卡片翻译开着时，每个 key 的名字（“Access key ID”）和标题 / why 一起翻译；变量名、路径不翻。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-4">
+  <h2>agent 怎么发、服务器怎么送</h2>
+  <div class="b-row" style="gap:28px">
+    <div style="width:640px">
+      <h3>发起（request_owner_action）</h3>
+      <div class="b-code">request_owner_action({
+  kind: "SECRET",
+  title: "Cloudflare R2 keys for the backup bucket",
+  why: "The nightly backup uploads to R2 …",
+  secretSpecs: [
+    { name: "Access key ID",     envVar: "R2_ACCESS_KEY_ID" },
+    { name: "Secret access key", envVar: "R2_SECRET_ACCESS_KEY" }
+  ]
+})</div>
+      <p style="font-size:14px">旧的 <span class="b-mono">secretSpec: {…}</span> 照旧可用，等于只有一项的 secretSpecs。拒绝（400，说明原因）：两个都给；名字 / envVar / filePath 重复；某项写了别的 runnerId；超过 8 个 key；每项仍要恰好一个 envVar 或 filePath，保留名规则不变。</p>
+      <h3>agent 用的时候</h3>
+      <div class="b-code">orbit secret exec R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY -- rclone sync …</div>
+      <p style="font-size:14px">一条命令拿到两个变量（见待定 C）；输出照旧逐值擦除。值从不进对话、请求回读、日志。</p>
+      <h3>tool 说明与 guide</h3>
+      <p style="font-size:14px">request_owner_action 的说明和 <span class="b-mono">guide</span> 里加一句：成对的凭据（access key ID + secret）用一个请求、<span class="b-mono">secretSpecs</span> 列出全部，不要发两张卡。</p>
+    </div>
+    <div style="width:680px">
+      <h3>送达：全有或全无</h3>
+      <table class="b-t">
+        <tr><th>步骤</th><th>做什么</th></tr>
+        <tr><td>Provide</td><td>一个请求体带全部值：<span class="b-mono">{ keys: [{ name, value | savedSecretId, saveAs? }, …] }</span>。一个事务里：每个 key 一行 grant（同一 runner、同一会话/任务、同一 7 天到期），缺任何一个就整体 400，什么都不存。旧的 <span class="b-mono">{ value }</span> 只对单 key 请求有效。</td></tr>
+        <tr><td>runner 取</td><td>不变：每个 grant 各取各的。</td></tr>
+        <tr><td>runner 确认</td><td>一个 key 确认时，若同卡还有 key 没确认，它记为“已送达、等同伴”，runner 还不能用（<span class="b-mono">orbit secret exec</span> 回 “still being delivered”）。<b>最后一个</b>确认时，同一事务把全部变为 ACTIVE、请求 DONE、排一个回合给 agent。</td></tr>
+        <tr><td>任一失败</td><td>同一事务：本卡全部 grant 结束、密文删除；已被取走的进 REMOVING，runner 下次心跳删掉；请求保持 PENDING，卡回输入态，红条写哪个 key 失败。</td></tr>
+        <tr><td>移除</td><td>任务 / 会话结束、7 天、Revoke、agent release：都按请求一起结束全部 key（同一个 LIVE 谓词，所有 key 的范围相同）。</td></tr>
+      </table>
+      <div class="b-warn">旧版 iOS / macOS / Android 遇到多 key 卡：卡上只看得到第一个 key；它送出的单个 <span class="b-mono">{ value }</span> 会被拒绝并提示 “This request asks for 2 keys; update Orbit to answer it, or answer it on the web.”，不会只送一半。</div>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-5">
+  <h2>待定 · 要你拍板</h2>
+  <table class="b-t">
+    <tr><th style="width:150px">问题</th><th>方案 A</th><th>方案 B</th></tr>
+    <tr><td><b>A. 单 key 卡</b></td>
+      <td class="rec">保持今天的样子（iOS 的 “Use saved …” 仍在按钮行），多 key 卡才用 key 列表 + chips。<span class="b-tag">推荐</span><br>验收要求“老方式发的单 key 请求不变”，改动面也最小。</td>
+      <td>单 key 卡也改成 key 列表（一项），四端统一成 chips。看起来更一致，但要改单 key 卡的截图和测试。</td></tr>
+    <tr><td><b>B. 送达确认</b></td>
+      <td class="rec">每个 key 一行 grant，服务器在最后一个确认时一起生效；先到的 key 等同伴（最多多等一次心跳，约 30 s）。<span class="b-tag">推荐</span><br>runner 的取 / 存 / 删逻辑不动，老 runner 也安全（等待中的 key 一直不可用）。</td>
+      <td>一行 grant 装一组值，runner 一次写入全部再确认。真正一步到位，但 runner 的账本、文件写入、删除都要改成“组”，老 runner 不认识。</td></tr>
+    <tr><td><b>C. agent 怎么同时用两个</b></td>
+      <td class="rec"><span class="b-mono">orbit secret exec A B -- cmd</span>：一条命令可以给多个名字。<span class="b-tag">推荐</span></td>
+      <td>不改 CLI，嵌套：<span class="b-mono">orbit secret exec A -- orbit secret exec B -- cmd</span>。能用，但 agent 容易写错。</td></tr>
+  </table>
+  <h3 style="margin-top:22px">落地（按代价排）</h3>
+  <p style="font-size:14px">1. 服务器：secretSpecs 校验、存储（迁移：grant 由“每请求一行”改为“每请求每 key 一行”）、Provide / 确认 / 失败 / 移除按请求成组，测试覆盖全有或全无、会话结束移除两个、值不出现在回读与日志。2. runner：<span class="b-mono">orbit secret exec</span> 多名字；MCP 说明与 guide。3. web 卡。4. iOS + macOS（同一份 SwiftUI + OrbitKit）。5. Android。6. 四端截图对照本板。</p>
+</section>
+
+<script>
+const ACCESS = { label:'Access key ID', env:'R2_ACCESS_KEY_ID' };
+const SECRET = { label:'Secret access key', env:'R2_SECRET_ACCESS_KEY' };
+const mk = (n) => `<i class="b-n b-mk" style="top:-6px">${n}</i>`;
+const head = (age='Asked 2m ago') => `<div class="pc-h"><span class="dot"></span>Waiting on you<span class="age">${age}</span></div>`;
+const title = (t='Cloudflare R2 keys for the backup bucket') => `<div class="pc-tr"><div class="pc-t">${t}</div><span class="pc-k">SECRET</span></div>`;
+const WHY = `<div class="pc-w">The nightly backup uploads to R2. I need the access key ID and its secret to run <code>rclone sync</code> against <code>orbit-backups</code>.</div>`;
+const facts = (marks, envs=[ACCESS.env, SECRET.env]) => `<div style="position:relative">${marks ? mk(2) : ''}<dl class="facts">
+  <dt>Holding up</dt><dd><span class="tchip">Nightly backup to R2</span></dd>
+  <dt>Delivered to</dt><dd>Runner <b>HPC</b> as ${envs.map(e => `<code>${e}</code>`).join(', ')}</dd>
+  <dt>Removed</dt><dd style="position:relative">${marks ? '<i class="b-n b-mk" style="top:-2px;right:-26px">3</i>' : ''}When the task ends, or after 7 days</dd></dl></div>`;
+// state: '' empty, 'typing', 'full', 'saved'
+function key(k, state, opts={}) {
+  const ok = state === 'full' || state === 'saved' ? '<span class="ok">✓</span>' : '';
+  const save = opts.web || opts.mac
+    ? `<div class="tog"><span class="cb"></span>Save to my account secrets for later runs</div>`
+    : `<div class="tog"><span class="sw"></span>Save to my account secrets for later runs</div>`;
+  const body = state === 'saved'
+    ? `<div class="using">Using saved “r2-backup-secret” <a>Enter a key instead</a></div>`
+    : `<div class="fld ${state === 'typing' ? 'on' : state === 'full' ? 'full' : ''}">${state === 'typing' || state === 'full' ? '••••••••••••••••••••' : 'Paste the key'}</div>
+       <div class="saved">Use saved: <span class="chip">r2-backup-id</span><span class="chip">r2-backup-secret</span><span class="chip">openai</span></div>
+       ${save}`;
+  return `<div class="key">${opts.mark ? mk(opts.mark) : ''}<div class="nm">${k.label} <code>${k.env}</code>${ok}</div>${body}</div>`;
+}
+const NOTICE = `<div class="notice"><span class="lk">🔒</span><span>Goes straight to HPC. Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them. Use keys you can revoke.</span></div>`;
+function iosActions(enabled, marks) {
+  return `<div style="position:relative">${marks ? mk(6) : ''}<div class="pbtn pri ${enabled ? '' : 'dis'}">Provide 2 keys</div><div class="pbtn" style="margin-top:8px">Chat about this</div></div>
+  <div class="exits"><span>Decline…</span><span class="r">Remind me later ⌄</span></div>`;
+}
+const UNANS = `<div class="unans"><b>If nobody answers:</b> tonight’s backup is skipped.</div>`;
+function multiCard(s1, s2, enabled, marks=false) {
+  return `<div class="pc">${head()}<div class="pc-b" style="position:relative">${marks ? '<i class="b-n b-mk" style="top:4px">1</i>' : ''}${title()}${WHY}${facts(marks)}
+  <div class="keys">${key(ACCESS, s1, { mark: marks ? 4 : 0 })}${key(SECRET, s2)}</div>
+  <div style="position:relative">${marks ? mk(5) : ''}${NOTICE}</div>${iosActions(enabled, marks)}${UNANS}</div></div>`;
+}
+const chrome = (title='Backup to R2') => `<div class="ph-status"><span>9:41</span><span>●●● ▮</span></div><div class="ph-nav"><span class="bk">‹</span>${title}</div>`;
+const asst = `<div class="asst">I’ll set up the nightly upload. It needs your R2 credentials, so I’ve asked for them below.</div>`;
+function phone(id, inner, opts={}) {
+  document.getElementById(id).innerHTML = chrome() + `<div class="ph-body">${inner}</div>` + (opts.fold ? '<div class="fold"><span>iPhone 17 Pro 一屏</span></div>' : '');
+}
+
+// ① today: two cards
+function singleCard(k, short) {
+  return `<div class="pc">${head(short ? 'Asked 2m ago' : 'Asked 2m ago')}<div class="pc-b">${title(k === ACCESS ? 'R2 access key ID' : 'R2 secret access key')}
+  <div class="pc-w">${k === ACCESS ? 'Needed for the nightly upload to R2.' : 'The secret for the key ID above.'}</div>
+  <dl class="facts"><dt>Delivered to</dt><dd>Runner <b>HPC</b> as <code>${k.env}</code></dd><dt>Removed</dt><dd>When the task ends, or after 7 days</dd></dl>
+  <div class="nm" style="font-size:13.5px;font-weight:600">${k.label}</div><div class="fld">Paste the key</div>
+  <div class="pbtns" style="display:flex;gap:8px"><div class="pbtn pri dis" style="flex:1">Provide key</div><div class="pbtn" style="flex:1">Use saved openai</div></div>
+  <div class="exits"><span>Decline…</span><span class="r">Remind me later ⌄</span></div></div></div>`;
+}
+phone('ph-today', asst + singleCard(ACCESS) + singleCard(SECRET));
+phone('ph-empty', asst + multiCard('', '', false, true), { fold: true });
+document.querySelector('#ph-empty .ph-body').style.paddingBottom = '0';
+phone('ph-half', multiCard('typing', '', false).replace(/<div class="pc-w">[\s\S]*?<\/div>/, ''));
+phone('ph-ready', multiCard('full', 'saved', true).replace(/<div class="pc-w">[\s\S]*?<\/div>/, ''));
+
+// ⑤ on its way
+phone('ph-way', asst + `<div class="pc">${head()}<div class="pc-b">${title()}${WHY}${facts(false)}
+  <div class="way">🕘 2 keys are on their way to HPC.</div>
+  <div class="notice">HPC is offline. Orbit will deliver these when it comes back, until Dec 16, 10:30.</div>
+  <div class="pbtn">Cancel</div><div class="exits"><span>Decline…</span><span class="r">Remind me later ⌄</span></div></div></div>`);
+
+// ⑥ failed
+phone('ph-fail', `<div class="pc">${head()}<div class="pc-b">${title()}${facts(false)}
+  <div class="err"><b>R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered</b>The runner could not hold the key. Enter both again.</div>
+  <div class="keys">${key(ACCESS, '')}${key(SECRET, '')}</div>${NOTICE}${iosActions(false, false)}</div></div>`);
+
+// ⑦ done
+phone('ph-done', asst + `<div class="pended"><span class="ic">✓</span><div><div><b>Cloudflare R2 keys for the backup bucket</b></div>
+  <div class="s">Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY · by you · 10:32</div>
+  <div class="s">In use until the task ends, or Dec 16, 10:32 · <span style="color:#007aff">Revoke</span></div></div></div>
+  <div class="asst">Thanks, both keys are on HPC. Running <code>orbit secret exec R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY -- rclone sync …</code></div>`);
+
+// web
+document.getElementById('web').innerHTML = `<div class="win-top"><i></i><i></i><i></i></div><div class="pane-body web">
+  <div class="pc">${head()}<div class="pc-b">${title()}${WHY}${facts(false)}
+  <div class="keys">${key(ACCESS, 'full', { web:true })}${key(SECRET, 'saved', { web:true })}</div>${NOTICE}
+  <div class="acts"><span class="btn pri">Provide 2 keys</span><span class="btn">Chat about this</span><span class="lnk g">Decline…</span><span class="lnk g">Remind me later ⌄</span></div>
+  ${UNANS}</div></div></div>`;
+
+// mac
+document.getElementById('mac').innerHTML = `<div class="mac-top"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span style="margin-left:14px">Backup to R2</span></div><div class="mac-main">
+  <div class="pc">${head()}<div class="pc-b">${title()}${WHY}${facts(false)}
+  <div class="keys">${key(ACCESS, 'full', { mac:true })}${key(SECRET, 'saved', { mac:true })}</div>${NOTICE}
+  <div class="macbtns"><span class="mb pri">Provide 2 keys</span><span class="mb">Chat about this</span></div>
+  <div class="exits"><span>Decline…</span><span class="r">Remind me later ⌄</span></div>${UNANS}</div></div></div>`;
+
+// android
+document.getElementById('ph-and').innerHTML = `<div class="ph-status"><span>9:41</span><span>▾ ▮</span></div><div class="ph-nav"><span class="bk">←</span>Backup to R2</div>
+  <div class="ph-body">${multiCard('full', 'saved', true).replace(/<div class="pc-w">[\s\S]*?<\/div>/, '')}</div>`;
+</script>
+</body>
+</html>

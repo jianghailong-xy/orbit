@@ -443,6 +443,12 @@ public final class APIClient: @unchecked Sendable {
         try await get("sessions/\(sessionID)/subagents")
     }
 
+    /// Stop a queued or running SubAgent run of this session (POST /sessions/:id/subagents/:runId/stop).
+    public func stopSubagentRun(sessionID: String, runID: String) async throws {
+        _ = try await send(makeRequest("sessions/\(sessionID)/subagents/\(runID)/stop",
+                                       method: "POST", body: Optional<Empty>.none))
+    }
+
     /// The session's Orbit workflows, oldest first (GET /sessions/:id/workflows): what each
     /// `mcp__orbit__workflow` call's block shows — its phases, counts, cost and how it ended.
     public func sessionWorkflows(sessionID: String) async throws -> [WorkflowRunView] {
@@ -545,6 +551,21 @@ public final class APIClient: @unchecked Sendable {
     /// Every sandbox this account has had, newest first, a deleted one included (Settings → Sandboxes, §9).
     public func accountSandboxes() async throws -> [AccountSandbox] {
         try await get("sandboxes/account")
+    }
+
+    /// Cursor-paginated account sandboxes (`GET /sandboxes/account/page`, Settings → Sandboxes, §9).
+    public func accountSandboxesPage(
+        cursor: String? = nil,
+        limit: Int? = nil,
+        scope: String? = nil,
+        month: String? = nil
+    ) async throws -> AccountSandboxPage {
+        var query: [URLQueryItem] = []
+        if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+        if let scope, !scope.isEmpty { query.append(URLQueryItem(name: "scope", value: scope)) }
+        if let month, !month.isEmpty { query.append(URLQueryItem(name: "month", value: month)) }
+        return try await get("sandboxes/account/page", query: query)
     }
 
     /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).

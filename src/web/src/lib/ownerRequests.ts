@@ -60,6 +60,13 @@ export interface OwnerRequestSecretSpec {
   filePath?: string;
 }
 
+/** One key of a SECRET request: its label and where it goes. A request asking for several lists them in `secretSpecs`. */
+export interface OwnerRequestSecretKey {
+  name: string;
+  envVar?: string;
+  filePath?: string;
+}
+
 export type OwnerRequestSecretGrantState = 'PENDING_DELIVERY' | 'ACTIVE' | 'REMOVING' | 'REMOVED';
 
 /** The request's latest secret grant: where the key it delivered stands. Never the value or anything derived from it. */
@@ -73,6 +80,10 @@ export interface OwnerRequestSecretGrant {
   removalNote: string | null;
   runnerOnline: boolean;
   runnerLastSeenAt: string | null;
+  /** How many keys the owner entered: one grant per key, moving together. Absent from an older server. */
+  keyCount?: number;
+  /** A multi-key request whose delivery failed: the env var or path of the key that did not reach the runner. */
+  failedKey?: string | null;
 }
 
 /** A saved account secret, by label only: no route returns a value. */
@@ -95,6 +106,8 @@ export interface OwnerRequest {
   recommendedOption: number | null;
   steps: OwnerRequestStep[] | null;
   secretSpec: OwnerRequestSecretSpec | null;
+  /** SECRET: every key the request asks for, the first being `secretSpec`. More than one draws the multi-key card. */
+  secretSpecs?: OwnerRequestSecretKey[] | null;
   /** SECRET: what ends the key (design §6.1) — its task, or, for a session with no task, the session. */
   secretScope?: 'TASK' | 'SESSION';
   secretGrant: OwnerRequestSecretGrant | null;
@@ -132,6 +145,11 @@ export interface OwnerRequest {
   /** The agent-written fields in the owner's language (Settings › Translation); null or absent until translated. */
   translation?: OwnerCardTranslation | null;
   createdAt: string;
+}
+
+/** The keys of a SECRET request that asks for several; null for a single-key one, which keeps its own card. */
+export function multiSecretKeys(request: Pick<OwnerRequest, 'kind' | 'secretSpecs'>): OwnerRequestSecretKey[] | null {
+  return request.kind === 'SECRET' && request.secretSpecs && request.secretSpecs.length > 1 ? request.secretSpecs : null;
 }
 
 export const WAITING_ON_YOU = 'Waiting on you';

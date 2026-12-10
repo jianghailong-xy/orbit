@@ -80,6 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import io.orbitd.android.ui.OrbitDropdownMenu
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessionId: String, session: SessionState?, target: DraftTarget? = null, focusRequest: Int = 0,
     seedDetail: JsonObject? = null,
@@ -389,9 +390,10 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
                     open = { preview = it }, remove = { model.removeAttachment(it.id) })
                 // Settings › Translation (6A): while it is on, the box says which way its words go — "Chinese → English" —
-                // and the tag opens Settings › Sessions, where the switch and the language are. Like the placeholder, it
-                // shows only while the box is empty, so typed text gets the whole width. A suggestion on offer takes the line
-                // instead (docs/mocks/prompt-suggestion-room), unless the tag is warning that translation is unavailable.
+                // tapping it focuses the input box instead of jumping away, and long-pressing opens Settings › Sessions,
+                // where the switch and the language are. Like the placeholder, it shows only while the box is empty, so
+                // typed text gets the whole width. A suggestion on offer takes the line instead
+                // (docs/mocks/prompt-suggestion-room), unless the tag is warning that translation is unavailable.
                 val tag = translation.takeIf { it.on && field.text.isEmpty() && (suggestion == null || translationUnavailable) }
                 // Give the input row finite height directly (no outer verticalScroll) so BasicTextField expands freely up to
                 // maxLines and uses its own cursor-tracking vertical scroll whenever space is tight.
@@ -441,7 +443,11 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         Text(io.orbitd.android.translation.TranslationFailureCopy.composerTag(on.language, on.agentLanguage, translationUnavailable),
                             Modifier.padding(start = 8.dp, top = 1.dp).testTag("composer-translation-tag")
                             .clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .then(if (openTranslationSettings != null) Modifier.clickable(role = Role.Button, onClick = openTranslationSettings) else Modifier)
+                            .combinedClickable(
+                                onClick = { if (state.loaded && !handingOver) focusField() },
+                                onLongClick = openTranslationSettings,
+                                onLongClickLabel = if (openTranslationSettings != null) "Open Translation settings" else null,
+                            )
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (translationUnavailable) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant)

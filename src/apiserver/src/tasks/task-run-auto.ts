@@ -134,11 +134,15 @@ export function claudeRunAutoRefusal(
 
 /**
  * For a Claude Code run on its own sign-in that names no model: the model to create it on instead of a
- * runner default that has no Auto, or null when the default has Auto. The first model with Auto in the
- * runner's catalogue, which lists them in the runner's preference order; null too when there is none,
- * which a start has already refused (claudeRunAutoRefusal).
+ * default (the project coordinator's model when inherited, else the runner's default) that has no Auto,
+ * or null when that default has Auto. The first model with Auto in the runner's catalogue, which lists
+ * them in the runner's preference order; null too when there is none, which a start has already refused
+ * (claudeRunAutoRefusal).
  */
-export function autoModelForUnpinnedRun(runner: TaskRunAutoRunner | null): string | null {
-  if (hasAuto(claimedModel(null, runner), runner)) return null;
+export function autoModelForUnpinnedRun(
+  runner: TaskRunAutoRunner | null,
+  defaultModel: string | null = null,
+): string | null {
+  if (hasAuto(claimedModel(defaultModel, runner), runner)) return null;
   return autoModelsOn(runner)[0] ?? null;
 }

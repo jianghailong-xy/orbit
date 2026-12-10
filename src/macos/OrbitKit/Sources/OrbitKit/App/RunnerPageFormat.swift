@@ -1326,6 +1326,14 @@ public enum RunnerPageFormat {
         return formatDate(at, "EEE, MMM d", timeZone) + " at " + time
     }
 
+    /// Short reset clock for an account row under Plan usage (web `resetsShort`): `10:59 AM` today,
+    /// `Oct 2` on another day.
+    public static func resetsShort(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
+        guard let at = RelativeTime.parse(iso) else { return nil }
+        if sameDay(at, now, timeZone) { return formatDate(at, "h:mm a", timeZone) }
+        return formatDate(at, "MMM d", timeZone)
+    }
+
     /// Under a quota window's gauge: `Resets 10:59 AM`.
     public static func resetsLine(_ row: PlanUsageRow, now: Date, timeZone: TimeZone = .current) -> String? {
         row.window.resetsAt.flatMap { resetsWhen($0, now: now, timeZone: timeZone) }.map { "Resets \($0)" }

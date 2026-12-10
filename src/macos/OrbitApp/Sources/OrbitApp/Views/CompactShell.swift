@@ -368,6 +368,15 @@ private struct CompactSections: View {
                             // it, at its bottom: back returns to the page.
                             case .landings(let projectID):
                                 ProjectLandingsWindowView(projectID: projectID)
+                            // A coordinator conversation opened directly by the drawer's project
+                            // row: leads like a drawer destination with the drawer's hamburger and
+                            // edge-swipe, while the bar's project button opens its sessions sheet.
+                            case .console(let sessionID, .projectDestination):
+                                AgentConsolePage(sessionID: sessionID)
+                                    .environment(\.opensPagesOverConsole, true)
+                                    .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }
+                                    .navigationBarBackButtonHidden()
+                                    .drawerToggle(open: openDrawer)
                             // The one place the phone's console is told that what it opens goes on
                             // this stack (`opensPagesOverConsole`): its links, its Watching card, its
                             // Tasks created here card — so the back swipe returns to the conversation
@@ -1219,7 +1228,7 @@ struct NavigationDrawer: View {
     }
 
     /// The open projects, closing the rail: those waiting on the reader first, then by the most
-    /// recent task activity. Tapping one opens its sessions page. Hidden until the index has loaded. A row is
+    /// recent task activity. Tapping one opens its coordinator conversation. Hidden until the index has loaded. A row is
     /// drawn in the Workspace rows' grammar — the title leads, flush with the group label as the
     /// Recents rows were, and state takes the one trailing slot with the Workspace rows' own marks —
     /// so the rail keeps a single column for state instead of one on each side.
@@ -1234,8 +1243,8 @@ struct NavigationDrawer: View {
         }
     }
 
-    /// Opens the project's sessions page, and is selected while that page — from this row or a
-    /// session list's project row — or one pushed over it is showing.
+    /// Opens the project's coordinator conversation, and is selected while that project's
+    /// destination — or a page pushed over it — is showing.
     private func projectRow(_ project: ProjectSummary) -> some View {
         let selected = model.drawerDestination == .project(projectID: project.id)
         return Button {

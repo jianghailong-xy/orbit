@@ -244,6 +244,11 @@ public extension OwnerRequest {
             s.text = OwnerCardTranslations.over(s.text, OwnerCardTranslations.at(t.steps, i)?.text)
             return s
         }
+        r.secretSpecs = secretSpecs?.enumerated().map { i, key in
+            var key = key
+            key.name = OwnerCardTranslations.over(key.name, OwnerCardTranslations.at(t.secretKeys, i)?.name)
+            return key
+        }
         return r
     }
 

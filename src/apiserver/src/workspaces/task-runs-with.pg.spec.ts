@@ -94,7 +94,7 @@ test('task runsWith and orbit status say what dispatch starts the task on', {
     clock += 1_000;
     await prisma.session.update({ where: { id }, data: { createdAt: new Date(clock) } });
   }
-  async function task(title: string, projectId: string | null, pin: { engine?: string; provider?: string } = {}) {
+  async function task(title: string, projectId: string | null, pin: { engine?: string; provider?: string; model?: string } = {}) {
     return (await prisma.task.create({
       data: {
         ownerId, title, creatorType: CreatorType.USER, creatorId: ownerId, assigneeId: workspaceId,
@@ -112,7 +112,7 @@ test('task runsWith and orbit status say what dispatch starts the task on', {
   async function dispatched(taskId: string) {
     const answer = await tasks.execute(ownerId, taskId) as { ok: boolean; sessionId?: string };
     assert.equal(answer.ok, true, `the run was refused: ${JSON.stringify(answer)}`);
-    return prisma.session.findUniqueOrThrow({ where: { id: answer.sessionId! }, select: { engine: true, provider: true } });
+    return prisma.session.findUniqueOrThrow({ where: { id: answer.sessionId! }, select: { engine: true, provider: true, model: true } });
   }
   /** Smart model selection's baseline for the same task. */
   async function routingBaseline(taskId: string) {
@@ -121,52 +121,61 @@ test('task runsWith and orbit status say what dispatch starts the task on', {
       const subject = await prisma.task.findUniqueOrThrow({ where: { id: taskId } });
       const route = routeOfPlan(await planTaskRunRoute(taskRouteReads(db, ownerId), subject, { id: workspaceId, runnerId }, 'go'));
       assert.ok(route, 'routing is on, so a route is planned');
-      return { engine: route.baseline.engine, provider: route.baseline.provider };
+      return { engine: route.baseline.engine, provider: route.baseline.provider, model: route.baseline.model };
     } finally {
       await prisma.user.update({ where: { id: ownerId }, data: { preferences: {} } });
     }
   }
   const pair = (r: { engine: string | null; provider: string | null }) => ({ engine: r.engine, provider: r.provider });
+  const triple = (r: { engine: string | null; provider: string | null; model: string | null }) =>
+    ({ engine: r.engine, provider: r.provider, model: r.model });
 
-  // ── fixture: a coordinator on Claude Code, then a person's Codex question ───────────────────────────
+  // ── fixture: a coordinator on Claude Code (Opus 5.5), then a person's Codex question ───────────────
   const withCoordinator = randomUUID();
   await prisma.project.create({ data: { id: withCoordinator, ownerId, title: 'With a coordinator' } });
   const coordinator = await projects.coordinator(ownerId, withCoordinator, workspaceId);
+  await prisma.session.update({ where: { id: coordinator.sessionId }, data: { model: 'claude-opus-5-5' } });
   await newest(coordinator.sessionId);
   const withoutCoordinator = randomUUID();
   await prisma.project.create({ data: { id: withoutCoordinator, ownerId, title: 'Without a coordinator' } });
-  const mine = await sessions.create(ownerId, { workspaceId, prompt: 'one question on GPT', ...CODEX } as never, { source: 'user' });
+  const mine = await sessions.create(ownerId, { workspaceId, prompt: 'one question on GPT', ...CODEX, model: 'gpt-5.6-sol' } as never, { source: 'user' });
   await newest(mine.id);
 
   const coordinated = await task('an unpinned task of the coordinated project', withCoordinator);
   const uncoordinated = await task('an unpinned task of the project with no coordinator', withoutCoordinator);
   // Pinned against its project's anchor, so the pin is what decides.
   const pinned = await task('a task pinned to Codex', withCoordinator, CODEX);
+  const pinnedModel = await task('a task pinned to Sonnet', withCoordinator, { model: 'claude-sonnet-5-5' });
 
-  await t.test('project with a coordinator: runsWith is the coordinator’s pair, and so is the run', async () => {
+  await t.test('project with a coordinator: runsWith is the coordinator’s pair and model, and so is the run', async () => {
     const shown = await payload(coordinated);
-    assert.deepEqual(pair(shown), CLAUDE);
+    assert.deepEqual(triple(shown), { ...CLAUDE, model: 'claude-opus-5-5' });
     assert.equal(shown.source, 'PROJECT_COORDINATOR');
     assert.equal(shown.anchorSessionId, coordinator.sessionId);
     assert.equal(shown.refusal, null);
-    assert.deepEqual(await routingBaseline(coordinated), pair(shown));
-    assert.deepEqual(await dispatched(coordinated), pair(shown));
+    assert.deepEqual(await routingBaseline(coordinated), triple(shown));
+    assert.deepEqual(await dispatched(coordinated), triple(shown));
   });
 
-  await t.test('project without a coordinator: runsWith is the workspace’s person-opened session, and so is the run', async () => {
+  await t.test('project without a coordinator: runsWith is the workspace’s person-opened session, without inheriting its model', async () => {
     const shown = await payload(uncoordinated);
-    assert.deepEqual(pair(shown), CODEX);
+    assert.deepEqual(triple(shown), { ...CODEX, model: null });
     assert.equal(shown.source, 'WORKSPACE');
     assert.equal(shown.anchorSessionId, null);
-    assert.deepEqual(await routingBaseline(uncoordinated), pair(shown));
-    assert.deepEqual(await dispatched(uncoordinated), pair(shown));
+    assert.deepEqual(await routingBaseline(uncoordinated), triple(shown));
+    assert.deepEqual(await dispatched(uncoordinated), triple(shown));
   });
 
   await t.test('pinned task: runsWith is the pin, and so is the run', async () => {
     const shown = await payload(pinned);
-    assert.deepEqual(pair(shown), CODEX);
+    assert.deepEqual(triple(shown), { ...CODEX, model: null });
     assert.equal(shown.source, 'TASK_PIN');
-    assert.deepEqual(await dispatched(pinned), pair(shown));
+    assert.deepEqual(await dispatched(pinned), triple(shown));
+
+    const modelShown = await payload(pinnedModel);
+    assert.deepEqual(triple(modelShown), { ...CLAUDE, model: 'claude-sonnet-5-5' });
+    assert.equal(modelShown.source, 'PROJECT_COORDINATOR');
+    assert.deepEqual(await dispatched(pinnedModel), triple(modelShown));
   });
 
   await t.test('orbit status (GET /runner/me) says the same per project, pins set aside', async () => {
@@ -190,7 +199,15 @@ test('task runsWith and orbit status say what dispatch starts the task on', {
     const of = (id: string) => ws.projects!.find((p) => p.id === id)?.runsWith;
     assert.deepEqual(of(withCoordinator), await payload(fresh.coordinated));
     assert.deepEqual(of(withoutCoordinator), await payload(fresh.uncoordinated));
-    assert.deepEqual(pair(of(withCoordinator)!), pair(await dispatched(fresh.coordinated)));
-    assert.deepEqual(pair(of(withoutCoordinator)!), pair(await dispatched(fresh.uncoordinated)));
+    assert.deepEqual(triple(of(withCoordinator)!), triple(await dispatched(fresh.coordinated)));
+    assert.deepEqual(triple(of(withoutCoordinator)!), triple(await dispatched(fresh.uncoordinated)));
+  });
+
+  await t.test('switching the coordinator model moves subsequent unpinned project tasks to the new model', async () => {
+    await prisma.session.update({ where: { id: coordinator.sessionId }, data: { model: 'claude-sonnet-5-5' } });
+    const next = await task('task after coordinator switched model', withCoordinator);
+    const shown = await payload(next);
+    assert.deepEqual(triple(shown), { ...CLAUDE, model: 'claude-sonnet-5-5' });
+    assert.deepEqual(await dispatched(next), triple(shown));
   });
 });

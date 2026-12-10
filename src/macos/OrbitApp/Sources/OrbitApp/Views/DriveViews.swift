@@ -17,11 +17,14 @@ struct DriveContentColumn: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let model = app.drive {
-            DriveListColumn(model: model)
-        } else {
-            ContentUnavailableView(DriveLogic.title, systemImage: AppSection.drive.systemImage)
+        Group {
+            if let model = app.drive {
+                DriveListColumn(model: model)
+            } else {
+                ContentUnavailableView(DriveLogic.title, systemImage: AppSection.drive.systemImage)
+            }
         }
+        .driveChatMacLive()
     }
 }
 
@@ -80,24 +83,22 @@ private struct DriveListColumn: View {
         // multiple selection, and at 1760 or wider they stand beside the chat instead (`DriveChatColumn`).
         .overlay(alignment: .trailing) {
             if overlaysDetails {
-                DriveInspector(model: model)
-                    .frame(width: 280)
-                    .frame(maxHeight: .infinity)
-                    .background(.background)
-                    .overlay(alignment: .leading) { Divider() }
-                    .overlay(alignment: .topTrailing) {
-                        Button { overlayClosedFor = model.selection } label: {
-                            Image(systemName: "xmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
-                                .frame(width: 22, height: 22)
+                MacRightSidebarOverlay(width: 280, onDismiss: { overlayClosedFor = model.selection }) {
+                    DriveInspector(model: model)
+                        .overlay(alignment: .topTrailing) {
+                            Button { overlayClosedFor = model.selection } label: {
+                                Image(systemName: "xmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
+                                    .frame(width: 22, height: 22)
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut(.cancelAction)
+                            .help("Close")
+                            .padding(6)
                         }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut(.cancelAction)
-                        .help("Close")
-                        .padding(6)
-                    }
-                    .shadow(color: .black.opacity(0.12), radius: 14, x: -6, y: 0)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                    .accessibilityIdentifier("drive-details-overlay")
+                }
+                .padding(OrbitTokens.Space.panelGap)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .accessibilityIdentifier("drive-details-overlay")
             }
         }
         .onChange(of: model.selection) { _, selection in
@@ -1070,6 +1071,11 @@ private struct DrivePreviewBox: View {
             .frame(maxHeight: 420)
             .background(.background, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        case .html:
+            HTMLPreviewWebView(html: String(decoding: data, as: UTF8.self), allowsScripts: false)
+                .frame(maxWidth: .infinity, minHeight: 280, maxHeight: 360)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
         case .text:
             ScrollView {
                 Text(String(decoding: data, as: UTF8.self))

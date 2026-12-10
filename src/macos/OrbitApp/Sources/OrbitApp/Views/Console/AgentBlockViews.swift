@@ -106,9 +106,29 @@ struct AgentBlockLines: View {
     var endsOnCard = false
 
     var body: some View {
+        #if os(macOS)
+        // Web parity (`subagentMeta` + `SubagentLiveLine`): no live elapsed timer while running;
+        // once ended, the duration sits inline at the end of the identity line rather than floating
+        // on the far right of a third row.
+        VStack(alignment: .leading, spacing: 4) {
+            AgentIdentityLine(block: block, trailing: block.running ? nil : block.numbers)
+            if endsOnCard {
+            } else if let wait = block.slotWait, block.running {
+                SubagentQueuedLine(slotWait: wait)
+            } else if block.running {
+                if let live {
+                    outcomeRow(text: live, italic: true, numbers: nil)
+                }
+            } else if let outcome = block.outcome {
+                outcomeRow(text: outcome, italic: false, numbers: nil)
+            }
+        }
+        #else
         VStack(alignment: .leading, spacing: 4) {
             AgentIdentityLine(block: block, trailing: endsOnCard ? block.numbers : nil)
             if endsOnCard {
+            } else if let wait = block.slotWait, block.running {
+                SubagentQueuedLine(slotWait: wait)
             } else if block.running {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let elapsed = block.startedAt.map { context.date.timeIntervalSince($0) }
@@ -119,6 +139,7 @@ struct AgentBlockLines: View {
                 outcomeRow(text: block.outcome, italic: false, numbers: block.numbers)
             }
         }
+        #endif
     }
 
     @ViewBuilder
@@ -216,7 +237,13 @@ struct AgentGroupView: View {
                 Text(group.title).font(.orbitMono.weight(.semibold))
                 Text(group.progress).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
-                ToolStatusGlyph(status: group.running > 0 ? .running : group.failed > 0 ? .error : .ok)
+                if group.running > 0 {
+                    ToolStatusGlyph(status: .running)
+                } else if group.queued > 0 {
+                    Image(systemName: "clock").font(.orbitLabel).foregroundStyle(.secondary)
+                } else {
+                    ToolStatusGlyph(status: group.failed > 0 ? .error : .ok)
+                }
             }
             let facts = [group.engines, group.machines].compactMap { $0 }
             if !facts.isEmpty {
@@ -224,12 +251,14 @@ struct AgentGroupView: View {
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .padding(.leading, 27)
             }
-            // One segment per Agent, as far as it has got: ended well, failed, still running.
+            // One segment per Agent, as far as it has got: ended well, failed, actively running, queued.
             HStack(spacing: 3) {
-                ForEach(0..<(group.done + group.failed + group.running), id: \.self) { i in
+                ForEach(0..<(group.done + group.failed + group.running + group.queued), id: \.self) { i in
                     Capsule()
                         .fill(i < group.done ? Color.green
-                              : i < group.done + group.failed ? Color.red : Color.purple.opacity(0.3))
+                              : i < group.done + group.failed ? Color.red
+                              : i < group.done + group.failed + group.running ? Color.purple.opacity(0.45)
+                              : Color.gray.opacity(0.32))
                         .frame(maxWidth: .infinity)
                         .frame(height: 4)
                 }
@@ -244,7 +273,9 @@ struct AgentGroupView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
                 Group {
-                    if !block.running, let run = taskActivity?.subagentRun(card.id) {
+                    if block.queued {
+                        Image(systemName: "clock").font(.orbitLabel).foregroundStyle(.secondary)
+                    } else if !block.running, let run = taskActivity?.subagentRun(card.id) {
                         SubagentEndGlyph(status: run.status)
                     } else {
                         ToolStatusGlyph(status: block.running ? .running : card.status)
@@ -253,15 +284,27 @@ struct AgentGroupView: View {
                 .frame(width: 20)
                 Text(card.input["description"]?.stringValue ?? SubagentBlock.label)
                     .font(.orbitLabel.weight(open ? .semibold : .regular))
+                    .foregroundStyle(block.queued ? .secondary : .primary)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
+                if let wait = block.slotWait, block.queued {
+                    Text(wait.position.map { "#\($0) in queue" } ?? SubagentBlock.queuedChip)
+                        .font(.orbitMonoFine).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                }
                 Image(systemName: "chevron.right")
                     .font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(open ? 90 : 0))
             }
-            AgentIdentityLine(block: block, showsMeta: open, trailing: block.numbers)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 27)
+            if let wait = block.slotWait, block.queued, !open {
+                SubagentQueuedLine(slotWait: wait)
+                    .padding(.leading, 27)
+            } else {
+                AgentIdentityLine(block: block, showsMeta: open, trailing: block.numbers)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 27)
+            }
             if open {
                 ToolCardView(card: card, fullPayload: fullPayload, showsHeader: false)
                     .padding(.leading, 27).padding(.top, 4)
@@ -297,7 +340,7 @@ struct AgentsBandRow: View {
                         Image(systemName: "sparkle").font(.orbitMeta).foregroundStyle(.purple)
                         // One line, as the Background row's label: never broken into "Ag / ent / s".
                         Text("Agents").font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
-                        if summary.running > 0 {
+                        if summary.running > 0 || summary.queued > 0 {
                             AgentsBandRunning(summary: summary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
@@ -307,7 +350,11 @@ struct AgentsBandRow: View {
                             Spacer(minLength: 4)
                         }
                         // The app's one running mark, as the Background row draws it (`BackgroundRowMarkView`).
-                        if summary.running > 0 { SpinnerGlyph(color: .accentColor) }
+                        if summary.running > 0 {
+                            SpinnerGlyph(color: .accentColor)
+                        } else if summary.queued > 0 {
+                            Image(systemName: "clock").font(.orbitMeta).foregroundStyle(.secondary)
+                        }
                         Image(systemName: open ? "chevron.down" : "chevron.right")
                             .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
                     }
@@ -472,7 +519,9 @@ struct AgentsList: View {
         return Button { reveal(run.toolUseId) } label: {
             HStack(alignment: .top, spacing: 10) {
                 Group {
-                    if block.running {
+                    if block.queued {
+                        Image(systemName: "clock").font(.orbitLabel).foregroundStyle(.secondary)
+                    } else if block.running {
                         SpinnerGlyph(color: .accentColor)
                     } else if SubagentCardEnd.tone(run.status) == .ok {
                         // Grey: a finished run is the usual case, so only a running or failed one stands out.
@@ -489,7 +538,11 @@ struct AgentsList: View {
                         time(block, run)
                     }
                     identity(block, run)
-                    if block.running, let live = ToolCardView.liveActivity(in: items(run.toolUseId)) {
+                    if let wait = block.slotWait, block.queued {
+                        Text(SubagentBlock.queuedLine(wait))
+                            .font(.orbitMeta).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.tail)
+                    } else if block.running, let live = ToolCardView.liveActivity(in: items(run.toolUseId)) {
                         Text(live).font(.orbitMonoFine.italic()).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.tail)
                     }
@@ -505,7 +558,12 @@ struct AgentsList: View {
     /// How long it took, or — while it runs — how long it has run, in the accent colour.
     @ViewBuilder
     private func time(_ block: SubagentBlock, _ run: SubagentRunView) -> some View {
-        if block.running {
+        if let wait = block.slotWait, block.queued {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(SubagentBlock.waitingElapsed(since: wait.since, now: context.date))
+                    .font(.orbitMonoFine).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            }
+        } else if block.running {
             if let start = block.startedAt {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(WikiRunsLogic.duration(max(0, context.date.timeIntervalSince(start))))

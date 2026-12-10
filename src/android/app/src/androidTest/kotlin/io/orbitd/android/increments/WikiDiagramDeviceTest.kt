@@ -248,14 +248,14 @@ class WikiDiagramDeviceTest : IncrementDeviceTest() {
                 const svg = document.querySelector('#figure > svg');
                 if (!svg) return null;
                 const box = svg.getBoundingClientRect();
-                const label = svg.querySelector('.node .nodeLabel');
+                const label = svg.querySelector('.node text, .node .nodeLabel');
                 const words = svg.cloneNode(true);
                 words.querySelectorAll('style').forEach((e) => e.remove());
                 return JSON.stringify({ id: svg.id, width: Math.ceil(box.width), height: Math.ceil(box.height), left: Math.round(box.left), page: innerWidth,
                   scrollLeft: Math.round(document.getElementById('figure').scrollLeft),
-                  labels: [...svg.querySelectorAll('.nodeLabel, .edgeLabel, .cluster-label')].map((e) => e.textContent.trim()).filter((t) => t),
+                  labels: [...svg.querySelectorAll('.node text, .edge-label text, .nodeLabel, .edgeLabel, .cluster-label')].map((e) => e.textContent.trim()).filter((t) => t),
                   text: words.textContent.replace(/\s+/g, ' ').trim(),
-                  font: getComputedStyle(svg).fontFamily, color: label ? getComputedStyle(label).color : null,
+                  font: getComputedStyle(label || svg).fontFamily, color: label ? (getComputedStyle(label).fill || getComputedStyle(label).color) : null,
                   scripts: [...document.scripts].map((s) => s.src).filter((s) => s) });
               })()""") { answer = it; latch.countDown() }
         }
@@ -285,8 +285,8 @@ class WikiDiagramDeviceTest : IncrementDeviceTest() {
         val missing = labels.filter { it !in shown && !Regex("(?<![\\w-])" + Regex.escape(it) + "(?![\\w-])").containsMatchIn(text) }
         verify("$tag shows ${labels.joinToString()} (missing: ${missing.joinToString()})", missing.isEmpty())
         verify("$tag is set in the page's font", svg["font"]!!.jsonPrimitive.content.contains("sans-serif"))
-        verify("$tag loaded Mermaid from the app's assets alone",
-            svg["scripts"]!!.jsonArray.map { it.jsonPrimitive.content } == listOf("https://appassets.androidplatform.net/mermaid/mermaid.min.js"))
+        verify("$tag loaded beautiful-mermaid from the app's assets alone",
+            svg["scripts"]!!.jsonArray.map { it.jsonPrimitive.content } == listOf("https://appassets.androidplatform.net/mermaid/beautiful-mermaid.min.js"))
         // The look's text: dark on the light theme's white cards, light on the dark theme's veiled ones.
         val color = svg["color"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val rgb = Regex("""\d+""").findAll(color).take(3).map { it.value.toInt() }.toList()

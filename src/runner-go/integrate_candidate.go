@@ -785,7 +785,7 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 	}
 
 	// Secret scan before any push (direct or PR branch).
-	if refusal := secretPushRefusalOf(repoRoot, []string{candidateCommitSha}, upstreamSha); refusal != "" {
+	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{candidateCommitSha}, upstreamSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result

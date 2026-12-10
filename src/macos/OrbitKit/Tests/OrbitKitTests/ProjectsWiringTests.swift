@@ -192,6 +192,18 @@ final class ProjectsWiringTests: XCTestCase {
                       "the selected row's tap only closes the drawer")
         XCTAssertTrue(entry.contains("nav.switchWorkspace(from: selectedAgentID, to: agentID, folders: sessionFolders)"),
                       "another workspace's row lands on the folder page its list was left on")
+        XCTAssertTrue(entry.contains("openDrawerProject(projectID, inColumn: inColumn)"),
+                      "a drawer project row opens the project's coordinator conversation")
+        let drawerProject = try slice(app, from: "func openDrawerProject(_ projectID: String, inColumn: Bool) {",
+                                      to: "\n    }\n")
+        XCTAssertTrue(drawerProject.contains("$0.projectMembership?.role == .coordinator"),
+                      "resolves the project's coordinator")
+        XCTAssertTrue(drawerProject.contains("nav.path = [.console(sessionID: coordinator.id, origin: .projectDestination(projectID: projectID))]"),
+                      "a phone opens the coordinator directly as the drawer row's root")
+        XCTAssertTrue(drawerProject.contains("nav.enterProjectSessions(address, asDestination: true)"),
+                      "the iPad opens the project's sessions column as the drawer destination")
+        XCTAssertTrue(drawerProject.contains("openProjectMember(coordinator, push: false)"),
+                      "and selects the coordinator in the iPad detail pane")
         let project = try slice(app, from: "func openProjectSessions(_ projectID: String, inColumn: Bool) {",
                                 to: "\n    }\n")
         XCTAssertTrue(project.contains("$0.projectMembership?.role == .coordinator"), "over the coordinator's workspace")
@@ -229,7 +241,15 @@ final class ProjectsWiringTests: XCTestCase {
             + "                                    .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }\n"
             + "                                    .navigationBarBackButtonHidden()\n                                    .drawerToggle(open: openDrawer)"),
                       "a shared session's guest view is its Shared with me row's own page, and leads the same way")
-        XCTAssertEqual(shell.components(separatedBy: "SwipeBackGestureToggle(enabled:").count - 1, 3,
+        XCTAssertTrue(agents.contains(
+            "case .console(let sessionID, .projectDestination):\n"
+            + "                                AgentConsolePage(sessionID: sessionID)\n"
+            + "                                    .environment(\\.opensPagesOverConsole, true)\n"
+            + "                                    .background { SwipeBackGestureToggle(enabled: !model.atDestinationRoot) }\n"
+            + "                                    .navigationBarBackButtonHidden()\n"
+            + "                                    .drawerToggle(open: openDrawer)"),
+                      "a drawer project row's coordinator conversation leads with the drawer's hamburger, not back")
+        XCTAssertEqual(shell.components(separatedBy: "SwipeBackGestureToggle(enabled:").count - 1, 4,
                        "no other page turns the system back-swipe off")
         let toggle = try slice(shell, from: "private func setSwipeBacks(enabled: Bool) {", to: "\n        }")
         XCTAssertTrue(toggle.contains("interactiveContentPopGestureRecognizer?.isEnabled = enabled"),
@@ -302,13 +322,17 @@ final class ProjectsWiringTests: XCTestCase {
                                  "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["OrbitMenuAction(AppSection.settings.title", "model.selectedSection = .settings",
+        try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user)", "model.openSettings(page: .profile)",
+                                   "AccountMenuLogic.appearanceTitle", "AccountMenuLogic.ThemeChoice.allCases",
+                                   "AccountMenuLogic.machinesTitle", "AccountMenuLogic.addMachineTitle",
+                                   "ModelRouting.title", "model.openSettings(page: .routing)",
+                                   "AccountMenuLogic.helpCenterTitle", "model.helpCenterWebURL",
+                                   "OrbitMenuAction(AppSection.settings.title", "model.openSettings(page: .general)",
                                    "if isAdmin {", "OrbitMenuAction(AppSection.admin.title", "model.selectedSection = .admin",
-                                   "OrbitMenuAction(AppSection.following.title", "model.selectedSection = .following",
-                                   "OrbitMenuAction(\"Sign out\"", "role: .destructive)"],
-                          "the account menu")
+                                   "SettingsCopy.signOut", "role: .destructive"],
+                          "the web-aligned account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
-                       "no gear beside the account (owner ruling 3): Settings is the menu's first item, and ⌘,")
+                       "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")
     }
 
     /// The `#if os(macOS)` … `#endif` blocks at the top level of a file, nested `#if`s inside them

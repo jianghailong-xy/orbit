@@ -1,0 +1,216 @@
+import Foundation
+
+/// How a non-image file in a conversation is previewed in-app on desktop (mirrors web `HtmlFileView.tsx`
+/// `FilePreviewKind`). Images continue to use the inline thumbnail + full-screen image viewer.
+public enum FilePreviewKind: String, Equatable, Sendable {
+    case html
+    case markdown
+    case pdf
+    case text
+}
+
+/// HTML preview zoom mode (mirrors web `HtmlFileView.tsx` `Zoom`):
+/// `fit` lays out at `FilePreviewLogic.fitPageWidth` (1440pt) and scales to the panel width;
+/// `actual` draws at the panel's own width (1:1).
+public enum FilePreviewZoom: String, Equatable, Sendable {
+    case fit
+    case actual
+}
+
+/// Where the preview panel reads the file's bytes from.
+public enum FilePreviewSource: Equatable, Sendable {
+    case attachment(id: String)
+    case artifact(sessionID: String, path: String)
+}
+
+/// A file opened in the desktop right-hand preview panel (mirrors web `lib/htmlFilePanel.ts` `HtmlFileRequest`).
+public struct FilePreviewRequest: Equatable, Identifiable, Sendable {
+    /// Stable identity so the chip of the open file can show an active state and toggle closed on a second click:
+    /// `attachment:<id>` or `artifact:<path>`.
+    public let key: String
+    public let name: String
+    /// Path the reply named the file by, or `nil` for an attachment. Drives the panel header subtitle.
+    public let path: String?
+    /// Optional MIME type carried by attachment metadata.
+    public let mime: String?
+    public let source: FilePreviewSource
+    public let kind: FilePreviewKind
+
+    public var id: String { key }
+
+    public init(
+        key: String,
+        name: String,
+        path: String?,
+        mime: String? = nil,
+        source: FilePreviewSource,
+        kind: FilePreviewKind
+    ) {
+        self.key = key
+        self.name = name
+        self.path = path
+        self.mime = mime
+        self.source = source
+        self.kind = kind
+    }
+}
+
+/// Pure rules for the desktop file preview panel (mirrors web `HtmlFileView.tsx`, `drive.ts`, and `WorkspaceView.tsx`).
+public enum FilePreviewLogic {
+
+    /// A Markdown, text, or code preview reads at most this much of the file (web `TEXT_PREVIEW_BYTES`).
+    public static let textPreviewBytes = 1024 * 1024
+    /// A PDF preview is rendered up to this size; larger files offer Download (web `PDF_PREVIEW_BYTES`).
+    public static let pdfPreviewBytes = 30 * 1024 * 1024
+    /// Code longer than this is shown uncoloured so highlighting never stalls the UI (web `COLOUR_CHARS`).
+    public static let colourCharLimit = 200_000
+    /// Desktop viewport width HTML pages lay out at before `fit` scales them down (web `FIT_PAGE_WIDTH`).
+    public static let fitPageWidth: Double = 1440
+
+    /// UserDefaults / AppStorage key matching web `HTML_COL_KEY`.
+    public static let columnWidthKey = "orbit.htmlColWidth"
+    /// Default right-panel width when docked (web `HTML_COL_DEFAULT`).
+    public static let columnDefaultWidth: Double = 700
+    /// Minimum right-panel width (web `HTML_COL_MIN`).
+    public static let columnMinWidth: Double = 360
+    /// Minimum conversation width kept beside the docked panel before it floats over (web `HTML_MIN_CONVERSATION`).
+    public static let minConversationWidth: Double = 360
+
+    // Mirrors web `src/web/src/lib/drive.ts` `TEXT` set.
+    private static let textExtensions: Set<String> = Set(
+        (
+            "txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh fish ps1 " +
+            "bat cmd py rb go mod sum rs ts tsx js jsx mjs cjs css scss less vue svelte swift kt kts java c h cc cpp hpp cs " +
+            "php lua r pl dart ex exs erl hs ml zig tf hcl nix gradle groovy cmake mk mdx plist xcconfig pbxproj podspec " +
+            "entitlements lock diff patch gitignore editorconfig npmrc dockerfile makefile graphql proto tex rst srt vtt"
+        ).split(separator: " ").map(String.init)
+    )
+
+    private static let htmlExtensions: Set<String> = ["html", "htm"]
+    private static let markdownExtensions: Set<String> = ["md", "markdown", "mdown", "mkd", "mkdn"]
+
+    /// How a non-image file is previewed in-app, or `nil` when it is download-only (mirrors web `previewFileKind`).
+    public static func previewKind(name: String, mime: String? = nil) -> FilePreviewKind? {
+        let stripped = name.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? name
+        let clean = stripped.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        let ext = fileExtension(clean)
+
+        if htmlExtensions.contains(ext) { return .html }
+        if markdownExtensions.contains(ext) { return .markdown }
+        if ext == "pdf" { return .pdf }
+        if textExtensions.contains(ext) { return .text }
+
+        let dotStripped = clean.drop(while: { $0 == "." }).lowercased()
+        if !dotStripped.isEmpty, textExtensions.contains(dotStripped) { return .text }
+
+        let bareMime = mime?
+            .split(separator: ";").first
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+        if bareMime == "text/html" { return .html }
+        if bareMime == "text/markdown" { return .markdown }
+        if bareMime == "application/pdf" { return .pdf }
+        if bareMime.hasPrefix("text/") || bareMime == "application/json" || bareMime == "application/xml" {
+            return .text
+        }
+        return nil
+    }
+
+    private static func fileExtension(_ baseName: String) -> String {
+        guard let dot = baseName.lastIndex(of: "."), dot > baseName.startIndex else { return "" }
+        return baseName[baseName.index(after: dot)...].lowercased()
+    }
+
+    /// Second line in the panel header: `<Kind> · <path>` or `<Kind> · Attached to this conversation`.
+    public static func subtitle(name: String, path: String?, mime: String? = nil) -> String {
+        let kindLabel = FileKind(name: name, mime: mime).kind
+        if let path, !path.isEmpty {
+            return "\(kindLabel) · \(path)"
+        }
+        return "\(kindLabel) · Attached to this conversation"
+    }
+
+    public static func loadingMessage(name: String) -> String {
+        "Loading \(name)…"
+    }
+
+    public static func loadFailedMessage(name: String) -> String {
+        "Couldn't load \(name)."
+    }
+
+    public static func truncatedNote(totalBytes: Int) -> String {
+        "Showing the first \(DriveLogic.formatSize(textPreviewBytes)) of \(DriveLogic.formatSize(totalBytes)). Download it to read all of it."
+    }
+
+    public static func pdfTooLargeNote(totalBytes: Int) -> String {
+        "Too large to preview (\(DriveLogic.formatSize(totalBytes))). Download it to open."
+    }
+
+    /// Decoded preview text for `.text` and `.markdown`, head-truncated at `textPreviewBytes`.
+    public struct DecodedText: Equatable, Sendable {
+        public let text: String
+        public let truncated: Bool
+        public let totalBytes: Int
+    }
+
+    public static func decodeTextPreview(data: Data) -> DecodedText {
+        let truncated = data.count > textPreviewBytes
+        let slice = truncated ? data.prefix(textPreviewBytes) : data
+        let text = decodeString(Data(slice))
+        return DecodedText(text: text, truncated: truncated, totalBytes: data.count)
+    }
+
+    public static func decodeString(_ data: Data) -> String {
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+            return String(decoding: data.dropFirst(3), as: UTF8.self)
+        }
+        if data.starts(with: [0xFF, 0xFE]), data.count.isMultiple(of: 2),
+           let s = String(data: data.dropFirst(2), encoding: .utf16LittleEndian) {
+            return s
+        }
+        if data.starts(with: [0xFE, 0xFF]), data.count.isMultiple(of: 2),
+           let s = String(data: data.dropFirst(2), encoding: .utf16BigEndian) {
+            return s
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    public static func shouldColorize(text: String) -> Bool {
+        text.count <= colourCharLimit
+    }
+
+    /// Scale factor for HTML preview in `Fit` vs `100%` mode (mirrors web `HtmlFileView.tsx`).
+    public static func htmlFitScale(panelWidth: Double, zoom: FilePreviewZoom) -> Double {
+        guard zoom == .fit, panelWidth > 0, panelWidth < fitPageWidth else { return 1 }
+        return panelWidth / fitPageWidth
+    }
+
+    /// Computed docked/overlay layout for the right-hand file preview column (mirrors web `WorkspaceView.tsx`).
+    public struct PanelLayout: Equatable, Sendable {
+        /// True when docking side-by-side would leave the conversation narrower than `minConversationWidth`.
+        public let crowds: Bool
+        /// Drawn width of the panel (either docked beside or floating over the conversation).
+        public let width: Double
+        /// Maximum width the panel may be dragged to while docked.
+        public let maxDockedWidth: Double
+    }
+
+    public static func panelLayout(
+        availableDetailWidth: Double?,
+        savedWidth: Double,
+        gap: Double = 8
+    ) -> PanelLayout {
+        let clampedSaved = savedWidth >= columnMinWidth ? savedWidth : columnDefaultWidth
+        guard let detail = availableDetailWidth, detail > 0 else {
+            return PanelLayout(crowds: false, width: clampedSaved, maxDockedWidth: max(columnMinWidth, clampedSaved))
+        }
+        let maxDocked = detail - minConversationWidth - gap
+        let crowds = maxDocked < columnMinWidth
+        if crowds {
+            let maxOverlay = max(0, detail)
+            let overlayWidth = maxOverlay < columnMinWidth ? maxOverlay : min(clampedSaved, maxOverlay)
+            return PanelLayout(crowds: true, width: overlayWidth, maxDockedWidth: columnMinWidth)
+        }
+        let shown = max(columnMinWidth, min(clampedSaved, maxDocked))
+        return PanelLayout(crowds: false, width: shown, maxDockedWidth: maxDocked)
+    }
+}

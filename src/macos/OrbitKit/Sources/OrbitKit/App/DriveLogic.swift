@@ -185,6 +185,7 @@ public enum DriveLogic {
     public enum Preview: Equatable, Sendable {
         case picture
         case markdown
+        case html
         case text
         case pdf
         /// A video, streamed from a play link (board drive-video-player 02); one Apple's player can't open says so.
@@ -233,7 +234,7 @@ public enum DriveLogic {
     private static let texts: Set<String> = Set(
         ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
          "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
-         "diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt html htm").split(separator: " ").map(String.init))
+         "diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt").split(separator: " ").map(String.init))
 
     /// Which preview a file gets, by its name and size (the store answers every file as bytes).
     public static func preview(name: String, size: Int) -> Preview {
@@ -242,6 +243,7 @@ public enum DriveLogic {
         if videos.contains(e) { return .video }
         if e == "pdf" { return size <= picturePreviewBytes ? .pdf : .none }
         if e == "md" || e == "markdown" { return .markdown }
+        if e == "html" || e == "htm" { return .html }
         if texts.contains(e) || texts.contains(name.lowercased()) { return .text }
         return .none
     }
@@ -249,7 +251,7 @@ public enum DriveLogic {
     /// How many bytes a preview reads: all of a picture or PDF, the start of a text.
     public static func previewBytes(_ preview: Preview, size: Int) -> Int? {
         switch preview {
-        case .markdown, .text: return size > textPreviewBytes ? textPreviewBytes : nil
+        case .markdown, .html, .text: return size > textPreviewBytes ? textPreviewBytes : nil
         default: return nil
         }
     }
@@ -260,6 +262,7 @@ public enum DriveLogic {
         switch preview(name: entry.name, size: 0) {
         case .picture: return "photo"
         case .markdown, .text: return "doc.text"
+        case .html: return "globe"
         case .pdf: return "doc.richtext"
         case .video: return "film"
         case .none:
