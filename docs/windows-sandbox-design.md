@@ -40,14 +40,18 @@ W1's runner Pod UID changes were a release roll, unrelated to the spike. Teardow
 Secrets, node profiles or checkpoints. [W1](orbit-task:35ApFPPiHYrE0G0BCF0hz) ·
 [W1b](orbit-task:35BGHKQGOGEsAJCfKONcX) · [W1b report](orbit-attachment:35BMLivTq4vs1KY37VsmH)
 
-**Not available to W2: W4 records these.** None of these figures is estimated in this document:
-- The native containerd pull time, and the fresh-Pod restore from containerd's own store. `/` was already past 80 %, so no native pull was made. The cold-NVMe runs model this path.
-- The cold-boot time. Cold boot is a build step, never a create path.
-- virtio-serial throughput for a 1 GiB copy. W1 verified the transfers, but its numbers are on its runner and could not be reached.
-- Clock skew right after restore and after `set-time`. The canary's bound stays at < 2 s after `set-time` (§5).
-- The named QEMU CPU model and the exact machine type W1 used.
-- .3's CPU model and flags. W4 reads them with `lscpu` on .3.
-- The reset under P1. W1 measured it outside the P1 Pod. W4's canary and W8 confirm it.
+**What W4 recorded.** These figures were not available to W2. W4 measured them for win11-dev on .3, in the P1 Pod, on 2026-12-09 and 2026-12-10 ([W4](orbit-task:35ApFPUUHkpXBX0ZMvlHM)):
+
+| Figure | W4's value |
+| --- | --- |
+| Native containerd pull | **347.3 s** for the 15.13 GB image (43.6 MB/s). |
+| Fresh-Pod restore from containerd's store | The QEMU restore took **8.9–12.8 s** over six restores. Pod creation to agent ready and §5's checks took **24.4–35.1 s** over five fresh creates. That splits into Pod start (4.3–6.6 s), the restore, and §5's guest checks (9.8–17.0 s), which run one after another. |
+| Cold boot | **37.8 s** from QEMU's launch to the agent's answer, at the capture. Cold boot is a build step, never a create path. |
+| virtio-serial, 1 GiB copy | **77.8 MB/s** into the guest (13.2 s) and **131.7 MB/s** out (7.8 s). Both are above 50 MB/s, so there is no second (D5) port. |
+| Clock skew | Right after a restore, the guest clock lags by the checkpoint's age: **26.5–30.6 min** over six restores. After `set-time` the skew is **−9.9 to +3.6 ms**, inside the canary's < 2 s bound (§5). |
+| QEMU CPU model and machine type | `Skylake-Client-v4` on `pc-q35-10.0`, pinned in `image.lock` (`fact cpu`, `fact machine`). |
+| .3's CPU | Intel Core i5-10210U (Comet Lake), 4 cores / 8 threads, family 6 model 142 stepping 12, with VT-x and no AVX-512. Kernel 6.1.0-52-amd64. `lscpu`'s flags are in `image.lock` (`fact node-flags`). |
+| Reset under P1 | **23.69 s** in place, to agent ready and §5's checks. The Pod UID stayed the same, with 0 restarts. |
 
 ### What fits
 
@@ -611,8 +615,8 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
 5. **Images.** Build the profile on .3 itself (named CPU model, pinned machine type) from `image.lock`. Publish it by digest to
    `10.66.0.3:30500` and pre-pull it on .3. Optionally pre-read its `clean.state` once on the node after the pull,
    outside any Pod, so that restores read from memory. Qualify four consecutive fresh creates at **< 30 s from
-   Pod creation to agent ready and §5's checks**, and a reset at < 20 s, at the shipping limits. W4 records the native pull time and the
-   containerd-store restore here.
+   Pod creation to agent ready and §5's checks**, and a reset at < 20 s, at the shipping limits. W4 recorded the native pull time and the
+   containerd-store restore in §1. Its fresh creates (24.4–35.1 s) and its reset (23.7 s) do not meet these targets yet.
 6. **Deploy and lab.** Apply the schema, then deploy kind-aware readers, workers, relay, admission and clients before
    enabling Windows. In the lab and in a `.3` scratch namespace (W8), verify:
    - only the allowed shapes pass;
