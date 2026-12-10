@@ -106,7 +106,7 @@ final class WindowsSandboxShotsTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
             for (name, scene) in [("running-queued", capture.runningAndQueued), ("resetting-stopping", capture.resettingAndStopping)] {
-                try shoot("settings-\(name)-\(suffix)", scheme: scheme, fits: false, settings(try app(scene), now: now))
+                try shoot("settings-\(name)-\(suffix)", scheme: scheme, fits: false, tall: true, settings(try app(scene), now: now))
             }
             let scene = capture.runningAndQueued
             let running = try XCTUnwrap(scene.active.items.first { $0.state == "RUNNING" })
@@ -159,14 +159,17 @@ final class WindowsSandboxShotsTests: XCTestCase {
 
     // MARK: - Pictures
 
-    /// Draws `view` in a window of its own: as tall as it needs when `fits`, else a phone screen (iOS) or 1100 pt (Mac).
+    /// Draws `view` in a window of its own: as tall as it needs when `fits`, else a phone screen (iOS) or 1100 pt (Mac);
+    /// `tall` makes that window 2,400 pt high so a whole Settings page, History included, is in one picture.
     /// With `alert`, waits for the question the view opens on and takes it too (on the Mac, the sheet it is drawn in).
-    private func shoot<V: View>(_ name: String, scheme: ColorScheme, fits: Bool, alert: Bool = false, _ view: V) throws {
+    private func shoot<V: View>(_ name: String, scheme: ColorScheme, fits: Bool, tall: Bool = false, alert: Bool = false,
+                                _ view: V) throws {
         let root = view.background(scheme == .dark ? Color.black : Color.white).environment(\.colorScheme, scheme)
         #if os(iOS)
         let host = UIHostingController(rootView: root)
         let screen = UIScreen.main.bounds.size
-        let size = fits ? host.sizeThatFits(in: CGSize(width: screen.width, height: 4000)) : screen
+        let size = fits ? host.sizeThatFits(in: CGSize(width: screen.width, height: 4000))
+            : tall ? CGSize(width: screen.width, height: 2400) : screen
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         window.frame = CGRect(origin: .zero, size: size)
@@ -191,7 +194,7 @@ final class WindowsSandboxShotsTests: XCTestCase {
         #else
         _ = NSApplication.shared
         let host = NSHostingView(rootView: root)
-        let size = fits ? host.fittingSize : NSSize(width: 860, height: 1100)
+        let size = fits ? host.fittingSize : NSSize(width: 860, height: tall ? 2400 : 1100)
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: alert ? [.titled] : [.borderless],
                               backing: .buffered, defer: false)
