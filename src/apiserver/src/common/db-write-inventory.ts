@@ -1759,6 +1759,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503; the runner ends the run FAILED with the limit error as its result.',
   },
   {
+    at: 'runner-api/runner-subagents.controller.ts#nextRemoteSubagentCandidate',
+    shape: 'TX_RETRIED',
+    locks: "The parent session FOR UPDATE (rank 30); then reads only of the remote run (runOfTarget), the target workspace, its runner, the parent and the candidate's key row (remoteSubagentExec writes nothing); then, for a candidate whose account is due its trial, the trial claim's UPDATE of that live account_health row (claimTrialByKey, §6.5); then one subagent_run UPDATE by id (rank 60) of its attempts and, when it moves, its decision.",
+    identity: "The run's attempts as committed: each attempt re-reads them under the session lock and moves from the last one, gated by target_runner_id and capped by SUBAGENT_MAX_MOVES.",
+    isolation: '',
+    attempts: 4,
+    replay: 'Attempts, decision and the next target credential are all read again under the session lock on each attempt; a rollback discards the closed attempt and the new one together.',
+    effects: 'None inside. Account health recording, trial release, and refusals (NO_SUBAGENT_PROVIDER, SUBAGENT_FALLBACK_SPENT, SUBAGENT_NOT_A_LIMIT_FAILURE, SUBAGENT_RESUME_NOT_MOVED, SUBAGENT_NAMED_MODEL_NOT_MOVED) run after the commit, so the failed attempt stays closed.',
+    answer: 'Typed 503; the target runner ends the run FAILED with the limit error as its result.',
+  },
+  {
     at: 'runner-api/runner-subagents.controller.ts#endRun',
     shape: 'TX_RETRIED',
     locks: "The parent session FOR UPDATE (rank 30); then a read of the RUNNING run's attempts and one subagent_run UPDATE by (id, session) predicated on status = 'RUNNING' that also closes its last attempt (rank 60, its foreign key unchanged); then, only when that matched and the cost is above zero, one UPDATE of the already-held session row's cost_usd, which is in no key and fires no session trigger.",
