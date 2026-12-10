@@ -279,12 +279,12 @@ describe('Windows sandbox rows from the apiserver', () => {
   const all = [...windowsPayloads.runningAndQueued.all.items, ...windowsPayloads.resettingAndStopping.all.items] as AccountSandboxView[];
   const of = (state: string, stopReason: string | null = null) => all.find((row) => row.state === state && row.stopReason === stopReason)!;
 
-  it('names both profiles, with no image, disk or retention', () => {
-    expect(new Set(all.map(machineLabel))).toEqual(new Set(['Windows · win2025-dev', 'Windows · win11-dev']));
+  it('names the profile, with no image, disk or retention', () => {
+    expect(new Set(all.map(machineLabel))).toEqual(new Set(['Windows · win11-dev']));
     for (const row of all) {
       expect(accountDiskLine(row)).toBeNull();
       expect(sandboxSizeLine(row)).toBe('2 cores · 8 GB');
-      expect(billName({ ...row, purpose: null })).toMatch(/^Windows · win(2025|11)-dev, made /);
+      expect(billName({ ...row, purpose: null })).toMatch(/^Windows · win11-dev, made /);
     }
   });
 

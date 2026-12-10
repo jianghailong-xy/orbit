@@ -3,11 +3,10 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/windows-sandbox-wire.pg.spec.ts
  *
- * Rows of both profiles are written by admission (`createSandbox`, as a Windows create writes them) and moved by the
- * real lifecycle where it already moves Windows rows (stop, delete, purge). Until the Windows Pod builder lands (W5),
- * the steps it will own are written as the lifecycle writes them for Android, whose state machine Windows shares:
- * RUNNING with its run, QUEUED by the quota, and a reset as STOPPING with a null stop reason. The production apiserver
- * then answers the session panel's list, Settings → Sandboxes' two pages and usage.
+ * Every row is written and moved by the real lifecycle (W5): created through admission, its run Pod admitted by the
+ * real webhook, RUNNING with its run once ready, QUEUED by the quota or behind an earlier request, reset in place
+ * (STOPPING with a null stop reason), stopped and purged. The production apiserver then answers the session panel's
+ * list, Settings → Sandboxes' two pages and usage.
  *
  * `src/web/src/test/sandboxWindowsPayloads.json` holds those answers for the web's tests. With SANDBOX_WINDOWS_WIRE_OUT
  * set to a file, this spec writes what the server answered there.
@@ -28,12 +27,10 @@ import { hashPassword } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { sandboxWorld } from '../test-support/sandbox-world';
-import { createSandbox } from './managed-sandbox-capacity';
-import { sandboxRunPodName } from './managed-sandbox-pods';
-import { sandboxSizes } from './sandbox-sizes';
+import { testWindowsProfile } from '../test-support/windows-sandbox-profile.fixture';
+import { SandboxLifecycle } from './sandbox-lifecycle';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const IMAGE = 'registry.example/orbit/windows@sha256:' + 'c'.repeat(64);
 const MINUTE = 60_000;
 
 test('Windows sandboxes on the wire for the web client', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
@@ -54,64 +51,68 @@ test('Windows sandboxes on the wire for the web client', { skip: !URL, concurren
   const accountId = await w.account();
   const sessionId = await w.session(accountId);
 
-  /** A Windows row as admission writes it, for the session. Admission holds one machine's compute per call. */
-  const windows = async (profile: 'win2025-dev' | 'win11-dev', purpose: string, owner = accountId) => {
-    const id = randomUUID();
-    const forSession = owner === accountId ? sessionId : null;
-    const { created } = await createSandbox(db, {
-      id, accountId: owner, createdBySessionId: forSession, runsForSessionId: forSession, createdByRunnerId: null, deploymentId: w.lifecycle.deploymentId,
-      purpose, imageRef: IMAGE, kind: 'WINDOWS', windowsProfile: profile, imageDigest: IMAGE.split('@')[1],
-      podName: sandboxRunPodName(id), pvcName: null, stateDeadlineAt: null, seedRequested: false, ttlMinutes: 120, at: w.clock.now,
-    }, sandboxSizes(w.sandbox));
-    return created;
+  // Windows on, its supervisor played: ready at once, and a reset that restores. The rest stays the world's.
+  w.sandbox.windows = testWindowsProfile();
+  const linuxExec = w.cluster.onExec!;
+  w.cluster.onExec = (exec) => {
+    if (exec.command[0] !== '/.orbit/orbit-win-init') return linuxExec(exec);
+    if (exec.command[2] === 'status') exec.stdout(JSON.stringify({ phase: 'ready', ready: true, profile: 'win11-dev' }));
+    exec.exit(0);
   };
-  /** As the lifecycle leaves one that became ready: RUNNING, its TTL from now, and its run metered. */
-  const run = async (id: string) => {
-    await db.managedSandbox.update({
-      where: { id }, data: { state: 'RUNNING', hasRun: true, runStartedAt: w.clock.now, stopsAt: new Date(w.clock.now.getTime() + 120 * MINUTE), stateDeadlineAt: null },
-    });
-    await db.managedSandboxRun.create({ data: { sandboxId: id, cpu: 2000, startedAt: w.clock.now } });
+  const quiet = { log: () => undefined, warn: () => undefined, error: () => undefined };
+  const lifecycle = new SandboxLifecycle(db, w.kube, w.profile, { resolve: async () => assert.fail('no registry call') }, {
+    now: () => w.clock.now, log: quiet, readiness: { refusal: async () => null, windowsRefusal: async () => null },
+  });
+  const drive = async (id: string, state: string) => {
+    for (let i = 0; i < 8 && (await db.managedSandbox.findUniqueOrThrow({ where: { id } })).state !== state; i += 1) await lifecycle.advance(id);
+    const row = await db.managedSandbox.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.state, state, `${row.state} ${row.failure ?? ''}`);
+    return row;
+  };
+  /** A Windows create, as the routes make one: win11-dev by default, for the session. */
+  const windows = async (purpose: string, owner = accountId) => {
+    const forSession = owner === accountId ? sessionId : null;
+    return lifecycle.create({ kind: 'WINDOWS', accountId: owner, createdBySessionId: forSession, runsForSessionId: forSession, createdByRunnerId: null, purpose });
   };
 
   // Discarded at its TTL: PURGED with its stop reason, no purge date.
-  const expired = await windows('win2025-dev', 'Build the installer on Windows');
-  await run(expired.id);
+  const expired = await windows('Build the installer on Windows');
+  await drive(expired.id, 'RUNNING');
   w.later(30 * MINUTE);
-  await w.lifecycle.stop(accountId, expired.id, 'TTL');
-  await w.lifecycle.advance(expired.id);
+  await lifecycle.stop(accountId, expired.id, 'TTL');
+  await drive(expired.id, 'PURGED');
   // Discarded by its owner's stop.
-  const owned = await windows('win11-dev', 'Check the Edge WebView2 login page');
-  await run(owned.id);
+  const owned = await windows('Check the Edge WebView2 login page');
+  await drive(owned.id, 'RUNNING');
   w.later(15 * MINUTE);
-  await w.lifecycle.stop(accountId, owned.id, 'OWNER');
-  await w.lifecycle.advance(owned.id);
+  await lifecycle.stop(accountId, owned.id, 'OWNER');
+  await drive(owned.id, 'PURGED');
   for (const [row, reason] of [[expired, 'TTL'], [owned, 'OWNER']] as const) {
     const gone = await db.managedSandbox.findUniqueOrThrow({ where: { id: row.id } });
     assert.deepEqual([gone.state, gone.stopReason, gone.purgeAt, gone.pvcName], ['PURGED', reason, null, null]);
   }
 
   // An account holds at most two machines' compute at once, so the live states come in two scenes. Scene A: one
-  // running, and one queued by the quota behind another account's request (position 2).
-  const earlierAccount = await w.account();
-  const earlier = await windows('win2025-dev', 'Another account', earlierAccount);
-  const queueUp = (id: string) => sql.query(
-    `UPDATE managed_sandbox SET state = 'QUEUED', queued_from = 'STARTING', queued_at = $2, queue_cause = 'QUOTA', state_deadline_at = NULL WHERE id = $1`,
-    [id, w.clock.now]);
-  await queueUp(earlier.id);
+  // running, and one queued behind another account's request that the quota refused (position 2).
+  const live = await windows('Run the runner-go tests on Windows');
+  await drive(live.id, 'RUNNING');
   w.later(MINUTE);
-  const live = await windows('win2025-dev', 'Run the runner-go tests on Windows');
-  await run(live.id);
+  w.cluster.resourceQuota = { name: 'sandbox', hard: { pods: 0 } };
+  const earlier = await windows('Another account', await w.account());
+  await drive(earlier.id, 'QUEUED');
   w.later(20 * MINUTE);
-  const queued = await windows('win11-dev', 'Reproduce the installer crash on Windows 11');
-  await queueUp(queued.id);
-  // Scene B, minutes on: the first is stopping at an agent's word; the queued one ran and is resetting, as
-  // beginAndroidReset writes a reset: STOPPING with a null stop reason, its TTL kept.
+  const queued = await windows('Reproduce the installer crash on Windows 11');
+  assert.deepEqual([queued.state, queued.queueCause], ['QUEUED', 'BEHIND']);
+  // Scene B, minutes on: room again, so the queued one runs and is reset in place; the first is stopping at an
+  // agent's word.
   const sceneB = async () => {
     w.later(5 * MINUTE);
-    await run(queued.id);
+    w.cluster.resourceQuota = undefined;
+    await lifecycle.queuePass();
+    await drive(queued.id, 'RUNNING');
     w.later(10 * MINUTE);
-    await db.managedSandbox.update({ where: { id: queued.id }, data: { state: 'STOPPING', stopReason: null, stateDeadlineAt: new Date(w.clock.now.getTime() + 3 * MINUTE) } });
-    await w.lifecycle.stop(accountId, live.id, 'AGENT');
+    await lifecycle.beginReset(accountId, queued.id, sessionId, 'a'.repeat(32));
+    await lifecycle.stop(accountId, live.id, 'AGENT');
   };
 
   // The production apiserver, the real lifecycle behind its routes, on the same deployment; no worker, no Kubernetes.
@@ -161,22 +162,20 @@ Module._load = function (request) {
   });
   const purged = [
     ['WINDOWS', 'win11-dev', 'PURGED', 'OWNER', 0, null, null],
-    ['WINDOWS', 'win2025-dev', 'PURGED', 'TTL', 0, null, null],
+    ['WINDOWS', 'win11-dev', 'PURGED', 'TTL', 0, null, null],
   ];
   const a = await capture();
   assert.deepEqual(said(a.session), [
-    ...purged.slice(0, 1),
+    ...purged,
     ['WINDOWS', 'win11-dev', 'QUEUED', null, 0, null, 2],
-    ...purged.slice(1),
-    ['WINDOWS', 'win2025-dev', 'RUNNING', null, 0, null, null],
+    ['WINDOWS', 'win11-dev', 'RUNNING', null, 0, null, null],
   ]);
   await sceneB();
   const b = await capture();
   assert.deepEqual(said(b.session), [
-    ...purged.slice(0, 1),
+    ...purged,
     ['WINDOWS', 'win11-dev', 'STOPPING', null, 0, null, null],
-    ...purged.slice(1),
-    ['WINDOWS', 'win2025-dev', 'STOPPING', 'AGENT', 0, null, null],
+    ['WINDOWS', 'win11-dev', 'STOPPING', 'AGENT', 0, null, null],
   ]);
   for (const scene of [a, b]) {
     assert.equal((scene.all.items as Row[]).length, 4);

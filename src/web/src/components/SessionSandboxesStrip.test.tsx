@@ -447,7 +447,7 @@ describe('Android sandboxes in the session panel', () => {
 
 /**
  * Windows machines, as the apiserver answered for one session (src/test/sandboxWindowsPayloads.json, written by
- * windows-sandbox-wire.pg.spec.ts): win2025-dev and win11-dev, running and queued, then resetting and stopping, and two
+ * windows-sandbox-wire.pg.spec.ts): win11-dev machines, running and queued, then resetting and stopping, and two
  * discarded with their stop reasons.
  */
 describe('Windows sandboxes in the session panel', () => {
@@ -461,19 +461,19 @@ describe('Windows sandboxes in the session panel', () => {
     await open();
     expect(rows()).toHaveLength(session.length);
     for (const row of rows()) {
-      expect(row.textContent).toMatch(/Windows · win(2025|11)-dev/);
+      expect(row.textContent).toMatch(/Windows · win11-dev/);
       expect(row.textContent).not.toMatch(/@|GB disk|Disk kept until|Wake|30 days|windows/);
     }
     return session;
   }
   const rowOf = (sandbox: SandboxView) => rows().find((row) => row.textContent!.startsWith(sandbox.purpose!))!;
 
-  it('labels both profiles, keeps Stop, and says stopping deletes its files and installed programs', async () => {
+  it('labels the profile, keeps Stop, and says stopping deletes its files and installed programs', async () => {
     const session = await show('runningAndQueued');
     const live = byPurpose(session, 'Run the runner-go tests on Windows');
     const row = rowOf(live);
     expect(row.dataset.sandboxState).toBe('RUNNING');
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win2025-dev · (\d+h )?\d+m left$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · (\d+h )?\d+m left$/);
     await act(async () => row.querySelector('button')!.click());
     const popup = document.body.querySelector('.orbit-popconfirm')!;
     expect(popup.textContent).toContain('Stopping this Windows sandbox deletes its files and installed programs.');
@@ -511,7 +511,7 @@ describe('Windows sandboxes in the session panel', () => {
     const owner = rowOf(byPurpose(session, 'Check the Edge WebView2 login page'));
     expect(ttl.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: its time ran out · Files deleted \d+(m|h) ago$/);
     expect(owner.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: stopped by you · Files deleted \d+(m|h) ago$/);
-    expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win2025-dev');
+    expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
     expect(owner.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
     expect([ttl, owner].every((row) => !row.querySelector('button'))).toBe(true);
   });

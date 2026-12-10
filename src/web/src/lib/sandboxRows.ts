@@ -109,7 +109,7 @@ export function androidLabel(row: SandboxView): string | null {
   return row.profile ? `Android · ${row.profile}` : 'Android';
 }
 
-/** "Android · api36-phone", "Windows · win2025-dev": what an Android or Windows machine is called in place of its image.
+/** "Android · api36-phone", "Windows · win11-dev": what an Android or Windows machine is called in place of its image.
  *  Null for Linux, and for a payload from before kinds, which is Linux. */
 export function machineLabel(row: SandboxView): string | null {
   if (row.kind === 'WINDOWS') return row.profile ? `Windows · ${row.profile}` : 'Windows';

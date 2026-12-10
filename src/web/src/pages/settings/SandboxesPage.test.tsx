@@ -721,11 +721,11 @@ describe('Windows sandboxes in Settings', () => {
   };
   const byPurpose = (rows: AccountSandboxView[], purpose: string) => rows.find((row) => row.purpose === purpose)!;
 
-  it('bills a running win2025-dev machine by CPU and memory only, and its Stop says what is deleted', async () => {
+  it('bills a running win11-dev machine by CPU and memory only, and its Stop says what is deleted', async () => {
     const rows = await show('runningAndQueued');
     const live = byPurpose(rows, 'Run the runner-go tests on Windows');
     const row = billOf(live);
-    expect(text(row.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win2025-dev · Running · (\d+h )?\d+m left · for /);
+    expect(text(row.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Running · (\d+h )?\d+m left · for /);
     expect(row.querySelector('[data-resource="cpu"]')).not.toBeNull();
     expect(row.querySelector('[data-resource="memory"]')).not.toBeNull();
     expect(row.querySelector('[data-resource="disk"]')).toBeNull();
@@ -751,7 +751,7 @@ describe('Windows sandboxes in Settings', () => {
     const resetting = billOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11'));
     const stopping = billOf(byPurpose(rows, 'Run the runner-go tests on Windows'));
     expect(text(resetting.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Resetting · for /);
-    expect(text(stopping.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win2025-dev · Stopping · for /);
+    expect(text(stopping.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Stopping · for /);
     expect(offered(resetting)).toEqual([]);
     expect(offered(stopping)).toEqual([]);
   });
@@ -766,7 +766,7 @@ describe('Windows sandboxes in Settings', () => {
       expect(text(row)).not.toMatch(/@|GB disk|Disk kept until|30 days|windows/);
       expect(offered(row)).toEqual([]);
     }
-    expect(text(rowOf(byPurpose(rows, 'Build the installer on Windows')))).toMatch(/Stopped: its time ran out · Files deleted on [A-Z][a-z]{2} \d+, \d{4} · Windows · win2025-dev/);
+    expect(text(rowOf(byPurpose(rows, 'Build the installer on Windows')))).toMatch(/Stopped: its time ran out · Files deleted on [A-Z][a-z]{2} \d+, \d{4} · Windows · win11-dev/);
     expect(text(rowOf(byPurpose(rows, 'Check the Edge WebView2 login page')))).toMatch(/Stopped: stopped by you · Files deleted on [A-Z][a-z]{2} \d+, \d{4} · Windows · win11-dev/);
     if (scene === 'runningAndQueued') {
       expect(text(rowOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11')).querySelector('.sandbox-account-facts'))).toMatch(/^Queued: waiting for room since \d\d:\d\d · Windows · win11-dev$/);
