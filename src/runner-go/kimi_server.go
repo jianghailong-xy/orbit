@@ -35,9 +35,12 @@ const (
 	kimiServerStartTimeout   = 30 * time.Second
 	kimiServerRequestTimeout = 30 * time.Second
 	kimiServerSteerTimeout   = 10 * time.Minute
-	kimiServerInterruptGrace = 15 * time.Second
 	kimiServerWSReadLimit    = 16 * 1024 * 1024
 )
+
+// kimiServerInterruptGrace is how long a stopped turn waits for Kimi's turn.ended before it is
+// closed anyway (a var so tests can shorten it).
+var kimiServerInterruptGrace = 15 * time.Second
 
 var (
 	errKimiSteerTargetExpired   = errors.New("steer target turn is no longer active")
