@@ -95,11 +95,20 @@ spec_sha() { python3 -I -c 'import hashlib, json, sys; print(hashlib.sha256(json
 # of it has to hold for two minutes, because production Pods start in bursts: on 2026-12-10 the managed runners came up
 # one by one over 90 s, and a gate that opened early in the burst left no room for Android. It waits, saying why once
 # per reason.
+# ORBIT_WINDOWS_GATE_WAIVER="<today's UTC date, YYYY-MM-DD> <who granted it and why>" is an owner's waiver for one day's
+# run. The gate then checks only that the node is healthy, that the bake's own Pod fits (CPU, memory, ephemeral storage
+# and a free KVM slot), that every Cloud runner is scheduled and Ready, that no runner waits to be scheduled and that the
+# scratch quota holds. It skips the Android reserve and the two-minute hold, and logs the waiver. A waiver dated any
+# other day is refused.
 gate() {
-  python3 -I - "$ns" "${ORBIT_WINDOWS_GATE_WAIT:-10800}" <<'PY'
+  python3 -I - "$ns" "${ORBIT_WINDOWS_GATE_WAIT:-10800}" "${ORBIT_WINDOWS_GATE_WAIVER:-}" <<'PY'
 import json, re, subprocess, sys, time
 from decimal import Decimal
-ns, wait = sys.argv[1], int(sys.argv[2])
+ns, wait, waiver = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+if waiver and not waiver.startswith(time.strftime("%Y-%m-%d ", time.gmtime())):
+    sys.exit("bake: the gate waiver is not dated today (UTC): " + waiver)
+if waiver:
+    print(time.strftime("%FT%TZ", time.gmtime()), "gate waiver in force:", waiver, flush=True)
 mine = {"cpu": "2", "memory": "8Gi", "ephemeral-storage": "1Gi"}
 android = {"cpu": "2", "memory": "8Gi", "ephemeral-storage": "2Gi"}
 scale = {"": 1, "m": Decimal("0.001"), "k": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4,
@@ -116,18 +125,27 @@ def refusal():
         return f"the node is not healthy: {cond}"
     alloc = get("describe", "node", "workstation").split("Allocated resources:")[-1]
     kvm = re.search(r"^\s*devices\.kubevirt\.io/kvm\s+(\d+)", alloc, re.M)
-    if int(node["allocatable"].get("devices.kubevirt.io/kvm", 0)) < 2 or not kvm or kvm[1] != "0":
+    slots, held = int(node["allocatable"].get("devices.kubevirt.io/kvm", 0)), int(kvm[1]) if kvm else 0
+    if waiver and slots - held < 1:
+        return "no KVM slot is free"
+    if not waiver and (slots < 2 or held != 0):
         return "another Pod holds a KVM slot"
     for r in mine:
         row = re.search(r"^\s*" + re.escape(r) + r"\s+(\S+)", alloc, re.M)
-        if quantity(node["allocatable"][r]) - quantity(row[1]) - quantity(mine[r]) < quantity(android[r]):
+        left = quantity(node["allocatable"][r]) - quantity(row[1]) - quantity(mine[r])
+        if waiver and left < 0:
+            return f"too little {r} for the bake's Pod"
+        if not waiver and left < quantity(android[r]):
             return f"too little {r} would be left for an Android sandbox"
     pods = json.loads(get("-n", "orbit-cloud", "get", "pods", "-o", "json"))["items"]
-    ready = sum(p["metadata"]["name"].startswith("mr-") and p["spec"].get("nodeName") == "workstation" and
-                any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in pods)
+    runners = [p for p in pods if p["metadata"]["name"].startswith("mr-")]
+    ready = sum(p["spec"].get("nodeName") == "workstation" and
+                any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in runners)
     if ready < 4:
         return f"{ready} of the four Cloud runners are Ready"
-    for space in ("orbit-cloud", "orbit-cloud-sandboxes"):
+    if waiver and ready < len(runners):
+        return "a Cloud runner is not Ready"
+    for space in ("orbit-cloud",) if waiver else ("orbit-cloud", "orbit-cloud-sandboxes"):
         items = pods if space == "orbit-cloud" else json.loads(get("-n", space, "get", "pods", "-o", "json"))["items"]
         if any(p["status"].get("phase") == "Pending" and not p["spec"].get("nodeName") for p in items):
             return f"a Pod of {space} waits to be scheduled"
@@ -135,14 +153,14 @@ def refusal():
             "requests.devices.kubevirt.io/kvm") != "1":
         return "the scratch quota does not cap the bake at one KVM slot"
     return None
-deadline, said, clear = time.monotonic() + wait, None, None
+deadline, said, clear, hold = time.monotonic() + wait, None, None, 0 if waiver else 120
 while True:
     why, now = refusal(), time.monotonic()
     if why is not None:
         clear = None
     else:
         clear = now if clear is None else clear
-        if now - clear >= 120:
+        if now - clear >= hold:
             break
         why = "the room has to hold for two minutes"
     if why != said:
@@ -215,7 +233,11 @@ spec:
 YAML
   local now waited=0
   while now=$(phase); [[ "$now" == Pending || "$now" == Unknown ]]; do
-    (( waited < 600 )) || { kubectl -n "$ns" describe pod "$pod" | tail -20; die "The $1 Pod did not start."; }
+    if (( waited >= 600 )); then
+      kubectl -n "$ns" describe pod "$pod" | tail -20
+      kubectl -n "$ns" delete pod "$pod" --wait=true >/dev/null # never left to start later, unwatched
+      die "The $1 Pod did not start."
+    fi
     sleep 5
     waited=$((waited + 5))
   done
