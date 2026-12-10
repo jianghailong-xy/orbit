@@ -30997,11 +30997,15 @@ button.agent-progress-agent:hover {
   text-wrap: balance;
 }
 
-/* The privacy policy's link, at the page's foot, where a signed-out visitor finds it. */
+/* Public links at the login page's foot (Download apps · Privacy), where a signed-out visitor finds them. */
 .login-footer {
   grid-row: 3;
   align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 13px;
+  color: var(--text-3);
 }
 
 .login-footer a {

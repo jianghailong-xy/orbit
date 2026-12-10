@@ -7,6 +7,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { EventsModule } from './events/events.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { HealthModule } from './health/health.module';
+import { ClientsModule } from './clients/clients.module';
 import { HelpModule } from './help/help.module';
 import { FreeModelTrialModule } from './free-model-trial/free-model-trial.module';
 import { HelpAskModule } from './help/help-ask.module';
@@ -70,6 +71,8 @@ import { ConditionsModule } from './conditions/conditions.module';
     EventsModule,
     MetricsModule,
     HealthModule,
+    // Public client download manifest proxy/cache (`GET /api/clients/latest`, stable channel only).
+    ClientsModule,
     // The help article library (docs/help), open to signed-out readers (docs/mocks/help-center board 03).
     HelpModule,
     FreeModelTrialModule,

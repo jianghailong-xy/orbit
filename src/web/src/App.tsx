@@ -46,6 +46,7 @@ import { CliLoginPage } from './pages/CliLoginPage';
 import { EnrollPage } from './pages/EnrollPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { DownloadPage } from './pages/DownloadPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { SetupPage } from './pages/SetupPage';
 import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
@@ -287,6 +288,8 @@ export function App() {
       {/* The privacy policy, which Google's consent screen and the login page link to: public, and the
           same page signed out or in. */}
       <Route path="/privacy" element={<PrivacyPage />} />
+      {/* Public native client download page (Mac, iPhone/iPad, Android): works signed out or in. */}
+      <Route path="/download" element={<DownloadPage />} />
       {/* The help center (docs/mocks/help-center board 01 §3–4): its own window, drawn as Settings is, and public —
           an article reads signed out (the sign-in page's "Can't sign in?" links to one), with no in-app buttons. */}
       <Route path="/help" element={<HelpLayout />}>

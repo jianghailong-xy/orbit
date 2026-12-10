@@ -68,6 +68,7 @@ export * from './github';
 export * from './pull-request-landing';
 export * from './translation';
 export * from './help';
+export * from './clients';
 export * from './prompt-optimizer';
 
 /** Hard cap on a single user prompt / turn message, in characters. An oversized input
