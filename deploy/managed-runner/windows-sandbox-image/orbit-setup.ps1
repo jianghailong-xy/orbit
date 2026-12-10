@@ -2,7 +2,7 @@
 # guest tools, the agent as a logon task with highest privileges in this desktop session, permanent autologon, a quiet
 # desktop, and Windows Update off. It ends by starting the agent; the bake then provisions the rest through it
 # (orbit-provision.ps1).
-param([Parameter(Mandatory)][ValidateSet('win2025-dev', 'win11-dev')][string]$Profile)
+param([Parameter(Mandatory)][ValidateSet('win11-dev')][string]$Profile)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force C:\orbit, C:\work | Out-Null
 Start-Transcript -Path C:\orbit\setup.log -Append | Out-Null
@@ -31,8 +31,8 @@ Set-ItemProperty $winlogon AutoAdminLogon '1'
 Set-ItemProperty $winlogon DefaultUserName 'orbit'
 Remove-ItemProperty $winlogon AutoLogonCount -ErrorAction SilentlyContinue
 
-# A quiet desktop: no lock screen, screensaver, sleep, hibernation (and so no fast startup), Server Manager at logon,
-# shutdown tracker or Edge first-run pages.
+# A quiet desktop: no lock screen, screensaver, sleep, hibernation (and so no fast startup), shutdown tracker or Edge
+# first-run pages.
 New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization' | Out-Null
 Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization' NoLockScreen 1 -Type DWord
 New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Reliability' | Out-Null
@@ -41,7 +41,6 @@ Set-ItemProperty 'HKCU:\Control Panel\Desktop' ScreenSaveActive '0'
 powercfg /change monitor-timeout-ac 0
 powercfg /change standby-timeout-ac 0
 powercfg /hibernate off
-Get-ScheduledTask -TaskName ServerManager -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
 New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' | Out-Null
 Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' HideFirstRunExperience 1 -Type DWord
 

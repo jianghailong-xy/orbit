@@ -99,7 +99,7 @@ func start(t *testing.T, cfg fakeConfig, tweak func(*supervisor)) *harness {
 		}
 	}
 	if cfg.Profile == "" {
-		cfg.Profile = "win2025-dev"
+		cfg.Profile, cfg.SecureBootOK = "win11-dev", true
 	}
 	if cfg.EvalDays == 0 {
 		cfg.EvalDays = 90
@@ -253,7 +253,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(h.out.String())), &pr); err != nil {
 		t.Fatalf("the ready proof %q: %v", h.out.String(), err)
 	}
-	if pr.Event != "ready" || pr.Profile != "win2025-dev" || pr.EvaluationDaysLeft != 90 || pr.FreeBytes != bakedFree-100<<20 ||
+	if pr.Event != "ready" || pr.Profile != "win11-dev" || pr.EvaluationDaysLeft != 90 || pr.FreeBytes != bakedFree-100<<20 ||
 		pr.Network != "confined" || pr.PostRestore != "renewed" || pr.SkewAfterMs > 2000 || pr.SkewAfterMs < -2000 {
 		t.Fatalf("proof %+v", pr)
 	}
@@ -269,7 +269,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 	t.Run("status", func(t *testing.T) {
 		code, out, _ := h.ctl(nil, "status")
 		var st statusView
-		if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.Phase != "ready" || !st.Ready || st.Profile != "win2025-dev" ||
+		if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.Phase != "ready" || !st.Ready || st.Profile != "win11-dev" ||
 			st.LastProbeAt == nil || st.EvaluationDaysLeft == nil || st.ResetID != nil || st.Reason != nil {
 			t.Fatalf("status %d %q", code, out)
 		}
@@ -687,13 +687,6 @@ func TestArgv(t *testing.T) {
 			t.Errorf("win11-dev argv lacks %q:\n%s", want, win11)
 		}
 	}
-	img.Profile = "win2025-dev"
-	win2025 := strings.Join(qemuArgs(machineSpec{img: img, prof: profiles["win2025-dev"], p: p, disk: p.overlay(), vars: p.vars()}), " ")
-	for _, not := range []string{"smm=on", "tpm", "secboot", "-incoming"} {
-		if strings.Contains(win2025, not) {
-			t.Errorf("win2025-dev argv has %q", not)
-		}
-	}
 	passt := strings.Join(passtArgs(p), " ")
 	for _, want := range []string{"--no-map-gw", "-t none", "-u none", "--socket /scratch/run/passt.sock", "-a 10.0.2.15", "-g 10.0.2.2"} {
 		if !strings.Contains(passt, want) {
@@ -725,10 +718,10 @@ func TestSettingsAndImage(t *testing.T) {
 	dir := t.TempDir()
 	p := paths{base: dir}
 	for raw, ok := range map[string]bool{
-		`{"profile":"win2025-dev","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`: true,
-		`{"profile":"win2025-dev","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"bakedFreeBytes":1}`:                  false,
-		`{"profile":"win10","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`:       false,
-		`{"profile":"win11-dev","machine":"","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`:              false,
+		`{"profile":"win11-dev","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`: true,
+		`{"profile":"win11-dev","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"bakedFreeBytes":1}`:                  false,
+		`{"profile":"win10","machine":"pc-q35-10.0","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`:     false,
+		`{"profile":"win11-dev","machine":"","cpu":"Skylake-Client-v4","cpus":4,"memoryMiB":6144,"bakedFreeBytes":1}`:            false,
 		`{"profile":"win11-dev"`: false,
 	} {
 		_ = os.WriteFile(p.imageConfig(), []byte(raw), 0o600)
@@ -776,7 +769,7 @@ func TestAgentLinkRules(t *testing.T) {
 			w.Write(wire.AppendFrame(nil, wire.Frame{Stream: 7, Kind: wire.KindStdout, Payload: []byte("x")}))
 		}, "AGENT_PROTOCOL"},
 		"restarted agent": {func(w io.Writer) {
-			b, _ := json.Marshal(wire.Agent{Hello: &wire.Hello{Proto: 1, Profile: "win2025-dev"}})
+			b, _ := json.Marshal(wire.Agent{Hello: &wire.Hello{Proto: 1, Profile: "win11-dev"}})
 			w.Write(wire.AppendFrame(nil, wire.Frame{Stream: 0, Kind: wire.KindControl, Payload: b}))
 		}, "AGENT_OFFLINE"},
 	}
@@ -787,11 +780,11 @@ func TestAgentLinkRules(t *testing.T) {
 			go io.Copy(io.Discard, guest)
 			l := newAgentLink(pid1, "s1")
 			defer l.close()
-			hello, _ := json.Marshal(wire.Agent{Hello: &wire.Hello{Proto: 1, Profile: "win2025-dev", Session: "s1"}})
+			hello, _ := json.Marshal(wire.Agent{Hello: &wire.Hello{Proto: 1, Profile: "win11-dev", Session: "s1"}})
 			guest.Write(wire.AppendFrame(nil, wire.Frame{Stream: 0, Kind: wire.KindControl, Payload: hello}))
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if _, err := l.greet(ctx, "win2025-dev", true); err != nil {
+			if _, err := l.greet(ctx, "win11-dev", true); err != nil {
 				t.Fatal(err)
 			}
 			c.send(guest)

@@ -24,7 +24,7 @@ func TestRealQEMU(t *testing.T) {
 		t.Fatal("the fakes are linked: run TestRealQEMU alone")
 	}
 	r := newReaper()
-	for _, name := range []string{"win2025-dev", "win11-dev"} {
+	for _, name := range []string{"win11-dev"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()

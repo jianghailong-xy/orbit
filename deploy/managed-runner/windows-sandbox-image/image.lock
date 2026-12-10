@@ -24,9 +24,8 @@ fact baker-packages xorriso=1.5.6-1.2+b1
 image golang golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5
 image debian debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 #
-# Windows Server 2025 Datacenter Evaluation 26100.32230 and Windows 11 Enterprise Evaluation 26300.9457 (en-US), and
+# Windows 11 Enterprise Evaluation 26300.9457 (en-US), and
 # the virtio-win drivers (viostor, NetKVM, vioserial, pvpanic and the guest tools MSI).
-iso win2025-dev 7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51 8152356864 https://software-static.download.prss.microsoft.com/dbazure/998969d5-f34g-4e03-ac9d-1f9786c66749/26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso
 iso win11-dev bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38 8225329152 https://software-static.download.prss.microsoft.com/dbazure/26300.9457.260913-1737.26h2_ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso
 iso virtio-win 303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d 877373440 https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso
 #

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Publishes the Windows sandboxes' images of one commit (docs/windows-sandbox-design.md §2, §9): orbit-windows-win2025-dev
-# and orbit-windows-win11-dev, each the device target of deploy/managed-runner/windows-sandbox-image/Dockerfile over its
-# profile's bake, pushed to ORBIT_REGISTRY as <name>:<commit>. The manager profile names them by digest.
+# Publishes the Windows sandbox image of one commit (docs/windows-sandbox-design.md §2, §9): orbit-windows-win11-dev,
+# the device target of deploy/managed-runner/windows-sandbox-image/Dockerfile over its profile's bake, pushed to
+# ORBIT_REGISTRY as <name>:<commit>. The manager profile names it by digest.
 #
 #   ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-windows-sandbox-images.sh <commit> [profile...]
 #
@@ -22,9 +22,9 @@ cd "$root"
 [[ $# -ge 1 && $1 != -* ]] || { echo "Expected a Git commit, then optionally the profiles to publish." >&2; exit 2; }
 commit=$(git rev-parse --verify "$1^{commit}")
 shift
-(( $# > 0 )) || set -- win2025-dev win11-dev
+(( $# > 0 )) || set -- win11-dev
 for profile in "$@"; do
-  case "$profile" in win2025-dev|win11-dev) ;; *) echo "Unknown profile $profile." >&2; exit 2 ;; esac
+  case "$profile" in win11-dev) ;; *) echo "Unknown profile $profile." >&2; exit 2 ;; esac
 done
 REGISTRY=${ORBIT_REGISTRY:?Set the private OCI registry host and optional port, such as 10.66.0.3:30500}
 [[ "$REGISTRY" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "Invalid registry." >&2; exit 2; }
@@ -74,8 +74,6 @@ for profile in "$@"; do
     prepare_baker
     "$context/$bake_commit/$recipe/bake.sh" "$profile" "$baker_pin" "$bake_commit" >&2
     base=$ORBIT_WINDOWS_BAKE_DIR/$bake_commit/$profile/base
-    code=OVMF_CODE_4M.fd
-    [[ "$profile" != win11-dev ]] || code=OVMF_CODE_4M.secboot.fd
     docker build --progress=plain --provenance=false --target device --build-arg "REVISION=$commit" \
       --build-context "orbit-windows-base=$base" \
       --label "org.opencontainers.image.revision=$commit" \
@@ -85,7 +83,7 @@ for profile in "$@"; do
       --label "dev.orbit.windows.qemu=$(deb qemu-system-x86)" \
       --label "dev.orbit.windows.qemu-utils=$(deb qemu-utils)" \
       --label "dev.orbit.windows.ovmf=$(deb ovmf)" \
-      --label "dev.orbit.windows.ovmf-code=$(pinned ovmf "$code")" \
+      --label "dev.orbit.windows.ovmf-code=$(pinned ovmf OVMF_CODE_4M.secboot.fd)" \
       --label "dev.orbit.windows.swtpm=$(deb swtpm)" \
       --label "dev.orbit.windows.passt=$(deb passt)" \
       --label "dev.orbit.windows.virtio-win=$(pinned iso virtio-win)" \
@@ -124,9 +122,7 @@ for line in open(published).read().splitlines():
     for key in sorted(labels):
         print(f"    {key}={labels[key]}", file=sys.stderr)
     entry = {"image": pin, "cpuMillis": 2000, "cpuLimitMillis": 4000, "memoryMiB": 8192, "ephemeralMiB": 16384,
-             "guestCpus": vm["cpus"], "guestMemoryMiB": vm["memoryMiB"]}
-    if profile == "win11-dev":
-        entry.update(tpm=True, secureBoot=True)
+             "guestCpus": vm["cpus"], "guestMemoryMiB": vm["memoryMiB"], "tpm": True, "secureBoot": True}
     profiles[profile] = entry
 print(json.dumps(profiles, indent=2))
 PY

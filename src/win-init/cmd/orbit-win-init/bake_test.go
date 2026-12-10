@@ -142,7 +142,7 @@ func TestBake(t *testing.T) {
 }
 
 func TestBakeRefusals(t *testing.T) {
-	h := newBakeHarness(t, "win2025-dev", 170)
+	h := newBakeHarness(t, "win11-dev", 170)
 	ctx := bakeContext(t)
 	// Without passt the guest has no network, and the install stops before provisioning.
 	if err := os.WriteFile(filepath.Join(h.work, "passt-exits"), nil, 0o600); err != nil {
@@ -182,7 +182,7 @@ func TestBakeRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expired := newBakeHarness(t, "win2025-dev", 9.5)
+	expired := newBakeHarness(t, "win11-dev", 9.5)
 	if err := expired.b.install(ctx); err != nil {
 		t.Fatal(err)
 	}

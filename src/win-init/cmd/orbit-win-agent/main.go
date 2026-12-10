@@ -29,7 +29,7 @@ func main() {
 	if runtime.GOOS != "windows" {
 		execRoot, logPath = "/var/lib/orbit-win-agent/exec", "/var/log/orbit-win-agent.log"
 	}
-	profile := flag.String("profile", "", "the profile this image was baked as: win2025-dev or win11-dev")
+	profile := flag.String("profile", "", "the profile this image was baked as: win11-dev")
 	port := flag.String("port", agent.DefaultPort, "the agent channel's virtio-serial port")
 	root := flag.String("root", "/", "Linux test guests only: the directory a drive-absolute path C:\\x is under")
 	flag.StringVar(&execRoot, "exec-root", execRoot, "where commands keep their output")

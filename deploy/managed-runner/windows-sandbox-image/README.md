@@ -1,12 +1,12 @@
 # Windows sandbox images
 
-The two images behind Windows sandboxes ([design](../../../docs/windows-sandbox-design.md) §2):
-`orbit-windows-win2025-dev` and `orbit-windows-win11-dev`. Each holds:
+The image behind Windows sandboxes ([design](../../../docs/windows-sandbox-design.md) §2): `orbit-windows-win11-dev`,
+the one profile. It holds:
 
 - Debian trixie with QEMU, OVMF, passt and swtpm at the versions `image.lock` pins.
 - `orbit-win-init` as PID 1 (`serve`).
 - Under `/opt/orbit/base`, the profile's baked guest: the compressed qcow2 disk, the RAM checkpoint `clean.state`,
-  `vars.fd`, the TPM state (`win11-dev` only), `vm.json` and `toolchain.json`.
+  `vars.fd`, the TPM state, `vm.json` and `toolchain.json`.
 - `/opt/orbit/image.lock`, `/opt/orbit/build.sha256` (the binaries, firmware and base files) and `/opt/orbit/packages.tsv`.
 
 Labels on each image record its revision, the bake's revision, its profile, `image.lock`'s SHA-256, the QEMU, OVMF, swtpm
@@ -34,15 +34,15 @@ captured with.
 2. Run the publisher off-hours, or while Android is idle:
 
    ```sh
-   ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-windows-sandbox-images.sh <commit> [win2025-dev] [win11-dev]
+   ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-windows-sandbox-images.sh <commit> [win11-dev]
    ```
 
-   It builds and pushes `orbit-windows-baker:<commit>`, bakes each profile that the registry lacks, builds the device
-   image over the bake, pushes `orbit-windows-<profile>:<commit>`, then deletes the local image and the build's cache.
-   Finally it reads both images back from the registry, checks their labels against the commit, and prints their
-   `sandbox.windows.profiles` entries.
-3. Pre-pull both digests on .3 before the profile names them (§9). Keep at most two revisions per profile.
-4. Delete `/var/lib/orbit-windows-bake/<commit>` (about 20 GiB a profile) once no rewrap of that bake is planned.
+   It builds and pushes `orbit-windows-baker:<commit>`, bakes the profile unless the registry has its image, builds the
+   device image over the bake, pushes `orbit-windows-<profile>:<commit>`, then deletes the local image and the build's
+   cache. Finally it reads the image back from the registry, checks its labels against the commit, and prints its
+   `sandbox.windows.profiles` entry.
+3. Pre-pull the digest on .3 before the profile names it (§9). Keep at most two revisions.
+4. Delete `/var/lib/orbit-windows-bake/<commit>` (about 20 GiB) once no rewrap of that bake is planned.
 
 Running it again is safe. An image already in the registry is kept, and a bake resumes where it stopped.
 
@@ -78,5 +78,5 @@ Any change to the machine type, the CPU model, QEMU, OVMF, swtpm or the guest me
 - **Packages:** change `fact packages` or `fact baker-packages`. A build then fails, listing the files apt fetched that the lock
   lacks. In the pinned Debian image with the snapshot's sources, `apt-get install --print-uris` lists their URLs. Pin
   each file with its SHA-256.
-- **Evaluation ISOs:** rebuild monthly, after Patch Tuesday, from Microsoft's refreshed evaluation media (§9). That also
+- **Evaluation ISO:** rebuild monthly, after Patch Tuesday, from Microsoft's refreshed evaluation media (§9). That also
   renews the evaluation window, which the canary checks.

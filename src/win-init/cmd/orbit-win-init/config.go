@@ -66,8 +66,7 @@ type profile struct {
 }
 
 var profiles = map[string]profile{
-	"win2025-dev": {ovmfCode: "/usr/share/OVMF/OVMF_CODE_4M.fd", ovmfVars: "/usr/share/OVMF/OVMF_VARS_4M.fd"},
-	"win11-dev":   {secureBoot: true, ovmfCode: "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", ovmfVars: "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"},
+	"win11-dev": {secureBoot: true, ovmfCode: "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", ovmfVars: "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"},
 }
 
 const (
