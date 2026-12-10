@@ -1322,25 +1322,10 @@ struct SelectableText: NSViewRepresentable {
             attributed = AttributedString(seg.text)
         }
 
-        // Capture inline file-reference runs before dead-link stripping so macOS renders them as
-        // compact paperclip chips (and keeps clickable ones routed through `clickedOnLink`).
-        var fileRuns: [(range: Range<AttributedString.Index>, url: URL)] = []
+        // Linkify bare URLs while existing Markdown links (including file references and inert/dead
+        // links) still carry their `.link` attribute: that keeps `LinkDetection` off them AND stops
+        // `AttributedString` from coalescing a file link's range with adjacent plain or bold prose.
         if seg.markdown {
-            for run in attributed.runs {
-                if let url = run.link, AttachmentLink.isFileReference(url) {
-                    if let last = fileRuns.last, last.url == url, last.range.upperBound == run.range.lowerBound {
-                        fileRuns[fileRuns.count - 1].range = last.range.lowerBound..<run.range.upperBound
-                    } else {
-                        fileRuns.append((run.range, url))
-                    }
-                }
-            }
-            let deadRanges = attributed.runs
-                .filter { run in
-                    run.link.map { AttachmentLink.isFileReference($0) || ReferenceLink.isInert($0) || ExternalLink.isDead($0) } == true
-                }
-                .map(\.range)
-            for range in deadRanges { attributed[range].link = nil }
             attributed = LinkDetection.linkifying(attributed)
         }
 
@@ -1349,7 +1334,7 @@ struct SelectableText: NSViewRepresentable {
             var attr: MacProseChipAttr
         }
         var chips: [EmittedChip] = []
-        var activeFileIndex: Int?
+        var activeFileURL: URL?
         var activeCodeChipIndex: Int?
         var activeRefChipIndex: Int?
         var activeRefURL: URL?
@@ -1358,20 +1343,18 @@ struct SelectableText: NSViewRepresentable {
             let piece = String(attributed[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
             guard !piece.isEmpty else { continue }
             let intent = run.inlinePresentationIntent
-            let fileIdx = fileRuns.firstIndex { $0.range.overlaps(run.range) }
 
-            if let fileIdx {
+            if seg.markdown, let fileURL = run.link, AttachmentLink.isFileReference(fileURL) {
                 activeCodeChipIndex = nil
                 activeRefChipIndex = nil
                 activeRefURL = nil
-                let fileURL = fileRuns[fileIdx].url
                 let fFont = fileFont(for: seg.role)
                 let clickable = isClickableFileReference(fileURL, sessionID: sessionID)
                 let chipAttr: MacProseChipAttr
-                if activeFileIndex == fileIdx, let last = chips.last {
+                if activeFileURL == fileURL, let last = chips.last {
                     chipAttr = last.attr
                 } else {
-                    activeFileIndex = fileIdx
+                    activeFileURL = fileURL
                     chipAttr = MacProseChipAttr(id: nextChipID, kind: .file, font: fFont, muted: muted)
                     nextChipID += 1
                     let clipStart = result.length
@@ -1398,9 +1381,12 @@ struct SelectableText: NSViewRepresentable {
                 continue
             }
 
-            activeFileIndex = nil
+            activeFileURL = nil
+            let liveLink: URL? = run.link.flatMap { url in
+                (ReferenceLink.isInert(url) || ExternalLink.isDead(url)) ? nil : url
+            }
             let isCode = seg.markdown && seg.codeBackground && intent?.contains(.code) == true
-            let isRef = !isCode && (run.link.map { ProseChips.isReference($0) } == true)
+            let isRef = !isCode && (liveLink.map { ProseChips.isReference($0) } == true)
 
             let runFont = font(for: seg.role, intent: intent)
             var attrs: [NSAttributedString.Key: Any] = [
@@ -1411,7 +1397,7 @@ struct SelectableText: NSViewRepresentable {
             if intent?.contains(.strikethrough) == true {
                 attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             }
-            if let link = run.link {
+            if let link = liveLink {
                 attrs[.link] = link
                 attrs[.foregroundColor] = NSColor.orbitBrand
             }
@@ -1434,7 +1420,7 @@ struct SelectableText: NSViewRepresentable {
                     chips.append(EmittedChip(range: NSRange(location: runStart, length: runLen), attr: chipAttr))
                     activeCodeChipIndex = chips.count - 1
                 }
-            } else if isRef, let url = run.link {
+            } else if isRef, let url = liveLink {
                 activeCodeChipIndex = nil
                 if let idx = activeRefChipIndex, activeRefURL == url {
                     attrs[.orbitProseChip] = chips[idx].attr

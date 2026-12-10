@@ -154,8 +154,8 @@ struct InterleavedReplyView: View {
             return pair.original != nil
         }()
         VStack(alignment: .leading, spacing: Self.pairSpacing) {
-            ForEach(groups.indices, id: \.self) { i in
-                switch groups[i] {
+            ForEach(Array(groups.enumerated()), id: \.offset) { i, group in
+                switch group {
                 case .prose(let segments, let startsHeading, let endsHeading, _):
                     SelectableText(segments: segments, ink: .transcript, fillWidth: true,
                                    tail: tailInLastProse && i == groups.count - 1 ? tail : nil)

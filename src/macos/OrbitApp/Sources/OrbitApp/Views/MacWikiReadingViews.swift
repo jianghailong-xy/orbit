@@ -363,9 +363,9 @@ struct MacWikiDocPage: View {
                     } else {
                         let groups = sectionGroups(for: sec)
                         VStack(alignment: .leading, spacing: 14) {
-                            ForEach(groups.indices, id: \.self) { g in
-                                groupView(groups[g], section: sec)
-                                    .id("\(sec.key).\(groups[g].anchorIndex)")
+                            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                                groupView(group, section: sec)
+                                    .id("\(sec.key).\(group.anchorIndex)")
                             }
                         }
                         .padding(.top, 8)
