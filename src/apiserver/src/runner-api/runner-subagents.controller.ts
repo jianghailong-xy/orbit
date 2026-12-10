@@ -1252,8 +1252,8 @@ export class RunnerSubagentsController {
         }
         const reason = moveReason(next, failed?.model ?? 'the first model', failure);
         const attempt = attempts.length + 1;
-        const { note: _note, level: _level, trial: _trial, suspect: _suspect, ...target } =
-          next as SubagentCandidateTarget & { trial?: unknown; suspect?: unknown };
+        const { note: _note, level: _level, trial: _trial, suspect: _suspect, authUnknown: _authUnknown, ...target } =
+          next as SubagentCandidateTarget & { trial?: unknown; suspect?: unknown; authUnknown?: unknown };
         attempts.push({
           ...target, attempt, outcome: 'RUNNING', startedAt: now,
           ...(built.poolMember ? { poolMember: built.poolMember } : {}),

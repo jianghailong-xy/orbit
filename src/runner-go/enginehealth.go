@@ -436,6 +436,7 @@ func (p *engineHealthProbe) refreshLocked() {
 		}
 	}
 	p.mu.Lock()
+	next = preserveConclusiveAuth(p.snapshot, next)
 	p.snapshot = next
 	select {
 	case <-p.doneLocked():
@@ -480,19 +481,78 @@ func (p *engineHealthProbe) refreshEngine(engine string) {
 	}
 	p.mu.Lock()
 	next := append([]EngineHealthReport(nil), p.snapshot...)
+	var merged EngineHealthReport
 	for i := range next {
 		if next[i].Engine == engine {
-			next[i] = reports[0]
+			merged = preserveEngineAuth(next[i], reports[0])
+			next[i] = merged
 		}
 	}
 	p.snapshot = next
 	p.mu.Unlock()
+	if merged.Engine == engine {
+		reports = []EngineHealthReport{merged}
+	}
 	if p.signedInSinceLastProbe(reports) && p.onSignIn != nil {
 		p.onSignIn()
 	}
 	if p.planChangedSinceLastProbe(reports) && p.onPlanChange != nil {
 		p.onPlanChange()
 	}
+}
+
+// preserveConclusiveAuth keeps a previously known conclusive auth ("yes" or "no") when a newer
+// probe for the same installed engine or account returns "unknown" (for example, a transient CLI
+// timeout or load spike). A signed-out engine never flickers back to "unknown" and tricks routing
+// into trying it again; any conclusive "yes" or "no" still replaces the previous answer at once.
+func preserveConclusiveAuth(prev, next []EngineHealthReport) []EngineHealthReport {
+	if len(prev) == 0 || len(next) == 0 {
+		return next
+	}
+	byEngine := make(map[string]EngineHealthReport, len(prev))
+	for _, r := range prev {
+		byEngine[r.Engine] = r
+	}
+	out := append([]EngineHealthReport(nil), next...)
+	for i, r := range out {
+		if old, ok := byEngine[r.Engine]; ok {
+			out[i] = preserveEngineAuth(old, r)
+		}
+	}
+	return out
+}
+
+func preserveEngineAuth(prev, next EngineHealthReport) EngineHealthReport {
+	if !prev.Installed || !next.Installed {
+		return next
+	}
+	if next.Auth == "unknown" && (prev.Auth == "yes" || prev.Auth == "no") {
+		next.Auth = prev.Auth
+	}
+	if len(prev.Accounts) > 0 && len(next.Accounts) > 0 {
+		prevAccounts := make(map[string]string, len(prev.Accounts))
+		for _, a := range prev.Accounts {
+			if a.Auth == "yes" || a.Auth == "no" {
+				prevAccounts[a.ID] = a.Auth
+			}
+		}
+		if len(prevAccounts) > 0 {
+			accounts := append([]EngineAccountReport(nil), next.Accounts...)
+			changed := false
+			for i, a := range accounts {
+				if a.Auth == "unknown" {
+					if oldAuth, ok := prevAccounts[a.ID]; ok {
+						accounts[i].Auth = oldAuth
+						changed = true
+					}
+				}
+			}
+			if changed {
+				next.Accounts = accounts
+			}
+		}
+	}
+	return next
 }
 
 // signedInSinceLastProbe records each engine's answer and says whether one the probe last found

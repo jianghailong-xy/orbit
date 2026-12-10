@@ -23,7 +23,7 @@ import { runNotCounted } from '../common/run-not-counted';
 import { routingHealthIndex } from '../providers/account-health.service';
 import { runnerSubjectAccount, subjectKey } from '../providers/account-health';
 import { runnerWithHealth } from '../providers/account-health-blocked';
-import { sanitizeRunnerEngines, usedRunnerEngines } from '../common/runner-engines';
+import { isLoginEngine, sanitizeRunnerEngines, usedRunnerEngines } from '../common/runner-engines';
 import { modelRoutingEnabled, optimizeForOf } from '../common/model-routing-switch';
 import { firstRuntimeCatalogModel, sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import { normalizeEffortForProvider } from '../common/runtime-provider';
@@ -36,10 +36,10 @@ import {
   type ResolvedCredential,
 } from '../providers/engine-provider';
 import { sessionEngine, sessionEnginesOf } from '../providers/session-engine';
-import { ACCOUNT_CHOICE } from '../providers/account';
+import { ACCOUNT_CHOICE, accountOnRunner } from '../providers/account';
 import { automaticAccount, runAccount, workspaceLeavesAccountToOrbit } from '../providers/plan-usage-accounts';
 import { followsRuntimeCatalog } from '../providers/preset-overlay';
-import { signedOutEngineRefusal } from '../sessions/engine-signin-preflight';
+import { bringsOwnEnvCredential, signedOutEngineRefusal } from '../sessions/engine-signin-preflight';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { blockedRunnerRegion } from '../runners/runner-region';
 import { taskRunSeed } from '../workspaces/start-anchor';
@@ -461,6 +461,7 @@ export function engineState(
     runner,
     nowMs: now.getTime(),
   }) !== null;
+  const authUnknown = !signedOut && engineAuthUnknown(engine, agent.env, accounts, runner, now);
   // Antigravity's reading travels with its engine health, not in planUsage: folded in as every quota reader does.
   const usage = withEnginePlanUsage(runner.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner.engines));
   const snapshot = account === null ? undefined : spentPlanUsage(usage, engine, account);
@@ -486,11 +487,29 @@ export function engineState(
   // Antigravity's per-model-group buckets (gemini, 3p, model-own) are judged per model in model-routing.ts.
   const buckets = engine === AgentProvider.ANTIGRAVITY && snapshot?.buckets?.length ? snapshot.buckets : undefined;
   return {
-    signedOut, quota, ...quotaTiming(snapshot, now), ...(quotaUnread ? { quotaUnread } : {}), ...(regionBlocked ? { regionBlocked } : {}), ...(paused ? { paused } : {}),
+    signedOut, ...(authUnknown ? { authUnknown: true } : {}), quota, ...quotaTiming(snapshot, now), ...(quotaUnread ? { quotaUnread } : {}), ...(regionBlocked ? { regionBlocked } : {}), ...(paused ? { paused } : {}),
     ...(buckets ? { buckets } : {}),
     ...(entries?.length ? { health: entries } : {}),
     ...(paceBuckets.length ? { paceBuckets, paceSubject: subject! } : {}),
   };
+}
+
+/** Whether the runner's probe left the judged login of `engine` in `auth === 'unknown'`. */
+function engineAuthUnknown(
+  engine: AccountEngine,
+  workspaceEnv: unknown,
+  accounts: Parameters<typeof signedOutEngineRefusal>[0]['accounts'],
+  runner: RouteRunner,
+  now: Date,
+): boolean {
+  if (!isLoginEngine(engine) || bringsOwnEnvCredential(engine, workspaceEnv)) return false;
+  const engines = usedRunnerEngines({
+    engines: runner.engines, accountNames: runner.accountNames, defaultRemoved: runner.defaultRemoved,
+  });
+  const entry = engines?.find((e) => e.engine === engine);
+  if (!entry?.installed) return false;
+  const slot = accountOnRunner(engine, accounts?.[ACCOUNT_CHOICE[engine]], runner, workspaceEnv, now);
+  return (slot ? slot.auth : entry.auth) === 'unknown';
 }
 
 /** One Claude account of a runner as a SubAgent's route judges it (claudeAccountStates). */

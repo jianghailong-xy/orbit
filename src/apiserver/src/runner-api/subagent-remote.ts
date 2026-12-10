@@ -472,16 +472,19 @@ function describeTarget(c: { provider: string; engine: string | null }): string 
 /**
  * The routed candidates a default billed per token gives way to (§10.3; owner, 2026-12-03: subscription first, then
  * API key): the ones on a subscription, in the order routing ranked them. One whose account failed to start its last
- * run is left out, as routing itself ranks a healthy key before it (compareAccounts; routing-account-health-design §7.2).
+ * run or whose sign-in status is unknown on the runner is left out, as routing itself ranks a healthy key before it
+ * (compareAccounts; routing-account-health-design §7.2).
  */
 export function subscriptionCandidates(
-  route: Pick<SubagentRoutingDecision, 'engine' | 'provider' | 'model' | 'effort' | 'fallbacks' | 'note' | 'suspect'>,
+  route: Pick<SubagentRoutingDecision, 'engine' | 'provider' | 'model' | 'effort' | 'fallbacks' | 'note' | 'suspect' | 'authUnknown'>,
   providers: readonly Pick<SubagentProvider, 'slug' | 'billing'>[],
 ): SubagentCandidateTarget[] {
   const onSubscription = (slug: string) => providers.find((entry) => entry.slug === slug)?.billing === 'subscription';
   const picked = route.engine && route.provider && route.model ? 1 : 0;
-  return fallbackCandidates(route).filter((c, at) =>
-    onSubscription(c.provider) && !(at < picked ? route.suspect : (c as SubagentFallback).suspect));
+  return fallbackCandidates(route).filter((c, at) => {
+    const candidate = at < picked ? route : (c as SubagentFallback);
+    return onSubscription(c.provider) && !candidate.suspect && !candidate.authUnknown;
+  });
 }
 
 /**
