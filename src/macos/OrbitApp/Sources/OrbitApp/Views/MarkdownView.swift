@@ -1023,14 +1023,6 @@ private struct MarkdownFileLinkView: View {
     #endif
     private var fileName: String { ref.fileName }
     private var label: String { ref.label.isEmpty ? fileName : ref.label }
-    private var htmlPreviewKey: String? {
-        if let id = attachmentID { return "attachment:\(id)" }
-        if let path = artifactPath { return "artifact:\(path)" }
-        return nil
-    }
-    private var isHtmlOpen: Bool {
-        ref.isHTML && htmlPreviewKey.flatMap { app?.isHtmlPreviewOpen(key: $0) } == true
-    }
     private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store?.image(for: $0) } }
     private var previewKey: String {
         ownerID.map { SessionPreviewImages.markdownKey(itemID: $0, source: ref.href) } ?? ref.href
