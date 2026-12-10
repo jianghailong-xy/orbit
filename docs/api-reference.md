@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 47 |
-| `user` | 621 |
+| `public` | 48 |
+| `user` | 622 |
 | `admin` | 45 |
 | `runner` | 280 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **997** |
+| **Total** | **999** |
 
 ## Public routes
 
@@ -113,6 +113,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/auth/methods` | — | `AuthController.methods` |
 | `POST` | `/api/auth/refresh` | body `RefreshDto` | `AuthController.refresh` |
 | `GET` | `/api/auth/setup-status` | — | `AuthController.setupStatus` |
+| `GET` | `/api/clients/latest` | — | `ClientsController.latest` |
 | `GET` | `/api/documents/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `GET` | `/api/drive/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `ALL` | `/api/gw/anthropic` | — | `AnthropicGatewayController.forward` |
