@@ -21,7 +21,6 @@ import { Subject } from 'rxjs';
 import { AuthModule } from '../auth/auth.module';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { PAT_PREFIX } from '../auth/pat.service';
-import { TERMINAL_PREFIX } from '../auth/terminal-credentials';
 import { sha256 } from '../common/crypto.util';
 import { untilStopping } from '../common/graceful-stop';
 import { answerUpgrade, routeUpgrades } from '../common/upgrade-routes';
@@ -1283,7 +1282,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     const header = req.headers['authorization'];
     const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : req.headers['x-runner-token'];
     if (typeof token !== 'string' || token === '') throw new UnauthorizedException('missing runner token');
-    if (token.startsWith(PAT_PREFIX) || token.startsWith(TERMINAL_PREFIX) || isDriveMountToken(token)) {
+    if (token.startsWith(PAT_PREFIX) || isDriveMountToken(token)) {
       throw new UnauthorizedException('A sandbox exec needs a runner credential or your web login');
     }
     const found = await this.prisma.runner.findFirst({ where: { tokenHash: sha256(token) }, include: RUNNER_OWNER_STATE });
@@ -1302,7 +1301,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
   /** The owner's account, from a web login's access token, as the browser viewer takes it. */
   private async webLogin(token: string): Promise<string> {
     const refuse = () => new Refusal(401, 'A sandbox exec needs a runner credential or your web login');
-    if (!token || token.startsWith(PAT_PREFIX) || token.startsWith(TERMINAL_PREFIX)) throw refuse();
+    if (!token || token.startsWith(PAT_PREFIX)) throw refuse();
     let payload: { sub?: unknown };
     try {
       payload = await this.jwt.verifyAsync(token);

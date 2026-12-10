@@ -34,7 +34,6 @@ import { replayableEventSql } from '../common/system-noise';
 import { AllowQueryToken } from '../auth/allow-query-token.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope, workspaceConfinement } from '../auth/pat-scope.decorator';
-import { TerminalRoute } from '../auth/terminal-credentials';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { untilStopping } from '../common/graceful-stop';
 import { senderClientOfRequest } from './turn-sender-client';
@@ -128,7 +127,6 @@ export class SessionsController {
       requires: ['workspaceId'],
     },
   })
-  @TerminalRoute('CREATE_SESSION')
   @Post()
   create(
     @CurrentUser() user: AuthUser,
@@ -452,7 +450,6 @@ export class SessionsController {
   }
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
-  @TerminalRoute('SESSION')
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.get(user.userId, id);
@@ -553,7 +550,6 @@ export class SessionsController {
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
-  @TerminalRoute('SESSION')
   @Post(':id/turns')
   turn(
     @CurrentUser() user: AuthUser,
@@ -765,7 +761,6 @@ export class SessionsController {
    *  the same transaction — see SessionsService.interrupt for why the two cannot be two
    *  requests. A bodyless POST stays exactly what it was. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
-  @TerminalRoute('SESSION')
   @Post(':id/interrupt')
   interrupt(
     @CurrentUser() user: AuthUser,
@@ -1050,7 +1045,6 @@ export class SessionsController {
 
   /** Tool-permission approvals for this session (optionally filtered by status and tool name). */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
-  @TerminalRoute('SESSION')
   @Get(':id/approvals')
   approvals(
     @CurrentUser() user: AuthUser,
@@ -1063,7 +1057,6 @@ export class SessionsController {
 
   /** Allow or deny a pending tool-permission approval. */
   @PatForbidden('OWNER_INTERACTIVE')
-  @TerminalRoute('SESSION')
   @Post(':id/approvals/:approvalId/decision')
   decideApproval(
     @CurrentUser() user: AuthUser,
@@ -1184,7 +1177,6 @@ export class SessionsController {
    * events just newer than a seq, paging from there back down to the tail.
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
-  @TerminalRoute('SESSION')
   @Get(':id/events/page')
   eventPage(
     @CurrentUser() user: AuthUser,
@@ -1231,7 +1223,6 @@ export class SessionsController {
    * most SESSION_PERMISSION_MODE_CHANGES_LIMIT, the default.
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
-  @TerminalRoute('SESSION')
   @Get(':id/permission-mode-changes')
   permissionModeChangePage(
     @CurrentUser() user: AuthUser,
@@ -1304,7 +1295,6 @@ export class SessionsController {
   @AllowQueryToken()
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @UseGuards(SessionOwnerGuard)
-  @TerminalRoute('SESSION')
   @Sse(':id/events')
   events(
     @CurrentUser() user: AuthUser,

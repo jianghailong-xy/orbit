@@ -89,11 +89,6 @@ export enum ControlEventType {
    *  the Review queue — and only that; a client may not conclude from its arrival what changed, and
    *  nothing depends on it arriving at all (contract `realtime.correctness`). */
   WIKI_CHANGED = 'wiki.changed',
-  /** The owner's terminals changed — a terminal asked to be approved, a request was approved, denied or
-   *  collected, or a terminal credential was revoked. USER-SCOPED (see above). `data` is a
-   *  `ControlResourceChanged` naming the request or credential and NOTHING else: a nudge to re-read
-   *  `GET /terminals/requests` (the approve card) and `GET /terminals` (Settings → Terminals). */
-  TERMINALS_CHANGED = 'terminals.changed',
   /** Owner → agent translation became temporarily unavailable or available again (the translator circuit
    *  breaker opened, opened again or closed; MeTranslation.translationUnavailableUntil). USER-SCOPED (see
    *  above), sent to every user. `data` is a `ControlResourceChanged` whose id is `translation` and nothing

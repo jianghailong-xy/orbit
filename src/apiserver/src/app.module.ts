@@ -57,7 +57,6 @@ import { FeishuModule } from './feishu/feishu.module';
 import { FeishuActionsModule } from './feishu/feishu-actions.module';
 import { GithubModule } from './github/github.module';
 import { EmailModule } from './email/email.module';
-import { TerminalsModule } from './terminals/terminals.module';
 import { ScheduleRunsModule } from './schedules/schedule-runs.module';
 import { SchedulesModule } from './schedules/schedules.module';
 import { ScheduleDoorsModule } from './schedules/schedule-doors.module';
@@ -134,8 +133,6 @@ import { ConditionsModule } from './conditions/conditions.module';
     GithubModule,
     // Outgoing email: Admin → Email and the welcome-email outbox worker (docs/welcome-email-design.md).
     EmailModule,
-    // `orbit` in a terminal: the TERMINAL credential's sign-in, approval and revoke (docs/terminal-session-design.md).
-    TerminalsModule,
     // Scheduled tasks (docs/scheduled-tasks-design.md): the domain service, for the tools and doors built on it.
     SchedulesModule,
     ScheduleRunsModule,
