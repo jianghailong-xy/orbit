@@ -105,6 +105,13 @@ describe('/sessions/<id>, one address for its owner and its guests', () => {
     expect(getGuestSession).not.toHaveBeenCalled();
   });
 
+  it('keeps a legacy landing-session address out of the conversation console', async () => {
+    vi.mocked(getSession).mockResolvedValue({ id: ID, sessionKind: 'LANDING', assignedRunnerId: RUNNER.id } as never);
+    await visit(`/sessions/${ID}`);
+    expect(container.textContent).toContain('This landing view has been retired.');
+    expect(container.textContent).not.toContain('the owner console');
+  });
+
   it('a session shared with you draws the guest view in the pane', async () => {
     vi.mocked(getSession).mockRejectedValue(new ApiError('Session not found', 404));
     vi.mocked(getGuestSession).mockResolvedValue({ id: ID, ownerName: 'Lin Wei', events: [] } as never);

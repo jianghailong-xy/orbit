@@ -3,6 +3,8 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import {
   CloseOutlined,
   CompressOutlined,
+  FullscreenExitOutlined,
+  FullscreenOutlined,
   LeftOutlined,
   OneToOneOutlined,
   RightOutlined,
@@ -13,7 +15,8 @@ import {
   ZoomOutOutlined,
 } from '@ant-design/icons';
 import { registerFeedbackLayer } from './feedbackPortal';
-import { useOverlayChild } from './Overlay';
+import { OverlayScope, useOverlayChild } from './Overlay';
+import { Tooltip } from './Tooltip';
 import './ImagePreview.css';
 
 export interface ImagePreviewItem {
@@ -26,6 +29,8 @@ export interface ImagePreviewItem {
 export interface ImagePreviewAction {
   key: string;
   label: string;
+  /** Optional tooltip text when it differs from `label` (e.g. includes a keyboard shortcut hint). */
+  tooltip?: string;
   icon: ReactNode;
   onClick: () => void;
   disabled?: boolean;
@@ -60,6 +65,8 @@ export interface ImagePreviewProps {
   stage?: ReactNode;
   /** A panel down the viewer's right side; the picture or page, the arrows and the footer keep to the room left of it. */
   aside?: ReactNode;
+  /** Offer a Full screen / Exit full screen toggle (F shortcut + browser Fullscreen API) for edge-to-edge reading. */
+  allowFullscreen?: boolean;
 }
 
 // ── zoom, drag and pinch ──────────────────────────────────────────────────────────────────────────
@@ -175,14 +182,17 @@ function useImageTransform(
  * moves it; ←/→ page a group. Esc, the close button or a press on the mask
  * closes it, and focus goes back where it was.
  */
-export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, aside }: ImagePreviewProps) {
+export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, aside, allowFullscreen = false }: ImagePreviewProps) {
   const layer = useOverlayChild(open, onClose);
+  const popupNode = useRef<HTMLDivElement | null>(null);
   const image = useRef<HTMLImageElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const enteredNativeFullscreen = useRef(false);
   const count = items.length;
   const item = items[current];
   const switches = group && count > 1;
@@ -241,13 +251,88 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   useEffect(() => {
     if (!transition) setTransition(true);
   }, [transition]);
+  const exitBrowserFullscreen = useCallback(() => {
+    if (typeof document !== 'undefined' && document.fullscreenElement && popupNode.current && document.fullscreenElement === popupNode.current) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+    enteredNativeFullscreen.current = false;
+  }, []);
+
+  const enterFullscreen = useCallback(() => {
+    setFullscreen(true);
+    const node = popupNode.current;
+    if (node?.requestFullscreen && typeof document !== 'undefined' && document.fullscreenElement !== node) {
+      void node.requestFullscreen().then(
+        () => { enteredNativeFullscreen.current = true; },
+        () => { enteredNativeFullscreen.current = false; },
+      );
+    }
+  }, []);
+
+  const exitFullscreen = useCallback(() => {
+    setFullscreen(false);
+    exitBrowserFullscreen();
+  }, [exitBrowserFullscreen]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (fullscreen) exitFullscreen();
+    else enterFullscreen();
+  }, [fullscreen, enterFullscreen, exitFullscreen]);
+
+  const handleClose = useCallback(() => {
+    setFullscreen(false);
+    exitBrowserFullscreen();
+    onClose();
+  }, [exitBrowserFullscreen, onClose]);
+
   useEffect(() => {
     if (!open) {
       reset();
       setNatural(null);
+      setFullscreen(false);
+      exitBrowserFullscreen();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => () => exitBrowserFullscreen(), [exitBrowserFullscreen]);
+
+  // Keep React state in sync when the browser exits native fullscreen (e.g. via native Esc).
+  useEffect(() => {
+    if (!open || !allowFullscreen) return;
+    const onFullscreenChange = () => {
+      const node = popupNode.current;
+      const isNative = Boolean(node && document.fullscreenElement === node);
+      if (isNative) {
+        enteredNativeFullscreen.current = true;
+        setFullscreen(true);
+      } else if (enteredNativeFullscreen.current) {
+        enteredNativeFullscreen.current = false;
+        setFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, [open, allowFullscreen]);
+
+  // Re-fit an image opened whole when entering or leaving full-screen reading (or when fullscreen resizes the viewport).
+  const prevFullscreen = useRef(fullscreen);
+  useEffect(() => {
+    const changed = prevFullscreen.current !== fullscreen;
+    prevFullscreen.current = fullscreen;
+    if (!open || !allowFullscreen || !size || stage != null) return;
+    const refit = () => {
+      const now = latest();
+      update(rested({ ...now, scale: whole || opensWhole() ? fitScale(now.rotate) : now.scale }));
+    };
+    const raf = changed ? requestAnimationFrame(refit) : null;
+    window.addEventListener('resize', refit);
+    return () => {
+      if (raf !== null) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', refit);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, allowFullscreen, fullscreen, size, stage, whole]);
 
   // A picture that has loaded is laid out at its actual size, then put where it opens: at that size from its top-left
   // corner, or whole on a touch screen (rested() centres whatever fits).
@@ -295,13 +380,24 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
     };
   });
 
-  // ←/→ page a group wherever focus is in the viewer — on the window, as the replaced preview listened, and ahead of
-  // the popup, which keeps arrow keys from bubbling out of it.
+  // ←/→ page a group and F toggles full-screen reading wherever focus is in the viewer — ahead of the popup, which
+  // keeps keys from bubbling out of it. Ignore modifier combos (so ⌘/Ctrl+F still opens browser find) and text fields.
   useEffect(() => {
-    if (!open || !switches) return;
+    if (!open || (!switches && !allowFullscreen)) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowLeft') go(-1);
-      else if (event.key === 'ArrowRight') go(1);
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (switches && event.key === 'ArrowLeft') {
+        if (current > 0) event.preventDefault();
+        go(-1);
+      } else if (switches && event.key === 'ArrowRight') {
+        if (current < count - 1) event.preventDefault();
+        go(1);
+      } else if (allowFullscreen && (event.key === 'f' || event.key === 'F')) {
+        event.preventDefault();
+        toggleFullscreen();
+      }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -406,6 +502,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
 
   const setPopup = useCallback(
     (node: HTMLDivElement | null) => {
+      popupNode.current = node;
       if (!node || !open) return;
       const wheel = (event: WheelEvent) => onWheel.current(event);
       // Not passive, so a wheel can be kept from the page behind and ⌘/Ctrl with it from the browser's zoom.
@@ -422,7 +519,19 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
 
   const fit = fitScale(transform.rotate);
   const actual = transform.scale === 1;
-  const actions: ImagePreviewAction[] = stage != null ? [...moreActions] : [
+  const fullscreenAction: ImagePreviewAction[] = allowFullscreen
+    ? [
+        {
+          key: 'fullscreen',
+          label: fullscreen ? 'Exit full screen' : 'Full screen',
+          tooltip: fullscreen ? 'Exit full screen (F)' : 'Full screen (F)',
+          icon: fullscreen ? <FullscreenExitOutlined aria-hidden /> : <FullscreenOutlined aria-hidden />,
+          pressed: fullscreen,
+          onClick: toggleFullscreen,
+        },
+      ]
+    : [];
+  const actions: ImagePreviewAction[] = stage != null ? [...moreActions, ...fullscreenAction] : [
     { key: 'flipY', label: 'Flip vertically', icon: <SwapOutlined rotate={90} aria-hidden />, onClick: () => update({ flipY: !transform.flipY }) },
     { key: 'flipX', label: 'Flip horizontally', icon: <SwapOutlined aria-hidden />, onClick: () => update({ flipX: !transform.flipX }) },
     { key: 'rotateLeft', label: 'Rotate left', icon: <RotateLeftOutlined aria-hidden />, onClick: () => update(rested({ ...transform, rotate: transform.rotate - 90 })) },
@@ -433,20 +542,27 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
       ? { key: 'fit', label: 'Fit to window', icon: <CompressOutlined aria-hidden />, onClick: () => update(rested({ ...transform, x: 0, y: 0, scale: fit })), disabled: fit === 1 }
       : { key: 'actual', label: 'Actual size', icon: <OneToOneOutlined aria-hidden />, onClick: () => update(rested({ ...transform, x: Infinity, y: Infinity, scale: 1 })) },
     ...moreActions,
+    ...fullscreenAction,
   ];
   const { x, y, scale, rotate, flipX, flipY } = transform;
 
   return (
     <BaseDialog.Root
       open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
+      onOpenChange={(next, details) => {
+        if (next) return;
+        if (fullscreen && details.reason === 'escape-key') {
+          details.cancel();
+          exitFullscreen();
+          return;
+        }
+        handleClose();
       }}
     >
       <BaseDialog.Portal container={typeof document === 'undefined' ? undefined : layer.getContainer()}>
         <BaseDialog.Popup
           ref={setPopup}
-          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${aside != null ? ' orbit-image-preview-asided' : ''}`}
+          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${aside != null ? ' orbit-image-preview-asided' : ''}${fullscreen ? ' orbit-image-preview-fullscreen' : ''}`}
           style={{ zIndex: layer.zIndex + 80 }}
           aria-label={item?.alt || 'Image preview'}
           // Focus starts on the close button, as it did in the replaced preview; Base UI would move it a frame later.
@@ -455,7 +571,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
             return false;
           }}
         >
-          <div className="orbit-image-preview-mask" onClick={onClose} />
+          <div className="orbit-image-preview-mask" onClick={handleClose} />
           <div
             ref={body}
             className="orbit-image-preview-body"
@@ -488,34 +604,40 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
             />
             )}
           </div>
-          <button ref={closeButton} type="button" className="orbit-image-preview-close" aria-label="Close" onClick={onClose}>
-            <CloseOutlined aria-hidden />
-          </button>
-          {/* A button that can't act is greyed with aria-disabled, never disabled: a disabled button drops the focus it
-              holds onto the page behind the viewer, whose keys then act under it (↑/↓ switched the session). This one
-              keeps focus, so keys and Tab stay in the viewer and Esc hands focus back; a press on it does nothing. */}
-          {switches && (
-            <>
-              <button
-                type="button"
-                className="orbit-image-preview-switch orbit-image-preview-switch-prev"
-                aria-label="Previous image"
-                aria-disabled={current === 0 || undefined}
-                onClick={() => go(-1)}
-              >
-                <LeftOutlined aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="orbit-image-preview-switch orbit-image-preview-switch-next"
-                aria-label="Next image"
-                aria-disabled={current === count - 1 || undefined}
-                onClick={() => go(1)}
-              >
-                <RightOutlined aria-hidden />
-              </button>
-            </>
-          )}
+          <OverlayScope>
+            <button ref={closeButton} type="button" className="orbit-image-preview-close" aria-label="Close" title="Close (Esc)" onClick={handleClose}>
+              <CloseOutlined aria-hidden />
+            </button>
+            {/* A button that can't act is greyed with aria-disabled, never disabled: a disabled button drops the focus it
+                holds onto the page behind the viewer, whose keys then act under it (↑/↓ switched the session). This one
+                keeps focus, so keys and Tab stay in the viewer and Esc hands focus back; a press on it does nothing. */}
+            {switches && (
+              <>
+                <Tooltip side="right" content="Previous (←)" disabled={current === 0}>
+                  <button
+                    type="button"
+                    className="orbit-image-preview-switch orbit-image-preview-switch-prev"
+                    aria-label="Previous image"
+                    aria-disabled={current === 0 || undefined}
+                    onClick={() => go(-1)}
+                  >
+                    <LeftOutlined aria-hidden />
+                  </button>
+                </Tooltip>
+                <Tooltip side="left" content="Next (→)" disabled={current === count - 1}>
+                  <button
+                    type="button"
+                    className="orbit-image-preview-switch orbit-image-preview-switch-next"
+                    aria-label="Next image"
+                    aria-disabled={current === count - 1 || undefined}
+                    onClick={() => go(1)}
+                  >
+                    <RightOutlined aria-hidden />
+                  </button>
+                </Tooltip>
+              </>
+            )}
+          </OverlayScope>
           <div ref={footer} className="orbit-image-preview-footer">
             {group && (
               <div className="orbit-image-preview-progress">
@@ -523,22 +645,25 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
               </div>
             )}
             {caption != null && <div className="orbit-image-preview-caption">{caption}</div>}
-            <div className="orbit-image-preview-actions">
-              {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
-              {actions.map((action) => (
-                <button
-                  key={action.key}
-                  type="button"
-                  className="orbit-image-preview-action"
-                  aria-label={action.label}
-                  aria-disabled={action.disabled || undefined}
-                  aria-pressed={action.pressed}
-                  onClick={action.disabled ? undefined : action.onClick}
-                >
-                  {action.icon}
-                </button>
-              ))}
-            </div>
+            <OverlayScope>
+              <div className="orbit-image-preview-actions">
+                {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
+                {actions.map((action) => (
+                  <Tooltip key={action.key} side="top" content={action.tooltip ?? action.label} disabled={action.disabled}>
+                    <button
+                      type="button"
+                      className="orbit-image-preview-action"
+                      aria-label={action.label}
+                      aria-disabled={action.disabled || undefined}
+                      aria-pressed={action.pressed}
+                      onClick={action.disabled ? undefined : action.onClick}
+                    >
+                      {action.icon}
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+            </OverlayScope>
           </div>
           {aside != null && (
             <div ref={asideRef} className="orbit-image-preview-aside">

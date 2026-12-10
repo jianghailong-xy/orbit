@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import {
   INTEGRATION_CLAIM_STALE_MS,
@@ -9,14 +8,11 @@ import {
   type ProjectIntegrationJob,
   type ProjectIntegrationView,
   type ProjectManualReady,
-  type LandingPullRequestView,
 } from '@orbit/shared';
 import { api } from '../api';
 import { streamPoll } from '../lib/listBudget';
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from '../lib/projectStart';
 import { projectReadyToRunQuery } from '../lib/queries';
-import { LandingJobsSheet } from './LandingJobsSheet';
-import { ProjectLandingCard } from './ProjectLandingCard';
 import { ProjectTaskLink } from './ProjectTaskLink';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
@@ -726,7 +722,7 @@ function timedOutLine(
   };
 }
 
-/** One job of the list the landing row opens (`LandingJobsSheet`). */
+/** Status and timing for an integration job. */
 export interface LandingJobLine {
   jobId: string;
   /** The task it lands, which its row opens; null for a promotion or a merge check. */
@@ -741,7 +737,7 @@ export interface LandingJobLine {
   /** Where a skip of this job's check stands — the server's `skipCheck`. */
   skipCheck: 'STOPPING' | 'SKIPPED' | null;
   /** The landing session this job belongs to (§2.9), or null where the server named none — an
-   *  older build, or a job whose subject opened no session. "Open landing ›" is drawn from it. */
+   *  older build, or a job whose subject opened no session. */
   landingSessionId: string | null;
   /** Whether this job is a round of merging into main rather than a task's landing: the card's own
    *  row for one carries its word and no way into the landing, which the merge card holds. */
@@ -797,171 +793,6 @@ export function landingJobLines(
       skipCheck: job.skipCheck ?? null,
     };
   });
-}
-
-/**
- * One job of the landing card's body — the landing row's own reading of it, plus the two facts only
- * a list of them carries: which job it is, and whether the server offers Retry for it.
- */
-export interface LandingCardJob {
-  jobId: string;
-  /** The task the job lands, which its row opens; null for a promotion or a merge check. */
-  taskId: string | null;
-  /** The job's own word — "Landing", "Merge check", "Merge to main" — which its row shows in the
-   *  name slot when it lands no single task. */
-  word: string;
-  /** The landing session this job belongs to (§2.9), or null where the server named none. */
-  landingSessionId: string | null;
-  /** A round of merging into main: its row carries the word and no "Open landing ›" — the merge
-   *  card is that round's way in. */
-  mergeJob: boolean;
-  title: string | null;
-  state: string;
-  running: boolean;
-  timedOut: boolean;
-  /** The server's `retryable`, never inferred from `timedOut`. */
-  retryable: boolean;
-  /** The server's `skippable`. */
-  skippable: boolean;
-  /** The server's `skipCheck`. */
-  skipCheck: 'STOPPING' | 'SKIPPED' | null;
-  /** What a timed-out runner did before it stopped; the job list's own sentence. */
-  detail: string | null;
-}
-
-/**
- * The landing in flight as a card of its own (owner decision 2026-10-11, mocks in
- * docs/mocks/project-landing-card): the merge card's shape and language, for the job that lands a
- * task on the project branch.
- *
- * It says what the row could not: which branch the work goes onto, who the several jobs are when
- * there are several, and — when the server judged a runner silent — where it stopped and whether a
- * Retry takes it. Nothing here is a new read: every field is the landing line's own, the job list's
- * own, or the project's own `landTask.targetRef`. Native: `ProjectPage.LandingCard`.
- */
-export interface LandingCard {
-  /** What is in flight, in the landing row's own word: "Landing", "Merge check". */
-  word: string;
-  /** The head's title: the word alone, or the word and the count while several jobs are in flight
-   *  — "Landing 2 jobs", the row's name slot with the word in front of it. */
-  title: string;
-  state: string;
-  running: boolean;
-  /** The server judged the lead job's runner silent past its limit: the card draws in the warning
-   *  ink, with a triangle where the ring was, and nothing spins. */
-  timedOut: boolean;
-  /** One job's task title, or null while several are in flight — the count is the head's, and the
-   *  bodies are `jobs`. */
-  what: string | null;
-  /** Every job in flight, in the server's order (running first, then the queue oldest first);
-   *  empty from a server that does not list them. */
-  jobs: LandingCardJob[];
-  /** The branch the lead job lands on, short; null when the job is not among the project's
-   *  landings — a promotion, a merge check, or a server that does not list its jobs. */
-  target: string | null;
-  clock: string;
-  clockLabel: string;
-  wait: string | null;
-  updated: string | null;
-  /** §7.2 V6's facts for the head; absent from a server that does not send them. */
-  liveness?: LandingLiveness | null;
-  /** What the timed-out lead job's runner did before it stopped, or null. */
-  detail: string | null;
-  /** The job Retry takes, when the server says a retry takes one. */
-  retryJobId: string | null;
-  /** The task whose landing "Land without the check" skips, when the card holds that one landing
-   *  and the server says the skip takes it; null otherwise. */
-  skipTaskId: string | null;
-  /** Where a skip of the one landing's check stands, said in the place of "Nothing to do"; null
-   *  when nobody skipped it. */
-  skipNote: string | null;
-  /** The card holds one job — by the same counts its head is named by — and it is a round of
-   *  merging into main (a merge check, or the merge itself). It lands no task, so the card says no
-   *  "Nothing to do" (board v4 04 draws no body under that head). Read off `inFlight`, so a server
-   *  that does not list its jobs says it too. */
-  mergeJob: boolean;
-  /** The pull request the landing waits on or ended in (design §8); absent from a server that predates it. */
-  pullRequest?: LandingPullRequestView | null;
-}
-
-/** The card's own three: the branch the work lands on, the sentence that takes the reader off the
- *  hook while it lands, and the way into the jobs from the card that also offers Retry. */
-export const landingOnto = (ref: string): string => `onto ${ref}`;
-export const LANDING_NOTHING_TO_DO = 'Nothing to do — it lands on its own.';
-export const LANDING_ALL_JOBS = 'All jobs';
-/** The way into a job's landing session (contract §2.9 LS6, board v4 04): beside Retry on a job's
- *  row, and under a card holding one job. */
-export const LANDING_OPEN = 'Open landing';
-/** The same slot on a server that names no landing session: a fact, not a broken link. */
-export const LANDING_NO_PAGE = 'No landing page on this server yet';
-
-/**
- * The card, or null when nothing is landing — which is what removes it from the page.
- *
- * The head is the landing row's: the same word, the same state, the same clock, the same `wait` and
- * freshness. What the card adds is the branch, the several jobs and the detail under a timed-out
- * one, all of them read from what the same integration read already carries.
- */
-export function landingCard(
-  view: ProjectIntegrationView,
-  now: number,
-  observation: { updatedAt?: number; failed?: boolean } = {},
-): LandingCard | null {
-  // A project whose line has not started draws no Landing card (revision 42 §12.16, ruling D2).
-  if (view.line === null) return null;
-  const line = landingLine(view, now, observation);
-  if (!line) return null;
-  const jobs = landingJobLines(view, now, observation).map((job) => ({
-    jobId: job.jobId,
-    taskId: job.taskId,
-    word: job.line.word,
-    landingSessionId: job.landingSessionId,
-    mergeJob: job.mergeJob,
-    // A merge job lands no single task, so its row is named by its word — "Merge to main",
-    // "Merge check" — rather than left blank beside its state.
-    title: job.line.what ?? job.line.word,
-    state: job.line.state,
-    running: job.line.running,
-    timedOut: job.line.timedOut,
-    retryable: job.retryable,
-    skippable: job.skippable,
-    skipCheck: job.skipCheck,
-    detail: job.detail,
-  }));
-  // The row's own rule for the name slot, one row down: several jobs are a count in the head and a
-  // row each in the body; one job is its title in the body.
-  const several = view.integratingCount + view.queuedCount > 1;
-  const lead = jobs[0];
-  const landed = lead ? (view.landTasks ?? []).find((task) => task.integration?.landTask?.jobId === lead.jobId) : undefined;
-  const ref = landed?.integration?.landTask?.targetRef;
-  return {
-    word: line.word,
-    title: several && line.what ? `${line.word} ${line.what}` : line.word,
-    state: line.state,
-    running: line.running,
-    timedOut: line.timedOut,
-    what: several ? null : line.what,
-    jobs,
-    target: ref ? shortRef(ref) : null,
-    clock: line.clock,
-    clockLabel: line.clockLabel,
-    wait: line.wait,
-    updated: line.updated,
-    ...(line.liveness ? { liveness: line.liveness } : {}),
-    detail: line.timedOut ? lead?.detail ?? null : null,
-    retryJobId: lead?.retryable ? lead.jobId : null,
-    skipTaskId: !several && lead?.skippable && lead.taskId ? lead.taskId : null,
-    skipNote: several ? null
-      : lead?.skipCheck === 'STOPPING' ? LANDING_WORDS.SKIP_CHECK_STOPPING
-        : lead?.skipCheck === 'SKIPPED' ? LANDING_WORDS.SKIP_CHECK_SKIPPED : null,
-    mergeJob: !several && MERGE_JOB_KINDS.has(view.inFlight?.kind ?? ''),
-    ...(!several && view.inFlight?.pullRequest ? { pullRequest: view.inFlight.pullRequest } : {}),
-  };
-}
-
-/** A branch as a person says it: `project/x`, not `refs/heads/project/x`. */
-function shortRef(ref: string): string {
-  return ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref;
 }
 
 /** "waited 1m 20s" — the wait as a clause of the head's one line rather than a field label: the
@@ -1360,21 +1191,6 @@ export function ProjectPanoramaHeader({
   // (the `integrationLine` prop) could not say what the line is doing.
   const integration = useProjectIntegration(projectId);
   const ready = useQuery({ ...projectReadyToRunQuery(projectId), enabled: Boolean(projectId) });
-  const inFlight = integration.data?.inFlight ?? null;
-  // The clock counts in SECONDS while something is landing, rather than stepping with the 30s poll
-  // above: a number that jumped half a minute at a time would read as the stalled page this row
-  // exists to disprove. The interval runs only while there is something to count.
-  const counting = inFlight !== null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!counting) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [counting]);
-  // A server that lists the jobs in flight is one whose row opens that list; an older one has
-  // nothing to list, and its row stays a line to read.
-  const listed = integration.data?.inFlightJobs !== undefined;
-  const [jobsOpen, setJobsOpen] = useState(false);
 
   // `isPending`, not `isLoading`: a first render that has not dispatched its fetch yet (which is
   // every static render, and the first paint of a live one) is pending with `fetchStatus: 'idle'`,
@@ -1408,7 +1224,6 @@ export function ProjectPanoramaHeader({
   }
 
   return (
-    <>
       <ProjectPanoramaCard
         panorama={panorama.data}
         projectStatus={projectStatus}
@@ -1417,18 +1232,9 @@ export function ProjectPanoramaHeader({
         started={started}
         paused={paused}
         projectId={projectId}
+        landingInFlight={Boolean(integration.data?.inFlight)}
         manualReady={ready.isError ? null : ready.data?.manualReady ?? null}
-        landing={integration.data ? landingCard(integration.data, now, {
-          updatedAt: integration.dataUpdatedAt, failed: integration.isError,
-        }) : null}
-        onOpenLanding={listed ? () => setJobsOpen(true) : undefined}
       />
-      {/* Kept while open even if the row goes, so a list being read does not vanish under the
-          reader when its last job lands. */}
-      {listed || jobsOpen ? (
-        <LandingJobsSheet projectId={projectId} open={jobsOpen} onClose={() => setJobsOpen(false)} />
-      ) : null}
-    </>
   );
 }
 
@@ -1443,11 +1249,10 @@ export function ProjectPanoramaCard({
   integrationLine,
   mainBranch = DEFAULT_MAIN_BRANCH,
   banners = true,
-  landing = null,
-  onOpenLanding,
   started,
   paused = false,
   projectId,
+  landingInFlight = false,
   manualReady = null,
 }: {
   panorama: ProjectPanorama;
@@ -1461,13 +1266,8 @@ export function ProjectPanoramaCard({
   started?: boolean | null;
   paused?: boolean;
   projectId?: string;
+  landingInFlight?: boolean;
   manualReady?: ProjectManualReady | null;
-  /** The landing in flight, as the card of its own it is drawn as (`landingCard`). A public
-   *  project page has no such read, so it draws the card without it. */
-  landing?: LandingCard | null;
-  /** Opens the list of every job in flight, given when the server lists them: the card is then a
-   *  press. Without it the card is only read. */
-  onOpenLanding?: () => void;
 }) {
   const { shape } = panorama;
   const loaded = panorama.buckets;
@@ -1492,7 +1292,7 @@ export function ProjectPanoramaCard({
     && failed === 0
     && (loaded.integrating ?? 0) === 0
     && (loaded.onIntegrationLine ?? 0) === 0
-    && landing === null
+    && !landingInFlight
     && settled > 0;
   const footnotes: Record<BucketKey, string> = {
     running: 'task work in progress',
@@ -1521,14 +1321,6 @@ export function ProjectPanoramaCard({
         shape.edgeCount === 1 ? 'y' : 'ies'
       }`}
     >
-      {/* Above the cells, because it is the card's one moving part: what the platform is doing with
-          work that is already done, while every count over it stands still. It draws nothing at all
-          when nothing is landing — an empty state here would be a permanent "0 jobs" row. */}
-      {landing && projectId ? (
-        <div style={{ marginBottom: 12 }}>
-          <ProjectLandingCard projectId={projectId} card={landing} onPress={onOpenLanding} dialog />
-        </div>
-      ) : null}
       <div
         className={lanes ? 'project-overview-grid' : undefined}
         style={{

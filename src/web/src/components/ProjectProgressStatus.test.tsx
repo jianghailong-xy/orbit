@@ -1317,7 +1317,7 @@ describe('T10 required actions and current-candidate doors', () => {
     const ended = draw(fixing('DONE'));
     expect(ended.querySelector('.project-open-item-fixing')).toBeNull();
     expect(ended.querySelector('.project-open-item-required-action')).not.toBeNull();
-    expect(ended.querySelectorAll('.project-open-item-consequence').length).toBeGreaterThan(0);
+    expect(ended.querySelectorAll('.project-open-item-consequence')).toHaveLength(0);
   });
 
   it('only draws Review for the candidate mounted beside the row', () => {
@@ -1815,8 +1815,7 @@ describe('the X-E5 card — a landing whose runner stopped reporting', () => {
     const row = actionRow(html);
     expect(row[0]).toEqual({ label: 'Abandon', weight: 'primary' });
     // Then the way in, and — the owner's own ending — Mark as handled.
-    expect(row.slice(1).map((door) => door.label)).toEqual(['Open landing', 'Mark as handled']);
-    expect(row[1]!.weight).toBe('link');
+    expect(row.slice(1).map((door) => door.label)).toEqual(['Mark as handled']);
   });
 
   it('writes the push half of Abandon’s sentence by J12, from the claim’s own facts', () => {
@@ -1878,10 +1877,10 @@ describe('the X-E5 card — a landing whose runner stopped reporting', () => {
     expect(html).not.toContain('>Step</span>');
   });
 
-  it('points Open landing at the landing session, and says so in the consequence line', () => {
+  it('omits the retired landing action and its consequence', () => {
     const html = draw(XE5);
-    expect(html).toContain('Open the landing: every attempt, step by step.');
-    expect(html).toContain(`href="${landingHref}"`);
+    expect(html).not.toContain('Open the landing: every attempt, step by step.');
+    expect(html).not.toContain(`href="${landingHref}"`);
   });
 
   it('posts Abandon to the job’s own door', async () => {
@@ -1912,7 +1911,7 @@ describe('the X-E5 card — a landing whose runner stopped reporting', () => {
 describe('an integration card’s Open landing', () => {
   const LANDING = '0195c0de-0000-7000-8000-00000000b002';
 
-  it('appends the way in without changing the lead press', () => {
+  it('keeps the task session as the lead action', () => {
     const withLanding = {
       ...CHECK_FAILED,
       landingSessionId: LANDING,
@@ -1924,8 +1923,7 @@ describe('an integration card’s Open landing', () => {
     ));
     // A failed check leads with the way onto its branch, exactly as before.
     expect(row[0]!.label).toBe('Open task session');
-    expect(row.at(-1)!.label).toBe('Open landing');
-    expect(row.at(-1)!.weight).toBe('link');
+    expect(row.map((door) => door.label)).not.toContain('Open landing');
   });
 
   it('draws no such door on a row that names no landing session', () => {

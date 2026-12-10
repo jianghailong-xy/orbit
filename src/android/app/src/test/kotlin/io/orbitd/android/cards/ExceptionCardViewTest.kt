@@ -147,7 +147,7 @@ class ExceptionCardViewTest {
 
     /** X-E5 (§4.6, board v4 06): the heading is how long the runner has been silent, Abandon is the lead in its solid weight, Open
      * landing follows it, and both lines say what they do — J12's push verdict under Abandon. */
-    @Test fun theXe5CardLeadsWithAbandonAndOpensItsLanding() {
+    @Test fun theXe5CardAllowsAbandon() {
         val lease = buildJsonObject { put("jobKind", "LAND_TASK"); put("progressProtocol", "v2"); put("pushReported", false)
             put("generation", 2); put("runner", "workstation-gpu"); put("phase", "REBASE"); put("claimGeneration", 1); put("round", 1)
             put("checkCount", 3); put("lastReportAt", "2026-09-19T18:35:00Z") }
@@ -158,31 +158,13 @@ class ExceptionCardViewTest {
         compose.onNodeWithTag("$key:ABANDON").assertTextEquals("Abandon")
         compose.onNodeWithTag("$key:ABANDON:consequence", useUnmergedTree = true)
             .assertTextEquals("Ends this attempt. Nothing was pushed, and nothing is queued again.")
-        compose.onNodeWithTag("$key:OPEN_LANDING").assertTextEquals("Open landing")
-        compose.onNodeWithTag("$key:OPEN_LANDING:consequence", useUnmergedTree = true).assertTextEquals("Open the landing: every attempt, step by step.")
-        assertTrue("Abandon leads", top("$key:ABANDON") < top("$key:OPEN_LANDING"))
-        compose.onNodeWithTag("$key:OPEN_LANDING").performClick()
-        assertEquals(listOf("orbit-session:L1"), opened)
+        compose.onNodeWithTag("$key:OPEN_LANDING").assertDoesNotExist()
         compose.onNodeWithTag("$key:ABANDON").performClick()
         assertEquals(listOf(CardVerb.ABANDON), pressed.map { it.first })
         // The lease block draws the claim, not the item's sentence; the footer says the wait alone.
         compose.onNodeWithTag("$key:fact:Landing", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("$key:owner", useUnmergedTree = true).assertExists()
         assertTrue("Mark as handled closes X-E5 too", compose.onAllNodesWithTag("$key:MARK_HANDLED", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-    }
-
-    /** An INTEGRATION_* card that names a landing draws Open landing at the END of its doors — a way to look, not the step it asks
-     * for — and sends nothing when pressed. */
-    @Test fun anIntegrationCardsOpenLandingComesLastAndOnlyLooks() {
-        show(card(row("INTEGRATION_CHECK_FAILED", listOf("ASK_COORDINATOR_AGAIN", "OPEN_TASK_SESSION", "OPEN_LANDING"),
-            promotionId = "pr1", landingSessionId = "L1", reason = "CHAIN_LIMIT", requiredAction = "Nothing reaches main until this check passes.")))
-        compose.onNodeWithTag("$key:OPEN_LANDING").assertTextEquals("Open landing")
-        assertTrue(top("$key:RETURN_COORDINATOR") < top("$key:OPEN_LANDING"))
-        assertTrue(top("$key:OPEN_TASK_SESSION") < top("$key:OPEN_LANDING"))
-        assertTrue("the doors come before the footer", top("$key:OPEN_LANDING") < top("$key:owner"))
-        compose.onNodeWithTag("$key:OPEN_LANDING").performClick()
-        assertEquals(listOf("orbit-session:L1"), opened)
-        assertTrue("it sends nothing", pressed.isEmpty())
     }
 
     /** Board owner-exception-who-fixes ⑤: an escalated conflict is the "Who fixes it?" card — the coordinator row first with Ask again
@@ -210,14 +192,13 @@ class ExceptionCardViewTest {
         compose.onNodeWithTag("$key:MARK_HANDLED:consequence", useUnmergedTree = true).assertTextEquals(ExceptionCards.markHandledSettledConsequence)
         compose.onNodeWithTag("$key:CANCEL_TASK:consequence", useUnmergedTree = true).assertTextEquals(ExceptionCards.cancelTaskSettledConsequence)
         // Details, folded, then unfolded: five files and the rest counted, the landing a link.
-        compose.onNodeWithTag("$key:details", useUnmergedTree = true).assertTextEquals("› Details · 9 files · Open landing")
+        compose.onNodeWithTag("$key:details", useUnmergedTree = true).assertTextEquals("› Details · 9 files")
         compose.onNodeWithTag("$key:fact:Files (9)", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("$key:details").performClick()
         compose.onNodeWithTag("$key:fact:Files (9)", useUnmergedTree = true).assertExists()
         compose.onNode(hasText("and 4 more", substring = true), useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("$key:OPEN_LANDING").performScrollTo().performClick()
         compose.onNodeWithTag("$key:OPEN_TASK_SESSION").performScrollTo().performClick()
-        assertEquals(listOf("orbit-session:L1", "orbit-session:s9"), opened)
+        assertEquals(listOf("orbit-session:s9"), opened)
         compose.onNodeWithTag("$key:CANCEL_TASK").performScrollTo().performClick()
         assertTrue("cancelling asks first", pressed.isEmpty())
         compose.onNodeWithTag("confirm:CANCEL_TASK").performClick()

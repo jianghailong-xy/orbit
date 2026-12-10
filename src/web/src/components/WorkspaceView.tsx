@@ -224,12 +224,10 @@ import {
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
 import {
-  SESSION_LANDINGS_COPY,
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
   projectAbbreviation,
   projectStateAction,
-  landingsRowSummary,
   listShowsProjects,
   projectSessionsButtonActive,
   sessionProjectListing,
@@ -502,18 +500,12 @@ import {
   promotionRecordMoment,
 } from './ProjectPromotionCard';
 import { ProjectMergeStrip } from './ProjectMergeStrip';
-import { isMergeJob } from '../lib/projectMerge';
-import { LANDING_PAGE_COPY, isLandingSessionDetail } from '../lib/landingSession';
-import { Glyph, landingCard } from './ProjectPanoramaHeader';
+import { isLandingSessionDetail } from '../lib/landingSession';
+import { Glyph } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
-import { LandingJobsSheet } from './LandingJobsSheet';
-import { LandingLink } from './LandingLink';
-import { LandingFixAgainLine, SessionProjectLandingFixes } from './LandingFixCard';
+import { LandingFixAgainLine } from './LandingFixCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
-import { SessionProjectLandings } from './SessionProjectLandings';
 import { TerminalsNeedsYouRow } from './TerminalRequests';
-import { ProjectLandingsWindow } from './ProjectLandingsWindow';
-import { ProjectLandingCard } from './ProjectLandingCard';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
   CHAT_FACTS_AS_ARMED,
@@ -1932,45 +1924,6 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
   );
 }
 
-/** The landing card of a project's sessions page, under the progress card and before the merge card
- *  (iOS `SessionProjectPage.landingCard`; owner decision 2026-10-11, docs/mocks/project-landing-card):
- *  the card `landingCard` builds off the project page's own read, ticking once a second while a task
- *  lands, and a press that lists every job in flight (`LandingJobsSheet`) — or, from a server that
- *  does not list them, opens the project page. A merge job's is the merge card's
- *  (`ProjectMergeStrip`). Its own component, so the second hand redraws this card and not the
- *  console around it. */
-function SessionProjectLanding({ projectId, onOpen }: { projectId: string; onOpen: () => void }) {
-  const integration = useProjectIntegration(projectId);
-  const view = integration.data && typeof integration.data === 'object' ? integration.data : null;
-  const live = view?.inFlight != null && !isMergeJob(view.inFlight);
-  const listed = view?.inFlightJobs !== undefined;
-  const [jobsOpen, setJobsOpen] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!live) return undefined;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [live]);
-  const card = live && view
-    ? landingCard(view, now, { updatedAt: integration.dataUpdatedAt, failed: integration.isError })
-    : null;
-  return (
-    <>
-      {card ? (
-        <ProjectLandingCard projectId={projectId} card={card} dialog={listed}
-          onPress={listed ? () => setJobsOpen(true) : onOpen} />
-      ) : null}
-      {/* A landing that stopped and went to its own task's session, or came back from it (revision 42, §12.7). */}
-      <SessionProjectLandingFixes projectId={projectId} now={live ? now : Date.now()} />
-      {/* Portalled out of the card, and kept while open even if the card goes, so a list being read
-          does not vanish under the reader when its last job lands. */}
-      {listed || jobsOpen ? (
-        <LandingJobsSheet projectId={projectId} open={jobsOpen} onClose={() => setJobsOpen(false)} />
-      ) : null}
-    </>
-  );
-}
 
 /** A project's icon and two lines, as a session row has them: the Projects glyph (the spinner while a
  *  member runs, a dot while one waits on you), the title and time, then the
@@ -2535,20 +2488,15 @@ type ColumnItem =
   | { kind: 'folder-edit'; key: string; folderId: string | null }
   | { kind: 'folder'; key: string; row: SessionFolderRow }
   | { kind: 'head'; key: string; section: ListSection }
-  | { kind: 'landings'; key: string }
   /** A project page's Coordinator section, its heading and its row as one item. */
   | { kind: 'coordinator'; key: string; section: ListSection }
   | { kind: 'entry'; key: string; entry: SessionProjectEntry<SessionListItem> };
 
 /** The column's sections as items: each heading, then its rows. On a project's page (`page`) its
- *  Coordinator section is one item, and its Landings row is one. */
-function sectionItems(sections: readonly ListSection[], page: boolean, landings: boolean): ColumnItem[] {
+ *  Coordinator section is one item. */
+function sectionItems(sections: readonly ListSection[], page: boolean): ColumnItem[] {
   const items: ColumnItem[] = [];
   for (const sec of sections) {
-    if (page && sec.key === 'Landings' && landings) {
-      items.push({ kind: 'landings', key: 'landings' });
-      continue;
-    }
     if (page && sec.key === 'Coordinator') {
       items.push({ kind: 'coordinator', key: `coordinator:${sec.sessions[0]?.id ?? ''}`, section: sec });
       continue;
@@ -3397,10 +3345,6 @@ export function WorkspaceView({
   // it deep-links and survives a refresh; selecting a session = navigation.
   // Decode once here; everything downstream works with the raw session UUID.
   const selectedId = routeId(useMatch('/sessions/:id')?.params.id);
-  // A project's Landings window has an address of its own (owner 2026-10-27): the right pane, beside
-  // whichever list the left one is on. A landing session's own `/sessions/<id>` opens the same window
-  // on that landing.
-  const landingsProjectId = routeId(useMatch('/projects/:id/landings')?.params.id);
   // Below the mobile breakpoint the two panes stack one-at-a-time; a couple of layout
   // choices (the auto-open redirect, the in-pane back button) key off this.
   const isMobile = useIsMobile();
@@ -3413,7 +3357,7 @@ export function WorkspaceView({
   const [sheetProjectId, setSheetProjectId] = useState<string | null>(null);
   // A conversation's address names no list page, its project's included (owner 2026-11-25): there the
   // page is lib/conversationProjectPage's, and a list's own address keeps it as `?project=`.
-  const conversationRoute = !!selectedId || !!landingsProjectId;
+  const conversationRoute = !!selectedId;
   const urlProject = searchParams.get('project');
   const urlProjectCompleted = searchParams.get('view') === 'completed';
   const storedProjectPage = useConversationProjectPage();
@@ -4272,8 +4216,7 @@ export function WorkspaceView({
     // or "commit" is pending, for the runner's outcome (≤1 heartbeat away) to land. Idle else.
     refetchInterval: (q) => {
       const detail = q.state.data;
-      // A landing session polls on its own cadence (§2.7a: RUNNING 4 s, QUEUED 15 s, nothing once
-      // settled), which its card in `ProjectLandingsWindow` owns. The conversation's 5 s sweep is not it.
+      // Platform landing sessions have no conversation to refresh.
       if (detail?.id === selectedId && detail.sessionKind === 'LANDING') return false;
       if (
         detail?.id === selectedId &&
@@ -4305,11 +4248,6 @@ export function WorkspaceView({
   // page (contract §2.9 LS1/LS6). The boolean, not the detail object, is what the stream effect
   // depends on — the detail is re-read on the page's own cadence, and the stream must not.
   const landingSession = landingDetail != null;
-  // The project whose Landings window the right pane draws: the window's own route, or the project of
-  // the landing session the route names.
-  const landingsWindowProjectId = landingsProjectId
-    ?? (landingDetail ? landingDetail.landing?.projectId ?? landingDetail.projectMembership?.projectId ?? null : null);
-  const landingPane = landingsProjectId != null || landingDetail != null;
   const selectedFromDetail = useMemo(() => {
     const d = detailForSelected as any;
     // A freshly-created session primes only id/runner/workspace into this cache; keep the
@@ -4668,40 +4606,25 @@ export function WorkspaceView({
     controlLive,
     projectIds: listingProjectIds,
   });
-  // `includeLanding`: the page's Landings group lists the project's LANDING sessions, and no other
-  // read ever sees one (§2.9 LS6). `priority`: the page is waiting on these two, so they do not
-  // queue behind the workspace list's background project reads (queries.ts projectRead).
   const projectSessionsQ = useQuery({
-    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'open', includeLanding: !!openProjectId, priority: true }),
+    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'open', priority: true }),
     enabled: !!openProjectId,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
   const completedProjectSessionsQ = useQuery({
-    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'completed', includeLanding: !!openProjectId, priority: true }),
+    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'completed', priority: true }),
     enabled: !!openProjectId,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
-  // The merges into main this project has made: they are rows of its Landings window (owner
-  // 2026-10-27), and the page's Landings row counts today's.
-  const pageMergesQ = useQuery({
-    ...projectMergedPromotionsQuery(openProjectId ?? ''),
-    enabled: Boolean(openProjectId),
-    refetchInterval: 60_000,
-  });
-  const pageMerges = useMemo(() => (Array.isArray(pageMergesQ.data) ? pageMergesQ.data : []), [pageMergesQ.data]);
   const allProjectMembers = useMemo(() => [...new Map(
     [...(projectSessionsQ.data ?? []), ...(completedProjectSessionsQ.data ?? [])].map((s) => [s.id, s]),
   ).values()].sort((a, b) => (Date.parse(b.listedAt ?? b.createdAt ?? '') || 0) -
     (Date.parse(a.listedAt ?? a.createdAt ?? '') || 0)), [projectSessionsQ.data, completedProjectSessionsQ.data]);
   // A project's LANDING sessions are its subject's, not conversations: they are counted nowhere on
   // this page — not in "Project · N sessions", not in the running count, not among the status dots,
-  // not in the timeline — and are summed up once, in the Landings row below the coordinator.
+  // not in the timeline.
   const projectMembers = useMemo(
     () => allProjectMembers.filter((s) => s.sessionKind !== 'LANDING'),
-    [allProjectMembers],
-  );
-  const landingMembers = useMemo(
-    () => allProjectMembers.filter((s) => s.sessionKind === 'LANDING'),
     [allProjectMembers],
   );
   const pageCoordinator = projectMembers.find((s) => s.projectMembership?.role === 'COORDINATOR') ?? null;
@@ -4714,12 +4637,12 @@ export function WorkspaceView({
   const titleBarOwnRead = !!titleBarProjectId && titleBarProjectId !== openProjectId;
   // Polled as the page polls its own two, so the button's spinner follows them while the page is shut.
   const titleBarOpenQ = useQuery({
-    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'open', includeLanding: true }),
+    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'open' }),
     enabled: titleBarOwnRead,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
   const titleBarCompletedQ = useQuery({
-    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'completed', includeLanding: true }),
+    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'completed' }),
     enabled: titleBarOwnRead,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
@@ -4789,18 +4712,6 @@ export function WorkspaceView({
       .filter((row) => heldByItsSession(row) && row.handling == null)
       .map((row) => routeId(row.workSession!.sessionId)),
   ), [pageOpenItemsQ.data]);
-  // The Landings row (owner 2026-10-27, board 01 b): the mark of the most urgent landing and the
-  // day's counts, over the project's landing sessions and its merges into main.
-  // No Landings row while the project's line has not started (revision 42 §12.16, ruling D2): the
-  // integration read says so with `line: null`; an unanswered read draws as it always did.
-  const pageIntegrationQ = useProjectIntegration(openProjectId ?? '');
-  const pageLineNotStarted = pageIntegrationQ.data != null && typeof pageIntegrationQ.data === 'object'
-    && pageIntegrationQ.data.line === null;
-  const landingsSummary = useMemo(
-    () => (openProjectId && !pageLineNotStarted
-      ? landingsRowSummary(landingMembers, pageMerges, { main: mainBranchName(pageProject?.mainBranch) }) : null),
-    [openProjectId, pageLineNotStarted, landingMembers, pageMerges, pageProject?.mainBranch],
-  );
   // The folder page the list is on (`folderParam` above). Only a folder of this workspace, and only
   // where the list shows folders at all.
   // A tag filter or Group by Tag does not close the page: inside one folder they narrow and section its
@@ -5064,8 +4975,6 @@ export function WorkspaceView({
   // a "Pinned" section would fight an active tag filter, so it's suppressed there (as on iOS).
   // Note the Completed view is server-ordered by completed_at while bucketing reads last activity,
   // so its rows are grouped by when they last ran, not by when they moved — same as iOS.
-  // On a project's page the timeline is its sessions alone: the merges into main it has made are rows
-  // of its Landings window (owner 2026-10-27).
   const workspaceSections = useMemo<ListSection[]>(
     () => groupByTag
       ? sessionTagSections(folderListing.entries).map((s) => ({
@@ -5084,7 +4993,7 @@ export function WorkspaceView({
     [folderListing, groupByTag, view, tagFilter, foldedSections],
   );
   // The project's page, in the list on a phone or in the column beside the conversation: its
-  // coordinator, its Landings row and the timeline of its other members.
+  // coordinator and the timeline of its other members.
   const projectSections = useMemo<ListSection[]>(
     () => {
       if (!openProjectId) return [];
@@ -5093,15 +5002,9 @@ export function WorkspaceView({
       const timeline = sessionTimeSections(projectMembers.filter((s) => s.id !== pageCoordinator?.id), { pinnedFirst: false, attention: true })
         .map((s) => ({ key: s.title, title: s.title, tag: null,
           sessions: s.sessions.map((session) => ({ ...session, kind: 'session' as const })) }));
-      // The Landings row sits below the coordinator and above the timeline, for a project that has
-      // had a landing; it never enters `sessions`, so no count or arrow key sees it.
-      const landings = landingsSummary
-        ? [{ key: 'Landings', title: SESSION_LANDINGS_COPY.TITLE, tag: null,
-            sessions: [] as Array<SessionProjectEntry<SessionListItem>> }]
-        : [];
-      return [...coordinator, ...landings, ...timeline];
+      return [...coordinator, ...timeline];
     },
-    [openProjectId, pageCoordinator, projectMembers, landingsSummary],
+    [openProjectId, pageCoordinator, projectMembers],
   );
   const sections = listProjectId ? projectSections : workspaceSections;
   // Rows picked with Shift-click (a run from the anchor) or ⌘/Ctrl-click (one row), to act on together
@@ -5137,11 +5040,11 @@ export function WorkspaceView({
     ...(!listProjectId ? liveListing.folders.map((row): ColumnItem => folderEditId === row.folder.id
       ? { kind: 'folder-edit', key: `folder:${row.folder.id}`, folderId: row.folder.id }
       : { kind: 'folder', key: `folder:${row.folder.id}`, row }) : []),
-    ...sectionItems(sections, !!listProjectId, !!landingsSummary),
-  ], [listProjectId, openFolder, folderEditId, liveListing.folders, sections, landingsSummary]);
+    ...sectionItems(sections, !!listProjectId),
+  ], [listProjectId, openFolder, folderEditId, liveListing.folders, sections]);
   listItemCount.current = listItems.length;
-  // Beside a conversation of the project, or its Landings window; never over a new session's draft.
-  const showProjectColumn = !!columnProjectId && (!!selectedId || !!landingsProjectId);
+  // Beside a conversation of the project; never over a new session's draft.
+  const showProjectColumn = !!columnProjectId && !!selectedId;
   // Folded by hand, the column hides and its project page stays, so the title bar's button brings it back.
   // Too narrow, it is folded by itself unless the button asked for it; that fold is not a hand fold, so
   // the column comes back once the window is wide enough.
@@ -5201,7 +5104,7 @@ export function WorkspaceView({
   // onto another project's coordinator or member switches it to that project (owner 2026-11-11, board 3;
   // 2026-11-13).
   useEffect(() => {
-    if (!columnProjectId || landingsProjectId || composingRoute) return;
+    if (!columnProjectId || composingRoute) return;
     if (!projectSessionsQ.isSuccess || !completedProjectSessionsQ.isSuccess) return;
     if (selectedId) {
       if (allProjectMembers.some((s) => s.id === selectedId)) return;
@@ -5218,20 +5121,20 @@ export function WorkspaceView({
     carryProjectPage(columnProjectId);
     navigate(sessionPath(target.id), { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage and carryProjectPage are rebuilt each render
-  }, [columnProjectId, landingsProjectId, composingRoute, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess,
+  }, [columnProjectId, composingRoute, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess,
     selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath]);
   // A drawer project row on a phone lands directly on the project's coordinator conversation
   // (matching iOS `openDrawerProject`, Android `projectDrawerRoot`, macOS and desktop web). If the
   // project has no coordinator, it stays on the project's sessions page.
   useEffect(() => {
-    if (!isMobile || !listProjectId || selectedId || landingsProjectId || composingRoute) return;
+    if (!isMobile || !listProjectId || selectedId || composingRoute) return;
     if (!storedProjectPage?.drawer && !projectDrawerNav) return;
     if (!pageCoordinator && (!projectSessionsQ.isSuccess || !completedProjectSessionsQ.isSuccess)) return;
     if (!pageCoordinator) return;
     carryProjectPage(listProjectId, true);
     navigate(sessionPath(pageCoordinator.id), { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- carryProjectPage is rebuilt each render
-  }, [isMobile, listProjectId, selectedId, landingsProjectId, composingRoute, storedProjectPage?.drawer, projectDrawerNav,
+  }, [isMobile, listProjectId, selectedId, composingRoute, storedProjectPage?.drawer, projectDrawerNav,
     pageCoordinator, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess, navigate, sessionPath]);
   // The open conversation promoted to its project's coordinator (project_create from this session)
   // opens that project's column beside it, unfolded even if it was folded by hand (owner 2026-11-30).
@@ -5262,7 +5165,7 @@ export function WorkspaceView({
   // while browsing Completed/Trash (nothing openable there), or implicitly
   // when the Open list is empty (the first-run empty state).
   const composing =
-    !selectedId && !landingsProjectId &&
+    !selectedId &&
     (composingRoute || !drawnAsOpen(view) || (sessionsQ.isSuccess && listedSessions.length === 0));
   // The Projects CTA lands on the ordinary New Session route with one piece of transient framing:
   // this turn is meant to create a project. Keeping it in the URL makes refresh/back truthful and
@@ -5298,12 +5201,11 @@ export function WorkspaceView({
   // opens a session so the right pane is never blank. Prefer the one the user last had open
   // for this workspace (remembered above) — reopening where they left off — and fall back to the
   // most recent when there's no memory (or it's since been completed/trashed out of view).
-  // replace() keeps it out of history; Completed/Trash never auto-open. A project's Landings window
-  // is the right pane already, and its own address must not leave for a conversation.
+  // replace() keeps it out of history; Completed/Trash never auto-open.
   useEffect(() => {
     // On mobile the list is its own full screen — auto-opening would trap the back
     // button (it returns here, which would immediately redirect into a session again).
-    if (openProjectId || landingsProjectId || isMobile || selectedId || composingRoute || !drawnAsOpen(view) || !sessionsQ.isSuccess)
+    if (openProjectId || isMobile || selectedId || composingRoute || !drawnAsOpen(view) || !sessionsQ.isSuccess)
       return;
     // Not before the folders are known: the session opened is one the list shows, and until then a
     // session filed in a folder could be picked from under it. A server without folders answers
@@ -5325,7 +5227,6 @@ export function WorkspaceView({
   }, [
     isMobile,
     openProjectId,
-    landingsProjectId,
     selectedId,
     composingRoute,
     view,
@@ -12378,12 +12279,6 @@ export function WorkspaceView({
             </div>
             {pageStart ? <SessionProjectStartRow start={pageStart} projectId={projectId} /> : null}
           </div>
-          {/* The landing left the progress card on 2026-10-11: it is a card of its own under it
-              (docs/mocks/project-landing-card), ahead of the merge card in the same list. */}
-          <SessionProjectLanding projectId={projectId}
-            onOpen={() => navigate(`/projects/${encodeId(projectId)}`, {
-              state: returnHereState(),
-            })} />
         </>
       )}
       <ProjectMergeStrip key={`merge:${projectId}`} projectId={projectId}
@@ -12649,13 +12544,6 @@ export function WorkspaceView({
         return folderRowView(item.row);
       case 'head':
         return sectionHead(item.section, pageProjectId);
-      case 'landings':
-        return landingsSummary && pageProjectId ? (
-          <SessionProjectLandings summary={landingsSummary}
-            onOpen={() => navigateWithPaneSlide('push', () => navigate(
-              `/projects/${encodeId(pageProjectId)}/landings`, { state: stampFromList() },
-            ))} />
-        ) : null;
       case 'coordinator':
         return (
           <section className="session-project-coordinator">
@@ -12671,7 +12559,7 @@ export function WorkspaceView({
   // them drawn — a project's page is its own sessions, a few rows.
   const projectPageItems = (pageProjectId: string): ReactNode => [
     { kind: 'top' as const, key: 'top' },
-    ...sectionItems(projectSections, true, !!landingsSummary),
+    ...sectionItems(projectSections, true),
   ].map((item) => (
     <div key={item.key} className="session-list-item">
       {columnItem(item, pageProjectId, () => <>{projectPageTop(pageProjectId)}{projectPageEmpty}</>)}
@@ -12747,7 +12635,7 @@ export function WorkspaceView({
   ) : null;
 
   return (
-    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute || landingsProjectId ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
+    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
       {/* A machine with no workspace has no sessions to list: its setup page is the card alone. */}
       {!bareMachine && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
@@ -12940,7 +12828,7 @@ export function WorkspaceView({
             scrollRef={listRef}
             items={listItems}
             // A phone shows the list or a conversation, not both.
-            hidden={isMobile && (!!selectedId || !!composingRoute || !!landingsProjectId)}
+            hidden={isMobile && (!!selectedId || !!composingRoute)}
             keepMounted={listKeepMounted}
             onScrolled={onSessionListScroll}
             renderItem={(item) => columnItem(item, listProjectId, () => (
@@ -12998,41 +12886,17 @@ export function WorkspaceView({
       <div
         className="workspace-view"
         // A landing takes no files: it has no engine and no composer to attach one to (LS6).
-        onDragEnter={landingPane ? undefined : onSessionDragEnter}
-        onDragOver={landingPane ? undefined : onSessionDragOver}
-        onDragLeave={landingPane ? undefined : onSessionDragLeave}
-        onDrop={landingPane ? undefined : onSessionDrop}
+        onDragEnter={onSessionDragEnter}
+        onDragOver={onSessionDragOver}
+        onDragLeave={onSessionDragLeave}
+        onDrop={onSessionDrop}
       >
         {/* Drop-to-upload hint covering the whole session pane while files are dragged over it. */}
-        {dragging && !landingPane && (
+        {dragging && (
           <div className="workspace-dropzone">
             <PaperClipOutlined /> Drop files to upload
           </div>
         )}
-        {landingPane ? (
-          landingsWindowProjectId ? (
-            <ProjectLandingsWindow
-              key={landingsWindowProjectId}
-              projectId={landingsWindowProjectId}
-              focusId={landingsProjectId ? null : selectedId}
-              onOpenSession={(id) =>
-                navigateWithPaneSlide('push', () =>
-                  navigate(sessionPath(id), { state: stampFromList() }))}
-              onBack={isMobile ? () => {
-                const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
-                const list = a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`;
-                navigateWithPaneSlide('pop', () =>
-                  arrivedFromList() ? navigate(-1) : navigate(list, { replace: true }),
-                );
-              } : null}
-            />
-          ) : (
-            <div className="landing-page">
-              <div className="landing-page-note">{LANDING_PAGE_COPY.LOADING_LANDING}</div>
-            </div>
-          )
-        ) : (
-        <>
         {/* A machine with no workspace: the card says whose it is, so no session title above it. A phone keeps the
             header for its way back. */}
         {(!bareMachine || isMobile) && !draftHeaderless && <div className={`workspace-header${headerJumpShown ? ' has-jump' : ''}`}>
@@ -13754,23 +13618,17 @@ export function WorkspaceView({
                   waitingKind={selectedSession?.waitingKind ?? null}
                 />
               )}
-              {/* The landing this conversation's work fed, at the session's own bottom (owner
-                  2026-10-19, board v4 06 e): a derived label, not a turn — the source session did
-                  the work, the platform lands it, and the label opens the landing session where
-                  every attempt is read. Absent from a session that produced no landing work, and
-                  from a server that predates the field. */}
               {selected && !selectedTrashed && sourceLanding ? (() => {
                 const chip = (
                   <div className="session-source-landing">
-                    <LandingLink className={`session-source-landing-chip is-${sourceLanding.tone}`}
-                      sessionId={sourceLanding.id}>
+                    <span className={`session-source-landing-chip is-${sourceLanding.tone}`}>
                       {/* The ring the board draws on the pill (06 e): work in hand, the same mark the
                           landing rows carry — and the words beside it say the same thing without it. */}
                       {sourceLanding.tone === 'run'
                         ? <Glyph shape="spinner" color="currentColor" size={11} />
                         : null}
-                      {`${sourceLanding.text} ›`}
-                    </LandingLink>
+                      {sourceLanding.text}
+                    </span>
                   </div>
                 );
                 // A fix this session made to its own failed landing, landing again (revision 42, web a ③): the
@@ -14434,8 +14292,6 @@ export function WorkspaceView({
           />
         )}
       </div>}
-        </>
-        )}
       </div>
       {htmlColumnShown && htmlFile && (
         <>

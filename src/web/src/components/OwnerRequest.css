@@ -411,12 +411,41 @@
     border-color: var(--warning-solid);
   }
 }
-/* The session list's Needs you row (TerminalsNeedsYouRow): the Landings row's circle, in the needs-you amber. */
-.session-project-landing-mark.terminal-needs-you-mark {
+.terminal-needs-you {
+  display: flex;
+  flex-direction: column;
+}
+.terminal-needs-you-row {
+  height: auto;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.terminal-needs-you-row .session-project-merge-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-needs-you-row .session-time {
+  flex: none;
+}
+.terminal-needs-you-row:hover {
+  background: var(--bg-hover);
+}
+.terminal-needs-you-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   background: var(--warning-bg);
   color: var(--warning-solid);
+  font-size: 13px;
+  line-height: 1;
 }
-
 /* GIT_IDENTITY: the name and email git commits with in the paused repository. */
 .owner-request-git-identity {
   display: flex;

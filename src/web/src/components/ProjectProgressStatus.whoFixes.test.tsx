@@ -403,7 +403,7 @@ describe('board part 2: the card around them', () => {
     expect(text(doc.querySelector('.project-open-item-who-label'))).toBe(WHO_FIXES_IT);
     expect(text(youRow(doc))).toContain('Opens the task session. Fix the conflict there and push to the task branch.');
     expect(text(doc.querySelector('.project-open-item-closes'))).toBe(`✓ ${CLOSES_BY_ITSELF}`);
-    expect(text(doc.querySelector('.project-open-item-details-toggle'))).toBe('▸Details · 9 files · Open landing');
+    expect(text(doc.querySelector('.project-open-item-details-toggle'))).toBe('▸Details · 9 files');
     // Folded: none of the raw facts are on the card.
     expect(doc.body.textContent).not.toContain('src/webhooks/sender.ts');
     expect(doc.body.textContent).not.toContain('After a fix');
@@ -445,7 +445,7 @@ describe('board part 2: the card around them', () => {
     expect(body).not.toContain('src/config/defaults.ts');
     expect(body).toContain('Came to you');
     expect(body).toContain('after 2h 56m with the coordinator');
-    expect(body).toContain('Open landing — every attempt, step by step');
+    expect(body).not.toContain('Open landing — every attempt, step by step');
     expect(body).not.toContain('After a fix');
     await act(async () => root.unmount());
     host.remove();

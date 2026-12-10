@@ -980,7 +980,7 @@ struct ToolBodyView: View {
         case .code(let code):
             CollapsibleMono(text: code, foldLines: foldLines)
         case .markdown(let md):
-            MarkdownView(source: md)
+            MarkdownView(source: md, base: .aside)
                 .font(.orbitProseAside).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .question(let questions):

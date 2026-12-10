@@ -197,10 +197,6 @@ internal fun InlineLandingCandidateCard(
         }
     }
 
-    val openLandings: (() -> Unit)? = candidate.landingSessionId?.takeIf { it.isNotBlank() }?.let { id ->
-        { onOpenSession(id) }
-    }
-
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Call header strip above the card (matching mockup 05)
         if (!candidate.isLanded) {
@@ -220,14 +216,6 @@ internal fun InlineLandingCandidateCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                openLandings?.let { press ->
-                    Text(
-                        "${LandingCandidateCopy.openLandings} ›",
-                        Modifier.clickable(role = Role.Button, onClick = press).testTag("$tag:open-landings"),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent,
-                    )
-                }
             }
         }
 
@@ -281,14 +269,6 @@ internal fun InlineLandingCandidateCard(
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = accent,
                     )
-                    openLandings?.let { press ->
-                        Text(
-                            "${LandingCandidateCopy.landings} ›",
-                            Modifier.clickable(role = Role.Button, onClick = press).testTag("$tag:landings"),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = accent,
-                        )
-                    }
                 }
                 val summary = InlineLandingCalls.compactReceiptSummary(candidate)
                 if (summary.isNotEmpty()) {
@@ -585,7 +565,6 @@ internal fun CandidateStepsList(
             if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
             CandidateStepRow(
                 step = step,
-                landingSessionId = candidate.landingSessionId,
                 onOpenSession = onOpenSession,
                 now = now,
                 tag = "$tag:${step.id.ifEmpty { idx.toString() }}",
@@ -597,7 +576,6 @@ internal fun CandidateStepsList(
 @Composable
 internal fun CandidateStepRow(
     step: ProjectLandingPlanStep,
-    landingSessionId: String?,
     onOpenSession: (String) -> Unit,
     now: Instant,
     tag: String,
@@ -672,19 +650,12 @@ internal fun CandidateStepRow(
             duration?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = if (step.isRunning) accent else muted)
             }
-            val verifierId = step.verifierSessionId?.takeIf { it.isNotBlank() }
-            val landId = landingSessionId?.takeIf { it.isNotBlank() }
-            val actionTarget: Pair<String, String>? = when {
-                step.isAgentCheck && verifierId != null ->
-                    (if (step.isRunning) LandingCandidateCopy.watch else LandingCandidateCopy.report) to verifierId
-                step.isShell && landId != null ->
-                    LandingCandidateCopy.log to landId
-                else -> null
-            }
-            actionTarget?.let { (label, sessionId) ->
+            val verifierId = step.verifierSessionId
+            if (step.isAgentCheck && !verifierId.isNullOrBlank()) {
+                val label = if (step.isRunning) LandingCandidateCopy.watch else LandingCandidateCopy.report
                 Text(
                     "$label ›",
-                    Modifier.clickable(role = Role.Button) { onOpenSession(sessionId) }.testTag("$tag:action"),
+                    Modifier.clickable(role = Role.Button) { onOpenSession(verifierId) }.testTag("$tag:action"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
                 )

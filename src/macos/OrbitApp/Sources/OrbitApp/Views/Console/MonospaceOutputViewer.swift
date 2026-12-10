@@ -270,7 +270,7 @@ private struct MonospaceOutputViewer: View {
     private var output: some View {
         if previewKind == .markdown && !showingSource {
             ScrollView {
-                MarkdownView(source: text)
+                MarkdownView(source: text, base: .body, ink: .primary)
                     .environment(\.sessionImagePreview, fileImagePreview)
                     .font(.orbitProse)
                     .foregroundStyle(.primary)

@@ -72,7 +72,7 @@ class ProjectMergeShellTest {
         openPage()
         await { exists(hasTestTag("project-merge-card:asking")) }
         // The task landing on the project branch is its own card, between the progress card and the merge card (A11-11).
-        assertEquals(listOf("progress", "landing", "merge", "coordinator"), pageOrder())
+        assertEquals(listOf("progress", "merge", "coordinator"), pageOrder())
         title("Merge into main?")
         inCard("Needs you"); inCard("project/launch · 7 commits ahead of main"); inCard("4 tasks · 10 files")
         assertEquals(listOf("Fix D1", "Logs off by default", "P6 end to end"), texts("project-merge-card:task"))
@@ -175,7 +175,7 @@ class ProjectMergeShellTest {
         assertFalse(exists(hasTestTag("project-merge-card:cancel")))
         assertFalse("a stop asked for draws no queue foot", exists(hasTestTag("project-merge-card:more-jobs"), unmerged = true))
         await { headDetail()?.endsWith(" · stop requested") == true }
-        assertTrue(exists(hasTestTag("project-merge-card:open-landing"), unmerged = true))
+        compose.onNodeWithTag("project-merge-card:open-landing").assertDoesNotExist()
 
         // Asked past the push boundary: too late — the push is the fact, so the status line is the job's step again.
         ProjectShell.promotion = confirmed("PUSH", ""","cancelRequested":true,"pushBoundaryPassed":true""")
@@ -261,29 +261,6 @@ class ProjectMergeShellTest {
         // Once the items have come back without one, nobody is named.
         await { compose.onAllNodesWithTag("project-merge-card:resolving", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("project-merge-card:details").assertExists()
-    }
-
-    /** A merge already made is no row of the page's timeline (owner 2026-10-27, docs/mocks/landings-one-window): the page's Landings
-     *  row counts it, and it is a row of the project's Landings window, which opens in place to its receipt — the tasks it put on main
-     *  by name, and the check that passed on the combined tree. */
-    @Test fun aMergeAlreadyMadeIsARowOfTheLandingsWindowNotOfTheTimeline() {
-        ProjectShell.merged = """[${candidate("MERGED").replace("\"merged\":null",
-            "\"merged\":{\"sha\":\"8d5a868e90df\",\"at\":\"${ago(7)}\",\"automatic\":false,\"revert\":null}")}]"""
-        openPage()
-        await { exists(hasTestTag("landings-row")) }
-        assertNull("a merge already made draws no card", compose.onAllNodes(hasTestTag("project-merge-card:asking")).fetchSemanticsNodes().firstOrNull())
-        // Today: the members by recency, and no merge among them.
-        assertEquals(listOf("Today", "Wire tests", "Quota retry", "2–7 days ago", "Shipped docs"), timeline())
-        compose.onNodeWithTag("landings-row").performClick()
-        await { exists(hasTestTag("landing-row:merge:pr-1")) }
-        compose.onNode(hasTestTag("landing-row:merge:pr-1")).assert(hasText("Merged into main", substring = true))
-            .assert(hasText("8d5a868 · 4 tasks · by you", substring = true)).performClick()
-        await { exists(hasTestTag("landing:receipt")) }
-        for (line in listOf("Now on main · 4 tasks", "Fix D1", "P7 rehearsal", "✓ Passed on the combined tree · 6m 12s")) {
-            await { exists(hasText(line) and hasAnyAncestor(hasTestTag("landing:receipt")), unmerged = true) }
-        }
-        // A merge older than landing sessions has no landing of its own to read: its receipt is all there is.
-        assertTrue(ProjectShell.calls.none { it.startsWith("GET sessions/merge") })
     }
 
     /** Details opens the conversation's own review over the page, read off the page's model and pressed there. */
@@ -424,10 +401,9 @@ class ProjectMergeShellTest {
     private fun pageOrder(): List<String> {
         fun top(matcher: SemanticsMatcher) = compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
         val progress = top(hasTestTag("project-sessions-progress"))!!
-        val landing = top(hasTestTag("landing-card"))
         val merge = top(hasTestTagPrefix("project-merge-card:asking"))!!
         val coordinator = top(hasText("Coordinator") and hasAnyAncestor(hasTestTag("project-sessions")))!!
-        return listOfNotNull("progress" to progress, landing?.let { "landing" to it }, "merge" to merge, "coordinator" to coordinator)
+        return listOf("progress" to progress, "merge" to merge, "coordinator" to coordinator)
             .sortedBy { it.second }.map { it.first }
     }
     /** The timeline under the coordinator: section titles and members. */

@@ -44,6 +44,7 @@ func runAntigravityChild(ctx context.Context, c subagentChild) (ExecResult, stri
 		if d.proc != nil {
 			d.proc.stop(agyStopGrace)
 		}
+		pruneAntigravityBrainScratch(d.scratchDir, nil)
 	}()
 	if err := d.spawn(); errors.Is(err, errAgySignInRefused) {
 		noteEngineSignedOut()
