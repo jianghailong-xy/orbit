@@ -1033,32 +1033,6 @@ interface ProjectCandidateOverlay {
   syntheticInFlight: ProjectIntegrationInFlight<Date> | null;
 }
 
-interface LiveCandidateOverlayRow {
-  candidateId: string;
-  projectId: string;
-  landingId: string;
-  state: string;
-  upstreamRef: string;
-  taskCount: number;
-  createdAt: Date;
-  policySessionId: string | null;
-  landingSessionId: string | null;
-  planCreatedAt: Date | null;
-  policySessionExists: boolean;
-  policySessionFinishedAt: Date | null;
-  policySessionCompletedAt: Date | null;
-  policySessionDeletedAt: Date | null;
-  policySessionLastTurnAt: Date | null;
-  policySessionUpdatedAt: Date | null;
-  totalSteps: number;
-  completedSteps: number;
-  runningStepsJson: unknown;
-  activeJobId: string | null;
-  activeJobHeartbeatAt: Date | null;
-  activeJobClaimedAt: Date | null;
-  activeJobCreatedAt: Date | null;
-}
-
 function parseJsonDate(value: unknown): Date | null {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
   if (typeof value === 'string' && value.length > 0) {
@@ -1142,6 +1116,28 @@ async function readInFlightJobsForProjects(
     id: string | null;
     projectId: string;
     uncoveredCandidateCount?: number | null;
+    liveCandidateId?: string | null;
+    liveCandidateLandingId?: string | null;
+    liveCandidateState?: string | null;
+    liveCandidateUpstreamRef?: string | null;
+    liveCandidateTaskCount?: number | null;
+    liveCandidateCreatedAt?: Date | null;
+    liveCandidatePolicySessionId?: string | null;
+    liveCandidateLandingSessionId?: string | null;
+    liveCandidatePlanCreatedAt?: Date | null;
+    liveCandidatePolicySessionExists?: boolean | null;
+    liveCandidatePolicySessionFinishedAt?: Date | null;
+    liveCandidatePolicySessionCompletedAt?: Date | null;
+    liveCandidatePolicySessionDeletedAt?: Date | null;
+    liveCandidatePolicySessionLastTurnAt?: Date | null;
+    liveCandidatePolicySessionUpdatedAt?: Date | null;
+    liveCandidateTotalSteps?: number | null;
+    liveCandidateCompletedSteps?: number | null;
+    liveCandidateRunningStepsJson?: unknown;
+    liveCandidateActiveJobId?: string | null;
+    liveCandidateActiveJobHeartbeatAt?: Date | null;
+    liveCandidateActiveJobClaimedAt?: Date | null;
+    liveCandidateActiveJobCreatedAt?: Date | null;
   };
   const rows = await prisma.$queryRaw<InFlightWorkRow[]>(Prisma.sql`
     WITH in_flight_jobs AS (
@@ -1314,62 +1310,32 @@ async function readInFlightJobsForProjects(
               AND j."kind" <> 'OBSERVE_LANDING'
          )
        GROUP BY plc."project_id"
-    )
-    SELECT j.*,
-           COALESCE(j."jobProjectId", uc."candidateProjectId") AS "projectId",
-           COALESCE(uc."uncoveredCandidateCount", 0)::int AS "uncoveredCandidateCount"
-      FROM in_flight_jobs j
-      FULL OUTER JOIN uncovered_candidates uc ON false
-     ORDER BY (j."id" IS NULL) ASC,
-              j."jobProjectId" ASC,
-              (j."state" = 'RUNNING') DESC,
-              COALESCE(j."claimedAt", j."createdAt") ASC,
-              j."id" ASC`);
-  const jobRows = rows.filter((row): row is InFlightJobRow => row.id != null);
-  const uncoveredCandidates = new Map<string, number>();
-  for (const row of rows) {
-    if (row.id == null && row.projectId && (row.uncoveredCandidateCount ?? 0) > 0) {
-      uncoveredCandidates.set(row.projectId, row.uncoveredCandidateCount!);
-    }
-  }
-  const typical = await readTypicalCheckMs(prisma, [...new Set(jobRows
-    .filter((row) => row.state === 'RUNNING'
-      && ['MERGE_CHECK', 'LANDING_CHECK'].includes(currentCheckOf(row.currentCheck)?.name ?? ''))
-    .map((row) => row.projectId))]);
-  const byProject = new Map<string, ProjectIntegrationJob<Date>[]>();
-  for (const row of jobRows) {
-    const list = byProject.get(row.projectId) ?? [];
-    list.push(inFlightJobOf(row, typical));
-    byProject.set(row.projectId, list);
-  }
-
-  const candidatesByProject = new Map<string, ProjectCandidateOverlay>();
-  if (!jobId) {
-    const now = new Date();
-    const candidateRows = (await prisma.$queryRaw<LiveCandidateOverlayRow[]>(Prisma.sql`
-      SELECT plc."id" AS "candidateId",
-             plc."project_id" AS "projectId",
-             plc."landing_id" AS "landingId",
-             plc."state" AS "state",
-             plc."upstream_ref" AS "upstreamRef",
-             cardinality(plc."source_task_ids")::int AS "taskCount",
-             plc."created_at" AS "createdAt",
-             plc."policy_session_id" AS "policySessionId",
-             pl."session_id" AS "landingSessionId",
-             plan."created_at" AS "planCreatedAt",
-             (ps."id" IS NOT NULL) AS "policySessionExists",
-             ps."finished_at" AS "policySessionFinishedAt",
-             ps."completed_at" AS "policySessionCompletedAt",
-             ps."deleted_at" AS "policySessionDeletedAt",
-             ps."last_turn_at" AS "policySessionLastTurnAt",
-             ps."updated_at" AS "policySessionUpdatedAt",
-             step_agg."totalSteps"::int AS "totalSteps",
-             step_agg."completedSteps"::int AS "completedSteps",
-             step_agg."runningStepsJson" AS "runningStepsJson",
-             aj."activeJobId",
-             aj."activeJobHeartbeatAt",
-             aj."activeJobClaimedAt",
-             aj."activeJobCreatedAt"
+    ),
+    live_candidates AS (
+      SELECT DISTINCT ON (plc."project_id")
+             plc."id" AS "liveCandidateId",
+             plc."project_id" AS "liveCandidateProjectId",
+             plc."landing_id" AS "liveCandidateLandingId",
+             plc."state" AS "liveCandidateState",
+             plc."upstream_ref" AS "liveCandidateUpstreamRef",
+             cardinality(plc."source_task_ids")::int AS "liveCandidateTaskCount",
+             plc."created_at" AS "liveCandidateCreatedAt",
+             plc."policy_session_id" AS "liveCandidatePolicySessionId",
+             pl."session_id" AS "liveCandidateLandingSessionId",
+             plan."created_at" AS "liveCandidatePlanCreatedAt",
+             (ps."id" IS NOT NULL) AS "liveCandidatePolicySessionExists",
+             ps."finished_at" AS "liveCandidatePolicySessionFinishedAt",
+             ps."completed_at" AS "liveCandidatePolicySessionCompletedAt",
+             ps."deleted_at" AS "liveCandidatePolicySessionDeletedAt",
+             ps."last_turn_at" AS "liveCandidatePolicySessionLastTurnAt",
+             ps."updated_at" AS "liveCandidatePolicySessionUpdatedAt",
+             step_agg."totalSteps"::int AS "liveCandidateTotalSteps",
+             step_agg."completedSteps"::int AS "liveCandidateCompletedSteps",
+             step_agg."runningStepsJson" AS "liveCandidateRunningStepsJson",
+             aj."activeJobId" AS "liveCandidateActiveJobId",
+             aj."activeJobHeartbeatAt" AS "liveCandidateActiveJobHeartbeatAt",
+             aj."activeJobClaimedAt" AS "liveCandidateActiveJobClaimedAt",
+             aj."activeJobCreatedAt" AS "liveCandidateActiveJobCreatedAt"
         FROM "project_landing_candidate" plc
         LEFT JOIN "project_landing" pl ON pl."id" = plc."landing_id"
         LEFT JOIN "project_landing_plan" plan ON plan."candidate_id" = plc."id"
@@ -1407,76 +1373,139 @@ async function readInFlightJobsForProjects(
                     j."id" ASC
            LIMIT 1
         ) aj ON true
-       WHERE plc."project_id" IN (${ids})
+       WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
          AND plc."state" IN ${LIVE_CANDIDATE_STATES_SQL}
        ORDER BY plc."project_id" ASC,
                 (plc."state" <> 'AWAITING_OWNER') DESC,
                 plc."created_at" DESC,
-                plc."id" DESC`)) ?? [];
+                plc."id" DESC
+    )
+    SELECT j.*,
+           COALESCE(j."jobProjectId", uc."candidateProjectId", lc."liveCandidateProjectId") AS "projectId",
+           COALESCE(uc."uncoveredCandidateCount", 0)::int AS "uncoveredCandidateCount",
+           lc."liveCandidateId",
+           lc."liveCandidateLandingId",
+           lc."liveCandidateState",
+           lc."liveCandidateUpstreamRef",
+           lc."liveCandidateTaskCount",
+           lc."liveCandidateCreatedAt",
+           lc."liveCandidatePolicySessionId",
+           lc."liveCandidateLandingSessionId",
+           lc."liveCandidatePlanCreatedAt",
+           lc."liveCandidatePolicySessionExists",
+           lc."liveCandidatePolicySessionFinishedAt",
+           lc."liveCandidatePolicySessionCompletedAt",
+           lc."liveCandidatePolicySessionDeletedAt",
+           lc."liveCandidatePolicySessionLastTurnAt",
+           lc."liveCandidatePolicySessionUpdatedAt",
+           lc."liveCandidateTotalSteps",
+           lc."liveCandidateCompletedSteps",
+           lc."liveCandidateRunningStepsJson",
+           lc."liveCandidateActiveJobId",
+           lc."liveCandidateActiveJobHeartbeatAt",
+           lc."liveCandidateActiveJobClaimedAt",
+           lc."liveCandidateActiveJobCreatedAt"
+      FROM in_flight_jobs j
+      FULL OUTER JOIN uncovered_candidates uc ON false
+      FULL OUTER JOIN live_candidates lc ON false
+     ORDER BY (j."id" IS NULL) ASC,
+              j."jobProjectId" ASC,
+              (j."state" = 'RUNNING') DESC,
+              COALESCE(j."claimedAt", j."createdAt") ASC,
+              j."id" ASC`);
+  const jobRows = rows.filter((row): row is InFlightJobRow => row.id != null);
+  const uncoveredCandidates = new Map<string, number>();
+  for (const row of rows) {
+    if (row.id == null && row.liveCandidateId == null && row.projectId && (row.uncoveredCandidateCount ?? 0) > 0) {
+      uncoveredCandidates.set(row.projectId, row.uncoveredCandidateCount!);
+    }
+  }
+  const typical = await readTypicalCheckMs(prisma, [...new Set(jobRows
+    .filter((row) => row.state === 'RUNNING'
+      && ['MERGE_CHECK', 'LANDING_CHECK'].includes(currentCheckOf(row.currentCheck)?.name ?? ''))
+    .map((row) => row.projectId))]);
+  const byProject = new Map<string, ProjectIntegrationJob<Date>[]>();
+  for (const row of jobRows) {
+    const list = byProject.get(row.projectId) ?? [];
+    list.push(inFlightJobOf(row, typical));
+    byProject.set(row.projectId, list);
+  }
 
-    for (const row of candidateRows) {
+  const candidatesByProject = new Map<string, ProjectCandidateOverlay>();
+  if (!jobId) {
+    const now = new Date();
+    for (const row of rows) {
+      if (row.id != null || !row.liveCandidateId || !row.liveCandidateState || !row.liveCandidateCreatedAt) {
+        continue;
+      }
       if (candidatesByProject.has(row.projectId)) continue;
+      const state = row.liveCandidateState;
+      const policySessionId = row.liveCandidatePolicySessionId ?? null;
       const policySession =
-        row.policySessionId !== null && (row.state === 'PLANNING' || row.state === 'JUDGING')
-          ? row.policySessionExists
+        policySessionId !== null && (state === 'PLANNING' || state === 'JUDGING')
+          ? row.liveCandidatePolicySessionExists
             ? {
                 exists: true,
                 ended: isPolicySessionEnded({
-                  finishedAt: row.policySessionFinishedAt,
-                  completedAt: row.policySessionCompletedAt,
-                  deletedAt: row.policySessionDeletedAt,
+                  finishedAt: row.liveCandidatePolicySessionFinishedAt ?? null,
+                  completedAt: row.liveCandidatePolicySessionCompletedAt ?? null,
+                  deletedAt: row.liveCandidatePolicySessionDeletedAt ?? null,
                 }),
-                lastTurnAt: row.policySessionLastTurnAt,
-                updatedAt: row.policySessionUpdatedAt,
-                endedAt: row.policySessionDeletedAt ?? row.policySessionCompletedAt ?? row.policySessionFinishedAt,
+                lastTurnAt: row.liveCandidatePolicySessionLastTurnAt ?? null,
+                updatedAt: row.liveCandidatePolicySessionUpdatedAt ?? null,
+                endedAt:
+                  row.liveCandidatePolicySessionDeletedAt
+                  ?? row.liveCandidatePolicySessionCompletedAt
+                  ?? row.liveCandidatePolicySessionFinishedAt
+                  ?? null,
               }
             : { exists: false, ended: true }
           : null;
-      const activeJob = row.activeJobId
+      const activeJob = row.liveCandidateActiveJobId
         ? {
-            heartbeatAt: row.activeJobHeartbeatAt,
-            claimedAt: row.activeJobClaimedAt,
-            createdAt: row.activeJobCreatedAt,
+            heartbeatAt: row.liveCandidateActiveJobHeartbeatAt ?? null,
+            claimedAt: row.liveCandidateActiveJobClaimedAt ?? null,
+            createdAt: row.liveCandidateActiveJobCreatedAt ?? null,
           }
         : null;
-      const steps = row.state === 'VERIFYING' ? parseRunningSteps(row.runningStepsJson) : [];
+      const steps = state === 'VERIFYING' ? parseRunningSteps(row.liveCandidateRunningStepsJson) : [];
       const { quiet, quietSeconds } = computeCandidateQuiet(
         {
-          state: row.state,
-          createdAt: row.createdAt,
-          planCreatedAt: row.planCreatedAt,
-          policySessionId: row.policySessionId,
+          state,
+          createdAt: row.liveCandidateCreatedAt,
+          planCreatedAt: row.liveCandidatePlanCreatedAt ?? null,
+          policySessionId,
           policySession,
           activeJob,
           steps,
         },
         now,
       );
-      const shortUpstreamRef = branchName(row.upstreamRef);
-      const totalSteps = Number(row.totalSteps ?? 0);
-      const completedSteps = Number(row.completedSteps ?? 0);
+      const shortUpstreamRef = branchName(row.liveCandidateUpstreamRef ?? '');
+      const totalSteps = Number(row.liveCandidateTotalSteps ?? 0);
+      const completedSteps = Number(row.liveCandidateCompletedSteps ?? 0);
       const activeCandidate: ProjectListActiveCandidate<Date> = {
-        candidateId: row.candidateId,
-        state: row.state as ProjectLandingCandidateState,
+        candidateId: row.liveCandidateId,
+        state: state as ProjectLandingCandidateState,
         upstreamRef: shortUpstreamRef,
-        taskCount: Number(row.taskCount ?? 0),
-        startedAt: row.createdAt,
+        taskCount: Number(row.liveCandidateTaskCount ?? 0),
+        startedAt: row.liveCandidateCreatedAt,
         stepProgress: totalSteps > 0 ? { completed: completedSteps, total: totalSteps } : null,
         quiet,
         quietSeconds,
       };
-      const isMoving = (MOVING_CANDIDATE_STATES as readonly string[]).includes(row.state);
-      const isPr = row.state === 'PULL_REQUEST';
+      const isMoving = (MOVING_CANDIDATE_STATES as readonly string[]).includes(state);
+      const isPr = state === 'PULL_REQUEST';
       const syntheticInFlight: ProjectIntegrationInFlight<Date> | null =
-        isMoving && !row.activeJobId
+        isMoving && !row.liveCandidateActiveJobId
           ? {
-              taskTitle: syntheticCandidateStageTitle(row.state, shortUpstreamRef, completedSteps, totalSteps),
-              kind: row.state === 'PREPARING' ? 'PREPARE_CANDIDATE' : 'LAND_CANDIDATE',
-              phase: syntheticCandidatePhase(row.state),
+              taskTitle: syntheticCandidateStageTitle(state, shortUpstreamRef, completedSteps, totalSteps),
+              kind: state === 'PREPARING' ? 'PREPARE_CANDIDATE' : 'LAND_CANDIDATE',
+              phase: syntheticCandidatePhase(state),
               state: isPr ? 'PULL_REQUEST' : 'RUNNING',
-              startedAt: row.createdAt,
-              heartbeatAt: row.policySessionLastTurnAt ?? row.policySessionUpdatedAt ?? null,
-              landingSessionId: row.landingSessionId ?? row.policySessionId ?? null,
+              startedAt: row.liveCandidateCreatedAt,
+              heartbeatAt: row.liveCandidatePolicySessionLastTurnAt ?? row.liveCandidatePolicySessionUpdatedAt ?? null,
+              landingSessionId: row.liveCandidateLandingSessionId ?? policySessionId,
               taskId: null,
               promotionId: null,
               liveness: isPr ? null : (quiet ? 'LEASE_EXPIRED' : 'LIVE'),
