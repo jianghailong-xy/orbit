@@ -42,6 +42,7 @@ import { followsRuntimeCatalog } from '../providers/preset-overlay';
 import { bringsOwnEnvCredential, signedOutEngineRefusal } from '../sessions/engine-signin-preflight';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { blockedRunnerRegion } from '../runners/runner-region';
+import { taskBindingRunner, taskBindingSelect } from './task-workspace-machine';
 import type { SeedMachine } from '../workspaces/workspace-provider';
 import { taskRunSeed } from '../workspaces/start-anchor';
 import { RUNNER_BEATS } from '../runners/runner-presence';
@@ -85,13 +86,16 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
       where: { id: ownerId },
       select: { preferences: true },
     })),
-    workspace: (id: string) => once(`workspace:${id}`, () => prisma.workspace.findFirst({
-      where: { id, ownerId },
-      select: {
-        runnerId: true, effort: true,
-        env: true, codexAccount: true, claudeAccount: true, kimiAccount: true, antigravityAccount: true, cursorAccount: true,
-      },
-    })),
+    workspace: (id: string) => once(`workspace:${id}`, async () => {
+      const row = await prisma.workspace.findFirst({
+        where: { id, ownerId },
+        select: {
+          ...taskBindingSelect(), effort: true,
+          env: true, codexAccount: true, claudeAccount: true, kimiAccount: true, antigravityAccount: true, cursorAccount: true,
+        },
+      });
+      return row && { ...row, runnerId: taskBindingRunner(row) };
+    }),
     /** What an unpinned run of this task starts on: its project's coordinator, else its workspace's
      *  seed (start-anchor.ts) — the baseline routing starts from (model-routing-design.md §2). */
     seed: (workspaceId: string, taskId?: string | null, machine?: SeedMachine) => once(
@@ -1071,13 +1075,15 @@ export interface ModelHintOption {
 export async function readModelHintOptions(
   reads: TaskRouteReads,
   task: { id?: string; engine?: string | null; provider?: string | null; assigneeId?: string | null },
+  machine?: SeedMachine,
 ): Promise<ModelHintOption[]> {
   const agent = task.assigneeId ? await reads.workspace(task.assigneeId) : null;
-  const env = agent ? await routeEnvironment(reads, task, task.assigneeId!, agent.runnerId) : null;
+  const runnerId = machine?.runnerId ?? agent?.runnerId ?? null;
+  const env = agent ? await routeEnvironment(reads, task, task.assigneeId!, runnerId, machine) : null;
   const read = agent && env ? await subagentRouteInput(reads.prisma as unknown as Prisma.TransactionClient, {
     ownerId: reads.ownerId,
     workspaceId: task.assigneeId!,
-    runnerId: agent.runnerId,
+    runnerId, workspaceEnv: machine?.env,
     dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
     parent: { engine: env.engine, provider: env.provider, model: '', effort: null },
     now: reads.now,

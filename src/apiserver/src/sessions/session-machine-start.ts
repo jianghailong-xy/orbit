@@ -25,6 +25,7 @@ import {
 } from '../runner-api/runner-provider-support';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { claudeRegionCreateRefusal, regionCredentialOf } from '../runners/runner-region';
+import { claudeRunAutoRefusal } from '../tasks/task-run-auto';
 import { ownModelSpace, type PlannedTaskRunRoute } from '../tasks/task-route-decision';
 import { anchoredSeed, type AnchorSeed } from '../workspaces/start-anchor';
 import type { AgentProviderSeed, SeedMachine } from '../workspaces/workspace-provider';
@@ -40,7 +41,7 @@ import { stringEnv } from './session-settings';
 const RUNNER = {
   id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, runsAsRoot: true, engines: true,
   accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
-  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true,
+  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true,
   managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true } },
 } as const satisfies Prisma.RunnerSelect;
 
@@ -181,6 +182,11 @@ export async function resolveSessionMachineStart(
       await assertManagedFirstSessionRuntime(db, { runnerId, runtime: engine, bringsOwnCredentials, freeTrial: onFreeTrial, workspaceEnv: env, runner });
     }
   }
+  if (input.taskRoute && runner && engine === AgentProvider.CLAUDE && login === AgentProvider.CLAUDE) {
+    const refusal = claudeRunAutoRefusal({ model: dto.model ?? null, runner: { ...runner, name: runner.displayName || runner.name } },
+      'start', { taskId: dto.taskId });
+    if (refusal) throw new BadRequestException(refusal);
+  }
   const online = runnerIsOnline(runner, now.getTime());
   const catalog = model && online && !ownModelSpace(credential, engine) ? runtimeCatalogModels(runner?.modelCatalog, engine) : undefined;
   const pass = machineSelectionPass({
@@ -189,7 +195,8 @@ export async function resolveSessionMachineStart(
     accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
   });
   return {
-    runnerId, machineId: machine?.id, pass, recordTrialConsent, seedMachine,
+    runnerId, machineId: machine?.id, pass, recordTrialConsent, seedMachine, route,
+    diskShort: diskBelowFloor(machine?.workDirFreeBytes, runner?.minFreeDiskMb),
     columns: {
       engine, provider, providerBuiltin, model, permissionMode,
       effort: normalizeEffortForProvider(engine, dto.effort ?? input.accountEffort),

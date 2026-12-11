@@ -9,9 +9,8 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { workspaceCloneReason } from '../common/workspace-clone-gate';
 import { diskBelowFloor } from '../common/runner-disk-gate';
-import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, type TaskRunsWith } from '../workspaces/start-anchor';
+import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { PushService } from '../push/push.service';
 import { ProjectOrphanSweepService } from '../projects/project-orphan-sweep.service';
@@ -387,6 +386,7 @@ import { loadVerificationEpochGates } from './verification-epoch-read';
 import { readTaskProgress } from './task-progress.service';
 import { readTaskAcceptanceRounds } from './task-acceptance-round';
 import { DagOp, effectiveOps, findCycle, resultingEdges, stateChanges } from './task-dag';
+import { taskBindingRunner, taskBindingSelect, taskMachineExistsSql, taskMachineJoinSql, taskListAssigneeSelect, withTaskListRunner } from './task-workspace-machine';
 import { manualRunnableTaskSql } from './manual-runnable-task-sql';
 import { automaticAccount, runAccount } from '../providers/plan-usage-accounts';
 import { withAccountHealth } from '../providers/account-health-blocked';
@@ -720,6 +720,8 @@ function dispatchCredentialOf(
   return { provider: seed.provider, login: seed.providerBuiltin && isAccountEngine(seed.provider) };
 }
 
+type TaskMachineStart = Awaited<ReturnType<typeof resolveWorkspaceMachineStart>>;
+
 /** What task-run-auto.ts reads of the runner a task run would be claimed by. */
 const AUTO_RUNNER_SELECT = { name: true, displayName: true, modelCatalog: true, runtimeDefaultModels: true } as const;
 
@@ -735,6 +737,7 @@ function autoRunnerFrom(
 /** A task as task-run-auto.ts judges it: as a write leaves it, or as a start finds it. `projectId`, when
  *  given, names the project whose coordinator anchors an unpinned run (SessionsService.taskRunsWith). */
 type TaskRunAutoSubject = {
+  machine?: SeedMachine;
   id?: string | null;
   projectId?: string | null;
   assigneeId: string | null;
@@ -830,6 +833,20 @@ function boundRunTask(
   };
 }
 
+const dispatchConditionSelect = {
+  text: true, unit: true, probeCommand: true, compareOp: true, firedAt: true, lastValue: true, state: true,
+  events: { where: { kind: 'FIRED' }, orderBy: { at: 'desc' }, take: 1, select: { value: true } },
+} satisfies Prisma.ConditionSelect;
+
+/** The same routing inputs and brief for a sweep preview and a fresh task press. */
+const taskPlacementSelect = {
+  id: true, ownerId: true, assigneeId: true, projectId: true, forkRunnerId: true,
+  engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
+  title: true, description: true, acceptanceCriteria: true, acceptanceCommand: true, acceptanceExpectedExitCode: true,
+  completionCriterion: true, isForeman: true, verifiesTaskId: true, codeless: true,
+  ...TASK_STANDARD_SELECT, list: { select: { instructions: true } }, project: { select: TASK_DELIVERY_SELECT },
+} satisfies Prisma.TaskSelect;
+
 /**
  * Why a bound single-run plan no longer describes the task it was bound for, or null while it still
  * does: one of the dispatch-relevant pins — the engine, the provider, the model, the assignee
@@ -853,9 +870,9 @@ function staleCreatePlan(
     engine: string | null;
     provider: string | null;
     model: string | null;
-    workspaceId: string | null;
-    runnerId: string | null;
+    assignee: { id: string; runnerId?: string | null; machines?: { id: string; runnerId: string }[] } | null;
   },
+  selected?: TaskMachineStart,
 ): string | null {
   if (target.plan.kind !== 'CREATE') return null;
   const bound = boundRunTask(target);
@@ -867,9 +884,14 @@ function staleCreatePlan(
   compare('engine', engine, current.engine);
   compare('provider', bound.provider, current.provider);
   compare('model', bound.model, current.model);
-  compare('workspace', target.workspaceId, current.workspaceId);
-  // A machine-bound plan follows its attachment across changes to the legacy mirror. Create rechecks the attachment.
-  if (!target.workspaceMachineId) compare('runner', target.runnerId, current.runnerId);
+  compare('workspace', target.workspaceId, current.assignee?.id ?? null);
+  // If every candidate is refused there is no new winner. Keep a still-attached frozen runner
+  // so its original refusal and recovery action survive the retry.
+  const attached = current.assignee?.machines?.find(m => m.runnerId === target.runnerId);
+  const runnerId = multiMachineReads() || target.workspaceMachineId
+    ? selected?.runnerId ?? attached?.runnerId ?? null : taskBindingRunner(current.assignee);
+  compare('runner', target.runnerId, runnerId);
+  if (target.workspaceMachineId) compare('machine', target.workspaceMachineId, selected?.machineId ?? attached?.id ?? null);
   return changed.length > 0 ? changed.join(', ') : null;
 }
 
@@ -878,28 +900,11 @@ function staleCreatePlan(
  * item of its plan is built from (planBatchItem), scoped to the owner as its subtask read is. Shared with the re-plan of a stale item
  * (replanStaleBatchItems), so a re-planned item is built from exactly what a fresh press would read.
  */
-const batchRunTaskSelect = (ownerId: string) => ({
-  id: true,
-  title: true,
-  description: true,
-  // What the run is judged against, read here because the prompt now carries it.
-  acceptanceCriteria: true,
-  acceptanceCommand: true,
-  acceptanceExpectedExitCode: true,
-  projectId: true, forkRunnerId: true,
-  engine: true,
-  provider: true,
-  model: true,
-  // The suggested tier, which routing reads for a fresh run, as the single Run does.
-  modelHint: true,
-  modelHintReason: true,
+const batchRunTaskSelect = (ownerId: string, frozen = false) => ({
+  ...taskPlacementSelect,
   status: true,
   runAt: true,
   startWhenConditionId: true,
-  // Same inputs the single-task Run assembles its prompt from: a task must not get a
-  // different prompt depending on which button started it.
-  isForeman: true,
-  verifiesTaskId: true,
   // §13.6 SU6, read here so a retired task — or a check of replaced work — is CLASSIFIED
   // before anything with an effect. See the skip below.
   supersededByTaskId: true,
@@ -907,18 +912,13 @@ const batchRunTaskSelect = (ownerId: string) => ({
   // §13.1 AG6, the same two facts the single Run reads, so the two buttons cannot disagree
   // about whether a row is work. Owner-scoped like every other reader of this predicate.
   completionPolicy: true,
-  completionCriterion: true,
   children: { where: { ownerId }, select: { id: true }, take: 1 },
   verifies: { select: { supersededByTaskId: true, terminalReason: true } },
   // Whether its project was cancelled — the gate `execute` applies third, classified here —
   // and how the run's work reaches its line, which the prompt says (§10.5 O-L3).
-  codeless: true,
   project: { select: { status: true, ...TASK_DELIVERY_SELECT } },
-  // The standard the prompt states for its evidence (step 3).
-  ...TASK_STANDARD_SELECT,
-  list: { select: { instructions: true } },
   // Its runner's catalogue too: whether the run would have Auto (task-run-auto.ts).
-  assignee: { select: { id: true, runnerId: true, runner: { select: AUTO_RUNNER_SELECT } } },
+  assignee: { select: { id: true, ...taskBindingSelect(frozen), runner: !multiMachineReads() && { select: AUTO_RUNNER_SELECT } } },
 }) satisfies Prisma.TaskSelect;
 
 type BatchRunTask = Prisma.TaskGetPayload<{ select: ReturnType<typeof batchRunTaskSelect> }>;
@@ -1005,6 +1005,7 @@ export type TaskRunAnswer =
          * can run.
          */
         | 'model-tier-unavailable'
+        | 'placement-changed'
         /**
          * The moment this request names has passed: `task_dispatch_epoch` has moved since the scan
          * that produced this delivery. Terminal, and the one automatic stand-down that is — the
@@ -1209,15 +1210,7 @@ export const TASK_LIST_SELECT = {
   // the reason the rest are: a task that could not start looks like any other OPEN row, and the list
   // is where a reader looking for why a project has stopped is looking.
   dispatchRefusal: true,
-  assignee: {
-    select: {
-      id: true,
-      name: true,
-      model: true,
-      runnerId: true,
-      runner: { select: { id: true, name: true, displayName: true, maxConcurrent: true } },
-    },
-  },
+  get assignee() { return { select: taskListAssigneeSelect() }; },
   _count: { select: { comments: true } },
 } satisfies Prisma.TaskSelect;
 
@@ -1269,7 +1262,7 @@ function isTaskRunClaimConflict(error: unknown): boolean {
 // dependency walk (see `everyPrerequisiteDoneOrRetiredSql`). What it changes is where the walk
 // runs. The owner-wide Ready badge walked every OPEN row, 7.4s on the 109,875-task project; with the
 // guard it walks the ~400 rows that pass, in 0.8s, and counts the same 354.
-const RUNNABLE_TASK_SQL = Prisma.sql`${Prisma.raw(everyPrerequisiteDoneOrRetiredSql('t'))}
+const RUNNABLE_TASK_SQL = () => Prisma.sql`${Prisma.raw(everyPrerequisiteDoneOrRetiredSql('t'))}
   AND ${Prisma.raw(manualRunnableTaskSql('t'))}`;
 
 /**
@@ -1413,10 +1406,10 @@ export function mayBeSweepCandidate(task: {
 /** How many accounts a dispatch may find already being tried before it takes the route it has (§6.5). */
 const TRIAL_CLAIM_ROUNDS = 3;
 
-const AUTO_RUN_READY_SQL = Prisma.sql`
+const AUTO_RUN_READY_SQL = () => Prisma.sql`
   t.status = 'OPEN'::task_status
   AND t.auto_run_when_ready = true
-  AND EXISTS (SELECT 1 FROM workspace a WHERE a.id = t.assignee_id AND a.runner_id IS NOT NULL)
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
   -- A held task is out of the sweep entirely: pausing a list is the stop for a campaign
   -- dispatching wrongly, so it has to work here, not only on the manual button. Filtered in SQL
   -- rather than by letting execute() throw per task, which would log one rejection per task per
@@ -1543,7 +1536,7 @@ const AUTO_RUN_READY_SQL = Prisma.sql`
  * not paused (projectMovesSql) — is its callers' to ask too, on the join that scopes it: in the
  * sweep that join is the scan's only selective entry point.
  */
-const PROJECT_INDEPENDENT_READY_SQL = Prisma.sql`
+const PROJECT_INDEPENDENT_READY_SQL = () => Prisma.sql`
   t.status = 'OPEN'::task_status
   AND t.auto_run_when_ready = true
   AND t.dispatch_hold = false
@@ -1552,7 +1545,7 @@ const PROJECT_INDEPENDENT_READY_SQL = Prisma.sql`
   -- before one of them changes is the same 409 every sweep, which is how it went unseen.
   AND NOT ${FORK_REFUSAL_STANDS_SQL}
   AND ${Prisma.raw(projectNotCancelledSql('t'))}
-  AND EXISTS (SELECT 1 FROM workspace a WHERE a.id = t.assignee_id AND a.runner_id IS NOT NULL)
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
   AND (t.run_at IS NULL OR t.run_at <= now())
   -- A startWhen that has not fired is the same veto as a run_at still to come (task-start-when.ts).
   AND ${Prisma.raw(startWhenPermitsSql('t'))}
@@ -1584,13 +1577,13 @@ const PROJECT_INDEPENDENT_READY_SQL = Prisma.sql`
  * the new one: a schedule, a prerequisite's status and the edges cannot change without advancing the
  * epoch themselves.
  */
-const AUTO_RUN_RETRY_CANDIDATE_SQL = Prisma.sql`
+const AUTO_RUN_RETRY_CANDIDATE_SQL = () => Prisma.sql`
   t.status = 'OPEN'::task_status
   AND t.auto_run_when_ready = true
   AND t.dispatch_hold = false
   AND ${Prisma.raw(projectNotCancelledSql('t'))}
   AND ${Prisma.raw(projectMovesForTaskSql('t'))}
-  AND EXISTS (SELECT 1 FROM workspace a WHERE a.id = t.assignee_id AND a.runner_id IS NOT NULL)
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
   AND ${Prisma.raw(taskNotObsoleteSql('t'))}
   AND NOT EXISTS (
     SELECT 1 FROM session s
@@ -1691,7 +1684,7 @@ type AutoRunRetryDecision =
  * speed: a schedule whose task is unassigned or paused is retained, not consumed, so letting it
  * reach execute() would log one rejection per task per minute for as long as the condition lasts.
  */
-const SCHEDULED_DUE_SQL = Prisma.sql`
+const SCHEDULED_DUE_SQL = () => Prisma.sql`
   -- Due: its time has come, or its startWhen condition has fired (docs/condition-triggers-design.md §5.2). A task
   -- has at most one of the two (task_run_at_or_start_when_chk). Both are retained, not consumed, by everything
   -- below: the start that keeps one clears it.
@@ -1710,7 +1703,7 @@ const SCHEDULED_DUE_SQL = Prisma.sql`
   -- paused, keeps its appointment (not consumed, so it fires once the project moves) and starts
   -- nothing meanwhile (projectMovesForTaskSql).
   AND ${Prisma.raw(projectMovesForTaskSql('t'))}
-  AND EXISTS (SELECT 1 FROM workspace a WHERE a.id = t.assignee_id AND a.runner_id IS NOT NULL)
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
   -- §13.6 SU9, and the same answer the Coordinator's pass gives: an edge names an ATTEMPT, and a
   -- replaced attempt's work is held by its successor. Read as a plain DONE check this is a
   -- prerequisite nothing can ever complete, and everything downstream of it waits for good.
@@ -1869,6 +1862,8 @@ const INDEPENDENT_DISPATCH_MAX_PER_SWEEP = 200;
 export interface AutoDispatch {
   /** `task_dispatch_epoch.epoch` as the candidate scan read it, and the epoch its token names. */
   observedEpoch: bigint;
+  /** The runner whose slot this pass reserved. A placement change leaves the task for the next pass. */
+  budgetRunnerId?: string;
   /**
    * This start continues one a person made: the replacement of a run they started that its account refused
    * (docs/routing-account-health-design.md §7.3). A project not started yet does not hold it back, as it did not
@@ -1964,7 +1959,7 @@ function projectOccupiedSql(settling?: string): Prisma.Sql {
 /** What one completion releases among its dependents (`TasksService.dependentRelease`). */
 export interface DependentRelease {
   /** Given a slot, in the order the pass offered them, with the moment (0137) each was read at. */
-  start: Array<{ id: string; epoch: bigint }>;
+  start: Array<{ id: string; epoch: bigint; budgetRunnerId?: string }>;
   /** Opted into running by themselves, but with no slot free for them yet: the sweep's to start. */
   waitingForSlot: string[];
   /** They do not start by themselves (`autoRunWhenReady = false`): somebody's decision. */
@@ -3041,7 +3036,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The runner a task assigned to this workspace runs on, as task-run-auto.ts reads it: null when it is bound to none. */
-  private async autoRunnerOf(ownerId: string, workspaceId: string): Promise<TaskRunAutoRunner | null> {
+  private async autoRunnerOf(ownerId: string, workspaceId: string, model: string | null): Promise<TaskRunAutoRunner | null> {
+    if (multiMachineReads()) {
+      const workspace = await this.prisma.workspace.findFirst({
+        where: { id: workspaceId, ownerId }, select: { machines: {
+          where: { deletedAt: null, schedulingMode: 'AUTO' }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          select: { runner: { select: AUTO_RUNNER_SELECT } },
+        } },
+      });
+      const runners = workspace?.machines.map(m => autoRunnerFrom(m.runner)) ?? [];
+      return runners.find(runner => !claudeRunAutoRefusal({ model, runner }, 'pin')) ?? runners[0] ?? null;
+    }
     const workspace = await this.prisma.workspace.findFirst({
       where: { id: workspaceId, ownerId },
       select: { runner: { select: AUTO_RUNNER_SELECT } },
@@ -3074,7 +3079,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       projectId: subject.projectId,
       engine: subject.engine,
       provider: subject.provider,
-      workspaceId: subject.assigneeId,
+      workspaceId: subject.assigneeId, machine: subject.machine,
     });
     if (!subject.assigneeId && runsWith.source === 'DEFAULT') return null;
     return runsWith.refusal == null && runsWith.engine === AgentProvider.CLAUDE && runsWith.providerBuiltin
@@ -3113,7 +3118,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   ): Promise<Record<string, unknown> | null> {
     if (door === 'pin' && subject.model == null) return null;
     const runner = !subject.assigneeId ? null
-      : known !== undefined ? known : await this.autoRunnerOf(ownerId, subject.assigneeId);
+      : known !== undefined ? known : await this.autoRunnerOf(ownerId, subject.assigneeId, subject.model);
     const refusal = claudeRunAutoRefusal({ model: subject.model, runner }, door, ids);
     if (!refusal) return null;
     if (pinsClaudeSignIn(subject) || (await this.modelDecidesAuto(ownerId, subject))) return refusal;
@@ -5371,7 +5376,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [assignees, prerequisites, lists, unstartedProjects] = await Promise.all([
       this.prisma.workspace.findMany({
         where: { id: { in: assigneeIds }, ownerId },
-        select: { id: true, name: true, runnerId: true },
+        select: { id: true, name: true, ...taskBindingSelect() },
       }),
       this.prisma.task.findMany({
         where: { id: { in: externalIds }, ownerId },
@@ -5399,7 +5404,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // was explicitly stopped — and `paused` is precisely how someone builds a large campaign
     // before releasing it, so it is the case that matters most.
     const pausedLists = new Set(lists.filter((l) => l.paused).map((l) => l.id));
-    const runnerOf = new Map(assignees.map((a) => [a.id, a.runnerId]));
+    const runnerOf = new Map(assignees.map((a) => [a.id, taskBindingRunner(a)]));
     const nameOf = new Map(assignees.map((a) => [a.id, a.name]));
     // The workspaces on Orbit Cloud a startWhen keeps awake while it waits (docs/condition-triggers-design.md §6.2).
     const awake = items.some((i) => i.startWhen)
@@ -7753,7 +7758,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       assigneeIds.length
         ? this.prisma.workspace.findMany({
             where: { id: { in: assigneeIds }, ownerId, ...VISIBLE_WORKSPACE },
-            select: { id: true, runnerId: true },
+            select: { id: true, ...taskBindingSelect() },
           })
         : Promise.resolve([]),
       providerSlugs.length
@@ -7794,7 +7799,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           memberWorkspaceIds: new Set(project.members.map((member) => member.agentId)),
         }])),
         tasks: referenced,
-        workspaces: Object.fromEntries(workspaces.map((row) => [row.id, { hasRunner: !!row.runnerId }])),
+        workspaces: Object.fromEntries(workspaces.map((row) => [row.id, { hasRunner: !!taskBindingRunner(row) }])),
         dependencyAnswers,
       },
     };
@@ -8437,15 +8442,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       include: {
         // runner is included so the batch-run modal can show which runners back the
         // selection and pre-fill the concurrency from their current cap.
-        assignee: {
-          select: {
-            id: true,
-            name: true,
-            model: true,
-            runnerId: true,
-            runner: { select: { id: true, name: true, displayName: true, maxConcurrent: true } },
-          },
-        },
+        assignee: { select: taskListAssigneeSelect() },
         _count: { select: { comments: true } },
       },
     });
@@ -8991,7 +8988,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     scope: Prisma.TaskWhereInput,
     opts: { search?: string; cursor?: { createdAt: Date; id: string }; take: number },
   ) {
-    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL];
+    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL()];
     if (opts.search) clauses.push(Prisma.sql`t.title ILIKE '%' || ${opts.search} || '%'`);
     if (opts.cursor) {
       // Bound as a naive timestamp to match the column's type: `created_at` is
@@ -9025,7 +9022,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     scope: Prisma.TaskWhereInput,
     search?: string,
   ): Promise<number> {
-    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL];
+    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL()];
     if (search) clauses.push(Prisma.sql`t.title ILIKE '%' || ${search} || '%'`);
     const [row] = await this.prisma.$queryRaw<{ count: number }[]>`
       SELECT count(*)::int AS count FROM task t WHERE ${Prisma.join(clauses, ' AND ')}`;
@@ -9046,7 +9043,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         FROM task t
        WHERE t.owner_id = ${ownerId}::uuid
          AND t.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
-         AND ${RUNNABLE_TASK_SQL}`);
+         AND ${RUNNABLE_TASK_SQL()}`);
     return new Set(rows.map((row) => row.id));
   }
 
@@ -9060,7 +9057,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * covers the whole page. The list-detail view (TaskListsService) reads the same carriers. Public
    * for the link cards (`link-previews/`), whose task pill is the list's.
    */
-  async withRunning<T extends { id: string }>(
+  async withRunning<T extends Parameters<typeof withTaskListRunner>[0]>(
     ownerId: string,
     tasks: T[],
     restrictToTaskIds = false,
@@ -9077,7 +9074,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const carrier = carriers.get(t.id);
       const overlay = taskRunOverlay(carrier);
       return {
-        ...t,
+        ...withTaskListRunner(t),
         ...overlay,
         // When the live run began — what a list row's time slot says while it runs ("12m"), the
         // way a session row says how long a turn has been going.
@@ -10042,6 +10039,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // `completion_policy` with `verifies_task_id`, the same two columns the Ready predicate and the
     // work lanes ask: a `VERIFICATION` criterion says who settles the task, not whether it has work,
     // and a row with work of its own is one whose detail has a verifier state like any other.
+    const routeReads = taskRouteReads(this.prisma, ownerId, this.now());
+    const placement = await this.previewTaskMachine(routeReads, task, `${task.title}\n\n${task.description ?? ''}`).catch(e => {
+      this.logger.warn(`task ${id}: machine placement not read: ${e.message ?? e}`);
+      return undefined;
+    });
     const [
       dependencyFacts, supersession, autoRunSkipped, workState, progress, verifier, routes, modelHintOptions, integrations,
       forkSource, runsWith, signInHolds, accountHold,
@@ -10059,14 +10061,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         readCurrentVerifier(this.prisma, ownerId, task.id),
         // The Route Decision behind each run, by the Session its plan named (model routing §7.5).
         readTaskRouteSummaries(this.prisma, ownerId, (task.sessions ?? []).map((session) => session.id)),
-        this.modelHintOptions(ownerId, task),
+        this.modelHintOptions(routeReads, task, placement?.seedMachine),
         task.projectId ? readTaskIntegrationViews(this.prisma, ownerId, task.projectId, [id]) : new Map(),
         forkSourceLine(this.prisma, task),
-        this.runsWith(ownerId, task),
+        this.runsWith(ownerId, task, placement?.seedMachine),
         mayBeSweepCandidate(task)
           ? this.signInHolds(ownerId, Prisma.sql`t.id = ${task.id}::uuid`)
           : new Map<string, SignInHold>(),
-        mayBeSweepCandidate(task) ? this.accountHold(ownerId, task) : null,
+        mayBeSweepCandidate(task) ? this.accountHold(ownerId, task, routeReads, placement) : null,
       ]);
     const dependencyState = computeDependencyState(dependencyFacts.get(id) ?? []);
     // The session facts of every run, from the function every other session payload reads
@@ -10154,10 +10156,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async runsWith(
     ownerId: string,
     task: { id: string; engine: string | null; provider: string | null; model?: string | null; assigneeId: string | null },
+    machine?: SeedMachine,
   ) {
     try {
       return await this.sessions.taskRunsWith(ownerId, {
-        id: task.id, engine: task.engine, provider: task.provider, model: task.model, workspaceId: task.assigneeId,
+        id: task.id, engine: task.engine, provider: task.provider, model: task.model, workspaceId: task.assigneeId, machine,
       });
     } catch (e) {
       this.logger.warn(`task ${task.id}: runsWith not read: ${(e as Error)?.message ?? e}`);
@@ -10170,11 +10173,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * when they could not be read: a decoration on the task page, and never a reason to fail it.
    */
   private async modelHintOptions(
-    ownerId: string,
+    reads: TaskRouteReads,
     task: { id: string; provider: string | null; assigneeId: string | null },
+    machine?: SeedMachine,
   ) {
     try {
-      return await readModelHintOptions(taskRouteReads(this.prisma, ownerId), task);
+      return await readModelHintOptions(reads, task, machine);
     } catch (e) {
       this.logger.warn(`task ${task.id}: model hint options not read: ${(e as Error)?.message ?? e}`);
       return null;
@@ -11889,7 +11893,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // between here and its own re-read the user may have scheduled this task for later, or the
         // prerequisite may have reopened, and either replaces the reason this loop had for starting
         // it. Both advance the epoch, so both are one comparison rather than a value check per fact.
-        await this.dispatchReadyTask(ownerId, dep.id, dep.epoch);
+        await this.dispatchReadyTask(ownerId, dep.id, dep.epoch, dep.budgetRunnerId);
       } catch (e) {
         this.logger.warn(
           `auto-run of dependent task ${dep.id} failed: ${e instanceof Error ? e.message : e}`,
@@ -11988,7 +11992,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // with the rest of what decides the candidate.
         projectId: true,
         project: { select: { startedAt: true, pausedAt: true } },
-        assignee: { select: { id: true, runnerId: true } },
+        assignee: { select: { id: true, ...taskBindingSelect() } },
         // The moment this unlock IS (0137), read here because it is what NAMES this dispatch: two
         // passes — a second apiserver, or this one after a restart — over the same moment are one
         // request, and the Session they race for carries the id both of them derive. Read in the
@@ -12028,6 +12032,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // is the project's for every automatic door: a prerequisite finishing used to release all of its
     // dependents at once, past it (2026-09-29, four tasks of a project whose limit was three).
     let projectRoom: Map<string, number> | undefined;
+    const machines = await this.sweepMachineStarts(released.filter(dep =>
+      dep.autoRunWhenReady && dep.status === 'OPEN' && states.get(dep.id) === 'READY'));
     for (const dep of released) {
       if ((states.get(dep.id) ?? 'NONE') !== 'READY') continue;
       if (dep.status !== 'OPEN') continue; // already running/done/cancelled — leave it
@@ -12050,7 +12056,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (dep.runAt && dep.runAt > now) continue;
       // Waiting for its condition: the same, and the scheduled sweep starts it once the condition fires.
       if (!startWhenPermits(dep.startWhenCondition)) continue;
-      if (!dep.assignee?.runnerId) continue; // nothing to run it on — stays ready for later
+      const machine = machines.get(dep.id);
+      const runnerId = machine?.runnerId ?? taskBindingRunner(dep.assignee);
+      if (!runnerId) continue; // nothing to run it on — stays ready for later
       // Its list holds ready work that outranks it: the slot this edge would fill is that work's,
       // and the sweep is what deals the list's slots by priority. Left OPEN and READY, like a
       // refusal by the budget below — this edge is the sweep's latency, never its order. Below the
@@ -12075,12 +12083,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       );
       // Both left to the sweep.
       if (projectBudgetSpent(projectRoom, dep.projectId)
-        || !takeBudget(budget, dep.assignee.runnerId, dep.listId)) {
+        || !takeBudget(budget, runnerId, dep.listId)) {
         waitingForSlot.push(dep.id);
         continue;
       }
       spendProjectBudget(projectRoom, dep.projectId);
-      start.push({ id: dep.id, epoch: dep.dispatchEpoch?.epoch ?? 0n });
+      start.push({ id: dep.id, epoch: dep.dispatchEpoch?.epoch ?? 0n, ...(multiMachineReads() && { budgetRunnerId: runnerId }) });
     }
     return { start, waitingForSlot, undecided };
   }
@@ -12135,9 +12143,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             AND t.status = 'OPEN'::task_status
             AND NOT (t.id = ANY(${tasks.map((task) => task.id)}::uuid[]))
             AND (
-              (${AUTO_RUN_READY_SQL})
-              OR (${SCHEDULED_DUE_SQL})
-              OR (${PROJECT_INDEPENDENT_READY_SQL}
+              (${AUTO_RUN_READY_SQL()})
+              OR (${SCHEDULED_DUE_SQL()})
+              OR (${PROJECT_INDEPENDENT_READY_SQL()}
                   AND EXISTS (
                     SELECT 1 FROM project p
                      WHERE p.id = t.project_id AND ${Prisma.raw(projectMovesSql('p'))}
@@ -12228,7 +12236,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           LEFT JOIN task_dispatch_epoch e ON e.task_id = t.id
          WHERE t.project_id = ${projectId}::uuid
            AND t.owner_id = ${ownerId}::uuid
-           AND ${PROJECT_INDEPENDENT_READY_SQL}
+           AND ${PROJECT_INDEPENDENT_READY_SQL()}
          -- With more ready tasks than budget, the ones the project raised go first, and among
          -- equals the one that has waited longest — the sweep's own project rank, spelled the same.
          ORDER BY t.priority DESC, t.created_at, t.id
@@ -12284,11 +12292,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     ownerId: string,
     taskId: string,
     watermark: bigint,
+    budgetRunnerId?: string,
   ): Promise<TaskRunAnswer> {
     return this.execute(
       ownerId,
       taskId,
-      { observedEpoch: watermark },
+      { observedEpoch: watermark, ...(budgetRunnerId && { budgetRunnerId }) },
       TASK_RUN_TRIGGER.dependency(taskId, watermark),
     );
   }
@@ -12685,12 +12694,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
       spendProjectBudget(projectRoom, t.projectId);
       try {
-        const res = await this.dispatchReadyTask(t.ownerId, t.id, t.dispatchEpoch);
+        const res = await this.dispatchReadyTask(t.ownerId, t.id, t.dispatchEpoch, multiMachineReads() ? t.assignee.runnerId ?? undefined : undefined);
         // A task overtaken out from under this pass is not dispatched and must not be logged as
         // though it were; the budget it spent is returned by the next sweep reading capacity afresh.
         if (res.ok) this.logger.log(`reconciled ready task ${t.id} -> auto-run`);
-        else if (res.skipped === 'model-has-no-auto') {
-          noAuto += 1;
+        else if (res.skipped === 'model-has-no-auto' || res.skipped === 'placement-changed') {
+          if (res.skipped === 'model-has-no-auto') noAuto += 1;
+          else overtaken += 1;
           returnBudget(budget, projectRoom, { runnerId: t.assignee.runnerId!, listId: t.listId, projectId: t.projectId });
         } else if (res.skipped === 'model-tier-unavailable') tierHeld += 1;
         else overtaken += 1;
@@ -12812,17 +12822,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         dispatchEpoch: bigint | null; priority: number; projectId: string | null;
       }[]
     >`
-      SELECT t.id, t.owner_id AS "ownerId", a.runner_id AS "runnerId", t.list_id AS "listId",
+      SELECT t.id, t.owner_id AS "ownerId", m.runner_id AS "runnerId", t.list_id AS "listId",
              e.epoch AS "dispatchEpoch", t.priority AS "priority", t.project_id AS "projectId"
       FROM task t
-      JOIN workspace a ON a.id = t.assignee_id
+      ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
       -- 0137's dispatch epoch: WHICH appointment this pass is keeping. Not the run_at instant,
       -- which comes back — 09:00 -> 10:00 -> 09:00 is a second, legitimate appointment that would
       -- re-derive the first one's name and be answered with the first one's Session (§7.7 D5-b4).
       -- The epoch is advanced by every write to run_at, including the consumption a kept
       -- appointment performs, so each appointment is its own moment and no moment repeats.
       LEFT JOIN task_dispatch_epoch e ON e.task_id = t.id
-      WHERE ${SCHEDULED_DUE_SQL}
+      WHERE ${SCHEDULED_DUE_SQL()}
       ORDER BY t.run_at ASC, t.id ASC
       LIMIT ${SCHEDULED_DISPATCH_MAX_PER_SWEEP}`;
     if (due.length === 0) return;
@@ -12841,12 +12851,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     let tierHeld = 0;
     // Longest-overdue first across lists, as ordered above; within a list, the one it raised
     // (orderWithinLists — the same dealing the ready sweep does, and the identity while nothing is).
+    const machines = await this.sweepMachineStarts(due);
     for (const t of orderWithinLists(due)) {
+      const machine = machines.get(t.id);
+      const runnerId = machine?.runnerId ?? t.runnerId;
       // The same brake the auto-run sweep takes, for the same reason: materialising past what the
       // runner can claim produces sessions that sit PENDING and buy nothing. Here it is also what
       // makes "left for a later sweep" true rather than a hope — the task keeps its `run_at`, so
       // it is still due, and the sweep that finds a free slot is the one that starts it.
-      if (projectBudgetSpent(projectRoom, t.projectId) || !takeBudget(budget, t.runnerId, t.listId)) {
+      if (projectBudgetSpent(projectRoom, t.projectId) || !takeBudget(budget, runnerId, t.listId)) {
         atCapacity += 1;
         continue;
       }
@@ -12860,7 +12873,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const res = await this.execute(
           t.ownerId,
           t.id,
-          { observedEpoch: epoch },
+          { observedEpoch: epoch, ...(multiMachineReads() && { budgetRunnerId: runnerId }) },
           // The appointment being kept, and it names the request: two passes over the same moment
           // are one dispatch, and the run this pass keeps consumes `run_at` back to NULL — which
           // advances the epoch, so the next appointment is a different name that this one cannot be
@@ -12868,9 +12881,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           TASK_RUN_TRIGGER.scheduled(t.id, epoch),
         );
         if (res.ok) dispatched += 1;
-        else if (res.skipped === 'model-has-no-auto') {
-          noAuto += 1;
-          returnBudget(budget, projectRoom, t);
+        else if (res.skipped === 'model-has-no-auto' || res.skipped === 'placement-changed') {
+          if (res.skipped === 'model-has-no-auto') noAuto += 1;
+          else overtaken += 1;
+          returnBudget(budget, projectRoom, { ...t, runnerId });
         } else if (res.skipped === 'model-tier-unavailable') tierHeld += 1;
         else overtaken += 1;
       } catch (e) {
@@ -13208,6 +13222,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async boundPlansInForce(
     rows: Array<{ id: string; ownerId: string; dispatchEpoch: bigint | null }>,
+    starts: ReadonlyMap<string, TaskMachineStart>,
   ): Promise<Map<string, { engine: string | null; provider: string | null }>> {
     const inForce = new Map<string, { engine: string | null; provider: string | null }>();
     if (rows.length === 0) return inForce;
@@ -13229,7 +13244,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: { id: { in: [...plans.keys()] } },
       select: {
         id: true, ownerId: true, engine: true, provider: true, model: true,
-        assignee: { select: { id: true, runnerId: true } },
+        assignee: { select: { id: true, ...taskBindingSelect(true) } },
       },
     });
     const sessionOf = new Map(
@@ -13242,16 +13257,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     );
     for (const task of tasks) {
       const run = plans.get(task.id)!;
-      const current = {
-        engine: task.engine, provider: task.provider, model: task.model,
-        workspaceId: task.assignee?.id ?? null, runnerId: task.assignee?.runnerId ?? null,
-      };
       // readOwnRun's test, on the batch read.
       const own = sessionOf.get(run.plan.sessionId);
       const created = own != null && own.ownerId === task.ownerId && (own.taskId == null || own.taskId === task.id);
-      if (staleCreatePlan(run, current) && !created) continue;
+      if (!created && staleCreatePlan(run, task, starts.get(task.id))) continue;
       inForce.set(task.id, {
-        engine: run.fromVersion ? taskRunEngine(run, current) : run.engine,
+        engine: run.fromVersion ? taskRunEngine(run, task) : run.engine,
         provider: run.provider,
       });
     }
@@ -13283,9 +13294,24 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }>,
     /** Bound plans dispatch will carry out as bound, by task id (boundPlansInForce): their pair is judged instead. */
     inForce: ReadonlyMap<string, { engine: string | null; provider: string | null }> = new Map(),
+    starts: ReadonlyMap<string, TaskMachineStart> = new Map(),
   ): Promise<Map<string, DispatchCredential>> {
     const engines = new Map<string, DispatchCredential>();
     if (candidates.length === 0) return engines;
+    if (multiMachineReads()) {
+      for (const c of candidates) {
+        const start = starts.get(c.id);
+        // On a hard refusal there is no winning pair. Use the first AUTO runner for the diagnostic gates.
+        const seed = start?.columns ?? (c.runnerId
+          ? await taskRunSeed(this.prisma, c.id, c.workspaceId, { runnerId: c.runnerId, env: {} })
+          : DEFAULT_AGENT_PROVIDER);
+        const pins = inForce.get(c.id) ?? {
+          engine: start ? null : c.taskEngine ?? null, provider: start ? null : c.taskProvider ?? null,
+        };
+        engines.set(c.id, dispatchCredentialOf(pins, seed));
+      }
+      return engines;
+    }
     // One batched lookup for the whole sweep rather than one per row.
     const seeds = await lastProviderByWorkspace(this.prisma, candidates.map((c) => c.workspaceId));
     // A project's task runs on its coordinator's pair before the workspace's (start-anchor.ts).
@@ -13367,7 +13393,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       id: string;
       ownerId: string;
       model?: string | null;
-      assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string } | null;
+      assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string; machine?: SeedMachine } | null;
     }>,
   ): Promise<{ blocked: Map<string, Date>; blind: Set<string> }> {
     const runnerIds = [
@@ -13447,7 +13473,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         runner?.planUsage as unknown as PlanUsage | null | undefined,
         sanitizeRunnerEngines(runner?.engines),
       );
-      const workspace = workspaceById.get(assignee.workspaceId);
+      const base = workspaceById.get(assignee.workspaceId);
+      const workspace = base && assignee.machine ? { ...base, env: assignee.machine.env } : base;
       // A task on an engine that keeps accounts, on a workspace that leaves the account to Orbit, gets
       // its session started on the runner's account whose quota resets soonest (automaticAccount), so
       // that is the quota it waits on — and with Default removed from Orbit, the account dispatch runs it
@@ -13486,7 +13513,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         runnerId: string | null;
         freeBytes: bigint | null;
         minFreeDiskMb: number | null;
-        cloneState: string | null;
+        cloneHeld: boolean;
         listId: string | null;
         dispatchEpoch: bigint | null;
         priority: number;
@@ -13496,14 +13523,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         modelRouting: boolean | null;
       }[]
     >`
-      SELECT t.id, t.owner_id AS "ownerId", a.id AS "workspaceId", a.runner_id AS "runnerId",
-             a.work_dir_free_bytes AS "freeBytes", r.min_free_disk_mb AS "minFreeDiskMb", a.clone_state AS "cloneState",
+      SELECT t.id, t.owner_id AS "ownerId", t.assignee_id AS "workspaceId", m.runner_id AS "runnerId",
+             m.work_dir_free_bytes AS "freeBytes", r.min_free_disk_mb AS "minFreeDiskMb",
+             NOT ${Prisma.raw(taskMachineExistsSql('t.assignee_id', true))} AS "cloneHeld",
              t.list_id AS "listId", e.epoch AS "dispatchEpoch", t.priority AS "priority",
              t.project_id AS "projectId", t.engine AS "taskEngine", t.provider AS "taskProvider",
              ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
       FROM task t
-      LEFT JOIN workspace a ON a.id = t.assignee_id
-      LEFT JOIN runner r ON r.id = a.runner_id
+      ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
+      LEFT JOIN runner r ON r.id = m.runner_id
       -- 0137's dispatch epoch, joined here because it NAMES this sweep's dispatch and fences it:
       -- two passes over the same moment are one request and derive the same Session id, and a pass
       -- whose moment has been overtaken between this scan and the dispatch is told so rather than
@@ -13511,7 +13539,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       -- the one every clause of AUTO_RUN_READY_SQL was evaluated against — a snapshot, not two.
       -- Riding on this scan rather than a second round trip.
       LEFT JOIN task_dispatch_epoch e ON e.task_id = t.id
-      WHERE ${AUTO_RUN_READY_SQL}${narrowed}`;
+      WHERE ${AUTO_RUN_READY_SQL()}${narrowed}`;
     // The sweep's SECOND candidate set, merged into the first rather than dispatched on its own:
     // a coordinated project's tasks that depend on NOTHING. The two scans cannot select the same
     // task — one requires an edge and the other requires none — so this is a union, not a race.
@@ -13565,8 +13593,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       -- finished does not fill the budget it was released into, and neither does a session parked
       -- with nothing to wake it, waiting for a person or INTERRUPTED by one.
       WITH occupied AS MATERIALIZED (${PROJECT_OCCUPIED_SQL})
-      SELECT c.id, c.owner_id AS "ownerId", a.id AS "workspaceId", a.runner_id AS "runnerId",
-             a.work_dir_free_bytes AS "freeBytes", r.min_free_disk_mb AS "minFreeDiskMb", a.clone_state AS "cloneState",
+      SELECT c.id, c.owner_id AS "ownerId", c.assignee_id AS "workspaceId", m.runner_id AS "runnerId",
+             m.work_dir_free_bytes AS "freeBytes", r.min_free_disk_mb AS "minFreeDiskMb",
+             NOT ${Prisma.raw(taskMachineExistsSql('c.assignee_id', true))} AS "cloneHeld",
              c.list_id AS "listId", e.epoch AS "dispatchEpoch", c.priority AS "priority",
              c.project_id AS "projectId", c.engine AS "taskEngine", c.provider AS "taskProvider",
              ${modelRoutingEnabledSql('c.owner_id')} AS "modelRouting"
@@ -13587,10 +13616,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           JOIN project p ON p.id = t.project_id AND ${Prisma.raw(projectMovesSql('p'))}
           LEFT JOIN occupied ON occupied.project_id = p.id
          WHERE t.project_id = ANY(ARRAY(SELECT mp.id FROM project mp WHERE ${Prisma.raw(projectMovesSql('mp'))}))
-           AND ${PROJECT_INDEPENDENT_READY_SQL}${narrowed}
+           AND ${PROJECT_INDEPENDENT_READY_SQL()}${narrowed}
       ) c
-      LEFT JOIN workspace a ON a.id = c.assignee_id
-      LEFT JOIN runner r ON r.id = a.runner_id
+      ${taskMachineJoinSql(Prisma.sql`c.assignee_id`)}
+      LEFT JOIN runner r ON r.id = m.runner_id
       LEFT JOIN task_dispatch_epoch e ON e.task_id = c.id
       WHERE c."rank" <= c."free"
       ORDER BY c.created_at, c.id
@@ -13603,7 +13632,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // Except where this moment's request already has a bound plan that dispatch will carry out as
     // bound (boundPlansInForce): then it is that plan's engine and credential, so the holds below
     // judge the run that will be attempted and not one that will not.
-    const engines = await this.dispatchEngines(rows, await this.boundPlansInForce(rows));
+    const starts = await this.sweepMachineStarts(rows);
+    const engines = await this.dispatchEngines(rows, await this.boundPlansInForce(rows, starts), starts);
     // Re-nest into the shape the quota gate and the dispatch loop below read. The join above
     // can only match (the predicate requires an assignee with a runner), so assignee is never
     // null here — unlike the Prisma `select` this replaced, which typed it as nullable.
@@ -13615,15 +13645,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return orderWithinLists(rows).map((row) => ({
       id: row.id,
       ownerId: row.ownerId,
+      model: starts.get(row.id)?.columns.model,
       assignee: {
         provider: engines.get(row.id)!.provider,
         login: engines.get(row.id)!.login,
-        runnerId: row.runnerId,
+        runnerId: starts.get(row.id)?.runnerId ?? row.runnerId,
+        machine: starts.get(row.id)?.seedMachine,
         workspaceId: row.workspaceId,
       },
-      diskShort: diskBelowFloor(row.freeBytes, row.minFreeDiskMb),
+      diskShort: starts.get(row.id)?.diskShort ?? diskBelowFloor(row.freeBytes, row.minFreeDiskMb),
       // A GitHub workspace whose clone is not READY (docs/github-workspace-design.md §6): no run starts on it.
-      cloneHeld: workspaceCloneReason(row.cloneState) !== null,
+      cloneHeld: row.cloneHeld,
       listId: row.listId,
       projectId: row.projectId,
       // Read here so the dispatch below can prove it is still acting on this row. Scheduling a
@@ -13651,7 +13683,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async signedOutGate(
     tasks: Array<{
       id: string;
-      assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string } | null;
+      assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string; machine?: SeedMachine } | null;
     }>,
   ): Promise<Map<string, SignInHold>> {
     const held = new Map<string, SignInHold>();
@@ -13680,7 +13712,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     for (const t of judged) {
       const { provider, runnerId, workspaceId } = t.assignee!;
       const reported = runnerById.get(runnerId!);
-      const workspace = workspaceById.get(workspaceId);
+      const base = workspaceById.get(workspaceId);
+      const workspace = base && t.assignee!.machine ? { ...base, env: t.assignee!.machine.env } : base;
       if (!reported || !workspace || !isAccountEngine(provider)) continue;
       // The account sessions.create would pick: Automatic skips one account health set aside (§7.6).
       const runner = await withAccountHealth(this.prisma, reported.ownerId, runnerId, reported, now);
@@ -13896,7 +13929,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private endedAutoRunMoments(scope: Prisma.Sql): Promise<EndedAutoRunMoment[]> {
     return this.prisma.$queryRaw<EndedAutoRunMoment[]>(Prisma.sql`
       SELECT t.id, t.owner_id AS "ownerId", t.assignee_id AS "workspaceId",
-             a.runner_id AS "runnerId", current_moment.epoch AS "dispatchEpoch",
+             m.runner_id AS "runnerId", current_moment.epoch AS "dispatchEpoch",
              receipt.result->>'sessionId' AS "sessionId",
              -- The word derived from the facts (plan §3.1); null once the run's row is gone.
              CASE WHEN run.id IS NOT NULL THEN ${legacySessionStatusSql('run')} END AS "sessionStatus",
@@ -13931,7 +13964,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              t.engine AS "taskEngine", t.provider AS "taskProvider",
              ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
         FROM task t
-        JOIN workspace a ON a.id = t.assignee_id
+        ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
         JOIN task_dispatch_epoch current_moment ON current_moment.task_id = t.id
         JOIN task_run_request receipt ON ${AUTO_RUN_MOMENT_DISPATCHED_SQL(Prisma.sql`current_moment.epoch`)}
           -- The receipt names its task in its own token, so the planner is handed that name as an
@@ -13940,7 +13973,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           -- task the statement has already read — and this scope is the deployment.
           AND t.id = ${DEPENDENCY_TOKEN_TASK_SQL}
         LEFT JOIN session run ON run.id = (receipt.result->>'sessionId')::uuid
-       WHERE ${AUTO_RUN_RETRY_CANDIDATE_SQL}
+       WHERE ${AUTO_RUN_RETRY_CANDIDATE_SQL()}
          AND ${scope}`);
   }
 
@@ -13977,14 +14010,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (retryable.length === 0) return decisions;
-    const engines = await this.dispatchEngines(retryable);
+    const starts = await this.sweepMachineStarts(retryable);
+    const engines = await this.dispatchEngines(retryable, undefined, starts);
     const assigned = retryable.map((moment) => ({
       id: moment.id,
       ownerId: moment.ownerId,
+      model: starts.get(moment.id)?.columns.model,
       assignee: {
         provider: engines.get(moment.id)!.provider,
         login: engines.get(moment.id)!.login,
-        runnerId: moment.runnerId,
+        runnerId: starts.get(moment.id)?.runnerId ?? moment.runnerId,
+        machine: starts.get(moment.id)?.seedMachine,
         workspaceId: moment.workspaceId,
       },
     }));
@@ -14689,14 +14725,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return comment;
   }
 
-  /** Filter mention ids down to workspaces this user owns; dedupe. Returns id + runnerId. */
+  /** Filter mention ids down to workspaces this user owns; dedupe. */
   private async resolveMentionedWorkspaces(ownerId: string, ids?: string[]) {
     if (!ids?.length) return [];
     const unique = [...new Set(ids)];
     return this.prisma.workspace.findMany({
       // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
       where: { id: { in: unique }, ownerId, systemPurpose: null },
-      select: { id: true, runnerId: true },
+      select: { id: true },
     });
   }
 
@@ -15101,17 +15137,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   ): Promise<boolean> {
     const run = readExecuteTarget(lease.target);
     if (!run || run.plan.kind !== 'CREATE') return false;
+    if (await this.readOwnRun(ownerId, { id: run.taskId, title: run.title }, run.plan.sessionId)) return false;
     const task = await this.prisma.task.findFirst({
       where: { id: run.taskId, ownerId },
-      select: { engine: true, provider: true, model: true, assignee: { select: { id: true, runnerId: true } } },
+      select: { ...taskPlacementSelect, assignee: { select: { id: true, ...taskBindingSelect(true) } } },
     });
     if (!task) return false;
-    const stale = staleCreatePlan(run, {
-      engine: task.engine, provider: task.provider, model: task.model,
-      workspaceId: task.assignee?.id ?? null, runnerId: task.assignee?.runnerId ?? null,
-    });
+    const start = await this.previewTaskMachine(taskRouteReads(this.prisma, ownerId, this.now()), task, run.prompt);
+    const stale = staleCreatePlan(run, task, start);
     if (!stale) return false;
-    if (await this.readOwnRun(ownerId, { id: run.taskId, title: run.title }, run.plan.sessionId)) return false;
     const reopened = await this.prisma.$executeRaw`
       UPDATE "task_run_request"
          SET "status" = 'OPEN', "target" = NULL, "bound_at" = NULL,
@@ -15614,11 +15648,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // an agent that has since been deleted, or (on a hand-written comment) one belonging to
     // somebody else. Either is a fact to record, not a row to skip.
     const [comment] = await this.prisma.$queryRaw<Array<{
-      body: string; taskTitle: string; workspaceModel: string | null; runnerId: string | null;
+      body: string; taskTitle: string; workspaceModel: string | null; hasAutoMachine: boolean;
       workspaceExists: boolean; workspaceEnabled: boolean;
     }>>(Prisma.sql`
       SELECT c."body", t."title" AS "taskTitle",
-             w."model" AS "workspaceModel", w."runner_id" AS "runnerId",
+             w."model" AS "workspaceModel", ${Prisma.raw(taskMachineExistsSql('w.id'))} AS "hasAutoMachine",
              (w."id" IS NOT NULL) AS "workspaceExists",
              COALESCE(w."enabled", false) AS "workspaceEnabled"
         FROM "task_comment" c
@@ -15652,7 +15686,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         're-enable this agent; the mention then delivers itself with no further action',
       );
     }
-    if (!comment.runnerId) {
+    if (!comment.hasAutoMachine) {
       // Availability, not failure: binding a runner clears it, and the budget is not spent.
       throw new MentionUndeliverable(
         'NO_RUNNER',
@@ -15805,7 +15839,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // is REUSED from a previous attempt when there was one: `desired_session_id` is written before
     // the session exists, so a crash between the two retries with the same id and the create either
     // succeeds or collides with the row it already wrote.
-    const seed = await agentProviderSeed(this.prisma, delivery.workspaceId);
+    const machine = multiMachineReads()
+      ? await this.mentionMachine(delivery, prompt, comment.workspaceModel)
+      : undefined;
+    const seed = await agentProviderSeed(this.prisma, delivery.workspaceId, machine?.seedMachine);
     // The agent's provider has to be one it can actually run on RIGHT NOW. A configured provider
     // that has since been disabled or deleted must stop this delivery, not be quietly dropped from
     // the create — omitting it would inherit the default and answer the comment on Claude in an
@@ -15857,7 +15894,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.bindMentionTarget(delivery.id, holder, sessionId);
     try {
       await this.createMentionSession(
-        delivery, sessionId, prompt, comment.taskTitle, seed, comment.workspaceModel,
+        delivery, sessionId, prompt, comment.taskTitle, seed, comment.workspaceModel, machine?.machineId,
       );
     } catch (error) {
       // The engine is signed out on a machine that is otherwise up. A 409, but an AVAILABILITY
@@ -15889,6 +15926,21 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return { sessionId, turnId: null, consumed: false };
   }
 
+  /** Resolve a fresh mention on the mentioned workspace, including each machine's seed and account. */
+  private async mentionMachine(delivery: { ownerId: string; workspaceId: string }, prompt: string, model: string | null) {
+    const { ownerId, workspaceId } = delivery;
+    const workspace = await taskRouteReads(this.prisma, ownerId).workspace(workspaceId);
+    try {
+      return await resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
+        ownerId, workspace: workspace ?? undefined, dto: { workspaceId, prompt, model: model ?? undefined }, freeTrial: null,
+      }, { ownerPick: false });
+    } catch (e) {
+      if (!(e instanceof BadRequestException || e instanceof ConflictException)) throw e;
+      throw new MentionUndeliverable('PROVIDER_UNAVAILABLE', e.message, true,
+        'Restore an automatic machine and provider for this agent. The mention will retry.');
+    }
+  }
+
   /** The conversation itself, split out so the availability mapping above reads as one thing. */
   private async createMentionSession(
     delivery: { ownerId: string; workspaceId: string; taskId: string },
@@ -15897,6 +15949,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     taskTitle: string,
     seed: AgentProviderSeed,
     model: string | null,
+    machineId?: string,
   ): Promise<void> {
     // The seed's engine and credential, re-checked as a new session re-checks a seed: a credential
     // its engine no longer runs gives way to that credential's own default engine (engine-provider.ts).
@@ -15909,6 +15962,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       {
         prompt,
         workspaceId: delivery.workspaceId,
+        ...(machineId && { machineId }),
         title: `Comment reply: ${taskTitle}`,
         // The MENTIONED AGENT's own seed, never the task's. This session is not running the task,
         // and pinning it to the task's engine would answer a comment on a runtime the agent was
@@ -16037,7 +16091,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async planWorkspaceRun(
     ownerId: string,
     task: TaskRunTarget,
-    workspace: { id: string; runnerId: string | null },
+    workspace: { id: string },
     requestToken: string,
   ): Promise<TaskRunPlan> {
     // THE NAME COMES FIRST, and every branch below is decided against it.
@@ -16294,7 +16348,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       {
         prompt,
         workspaceId: workspace.id,
-        ...(workspace.machineId ? { machineId: workspace.machineId } : {}),
+        ...(workspace.machineId ? { machineId: workspace.machineId }
+          : multiMachineReads() && workspace.runnerId ? { assignedRunnerId: workspace.runnerId } : {}),
         taskId: task.id,
         title: newSessionTitle.slice(0, 80),
         permissionMode: PermissionMode.AUTO,
@@ -16351,10 +16406,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     workspaceId: string,
     dispatch: { engine: string | null; provider: string | null; model: string | null },
     runner: TaskRunAutoRunner | null,
+    machine?: SeedMachine,
   ): Promise<string | null> {
     if (dispatch.model != null) return null;
     if (typeof this.sessions?.taskRunsWith !== 'function') return null;
-    const subject = { id: taskId, assigneeId: workspaceId, engine: dispatch.engine, provider: dispatch.provider, model: null };
+    const subject = { id: taskId, assigneeId: workspaceId, machine, engine: dispatch.engine, provider: dispatch.provider, model: null };
     const runsWith = await this.claudeSignInRunsWith(ownerId, subject);
     if (!runsWith) return null;
     const inheritedModel = runsWith.model ?? null;
@@ -16434,7 +16490,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
      * is refused while they have paused it (`pausedProjectOf`).
      */
     runnerDoor = false,
-  ) {
+  ): Promise<TaskRunAnswer> {
     // THE RECEIPT, BEFORE EVERYTHING.
     //
     // Every check below this line reads something mutable — the task's status, its hold, its
@@ -16482,6 +16538,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
       // An automatic start of a forked task refused by the session create door: recorded on the
       // task, so the candidate scans stop offering it until something it was decided on changes.
+      if (auto && (e instanceof BadRequestException || e instanceof ConflictException)) {
+        const refusal = e.getResponse();
+        if (typeof refusal === 'object' && 'code' in refusal && refusal.code === TASK_MODEL_HAS_NO_AUTO) {
+          await this.recordNoAutoStart(id, refusal as Record<string, unknown>);
+          return { ok: false, skipped: 'model-has-no-auto' };
+        }
+      }
       if (auto) await this.recordForkRefusalOf(id, e);
       throw e;
     }
@@ -16592,6 +16655,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // somebody else's command is worse than saying it cannot, and the replica that DOES
       // understand it still holds or will take the lease.
       const run = readExecuteTarget(bound);
+      if (run && auto?.budgetRunnerId && auto.budgetRunnerId !== run.runnerId &&
+          run.plan.kind === 'CREATE' && !await this.readOwnRun(ownerId, { id, title: run.title }, run.plan.sessionId)) {
+        return this.standDownReleasing(lease, { ok: false as const, skipped: 'placement-changed' as const });
+      }
       if (run) return this.applyExecuteTarget(lease, run);
       // A stand-down that was decided and bound but not yet frozen — its holder died in between.
       // The plan says the request writes nothing, so finishing it is recording that answer, which
@@ -16626,12 +16693,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         runAt: true,
         // Its startWhen (task-start-when.ts): the run that starts ends it, and a run its firing started is told so.
         startWhenConditionId: true,
-        startWhenCondition: {
-          select: {
-            text: true, unit: true, probeCommand: true, compareOp: true, firedAt: true, lastValue: true, state: true,
-            events: { where: { kind: 'FIRED' }, orderBy: { at: 'desc' }, take: 1, select: { value: true } },
-          },
-        },
+        startWhenCondition: { select: dispatchConditionSelect },
         supersededByTaskId: true,
         terminalReason: true,
         // WHICH MOMENT this row is at (0137). An automatic delivery names one, and this is what it
@@ -16649,7 +16711,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         verifies: { select: { supersededByTaskId: true, terminalReason: true } },
         list: { select: { maxConcurrent: true, instructions: true } },
         // Its runner's catalogue too: whether the run would have Auto (task-run-auto.ts).
-        assignee: { select: { id: true, runnerId: true, runner: { select: AUTO_RUNNER_SELECT } } },
+        assignee: { select: { id: true, ...taskBindingSelect(), runner: !multiMachineReads() && { select: AUTO_RUNNER_SELECT } } },
         // How the run's work reaches its line, which the prompt says (§10.5 O-L3).
         codeless: true,
         project: { select: TASK_DELIVERY_SELECT },
@@ -16824,7 +16886,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (!task.assignee) {
       throw new BadRequestException(codedRefusal(400, 'TASK_NO_ASSIGNEE', 'Assign a responsible workspace to the task first', { taskId: id }));
     }
-    if (!task.assignee.runnerId) {
+    if (!multiMachineReads() && !taskBindingRunner(task.assignee)) {
       throw new BadRequestException(codedRefusal(
         400, 'TASK_ASSIGNEE_NO_RUNNER', 'The responsible workspace is not bound to a runner, cannot run',
         { taskId: id, assigneeId: task.assignee.id },
@@ -16846,12 +16908,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // A run its condition started begins by saying so (docs/condition-triggers-design.md §6.2): the firing, and that
     // it checks the condition again itself before acting. Only an automatic start of a fired condition: a person's
     // task_start ignores the condition, and so does this brief.
-    const fired = auto && startWhenPermits(task.startWhenCondition) && task.startWhenCondition
-      ? task.startWhenCondition
-      : null;
-    const prompt = fired
-      ? `${conditionStartedBlock({ ...fired, firedValue: fired.events[0]?.value ?? null })}\n\n${this.buildExecutePrompt(task)}`
-      : this.buildExecutePrompt(task);
+    const prompt = this.buildExecutePrompt(task, auto ? task.startWhenCondition : null);
     // The commit-point half of the pre-check above. A supersession — or a lock this transaction
     // cannot have — landing between them is refused by the database, and arrives here as a typed
     // marker rather than as a session. Translated so the caller sees the same 409 either way,
@@ -16859,15 +16916,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const plannedRun = await this.planWorkspaceRun(
       ownerId,
       task,
-      { id: task.assignee!.id, runnerId: task.assignee!.runnerId! },
+      task.assignee,
       runRequestToken,
     );
     const routeReads = taskRouteReads(this.prisma, ownerId, this.now());
-    const machine = plannedRun.kind === 'CREATE' && multiMachineReads()
-      ? await this.machineForFreshRun(routeReads, task, task.assignee.id, prompt)
-      : undefined;
-    const runWorkspace = { id: task.assignee.id, runnerId: machine?.runnerId ?? task.assignee.runnerId, machine: machine?.seedMachine };
-    const runRunner = autoRunnerFrom(machine ? await routeReads.runner(machine.runnerId) : task.assignee.runner);
+    const runWorkspace = await this.runPlacement(routeReads, task, task.assignee, plannedRun, prompt);
+    if (auto?.budgetRunnerId && auto.budgetRunnerId !== runWorkspace.runnerId) {
+      return this.standDownReleasing(lease, { ok: false as const, skipped: 'placement-changed' as const });
+    }
+    const runRunner = runWorkspace.runner;
     // Owner rulings R1, R2: a task runs only on a model that has Auto. The run this start would create,
     // or the paused run it would move onto the task's model pin, is refused before any session exists
     // when its model has none: a pin made before the rule, or a runner where no model has Auto. An
@@ -16875,7 +16932,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (plannedRun.kind === 'CREATE' || (plannedRun.kind === 'RESUME' && task.model != null)) {
       const noAuto = await this.taskModelAutoRefusal(ownerId, {
         id: task.id,
-        assigneeId: task.assignee!.id,
+        assigneeId: task.assignee!.id, machine: runWorkspace.machine,
         engine: task.engine,
         provider: task.provider,
         model: task.model,
@@ -16937,7 +16994,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         actingSessionId,
         {
           ...taskRunDispatch(task, route),
-          workspaceId: task.assignee!.id,
+          workspaceId: task.assignee!.id, machine: runWorkspace.machine,
           permissionMode: PermissionMode.AUTO,
           anchor: () => taskRunAnchor(this.prisma, task.id),
         },
@@ -16948,7 +17005,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // Owner rulings R1, R2: a fresh run that names no model is not left to a runner default without Auto.
     const autoModel = planned.kind === 'CREATE'
       ? await this.autoModelFor(
-        ownerId, task.id, task.assignee!.id, taskRunDispatch(task, route), runRunner,
+        ownerId, task.id, task.assignee!.id, taskRunDispatch(task, route), runRunner, runWorkspace.machine,
       )
       : null;
     const frozen: TaskRunExecuteTarget = {
@@ -16960,7 +17017,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       prompt,
       workspaceId: task.assignee!.id,
       runnerId: runWorkspace.runnerId,
-      ...(machine?.machineId && { workspaceMachineId: machine.machineId }),
+      ...(runWorkspace.machineId && { workspaceMachineId: runWorkspace.machineId }),
       ...taskRunDispatch(task, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17116,6 +17173,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     ownerId: string,
     task: TaskRouteSubject & { title: string; description?: string | null; assigneeId?: string | null },
     reads: TaskRouteReads = taskRouteReads(this.prisma, ownerId, this.now()),
+    placement?: TaskMachineStart,
   ): Promise<ModelRoutingHold | null> {
     try {
       const health = await reads.health();
@@ -17125,6 +17183,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
          WHERE h."owner_id" = ${ownerId}::uuid AND h."cleared_at" IS NULL AND s."task_id" = ${task.id}::uuid
          LIMIT 1`;
       if (ownTrial) return null;
+      if (multiMachineReads()) {
+        const start = placement ?? await this.previewTaskMachine(reads, task, `${task.title}\n\n${task.description ?? ''}`);
+        return start?.route?.hold ?? null;
+      }
       const workspace = task.assigneeId ? await reads.workspace(task.assigneeId) : null;
       if (!workspace?.runnerId) return null;
       const route = await planTaskRunRoute(reads, task, { id: task.assigneeId!, runnerId: workspace.runnerId },
@@ -17176,7 +17238,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ...(blocked ? {} : { model: null }),
       },
       select: {
-        id: true, title: true, description: true, assigneeId: true, projectId: true, engine: true, provider: true, model: true,
+        id: true, title: true, description: true, assigneeId: true, projectId: true, forkRunnerId: true, engine: true, provider: true, model: true,
         modelHint: true, modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true,
         isForeman: true, _count: { select: { dependedOnBy: true } },
       },
@@ -17204,7 +17266,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (!blocked && (carried || (!hasRun && asked !== 'L' && asked !== 'XL'))) continue;
       const key = hasRun
         ? task.id
-        : JSON.stringify([task.assigneeId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
+        : JSON.stringify([task.assigneeId, task.forkRunnerId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
       let plan = plans.get(key);
       if (!plan) plans.set(key, (plan = this.accountHold(ownerId, task, reads)));
       const hold = await plan;
@@ -17213,15 +17275,75 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return held;
   }
 
+  /** Preview only. A hard refusal still reaches the dispatch door for its normal recovery and fork-refusal record. */
+  private async previewTaskMachine(
+    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId?: string | null; assigneeId?: string | null },
+    prompt: string,
+  ) {
+    if (!multiMachineReads() || !task.assigneeId) return undefined;
+    try {
+      return await this.machineForFreshRun(reads, task, task.assigneeId, prompt);
+    } catch (e) {
+      if (e instanceof BadRequestException || e instanceof ConflictException || e instanceof NotFoundException) return undefined;
+      throw e;
+    }
+  }
+
+  private async sweepMachineStarts(rows: readonly { id: string }[]) {
+    const starts = new Map<string, TaskMachineStart>();
+    if (!multiMachineReads()) return starts;
+    const reads = new Map<string, TaskRouteReads>();
+    for (let offset = 0; offset < rows.length; offset += TASK_ID_QUERY_CHUNK) {
+      const tasks = await this.prisma.task.findMany({
+        where: { id: { in: rows.slice(offset, offset + TASK_ID_QUERY_CHUNK).map(t => t.id) } },
+        select: { ...taskPlacementSelect, startWhenCondition: { select: dispatchConditionSelect } },
+      });
+      for (const task of tasks) {
+        let owner = reads.get(task.ownerId);
+        if (!owner) {
+          owner = taskRouteReads(this.prisma, task.ownerId, this.now());
+          reads.set(task.ownerId, owner);
+        }
+        const start = await this.previewTaskMachine(owner, task, this.buildExecutePrompt(task, task.startWhenCondition));
+        if (start) starts.set(task.id, start);
+      }
+    }
+    return starts;
+  }
+
+  /** Existing sessions keep their runner. Only a fresh CREATE is placed by priority. */
+  private async runPlacement(
+    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId: string | null },
+    workspace: NonNullable<BatchRunTask['assignee']>, plan: TaskRunPlan, prompt: string,
+  ) {
+    if (multiMachineReads()) {
+      if (plan.kind === 'CREATE') {
+        const start = await this.machineForFreshRun(reads, task, workspace.id, prompt);
+        return { id: workspace.id, runnerId: start.runnerId, machineId: start.machineId, machine: start.seedMachine,
+          runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
+      }
+      const session = await this.prisma.session.findUniqueOrThrow({
+        where: { id: plan.sessionId }, select: { assignedRunnerId: true, workspaceMachineId: true },
+      });
+      if (session.assignedRunnerId) {
+        return { id: workspace.id, runnerId: session.assignedRunnerId, machineId: session.workspaceMachineId ?? undefined,
+          runner: autoRunnerFrom(await reads.runner(session.assignedRunnerId)) };
+      }
+    }
+    const runnerId = taskBindingRunner(workspace);
+    if (!runnerId) throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no automatic machine.' });
+    return { id: workspace.id, runnerId, runner: autoRunnerFrom(workspace.runner) };
+  }
+
   /** Choose placement before freezing a route. Only the winning machine can spend a trial claim or a batch allowance. */
   private async machineForFreshRun(
-    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId: string | null }, workspaceId: string, prompt: string,
+    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId?: string | null }, workspaceId: string, prompt: string,
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
       ownerId: reads.ownerId, workspace, freeTrial: null, worktree: task.forkRunnerId ? 'fork' : undefined,
-      dto: { workspaceId, prompt, engine: task.engine ?? undefined, provider: task.provider ?? undefined,
+      dto: { workspaceId, taskId: task.id, prompt, engine: task.engine ?? undefined, provider: task.provider ?? undefined,
         model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
       anchor: () => taskRunAnchor(this.prisma, task.id),
       taskRoute: machine => this.routeFreshRun(reads, task, { id: workspaceId, runnerId: machine.runnerId, machine }, prompt, undefined, true),
@@ -17391,13 +17513,16 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     list?: { instructions?: string | null } | null;
     codeless?: boolean | null;
     project?: Parameters<typeof buildTaskExecutionPrompt>[0]['project'];
-  }): string {
+  }, condition?: Prisma.ConditionGetPayload<{ select: typeof dispatchConditionSelect }> | null): string {
     // Neither a foreman nor a verifier is performing the list's work — one coordinates it, the
     // other checks it — so the standing instructions, which say how that work is done, would be
     // noise at best and misdirection at worst. For a verifier it is worse than noise: handing it
     // the work procedure is the surest way to get it to do the job itself instead of judging it,
     // which launders a failure into a pass.
-    return buildTaskExecutionPrompt(task);
+    const brief = buildTaskExecutionPrompt(task);
+    if (!condition || !startWhenPermits(condition)) return brief;
+    const firing = conditionStartedBlock({ ...condition, firedValue: condition.events[0]?.value ?? null });
+    return `${firing}\n\n${brief}`;
   }
 
   /**
@@ -17487,20 +17612,23 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     pressToken: string,
   ): Promise<TaskRunBatchItemPlan | { held: string }> {
     const prompt = this.buildExecutePrompt(t);
-    const workspace = { id: t.assignee!.id, runnerId: t.assignee!.runnerId! };
+    const workspace = t.assignee!;
     const itemPlan = await this.planWorkspaceRun(
       ownerId, t, workspace, TASK_RUN_TRIGGER.batch(pressToken, t.id),
     );
-    const machine = itemPlan.kind === 'CREATE' && multiMachineReads()
-      ? await this.machineForFreshRun(routeReads, t, workspace.id, prompt)
-      : undefined;
-    const runWorkspace = { ...workspace, runnerId: machine?.runnerId ?? workspace.runnerId, machine: machine?.seedMachine };
-    const runRunner = autoRunnerFrom(machine ? await routeReads.runner(machine.runnerId) : t.assignee!.runner);
+    let runWorkspace;
+    try {
+      runWorkspace = await this.runPlacement(routeReads, t, workspace, itemPlan, prompt);
+    } catch (e) {
+      if (e instanceof ConflictException || e instanceof BadRequestException) return { held: e.message };
+      throw e;
+    }
+    const runRunner = runWorkspace.runner;
     // Owner rulings R1, R2, where the single Run asks it: a run whose model would have no Auto is not started, and is
     // skipped with the refusal's own sentence, before any session exists and before a route claims an account for it.
     const noAuto = itemPlan.kind === 'CREATE' || (itemPlan.kind === 'RESUME' && t.model != null)
       ? await this.taskModelAutoRefusal(ownerId, {
-        id: t.id, assigneeId: t.assignee!.id, engine: t.engine, provider: t.provider, model: t.model,
+        id: t.id, assigneeId: t.assignee!.id, machine: runWorkspace.machine, engine: t.engine, provider: t.provider, model: t.model,
       }, 'start', { taskId: t.id }, runRunner)
       : null;
     if (noAuto) return { held: String(noAuto.message) };
@@ -17515,7 +17643,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const route = routeOfPlan(planned);
     // As the single Run decides it: a fresh run naming no model is not left to a default without Auto.
     const autoModel = itemPlan.kind === 'CREATE'
-      ? await this.autoModelFor(ownerId, t.id, workspace.id, taskRunDispatch(t, route), runRunner)
+      ? await this.autoModelFor(ownerId, t.id, workspace.id, taskRunDispatch(t, route), runRunner, runWorkspace.machine)
       : null;
     return {
       taskId: t.id,
@@ -17523,7 +17651,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       prompt,
       workspaceId: workspace.id,
       runnerId: runWorkspace.runnerId,
-      ...(machine?.machineId && { workspaceMachineId: machine.machineId }),
+      ...(runWorkspace.machineId && { workspaceMachineId: runWorkspace.machineId }),
       ...taskRunDispatch(t, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17639,7 +17767,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // (projectNotCancelledSql), and somebody who selected fifty is told which were in one.
         skipped.push({ id: t.id, title: t.title, reason: 'Project cancelled' });
       } else if (!t.assignee) skipped.push({ id: t.id, title: t.title, reason: 'No assignee' });
-      else if (!t.assignee.runnerId)
+      else if (!taskBindingRunner(t.assignee))
         skipped.push({ id: t.id, title: t.title, reason: 'Assignee not bound to a runner' });
       else if (!canRun(state)) {
         // §13.3 DEP, and the same sentence `execute` gives: a batch that reports "prerequisites not
@@ -17670,7 +17798,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }
     // taskIds with no matching owned task (deleted / not owned) are silently ignored.
 
-    const runnerIds = [...new Set(runnable.map((t) => t.assignee!.runnerId!))];
     // One id ties this batch's sessions together; the queue counts live siblings by it. Derived
     // from the press, so a repeat of one press names the batch its own Sessions are already in
     // rather than answering with a second, empty one whose cap governs nothing.
@@ -17689,7 +17816,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       batchId: batch?.id ?? null,
       maxConcurrent: maxConcurrent ?? null,
       skipped,
-      runnerIds,
+      runnerIds: [],
       items: [],
     };
     // One set of reads for the whole press: its tasks share a few Agents, runners and one account.
@@ -17699,6 +17826,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if ('held' in item) planned.skipped.push({ id: t.id, title: t.title, reason: item.held });
       else planned.items.push(item);
     }
+    planned.runnerIds = [...new Set(planned.items.map(item => item.runnerId))];
     const bound = await this.bindRunRequest(lease.claim, planned);
     if (!bound) throw taskRunInProgress(TASK_RUN_ACTION.batchExecute, pressToken);
     const plan = readBatchPlan(bound);
@@ -17742,24 +17870,20 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (creates.length === 0) return plan;
     const tasks = new Map((await this.prisma.task.findMany({
       where: { id: { in: creates.map((item) => item.taskId) }, ownerId },
-      select: batchRunTaskSelect(ownerId),
+      select: batchRunTaskSelect(ownerId, true),
     })).map((t) => [t.id, t] as const));
     const stale = new Map<string, string>();
+    const routeReads = taskRouteReads(this.prisma, ownerId, this.now());
     for (const item of creates) {
       const task = tasks.get(item.taskId);
-      // A task that is gone is applied as bound, and its item resolves as gone.
       if (!task) continue;
-      const why = staleCreatePlan({ ...item, plan: item, fromVersion: plan.fromVersion }, {
-        engine: task.engine, provider: task.provider, model: task.model,
-        workspaceId: task.assignee?.id ?? null, runnerId: task.assignee?.runnerId ?? null,
-      });
-      if (!why) continue;
       if (await this.readOwnRun(ownerId, { id: item.taskId, title: item.title }, item.sessionId)) continue;
-      stale.set(item.taskId, why);
+      const start = await this.previewTaskMachine(routeReads, { ...task, assigneeId: task.assignee?.id }, item.prompt);
+      const why = staleCreatePlan({ ...item, plan: item, fromVersion: plan.fromVersion }, task, start);
+      if (why) stale.set(item.taskId, why);
     }
     if (stale.size === 0) return plan;
 
-    const routeReads = taskRouteReads(this.prisma, ownerId, this.now());
     const items: TaskRunBatchItemPlan[] = [];
     const skipped = [...plan.skipped];
     for (const item of plan.items) {
@@ -17771,7 +17895,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       if (!t.assignee) skipped.push({ id: t.id, title: t.title, reason: 'No assignee' });
-      else if (!t.assignee.runnerId) skipped.push({ id: t.id, title: t.title, reason: 'Assignee not bound to a runner' });
+      else if (!taskBindingRunner(t.assignee)) skipped.push({ id: t.id, title: t.title, reason: 'Assignee not bound to a runner' });
       else {
         const replannedItem = await this.planBatchItem(ownerId, routeReads, t, pressToken);
         if ('held' in replannedItem) skipped.push({ id: t.id, title: t.title, reason: replannedItem.held });

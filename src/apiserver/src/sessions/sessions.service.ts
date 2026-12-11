@@ -200,6 +200,7 @@ import {
   SESSION_OPENED_BY_PERSON,
   type AgentProviderSeed,
   type SessionOpenedBy,
+  type SeedMachine,
 } from '../workspaces/workspace-provider';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from '../workspaces/visible-workspace';
 import { machineIdFor, multiMachineReads, PRIMARY_AUTO_MACHINE, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
@@ -3098,6 +3099,7 @@ export class SessionsService {
       provider?: string | null;
       model?: string | null;
       workspaceId?: string | null;
+      machine?: SeedMachine;
       permissionMode?: PermissionMode;
       /** The start's anchor, as create() is handed it (start-anchor.ts). */
       anchor?: () => Promise<AnchorSeed | null>;
@@ -3148,6 +3150,7 @@ export class SessionsService {
       provider?: string | null;
       model?: string | null;
       workspaceId?: string | null;
+      machine?: SeedMachine;
       anchor?: () => Promise<AnchorSeed | null>;
     },
   ): Promise<string | null> {
@@ -3182,11 +3185,12 @@ export class SessionsService {
       provider?: string | null;
       model?: string | null;
       workspaceId?: string | null;
+      machine?: SeedMachine;
       anchor?: () => Promise<AnchorSeed | null>;
     },
     seen?: (seed: ReadSeed | null) => void,
   ) {
-    const seed = anchoredSeed(this.prisma, target.anchor, target.workspaceId);
+    const seed = anchoredSeed(this.prisma, target.anchor, target.workspaceId, target.machine);
     return resolveEngineProvider(this.engineProviderDeps(), {
       ownerId,
       engine: target.engine ?? undefined,
@@ -3219,6 +3223,7 @@ export class SessionsService {
       provider?: string | null;
       model?: string | null;
       workspaceId?: string | null;
+      machine?: SeedMachine;
     },
   ): Promise<TaskRunsWith> {
     const taskId = task.id;
@@ -3229,7 +3234,7 @@ export class SessionsService {
       engine: task.engine,
       provider: task.provider,
       model: task.model,
-      workspaceId: task.workspaceId,
+      workspaceId: task.workspaceId, machine: task.machine,
       anchor: projectId !== undefined
         ? (projectId ? () => projectTaskRunAnchor(this.prisma, projectId) : undefined)
         : taskId ? () => taskRunAnchor(this.prisma, taskId) : undefined,
