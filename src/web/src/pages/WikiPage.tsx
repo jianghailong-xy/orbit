@@ -1,3 +1,4 @@
+import { PanelResizer } from '../components/ui/PanelResizer';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -340,7 +341,7 @@ function WikiFrame({
   const rows = spaces.data ?? (space ? [space] : []);
   const activity = at?.view === 'activity';
   const home = at?.view === 'home';
-  const [directoryWidth, startDirectoryResize] = useWikiDirectoryWidth();
+  const column = useWikiDirectoryWidth();
   // A desktop draws the space's name and the directory as one column (boards docs/mocks/wiki-rail ③, wiki-rail-name); the
   // head row and the search line above stay for a phone and for a docked chat that folds the column away.
   const search = (
@@ -357,7 +358,7 @@ function WikiFrame({
   const page = (
     <div
       className={`wk-page${at && !home && !activity ? ' wk-page--reading' : ''}${activity ? ' wk-page--activity' : ''}${space && at ? ' wk-page--railed' : ''}`}
-      style={{ '--wk-dir-w': `${directoryWidth}px` } as CSSProperties}
+      style={{ '--wk-dir-w': `${column.width}px` } as CSSProperties}
     >
       <div className="wk-title-row">
         {/* With a space, its name is the title (board docs/mocks/wiki-rail-name B); without one, the Wiki's. */}
@@ -400,7 +401,7 @@ function WikiFrame({
               <WikiSettingsButton spaceSlug={space.slug} />
               <WikiShareButton spaceId={space.id} spaceSlug={space.slug} />
             </div>
-            <div className="wk-dir-resizer" role="separator" aria-orientation="vertical" onMouseDown={startDirectoryResize} />
+            <PanelResizer className="wk-dir-resizer" aria-label="Resize directory" {...column.handleProps} />
           </div>
           <div className="wk-main">{children}</div>
         </div>
