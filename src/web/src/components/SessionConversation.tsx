@@ -8,6 +8,7 @@ import type { SessionStream } from '../lib/useSessionStream';
 import { OrbitLinkCardsProvider } from './OrbitLinkCard';
 import { BgJobHostCtx, JobQueuedWakesCtx } from './JobCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
+import { StartConfirmationCtx } from './ProjectStartedCard';
 import { SubagentQueuedWakesCtx, SubagentStopCtx } from './SubagentCardEnd';
 import { isSandboxLiveNoticeText } from '../lib/orbitWrittenNotice';
 import { useSessionSandboxes } from './SessionSandboxesStrip';
@@ -64,6 +65,7 @@ export function SessionConversation({
   linkStateWord,
   linkRefreshKey,
   answeredQuestions,
+  startConfirmation = null,
   wikiChat = null,
   subagentWaiting = NO_SUBAGENT_WAITING,
   subagentRuns: givenRuns,
@@ -95,6 +97,8 @@ export function SessionConversation({
   /** Moves when the conversation's own data is re-read. */
   linkRefreshKey: number;
   answeredQuestions: ContextType<typeof AnsweredQuestionsCtx>;
+  /** Start confirmation record for this project's `ProjectStartedCard` fold (`StartConfirmationCtx`). */
+  startConfirmation?: ContextType<typeof StartConfirmationCtx>;
   /** The card host of a wiki chat (`WikiDraftCard`); null for any other session. */
   wikiChat?: WikiDraftCardHost | null;
   /** What each SubAgent waits for a person to approve, by its delegate call (`SubagentWaitingCtx`). */
@@ -162,6 +166,7 @@ export function SessionConversation({
                           only clock the console has. */}
                       <OrbitLinkCardsProvider stateWord={linkStateWord} refreshKey={linkRefreshKey}>
                         <AnsweredQuestionsCtx.Provider value={answeredQuestions}>
+                          <StartConfirmationCtx.Provider value={startConfirmation}>
                           <WikiDraftCardCtx.Provider value={wikiChat}>
                             <SandboxFixCtx.Provider value={sandboxFixHelp}>
                               <SessionSandboxesCtx.Provider value={sessionSandboxes}>
@@ -178,6 +183,7 @@ export function SessionConversation({
                               </SessionSandboxesCtx.Provider>
                             </SandboxFixCtx.Provider>
                           </WikiDraftCardCtx.Provider>
+                          </StartConfirmationCtx.Provider>
                         </AnsweredQuestionsCtx.Provider>
                       </OrbitLinkCardsProvider>
                     </StreamingDraftsCtx.Provider>

@@ -13,7 +13,7 @@ import { INTEGRATION_ITEM_KINDS } from './project-open-item';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { branchName } from './project-criterion-landing';
-import { candidateSettledAs, isTerminalCandidateState } from './landing-candidate';
+import { CANDIDATE_JOB_KINDS, candidateSettledAs, isTerminalCandidateState } from './landing-candidate';
 
 /**
  * The landing subject and the LANDING session it addresses
@@ -795,7 +795,11 @@ export async function readSourceLanding(
   targetRef: string;
 } | null> {
   const job = await db.projectIntegrationJob.findFirst({
-    where: { sessionId, landingId: { not: null } },
+    where: {
+      sessionId,
+      landingId: { not: null },
+      kind: { notIn: [...CANDIDATE_JOB_KINDS] },
+    },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { landingId: true, state: true, phase: true, targetRef: true },
   });
@@ -804,7 +808,7 @@ export async function readSourceLanding(
     where: { id: job.landingId },
     select: { sessionId: true, subject: true, settledAs: true },
   });
-  if (!landing) return null;
+  if (!landing || landing.subject === 'CANDIDATE') return null;
   return {
     landingSessionId: landing.sessionId,
     subject: landing.subject as LandingSubject,

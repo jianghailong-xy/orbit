@@ -1,0 +1,325 @@
+import type {
+  GateVerdict,
+  LandingPlanRiskLevel,
+  LandingPlanStepKind,
+  LandingPlanStepStatus,
+  ProjectLandingCandidateDto,
+  ProjectLandingCandidateState,
+  ProjectLandingPlanDto,
+  ProjectLandingPlanStepDto,
+} from '@orbit/shared';
+import type { Prisma } from '@prisma/client';
+
+import type { PrismaService } from '../prisma/prisma.service';
+import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { computeCandidateQuiet, computeStepQuiet, isPolicySessionEnded } from './landing-candidate';
+import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
+
+export interface LandingCandidateHydrationRow {
+  id: string;
+  projectId: string;
+  codebaseId: string;
+  landingId: string;
+  serialKey: string;
+  policyRevision: number;
+  upstreamRef: string;
+  sourceTaskIds: string[];
+  sourceCommits: Prisma.JsonValue;
+  baseSha: string | null;
+  candidateCommitSha: string | null;
+  candidateTreeSha: string | null;
+  candidateRef: string | null;
+  state: string;
+  failureCode: string | null;
+  catchUpFromId: string | null;
+  catchUpAttempt: number;
+  policySessionId: string | null;
+  policyRetryCount: number;
+  gateVerdict: string | null;
+  gateSummary: string | null;
+  pullRequestId: string | null;
+  landedSha: string | null;
+  createdAt: Date;
+  settledAt: Date | null;
+}
+
+export interface HydrateLandingCandidateDtosOptions {
+  now?: Date;
+  landingSessionIdById?: ReadonlyMap<string, string | null>;
+  pullRequestById?: ReadonlyMap<string, NonNullable<ProjectLandingCandidateDto['pullRequest']>>;
+}
+
+type HydrationPrisma = Pick<
+  PrismaService,
+  | 'projectLandingPlan'
+  | 'projectLandingPlanStep'
+  | 'projectLanding'
+  | 'githubPullRequest'
+  | 'session'
+  | 'projectIntegrationJob'
+>;
+
+function pickActiveJobForCandidate<
+  T extends { landingId: string | null; state: string; heartbeatAt: Date | null; claimedAt: Date | null; createdAt: Date },
+>(jobs: readonly T[]): T | null {
+  if (jobs.length === 0) return null;
+  let best = jobs[0]!;
+  for (let i = 1; i < jobs.length; i += 1) {
+    const job = jobs[i]!;
+    const bestRunning = best.state === 'RUNNING' ? 1 : 0;
+    const jobRunning = job.state === 'RUNNING' ? 1 : 0;
+    if (jobRunning !== bestRunning) {
+      if (jobRunning > bestRunning) best = job;
+      continue;
+    }
+    const bestAt = (best.heartbeatAt ?? best.claimedAt ?? best.createdAt).getTime();
+    const jobAt = (job.heartbeatAt ?? job.claimedAt ?? job.createdAt).getTime();
+    if (jobAt > bestAt) best = job;
+  }
+  return best;
+}
+
+/**
+ * Shared read-model hydration for `ProjectLandingCandidateDto[]`: loads plans, steps, landing
+ * container session ids, pull requests, policy-gate sessions, and in-flight jobs in bounded batch
+ * queries, and computes full-lifecycle step + candidate quiet status without writing to the DB.
+ */
+export async function hydrateLandingCandidateDtos(
+  prisma: HydrationPrisma,
+  ownerId: string,
+  candidates: readonly LandingCandidateHydrationRow[],
+  options: HydrateLandingCandidateDtosOptions = {},
+): Promise<ProjectLandingCandidateDto[]> {
+  if (candidates.length === 0) return [];
+  const now = options.now ?? new Date();
+  const candidateIds = candidates.map((c) => c.id);
+  const missingLandingIds = candidates
+    .map((c) => c.landingId)
+    .filter((id) => !options.landingSessionIdById?.has(id));
+  const missingPrIds = [
+    ...new Set(
+      candidates
+        .map((c) => c.pullRequestId)
+        .filter((id): id is string => id !== null && !options.pullRequestById?.has(id)),
+    ),
+  ];
+  const policySessionIds = [
+    ...new Set(
+      candidates
+        .filter((c) => c.policySessionId !== null && (c.state === 'PLANNING' || c.state === 'JUDGING'))
+        .map((c) => c.policySessionId!),
+    ),
+  ];
+  const jobCheckLandingIds = [
+    ...new Set(
+      candidates
+        .filter((c) => c.state === 'PREPARING' || c.state === 'VERIFYING' || c.state === 'LANDING')
+        .map((c) => c.landingId),
+    ),
+  ];
+
+  const [plans, steps, landings, prs, policySessions, activeJobs] = await Promise.all([
+    prisma.projectLandingPlan.findMany({
+      where: { candidateId: { in: candidateIds }, ownerId },
+    }),
+    prisma.projectLandingPlanStep.findMany({
+      where: { candidateId: { in: candidateIds }, ownerId },
+      orderBy: [{ stageIndex: 'asc' }, { id: 'asc' }],
+    }),
+    missingLandingIds.length > 0
+      ? prisma.projectLanding.findMany({
+          where: { id: { in: missingLandingIds }, ownerId },
+          select: { id: true, sessionId: true },
+        })
+      : Promise.resolve([]),
+    missingPrIds.length > 0
+      ? prisma.githubPullRequest.findMany({
+          where: { id: { in: missingPrIds }, ownerId },
+          select: { id: true, ...PULL_REQUEST_VIEW_SELECT },
+        })
+      : Promise.resolve([]),
+    policySessionIds.length > 0
+      ? prisma.session.findMany({
+          where: { id: { in: policySessionIds }, ownerId },
+          select: {
+            id: true,
+            finishedAt: true,
+            completedAt: true,
+            deletedAt: true,
+            lastTurnAt: true,
+            updatedAt: true,
+          },
+        })
+      : Promise.resolve([]),
+    jobCheckLandingIds.length > 0
+      ? prisma.projectIntegrationJob.findMany({
+          where: {
+            landingId: { in: jobCheckLandingIds },
+            ownerId,
+            state: { in: [...IN_FLIGHT_JOB_STATES] },
+            kind: { not: 'OBSERVE_LANDING' },
+          },
+          select: {
+            landingId: true,
+            state: true,
+            heartbeatAt: true,
+            claimedAt: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
+  const stepsByPlan = new Map<string, typeof steps>();
+  for (const step of steps) {
+    const list = stepsByPlan.get(step.planId) ?? [];
+    list.push(step);
+    stepsByPlan.set(step.planId, list);
+  }
+  const landingSessionById = new Map<string, string | null>(options.landingSessionIdById ?? []);
+  for (const landing of landings) {
+    landingSessionById.set(landing.id, landing.sessionId);
+  }
+  const prById = new Map<string, NonNullable<ProjectLandingCandidateDto['pullRequest']>>(
+    options.pullRequestById ?? [],
+  );
+  for (const pr of prs) {
+    prById.set(pr.id, pullRequestViewOf(pr));
+  }
+  const policySessionById = new Map(policySessions.map((s) => [s.id, s]));
+  const jobsByLandingId = new Map<string, typeof activeJobs>();
+  for (const job of activeJobs) {
+    if (!job.landingId) continue;
+    const list = jobsByLandingId.get(job.landingId) ?? [];
+    list.push(job);
+    jobsByLandingId.set(job.landingId, list);
+  }
+
+  return candidates.map((c): ProjectLandingCandidateDto => {
+    const planRow = planByCandidate.get(c.id);
+    const planStepsRows = planRow ? (stepsByPlan.get(planRow.id) ?? []) : [];
+    const planDto: ProjectLandingPlanDto | null = planRow
+      ? {
+          id: planRow.id,
+          candidateId: planRow.candidateId,
+          candidateCommitSha: planRow.candidateCommitSha,
+          candidateTreeSha: planRow.candidateTreeSha,
+          riskLevel: planRow.riskLevel as LandingPlanRiskLevel,
+          rationale: planRow.rationale,
+          staticDiffFindings: Array.isArray(planRow.staticDiffFindings)
+            ? planRow.staticDiffFindings.filter((item): item is string => typeof item === 'string')
+            : [],
+          wikiSourcesUsed: Array.isArray(planRow.wikiSourcesUsed)
+            ? (planRow.wikiSourcesUsed as unknown as ProjectLandingPlanDto['wikiSourcesUsed'])
+            : [],
+          explicitlySkipped: Array.isArray(planRow.explicitlySkipped)
+            ? (planRow.explicitlySkipped as unknown as ProjectLandingPlanDto['explicitlySkipped'])
+            : [],
+          requiresOwnerNote: planRow.requiresOwnerNote,
+          createdAt: planRow.createdAt.toISOString(),
+          steps: planStepsRows.map((s): ProjectLandingPlanStepDto => {
+            const { quiet, quietSeconds } = computeStepQuiet(
+              s.status,
+              s.outputMovedAt,
+              now,
+              s.startedAt ?? planRow.createdAt ?? c.createdAt,
+            );
+            return {
+              id: s.id,
+              planId: s.planId,
+              candidateId: s.candidateId,
+              stageIndex: s.stageIndex,
+              kind: s.kind as LandingPlanStepKind,
+              name: s.name,
+              why: s.why,
+              spec: s.spec as unknown as ProjectLandingPlanStepDto['spec'],
+              fromHardGuardrail: s.fromHardGuardrail,
+              status: s.status as LandingPlanStepStatus,
+              integrationJobId: s.integrationJobId,
+              verifierSessionId: s.verifierSessionId,
+              verifierRetryCount: s.verifierRetryCount,
+              reusedStepId: s.reusedStepId,
+              originalReceiptBaseSha: s.originalReceiptBaseSha,
+              exitCode: s.exitCode,
+              summary: s.summary,
+              evidenceFileIds: Array.isArray(s.evidenceFileIds)
+                ? s.evidenceFileIds.filter((id): id is string => typeof id === 'string')
+                : [],
+              outputMovedAt: s.outputMovedAt?.toISOString() ?? null,
+              quiet,
+              quietSeconds,
+              startedAt: s.startedAt?.toISOString() ?? null,
+              finishedAt: s.finishedAt?.toISOString() ?? null,
+            };
+          }),
+        }
+      : null;
+
+    const psRow = c.policySessionId ? policySessionById.get(c.policySessionId) : undefined;
+    const policySession =
+      c.policySessionId !== null && (c.state === 'PLANNING' || c.state === 'JUDGING')
+        ? psRow
+          ? {
+              exists: true,
+              ended: isPolicySessionEnded(psRow),
+              lastTurnAt: psRow.lastTurnAt,
+              updatedAt: psRow.updatedAt,
+              endedAt: psRow.deletedAt ?? psRow.completedAt ?? psRow.finishedAt,
+            }
+          : {
+              exists: false,
+              ended: true,
+            }
+        : null;
+
+    const activeJob = pickActiveJobForCandidate(jobsByLandingId.get(c.landingId) ?? []);
+    const { quiet, quietSeconds } = computeCandidateQuiet(
+      {
+        state: c.state,
+        createdAt: c.createdAt,
+        planCreatedAt: planRow?.createdAt ?? null,
+        policySessionId: c.policySessionId,
+        policySession,
+        activeJob,
+        steps: planStepsRows,
+      },
+      now,
+    );
+
+    return {
+      id: c.id,
+      projectId: c.projectId,
+      codebaseId: c.codebaseId,
+      landingId: c.landingId,
+      landingSessionId: landingSessionById.get(c.landingId) ?? null,
+      serialKey: c.serialKey,
+      policyRevision: c.policyRevision,
+      upstreamRef: c.upstreamRef,
+      sourceTaskIds: c.sourceTaskIds,
+      sourceCommits: Array.isArray(c.sourceCommits)
+        ? (c.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])
+        : [],
+      baseSha: c.baseSha,
+      candidateCommitSha: c.candidateCommitSha,
+      candidateTreeSha: c.candidateTreeSha,
+      candidateRef: c.candidateRef,
+      state: c.state as ProjectLandingCandidateState,
+      failureCode: c.failureCode,
+      catchUpFromId: c.catchUpFromId,
+      catchUpAttempt: c.catchUpAttempt,
+      policySessionId: c.policySessionId,
+      policyRetryCount: c.policyRetryCount,
+      gateVerdict: (c.gateVerdict as GateVerdict | null) ?? null,
+      gateSummary: c.gateSummary,
+      pullRequestId: c.pullRequestId,
+      pullRequest: c.pullRequestId ? (prById.get(c.pullRequestId) ?? null) : null,
+      landedSha: c.landedSha,
+      quiet,
+      quietSeconds,
+      createdAt: c.createdAt.toISOString(),
+      settledAt: c.settledAt?.toISOString() ?? null,
+      plan: planDto,
+    };
+  });
+}

@@ -2452,60 +2452,6 @@ describe('the project sessions page — the Landings row', () => {
 
 });
 
-/**
- * The derived landing label at the bottom of a source work session (owner 2026-10-19, board v4
- * 06 e): the newest generation of the landing work this conversation fed, in the integration
- * line's words — blue while it moves, green once it landed, red where it stopped — opening the
- * landing session. A conversation that fed none draws none.
- */
-describe('the source work session’s landing label', () => {
-  const LANDING = pid(830);
-  const source = (sourceLanding: Record<string, unknown> | null) => [
-    LOOSE,
-    { ...COORDINATOR, sourceLanding },
-    TASK,
-  ];
-  const chip = (): HTMLElement | null => mounted().querySelector<HTMLElement>('.session-source-landing-chip');
-  const at = (landing: Record<string, unknown> | null) => ({
-    landingSessionId: LANDING, subject: 'TASK', state: 'RUNNING', phase: 'CHECK', settledAs: null,
-    targetRef: 'refs/heads/project/alpha', ...landing,
-  });
-
-  async function openSource(landing: Record<string, unknown> | null): Promise<void> {
-    rows = source(landing);
-    await mount(() => expect(chip() ?? mounted().querySelector('.workspace-header')).not.toBeNull(),
-      `/sessions/${COORDINATOR.id}`);
-  }
-
-  it('says it is landing while it moves, without a landing link', async () => {
-    await openSource(at({}));
-    expect(chip()?.textContent).toBe('Landing · checking');
-    expect(chip()?.getAttribute('href')).toBeNull();
-    expect(chip()?.className).toContain('is-run');
-    // The pill wears the ring the board draws on it (06 e); the words say the same thing.
-    expect(chip()?.querySelector('svg[data-glyph="spinner"]')).not.toBeNull();
-  });
-
-  it('says where it landed, and what stopped it', async () => {
-    await openSource(at({ settledAs: 'LANDED' }));
-    expect(chip()?.textContent).toBe('On project/alpha ✓');
-    expect(chip()?.className).toContain('is-landed');
-    // A landed label is not "in hand": no ring.
-    expect(chip()?.querySelector('svg[data-glyph="spinner"]')).toBeNull();
-  });
-
-  it('says checks failed in the failed ink, and draws nothing for no landing at all', async () => {
-    await openSource(at({ state: 'CHECK_FAILED' }));
-    expect(chip()?.textContent).toBe('Landing · checks failed');
-    expect(chip()?.className).toContain('is-failed');
-  });
-
-  it('draws none on a conversation that fed no landing work', async () => {
-    await openSource(null);
-    expect(chip()).toBeNull();
-  });
-});
-
 describe('mobile drawer project row opens coordinator conversation directly', () => {
   it('opens the project coordinator conversation and shows the drawer menu button on a phone', async () => {
     mobile = true;

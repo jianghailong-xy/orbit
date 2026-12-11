@@ -235,7 +235,6 @@ import {
   listShowsProjects,
   projectSessionsButtonActive,
   sessionProjectListing,
-  sourceLandingLabel,
   type ProjectRowPause,
   type ProjectStateAction,
   type SessionProjectRow,
@@ -487,6 +486,8 @@ import {
 import { taskMoveSignal, useCrossingDecisionCards } from './CrossingDecisionCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
 import { answeredItemKey, answersHandedOver } from '../lib/ownerAnswer';
+import { StartConfirmationCtx } from './ProjectStartedCard';
+import { startConfirmationHandedOver } from '../lib/projectStarted';
 import {
   ItemAsCard,
   exceptionCardRows,
@@ -506,9 +507,7 @@ import {
 } from './ProjectPromotionCard';
 import { ProjectMergeStrip } from './ProjectMergeStrip';
 import { isLandingSessionDetail } from '../lib/landingSession';
-import { Glyph } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
-import { LandingFixAgainLine } from './LandingFixCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
@@ -632,7 +631,6 @@ import {
 } from '../lib/sessionPermissionMode';
 import { usePermissionModeChangeHistory } from '../lib/permissionModeChangeHistory';
 import type {
-  SessionSourceLanding,
   SessionTurnIntent,
   SessionTurnPlacement,
   WatchView,
@@ -6778,6 +6776,28 @@ export function WorkspaceView({
   // §4), so a new coordinator starts clean rather than with the project's whole history at its head.
   // Open items take no part in this — an open question asked before it still needs an answer.
   const conversationCreatedAt = selectedSession?.createdAt ?? null;
+  // When a `CONFIRMATION` project-start turn is present in this conversation (echoed or queued),
+  // its `ProjectStartedCard` folds in the confirmed criteria itself, so we don't draw a second
+  // `Decision recorded` start receipt beside it. Later re-confirmations (`startedWith == null`)
+  // and conversations without that start turn still draw `AcceptanceConfirmationReceipt`.
+  const startHandedOver = useMemo(
+    () =>
+      coordinatedProjectId
+        ? startConfirmationHandedOver(
+            transcriptEvents,
+            selectedTrashed ? [] : queuedTailEvents.map(({ turn }) => turn),
+            coordinatedProjectId,
+          )
+        : false,
+    [coordinatedProjectId, transcriptEvents, queuedTailEvents, selectedTrashed],
+  );
+  const startConfirmation = useMemo(() => {
+    const confirmation = acceptanceConfirmation.data?.confirmation;
+    return coordinatedProjectId && confirmation?.startedWith
+      ? { projectId: coordinatedProjectId, confirmation }
+      : null;
+  }, [coordinatedProjectId, acceptanceConfirmation.data]);
+
   // The decisions this conversation has recorded, drawn into the transcript at the moment each was
   // made (`EvidenceDecisionReceipt`, `CriteriaDecisionReceipt`, `OwnerDecisionReceipt`,
   // `AcceptanceConfirmationReceipt`). Memoized because `Transcript` is: a fresh array on every
@@ -6847,6 +6867,7 @@ export function WorkspaceView({
       // the window rather than at the bottom of it.
       ...[acceptanceConfirmation.data?.confirmation].flatMap((confirmation) => {
         if (!confirmation) return [];
+        if (confirmation.startedWith && startHandedOver) return [];
         const anchor = decisionReceiptAnchor(transcriptEvents, confirmation.confirmedAt, conversationCreatedAt);
         return anchor === null
           ? []
@@ -6890,6 +6911,7 @@ export function WorkspaceView({
       pendingDecisions.data,
       ownerConfirmation.data,
       selectedId,
+      startHandedOver,
       transcriptEvents,
     ],
   );
@@ -12051,15 +12073,6 @@ export function WorkspaceView({
     : handingOver
       ? COORDINATOR_HANDOFF_COPY.badgeHandingOver
       : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName);
-  // The landing this conversation's work fed (§2.9 LS1's derived field), for the label at the
-  // session's bottom, and the label itself — one read of one helper, so the words and the ink are
-  // not decided twice.
-  const selectedSourceLanding = (selectedSession as { sourceLanding?: SessionSourceLanding | null } | null)
-    ?.sourceLanding ?? null;
-  const sourceLandingLabelView = sourceLandingLabel(selectedSourceLanding);
-  const sourceLanding = sourceLandingLabelView && selectedSourceLanding
-    ? { ...sourceLandingLabelView, id: selectedSourceLanding.landingSessionId }
-    : null;
   // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
   const selectedAgentToolsStatus = agentToolsMenuStatus(
     detailForSelected?.agentTools,
@@ -13474,6 +13487,7 @@ export function WorkspaceView({
                 linkStateWord={orbitLinkStateWord}
                 linkRefreshKey={sessionDetailQ.dataUpdatedAt}
                 answeredQuestions={answeredQuestions}
+                startConfirmation={startConfirmation}
                 wikiChat={wikiChatCards}
                 subagentWaiting={subagentWaiting}
                 subagentRuns={subagentRuns}
@@ -13618,25 +13632,6 @@ export function WorkspaceView({
                   waitingKind={selectedSession?.waitingKind ?? null}
                 />
               )}
-              {selected && !selectedTrashed && sourceLanding ? (() => {
-                const chip = (
-                  <div className="session-source-landing">
-                    <span className={`session-source-landing-chip is-${sourceLanding.tone}`}>
-                      {/* The ring the board draws on the pill (06 e): work in hand, the same mark the
-                          landing rows carry — and the words beside it say the same thing without it. */}
-                      {sourceLanding.tone === 'run'
-                        ? <Glyph shape="spinner" color="currentColor" size={11} />
-                        : null}
-                      {sourceLanding.text}
-                    </span>
-                  </div>
-                );
-                // A fix this session made to its own failed landing, landing again (revision 42, web a ③): the
-                // landing's own record says which commit; only while that attempt is in hand.
-                return sourceLanding.tone === 'run'
-                  ? <LandingFixAgainLine landingSessionId={sourceLanding.id} sessionId={selected.id} fallback={chip} />
-                  : chip;
-              })() : null}
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
@@ -13734,6 +13729,7 @@ export function WorkspaceView({
                 </div>
               ))}
               <AnsweredQuestionsCtx.Provider value={answeredQuestions}>
+              <StartConfirmationCtx.Provider value={startConfirmation}>
               {!selectedTrashed && queuedTailEvents.map(({ turn: q, event }) => {
                 // Each row is drawn from the event its echo will be, by the transcript's own dispatch
                 // (QueuedUserTurn): the card the transcript draws once a runner takes it, or the bubble
@@ -13770,6 +13766,7 @@ export function WorkspaceView({
                   />
                 );
               })}
+              </StartConfirmationCtx.Provider>
               </AnsweredQuestionsCtx.Provider>
               {placeholder === 'waiting' && <div className="chat-note">Waiting for the workspace…</div>}
               {selected &&

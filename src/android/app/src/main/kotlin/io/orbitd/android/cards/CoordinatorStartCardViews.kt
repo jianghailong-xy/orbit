@@ -247,6 +247,9 @@ internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, ope
             Text(ProjectStartedCopy.moreInProject(unlisted), Modifier.clickable(role = Role.Button) { open("orbit-project:${started.projectId}") }
                 .padding(vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = tone)
         }
+        LocalStartConfirmations.current?.confirmationFor(started)?.let(StartReceipt::fold)?.let {
+            ReceiptFold(it, "turn-project-started", indent = 0.dp)
+        }
         Text(ProjectStartedCopy.meta(started, event?.ts?.let { BackgroundWakeCard.relative(it) }), Modifier.testTag("turn-project-started:meta"),
             style = MaterialTheme.typography.labelSmall, color = secondary)
         if (undelivered) Text(ProjectStartedCopy.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)

@@ -6252,41 +6252,6 @@ button.toast--pill:focus-visible {
   color: var(--text-3);
   font-size: 12px;
 }
-/* The landing the conversation's work fed, at the session's own bottom (owner 2026-10-19, board
-   v4 06 e): a derived label, in the integration line's words and inks — blue while it moves, green
-   once it landed, red where it stopped. */
-.session-source-landing {
-  display: flex;
-  justify-content: center;
-  margin: 4px 16px 10px;
-}
-.session-source-landing-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--bg-hover);
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-}
-.session-source-landing-chip.is-run {
-  background: var(--brand-tint);
-  color: var(--brand);
-}
-.session-source-landing-chip.is-landed {
-  background: var(--success-bg);
-  color: var(--success);
-}
-.session-source-landing-chip.is-failed {
-  background: var(--error-bg, var(--warning-bg));
-  color: var(--error);
-}
-.session-source-landing-chip.is-quiet {
-  color: var(--text-3);
-}
 /* A merge in the coordinator conversation (owner decision 2026-10-06): one line where each moment
    happened, the card itself the review it opens. Orange only while it waits on the reader. */
 .review-card:has(> .promotion-line) {
@@ -28086,6 +28051,22 @@ a.smc-from:hover {
   margin-top: 4px;
   font-size: 12px;
 }
+.psc .settlement-receipt-fold {
+  margin-top: 8px;
+}
+.psc .settlement-card-criteria {
+  margin-top: 6px;
+  margin-bottom: 0;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--bg-hover-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+.psc .settlement-receipt-seal {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
 .psc-meta {
   margin-top: 8px;
   padding-top: 6px;
@@ -33332,8 +33313,7 @@ td > .routing-report-tier + .model-routing-flag {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-.landing-fix-card-line code,
-.landing-fix-again code {
+.landing-fix-card-line code {
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--fill-inset);
@@ -33368,17 +33348,6 @@ td > .routing-report-tier + .model-routing-flag {
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-}
-/* a ③: the one line once its fix is landing again, in the place of the session's landing label. */
-.landing-fix-again {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 12px;
-  border-radius: 999px;
-  background: var(--bg-hover);
-  color: var(--text-2);
-  font-size: 12.5px;
 }
 /* d ①: Open items' group for failures their task's own session is fixing — purple, waiting on nobody. */
 .project-open-items-group.is-fixing {

@@ -83,6 +83,8 @@ import io.orbitd.android.composer.SessionPendingTray
 import io.orbitd.android.composer.modeLines
 import io.orbitd.android.core.cards.PermissionModeDisplay
 import io.orbitd.android.cards.AnsweredQuestions
+import io.orbitd.android.cards.LocalStartConfirmations
+import io.orbitd.android.cards.StartConfirmations
 import io.orbitd.android.cards.conversationCard
 import io.orbitd.android.cards.CardFocus
 import io.orbitd.android.cards.LocalCardViewport
@@ -573,12 +575,16 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         val tail = if (liveTail) accepted + queued.map { it.event } else emptyList()
         AnsweredQuestions(state.session?.let(cards::shown).orEmpty(), rows.map { it.event } + tail)
     }
+    val startConfirmations = remember(state.session?.snapshot, state.session?.fresh, cards.answered, cards.previous, rows, accepted, queued, liveTail) {
+        val tail = if (liveTail) accepted + queued.map { it.event } else emptyList()
+        StartConfirmations(state.session?.let(cards::shown).orEmpty(), rows.map { it.event } + tail)
+    }
     // Decision/request cards placed inline by their moment (receipts, closed questions, merge receipts, blocked merges, exceptions,
     // reviewer returns, recorded project-done receipts) or at the tail (live questions, pending approvals), matching iOS `TranscriptRows`.
     val sessionCreatedAt = state.session?.snapshot?.detail?.text("createdAt")
     val rowTimes = remember(shownRows) { shownRows.map { it.event.ts } }
-    val visibleCards = remember(state.session?.snapshot, state.session?.fresh, cards.engine, cards.answered, cards.previous, cards.merged, cards.graph, answeredQuestions) {
-        state.session?.let(cards::shown).orEmpty().filterNot { answeredQuestions.leftToItsTurn(it) }
+    val visibleCards = remember(state.session?.snapshot, state.session?.fresh, cards.engine, cards.answered, cards.previous, cards.merged, cards.graph, answeredQuestions, startConfirmations) {
+        state.session?.let(cards::shown).orEmpty().filterNot { answeredQuestions.leftToItsTurn(it) || startConfirmations.leftToItsTurn(it) }
     }
     val placedCards = remember(sessionCreatedAt, rowTimes, visibleCards) {
         SessionCardPlacement.place(sessionCreatedAt, rowTimes, visibleCards)
@@ -984,7 +990,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }
     var sessionSandboxes by remember(route.id) { mutableStateOf<Map<String, io.orbitd.android.core.cards.SessionSandbox>>(emptyMap()) }
     CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
-        LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
+        LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions, LocalStartConfirmations provides startConfirmations,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentStopAction provides stopSubagentAction,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,

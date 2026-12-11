@@ -966,6 +966,14 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
 
     const verifierSpawn = double.createdSessions.find((s) => s.id === stage1Running.verifierSessionId);
     assert.equal(verifierSpawn?.permissionMode, PermissionMode.AUTO, 'LANDING_VERIFIER must spawn with permissionMode AUTO');
+
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: c4.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup after subtest 6',
+    });
   });
 
   // ── (7) PREPARE_CANDIDATE diff/changedPaths plumbing -> Turn 1 + Wiki matching + Retry + Fallback ──
@@ -1032,6 +1040,14 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     assert.match(retryTurn1.prompt, /changedPaths \(2\): math\.mjs, src\/apiserver\/src\/auth\/guard\.ts/);
     assert.match(retryTurn1.prompt, /\+export const add = \(a, b\) => a \+ b;/);
     assert.match(retryTurn1.prompt, /Auth route tenant census/, 'retry Turn 1 must keep verified Repo Wiki matching');
+
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: c5.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup before fallback subcase',
+    });
 
     // Older-runner fallback: PREPARE_CANDIDATE READY without changedPaths falls back to source task session changedFiles.
     const fallbackTaskId = randomUUID();
@@ -1109,5 +1125,94 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     assert.ok(legacyTurn1, 'legacy-runner PREPARE_CANDIDATE must spawn Policy Gate Turn 1');
     assert.match(legacyTurn1.prompt, /changedPaths \(2\): src\/apiserver\/prisma\/migrations\/2230\.sql, test\.mjs/);
     assert.match(legacyTurn1.prompt, /Migration trigger blast radius/, 'fallback changedPaths must trigger verified Repo Wiki match');
+
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: c6.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup before subtest 8',
+    });
+  });
+
+  // ── (8) Fail-closed spawnPlannedVerifiersPostCommit when verifier spawn throws ────────────
+  await t.test('(8) spawnPlannedVerifiersPostCommit fails AGENT_CHECK step cleanly instead of stranding in VERIFYING', async () => {
+    const failingVerifiers = {
+      spawnVerifierSession: async () => {
+        throw new Error('runner offline during verifier spawn');
+      },
+    } as unknown as LandingVerifierService;
+    const failClosedGate = new PolicyGateService(db, failingVerifiers, double.sessions);
+    const cFailSpawn = await candidates.createCandidate({
+      ownerId,
+      projectId,
+      codebaseId,
+      sourceTaskIds: [taskId],
+    });
+    const prep = await candidates.onPrepareCompleted({
+      ownerId,
+      candidateId: cFailSpawn.candidateId,
+      outcome: 'READY',
+      baseSha: SHA('a'),
+      candidateCommitSha: SHA('8'),
+      candidateTreeSha: SHA('9'),
+    });
+
+    const submitted = await failClosedGate.submitPlan({
+      ownerId,
+      projectId,
+      candidateId: cFailSpawn.candidateId,
+      actingSessionId: prep.policySessionId!,
+      rawPlan: {
+        riskLevel: 'HIGH',
+        rationale: 'Verify fail-closed verifier session spawn error handling.',
+        staticDiffFindings: [],
+        wikiSourcesUsed: [],
+        explicitlySkipped: [],
+        stages: [
+          {
+            stageIndex: 0,
+            steps: [
+              {
+                kind: 'AGENT_CHECK',
+                id: 'diff-review',
+                name: 'Semantic diff review',
+                mode: 'CUSTOM',
+                instructions: 'Review changes.',
+                expectedEvidence: 'Review verdict',
+                why: 'Stage 0 semantic review',
+              },
+            ],
+          },
+          {
+            stageIndex: 1,
+            steps: [
+              {
+                kind: 'SHELL',
+                id: 'fast-gate-guardrail',
+                name: 'Fast gate floor',
+                command: 'npm run fast-gate',
+                why: 'Hard guardrail blocked by failed Stage 0 spawn',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    assert.equal(submitted.verifierSessionsPlanned.length, 1);
+
+    const candAfterSpawnFail = await prisma.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: cFailSpawn.candidateId },
+    });
+    assert.equal(candAfterSpawnFail.state, 'JUDGING', 'failed verifier spawn must advance candidate to JUDGING instead of stranding');
+
+    const steps = await prisma.projectLandingPlanStep.findMany({
+      where: { candidateId: cFailSpawn.candidateId },
+      orderBy: { stageIndex: 'asc' },
+    });
+    assert.equal(steps[0]!.status, 'FAILED');
+    assert.match(steps[0]!.summary ?? '', /Failed to spawn verifier session: runner offline during verifier spawn/);
+    assert.ok(steps[0]!.finishedAt !== null);
+    assert.equal(steps[1]!.status, 'SKIPPED_UPSTREAM_FAIL');
   });
 });

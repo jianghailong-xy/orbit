@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { IN_FLIGHT_JOB_STATES, RUNNER_JOB_STATES, isInFlightJobState } from './in-flight-job-states';
+import {
+  IN_FLIGHT_CANDIDATE_STATES,
+  IN_FLIGHT_JOB_STATES,
+  LIVE_CANDIDATE_STATES,
+  MOVING_CANDIDATE_STATES,
+  RUNNER_JOB_STATES,
+  isInFlightJobState,
+  isLiveCandidateState,
+  isMovingCandidateState,
+} from './in-flight-job-states';
 
 /**
  * One list of the states a landing is in flight in (docs/design/protected-branch-landing.md §4.2). A job waiting on its
@@ -43,6 +52,27 @@ test('PULL_REQUEST is in flight, and the runner-work list is the in-flight list 
   assert.deepEqual([...RUNNER_JOB_STATES], IN_FLIGHT_JOB_STATES.filter((state) => state !== 'PULL_REQUEST'));
   assert.equal(isInFlightJobState('PULL_REQUEST'), true);
   assert.equal(isInFlightJobState('LANDED'), false);
+});
+
+test('LIVE_CANDIDATE_STATES includes AWAITING_OWNER while MOVING_CANDIDATE_STATES excludes it', () => {
+  assert.deepEqual([...LIVE_CANDIDATE_STATES], [
+    'PREPARING',
+    'PLANNING',
+    'VERIFYING',
+    'JUDGING',
+    'AWAITING_OWNER',
+    'LANDING',
+    'PULL_REQUEST',
+  ]);
+  assert.deepEqual(
+    [...MOVING_CANDIDATE_STATES],
+    LIVE_CANDIDATE_STATES.filter((state) => state !== 'AWAITING_OWNER'),
+  );
+  assert.deepEqual([...IN_FLIGHT_CANDIDATE_STATES], [...LIVE_CANDIDATE_STATES]);
+  assert.equal(isLiveCandidateState('AWAITING_OWNER'), true);
+  assert.equal(isMovingCandidateState('AWAITING_OWNER'), false);
+  assert.equal(isMovingCandidateState('PLANNING'), true);
+  assert.equal(isLiveCandidateState('LANDED'), false);
 });
 
 test('no reader spells the in-flight states itself', () => {
