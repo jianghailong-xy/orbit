@@ -301,8 +301,16 @@ struct SettingsMacSidebar: View {
     }
 }
 
+/// The web's `.settings-column` (Settings.css): 880 wide (1080 on a `settings-page--wide` page), centred, with 24 pt
+/// sides. A page's head and body take `inset`, so the title and the first card row sit on the web's lines.
+enum SettingsMacColumn {
+    static let width: CGFloat = 880
+    static let wideWidth: CGFloat = 1080
+    static let inset: CGFloat = 24
+}
+
 /// The panel's content while Settings or one of its machines is open: a page's title and sub line over its form,
-/// 860 wide and centred as the web's settings pages are, or the machine's own page, or the machines overview.
+/// in the web's settings column (`SettingsMacColumn`), or the machine's own page, or the machines overview.
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
@@ -335,8 +343,8 @@ struct SettingsMacContent: View {
                     }
                     page
                 }
-                // Model routing is one of the web's wide pages (`settings-page--wide`, a 1080 column): its tables want the room.
-                // Storage centres itself: its Trash is the web's own page, as wide as the panel.
+                // The web's wide pages (`settings-page--wide`: Model routing, Shared links, Access tokens, Secrets) take
+                // its 1080 column. Storage centres itself: its Trash is the web's own page, as wide as the panel.
                 .centered(columnWidth)
             }
         }
@@ -364,8 +372,12 @@ struct SettingsMacContent: View {
 
     /// The width the page is centred at.
     private var columnWidth: CGFloat {
-        if model.selectedSection == .runners || nav.workspaceID != nil { return 860 }
-        return nav.page == .routing ? 1060 : nav.page == .storage ? .infinity : 860
+        if model.selectedSection == .runners || nav.workspaceID != nil { return SettingsMacColumn.width }
+        switch nav.page {
+        case .routing, .sharedLinks, .accessTokens, .secrets: return SettingsMacColumn.wideWidth
+        case .storage: return .infinity
+        default: return SettingsMacColumn.width
+        }
     }
 
     /// The pages of their own; the rest are sections of the one Settings form, as before.
@@ -392,7 +404,7 @@ struct SettingsMacContent: View {
 
 /// A Settings page's head (web `SettingsHeader`): its title and the line under it, and the page's action at the end.
 struct SettingsMacHead<Action: View>: View {
-    static var innerPadding: CGFloat { OrbitTokens.Space.paneGutter + 16 }
+    static var innerPadding: CGFloat { SettingsMacColumn.inset }
     let title: String
     let subtitle: String
     @ViewBuilder var action: Action
@@ -454,7 +466,7 @@ private struct SettingsMacStoragePage: View {
 }
 
 private extension View {
-    func centered(_ width: CGFloat = 860) -> some View {
+    func centered(_ width: CGFloat = SettingsMacColumn.width) -> some View {
         frame(maxWidth: width).frame(maxWidth: .infinity)
     }
 }

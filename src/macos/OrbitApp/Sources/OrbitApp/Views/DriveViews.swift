@@ -1887,7 +1887,7 @@ struct DriveTrashPane: View {
     }
 
     /// The Storage page's side padding, so going a step in and back keeps one left edge, as the web's two pages do.
-    private static let inset = OrbitTokens.Space.paneGutter + 16
+    private static let inset = SettingsMacColumn.inset
 
     private var groups: [DriveTrashGroup] { model.trash ?? [] }
     private var pickedGroup: DriveTrashGroup? { groups.first { $0.id == picked?.groupID } }

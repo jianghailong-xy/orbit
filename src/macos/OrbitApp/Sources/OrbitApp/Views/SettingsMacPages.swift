@@ -27,7 +27,7 @@ struct SettingsMacPageBody<Content: View>: View {
                     content
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
+                .padding(.horizontal, SettingsMacColumn.inset)
                 .padding(.top, 16)
                 .padding(.bottom, webLineHeights ? 64 : 48)
             }
@@ -1221,7 +1221,7 @@ struct SettingsMacWorkspacePage: View {
             Text("This workspace doesn't exist, or isn't yours.")
                 .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
+                .padding(.horizontal, SettingsMacColumn.inset)
                 .padding(.top, 16)
         }
     }
