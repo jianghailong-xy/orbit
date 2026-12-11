@@ -4076,6 +4076,42 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None; the token is answered to the caller after commit.',
     answer: 'Typed 503 after retry exhaustion, with nothing written; the caller (the manager) issues again.',
   },
+  {
+    at: 'skills/skills.service.ts#createSkill', shape: 'TX_RETRIED',
+    locks: 'INSERT skill (owner FOR KEY SHARE), optional INSERT skill_version (skill, user FOR KEY SHARE), INSERT skill_version_file rows (skill_version, file_blob FOR KEY SHARE), UPDATE skill.current_version_id. No trigger.',
+    identity: 'Partial unique index skill_owner_id_slug_active_key on (owner_id, slug) WHERE archived_at IS NULL; blobs are stored idempotently before the transaction.',
+    isolation: '', attempts: 4,
+    replay: 'Whole skill + optional v1 creation re-runs cleanly; unique conflict raises 409 and is not retried.',
+    effects: 'FileBlob writes occur before commit and are content-addressed/idempotent.',
+    answer: 'Typed 503 after retry exhaustion with nothing committed in Postgres; caller retries.',
+  },
+  {
+    at: 'skills/skills.service.ts#publishVersion', shape: 'TX_RETRIED',
+    locks: 'SELECT skill FOR UPDATE by (id, owner_id), aggregate MAX(version_num) on skill_version, INSERT skill_version, INSERT skill_version_file rows (file_blob FOR KEY SHARE), UPDATE skill.current_version_id. No trigger.',
+    identity: 'Serialized under the parent skill FOR UPDATE lock; version_num is re-derived inside the transaction and blobs are stored content-addressed before commit.',
+    isolation: '', attempts: 4,
+    replay: 'Re-acquires the skill row lock, re-reads MAX(version_num), and inserts the next immutable version.',
+    effects: 'FileBlob writes occur before commit and are content-addressed/idempotent.',
+    answer: 'Typed 503 after retry exhaustion with no version committed; caller retries.',
+  },
+  {
+    at: 'skills/skills.service.ts#rollbackSkill', shape: 'TX_RETRIED',
+    locks: 'SELECT skill FOR UPDATE by (id, owner_id), read target skill_version and its files, aggregate MAX(version_num), INSERT new immutable skill_version, INSERT skill_version_file rows (file_blob FOR KEY SHARE), UPDATE skill.current_version_id. No trigger.',
+    identity: 'Serialized under the parent skill FOR UPDATE lock; version_num is re-derived inside the transaction.',
+    isolation: '', attempts: 4,
+    replay: 'Re-acquires the skill row lock, re-reads target version and MAX(version_num), and inserts the new rollback version.',
+    effects: 'None; reuses existing content-addressed FileBlob rows.',
+    answer: 'Typed 503 after retry exhaustion with no version committed; caller retries.',
+  },
+  {
+    at: 'skills/skills.service.ts#updateAttachment', shape: 'TX_RETRIED',
+    locks: 'Read skill_attachment by (id, owner_id), optional read skill_version by (id, skill_id, owner_id), UPDATE skill_attachment by id (skill_version FOR KEY SHARE when pinning). No trigger.',
+    identity: 'Idempotent update of enabled/pinnedVersionId on one attachment row.',
+    isolation: '', attempts: 4,
+    replay: 'Re-reads attachment ownership and optional pinned version, then applies the same update.',
+    effects: 'None.',
+    answer: 'Typed 503 after retry exhaustion with nothing written; caller retries.',
+  },
 ];
 
 export interface TransactionParticipant {
@@ -5319,6 +5355,10 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'workspaces/main-checkout.service.ts#dispatch', class: 'MANY_ROWS', statements: 1, note: "The heartbeat's claim: one UPDATE of every pending, unexpired request of the runner to claimed. A row is claimed once — the second replica's UPDATE re-checks state = pending after the first commits and matches nothing." },
   { at: 'workspaces/main-checkout.service.ts#snapshotAnswer', class: 'ONE_ROW_CAS', statements: 1, note: "A runner's snapshot answer: one UPDATE by (id, runner_id, op) predicated on the read not being finished. Twice is once." },
   { at: 'workspaces/main-checkout.service.ts#expire', class: 'ONE_ROW_CAS', statements: 1, note: 'A snapshot read past its deadline: one UPDATE by id predicated on it not being finished, so its waiter answers 504 instead of waiting. (Actions past theirs go through #finish.)' },
+  { at: 'skills/skills.service.ts#updateSkill', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Updates metadata or archive state on one skill row scoped by (id, owner_id); active slug uniqueness enforced by partial unique index.' },
+  { at: 'skills/skills.service.ts#deleteSkill', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Either soft-archives (UPDATE archived_at) or permanently deletes (DELETE) one skill row scoped by (id, owner_id); only one statement runs per call.' },
+  { at: 'skills/skills.service.ts#upsertAttachment', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Upserts one skill_attachment by (owner_id, skill_id, target_kind, target_id) after verifying ownership of skill, target, and optional pinned version.' },
+  { at: 'skills/skills.service.ts#deleteAttachment', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Deletes one skill_attachment row scoped by (id, owner_id).' },
 ];
 
 export interface TriggerWriteSource {

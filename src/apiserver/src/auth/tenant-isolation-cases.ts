@@ -1238,6 +1238,30 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'the managed namespace (managed-runners/kubernetes-backend.ts:228), and a volume another mapping records is refused '
     + '(managed-runners/managed-runner-manager.ts:1460) — all of it, and a member\'s 403 with nothing written, sent over HTTP '
     + 'in managed-runners/managed-runner-volume-switch.pg.spec.ts',
+  'GET /skills/:id':
+    'queried strictly by (id, ownerId) in skills/skills.service.ts:218; another account\'s skill answers 404 (covered in skills/skills.pg.spec.ts)',
+  'PATCH /skills/:id':
+    'read and updated strictly by (id, ownerId) in skills/skills.service.ts:338; another account\'s skill answers 404 with nothing written (covered in skills/skills.pg.spec.ts)',
+  'DELETE /skills/:id':
+    'archived or permanently deleted strictly by (id, ownerId) in skills/skills.service.ts:376; another account\'s skill answers 404 with nothing written (covered in skills/skills.pg.spec.ts)',
+  'GET /skills/:id/versions':
+    'skill ownership verified by (id, ownerId) and versions filtered by (skillId, ownerId) in skills/skills.service.ts:401; another account\'s skill answers 404 (covered in skills/skills.pg.spec.ts)',
+  'POST /skills/:id/versions':
+    'skill locked FOR UPDATE by (id, ownerId) and composite (skill_id, owner_id) FK enforced in skills/skills.service.ts:465; another account\'s skill answers 404 with nothing written (covered in skills/skills.pg.spec.ts)',
+  'GET /skills/:id/versions/:versionId':
+    'queried strictly by (id: versionId, skillId: id, ownerId) in skills/skills.service.ts:416; cross-account or cross-skill ids answer 404 (covered in skills/skills.pg.spec.ts)',
+  'GET /skills/:id/versions/:versionId/file':
+    'queried strictly by (versionId, relPath, ownerId, version.skillId) in skills/skills.service.ts:425; cross-account or cross-skill ids answer 404 (covered in skills/skills.pg.spec.ts)',
+  'POST /skills/:id/rollback':
+    'skill locked FOR UPDATE by (id, ownerId) and target version queried by (skillId, ownerId) in skills/skills.service.ts:549; another account\'s skill or version answers 404 with nothing written (covered in skills/skills.pg.spec.ts)',
+  'GET /skills/:id/attachments':
+    'skill verified by (id, ownerId) and attachments filtered by (skillId, ownerId) in skills/skills.service.ts:646; another account\'s skill answers 404 (covered in skills/skills.pg.spec.ts)',
+  'POST /skills/:id/attachments':
+    'skill, target, and optional pinnedVersion verified under ownerId in skills/skills.service.ts:672 plus composite (skill_id, owner_id) FK; another account\'s ids answer 404 with nothing written (covered in skills/skills.pg.spec.ts)',
+  'PATCH /skills/attachments/:attachmentId':
+    'attachment and optional pinnedVersion verified under ownerId in skills/skills.service.ts:724; another account\'s attachment or version answers 404 with nothing written (covered in skills/skills.pg.spec.ts)',
+  'DELETE /skills/attachments/:attachmentId':
+    'deleted strictly by (id, ownerId) in skills/skills.service.ts:761; another account\'s attachment answers 404 with nothing written (covered in skills/skills.pg.spec.ts)',
 };
 
 // ── Ids a request carries in its body or query ────────────────────────────────────────────────────
@@ -1830,4 +1854,22 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /projects/:id/landings/candidates body taskIds':
     'queried strictly under (id, ownerId, projectId) after verifying project ownership '
     + '(projects/landing-candidate.service.ts:310); another account\'s taskId answers 404 with nothing written',
+  'GET /skills/effective query projectId':
+    'filters only the caller\'s own skill_attachment rows (where ownerId = caller); another account\'s projectId matches zero rows (skills/skills.service.ts:776; covered in skills/skills.pg.spec.ts)',
+  'GET /skills/effective query workspaceId':
+    'filters only the caller\'s own skill_attachment rows (where ownerId = caller); another account\'s workspaceId matches zero rows (skills/skills.service.ts:776; covered in skills/skills.pg.spec.ts)',
+  'GET /skills/effective query agentId':
+    'filters only the caller\'s own skill_attachment rows (where ownerId = caller); another account\'s agentId matches zero rows (skills/skills.service.ts:776; covered in skills/skills.pg.spec.ts)',
+  'GET /skills/attachments query skillId':
+    'skill verified by (id, ownerId) before listing attachments filtered by ownerId; another account\'s skillId answers 404 (skills/skills.service.ts:646; covered in skills/skills.pg.spec.ts)',
+  'GET /skills/attachments query targetId':
+    'filters only the caller\'s own skill_attachment rows (where ownerId = caller); another account\'s targetId matches zero rows (skills/skills.service.ts:646; covered in skills/skills.pg.spec.ts)',
+  'POST /skills/:id/rollback body versionId':
+    'queried strictly by (id: versionId, skillId, ownerId) under the skill FOR UPDATE lock; another account\'s or another skill\'s versionId answers 404 with nothing written (skills/skills.service.ts:549; covered in skills/skills.pg.spec.ts)',
+  'POST /skills/:id/attachments body targetId':
+    'verified against the caller\'s own user/agent/workspace/project before writing; another account\'s targetId answers 404 with nothing written (skills/skills.service.ts:894; covered in skills/skills.pg.spec.ts)',
+  'POST /skills/:id/attachments body pinnedVersionId':
+    'verified by (id: pinnedVersionId, skillId, ownerId) plus composite (pinned_version_id, skill_id, owner_id) FK; another account\'s or another skill\'s version answers 404 with nothing written (skills/skills.service.ts:672; covered in skills/skills.pg.spec.ts)',
+  'PATCH /skills/attachments/:attachmentId body pinnedVersionId':
+    'verified by (id: pinnedVersionId, skillId, ownerId) inside the update transaction plus composite FK; another account\'s or another skill\'s version answers 404 with nothing written (skills/skills.service.ts:724; covered in skills/skills.pg.spec.ts)',
 };

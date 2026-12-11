@@ -6162,3 +6162,146 @@ export interface SubmitLandingCandidateResponse {
   sourceCommits: Array<{ taskId?: string; sha: string; ref: string }>;
   note?: string;
 }
+
+// ── Orbit Skills Library ──────────────────────────────────────────────────────
+
+export const SKILL_ATTACHMENT_TARGET_KINDS = ['ACCOUNT', 'AGENT', 'WORKSPACE', 'PROJECT'] as const;
+export type SkillAttachmentTargetKind = (typeof SKILL_ATTACHMENT_TARGET_KINDS)[number];
+
+export type SkillCompatWarningCode =
+  | 'MISSING_FRONTMATTER'
+  | 'INVALID_FRONTMATTER'
+  | 'MISSING_NAME'
+  | 'MISSING_DESCRIPTION'
+  | 'CLAUDE_ONLY_KEY';
+
+export interface SkillCompatWarningDto {
+  code: SkillCompatWarningCode;
+  key?: string;
+  message: string;
+}
+
+export interface SkillFileInputDto {
+  relPath: string;
+  /** UTF-8 file content (mutually exclusive with `contentBase64`). */
+  content?: string;
+  /** Base64-encoded binary file content (mutually exclusive with `content`). */
+  contentBase64?: string;
+  mimeType?: string;
+  executable?: boolean;
+}
+
+export interface SkillVersionFileDto {
+  relPath: string;
+  sha256: string;
+  sizeBytes: number;
+  mimeType: string;
+  executable: boolean;
+}
+
+export interface SkillVersionSummaryDto {
+  id: string;
+  skillId: string;
+  versionNum: number;
+  manifestSha256: string;
+  totalBytes: number;
+  fileCount: number;
+  frontmatter: Record<string, unknown>;
+  compatWarnings: SkillCompatWarningDto[];
+  summary: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+}
+
+export interface SkillVersionDetailDto extends SkillVersionSummaryDto {
+  files: SkillVersionFileDto[];
+}
+
+export interface SkillAttachmentDto {
+  id: string;
+  skillId: string;
+  targetKind: SkillAttachmentTargetKind;
+  targetId: string;
+  enabled: boolean;
+  pinnedVersionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SkillSummaryDto {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  currentVersionId: string | null;
+  currentVersion: SkillVersionSummaryDto | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface SkillDetailDto extends Omit<SkillSummaryDto, 'currentVersion'> {
+  currentVersion: SkillVersionDetailDto | null;
+  attachments: SkillAttachmentDto[];
+}
+
+export interface CreateSkillBody {
+  slug: string;
+  name?: string;
+  description?: string | null;
+  files?: SkillFileInputDto[];
+  summary?: string;
+}
+
+export interface UpdateSkillBody {
+  slug?: string;
+  name?: string;
+  description?: string | null;
+  archived?: boolean;
+}
+
+export interface PublishSkillVersionBody {
+  files: SkillFileInputDto[];
+  summary?: string;
+}
+
+export interface RollbackSkillBody {
+  versionId?: string;
+  versionNum?: number;
+  summary?: string;
+}
+
+export interface UpsertSkillAttachmentBody {
+  targetKind: SkillAttachmentTargetKind;
+  targetId?: string;
+  enabled?: boolean;
+  pinnedVersionId?: string | null;
+}
+
+export interface UpdateSkillAttachmentBody {
+  enabled?: boolean;
+  pinnedVersionId?: string | null;
+}
+
+export interface ResolvedSkillDto {
+  skillId: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  versionId: string;
+  versionNum: number;
+  manifestSha256: string;
+  totalBytes: number;
+  fileCount: number;
+  frontmatter: Record<string, unknown>;
+  compatWarnings: SkillCompatWarningDto[];
+  source: SkillAttachmentTargetKind;
+  targetId: string;
+  skillAttachmentId: string;
+  pinnedVersionId: string | null;
+  files: SkillVersionFileDto[];
+}
+
+export interface EffectiveSkillsResponse {
+  skills: ResolvedSkillDto[];
+}

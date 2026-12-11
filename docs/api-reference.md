@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 622 |
+| `user` | 638 |
 | `admin` | 45 |
 | `runner` | 281 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1000** |
+| **Total** | **1016** |
 
 ## Public routes
 
@@ -635,6 +635,22 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/share-links` | body `ShareDriveFileDto` | `ShareLinksController.shareDriveFile` |
 | `DELETE` | `/api/share-links/:id` | path `id` | `ShareLinksController.turnOff` |
 | `POST` | `/api/share-links/turn-off` | body `TurnOffShareLinksDto` | `ShareLinksController.turnOffMany` |
+| `GET` | `/api/skills` | query `includeArchived`, `q` | `SkillsController.list` |
+| `POST` | `/api/skills` | body `CreateSkillDto` | `SkillsController.create` |
+| `DELETE` | `/api/skills/:id` | path `id`; query `permanent` | `SkillsController.remove` |
+| `GET` | `/api/skills/:id` | path `id` | `SkillsController.get` |
+| `PATCH` | `/api/skills/:id` | body `UpdateSkillDto`; path `id` | `SkillsController.update` |
+| `GET` | `/api/skills/:id/attachments` | path `id` | `SkillsController.listSkillAttachments` |
+| `POST` | `/api/skills/:id/attachments` | body `UpsertSkillAttachmentDto`; path `id` | `SkillsController.upsertAttachment` |
+| `POST` | `/api/skills/:id/rollback` | body `RollbackSkillDto`; path `id` | `SkillsController.rollback` |
+| `GET` | `/api/skills/:id/versions` | path `id` | `SkillsController.listVersions` |
+| `POST` | `/api/skills/:id/versions` | body `PublishSkillVersionDto`; path `id` | `SkillsController.publishVersion` |
+| `GET` | `/api/skills/:id/versions/:versionId` | path `id`, `versionId` | `SkillsController.getVersion` |
+| `GET` | `/api/skills/:id/versions/:versionId/file` | path `id`, `versionId`; query `path` | `SkillsController.readVersionFile` |
+| `GET` | `/api/skills/attachments` | query `skillId`, `targetId`, `targetKind` | `SkillsController.listAttachments` |
+| `DELETE` | `/api/skills/attachments/:attachmentId` | path `attachmentId` | `SkillsController.deleteAttachment` |
+| `PATCH` | `/api/skills/attachments/:attachmentId` | body `UpdateSkillAttachmentDto`; path `attachmentId` | `SkillsController.updateAttachment` |
+| `GET` | `/api/skills/effective` | query `agentId`, `projectId`, `workspaceId` | `SkillsController.effective` |
 | `GET` | `/api/task-lists` | — | `TaskListsController.list` |
 | `POST` | `/api/task-lists` | body `CreateTaskListDto` | `TaskListsController.create` |
 | `DELETE` | `/api/task-lists/:id` | path `id` | `TaskListsController.remove` |

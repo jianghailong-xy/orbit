@@ -61,6 +61,7 @@ import { ScheduleRunsModule } from './schedules/schedule-runs.module';
 import { SchedulesModule } from './schedules/schedules.module';
 import { ScheduleDoorsModule } from './schedules/schedule-doors.module';
 import { ConditionsModule } from './conditions/conditions.module';
+import { SkillsModule } from './skills/skills.module';
 
 @Module({
   imports: [
@@ -140,6 +141,8 @@ import { ConditionsModule } from './conditions/conditions.module';
     ScheduleDoorsModule,
     // Conditions (docs/condition-triggers-design.md): the silence worker and the owner's read.
     ConditionsModule,
+    // Orbit Skills Library: versioned skills backed by FileBlob/FileStore and scoped attachments.
+    SkillsModule,
   ],
   // Registered here rather than in main.ts (where WorkspaceAliasInterceptor is) because it needs
   // PrismaService injected, which only the DI container can provide.
