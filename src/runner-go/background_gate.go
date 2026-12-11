@@ -16,10 +16,10 @@ import (
 // one place that says it: bgJobService.handle's `run`, which every engine's bg_run and a shell that reaches
 // the socket by itself all come through.
 //
-//	Plan, Don't Ask      refused, with what to do instead
-//	Default, Accept Edits a card, showing what would run
-//	Auto, Bypass         started
-//	DeepSeek Harness Auto started if it is routine (dshAutoRoutineEscalation), otherwise a card
+//	Plan, Don't Ask                             refused, with what to do instead
+//	Default, Accept Edits                       a card, showing what would run
+//	Bypass, Auto (Claude/Codex/Kimi/OpenCode)   started
+//	Auto (DSH/Cursor/Grok/Antigravity)          started if routine (routineInAuto), otherwise a card
 //
 // A card can take longer than this door or an engine's tool call can stay open (bgSocketTimeout, and the
 // call deadlines of envMCPCallTimeout), so a job in front of a person does not hold the call. It is
@@ -90,17 +90,22 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 	case "bypassPermissions":
 		return bgGateVerdict{}
 	case "auto", "":
-		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). DeepSeek Harness
-		// keeps a file sandbox in Auto, and a job outside it is an escalation, judged by Auto's own rule.
-		return bgGateVerdict{ask: s.engine == providerDsh && !s.routineOnDsh(spec)}
+		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). Engines judged by
+		// Orbit's routine rule (DSH, Cursor, Grok, Antigravity) apply the same rule to background jobs.
+		switch s.engine {
+		case providerDsh, providerCursor, providerGrok, providerAntigravity:
+			return bgGateVerdict{ask: !s.routineInAuto(spec)}
+		default:
+			return bgGateVerdict{}
+		}
 	}
 	return bgGateVerdict{ask: true}
 }
 
-// routineOnDsh applies Auto's rule for one sandbox escalation to a job. The rule reads a command line, so a
+// routineInAuto applies Auto's routine rule to a job. The rule reads a command line, so a
 // request that also sets variables is not routine: LD_PRELOAD or BASH_ENV change what that line does. The
 // session's other directories (its uploads) count as the workspace does, as they do inside the session.
-func (s *bgJobService) routineOnDsh(spec bgJobSpec) bool {
+func (s *bgJobService) routineInAuto(spec bgJobSpec) bool {
 	if s.requestSetsEnv(spec) {
 		return false
 	}

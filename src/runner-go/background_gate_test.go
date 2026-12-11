@@ -611,6 +611,84 @@ func TestBgGateDshAutoAsksUnlessRoutine(t *testing.T) {
 	}
 }
 
+// Auto applies routineInAuto consistently across DSH, Cursor, Grok, and Antigravity while leaving
+// Codex, Claude, Kimi, and OpenCode unchanged and keeping the approval card's runsOn text intact.
+func TestBgGateAutoRoutineAcrossAllEngines(t *testing.T) {
+	shortGateWait(t)
+	const wantRunsOn = "the Orbit runner, as a background job, outside this engine's sandbox"
+
+	engines := []struct {
+		engine       string
+		routineGated bool
+	}{
+		{engine: providerDsh, routineGated: true},
+		{engine: providerCursor, routineGated: true},
+		{engine: providerGrok, routineGated: true},
+		{engine: providerAntigravity, routineGated: true},
+		{engine: providerCodex, routineGated: false},
+		{engine: providerClaude, routineGated: false},
+		{engine: providerKimi, routineGated: false},
+		{engine: providerOpenCode, routineGated: false},
+	}
+
+	cases := []struct {
+		name    string
+		args    map[string]interface{}
+		nonRout bool
+	}{
+		{
+			name: "routine",
+			args: map[string]interface{}{"command": "echo ok", "kind": bgKindJob},
+		},
+		{
+			name:    "non-routine",
+			args:    map[string]interface{}{"command": "git push", "kind": bgKindJob},
+			nonRout: true,
+		},
+		{
+			name:    "routine-with-LD_PRELOAD",
+			args:    map[string]interface{}{"command": "echo ok", "kind": bgKindJob, "env": map[string]interface{}{"LD_PRELOAD": "/tmp/orbit-probe.so"}},
+			nonRout: true,
+		},
+	}
+
+	for _, eng := range engines {
+		for _, tc := range cases {
+			t.Run(eng.engine+"/"+tc.name, func(t *testing.T) {
+				f := newGateFixture(t, "auto")
+				f.svc.engine = eng.engine
+
+				status, err := f.run(tc.args)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				wantAsk := eng.routineGated && tc.nonRout
+				cards := f.cards.cards()
+				if wantAsk {
+					if status.Status != bgStatusWaitingForOwner {
+						t.Fatalf("status = %q, want %q", status.Status, bgStatusWaitingForOwner)
+					}
+					if len(cards) != 1 {
+						t.Fatalf("cards = %d, want 1", len(cards))
+					}
+					input, _ := cards[0]["input"].(map[string]interface{})
+					if got := fmt.Sprint(input["runsOn"]); got != wantRunsOn {
+						t.Fatalf("runsOn = %q, want %q", got, wantRunsOn)
+					}
+				} else {
+					if status.Status == bgStatusWaitingForOwner {
+						t.Fatalf("unexpectedly asked for owner approval: %+v", status)
+					}
+					if len(cards) != 0 {
+						t.Fatalf("unexpectedly filed %d card(s): %+v", len(cards), cards)
+					}
+				}
+			})
+		}
+	}
+}
+
 // The mode is read at each call: a person may switch it during the session, either way.
 func TestBgGateReadsTheModeAtEachCall(t *testing.T) {
 	shortGateWait(t)

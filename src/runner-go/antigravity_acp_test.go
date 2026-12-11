@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,7 +29,7 @@ func TestAntigravityACPModeMapping(t *testing.T) {
 		"dontAsk":           "default",
 		"acceptEdits":       "accept-edits",
 		"plan":              "plan",
-		"auto":              "auto",
+		"auto":              "accept-edits",
 		"bypassPermissions": "",
 	}
 	for in, want := range cases {
@@ -235,7 +236,7 @@ func TestAntigravityACPHandlePermissionRequestAutoAllowsOrbitMCP(t *testing.T) {
 	}
 }
 
-func TestAntigravityACPApplySessionConfigAutoFallbackEmitsNoticeOnce(t *testing.T) {
+func TestAntigravityACPApplySessionConfigAutoUsesAcceptEdits(t *testing.T) {
 	var modes []string
 	client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
 		if msg.Method == "session/set_mode" {
@@ -244,40 +245,364 @@ func TestAntigravityACPApplySessionConfigAutoFallbackEmitsNoticeOnce(t *testing.
 			}
 			_ = json.Unmarshal(msg.Params, &p)
 			modes = append(modes, p.ModeID)
-			if p.ModeID == "auto" {
-				return nil, &agyACPRPCError{Code: -32602, Message: "Auto mode is not available: it needs the OS terminal sandbox"}
-			}
 		}
 		return map[string]interface{}{}, nil
 	})
-	var notices []map[string]interface{}
+	var sysEvents []map[string]interface{}
 	d := &agyACPDriver{
 		ctx:       context.Background(),
-		job:       &ClaimedSession{SessionID: "s-fallback", Agent: AgentExecConfig{PermissionMode: "auto"}},
+		job:       &ClaimedSession{SessionID: "s-auto-mode", Agent: AgentExecConfig{PermissionMode: "auto"}},
 		client:    client,
 		sessionID: "acp-s1",
 		emit: func(kind string, payload map[string]interface{}) {
-			if kind == evSystem && payload["noticeKind"] == "antigravity-auto-unavailable" {
-				notices = append(notices, payload)
+			if kind == evSystem {
+				sysEvents = append(sysEvents, payload)
 			}
 		},
 	}
 
 	if err := d.applySessionConfig(context.Background()); err != nil {
-		t.Fatalf("first applySessionConfig: %v", err)
+		t.Fatalf("applySessionConfig: %v", err)
 	}
-	if err := d.applySessionConfig(context.Background()); err != nil {
-		t.Fatalf("second applySessionConfig: %v", err)
+	if len(modes) != 1 || modes[0] != "accept-edits" {
+		t.Fatalf("set_mode sequence = %v, want [accept-edits]", modes)
 	}
-	if len(modes) != 4 || modes[0] != "auto" || modes[1] != "default" {
-		t.Fatalf("set_mode sequence = %v, want auto->default twice", modes)
+	if len(sysEvents) != 0 {
+		t.Fatalf("unexpected system events for auto mode config: %+v", sysEvents)
 	}
-	if len(notices) != 1 {
-		t.Fatalf("fallback notice count = %d, want 1 (emitted once per process)", len(notices))
+}
+
+func agyACPReadPermOutcome(t *testing.T, seen <-chan agyACPRPCMessage) (outcome, optionID string) {
+	t.Helper()
+	select {
+	case msg := <-seen:
+		var resp struct {
+			Outcome struct {
+				Outcome  string `json:"outcome"`
+				OptionID string `json:"optionId"`
+			} `json:"outcome"`
+		}
+		if err := json.Unmarshal(msg.Result, &resp); err != nil {
+			t.Fatalf("unmarshal permission response: %v", err)
+		}
+		return resp.Outcome.Outcome, resp.Outcome.OptionID
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for permission response")
+		return "", ""
 	}
-	if text, _ := notices[0]["notice"].(string); !strings.Contains(text, "Default mode") || !strings.Contains(text, "OS terminal sandbox") {
-		t.Fatalf("unexpected fallback notice: %q", text)
+}
+
+func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
+	base := t.TempDir()
+	workDir := filepath.Join(base, "work")
+	uploads := filepath.Join(base, "uploads")
+	outside := filepath.Join(base, "outside")
+	for _, dir := range []string{workDir, uploads, outside} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	options := []interface{}{
+		map[string]interface{}{"optionId": "allow-1", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "deny-1", "kind": "reject_once"},
+	}
+
+	newEnv := func(t *testing.T, disallowed []string) (*agyACPDriver, chan agyACPRPCMessage, chan map[string]interface{}, *[]agyACPTestEvent, *sync.Mutex) {
+		t.Helper()
+		client, seen := newMockAgyACPClient(t, nil)
+		asked := make(chan map[string]interface{}, 8)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/approvals") && r.Method == http.MethodPost:
+				var body map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				asked <- body
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": "appr-1"})
+			case strings.Contains(r.URL.Path, "/approvals/") && r.Method == http.MethodGet:
+				_ = json.NewEncoder(w).Encode(ApprovalDecisionResponse{ID: "appr-1", Status: "ALLOWED"})
+			default:
+				_, _ = w.Write([]byte(`{}`))
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		var evMu sync.Mutex
+		var events []agyACPTestEvent
+		d := &agyACPDriver{
+			ctx:     context.Background(),
+			t:       NewTransport(srv.URL, "tok"),
+			execDir: workDir,
+			uploads: uploads,
+			job: &ClaimedSession{
+				SessionID: "s-acp-auto",
+				Agent: AgentExecConfig{
+					PermissionMode:  "auto",
+					DisallowedTools: disallowed,
+				},
+			},
+			client: client,
+			turn:   newAgyACPActiveTurn(context.Background(), "t1", "req-1"),
+			emit: func(kind string, payload map[string]interface{}) {
+				evMu.Lock()
+				events = append(events, agyACPTestEvent{turnID: "t1", kind: kind, payload: payload})
+				evMu.Unlock()
+			},
+		}
+		return d, seen, asked, &events, &evMu
+	}
+
+	t.Run("routine git status allowed without card", func(t *testing.T) {
+		d, seen, asked, events, evMu := newEnv(t, nil)
+		d.handlePermissionRequest(agyACPPermReq{
+			id: 1,
+			params: map[string]interface{}{
+				"toolCall": map[string]interface{}{
+					"toolCallId": "tc-git-status",
+					"name":       "run_command",
+					"rawInput":   map[string]interface{}{"CommandLine": "git status"},
+				},
+				"options": options,
+			},
+		})
+		outcome, opt := agyACPReadPermOutcome(t, seen)
+		if outcome != "selected" || opt != "allow-1" {
+			t.Fatalf("outcome = (%q, %q), want (selected, allow-1)", outcome, opt)
+		}
+		if len(asked) != 0 {
+			t.Fatalf("unexpected approval card filed for git status: %d", len(asked))
+		}
+		evMu.Lock()
+		gotEvents := append([]agyACPTestEvent(nil), (*events)...)
+		evMu.Unlock()
+		if len(gotEvents) != 1 {
+			t.Fatalf("events = %+v, want 1 permission_auto_allowed event", gotEvents)
+		}
+		p := gotEvents[0].payload
+		if gotEvents[0].kind != evSystem || p["subtype"] != "permission_auto_allowed" ||
+			p["provider"] != providerAntigravity || p["toolUseId"] != "tc-git-status" ||
+			p["name"] != "Bash" || firstString(p, "reason") == "" {
+			t.Fatalf("unexpected auto-allow event shape: %+v", gotEvents[0])
+		}
+	})
+
+	t.Run("routine command referencing uploads allowed without card", func(t *testing.T) {
+		d, seen, asked, _, _ := newEnv(t, nil)
+		d.handlePermissionRequest(agyACPPermReq{
+			id: 2,
+			params: map[string]interface{}{
+				"toolCall": map[string]interface{}{
+					"toolCallId": "tc-cp-uploads",
+					"name":       "run_command",
+					"rawInput":   map[string]interface{}{"CommandLine": "cp report.txt " + filepath.Join(uploads, "report.txt")},
+				},
+				"options": options,
+			},
+		})
+		outcome, opt := agyACPReadPermOutcome(t, seen)
+		if outcome != "selected" || opt != "allow-1" {
+			t.Fatalf("outcome = (%q, %q), want (selected, allow-1)", outcome, opt)
+		}
+		if len(asked) != 0 {
+			t.Fatalf("unexpected approval card filed for uploads copy: %d", len(asked))
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		toolCall map[string]interface{}
+		wantTool string
+	}{
+		{
+			name: "git push files card",
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-git-push",
+				"name":       "run_command",
+				"rawInput":   map[string]interface{}{"CommandLine": "git push origin main"},
+			},
+			wantTool: "Bash",
+		},
+		{
+			name: "docker files card",
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-docker",
+				"name":       "run_command",
+				"rawInput":   map[string]interface{}{"CommandLine": "docker ps"},
+			},
+			wantTool: "Bash",
+		},
+		{
+			name: "outside-workspace write files card",
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-outside-write",
+				"name":       "write_file",
+				"rawInput":   map[string]interface{}{"Path": filepath.Join(outside, "escape.txt"), "Content": "nope"},
+			},
+			wantTool: "Write",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, seen, asked, events, evMu := newEnv(t, nil)
+			d.handlePermissionRequest(agyACPPermReq{
+				id: 3,
+				params: map[string]interface{}{
+					"toolCall": tc.toolCall,
+					"options":  options,
+				},
+			})
+			select {
+			case card := <-asked:
+				if card["toolName"] != tc.wantTool {
+					t.Fatalf("card toolName = %v, want %q", card["toolName"], tc.wantTool)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("expected approval card for %s", tc.name)
+			}
+			outcome, opt := agyACPReadPermOutcome(t, seen)
+			if outcome != "selected" || opt != "allow-1" {
+				t.Fatalf("outcome after card approval = (%q, %q), want (selected, allow-1)", outcome, opt)
+			}
+			evMu.Lock()
+			gotEvents := append([]agyACPTestEvent(nil), (*events)...)
+			evMu.Unlock()
+			for _, ev := range gotEvents {
+				if ev.payload["subtype"] == "permission_auto_allowed" {
+					t.Fatalf("carded call emitted permission_auto_allowed: %+v", ev)
+				}
+			}
+		})
+	}
+
+	t.Run("uploads edit allowed without card", func(t *testing.T) {
+		for _, tc := range []struct {
+			rawName  string
+			wantName string
+			rawInput map[string]interface{}
+		}{
+			{"write_file", "Write", map[string]interface{}{"Path": filepath.Join(uploads, "report.md"), "Content": "ok"}},
+			{"edit_file", "Edit", map[string]interface{}{"Path": filepath.Join(uploads, "report.md"), "Target": "a", "Replacement": "b"}},
+		} {
+			d, seen, asked, events, evMu := newEnv(t, nil)
+			d.handlePermissionRequest(agyACPPermReq{
+				id: 4,
+				params: map[string]interface{}{
+					"toolCall": map[string]interface{}{
+						"toolCallId": "tc-uploads-" + tc.rawName,
+						"name":       tc.rawName,
+						"rawInput":   tc.rawInput,
+					},
+					"options": options,
+				},
+			})
+			outcome, opt := agyACPReadPermOutcome(t, seen)
+			if outcome != "selected" || opt != "allow-1" {
+				t.Fatalf("%s: outcome = (%q, %q), want (selected, allow-1)", tc.rawName, outcome, opt)
+			}
+			if len(asked) != 0 {
+				t.Fatalf("%s: unexpected approval card for uploads edit", tc.rawName)
+			}
+			evMu.Lock()
+			gotEvents := append([]agyACPTestEvent(nil), (*events)...)
+			evMu.Unlock()
+			if len(gotEvents) != 1 || gotEvents[0].payload["subtype"] != "permission_auto_allowed" ||
+				gotEvents[0].payload["provider"] != providerAntigravity || gotEvents[0].payload["name"] != tc.wantName {
+				t.Fatalf("%s: unexpected events: %+v", tc.rawName, gotEvents)
+			}
+		}
+	})
+
+	t.Run("drive edit allowed without card when mounted", func(t *testing.T) {
+		fakeDriveMount(t, true)
+		d, seen, asked, events, evMu := newEnv(t, nil)
+		d.handlePermissionRequest(agyACPPermReq{
+			id: 5,
+			params: map[string]interface{}{
+				"toolCall": map[string]interface{}{
+					"toolCallId": "tc-drive-write",
+					"name":       "write_file",
+					"rawInput":   map[string]interface{}{"Path": filepath.Join(driveMountPath, "notes.md"), "Content": "drive"},
+				},
+				"options": options,
+			},
+		})
+		outcome, opt := agyACPReadPermOutcome(t, seen)
+		if outcome != "selected" || opt != "allow-1" {
+			t.Fatalf("drive write outcome = (%q, %q), want (selected, allow-1)", outcome, opt)
+		}
+		if len(asked) != 0 {
+			t.Fatalf("unexpected approval card for drive write")
+		}
+		evMu.Lock()
+		gotEvents := append([]agyACPTestEvent(nil), (*events)...)
+		evMu.Unlock()
+		if len(gotEvents) != 1 || gotEvents[0].payload["subtype"] != "permission_auto_allowed" || gotEvents[0].payload["name"] != "Write" {
+			t.Fatalf("drive write events = %+v", gotEvents)
+		}
+	})
+
+	t.Run("disallowed tools win over Auto and uploads allow", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			disallowed []string
+			toolCall   map[string]interface{}
+		}{
+			{
+				name:       "disallowed routine bash command",
+				disallowed: []string{"Bash(git status:*)"},
+				toolCall: map[string]interface{}{
+					"toolCallId": "tc-deny-git",
+					"name":       "run_command",
+					"rawInput":   map[string]interface{}{"CommandLine": "git status"},
+				},
+			},
+			{
+				name:       "disallowed uploads write",
+				disallowed: []string{"Write"},
+				toolCall: map[string]interface{}{
+					"toolCallId": "tc-deny-write",
+					"name":       "write_file",
+					"rawInput":   map[string]interface{}{"Path": filepath.Join(uploads, "blocked.txt"), "Content": "x"},
+				},
+			},
+			{
+				name:       "disallowed orbit mcp tool",
+				disallowed: []string{"mcp__orbit__agent_list"},
+				toolCall: map[string]interface{}{
+					"toolCallId": "tc-deny-mcp",
+					"name":       "call_mcp_tool",
+					"rawInput":   map[string]interface{}{"ServerName": "orbit", "ToolName": "agent_list", "Arguments": map[string]interface{}{}},
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				d, seen, asked, events, evMu := newEnv(t, tc.disallowed)
+				d.handlePermissionRequest(agyACPPermReq{
+					id: 6,
+					params: map[string]interface{}{
+						"toolCall": tc.toolCall,
+						"options":  options,
+					},
+				})
+				outcome, opt := agyACPReadPermOutcome(t, seen)
+				if outcome != "selected" || opt != "deny-1" {
+					t.Fatalf("%s: outcome = (%q, %q), want (selected, deny-1)", tc.name, outcome, opt)
+				}
+				if len(asked) != 0 {
+					t.Fatalf("%s: disallowed tool must not file an approval card", tc.name)
+				}
+				evMu.Lock()
+				gotEvents := append([]agyACPTestEvent(nil), (*events)...)
+				evMu.Unlock()
+				if len(gotEvents) != 1 || gotEvents[0].payload["subtype"] != "permission_denied" {
+					t.Fatalf("%s: events = %+v, want single permission_denied", tc.name, gotEvents)
+				}
+				toolID := firstString(tc.toolCall, "toolCallId")
+				if d.turn.refusedTools[toolID] == "" {
+					t.Fatalf("%s: expected refusedTools[%q] to be recorded", tc.name, toolID)
+				}
+			})
+		}
+	})
 }
 
 // ── Real `agy acp` end-to-end integration tests ──────────────────────────────────────────────────
@@ -1082,6 +1407,291 @@ func TestAntigravityACPRealMidTurnSteerAfterToolCallWithUsage(t *testing.T) {
 	if c3.TurnID != "t2" || c3.Status != stSucceeded || !strings.Contains(c3.Result, "Follow-up turn works.") {
 		t.Fatalf("follow-up completion = %+v, want t2 succeeded", c3)
 	}
+}
+
+func initLinkedGitWorktreeForTest(t *testing.T, base string) (mainRepo, wtDir string) {
+	t.Helper()
+	mainRepo = filepath.Join(base, "main-repo")
+	wtDir = filepath.Join(base, "linked-worktree")
+	if err := os.MkdirAll(mainRepo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(out))
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit(mainRepo, "init")
+	runGit(mainRepo, "config", "user.email", "orbit-test@example.com")
+	runGit(mainRepo, "config", "user.name", "Orbit Test")
+	if err := os.WriteFile(filepath.Join(mainRepo, "README.md"), []byte("seed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(mainRepo, "add", "README.md")
+	runGit(mainRepo, "commit", "-m", "initial commit")
+	runGit(mainRepo, "worktree", "add", "-b", "feat/auto-worktree", wtDir)
+
+	info, err := os.Stat(filepath.Join(wtDir, ".git"))
+	if err != nil || info.IsDir() {
+		t.Fatalf("expected linked worktree .git to be a regular file, stat=(%v, %v)", info, err)
+	}
+	return mainRepo, wtDir
+}
+
+func findHostAntigravityGoogleToken() ([]byte, bool) {
+	candidates := []string{antigravityGoogleTokenPath()}
+	if root, err := accountSlotsDir(antigravityAccountKind); err == nil {
+		if entries, err := os.ReadDir(root); err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					candidates = append(candidates, antigravityTokenFile(filepath.Join(root, e.Name())))
+				}
+			}
+		}
+	}
+	for _, p := range candidates {
+		body, err := os.ReadFile(p)
+		if err == nil && len(bytes.TrimSpace(body)) > 0 {
+			return body, true
+		}
+	}
+	return nil, false
+}
+
+func TestAntigravityACPRealAutoLinkedWorktreeGitCommit(t *testing.T) {
+	t.Run("api_key", func(t *testing.T) {
+		var (
+			mu        sync.Mutex
+			mainCalls int
+			notePath  string
+		)
+		h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.ReadAll(r.Body)
+			if strings.Contains(r.URL.Path, "lite") {
+				writeGeminiSSE(w, r, map[string]interface{}{
+					"candidates": []map[string]interface{}{{
+						"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Worktree"}}},
+						"finishReason": "STOP",
+					}},
+				})
+				return
+			}
+			mu.Lock()
+			mainCalls++
+			call := mainCalls
+			mu.Unlock()
+			switch call {
+			case 1:
+				writeGeminiSSE(w, r, map[string]interface{}{
+					"candidates": []map[string]interface{}{{
+						"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+							{"functionCall": map[string]interface{}{"name": "write_file", "args": map[string]interface{}{
+								"Path":    notePath,
+								"Content": "hello linked worktree\n",
+							}}},
+						}},
+						"finishReason": "STOP",
+					}},
+					"usageMetadata": map[string]interface{}{"promptTokenCount": 50, "candidatesTokenCount": 10, "totalTokenCount": 60},
+				})
+			case 2:
+				writeGeminiSSE(w, r, map[string]interface{}{
+					"candidates": []map[string]interface{}{{
+						"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+							{"functionCall": map[string]interface{}{"name": "run_command", "args": map[string]interface{}{
+								"CommandLine": "git status", "WaitMsBeforeAsync": 5000, "toolSummary": "Git status",
+							}}},
+						}},
+						"finishReason": "STOP",
+					}},
+					"usageMetadata": map[string]interface{}{"promptTokenCount": 60, "candidatesTokenCount": 10, "totalTokenCount": 70},
+				})
+			case 3:
+				writeGeminiSSE(w, r, map[string]interface{}{
+					"candidates": []map[string]interface{}{{
+						"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+							{"functionCall": map[string]interface{}{"name": "run_command", "args": map[string]interface{}{
+								"CommandLine": `git add note.txt && git commit -m "worktree commit"`, "WaitMsBeforeAsync": 5000, "toolSummary": "Git commit",
+							}}},
+						}},
+						"finishReason": "STOP",
+					}},
+					"usageMetadata": map[string]interface{}{"promptTokenCount": 70, "candidatesTokenCount": 12, "totalTokenCount": 82},
+				})
+			default:
+				writeGeminiSSE(w, r, map[string]interface{}{
+					"candidates": []map[string]interface{}{{
+						"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Linked worktree commit succeeded."}}},
+						"finishReason": "STOP",
+					}},
+					"usageMetadata": map[string]interface{}{"promptTokenCount": 80, "candidatesTokenCount": 10, "totalTokenCount": 90},
+				})
+			}
+		})
+
+		_, wtDir := initLinkedGitWorktreeForTest(t, h.dir)
+		h.execDir = wtDir
+		notePath = filepath.Join(wtDir, "note.txt")
+
+		_, _ = h.start(h.job("acp-auto-wt-apikey", "auto", ""))
+		h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Write note.txt, check git status, and commit it."}
+
+		c := h.nextCompletion(30 * time.Second)
+		if c.TurnID != "t1" || c.Status != stSucceeded {
+			t.Fatalf("turn completion = %+v, want t1 succeeded; events=%+v", c, h.snapshotEvents())
+		}
+		if len(h.asked) != 0 {
+			var cards []agyACPTestApproval
+			for len(h.asked) > 0 {
+				cards = append(cards, <-h.asked)
+			}
+			t.Fatalf("expected zero approval cards in Auto mode, got %d: %+v", len(cards), cards)
+		}
+
+		autoAllowedBash := 0
+		toolResults := 0
+		for _, ev := range h.snapshotEvents() {
+			if ev.kind == evSystem && ev.payload["noticeKind"] == "antigravity-auto-unavailable" {
+				t.Fatalf("unexpected fallback notice: %+v", ev)
+			}
+			if ev.kind == evSystem && ev.payload["subtype"] == "permission_auto_allowed" &&
+				ev.payload["provider"] == providerAntigravity && ev.payload["name"] == "Bash" {
+				autoAllowedBash++
+			}
+			if ev.kind == evToolResult {
+				toolResults++
+				if isErr, _ := ev.payload["isError"].(bool); isErr {
+					t.Fatalf("tool failed on first attempt: %+v", ev)
+				}
+			}
+		}
+		if autoAllowedBash != 2 {
+			t.Fatalf("permission_auto_allowed Bash count = %d, want 2 (git status + git add && git commit); events=%+v", autoAllowedBash, h.snapshotEvents())
+		}
+		if toolResults != 3 {
+			t.Fatalf("toolResults = %d, want 3 (write_file + git status + git commit)", toolResults)
+		}
+
+		logOut, err := exec.Command("git", "-C", wtDir, "log", "-1", "--format=%s").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(logOut)) != "worktree commit" {
+			t.Fatalf("git log -1 = (%q, %v), want \"worktree commit\"", strings.TrimSpace(string(logOut)), err)
+		}
+		statusOut, err := exec.Command("git", "-C", wtDir, "status", "--porcelain").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(statusOut)) != "" {
+			t.Fatalf("git status --porcelain = (%q, %v), want clean worktree", strings.TrimSpace(string(statusOut)), err)
+		}
+	})
+
+	t.Run("google", func(t *testing.T) {
+		requireRealAgy(t)
+		token, ok := findHostAntigravityGoogleToken()
+		if !ok {
+			t.Skip("no Antigravity Google credentials available")
+		}
+
+		h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "mock Gemini endpoint must not be called in Google mode", http.StatusInternalServerError)
+		})
+		t.Setenv("GEMINI_API_KEY", "")
+		tokenDst := antigravityGoogleTokenPath()
+		if err := os.MkdirAll(filepath.Dir(tokenDst), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(tokenDst, token, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		_, wtDir := initLinkedGitWorktreeForTest(t, h.dir)
+		h.execDir = wtDir
+
+		job := &ClaimedSession{
+			SessionID: "acp-auto-wt-google",
+			Provider:  providerAntigravity,
+			Agent: AgentExecConfig{
+				Provider:       providerAntigravity,
+				PermissionMode: "auto",
+			},
+		}
+		_, _ = h.start(job)
+		h.inbox <- RunInboxResponse{
+			TurnID: "t1",
+			Kind:   "message",
+			Content: "Do these three steps in the current directory and nothing else: " +
+				"1) create note.txt containing 'hello google worktree', " +
+				"2) run `git status`, " +
+				"3) run `git add note.txt && git commit -m \"google worktree commit\"`. " +
+				"Then reply DONE.",
+		}
+
+		c := h.nextCompletion(90 * time.Second)
+		if c.Status != stSucceeded {
+			if c.Failure != nil && (c.Failure.Kind == string(failureCredentialRefused) || c.Failure.Kind == string(failureUsageLimit) || c.Failure.Kind == string(failureTransport)) {
+				t.Skipf("Antigravity Google mode unavailable in this environment (%s): %s", c.Failure.Kind, c.Error)
+			}
+			if isAuthError(c.Error) || strings.Contains(c.Error, antigravityGoogleUnreachableMessage) {
+				t.Skipf("Antigravity Google mode unavailable in this environment: %s", c.Error)
+			}
+			t.Fatalf("Google-mode turn completion = %+v, want succeeded", c)
+		}
+		if len(h.asked) != 0 {
+			var cards []agyACPTestApproval
+			for len(h.asked) > 0 {
+				cards = append(cards, <-h.asked)
+			}
+			t.Fatalf("expected zero approval cards in Google Auto mode, got %d: %+v", len(cards), cards)
+		}
+
+		autoAllowedBashIDs := map[string]bool{}
+		var bashToolIDs []string
+		sawGitStatus := false
+		sawGitCommit := false
+		for _, ev := range h.snapshotEvents() {
+			if ev.kind == evSystem && ev.payload["noticeKind"] == "antigravity-auto-unavailable" {
+				t.Fatalf("unexpected fallback notice in Google Auto mode: %+v", ev)
+			}
+			if ev.kind == evSystem && ev.payload["subtype"] == "permission_auto_allowed" &&
+				ev.payload["provider"] == providerAntigravity && ev.payload["name"] == "Bash" {
+				autoAllowedBashIDs[firstString(ev.payload, "toolUseId")] = true
+			}
+			if ev.kind == evToolUse && ev.payload["name"] == "Bash" {
+				id := firstString(ev.payload, "id")
+				bashToolIDs = append(bashToolIDs, id)
+				cmd := firstString(mapValue(ev.payload["input"]), "command")
+				if strings.Contains(cmd, "git status") {
+					sawGitStatus = true
+				}
+				if strings.Contains(cmd, "git commit") {
+					sawGitCommit = true
+				}
+			}
+			if ev.kind == evToolResult {
+				if isErr, _ := ev.payload["isError"].(bool); isErr {
+					t.Fatalf("Google-mode tool failed on first attempt: %+v", ev)
+				}
+			}
+		}
+		if !sawGitStatus || !sawGitCommit {
+			t.Fatalf("Google-mode Bash calls missing git status (%v) or git commit (%v)", sawGitStatus, sawGitCommit)
+		}
+		for _, id := range bashToolIDs {
+			if !autoAllowedBashIDs[id] {
+				t.Fatalf("Google-mode Bash tool %q was not recorded as permission_auto_allowed (autoAllowed=%v)", id, autoAllowedBashIDs)
+			}
+		}
+
+		logOut, err := exec.Command("git", "-C", wtDir, "log", "-1", "--format=%s").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(logOut)) == "initial commit" || strings.TrimSpace(string(logOut)) == "" {
+			t.Fatalf("git log -1 = (%q, %v), want new commit", strings.TrimSpace(string(logOut)), err)
+		}
+		statusOut, err := exec.Command("git", "-C", wtDir, "status", "--porcelain").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(statusOut)) != "" {
+			t.Fatalf("git status --porcelain = (%q, %v), want clean worktree", strings.TrimSpace(string(statusOut)), err)
+		}
+	})
 }
 
 func TestAntigravityACPClearsInflightOnTurnComplete(t *testing.T) {
