@@ -42,6 +42,7 @@ export interface Tenant {
   deviceToken: string;
   deviceRegistrationId: string;
   workspaceId: string;
+  machineId: string;
   /** Two permission rules of the workspace: the census reaches it under /agents and /workspaces. */
   agentRuleId: string;
   workspaceRuleId: string;
@@ -350,6 +351,12 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   ...workspaceRoutes('workspaces', (t) => t.workspaceRuleId, (t) => t.spare.workspaceId),
   // A GitHub workspace's Retry (docs/github-workspace-design.md §5.3): read by (id, the caller, not deleted), so another
   // account's id is 404 with nothing written; the owner's own workspace, which has no failed clone, is 409.
+  'GET /workspaces/:id/machines': { request: of => ({ params: { id: of.workspaceId } }) },
+  'POST /workspaces/:id/machines': { request: (of, mine) => ({ params: { id: of.workspaceId }, body: { runnerId: mine.runnerId } }) },
+  'POST /workspaces/:id/machines/reorder': { request: of => ({ params: { id: of.workspaceId }, body: { machineIds: [of.machineId] } }) },
+  'PATCH /workspaces/:id/machines/:machineId': { request: of => ({ params: { id: of.workspaceId, machineId: of.machineId }, body: {} }), nested: ['machineId'] },
+  'DELETE /workspaces/:id/machines/:machineId': { request: of => ({ params: { id: of.workspaceId, machineId: of.machineId }, body: {} }), nested: ['machineId'] },
+  'POST /workspaces/:id/machines/:machineId/clone/retry': { request: of => ({ params: { id: of.workspaceId, machineId: of.machineId }, body: {} }), nested: ['machineId'] },
   'POST /workspaces/:id/clone/retry': { request: (of) => ({ params: { id: of.workspaceId }, body: {} }) },
 
   // ── attachments ──────────────────────────────────────────────────────────────────────────────
@@ -1293,6 +1300,7 @@ const checkpointBody = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 const workspaceFieldCases = (prefix: 'agents' | 'workspaces') => ({
+  [`POST /${prefix} body runnerIds[]`]: { request: (of: Tenant) => ({ params: {}, body: { source: 'GITHUB', github: { repoId: '1' }, runnerIds: [of.runnerId] } }) },
   [`POST /${prefix} body runnerId`]: { request: (of: Tenant) => ({ params: {}, body: { name: 'census workspace', runnerId: of.runnerId } }) },
   [`POST /${prefix} body targetRunnerId`]: {
     request: (of: Tenant) => ({ params: {}, body: { name: 'census workspace', targetRunnerId: of.runnerId } }),
@@ -1351,6 +1359,8 @@ const taskFilterCases = (route: string, filters: readonly string[]) =>
   }])) as Record<string, TenantFieldCase>;
 
 export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCase>> = {
+  'POST /workspaces/:id/machines body runnerId': { request: (of, mine) => ({ params: { id: mine.workspaceId }, body: { runnerId: of.runnerId } }) },
+  'POST /workspaces/:id/machines/reorder body machineIds[]': { request: (of, mine) => ({ params: { id: mine.workspaceId }, body: { machineIds: [of.machineId] } }) },
   'POST /access-tokens body workspaceIds[]': {
     request: (of) => ({ params: {}, body: { name: 'census token', scopes: ['tasks:read'], workspaceIds: [of.workspaceId] } }),
   },

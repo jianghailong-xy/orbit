@@ -248,6 +248,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
 
     const runnerId = await runner(ownerId, `${name}-runner`);
     const workspaceId = await workspace(ownerId, runnerId, `${name}-workspace`);
+    const machine = await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId, deletedAt: null } });
     const [agentRuleId, workspaceRuleId] = [randomUUID(), randomUUID()];
     for (const id of [agentRuleId, workspaceRuleId]) {
       await db.workspacePermissionRule.create({ data: { id, workspaceId, toolName: 'Bash', ruleContent: `census ${id}` } });
@@ -826,6 +827,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       deviceRegistrationId: device.id,
       workspaceId,
       agentRuleId,
+      machineId: machine.id,
       workspaceRuleId,
       sessionId,
       evidenceSessionId,
