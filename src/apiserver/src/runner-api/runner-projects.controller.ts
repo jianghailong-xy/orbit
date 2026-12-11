@@ -183,6 +183,7 @@ export class RunnerProjectsController {
     }
     return this.receipts.run(runner.ownerId, 'PROJECT_CREATE', requestId, { sessionId: inSession ?? null, dto }, () =>
       this.createProjectOnce(runner, inSession, orchestrationToken, dto),
+      { independentlyIdempotent: !!(inSession && dto.newCoordinator && dto.approvalId && !dto.workspaceId) },
     );
   }
 
