@@ -404,12 +404,15 @@ struct SettingsMacContent: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     // Account pools has no page head on the web: its section's own title and line say it. Storage draws its
-                    // own, and its Trash the web's.
-                    if nav.page != .pools && nav.page != .storage {
+                    // own, and its Trash the web's. Access tokens draws its own, with the web's New token at its end.
+                    if nav.page != .pools && nav.page != .storage && nav.page != .accessTokens {
                         SettingsMacHead(title: nav.page.title, subtitle: nav.page.subtitle)
                     }
                     page
                 }
+                // The pages re-aligned after main's rewrite (0401c40755) take the web's line heights, as a workspace's page
+                // does, so their heads and rows sit on the web's lines.
+                .environment(\.settingsMacWebLineHeights, Self.webLineHeightPages.contains(nav.page))
                 // The web's wide pages (`settings-page--wide`: Model routing, Shared links, Access tokens, Secrets) take
                 // its 1080 column. Storage centres itself: its Trash is the web's own page, as wide as the panel.
                 .centered(columnWidth)
@@ -436,6 +439,9 @@ struct SettingsMacContent: View {
             ? MacChromeLayout.webPageTop - 10
             : MacChromeLayout.webPageTop + 5
     }
+
+    /// The Settings pages drawn with the web's line heights (`settingsMacWebLineHeights`).
+    private static let webLineHeightPages: Set<SettingsMacPage> = [.general, .profile, .github, .accessTokens]
 
     /// The width the page is centred at.
     private var columnWidth: CGFloat {
@@ -491,7 +497,10 @@ struct SettingsMacHead<Action: View>: View {
                     .frame(minHeight: webLineHeights ? 35 : nil, alignment: .leading)
                     .padding(.leading, titleLeading)
                 if !subtitle.isEmpty {
+                    // The web's 13 px line at 1.6 (20.5 pt a line): a line that wraps keeps its pitch.
                     Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                        .lineSpacing(webLineHeights ? 5 : 0)
+                        .padding(.vertical, webLineHeights ? 2.5 : 0)
                         .frame(minHeight: webLineHeights ? 21 : nil, alignment: .leading)
                 }
             }

@@ -55,11 +55,13 @@ struct SettingsMacGeneralPage: View {
     /// The page and its first writers. Apart from `body`: Xcode 26.3 could not type-check `body` as one expression
     /// (parity run 48745669206).
     private var page: some View {
+        // The web's three sections in its order, then what only the Mac has: the Model routing row closes
+        // Orchestration, and Launch at login is a Startup card of its own at the end.
         SettingsMacPageBody {
-            LaunchAtLoginMacSection()
             newSessionsSection
             translationSection
             orchestrationSection
+            LaunchAtLoginMacSection()
         }
         .settingsAnchorScroll()
         .onAppear(perform: loadPreferences)
@@ -89,47 +91,32 @@ struct SettingsMacGeneralPage: View {
         cardFreeTaskCreates = p?.cardFreeTaskAllowance ?? 8
     }
 
+    /// The web's Select options for the default mode, as `MODE_OPTIONS`.
+    private static var permissionModeOptions: [MacWebSelect<PermissionMode>.Option] {
+        AgentDefaults.permissionModes.map { MacWebSelect<PermissionMode>.Option(value: $0, label: AgentDefaults.label($0)) }
+    }
+
     @ViewBuilder
     private var newSessionsSection: some View {
         SettingsMacSection(title: "New sessions") {
             SettingsMacCard {
+                // The web's rows carry its one-line hints (`PERSONAL_SETTINGS`); the longer one is the tooltip.
                 settingRowBlock("defaultPermissionMode") {
                     SettingsMacRow(title: "Default permission mode",
-                                   description: "How much autonomy new sessions start with.",
+                                   description: SettingsMacCopy.defaultPermissionModeLine,
                                    first: true) {
-                        Picker("Default permission mode", selection: $permMode) {
-                            ForEach(AgentDefaults.permissionModes, id: \.self) {
-                                Text(AgentDefaults.label($0)).tag($0)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 200)
+                        MacWebSelect(label: "Default permission mode", options: Self.permissionModeOptions,
+                                     selection: $permMode, width: 200)
                     }
+                    .help(SettingsMacCopy.defaultPermissionModeFull)
                 }
-
-                // Route by tier and Optimize For live on Model routing under Providers: this row opens it there.
-                Button {
-                    model.openModelRouting()
-                } label: {
-                    SettingsMacRow(title: ModelRouting.title, description: ModelRouting.description) {
-                        HStack(spacing: 6) {
-                            Text(ModelRouting.rowValue(model.user?.preferences))
-                                .font(.orbitTableCell)
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                            Image(systemName: "chevron.right")
-                                .font(.orbitChevronFine)
-                                .foregroundStyle(OrbitTokens.Palette.text3)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
 
                 settingRowBlock("promptSuggestions") {
                     SettingsMacRow(title: SettingsCopy.suggestedReplies,
-                                   description: SettingsCopy.suggestedRepliesHint) {
+                                   description: SettingsMacCopy.suggestedRepliesLine) {
                         SettingsMacSwitch(label: SettingsCopy.suggestedReplies, isOn: $promptSuggestions)
                     }
+                    .help(SettingsCopy.suggestedRepliesHint)
                 }
 
                 // Prompt optimizer (board frame 1): under Suggested replies, on by default; a server
@@ -141,11 +128,7 @@ struct SettingsMacGeneralPage: View {
                             .accessibilityIdentifier(PromptOptimizerCopy.toggleIdentifier)
                     }
                     if PromptOptimizer.unavailable(model.user) {
-                        Text(PromptOptimizerCopy.unavailable)
-                            .font(.orbitLabel)
-                            .foregroundStyle(.orange)
-                            .orbitAmberNotice()
-                            .padding(.bottom, 12)
+                        SettingsMacGeneralNotice(text: PromptOptimizerCopy.unavailable)
                     }
                     if model.user?.changedBy?["promptOptimizer"] != nil {
                         SettingChangedLineView(key: "promptOptimizer")
@@ -157,9 +140,10 @@ struct SettingsMacGeneralPage: View {
 
                 settingRowBlock("recaps") {
                     SettingsMacRow(title: SettingsCopy.sessionRecaps,
-                                   description: SettingsCopy.sessionRecapsHint) {
+                                   description: SettingsMacCopy.sessionRecapsLine) {
                         SettingsMacSwitch(label: SettingsCopy.sessionRecaps, isOn: $recaps)
                     }
+                    .help(SettingsCopy.sessionRecapsHint)
                 }
             }
         }
@@ -170,7 +154,8 @@ struct SettingsMacGeneralPage: View {
         // Settings › Translation (board frames 1, 2 and 7): account-wide, written the moment it
         // changes. A server without a DeepSeek key draws it disabled with frame 2's notice.
         SettingsMacSection(title: TranslationCopy.title) {
-            VStack(alignment: .leading, spacing: 10) {
+            // The web's footnote is 8 under the card.
+            VStack(alignment: .leading, spacing: 8) {
                 SettingsMacCard {
                     VStack(alignment: .leading, spacing: 0) {
                         SettingsMacRow(title: TranslationCopy.translateConversations,
@@ -180,11 +165,7 @@ struct SettingsMacGeneralPage: View {
                                 .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
                         }
                         if SessionTranslation.unavailable(model.user) {
-                            Text(TranslationCopy.unavailable)
-                                .font(.orbitLabel)
-                                .foregroundStyle(.orange)
-                                .orbitAmberNotice()
-                                .padding(.bottom, 12)
+                            SettingsMacGeneralNotice(text: TranslationCopy.unavailable)
                         }
                         if model.user?.changedBy?["translationEnabled"] != nil {
                             SettingChangedLineView(key: "translationEnabled")
@@ -229,9 +210,13 @@ struct SettingsMacGeneralPage: View {
                 }
                 .disabled(SessionTranslation.unavailable(model.user))
 
+                // The web's `.settings-translation-footnote`: 12 px text-3 at a 19 pt line, 2 in from the card's edge.
                 Text(TranslationCopy.bilingualFootnote + " " + TranslationCopy.footnote)
-                    .font(.orbitNote)
+                    .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineSpacing(4.5)
+                    .padding(.vertical, 2.25)
+                    .padding(.horizontal, 2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -245,10 +230,11 @@ struct SettingsMacGeneralPage: View {
             SettingsMacCard {
                 settingRowBlock("enableOrchestration") {
                     SettingsMacRow(title: SettingsCopy.letSessionsOrchestrate,
-                                   description: SettingsCopy.letSessionsOrchestrateHint,
+                                   description: SettingsMacCopy.letSessionsOrchestrateLine,
                                    first: true) {
                         SettingsMacSwitch(label: SettingsCopy.letSessionsOrchestrate, isOn: $orchestration)
                     }
+                    .help(SettingsCopy.letSessionsOrchestrateHint)
                 }
 
                 settingRowBlock("cardFreeTaskCreates") {
@@ -266,6 +252,25 @@ struct SettingsMacGeneralPage: View {
                     }
                     .help(SettingsCopy.cardFreeTaskCreatesFullHint)
                 }
+
+                // Mac only, after the web's rows: Route by tier and Optimize For live on Model routing under
+                // Providers, and this row opens it there.
+                Button {
+                    model.openModelRouting()
+                } label: {
+                    SettingsMacRow(title: ModelRouting.title, description: ModelRouting.description) {
+                        HStack(spacing: 6) {
+                            Text(ModelRouting.rowValue(model.user?.preferences))
+                                .font(.orbitTableCell)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                            Image(systemName: "chevron.right")
+                                .font(.orbitChevronFine)
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -334,6 +339,41 @@ struct SettingsMacGeneralPage: View {
     private func saveCardFreeTaskCreates(_ value: Int) {
         guard (model.user?.preferences?.cardFreeTaskAllowance ?? 8) != value else { return }
         Task { await model.savePreferences(UpdatePreferencesRequest(cardFreeTaskCreates: value)) }
+    }
+}
+
+/// The web's warning colours (`--warning-bg` #FFF4E6, `--warning-border` #FFD591, Alert's warning #FFF7E6 / #FFCE7A and its
+/// #FF8800 icon), with the Following cards' dark variants.
+private enum SettingsMacNoticeInk {
+    static let background = Color(light: Color(red: 1, green: 244 / 255, blue: 230 / 255),
+                                  dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255).opacity(0.15))
+    static let border = Color(light: Color(red: 1, green: 213 / 255, blue: 145 / 255),
+                              dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255).opacity(0.38))
+    static let alertBackground = Color(light: Color(red: 1, green: 247 / 255, blue: 230 / 255),
+                                       dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255).opacity(0.15))
+    static let alertBorder = Color(light: Color(red: 1, green: 206 / 255, blue: 122 / 255),
+                                   dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255).opacity(0.38))
+    static let alertIcon = Color(red: 1, green: 136 / 255, blue: 0)
+}
+
+/// The web's `.settings-translation-notice` inside General's cards: a 12.5 px text-2 line in an amber box with a 1 px
+/// edge, 37 pt tall, 12 under it before the next row.
+private struct SettingsMacGeneralNotice: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.orbitNote)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .fixedSize(horizontal: false, vertical: true)
+            // Its 8 × 12 padding inside the 1 px edge; the Mac's 15 pt line in the web's 18.75.
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(SettingsMacNoticeInk.background, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(SettingsMacNoticeInk.border, lineWidth: 1))
+            .padding(.bottom, 12)
     }
 }
 
@@ -459,7 +499,7 @@ private struct LaunchAtLoginMacSection: View {
 
 // MARK: - Profile
 
-/// Settings → Profile (web `ProfilePage.tsx`): the account's photo, name, email, role, and password.
+/// Settings → Profile (web `ProfilePage.tsx`): the account's photo, name and email, and its password.
 struct SettingsMacProfilePage: View {
     @Environment(AppModel.self) private var model
 
@@ -529,22 +569,11 @@ struct SettingsMacProfilePage: View {
                         }
                     }
 
+                    // The web's Basic information ends at Email (14 px, text 2): it shows no role.
                     SettingsMacRow(title: "Email") {
                         Text(u.email)
-                            .font(.orbitTableCell)
+                            .font(.orbitListTitle)
                             .foregroundStyle(OrbitTokens.Palette.text2)
-                    }
-
-                    if let role = u.role {
-                        SettingsMacRow(title: "Role") {
-                            Text(role)
-                                .font(.orbitBadge.weight(.medium))
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(OrbitTokens.Palette.fillMuted,
-                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
                     }
                 }
             }
@@ -668,14 +697,13 @@ struct SettingsMacGithubPage: View {
 
     @ViewBuilder
     private func content(_ view: GithubIntegration) -> some View {
-        if !view.available {
-            Label(GithubCopy.GITHUB_NOT_SET_UP, systemImage: "exclamationmark.triangle.fill")
-                .font(.orbitSubtext)
-                .foregroundStyle(SetupInk.warn)
-                .orbitAmberNotice()
+        // The web's warning Alert sits right on top of Your GitHub account, with no gap between them.
+        VStack(alignment: .leading, spacing: 0) {
+            if !view.available {
+                notSetUpAlert
+            }
+            accountSection(view)
         }
-
-        accountSection(view)
 
         if view.usable {
             installationsSection(view)
@@ -684,6 +712,27 @@ struct SettingsMacGithubPage: View {
         if let workspaces = view.workspaces, !workspaces.isEmpty {
             workspacesSection(workspaces)
         }
+    }
+
+    /// The web's `Alert type="warning"`: a 40 pt box on #FFF7E6 with a 1 px #FFCE7A edge and 8 pt corners, its 14 pt
+    /// orange ⓘ 13 in and the 14 px words 8 after it.
+    private var notSetUpAlert: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(SettingsMacNoticeInk.alertIcon)
+                .frame(width: 14, height: 14)
+            Text(GithubCopy.GITHUB_NOT_SET_UP)
+                .font(.orbitListTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 13)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        .background(SettingsMacNoticeInk.alertBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(SettingsMacNoticeInk.alertBorder, lineWidth: 1))
+        .accessibilityElement(children: .combine)
     }
 
     private func accountSection(_ view: GithubIntegration) -> some View {
@@ -734,17 +783,20 @@ struct SettingsMacGithubPage: View {
                     }
                     .padding(.vertical, 14)
                 } else {
+                    // The web's lead: 12 px text 3 on a 19 pt line, 18 over and under it.
                     HStack(alignment: .center, spacing: 16) {
                         Text(GithubCopy.CONNECT_LEAD)
-                            .font(.orbitSubtext)
-                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .font(.orbitLabel)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineSpacing(4.5)
+                            .padding(.vertical, 2.25)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if view.available {
                             connectButton(GithubCopy.CONNECT, kind: .primary)
                         }
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 18)
                 }
             }
             .orbitConfirmation(GithubCopy.DISCONNECT_TITLE, isPresented: $confirmingDisconnect) {
@@ -897,17 +949,24 @@ struct SettingsMacGithubPage: View {
 /// alone (docs/personal-access-token-design.md §9).
 struct SettingsMacAccessTokensPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
 
     @State private var tab: AccessTokensList.Tab = .active
     @State private var pendingRevoke: AccessToken?
     /// What the last revoke came to, under the list.
     @State private var outcome: String?
 
+    /// The web's columns (`AccessTokenTable`) and the share of the table each takes: the web's auto layout gives them the
+    /// same shares at 1100 and 1600 wide (95, 108, 154, 110, 131, 115 and the row's actions in 762 pt).
+    private static var columns: [(String, CGFloat)] { [
+        ("Name", 0.125), ("Access", 0.142), ("Workspaces", 0.202), ("Expires", 0.144), ("Last used", 0.172), ("Created", 0.151),
+    ] }
+
     var body: some View {
         let tokens = model.accessTokens?.tokens ?? []
         let shown = AccessTokensList.tokens(tokens, in: tab)
 
-        SettingsMacPageBody {
+        SettingsMacPageBody(head: AnyView(head)) {
             VStack(alignment: .leading, spacing: 14) {
                 SettingsMacTabs(
                     tabs: AccessTokensList.Tab.allCases.map {
@@ -915,15 +974,6 @@ struct SettingsMacAccessTokensPage: View {
                     },
                     selection: $tab
                 )
-
-                Text(AccessTokensList.issuedOnTheWeb)
-                    .font(.orbitNote)
-                    .foregroundStyle(OrbitTokens.Palette.text2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(OrbitTokens.Palette.bgSunken,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 switch LoadFailureLogic.presentation(model.accessTokens?.loadState ?? ListLoadState(),
                                                      isEmpty: tokens.isEmpty) {
@@ -942,19 +992,7 @@ struct SettingsMacAccessTokensPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
                 case .empty, .content:
-                    if shown.isEmpty {
-                        Text(tab.empty)
-                            .font(.orbitSubtext)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 32)
-                    } else {
-                        SettingsMacCard {
-                            ForEach(Array(shown.enumerated()), id: \.element.id) { index, token in
-                                row(token, first: index == 0)
-                            }
-                        }
-                    }
+                    table(shown)
                 }
 
                 if let outcome {
@@ -965,6 +1003,62 @@ struct SettingsMacAccessTokensPage: View {
             }
         }
         .task { await model.accessTokens?.load() }
+    }
+
+    /// The web's head: the title, its line, and New token at its end. Issuing is the web's alone, so New token opens
+    /// the web's Access tokens page, and says so.
+    private var head: some View {
+        SettingsMacHead(title: SettingsMacPage.accessTokens.title, subtitle: SettingsMacPage.accessTokens.subtitle) {
+            Button("New token") {
+                if let url = model.baseURL?.appendingPathComponent("settings/access-tokens") { openURL(url) }
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+            .disabled(model.baseURL == nil)
+            .help(Text(AccessTokensList.issuedOnTheWeb))
+            // The web's button is 101 wide with 16 before it; the line beside it wraps where the web's does.
+            .padding(.leading, 4)
+        }
+    }
+
+    /// The web's token table: a 55 pt row of column heads (14 px semibold, a short rule after each), then the tokens or
+    /// the tab's empty line, in a 1 pt frame on 12 pt corners.
+    private func table(_ shown: [AccessToken]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    ForEach(Array(Self.columns.enumerated()), id: \.offset) { _, column in
+                        Text(column.0)
+                            .font(.orbitListTitle.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                            .padding(.leading, 16)
+                            .frame(width: geometry.size.width * column.1, height: 54, alignment: .leading)
+                            .overlay(alignment: .trailing) {
+                                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 22)
+                            }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(height: 54)
+            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+
+            if shown.isEmpty {
+                Text(tab.empty)
+                    .font(.orbitListTitle)
+                    .foregroundStyle(Color.primary.opacity(0.25))
+                    .frame(maxWidth: .infinity, minHeight: 54)
+            } else {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, token in
+                    row(token, first: index == 0)
+                        .padding(.horizontal, 16)
+                }
+            }
+        }
+        .padding(1)
+        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
     }
 
     private func row(_ token: AccessToken, first: Bool) -> some View {
