@@ -45,6 +45,16 @@ export function primaryAutoMachine(db: MachineReader, workspaceId: string): Prom
   return db.workspaceMachine.findFirst({ where: { workspaceId, deletedAt: null, schedulingMode: 'AUTO' }, orderBy: MIRROR_ORDER });
 }
 
+/** The same primary AUTO selection for set-based SQL, including atomic queue claims. */
+export function primaryAutoMachineSql(workspaceId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`
+    SELECT m.* FROM "workspace_machine" m
+     WHERE m."workspace_id" = ${workspaceId} AND m."deleted_at" IS NULL AND m."scheduling_mode" = 'AUTO'
+     ORDER BY m."position", m."created_at", m."id"
+     LIMIT 1
+  `;
+}
+
 /** The active machine row of `(workspaceId, runnerId)`, the one a session on that runner is stamped with; never the mirror. */
 export async function machineIdFor(db: MachineReader, workspaceId: string | null | undefined, runnerId: string | null | undefined): Promise<string | null> {
   if (!workspaceId || !runnerId) return null;

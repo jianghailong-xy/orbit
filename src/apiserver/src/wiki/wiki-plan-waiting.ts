@@ -1,4 +1,5 @@
 import { wikiSpaceSettings, type WikiPlanJob, type WikiPlanVersion } from '@orbit/shared';
+import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { wikiPlanJobRowOfSpace, wikiPlanJobStateOf } from './wiki-plan-job';
@@ -109,10 +110,11 @@ async function maintenanceRunnersOnline(
   if (named.size === 0) return new Map();
   const workspaces = await prisma.workspace.findMany({
     where: { ownerId, id: { in: [...new Set(named.values())] }, deletedAt: null },
-    select: { id: true, runnerId: true },
+    select: { id: true },
   });
-  const runnerOf = new Map(workspaces.map((workspace) => [workspace.id, workspace.runnerId]));
-  const runnerIds = [...new Set(workspaces.map((workspace) => workspace.runnerId).filter((id): id is string => id !== null))];
+  const machines = await Promise.all(workspaces.map(({ id }) => primaryAutoMachine(prisma, id)));
+  const runnerOf = new Map(workspaces.map(({ id }, index) => [id, machines[index]?.runnerId]));
+  const runnerIds = [...new Set(machines.flatMap((machine) => machine ? [machine.runnerId] : []))];
   const runners = runnerIds.length === 0
     ? []
     : await prisma.runner.findMany({ where: { ownerId, id: { in: runnerIds } }, select: { id: true, status: true, ...RUNNER_BEATS } });
@@ -121,7 +123,7 @@ async function maintenanceRunnersOnline(
   for (const [spaceId, workspaceId] of named) {
     const runnerId = runnerOf.get(workspaceId);
     const runner = runnerId ? runnerById.get(runnerId) : undefined;
-    if (runner) online.set(spaceId, runnerIsOnline(runner, now.getTime()));
+    if (runnerOf.has(workspaceId)) online.set(spaceId, runnerIsOnline(runner, now.getTime()));
   }
   return online;
 }
