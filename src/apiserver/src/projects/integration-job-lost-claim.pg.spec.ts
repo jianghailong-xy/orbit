@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -151,6 +152,7 @@ async function machine(stack: Stack, label: string): Promise<Machine> {
       repoUrl: `https://git.invalid/${label}-${randomUUID().slice(0, 8)}.git`, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { label, ownerId, runnerId, workspaceId };
 }
 
@@ -568,6 +570,7 @@ test('a live process that lost the command of a claim it holds is handed it agai
     assert.ok(held, 'the landing was claimed');
     await age(stack, held.jobId, 11 * MINUTE);
     await stack.db.workspace.update({ where: { id: gone.workspaceId }, data: { workDir: null } });
+    await reconcileMachineFromWorkspace(stack.db, gone.workspaceId);
     assert.deepEqual(await beat(stack, gone, holder, LEGACY), [], 'nothing to work in: nothing handed out');
     const ended = await jobRow(stack, held.jobId);
     assert.equal(ended.state, 'ERROR');

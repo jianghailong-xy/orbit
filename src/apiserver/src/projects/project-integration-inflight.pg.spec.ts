@@ -40,6 +40,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/project-integration-inflight.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -256,6 +257,7 @@ async function workspaceOn(db: PrismaClient, f: Fixture, runnerId: string, label
       repoUrl: `https://git.invalid/${label}.git`, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, id);
   return id;
 }
 

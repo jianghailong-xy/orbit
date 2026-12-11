@@ -14,6 +14,7 @@ import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
 import { SessionsService } from '../sessions/sessions.service';
+import { mirrorOntoWorkspace } from '../workspaces/workspace-machine';
 import { TasksService } from '../tasks/tasks.service';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -69,11 +70,20 @@ async function world(db: PrismaClient) {
       repoUrl: `https://git.invalid/race-${randomUUID().slice(0, 6)}.git`, workDir: '/srv/race',
     },
   });
+  const other = await db.runner.create({
+    data: { ownerId, name: 'other runner', tokenHash: randomUUID() },
+  });
+  const machine = await db.workspaceMachine.create({
+    data: { workspaceId, ownerId, runnerId, position: 0, workDir: '/srv/source' },
+  });
+  await db.workspaceMachine.create({
+    data: { workspaceId, ownerId, runnerId: other.id, position: 1, workDir: '/srv/other' },
+  });
   await db.project.create({
     data: { id: projectId, ownerId, title: 'race project', coordinatorWorkspaceId: workspaceId },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
-  return { ownerId, runnerId, workspaceId, projectId };
+  return { ownerId, runnerId, workspaceId, projectId, machine, other };
 }
 
 test('a claim narrowed to the job row neither waits for nor skips a concurrently written source session, and J-T1e still holds', {
@@ -114,7 +124,7 @@ test('a claim narrowed to the job row neither waits for nor skips a concurrently
   const session = await db.session.create({
     data: {
       ownerId: w.ownerId, creatorId: w.ownerId, taskId: created.id, workspaceId: w.workspaceId,
-      assignedRunnerId: w.runnerId, title: 'the work', prompt: 'the work', branch,
+      assignedRunnerId: w.runnerId, workspaceMachineId: w.machine.id, title: 'the work', prompt: 'the work', branch,
       isolationStatus: 'worktree', baseSha: sha('b'), turnState: null, 
       startsTaskWork: true, finishedAt: new Date(Date.now() - 60_000), worktreeBranch: branch,
       worktreeDirty: false, changedFiles: [{ path: 'src/work.ts' }] as never,
@@ -128,6 +138,17 @@ test('a claim narrowed to the job row neither waits for nor skips a concurrently
 
   const beat = (leaseOwner: string) => jobs.dispatch({
     runnerId: w.runnerId, leaseOwner, draining: false, capabilities: [INTEGRATION_JOB_CLAIM],
+  });
+
+  await t.test('a landing stays on its source machine after another checkout becomes first', async () => {
+    await db.$transaction(async (tx) => {
+      await tx.workspaceMachine.update({ where: { id: w.machine.id }, data: { position: 2 } });
+      await mirrorOntoWorkspace(tx, w.workspaceId);
+    });
+    const otherClaims = await jobs.dispatch({
+      runnerId: w.other.id, leaseOwner: 'other', draining: false, capabilities: [INTEGRATION_JOB_CLAIM],
+    });
+    assert.ok(!otherClaims.some(command => command.jobId === job.id));
   });
 
   await t.test('the claim is handed out while another transaction holds the source session row', async () => {
@@ -146,6 +167,8 @@ test('a claim narrowed to the job row neither waits for nor skips a concurrently
     ]);
     const claimed = handed.find((command) => command.jobId === job.id);
     assert.ok(claimed, 'the claim was not skipped because its source session was being written');
+
+    assert.equal(claimed.workDir, '/srv/source');
 
     // The transaction holding the session commits the resume.
     await side.query('COMMIT');
