@@ -3535,6 +3535,7 @@ export interface RemoteSubagentClaim {
   targetWorkspaceMachineId?: string;
   syncRef?: string;
   syncBaseSha?: string;
+  readonly?: boolean;
   /** The target workspace's work dir, which the runner makes a temporary detached worktree of, or runs in with `inPlace`. */
   workDir: string | null;
   /** A read-only run in a work dir that is not a git repository: the child runs in the work dir itself, read-only, with

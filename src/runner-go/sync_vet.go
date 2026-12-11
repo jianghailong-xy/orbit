@@ -280,10 +280,14 @@ func stageVettedPaths(dir string, res *syncVetResult) error {
 	// Unstage any staged paths that were withheld (e.g. >50 MiB staged file on target write-back).
 	if len(res.Withheld) > 0 {
 		withheld := res.WithheldPaths()
+		var err error
 		if _, headErr := git(dir, "rev-parse", "--verify", "--quiet", "HEAD"); headErr == nil {
-			_, _ = git(dir, append([]string{"reset", "--quiet", "--"}, withheld...)...)
+			_, err = git(dir, append([]string{"--literal-pathspecs", "reset", "--quiet", "--"}, withheld...)...)
 		} else {
-			_, _ = git(dir, append([]string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--"}, withheld...)...)
+			_, err = git(dir, append([]string{"--literal-pathspecs", "rm", "--cached", "--quiet", "--ignore-unmatch", "--"}, withheld...)...)
+		}
+		if err != nil {
+			return fmt.Errorf("unstage withheld paths: %w", err)
 		}
 	}
 

@@ -658,6 +658,10 @@ func remoteSubagentDir(runID string) string { return filepath.Join(remoteSubagen
 
 // remoteSubagentClaim is the server's answer to a claim (RemoteSubagentClaim).
 type remoteSubagentClaim struct {
+	SyncRef       string `json:"syncRef"`
+	SyncBaseSHA   string `json:"syncBaseSha"`
+	TargetMachine string `json:"targetWorkspaceMachineId"`
+	Readonly      bool   `json:"readonly"`
 	// ResumeOf is the earlier run of this runner whose conversation this one continues; "" for a new one.
 	ResumeOf         string          `json:"resumeOf"`
 	RunID            string          `json:"runId"`
@@ -875,7 +879,7 @@ func (h *remoteSubagentHost) reportUnhosted(t *Transport, runID string) {
 			h.mu.Unlock()
 		}()
 		reportRemoteSubagentEnd(t, runID, subagentStatusStopped,
-			"The SubAgent was stopped before it started on the workspace it was handed to.", nil, 0)
+			"The SubAgent was stopped before it started on the workspace it was handed to.", nil, 0, "", nil)
 	}()
 }
 
@@ -904,7 +908,7 @@ func recoverRemoteSubagents(t *Transport) {
 		logln("remote SubAgent", rec.RunID, "was running when this runner last stopped; reporting it interrupted")
 		if reportRemoteSubagentEnd(t, rec.RunID, subagentStatusInterrupted,
 			"The SubAgent was interrupted: the runner of the workspace it ran on stopped (a restart or an update) before "+
-				"it ended. Nothing it changed there comes back.", nil, 0) {
+				"it ended. Nothing it changed there comes back.", nil, 0, "", nil) {
 			endRemoteSubagentRecord(dir, rec)
 		}
 	}
@@ -919,7 +923,7 @@ func runRemoteSubagent(ctx context.Context, t *Transport, pool *sessionPool, tas
 		remoteSubagents.mu.Unlock()
 		if stopReason == subagentStopParent {
 			reportRemoteSubagentEnd(t, task.runID, subagentStatusStopped,
-				"The SubAgent was stopped before it started on the workspace it was handed to.", nil, 0)
+				"The SubAgent was stopped before it started on the workspace it was handed to.", nil, 0, "", nil)
 		}
 		return
 	}
@@ -934,18 +938,22 @@ func runRemoteSubagent(ctx context.Context, t *Transport, pool *sessionPool, tas
 	if claim.RunID == "" {
 		claim.RunID = task.runID
 	}
-	status, result, cost, usage, failed := runClaimedRemoteSubagent(ctx, t, task, claim)
-	reportRemoteSubagentEnd(t, claim.RunID, status, result, usage, cost, failed)
+	status, result, cost, usage, failed, sha := runClaimedRemoteSubagent(ctx, t, task, claim)
+	reportRemoteSubagentEnd(t, claim.RunID, status, result, usage, cost, sha, failed)
 	rec, _ := readRemoteSubagentRecord(claim.RunID)
 	endRemoteSubagentRecord(remoteSubagentDir(claim.RunID), rec)
 }
 
 // runClaimedRemoteSubagent runs a claimed run in a temporary worktree and removes it, answering the run's end.
-func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask, claim remoteSubagentClaim) (string, string, float64, *TokenUsage, *ExecResult) {
-	fail := func(why string) (string, string, float64, *TokenUsage, *ExecResult) {
-		return subagentStatusFailed, "The SubAgent failed: " + why, 0, nil, nil
+func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask, claim remoteSubagentClaim) (string, string, float64, *TokenUsage, *ExecResult, string) {
+	fail := func(why string) (string, string, float64, *TokenUsage, *ExecResult, string) {
+		return subagentStatusFailed, "The SubAgent failed: " + why, 0, nil, nil, ""
 	}
 	workDir := strings.TrimSpace(expandTilde(claim.WorkDir))
+	synced := claim.SyncRef != "" || claim.SyncBaseSHA != "" || claim.TargetMachine != ""
+	if synced && (claim.InPlace || claim.SyncBaseSHA == "" || claim.SyncRef != "refs/orbit/sync/"+publicID(claim.SessionID)+"/"+publicID(claim.RunID)) {
+		return fail("invalid cross-machine sync claim")
+	}
 	if workDir == "" {
 		return fail("the workspace it was handed to has no work directory.")
 	}
@@ -1001,7 +1009,20 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 			return fail(fmt.Sprintf("the work directory %s of the workspace it was handed to does not exist on this machine.", workDir))
 		}
 	} else {
-		if err := addRemoteSubagentTree(claim.RunID, workDir, tree); err != nil {
+		base := "HEAD"
+		if synced {
+			local := "refs/orbit/remote/" + publicID(claim.RunID)
+			if _, err := networkGit(workDir, networkGitTimeout, "fetch", "--no-tags", "--no-write-fetch-head", "origin", claim.SyncRef+":"+local); err != nil {
+				return fail("fetching sync ref: " + err.Error())
+			}
+			defer git(workDir, "update-ref", "-d", local)
+			fetched, err := git(workDir, "rev-parse", "--verify", local+"^{commit}")
+			if err != nil || fetched != claim.SyncBaseSHA {
+				return fail("the fetched sync ref does not match syncBaseSha")
+			}
+			base = fetched
+		}
+		if err := addRemoteSubagentTree(claim.RunID, workDir, tree, base); err != nil {
 			return fail(err.Error())
 		}
 	}
@@ -1011,9 +1032,13 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	if err != nil {
 		return fail(err.Error())
 	}
-	if claim.InPlace {
+	if claim.InPlace || claim.Readonly {
 		// Nothing discards what a run in place writes: it is read-only whatever the definition found here says.
 		def.Readonly = true
+	}
+	writeBack := synced && !def.Readonly
+	if writeBack {
+		def.Prompt += fmt.Sprintf("\nYou are working on machine %s at %s. Orbit will commit and sync your changes automatically. Stay on the detached HEAD and do not run git push.", claim.TargetMachine, claim.SyncBaseSHA)
 	}
 	childExec, parent := remoteSubagentParent(claim, cwd)
 	engine := subagentEngine(childExec, parent)
@@ -1030,7 +1055,9 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		if err := subagentResumeRefusal(&subagentRecord{RunID: claim.ResumeOf, Engine: rec.Engine, EngineSession: rec.EngineSession}); err != nil {
 			return fail(err.Error())
 		}
-		if !claim.InPlace {
+		if synced {
+			prompt = fmt.Sprintf("(From Orbit: your worktree has been rebuilt at %s.)\n\n%s", claim.SyncBaseSHA, prompt)
+		} else if !claim.InPlace {
 			head, _ := git(tree, "rev-parse", "--short", "HEAD")
 			prompt = fmt.Sprintf("(From Orbit: you continue in a new worktree of this workspace at %s. The worktree you"+
 				" worked in before was discarded when you ended, so anything you changed there is gone.)\n\n%s", head, prompt)
@@ -1128,10 +1155,6 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
 		isResume, limit = false, ""
 	}
-	var changed []string
-	if !claim.InPlace {
-		changed = remoteSubagentTreeChanges(tree)
-	}
 	relay.close(15 * time.Second)
 
 	remoteSubagents.mu.Lock()
@@ -1164,22 +1187,77 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 			result = "The SubAgent failed: " + firstNonEmpty(res.ErrorMsg, res.Subtype, "no result")
 		}
 	}
-	if line := discardedChangesLine(changed); line != "" {
-		result = strings.TrimSpace(result + "\n\n" + line)
+	var sha string
+	if writeBack && status == subagentStatusDone {
+		var note string
+		sha, note, err = syncRemoteSubagentChanges(tree, workDir, claim)
+		if note != "" {
+			result += "\n\n" + note
+		}
+		if err != nil {
+			status = subagentStatusFailed
+			result += "\n\nCould not sync changes: " + err.Error()
+		}
+	} else if !claim.InPlace {
+		if line := discardedChangesLine(remoteSubagentTreeChanges(tree)); line != "" {
+			result = strings.TrimSpace(result + "\n\n" + line)
+		}
 	}
 	// spawnClaude makes the parent session's uploads dir; on this machine nothing else uses it.
 	_ = os.Remove(uploadsDir(claim.SessionID))
 	if status != subagentStatusFailed {
-		return status, result, spent, res.Usage, nil
+		return status, result, spent, res.Usage, nil, sha
 	}
-	return status, result, spent, res.Usage, &res
+	return status, result, spent, res.Usage, &res, ""
 }
 
-// addRemoteSubagentTree makes the temporary detached worktree of workDir at its own HEAD, leaving out what the
+func syncRemoteSubagentChanges(tree, workDir string, claim remoteSubagentClaim) (string, string, error) {
+	if _, err := git(tree, "symbolic-ref", "--quiet", "HEAD"); err == nil {
+		return "", "", errors.New("the child switched branches; write-back requires a detached worktree")
+	}
+	vetted, err := vetSyncWorktree(tree)
+	if err != nil {
+		return "", "", err
+	}
+	notes := vetted.Notes
+	if withheld := vetted.WithheldPaths(); len(withheld) > 0 {
+		notes = append(notes, "Withheld paths: "+strings.Join(withheld, ", "))
+	}
+	note := strings.Join(notes, "\n")
+	if err := stageVettedPaths(tree, vetted); err != nil {
+		return "", note, err
+	}
+	index, err := git(tree, "diff", "--cached", "--raw")
+	if err != nil {
+		return "", note, err
+	}
+	if index != "" {
+		args := []string{"-c", "commit.gpgsign=false"}
+		if gitIdentityMissing(tree) {
+			args = append(args, "-c", "user.name=Orbit", "-c", "user.email=orbit@localhost")
+		}
+		if _, err := git(tree, append(args, "commit", "--no-verify", "-m", "Sync remote SubAgent changes")...); err != nil {
+			return "", note, err
+		}
+	}
+	head, err := git(tree, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil || head == claim.SyncBaseSHA {
+		return "", note, err
+	}
+	if _, err := git(tree, "merge-base", "--is-ancestor", claim.SyncBaseSHA, head); err != nil {
+		return "", note, errors.New("the child HEAD no longer descends from the sync base")
+	}
+	if _, err := networkGit(workDir, networkGitTimeout, "push", "--no-follow-tags", "--force-with-lease="+claim.SyncRef+":"+claim.SyncBaseSHA, "origin", head+":"+claim.SyncRef); err != nil {
+		return "", note, err
+	}
+	return head, note, nil
+}
+
+// addRemoteSubagentTree makes the temporary detached worktree of workDir at base, leaving out what the
 // repository's checkout-exclude declares, as a session checkout does, and populating via copy-on-write clones when the
 // filesystem supports them. Refuses a workDir that is not a git repository.
-func addRemoteSubagentTree(runID, workDir, tree string) error {
-	head, err := git(workDir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+func addRemoteSubagentTree(runID, workDir, tree, base string) error {
+	head, err := git(workDir, "rev-parse", "--verify", "--quiet", base+"^{commit}")
 	if err != nil || head == "" {
 		return fmt.Errorf("the work directory %s of the workspace it was handed to is not a git repository with a commit, so it cannot run there in a worktree of its own (SUBAGENT_WORKSPACE_NOT_GIT).", workDir)
 	}
@@ -1278,12 +1356,14 @@ func discardedChangesLine(paths []string) string {
 // reportRemoteSubagentEnd sends a remote run's end, tried again while the control plane does not answer. True once
 // the server has it (a 404 or 409 included: there is nothing more to tell it). A failed run's child result, when it
 // ran, rides along: how its adapter classified the failure and its admission, which account health reads (§10.3).
-func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *TokenUsage, costUsd float64, failed ...*ExecResult) bool {
+func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *TokenUsage, costUsd float64, sha string, res *ExecResult) bool {
 	body := map[string]interface{}{
 		"status": status, "resultSummary": result, "changedFiles": []string{}, "costUsd": costUsd, "wake": false,
 	}
-	if len(failed) > 0 && failed[0] != nil {
-		res := failed[0]
+	if sha != "" {
+		body["syncResultSha"] = sha
+	}
+	if res != nil {
 		if text := strings.TrimSpace(firstNonEmpty(res.ErrorMsg, res.Result)); text != "" {
 			body["error"] = text
 		}

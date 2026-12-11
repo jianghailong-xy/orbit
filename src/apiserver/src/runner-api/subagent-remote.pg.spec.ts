@@ -259,6 +259,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
         await subagents.updateSubagentRun(e.host, e.sessionId, run.runId, { status: 'RUNNING', syncBaseSha: 'a'.repeat(40) });
         const claimed = await subagents.claimRemoteSubagentRun(first, run.runId);
         assert.equal(claimed.workDir, firstAttachment.workDir);
+        assert.equal(claimed.readonly, true);
         assert.equal(claimed.syncBaseSha, 'a'.repeat(40));
         assert.equal(claimed.exec.model, 'claude-sonnet-5-5');
       }

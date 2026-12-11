@@ -953,6 +953,7 @@ export class RunnerSubagentsController {
         workDir: built.workDir ?? workspace?.workDir ?? null,
         ...(run.targetWorkspaceMachineId ? { targetWorkspaceMachineId: run.targetWorkspaceMachineId } : {}),
         ...(run.syncRef ? { syncRef: run.syncRef } : {}),
+        ...(run.targetWorkspaceMachineId && !run.syncWriteLock ? { readonly: true } : {}),
         ...(run.syncBaseSha ? { syncBaseSha: run.syncBaseSha } : {}),
         type: run.type,
         definitionSource: run.definitionSource,
