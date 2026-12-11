@@ -823,7 +823,7 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.installCommand(.windows, origin: "https://orbitd.io"),
                        "irm https://orbitd.io/install.ps1 | iex")
         XCTAssertEqual(RunnerPageCopy.RUNNER_WINDOWS_NOTE, "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.")
-        XCTAssertEqual(RunnerPageFormat.Platform.allCases.map(\.label), ["macOS", "Linux", "Windows"])
+        XCTAssertEqual(RunnerPageFormat.Platform.allCases.map(\.label), ["Linux", "macOS", "Windows"])
     }
 
     func testTheDeviceCodeIsReadOnceItIsAllThere() {

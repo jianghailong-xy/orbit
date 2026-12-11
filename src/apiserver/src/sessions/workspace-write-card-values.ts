@@ -32,7 +32,7 @@ export const WORKSPACE_WRITE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set(
 ]);
 
 /** The call however an engine or a card spells it: `orbit_agent_update`, `mcp__orbit__agent_update`, `orbit__agent_update`. */
-const WORKSPACE_WRITE_TOOL_NAME = /(^|_)agent_(create|update)$/;
+const WORKSPACE_WRITE_TOOL_NAME = /(^|_)agent_(create|update|machine_attach|machine_update)$/;
 
 /** What a value reads as once it is gone from a transcript: the words a provider card has for its key. */
 const VALUE_NOT_SHOWN = '(set — not shown)';
@@ -83,7 +83,7 @@ export async function eraseEnvValuesOfCollectedCards(
     where: {
       sessionId,
       status: { not: 'PENDING' },
-      OR: [{ toolName: { endsWith: 'agent_create' } }, { toolName: { endsWith: 'agent_update' } }],
+      OR: ['agent_create', 'agent_update', 'agent_machine_attach', 'agent_machine_update'].map(endsWith => ({ toolName: { endsWith } })),
     },
     select: { id: true, toolName: true, input: true },
   });

@@ -36,6 +36,8 @@ class ComposerModelTest {
         /** Optional custom JSON returned for a turn POST or session create POST. */
         var turnAnswer: ((String) -> String)? = null
         var createAnswer: String = """{"id":"created-session","status":"PENDING"}"""
+        /** GET workspaces/w. */
+        var workspace = """{"id":"w","provider":"codex","runnerId":"r","enabled":true}"""
         /** How many held POSTs were ended by the device before an answer came. */
         var turnsEnded = 0
         var failCreateAckSave = false
@@ -50,7 +52,7 @@ class ComposerModelTest {
             if (deny) return@HttpTransport ApiResponse(403, "{}".toByteArray())
             val answer = when {
                 call.path == listOf("sessions", "s") -> detail
-                call.path.first() == "workspaces" -> """{"id":"w","provider":"codex","runnerId":"r","enabled":true}"""
+                call.path.first() == "workspaces" -> workspace
                 call.path == listOf("sessions") && call.method == HttpMethod.POST -> {
                     if (createLost) throw NetworkException()
                     createHeld?.let { held -> try { held.await() } catch (ended: CancellationException) { createsEnded++; throw ended } }
@@ -113,6 +115,48 @@ class ComposerModelTest {
 
     private fun createPosts(rig: Rig) = rig.calls.filter { it.path == listOf("sessions") && it.method == HttpMethod.POST }
     private fun createBody(request: ApiRequest) = Wire.json.parseToJsonElement(request.body!!.decodeToString()).jsonObject
+
+    /** docs/workspace-machines-design.md §9.4: Auto reads the recommended machine and sends no machine; only an explicit pick of a
+     *  machine still attached pins the session, and switching machine drops the old machine's account. */
+    @Test fun autoSendsNoMachineAndOnlyAnAttachedPickPinsOne() = runTest {
+        val rig = Rig(this); rig.start()
+        rig.workspace = """{"id":"w","provider":"codex","runnerId":"r","enabled":true,"source":"GITHUB","recommendedMachineId":"m2","machines":[
+            {"id":"m1","runnerId":"r","position":0,"schedulingMode":"AUTO","workDir":null,"cloneState":"READY","runner":{"id":"r","name":"cloud","online":false}},
+            {"id":"m2","runnerId":"r2","position":1,"schedulingMode":"AUTO","workDir":null,"cloneState":"READY","runner":{"id":"r2","name":"mac","online":true}}]}"""
+        rig.runners = """[{"id":"r","name":"cloud"},{"id":"r2","name":"mac","modelCatalog":{"codex":[{"value":"mac-model","label":"Mac","reasoningLevels":[]}]}}]"""
+        val target = DraftTarget("w")
+        val model = ComposerModel(rig.session, rig.handle, target.key, backgroundScope, target); runCurrent()
+        model.loadCatalog(); runCurrent()
+        assertEquals("the recommended machine's catalog", "r2", model.state.value.catalog!!.runner.text("id"))
+        model.edit("auto", 4, 4); model.send(); runCurrent()
+        val auto = createBody(createPosts(rig).last())
+        assertFalse("Auto omits the machine", auto.containsKey("assignedRunnerId"))
+
+        val picked = ComposerModel(rig.session, rig.handle, DraftTarget("w", "f").key, backgroundScope, DraftTarget("w", "f")); runCurrent()
+        picked.config(buildJsonObject { put("provider", "codex"); put("account", "second") }); runCurrent()
+        picked.pickMachine("r"); runCurrent()
+        assertNull("the previous machine's account goes", picked.state.value.draft.resumeConfig["account"])
+        assertEquals("the picked machine's catalog", "r", picked.state.value.catalog!!.runner.text("id"))
+        picked.edit("pinned", 6, 6); picked.send(); runCurrent()
+        assertEquals("r", createBody(createPosts(rig).last()).text("assignedRunnerId"))
+
+        val stale = ComposerModel(rig.session, rig.handle, DraftTarget("w", "g").key, backgroundScope, DraftTarget("w", "g")); runCurrent()
+        stale.pickMachine("detached-runner"); runCurrent()
+        stale.edit("stale", 5, 5); stale.send(); runCurrent()
+        assertFalse("a machine no longer attached is not sent", createBody(createPosts(rig).last()).containsKey("assignedRunnerId"))
+    }
+
+    /** The null-runner path (ComposerApi.catalog): a GitHub workspace whose machines are gone says so instead of "Runner is not assigned." */
+    @Test fun aWorkspaceWithNoMachineSaysSoWhereItsCatalogIsAskedFor() = runTest {
+        val rig = Rig(this); rig.start()
+        rig.workspace = """{"id":"w","provider":"codex","runnerId":null,"enabled":true,"source":"GITHUB","recommendedMachineId":null,"machines":[]}"""
+        val target = DraftTarget("w")
+        val model = ComposerModel(rig.session, rig.handle, target.key, backgroundScope, target); runCurrent()
+        model.loadCatalog(); advanceTimeBy(2_000); runCurrent()
+        assertNull(model.state.value.catalog)
+        assertEquals(io.orbitd.android.directory.WorkspaceMachinesCopy.NO_MACHINES, model.state.value.catalogError)
+        assertTrue("no runner list was needed", rig.calls.none { it.path == listOf("runners") })
+    }
 
     @Test fun creationKeepsWorkspaceFolderAndAccountAndItsClientRequestIdAcrossARestart() = runTest {
         val rig = Rig(this); rig.start()

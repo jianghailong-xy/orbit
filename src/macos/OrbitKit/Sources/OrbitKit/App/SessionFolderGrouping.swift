@@ -72,7 +72,7 @@ public enum SessionFolderGrouping {
                 loose.append(session)
             }
         }
-        let rows = byName(folders).compactMap { folder -> SessionFolderRow? in
+        let rows = ordered(folders).compactMap { folder -> SessionFolderRow? in
             let inside = filed[folder.id] ?? []
             if view == .completed && inside.isEmpty { return nil }
             return SessionFolderRow(folder: folder, sessionCount: inside.count,
@@ -101,6 +101,19 @@ public enum SessionFolderGrouping {
             waiting: sessions.filter(NeedsYouLogic.isCounted).count,
             running: sessions.contains { WorkspaceActivityLogic.isRunning($0, watching: watching[$0.id]) },
             runnerOffline: runnerOffline)
+    }
+
+    /// Folders in the workspace list's order: pinned folders first, then unpinned, each group sorted
+    /// by name as Finder orders names (`localizedStandardCompare`, id breaks ties).
+    static func ordered(_ folders: [SessionFolder]) -> [SessionFolder] {
+        folders.sorted { a, b in
+            if a.isPinned != b.isPinned { return a.isPinned }
+            switch a.name.localizedStandardCompare(b.name) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: return a.id < b.id
+            }
+        }
     }
 
     /// Folders by name as Finder orders names (`localizedStandardCompare`): case-insensitive, and

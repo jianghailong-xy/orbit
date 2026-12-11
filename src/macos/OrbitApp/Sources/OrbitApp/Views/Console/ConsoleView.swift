@@ -864,6 +864,7 @@ struct ConsoleView: View {
             await registry.preloadOffMain(sessionID)
             guard !Task.isCancelled else { return }
             _ = registry.model(for: sessionID, agentID: agentID)
+            await appModel.ensureOwnerRequestsLoaded(for: sessionID)
         }
         .onChange(of: sessionID) { _, _ in
             promotionReview = nil
@@ -1978,12 +1979,16 @@ struct TranscriptView: View {
         // `initial: true` follows one held by a console the press created.
         .onChange(of: console.ownerRequestRequest, initial: true) { _, request in
             guard let request, rows.contains(where: { $0.id == request.rowID }) else { return }
-            atBottom = false
             console.ownerRequestRequestFollowed()
             #if os(iOS)
             transcriptScroll.halt()
             #endif
-            DispatchQueue.main.async { holdScroll(to: request.rowID, anchor: .center) }
+            let sessionID = console.sessionID
+            DispatchQueue.main.async {
+                atBottom = false
+                landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .top, at: Date())
+                holdScroll(to: request.rowID, anchor: .top, animated: false)
+            }
         }
         // A link to one record (`SessionRecordLink`): scroll to its row. The reader is taken off
         // the live tail first, said outright as the sticky header's jump says it — a programmatic

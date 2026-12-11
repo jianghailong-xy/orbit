@@ -10,8 +10,9 @@ import {
   WORKSPACE_CREATE_APPROVAL_TOOL_NAME,
   WORKSPACE_UPDATE_APPROVAL_TOOL_NAME,
 } from '../sessions/workspace-write-card-values';
-import type { OrchestratorWorkspaceInput } from './runner-agents.controller';
+import type { MachineWrite, OrchestratorWorkspaceInput } from './runner-agents.controller';
 import { worktreeNeedsGit } from '../workspaces/worktree-needs-git';
+import { legacyGithubMachine } from '../workspaces/workspace-machine';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
@@ -60,6 +61,7 @@ export const WORKSPACE_WRITE_CARD_FIELDS = [
   'appendSystemPrompt',
   'runnerId',
   'enableWorktree',
+  'machineAction',
 ] as const;
 
 export const WORKSPACE_WRITE_APPROVAL_REQUIRED = 'WORKSPACE_WRITE_APPROVAL_REQUIRED';
@@ -88,15 +90,16 @@ export interface WorkspaceWriteCard {
   writeDigest: string;
 }
 
-type Db = Pick<PrismaService, 'workspace' | 'runner' | 'approval' | 'user'>;
+type Db = Pick<PrismaService, 'workspace' | 'workspaceMachine' | 'runner' | 'approval' | 'user'>;
+type WorkspaceWrite = OrchestratorWorkspaceInput | MachineWrite;
 
 /** Whether a write names a field that needs the owner's card. */
-export function namesWorkspaceCardField(write: OrchestratorWorkspaceInput): boolean {
-  return WORKSPACE_WRITE_CARD_FIELDS.some((field) => write[field] !== undefined);
+export function namesWorkspaceCardField(write: WorkspaceWrite): boolean {
+  return WORKSPACE_WRITE_CARD_FIELDS.some((field) => (write as Partial<Record<typeof field, unknown>>)[field] !== undefined);
 }
 
 /** A write as one comparable string: which workspace, and exactly these fields, whatever their order. */
-export function workspaceWriteDigest(salt: string, workspaceId: string | null, write: OrchestratorWorkspaceInput): string {
+export function workspaceWriteDigest(salt: string, workspaceId: string | null, write: WorkspaceWrite): string {
   return createHash('sha256').update(salt).update(canonicalJson({ workspaceId, write })).digest('hex');
 }
 
@@ -112,7 +115,7 @@ export async function workspaceWriteCardInput(
   caller: { ownerId: string; runnerId: string },
   toolName: string,
   agentId: unknown,
-  write: OrchestratorWorkspaceInput,
+  write: WorkspaceWrite,
 ): Promise<WorkspaceWriteCard> {
   if (!namesWorkspaceCardField(write)) {
     throw new BadRequestException('this write needs no confirmation card: send it without one');
@@ -124,6 +127,9 @@ export async function workspaceWriteCardInput(
     where: { id, ownerId: caller.ownerId },
     select: { id: true, name: true, displayName: true },
   });
+  if ('machineAction' in write) {
+    return machineWriteCardInput(prisma, caller.ownerId, agentId, write);
+  }
   const moved = write.runnerId === undefined ? null : await runner(write.runnerId);
   if (write.runnerId !== undefined && !moved) throw new ForbiddenException('runner not found');
   const { runnerId: _read, ...fields } = write;
@@ -148,12 +154,13 @@ export async function workspaceWriteCardInput(
   const workspace = id === null ? null : await prisma.workspace.findFirst({
     where: { id, ownerId: caller.ownerId, ...VISIBLE_WORKSPACE },
     select: {
-      id: true, name: true, workDir: true, env: true, workDirIsGit: true, repoUrl: true, autoInitGit: true,
+      id: true, source: true, name: true, workDir: true, env: true, workDirIsGit: true, repoUrl: true, autoInitGit: true,
       enableWorktree: true, runner: { select: { id: true, name: true, displayName: true } },
     },
   });
   if (!workspace) throw new NotFoundException('workspace not found');
   // A write the update would refuse is refused before its card is filed: nobody is asked to approve it.
+  await legacyGithubMachine(prisma, workspace, write);
   const needsGit = worktreeNeedsGit(workspace, write);
   if (needsGit) throw needsGit;
   const standing = Object.keys((workspace.env ?? {}) as Record<string, unknown>);
@@ -169,6 +176,44 @@ export async function workspaceWriteCardInput(
   };
 }
 
+async function machineWriteCardInput(
+  prisma: Db, ownerId: string, agentId: unknown, write: MachineWrite,
+): Promise<WorkspaceWriteCard> {
+  const id = workspaceIdOf(agentId);
+  const workspace = id && await prisma.workspace.findFirst({
+    where: { id, ownerId, ...VISIBLE_WORKSPACE },
+    select: { id: true, name: true },
+  });
+  if (!workspace) throw new NotFoundException('Workspace not found');
+  const runnerSelect = { id: true, name: true, displayName: true } as const;
+  const writeSalt = randomBytes(16).toString('hex');
+  const digest = { writeSalt, writeDigest: workspaceWriteDigest(writeSalt, workspace.id, write) };
+  if (write.machineAction === 'attach') {
+    const runner = await prisma.runner.findFirst({ where: { id: write.runnerId, ownerId }, select: runnerSelect });
+    if (!runner) throw new NotFoundException('Runner not found');
+    return {
+      agentId: workspace.id, name: workspace.name, runner, workDir: null,
+      changes: { description: write.folder === undefined ? 'Attach machine' : `Attach machine in clone folder ${write.folder}`,
+        runner, ...(write.workDir === undefined ? {} : { workDir: write.workDir }), ...(write.env === undefined ? {} : { env: write.env }) },
+      envRemoved: [], ...digest,
+    };
+  }
+  const machine = await prisma.workspaceMachine.findFirst({
+    where: { id: write.machineId, workspaceId: workspace.id, ownerId, deletedAt: null },
+    select: { runner: { select: runnerSelect }, workDir: true, env: true },
+  });
+  if (!machine) throw new NotFoundException('Machine not found');
+  const workDir = write.machineAction === 'update' ? write.workDir : undefined;
+  const env = write.machineAction === 'update' ? write.env : undefined;
+  return {
+    agentId: workspace.id, name: workspace.name, runner: machine.runner, workDir: machine.workDir,
+    changes: { description: write.machineAction === 'detach' ? 'Detach machine' : 'Update machine',
+      ...(workDir === undefined ? {} : { workDir }), ...(env === undefined ? {} : { env }) },
+    envRemoved: env ? Object.keys(machine.env ?? {}).filter(name => !Object.hasOwn(env, name)).sort() : [],
+    ...digest,
+  };
+}
+
 /**
  * Refuse a write that names a card field unless the account owner said yes to exactly it in the asking
  * session: a card of this kind, ALLOWED, answered by a person (a standing rule's allow has no decider),
@@ -180,7 +225,7 @@ export async function requireWorkspaceWriteApproval(
   prisma: Pick<PrismaService, 'approval'>,
   sessionId: string,
   workspaceId: string | null,
-  write: OrchestratorWorkspaceInput,
+  write: WorkspaceWrite,
 ): Promise<void> {
   if (!namesWorkspaceCardField(write)) return;
   const cards = await prisma.approval.findMany({
@@ -208,7 +253,9 @@ export async function requireWorkspaceWriteApproval(
   }
   throw new ForbiddenException({
     code: WORKSPACE_WRITE_APPROVAL_REQUIRED,
-    message: 'writing a workspace\'s environment variables, working directory, instructions, runner or '
+    message: ('machineAction' in write)
+      ? 'Changing a workspace machine needs an unspent approval from the owner for exactly this write. Nothing was written.'
+      : 'writing a workspace\'s environment variables, working directory, instructions, runner or '
       + 'worktree setting needs the account owner\'s yes on a confirmation card in this conversation, and '
       + 'there is no unspent yes for exactly this write. Ask through agent_create or agent_update (orbit '
       + 'agent create, orbit agent update), which puts the card in front of them; nothing was written. A '

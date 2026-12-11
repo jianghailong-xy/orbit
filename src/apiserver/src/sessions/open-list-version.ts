@@ -258,18 +258,14 @@ export const OPEN_LIST_UNDRAWN_TURN_COLUMNS = [
 ] as const;
 
 /**
- * The `workspace` columns a runner heartbeat's directory and disk probe writes, none of which an Open
- * list draws (migration 1428_open_list_workspace_probes, `open_list_bump_owner`, carried into 1464): the row reads a
- * workspace's id, name, model and effort, and the queued gates its clone_state and, against the
- * floor of a never-started PENDING session's runner, its free bytes. So an UPDATE that changes only
- * these moves no counter, except a free-bytes change that flips that disk gate's verdict
- * (common/runner-disk-gate.ts `sessionDiskHoldSql`), which the function bumps on by itself
- * (`open-list-workspace-probes.pg.spec.ts`). A column the list starts to read must leave this list
- * and that function.
+ * Workspace mirror columns ignored by the Open-list UPDATE trigger (2277_open_list_machine_gates).
+ * Queued reasons instead follow the session's machine: a clone reason change or disk-floor crossing
+ * on that machine bumps the same workspace-scoped counter.
  */
 export const OPEN_LIST_UNDRAWN_WORKSPACE_COLUMNS = [
   'work_dir_exists', 'work_dir_is_git', 'work_dir_probed_at', 'work_dir_free_bytes', 'work_dir_total_bytes',
-  'repo_url',
+  'repo_url', 'work_dir', 'auto_create_work_dir', 'auto_init_git', 'clone_state', 'clone_error',
+  'clone_started_at', 'clone_finished_at', 'clone_credential',
 ] as const;
 
 /** The views the version answers for: Open, and its legacy alias. */

@@ -1840,7 +1840,7 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, enrollCo
     val model = remember(api) { RunnersModel(api) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var platform by rememberSaveable { mutableStateOf("macOS") }
+    var platform by rememberSaveable { mutableStateOf("Linux") }
     var copied by remember { mutableStateOf(false) }
     var baseline by remember { mutableStateOf<Set<String>?>(null) }
     var arrived by remember { mutableStateOf<JsonObject?>(null) }
@@ -1922,7 +1922,7 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, enrollCo
                     Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
+                        listOf("Linux", "macOS", "Windows").forEachIndexed { index, choice ->
                             SegmentedButton(selected = platform == choice, onClick = { platform = choice },
                                 shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
                         }

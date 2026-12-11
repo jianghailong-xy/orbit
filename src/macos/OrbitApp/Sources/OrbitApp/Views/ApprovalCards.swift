@@ -562,7 +562,9 @@ struct ToolApprovalCard: View {
                         .lineLimit(3).truncationMode(.middle)   // a path keeps its root AND its leaf
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if deleting.isRunner { deletedWithIt(deleting.workspaces) }
+                if deleting.isRunner && (deleting.workspaceImpact == nil || !deleting.workspaces.isEmpty) {
+                    deletedWithIt(deleting.workspaces)
+                }
                 Text(deleting.note).font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
