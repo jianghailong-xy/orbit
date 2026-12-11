@@ -3367,6 +3367,12 @@ export function WorkspaceView({
   // it deep-links and survives a refresh; selecting a session = navigation.
   // Decode once here; everything downstream works with the raw session UUID.
   const selectedId = routeId(useMatch('/sessions/:id')?.params.id);
+  const createdProjectsQ = useQuery({
+    queryKey: ['created-project-approvals', selectedId],
+    queryFn: () => listApprovals(selectedId!, 'ALLOWED'),
+    enabled: !!selectedId,
+    refetchInterval: 5000,
+  });
   // Below the mobile breakpoint the two panes stack one-at-a-time; a couple of layout
   // choices (the auto-open redirect, the in-pane back button) key off this.
   const isMobile = useIsMobile();
@@ -13770,6 +13776,9 @@ export function WorkspaceView({
               )}
               {/* The live drafts used to render here, after everything. They render inside the
                   transcript now, at the seq the stretch began — see StreamingDraftsCtx. */}
+              {!selectedTrashed && (createdProjectsQ.data ?? []).filter((a) => a.toolName === 'orbit_project_create' && a.createdProject).map((a) => (
+                <ApprovalPanel key={a.id} approval={a} onDecide={decide} />
+              ))}
               {!selectedTrashed && approvals.map((a) => (
                 // Only the first (oldest) still-answerable approval with a shortcut owns Enter;
                 // once it's decided the next one becomes first, so the key walks the queue in

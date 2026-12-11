@@ -1141,6 +1141,7 @@ export const resumeSession = (
 
 export interface ApprovalInfo {
   id: string;
+  createdProject?: { id: string; coordinatorSessionId: string | null };
   sessionId: string;
   toolName: string;
   input: unknown;
