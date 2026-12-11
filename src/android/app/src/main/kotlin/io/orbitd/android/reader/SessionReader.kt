@@ -280,6 +280,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val olderItemIndex = remember(model) { IntArray(1) { 0 } }
     val rowsStart = remember(model) { IntArray(1) { 1 } }
     val tailCardsIndex = remember(model) { IntArray(1) { 0 } }
+    val liveLandingTailIndex = remember(model) { IntArray(1) { -1 } }
     val releaseHolds = {
         CardFocus.release(route.id!!); recordHeld = null
         if (CardFocus.pending(route.id!!) == CardFocus.WAITING) CardFocus.spend(route.id!!)
@@ -516,6 +517,29 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             } }
         }
     }
+    val isCoordinatorSession = coordinated != null || listed?.projectMembership?.isCoordinator == true
+    val landingCandidateHost = rememberLandingCandidateHost(
+        app = app,
+        handle = handle,
+        sessionId = route.id,
+        events = state.window.events,
+        sessionDetail = snapshotDetail,
+        isCoordinator = isCoordinatorSession,
+        openItems = state.session?.snapshot?.standing?.get("openItems") as? JsonObject,
+        snapshotReads = state.session?.snapshotReads ?: 0L,
+        fallbackProjectId = projectId,
+    )
+    val unanchoredLiveCandidate = remember(
+        isCoordinatorSession,
+        landingCandidateHost.activeCandidate,
+        landingCandidateHost.candidates,
+        landingCandidateHost.lineageByAncestor,
+        state.window.events,
+    ) {
+        if (!isCoordinatorSession) null
+        else landingCandidateHost.unanchoredLiveCandidate(state.window.events)
+    }
+    val awaitingLandingCandidate = landingCandidateHost.activeCandidate?.takeIf { it.isAwaitingOwner }
     // What the needs-you bar counts in this conversation (iOS `ConsoleModel.openBelowRows`), and which way it lies from
     // the reader: the cards are drawn in the rail before the tail, so they are above only once the reader is past it. A question
     // answered here stops counting with the press, not with the read after it (A08-13).
@@ -526,7 +550,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val railRows = remember(state.session?.snapshot, cards.answered) {
         state.session?.snapshot?.let { NeedsYouLogic.belowRows(state.session!!.id, it, cards.answered) }.orEmpty()
     }
-    val belowRows = remember(ownerRows, railRows) { ownerRows + railRows }
+    val landingApprovalRow = awaitingLandingCandidate?.takeIf {
+        railRows.none { row -> row.rowId.startsWith(CardFocus.LANDING) || row.rowId.startsWith("promotion:") }
+    }?.let { listOf(io.orbitd.android.cards.BelowRow(CardFocus.landing(it.id), isQuestion = false)) }.orEmpty()
+    val belowRows = remember(ownerRows, railRows, landingApprovalRow) { ownerRows + railRows + landingApprovalRow }
     // …and its own approvals still asking, at the tail: the header's capsule counts them too (07-console-one-capsule).
     val approvalRows = remember(state.session?.snapshot, cards.answered) {
         state.session?.snapshot?.let { NeedsYouLogic.approvalRows(state.session!!.id, it, cards.answered) }.orEmpty()
@@ -619,18 +646,48 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val doneProjectDoc = state.session?.snapshot?.standing?.get("project") as? JsonObject
     if (hasDoneCardInTail) keptDoneInTail = true
     else if (!doneInTail || doneProjectDoc == null || ProjectDoc.status(doneProjectDoc) == "DONE") keptDoneInTail = false
-    val hasTailCards = placedCards.tail.isNotEmpty() || hasDoneCardInTail || keptDoneInTail
+    val showLandingApprovalReveal = isCoordinatorSession && unanchoredLiveCandidate == null && awaitingLandingCandidate != null
+    val hasTailCards = placedCards.tail.isNotEmpty() || hasDoneCardInTail || keptDoneInTail || showLandingApprovalReveal
     val hasHeadDecisionCards = placedCards.head.isNotEmpty() || placedMerges.head.isNotEmpty() || doneAtHead
-    // The list item an inline owner request or inline/head decision card is drawn in; null for tail cards.
+    val landingCandidateHostIndex: (String?) -> Int? = { targetId ->
+        val mountedIndex = shownRows.indexOfFirst { row ->
+            val callRows = (listOf(row) + row.steps).filter {
+                it.event.type == "tool_use" &&
+                    InlineLandingCalls.isSubmitCandidateTool(it.event.fields.string("name") ?: it.event.fields.string("toolName"))
+            }
+            callRows.any { callRow ->
+                val input = callRow.event.fields["input"] as? JsonObject
+                val resultText = callRow.result?.let { contentText(it.fields["content"]) ?: it.fields.string("result") }
+                val receipt = InlineLandingCalls.parseReceipt(resultText, input, landingCandidateHost.projectId) ?: return@any false
+                if (targetId.isNullOrBlank()) true
+                else {
+                    val resolved = landingCandidateHost.find(receipt.candidateId)
+                    ObjectId.same(receipt.candidateId, targetId) ||
+                        (resolved != null && ObjectId.same(resolved.id, targetId))
+                }
+            }
+        }
+        when {
+            mountedIndex >= 0 -> rowsStart[0] + mountedIndex
+            unanchoredLiveCandidate != null && (targetId.isNullOrBlank() || ObjectId.same(unanchoredLiveCandidate.id, targetId)) ->
+                liveLandingTailIndex[0].takeIf { it >= 0 }
+            else -> null
+        }
+    }
+    // The list item an inline owner request, landing candidate, or inline/head decision card is drawn in; null for tail cards.
     val cardHostIndex: (String) -> Int? = { row ->
-        if (row.startsWith(NeedsYouLogic.ownerRequestPrefix)) {
-            val id = row.removePrefix(NeedsYouLogic.ownerRequestPrefix)
-            ownerPlacedAll.entries.firstOrNull { e -> e.value.any { it.id == id } }
-                ?.let { if (it.key < 0) olderItemIndex[0] else rowsStart[0] + it.key }
-        } else {
-            when (val slot = placedCards.slotOf(row)) {
+        when {
+            row.startsWith(NeedsYouLogic.ownerRequestPrefix) -> {
+                val id = row.removePrefix(NeedsYouLogic.ownerRequestPrefix)
+                ownerPlacedAll.entries.firstOrNull { e -> e.value.any { it.id == id } }
+                    ?.let { if (it.key < 0) olderItemIndex[0] else rowsStart[0] + it.key }
+            }
+            row.startsWith(CardFocus.LANDING) -> landingCandidateHostIndex(row.removePrefix(CardFocus.LANDING))
+            else -> when (val slot = placedCards.slotOf(row)) {
                 -1 -> headCardsIndex[0]
-                null -> null
+                null -> if (row.startsWith("promotion:") && awaitingLandingCandidate != null) {
+                    landingCandidateHostIndex(awaitingLandingCandidate.id)
+                } else null
                 else -> rowsStart[0] + slot
             }
         }
@@ -670,6 +727,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         if (!placed || !ontoWaitingCard || placedAtCards || route.recordId != null) return@LaunchedEffect
         positioning = true
         val targetHost = CardFocus.resolve(CardFocus.WAITING, orderedVisibleCards)?.let(cardHostIndex)
+            ?: awaitingLandingCandidate?.let { landingCandidateHostIndex(it.id) }
         list.scrollToItem(targetHost ?: tailCardsIndex[0].coerceAtLeast(0))
         placedAtCards = true
         positioning = false
@@ -736,6 +794,17 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             CardFocus.request(route.id!!, row)
             state.session?.let { live -> cards.shown(live).firstOrNull { it.key == row } }
                 ?.takeIf { CardPreviews.preview(it) != null }?.let { cards.open(it.key) }
+        }
+    }
+    val revealLandingCandidate: (String) -> Unit = { candidateId ->
+        follow = false
+        scope.launch {
+            val host = landingCandidateHostIndex(candidateId)
+            if (host != null) {
+                list.animateScrollToItem(host)
+            } else if (state.window.newerAfter != null) {
+                model.latest()
+            }
         }
     }
     // An exception delivery's Go to the item card ↑ (board card-ui-polish ②; iOS `revealOpenItemCard`): the item's own card, brought into
@@ -903,7 +972,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             workflowRuns = if (workflowSignature.isNotEmpty()) WorkflowRun.byCall(rows("workflows")) else emptyMap()
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
     }
-    val landingCandidateHost = rememberLandingCandidateHost(app, handle, route.id, state.window.events, sessionDetail)
     LaunchedEffect(cards, console.engine) { cards.engine = console.engine }
     val reviewStates = rememberSaveableStateHolder()
     val discussCard: ((String) -> Unit)? = if (!composerState.loaded) null else { context ->
@@ -1127,15 +1195,29 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     follow = false
                     list.scrollToItem(if (index < 0) olderItemIndex[0] else rowsStart[0] + index)
                 }
-                // A project item / push / notification opened this conversation onto a decision card placed at the head or inline:
+                // A project item / push / notification opened this conversation onto a decision card or landing candidate:
                 // scroll to its host item once placed so the card composes and runs its bring-into-view.
                 val inlineCardFocus = CardFocus.pending(route.id!!)?.takeUnless { it.startsWith(CardFocus.OWNER_REQUEST) || it == CardFocus.WAITING }
-                LaunchedEffect(inlineCardFocus, placedCards, placed) {
+                LaunchedEffect(inlineCardFocus, placedCards, placed, shownRows, unanchoredLiveCandidate) {
                     if (inlineCardFocus == null || !placed) return@LaunchedEffect
-                    val target = orderedVisibleCards.firstOrNull { CardFocus.matches(inlineCardFocus, it.key) } ?: return@LaunchedEffect
-                    val host = cardHostIndex(target.key) ?: return@LaunchedEffect
-                    follow = false
-                    list.scrollToItem(host)
+                    if (inlineCardFocus.startsWith(CardFocus.LANDING)) {
+                        val host = landingCandidateHostIndex(inlineCardFocus.removePrefix(CardFocus.LANDING)) ?: return@LaunchedEffect
+                        follow = false
+                        list.scrollToItem(host)
+                        CardFocus.spend(route.id!!)
+                        return@LaunchedEffect
+                    }
+                    val target = orderedVisibleCards.firstOrNull { CardFocus.matches(inlineCardFocus, it.key) }
+                    if (target != null) {
+                        val host = cardHostIndex(target.key) ?: return@LaunchedEffect
+                        follow = false
+                        list.scrollToItem(host)
+                    } else if (inlineCardFocus.startsWith("promotion:") && awaitingLandingCandidate != null) {
+                        val host = landingCandidateHostIndex(awaitingLandingCandidate.id) ?: return@LaunchedEffect
+                        follow = false
+                        list.scrollToItem(host)
+                        CardFocus.spend(route.id!!)
+                    }
                 }
                 val schedulePlaced = remember(displayedRows, scheduleInserts) { ScheduleInsert.place(displayedRows.map { it.event.ts }, scheduleInserts) }
                 // A page chat's cards, each after the last row of its turn (web `useDriveChatCards`); the rest go under the conversation.
@@ -1422,9 +1504,36 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     if (hasTailCards) {
                         rowItem(key = "interaction-cards") {
                             Box(Modifier.onSizeChanged { cardsSize = it.height; if (rail.grew(it.height) && placed && follow && state.window.newerAfter == null) repin++ }) {
-                                SessionCards(cards, openLink, discuss = discussCard, tailCards = placedCards.tail, includeDone = doneInTail, includeMerges = false, env = cardsEnv)
+                                SessionCards(
+                                    cards,
+                                    openLink,
+                                    discuss = discussCard,
+                                    tailCards = placedCards.tail,
+                                    includeDone = doneInTail,
+                                    includeMerges = false,
+                                    env = cardsEnv,
+                                    awaitingLandingCandidate = awaitingLandingCandidate,
+                                    showLandingApprovalReveal = showLandingApprovalReveal,
+                                    onRevealLandingCandidate = revealLandingCandidate,
+                                )
                             }
                         }
+                    }
+                    if (displayedWindow.newerAfter == null && unanchoredLiveCandidate != null) {
+                        liveLandingTailIndex[0] = itemIdx
+                        rowItem(key = "live-landing-candidate:${unanchoredLiveCandidate.id}") {
+                            Box(Modifier.fillMaxWidth().testTag("live-landing-tail")) {
+                                InlineLandingCandidateCard(
+                                    candidate = unanchoredLiveCandidate,
+                                    onOpenSession = { sessionId -> openLink("orbit-session:$sessionId") },
+                                    onApprove = landingCandidateHost.onApprove,
+                                    onDecline = landingCandidateHost.onDecline,
+                                    onCancel = landingCandidateHost.onCancel,
+                                )
+                            }
+                        }
+                    } else {
+                        liveLandingTailIndex[0] = -1
                     }
                     if (showWorkingIndicator) rowItem(key = "working") { WorkingIndicator() }
                     // A08-4: what is still waiting in the queue, as the turns it will be — after the decisions, before the tail.
