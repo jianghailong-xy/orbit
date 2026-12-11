@@ -66,6 +66,7 @@ import {
   worktreeIsolationDialogFor,
   type WorktreeIsolationDialogKind,
 } from '../WorktreeIsolationDialog';
+import { WorkspaceMachinesPanel, type MachineAttachment } from './WorkspaceMachinesPanel';
 import { WorkspaceLandingSetting } from './WorkspaceLandingSetting';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from './SettingsBlocks';
 import { AgentToolsDrawer } from '../AgentToolsDrawer';
@@ -78,6 +79,8 @@ function repoSlug(url: string | null | undefined): string | null {
 }
 
 export interface SettingsWorkspace {
+  source?: 'MACHINE' | 'GITHUB';
+  machines?: MachineAttachment[];
   id: string;
   name: string;
   appendSystemPrompt?: string | null;
@@ -178,7 +181,14 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   const [confirm, confirmation] = useConfirm();
   const refreshSessionLists = useRefreshSessionLists();
 
-  const workspacesQ = useQuery(workspacesQuery());
+  const [search] = useSearchParams();
+  const workspacesQ = useQuery({
+    ...workspacesQuery(),
+    refetchInterval: query => {
+      const row: SettingsWorkspace | undefined = query.state.data?.find(w => w.id === id);
+      return row?.machines?.some(m => m.cloneState === 'PENDING' || m.cloneState === 'CLONING') ? 5000 : false;
+    },
+  });
   const workspace = (workspacesQ.data as SettingsWorkspace[] | undefined)?.find((w) => w.id === id) ?? null;
   // Its session count is read for this one workspace only (the list does not carry it).
   const detail = useQuery({
@@ -324,7 +334,9 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   const sessionCount = detail.data?.sessionCount;
   const lastActiveAt = detail.data?.lastActiveAt ?? workspace.lastActiveAt;
   const headline = [
-    machineName ? `On ${machineName}` : 'On no machine',
+    workspace.source === 'GITHUB' && workspace.machines
+      ? `${workspace.machines.length} attached ${workspace.machines.length === 1 ? 'machine' : 'machines'}`
+      : machineName ? `On ${machineName}` : 'On no machine',
     typeof sessionCount === 'number' ? (sessionCount === 1 ? '1 session' : `${sessionCount} sessions`) : null,
     lastActiveAt ? `last used ${ago(lastActiveAt, Date.now())}` : null,
   ]
@@ -415,6 +427,10 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
         }
       />
 
+      {workspace.source && workspace.machines && <WorkspaceMachinesPanel key={workspace.id}
+        id={workspace.id} name={workspace.name} machines={workspace.machines} runners={runners}
+        editable={workspace.source === 'GITHUB'} openAdd={search.get('addMachine') === '1'} />}
+
       <SettingsSection title="Location" className="workspace-section-location">
         <SettingsCard>
           <SettingsRow
@@ -424,7 +440,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
               <TextSetting label="Name" value={workspace.name} maxLength={60} onCommit={(name) => save({ name })} />
             }
           />
-          <SettingsRow
+          {!workspace.machines && <SettingsRow
             title="Machine"
             description="A workspace is a folder on one machine."
             control={
@@ -436,8 +452,8 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
                 <span className="settings-row-description">—</span>
               )
             }
-          />
-          <SettingsRow
+          />}
+          {workspace.source !== 'GITHUB' && <SettingsRow
             anchor="workDir"
             title="Working directory"
             description={
@@ -464,7 +480,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
                 onCommit={(workDir) => save({ workDir })}
               />
             }
-          />
+          />}
           <SettingsRow
             title="Repository URL"
             description="Used for project integration. Detected from origin when empty."

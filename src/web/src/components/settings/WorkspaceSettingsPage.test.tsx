@@ -258,6 +258,38 @@ const field = (label: string) => document.body.querySelector<HTMLInputElement>(`
 const toggle = (label: string) => document.body.querySelector<HTMLElement>(`[role="switch"][aria-label="${label}"]`)!;
 const drawer = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
 
+describe('workspace machine attachments', () => {
+  const machine = { id: 'attachment', runnerId: RUNNER_ID, runner: RUNNER, workDir: '/repo',
+    schedulingMode: 'AUTO', cloneState: 'FAILED' };
+  const path = `/settings/workspaces/${ORBIT}`;
+  it('protects the last attachment and retries its own clone', async () => {
+    const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
+    expect(button('Remove').disabled).toBe(true);
+    expect(text(section('Machines'))).toContain('1st priority');
+    await click(button('Retry'));
+    expect(sent).toEqual([{ method: 'POST', path: `/workspaces/${ORBIT}/machines/attachment/clone/retry` }]);
+  });
+
+  it('only offers unattached machines and sends the chosen existing folder', async () => {
+    const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
+    await click(button('+ Add machine'));
+    const dialog = drawer()!;
+    expect($$('option', dialog).map(text)).toEqual(['studio-mac · Online']);
+    await click(dialog.querySelectorAll('input[type=radio]')[1]);
+    expect(button('Add', dialog).disabled).toBe(true);
+    await type(dialog.querySelector('input:not([type=radio])')!, '/Users/me/src/app');
+    await click(button('Add', dialog));
+    expect(sent).toEqual([{ method: 'POST', path: `/workspaces/${ORBIT}/machines`,
+      body: { runnerId: OTHER_RUNNER_ID, workDir: '/Users/me/src/app' } }]);
+  });
+
+  it('shows the local-folder machine without attachment controls', async () => {
+    await mount(path, [workspace(ORBIT, 'orbit', { source: 'MACHINE', machines: [machine] })]);
+    expect(text(section('Machines'))).toContain('Local-folder workspaces run on one machine.');
+    expect(section('Machines').querySelector('button,select')).toBeNull();
+  });
+});
+
 describe('a workspace’s Settings page', () => {
   it('heads with its name and where it runs, then Location, Sessions, Agent environment and Danger zone', async () => {
     await mount(`/settings/workspaces/${ORBIT}`);

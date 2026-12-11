@@ -586,7 +586,7 @@ describe('a runner’s page, laid out as web.png', () => {
     await click(button('Delete', $('.machine-section-delete')));
     confirm = $('[role="alertdialog"]');
     expect(descriptionOf(confirm)).toBe(
-      'This removes the runner and its workspaces from your account. Re-register the machine to add it back.',
+      'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.',
     );
     await click(button('Delete', confirm));
     expect(sent).toEqual([{ method: 'DELETE', path: `/runners/${RUNNER_ID}` }]);
