@@ -817,7 +817,7 @@ struct ConsoleView: View {
                 .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
                               store: registry.attachments)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                DelayedConsoleProgressView()
             }
         }
         // Only hydrate the cached model so the transcript renders warm. The live SSE stream is owned
@@ -3592,6 +3592,27 @@ extension TranscriptView {
         // The web's chat panel has no state band: its head is the title and its buttons alone.
         self.showsStatusBar = false
         self.panelGutters = true
+    }
+}
+
+/// Holds a clean canvas for a brief grace window while a local transcript hydrates off-main
+/// (~5–15 ms on SSD), showing `ProgressView()` only if hydration genuinely stalls.
+private struct DelayedConsoleProgressView: View {
+    @State private var shown = false
+
+    var body: some View {
+        Group {
+            if shown {
+                ProgressView()
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            try? await Task.sleep(for: .milliseconds(150))
+            shown = true
+        }
     }
 }
 
