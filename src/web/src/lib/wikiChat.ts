@@ -472,23 +472,6 @@ export const wikiChatFoldsDirectory = (layout: WikiChatLayout): boolean => !wiki
 /** Whether the open panel shows the app sidebar as its icon rail: a column in a window narrower than wide. */
 export const wikiChatFoldsSidebar = (layout: WikiChatLayout): boolean => layout === 'docked';
 
-export function readWikiChatWidth(key: string = WIKI_CHAT_STORE.width): number | null {
-  try {
-    const raw = Number(localStorage.getItem(key));
-    return Number.isFinite(raw) && raw > 0 ? raw : null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeWikiChatWidth(width: number, key: string = WIKI_CHAT_STORE.width): void {
-  try {
-    localStorage.setItem(key, String(Math.round(width)));
-  } catch {
-    // Not kept: the next panel opens at the default.
-  }
-}
-
 // ── The selection: sentences, snapped ───────────────────────────────────────────────────────────
 
 /** A sentence of the document as the snap reads it, in reading order. */
