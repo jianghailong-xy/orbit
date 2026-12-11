@@ -58,7 +58,6 @@ import { randomUUID } from 'node:crypto';
 import { sessionExecutingOutsideTurnSql } from '../common/session-working';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
-import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { openingTurnKey } from '../sessions/orbit-authored-turn';
 import { sessionHeldByCapacity } from '../sessions/queued-reason-sql';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
@@ -171,6 +170,7 @@ export interface ScheduleRunReport {
 
 /** What the run's session is opened with. */
 export interface OpenRunSession {
+  runnerId: string;
   ownerId: string;
   sessionId: string;
   scheduleRunId: string;
@@ -495,7 +495,7 @@ export class ScheduleRunsService {
           return reading !== undefined && mayStillRun(reading);
         });
         if (strays.length > 0) return { outcome: 'WAITING', strays };
-        const check = await scheduleStartCheck(tx, schedule, run.trigger);
+        const check = await scheduleStartCheck(tx, schedule, run.trigger, now);
         if (!check.ok) {
           await this.holdRun(tx, run, check.reason, now);
           const alerts: ScheduleAlert[] = [];
@@ -514,15 +514,10 @@ export class ScheduleRunsService {
         if (run.trigger !== 'MANUAL' && (await scheduleOverBudget(tx, schedule, run.plannedAt))) {
           return { outcome: 'MISSED', alerts: await this.missOverBudget(tx, schedule, run, now) };
         }
-        const workspace = await tx.workspace.findUnique({
-          where: { id: schedule.workspaceId },
-          select: { runner: { select: { status: true, ...RUNNER_BEATS, managedRunner: { select: { id: true } } } } },
-        });
-        // §5.2: a runner that is not there is a slot missed, not a failure. The run waits, without spending an
-        // attempt, and starts once the runner is back inside its catch-up window; past it, it is MISSED. A managed
-        // runner asleep is not absent: opening the session wakes it (SessionsService.create).
-        const runner = workspace?.runner;
-        if (!runner?.managedRunner && !runnerIsOnline(runner, now.getTime())) {
+        // §5.2: wait without spending an attempt until the primary AUTO runner is back inside the catch-up window.
+        // A managed runner asleep is not absent: opening the session wakes it (SessionsService.create).
+        const { runnerId } = check.plan;
+        if (!runnerId) {
           if (now.getTime() > this.deadline(schedule, run)) {
             await tx.scheduleRun.update({
               where: { id: runId },
@@ -548,7 +543,7 @@ export class ScheduleRunsService {
         if (schedule.maxRuns !== null && schedule.state !== 'ENDED' && (await scheduleRunsStarted(tx, schedule.id)) >= schedule.maxRuns) {
           await this.endAtMaxRuns(tx, schedule, now);
         }
-        return { outcome: 'STARTED', open: this.openInput(schedule, run, sessionId, prompt, check.plan) };
+        return { outcome: 'STARTED', open: this.openInput(schedule, run, sessionId, prompt, check.plan, runnerId) };
       },
       loggedRetry(this.logger, 'scheduleRuns.start'),
     );
@@ -1821,12 +1816,13 @@ export class ScheduleRunsService {
     return { firstFiredAt: first.at, runsSince };
   }
 
-  private openInput(schedule: Schedule, run: ScheduleRun, sessionId: string, prompt: string, plan: StartPlan): OpenRunSession {
+  private openInput(schedule: Schedule, run: ScheduleRun, sessionId: string, prompt: string, plan: StartPlan, runnerId: string): OpenRunSession {
     return {
       ownerId: schedule.ownerId,
       sessionId,
       scheduleRunId: run.id,
       workspaceId: schedule.workspaceId,
+      runnerId,
       title: schedule.title,
       prompt,
       permissionMode: plan.mode,

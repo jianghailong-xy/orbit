@@ -193,11 +193,11 @@ func delegateToolDescriptor(obj func(map[string]interface{}, ...string) map[stri
 		// investigation can't start" in I3-delegate-subagent/background (84/100 from step 5 on, against 40/40 before it;
 		// 20/20 with this sentence, 2026-11-25).
 		"description": "Hand a self-contained piece of work to a SubAgent: another coding engine that Orbit starts in this" +
-			" session's own working directory. Use it instead of your engine's built-in subagent or Agent tool whenever" +
+			" session's own working directory by default. Use it instead of your engine's built-in subagent or Agent tool whenever" +
 			" you would start a subagent or run work in the background: Orbit picks its model (or runs the one you name)," +
 			" records its cost and brings its result back even if this engine is recycled. It needs no Session" +
 			" orchestration: it is served, and works, with the session_* tools off." +
-			" It sees your uncommitted changes, edits files directly and never commits;" +
+			" A local SubAgent sees your uncommitted changes, edits files directly and never commits;" +
 			" its edits stay in your working tree for you to review and commit. Its progress is shown nested under this" +
 			" call. In the foreground (the default) the call returns { runId, status, result, changedFiles, model, costUsd, rate }" +
 			" when it ends; if it runs longer than this call may wait, the call returns status \"running\" and Orbit starts" +
@@ -206,14 +206,12 @@ func delegateToolDescriptor(obj func(map[string]interface{}, ...string) map[stri
 			" result when it ends. To steer a SubAgent while it runs (align on its plan, correct course, add what it" +
 			" needs), call subagent_send with its runId and your message: it reads the message at its next tool round" +
 			" and keeps going, without being stopped; resume is for a SubAgent that has ended." +
-			" SubAgents share your working tree; give parallel ones disjoint files. A SubAgent cannot" +
-			" ask the user anything and cannot delegate further. With workspace (any workspace of this account, by" +
-			" name) or needs (runner capabilities such as \"os:darwin\"), it runs on that workspace's machine instead:" +
-			" remote SubAgents run on that workspace's own HEAD in its own repository and return text only, plus" +
-			" any file they keep with file_upload. They do not see your uncommitted" +
-			" changes (commit and push first if they must, or file_upload a file and name its id in the prompt for them to" +
-			" file_fetch), and nothing they change comes back; the result names what" +
-			" they discarded. Before naming a workspace, provider_list with that workspace says which provider × engine" +
+			" Local SubAgents share your working tree; give parallel ones disjoint files. A SubAgent cannot" +
+			" ask the user anything and cannot delegate further. " + delegatePlacementGuide +
+			" Synced runs need an isolated session worktree and sync support on both runners. Orbit checks for secrets and" +
+			" oversized files before publishing the checkpoint, then fast-forwards a clean, unchanged parent or reports" +
+			" the fetched commit for you to apply. A legacy remote agent can still return artifacts with file_upload." +
+			" Before naming another workspace, provider_list with that workspace says which provider × engine" +
 			" its runner can run, with the reason for each it cannot. " + subagentTypesDescription(defs),
 		"inputSchema": obj(map[string]interface{}{
 			"description": str("3 to 8 words saying what the SubAgent does; shown on its block."),
@@ -224,17 +222,18 @@ func delegateToolDescriptor(obj func(map[string]interface{}, ...string) map[stri
 				"description": "How hard the work is: S mechanical, M a well-specified change, L cross-module or unknown cause, XL design-level.",
 			},
 			"sizeReason": str("One sentence on why that size."),
-			"model": str("A model id to run on, skipping Orbit's choice. With workspace or needs it runs on that workspace's" +
-				" runner, or the call is refused at once with what that workspace can run; it is never swapped for another model."),
+			"model": str("A model id to run on, skipping Orbit's choice. With machine, workspace or needs it runs on the selected" +
+				" runner, or the call is refused at once with what that runner can run; it is never swapped for another model."),
 			"background": map[string]interface{}{
 				"type":        "boolean",
 				"description": "Return at once and be woken with the result when the SubAgent ends (default false, or the type's is_background).",
 			},
-			"resume":    str("The runId of a finished SubAgent of this session to continue: it keeps its own conversation and gets prompt as its next message. To message one still running, use subagent_send instead. A remote one continues on the workspace it ran on, in a new worktree of that workspace's HEAD: what it changed before was discarded. Leave out workspace and needs."),
+			"resume":    str("The runId of a finished SubAgent of this session to continue: it keeps its own conversation and gets prompt as its next message. To message one still running, use subagent_send instead. A remote one continues on its original target. A synced run gets a fresh parent checkpoint. A legacy remote run starts from the target workspace's HEAD with its old edits discarded. Leave out machine, workspace and needs."),
+			"machine":   str("Select an attached machine of this GitHub workspace by name or id. Do not combine with workspace or needs."),
 			"workspace": str("Run on any workspace of this account, by name (e.g. one on a Mac). Runs on that workspace's own HEAD in its own repository and returns text only. Check it first with provider_list(workspace): it says which providers and models that workspace's runner can run, and why not."),
 			"needs": map[string]interface{}{
 				"type": "array", "items": map[string]interface{}{"type": "string"},
-				"description": "Runner capabilities the work needs, e.g. [\"os:darwin\"]: Orbit picks a workspace of this repository whose runner reports them. Runs on that workspace's own HEAD and returns text only.",
+				"description": "Runner capabilities the work needs, e.g. [\"os:darwin\"]: Orbit prefers the current runner, then eligible attached GitHub machines. On a one-machine GitHub or local-folder workspace, Orbit can fall back to a separate workspace of the same repository.",
 			},
 		}, "description", "prompt"),
 	}
@@ -261,7 +260,7 @@ func (s *mcpServer) callDelegate(args map[string]interface{}, toolUseID string) 
 	// Claude Code says which call this is (_meta "claudecode/toolUseId"); for an engine that does not, the runner
 	// reads the call from the session's own stream (delegateCallLog).
 	forward := map[string]interface{}{"toolUseId": toolUseID}
-	for _, key := range []string{"description", "prompt", "type", "size", "sizeReason", "model", "background", "resume", "workspace", "needs"} {
+	for _, key := range []string{"description", "prompt", "type", "size", "sizeReason", "model", "background", "resume", "machine", "workspace", "needs"} {
 		if v, ok := args[key]; ok {
 			forward[key] = v
 		}
@@ -362,6 +361,7 @@ type subagentReport struct {
 
 // subagentRun is one SubAgent the runner hosts for a session.
 type subagentRun struct {
+	parentSync  *parentSync
 	id          string
 	toolUseID   string
 	description string
@@ -408,8 +408,9 @@ func (r *subagentRun) reportLocked() subagentReport {
 
 // subagentRegistry is one session's SubAgents, kept after they end: resume and the same-file note read them.
 type subagentRegistry struct {
-	mu   sync.Mutex
-	runs map[string]*subagentRun
+	syncMu sync.Mutex // Serialize handoff and pull-back in this session worktree.
+	mu     sync.Mutex
+	runs   map[string]*subagentRun
 }
 
 func (g *subagentRegistry) get(runID string) *subagentRun {
@@ -627,8 +628,11 @@ type subagentCreateResponse struct {
 	Exec     AgentExecConfig `json:"exec"`
 	// Remote is set, and Exec empty, for a run the server placed on another workspace (§10).
 	Remote *struct {
-		WorkspaceID   string `json:"workspaceId"`
-		WorkspaceName string `json:"workspaceName"`
+		WorkspaceID              string `json:"workspaceId"`
+		WorkspaceName            string `json:"workspaceName"`
+		TargetWorkspaceMachineID string `json:"targetWorkspaceMachineId"`
+		SyncRef                  string `json:"syncRef"`
+		SyncBaseSHA              string `json:"syncBaseSha"`
 	} `json:"remote,omitempty"`
 }
 
@@ -845,6 +849,10 @@ func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentRepor
 	if created.RunID == "" {
 		return subagentReport{}, errors.New("the server opened no SubAgent run")
 	}
+	if created.Remote != nil && (created.Remote.TargetWorkspaceMachineID != "" || created.Remote.SyncRef != "") {
+		s.subagents.syncMu.Lock()
+		defer s.subagents.syncMu.Unlock()
+	}
 	if existing := s.subagents.get(created.RunID); existing != nil {
 		// A retried call: the run it opened is already hosted here.
 		s.subagents.mu.Lock()
@@ -866,6 +874,13 @@ func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentRepor
 			workspace:  firstNonEmpty(created.Remote.WorkspaceName, created.Remote.WorkspaceID),
 			model:      remoteSubagentModel(created.Decision),
 			workflowID: workflowID,
+		}
+		if created.Remote.TargetWorkspaceMachineID != "" || created.Remote.SyncRef != "" {
+			if err := s.prepareParentSync(run, created); err != nil {
+				cancel()
+				s.requestRemoteStop(run.id)
+				return subagentReport{}, err
+			}
 		}
 		s.subagents.add(run)
 		s.bg.subagentsLive.Add(1)

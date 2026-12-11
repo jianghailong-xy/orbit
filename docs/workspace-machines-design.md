@@ -1,6 +1,7 @@
 # Multi-Machine Workspaces & Source-First Creation: Design Document
 
-> **Status:** Revision 2 (2026-12-11) — folds in Claude Fable 5.2's review (SubAgent run `35Ci68OYjNfyFSzja2rPD`, verdict: *sound with changes*) and owner rulings R1–R10 (2026-12-11, all as recommended).
+> **Status:** Revision 3 (2026-12-11) — signed off. Folds in Claude Fable 5.2's Revision 1 review (`35Ci68OYjNfyFSzja2rPD`), owner rulings R1–R10 (2026-12-11), and Fable's Revision 2 sign-off fixes N1–N5 + nits (`35CiqNHvvWtH0RkyuMaJD`, N5 confirmed by owner 2026-12-11).
+> **Implementation plan:** [`docs/workspace-machines-plan.md`](workspace-machines-plan.md) (`T0`–`T31`, release gates `G1`–`G6`).
 > **Baseline:** Orbit `main` (`docs/github-workspace-design.md`, `docs/first-workspace-contract.md`, `docs/managed-runner-no-default-workspace.md`, `docs/subagent-design.md` §10, `docs/workspace-default-model-design.md`).
 > **Product thesis:** *What the user cares about is the Workspace; the Machine is merely a resource of the Workspace.*
 
@@ -33,7 +34,7 @@ This design separates **Workspace** (what the user works on) from **Machines** (
 5. **Migration of existing duplicate workspaces:** Ignore for now (no merge/consolidation wizard; existing rows operate as 1-machine workspaces).
 
 **Review rulings (R1–R10, all as recommended by Fable):**
-- **R1 — Legacy `delegate(needs)` on `MACHINE` workspaces:** Keep today's `repoUrl` cross-workspace fallback unchanged in v1 (avoids breaking existing Linux+Mac duplicate setups while migration is ignored).
+- **R1 — Legacy `delegate(needs)` fallback (incl. N5):** Keep today's `repoUrl` cross-workspace fallback unchanged in v1 for `MACHINE` workspaces **and** for `GITHUB` workspaces that have **exactly 1** active machine (preserves existing GitHub-cloned duplicate Linux+Mac setups on deploy). Refuse with `NO_MATCHING_MACHINE` once a `GITHUB` workspace has **≥2** active machines.
 - **R2 — Asleep Orbit Cloud at #1 vs. online self-hosted machine at #2:** Honor priority order and wake #1; skip only if a managed runner is `FAILED` and not coming back (`managed && !comingBack`).
 - **R3 — Avoiding CI noise on handoff checkpoints:** Push handoffs to **`refs/orbit/sync/<session>/<run>`** (never `[skip ci]`, never touching `refs/heads/*` until landing; deleted on completion). Verify in the P2 live two-runner test that GitHub App installation tokens may write `refs/orbit/*`.
 - **R4 — Detaching the last machine of a `GITHUB` workspace:** Refuse explicit detach of the last machine (*"delete the workspace instead"*); 0 machines can occur only if the runner itself is deleted.
@@ -41,7 +42,7 @@ This design separates **Workspace** (what the user works on) from **Machines** (
 - **R6 — Task runs:** First matching machine wins (same rule as interactive sessions, rather than comparing routed model tiers across later machines).
 - **R7 — Authority for machine pool changes:** Follow Orbit's agent-first convention — **agent-callable behind an owner approval card** for attach, detach, `workDir`, and per-machine `env`; **free** for reorder; **human-only** for `schedulingMode` (`AUTO` ↔ `MANUAL`).
 - **R8 — All attached machines offline:** Queue on the first `AUTO` machine with no hard refusal (Pass 3), preserving scheduled runs, overnight task dispatch, and Feishu.
-- **R9 — Single-runner features in v1:** Wiki repo ops, conditions, schedules, main checkout, transcript import, help-ask, session move, free-model-trial, and `open-list-version` run on the **primary (1st priority) machine** in v1.
+- **R9 — Single-runner features in v1:** Wiki repo ops, conditions, schedules, main checkout, transcript import, help-ask, session move, free-model-trial, and `open-list-version` run on **`primaryAutoMachine`** (the lowest-position `AUTO` machine, waiting if offline — never on a `MANUAL` machine) in v1.
 - **R10 — Secret scan before auto-commit handoff:** Refuse handoff and name the offending path(s) if an untracked file trips Orbit's secret scan.
 
 ### Explicit Non-Goals (v1)
@@ -86,7 +87,7 @@ Paths below are under `src/apiserver/src/` unless noted.
 - Binding & priority: `workspaceId`, `runnerId`, `position` (0-based priority order; lower = preferred)
 - Scheduling policy: `schedulingMode` (`AUTO` | `MANUAL`)
   - `AUTO` (default): eligible for automatic session placement, task dispatch, schedules, Feishu, and agent `delegate`.
-  - `MANUAL`: excluded from all automatic placement (sessions without explicit machine pick, task runs, schedules, Feishu, and both `delegate(needs)` and `delegate(machine)`). Used **only** when a human explicitly selects that machine in a client. Protects production hosts and personal laptops.
+  - `MANUAL`: excluded from all automatic placement (sessions without explicit machine pick, task runs, schedules, Feishu, R9 primary-machine features, and both `delegate(needs)` and `delegate(machine)`). Used **only** when a human explicitly selects that machine through an owner-authenticated client door; runner-authenticated doors can **never** place work on a `MANUAL` machine. Protects production hosts and personal laptops.
 - Machine-local checkout & health: `workDir`, `autoCreateWorkDir`, `autoInitGit`, `cloneState`, `cloneError`, `cloneStartedAt`, `cloneFinishedAt`, `cloneCredential`, `workDirExists`, `workDirIsGit`, `workDirProbedAt`, `workDirFreeBytes`, `workDirTotalBytes`
 - Machine-local overrides: `env` (optional per-machine env map merged on top of `Workspace.env` at claim time)
 - Engine accounts (R5): No per-machine account columns in v1. Each runner resolves accounts locally (Automatic by default); existing workspace-level account slot columns (`codexAccount`, `claudeAccount`, etc.) apply only on a runner that reports that slot ID, falling back to Automatic/Default on all other runners. `runners/claude-account-swap.ts:282` must skip rewriting `Workspace.claudeAccount` when a workspace has `source = GITHUB` and >1 active machine (or more generally, only rewrite for single-machine workspaces).
@@ -163,10 +164,12 @@ model WorkspaceMachine {
 
 **Additional schema changes:**
 1. **`Workspace.source`:** `WorkspaceSource NOT NULL DEFAULT 'MACHINE'` (backfilled during migration: `'GITHUB'` where `github_repo_id IS NOT NULL`, else `'MACHINE'`).
-2. **`Session.workspaceMachineId` (B2):**
+2. **`Session.workspaceMachineId` (B2, N3):**
    - `workspaceMachineId String? @map("workspace_machine_id") @db.Uuid`
    - `workspaceMachine WorkspaceMachine? @relation(fields: [workspaceMachineId], references: [id], onDelete: SetNull)`
-   - Set at session creation for every workspace-backed session. `QueueService.buildSession`, `workspaceCloneHoldSql`, `sessionDiskHoldSql`, `queued-reason-sql.ts`, `open-list-version.ts`, and integration/landing jobs all read through `Session.workspaceMachineId` (falling back to `Workspace` columns only for pre-migration rows where `workspaceMachineId IS NULL`).
+   - Set at session creation for every workspace-backed session, and backfilled in the T1 migration for **every non-ended session**.
+   - `QueueService.buildSession`, `workspaceCloneHoldSql`, `sessionDiskHoldSql`, `queued-reason-sql.ts`, `open-list-version.ts`, and integration/landing jobs all read through `Session.workspaceMachineId`.
+   - For any live session with `workspaceMachineId IS NULL` (e.g., created by an N-1 replica during rolling deploy), fall back to the active `WorkspaceMachine` row matching `(workspaceId, assignedRunnerId)` — **never** to `Workspace` mirror columns (which shift on reorder) — and stamp `workspaceMachineId` lazily at claim.
    - Eliminates ambiguity when a runner is detached and later re-attached with a different `workDir`, and fixes today's bug where `sessionDiskHoldSql` can compare one workspace's free bytes against a different assigned runner's floor.
 3. **`SubagentRun` sync columns (B6):**
    - `targetWorkspaceMachineId String? @map("target_workspace_machine_id") @db.Uuid`
@@ -192,7 +195,7 @@ Because one FK has a single `ON DELETE` action and an old apiserver replica dele
 1. **Release N (app-side explicit handling, FK still `CASCADE`):**
    - Update both `removeRunner` and `deregister` to run inside a single transaction (observing `lock-order.ts`):
      1. Lock affected workspaces of this runner.
-     2. Delete all `source = MACHINE` workspaces attached to this runner explicitly via `prisma.workspace.deleteMany` (preserving existing `ProjectMember.agent` `Restrict` behavior; `ProjectCodebase.authorityRunner` `Restrict` still fires on `runner.delete` as today).
+     2. Delete all `source = MACHINE` workspaces attached to this runner explicitly via `prisma.workspace.deleteMany` — **including soft-deleted `MACHINE` workspaces**, so none are stranded with `runnerId = NULL` after Release N+1 (preserving existing `ProjectMember.agent` `Restrict` behavior; `ProjectCodebase.authorityRunner` `Restrict` still fires on `runner.delete` as today).
      3. Delete this runner's `WorkspaceMachine` rows on `source = GITHUB` workspaces, and immediately re-point each affected `GITHUB` workspace's legacy `runnerId` / `workDir` / `clone*` mirror to its next remaining active `WorkspaceMachine` (lowest `position`), or `NULL` if 0 machines remain.
      4. Execute `prisma.runner.delete`.
    - Update `runner-delete-approval.ts` copy to distinguish: *"Detached from N GitHub workspaces; removes M local-folder workspaces."*
@@ -205,9 +208,11 @@ Because one FK has a single `ON DELETE` action and an old apiserver replica dele
 Existing workspaces (where `runnerId IS NOT NULL`) are backfilled into `workspace_machine` (`position = 0`, copying `workDir`, `autoCreateWorkDir`, `autoInitGit`, `clone*`, `workDir*`) in an online migration — no merging of separate workspaces.
 
 To stay safe while old and new apiserver replicas coexist during rollout:
-- **Explicit dual-write policy (not "mirror or project"):**
-  - Every write to a workspace's **primary** (`position` lowest) `WorkspaceMachine` row — creation, clone reports, directory probes, reorder, detach — mirrors `runnerId`, `workDir`, `autoCreateWorkDir`, `autoInitGit`, `clone*`, and `workDir*` onto `Workspace` in the same transaction.
-  - While older replicas can still write directly to `Workspace.clone_state` / `work_dir_*`, the feature flag `ORBIT_MULTI_MACHINE_READS` gates switching read paths from `Workspace` to `WorkspaceMachine` and enabling `POST /workspaces/:id/machines` for >1 machine; flip it on only after all old replicas drain (same rollout discipline as other multi-replica cutovers).
+- **Explicit dual-write policy & two separate feature flags (Gap 6, N2):**
+  - Every write to a workspace's **`mirrorMachine`** (lowest-position active `WorkspaceMachine` row) — creation, clone reports, directory probes, reorder, detach — mirrors `runnerId`, `workDir`, `autoCreateWorkDir`, `autoInitGit`, `clone*`, and `workDir*` onto `Workspace` in the same transaction.
+  - Both flags default **off** and are flipped as separate deploy steps (upgrades never turn a feature on):
+    1. **`ORBIT_MULTI_MACHINE_READS`**: switches server read paths from `Workspace` to `WorkspaceMachine`. Flipped only after Release N is universal across all replicas (Gate G1).
+    2. **`ORBIT_MULTI_MACHINE_ATTACH`**: enables attaching a second machine (`POST /workspaces/:id/machines` for >1) and reordering (`POST /workspaces/:id/machines/reorder`). Flipped only after P1 and P1.5 are deployed with `ORBIT_MULTI_MACHINE_READS` on (Gate G3), so a reorder can never strand work on code still reading `w.runner_id`.
 - **Zero-machine state (`runnerId: null` after runner deletion):** Clients must check `workspace.source === 'GITHUB' && workspace.machines.length === 0` before entering the legacy "Shared / config-only" path, and render a clear *"No machines attached — Add a machine"* card instead of failing (specifically fixing Android `ComposerApi.kt:82-93`).
 
 ---
@@ -260,7 +265,8 @@ All paths are under `/api`. Every ID (including arrays in `reorder` and `runnerI
 
 **Legacy `agent_update { runnerId, workDir }` on runner doors (Gap 2):**
 - Continues to work (with approval card) on single-machine `MACHINE` workspaces.
-- On `GITHUB` workspaces with >1 active machine, refuses with `409 USE_WORKSPACE_MACHINES_API` so an agent cannot accidentally overwrite the machine pool through a single-runner field.
+- On a **1-machine `GITHUB` workspace**, maps `{ runnerId, workDir }` onto that single `WorkspaceMachine` row (with approval card, preserving compatibility before a second machine is attached).
+- On a `GITHUB` workspace with **≥2** active machines, refuses with `409 USE_WORKSPACE_MACHINES_API` so an agent cannot accidentally overwrite the machine pool through a single-runner field.
 
 ### 4.3 Runner Protocol Changes
 
@@ -290,34 +296,28 @@ Because empty-workspace seeds (`workspace-provider.ts:164-174`, `trial-default.t
 1. **Explicit machine (`dto.assignedRunnerId` or `dto.machineId` passed with `dto.workspaceId`):**
    - Look up the active `WorkspaceMachine` matching `(workspaceId, runnerId)` (or `machineId`).
    - If none exists → refuse `409 RUNNER_NOT_ATTACHED` (*"That machine is not attached to this workspace."*). *(Legacy no-workspace sessions with `assignedRunnerId` alone keep their existing path.)*
-   - Explicit human picks are allowed on `MANUAL` machines. Resolve seed/provider/model/account and run normal preflight on that one machine; stamp `Session.workspaceMachineId` and `Session.assignedRunnerId`.
+   - Explicit picks on `MANUAL` machines are allowed **only** on owner-authenticated client doors; runner-authenticated doors can never place work on a `MANUAL` machine (`409 MACHINE_MANUAL_ONLY`). Resolve seed/provider/model/account and run normal preflight on that one machine; stamp `Session.workspaceMachineId` and `Session.assignedRunnerId`.
 2. **Automatic selection (interactive sessions without explicit machine, task runs, coordinators, schedules, Feishu):**
    - Load all active `WorkspaceMachine` rows of the workspace ordered by `position ASC, createdAt ASC, id ASC`, with `Runner`, live presence (`RUNNER_PRESENCE`), managed-runner state, and account health.
    - If the request carries a **hard runner constraint** (e.g., `forkRunnerId` from `tasks/task-fork.ts:196-210` / `sessions.service.ts:1890`), filter candidates to that `runnerId` first (refusing `409 FORK_RUNNER_NOT_ATTACHED` if absent).
    - For each candidate machine `m` with `m.schedulingMode === 'AUTO'`:
      - Resolve `(engine, credential, model, effort)` **on `m.runner`**: request/task pin → smart model selection (if enabled) → anchor (`docs/workspace-default-model-design.md` §2.1, using `m.runner` for empty-workspace / managed-runner seed) → fallback.
      - Resolve runner-local account via `automaticAccount` + `withAccountHealth` on `m.runner`.
-     - Classify `m` using the gates below:
+     - Classify `m` into **three gate classes (N1)** so single-machine queueing behavior is preserved byte-for-byte:
 
-| Gate | Soft condition (defers to later pass) | Hard refusal (cannot run here even if queued) |
+| Class | Conditions | Behavior |
 |---|---|---|
-| Scheduling mode | — | `schedulingMode === 'MANUAL'` (excluded from automatic passes) |
-| Clone state | `PENDING` or `CLONING` → **Pass 2** | `FAILED` (`WORKSPACE_CLONE_FAILED`) |
-| Availability (R2) | Offline self-hosted runner → **Pass 3** | Managed runner `FAILED && !comingBack` (`MANAGED_RUNNER_FAILED`); online or wakeable managed runner (`asleep`/`waking`/`provisioning`) is **available for Pass 1** |
-| Engine installed & supported | — | Missing/unsupported runtime (Cursor gate, DSH gate, `assertManagedFirstSessionRuntime` `MODEL_UNAVAILABLE`) |
-| Region | — | `engine === CLAUDE && credentialIsAnthropicBound(credential)` and `claudeRegionCreateRefusal(m.runner) !== null` |
-| Sign-in & account health | — | On an **online** runner: `signedOutEngineRefusal(...) !== null` or all eligible subscription accounts paused/exhausted |
-| Explicit model availability | Unknown catalog (asleep/unreported managed runner) → allowed | Online runner's reported `modelCatalog` (or custom provider list) explicitly excludes a requested/pinned `model` or has it withheld/unhealthy |
-| Disk headroom | — | Known `workDirFreeBytes` below `m.runner.minFreeDiskMb` |
-| Worktree requirement | — | Session requires worktree (e.g., wiki chat) and `m.workDirIsGit === false` |
+| **Hard refusal** *(what `POST /sessions` refuses today)* | • `schedulingMode === 'MANUAL'` (excluded from auto passes)<br>• Managed runner `FAILED && !comingBack` (`MANAGED_RUNNER_FAILED`)<br>• Engine unsupported/missing (Cursor/DSH runner gates, `assertManagedFirstSessionRuntime` `MODEL_UNAVAILABLE`)<br>• Region blocked (`engine === CLAUDE && credentialIsAnthropicBound(credential)` and `claudeRegionCreateRefusal(m.runner) !== null`)<br>• Signed out on an **online** runner (`signedOutEngineRefusal(...) !== null`)<br>• Worktree required (e.g., wiki chat) and `m.workDirIsGit === false` | Never selected; if every `AUTO` machine hits a hard refusal, return `409`. |
+| **Soft-deferrable** *(queues today; never 409 on its own)* | • `cloneState IN ('PENDING', 'CLONING')` (**Pass 2**)<br>• Offline self-hosted runner (**Pass 3**)<br>• `cloneState === 'FAILED'` (queues as `WORKSPACE_CLONE_FAILED`, **Pass 3**)<br>• Known `workDirFreeBytes` below `m.runner.minFreeDiskMb` (held by `sessionDiskHoldSql`, **Pass 3**)<br>• Built-in subscription accounts currently paused/exhausted (**Pass 3**)<br>• Online runner's reported `modelCatalog` excludes a requested/pinned `model` (**Pass 3**) | Skip if a later `AUTO` machine passes; otherwise queue on the first such machine in priority order. |
+| **Ready now** | Online runner **or** wakeable managed runner (`asleep`/`waking`/`provisioning` per R2), `cloneState IN (NULL, 'READY')`, zero hard refusals, zero soft-deferrable conditions | Selected immediately (**Pass 1**). |
 
-### 5.2 Three-Pass Priority Selection (B4, R2, R6, R8)
+### 5.2 Three-Pass Priority Selection (B4, N1, R2, R6, R8)
 
 Walk `AUTO` candidates in `position ASC, createdAt ASC, id ASC` order:
 
-- **Pass 1 — Ready & available now:** First `AUTO` machine with no hard refusal, `cloneState` in `{null, 'READY'}`, and available now (online **or** wakeable managed runner per R2). If it is an asleep managed runner, Orbit wakes it (`wakeManagedRunner`) and queues the claim until awake.
-- **Pass 2 — Currently cloning:** If Pass 1 finds none, pick the first `AUTO` machine with no hard refusal, available now, and `cloneState` in `{'PENDING', 'CLONING'}`. Session is created on that `workspaceMachineId` and held in queue with `WORKSPACE_CLONING`.
-- **Pass 3 — Offline queue (R8):** If Pass 1 and Pass 2 find none, pick the first `AUTO` machine with no hard refusal (i.e. merely offline) and queue the session there. This preserves today's offline queueing behavior for scheduled runs, overnight task dispatch, Feishu, and single-machine workspaces.
+- **Pass 1 — Ready now:** First `AUTO` machine in the **Ready now** class. If it is an asleep managed runner (R2), Orbit wakes it (`wakeManagedRunner`) and queues the claim until awake.
+- **Pass 2 — Currently cloning:** If Pass 1 finds none, pick the first `AUTO` machine with no hard refusal and whose only soft-deferrable condition is `cloneState IN ('PENDING', 'CLONING')`. Session is created on that `workspaceMachineId` and held in queue with `WORKSPACE_CLONING`.
+- **Pass 3 — Soft-deferrable queue (R8, N1):** If Pass 1 and Pass 2 find none, pick the first `AUTO` machine with no hard refusal (offline, clone `FAILED`, disk below floor, paused/exhausted accounts, or catalog mismatch) and queue the session there. This preserves today's exact queueing behavior for 1-machine workspaces, scheduled runs, overnight task dispatch, and Feishu.
 - **Hard refusal (`409`):** Returned only when **every** `AUTO` machine hits a hard refusal (or 0 `AUTO` machines exist — `409 WORKSPACE_NO_MACHINE`).
   - For a **1-machine workspace**, return the exact existing single-machine refusal (`EngineSignedOutConflict`, `ClaudeRegionConflict`, `MODEL_UNAVAILABLE`, etc.).
   - For a **multi-machine workspace**, return `409 NO_MATCHING_MACHINE` carrying the **first machine's legacy error `code` and recovery `action` at the top level** (so existing sign-in/retry buttons keep working), plus a full per-machine breakdown `machines: [{ machineId, runnerId, name, code, reason, action? }]`.
@@ -326,15 +326,18 @@ Walk `AUTO` candidates in `position ASC, createdAt ASC, id ASC` order:
 
 Before a task creates a session, the auto-run sweep (`tasks/tasks.service.ts:13495-13589`) checks workspace clone readiness. Update this pre-session check to an **"any `AUTO` machine ready"** check (`EXISTS` active `AUTO` `WorkspaceMachine` with `cloneState IS NULL OR cloneState = 'READY'`), and once a session is created, `workspaceCloneHoldSql` checks `Session.workspaceMachineId`.
 
-### 5.4 Fresh Base on Secondary Machines (Gap 1)
+### 5.4 Fresh Base on Secondary Machines (Gap 1 — Ships in P1, Task T12)
 
 Today `src/runner-go/worktree.go` only runs `git fetch` at merge (`:2884`) and push (`:2830`), so a new session created on a second machine would branch from whatever stale `HEAD` that clone last saw.
 
-- For claims whose workspace has `source = GITHUB` (signaled on `ClaimedSession`), before creating a new session worktree in `setupCheckout`, the runner executes a bounded-timeout fetch (`30s`) via `networkGitArgs`:
+- For claims whose workspace has `source = GITHUB` (signaled on `ClaimedSession`, runner capability `workspace-fresh-base/v1`), before creating a new session worktree in `setupCheckout`, the runner executes a bounded-timeout fetch (`30s`) via `networkGitArgs`:
   ```sh
   git fetch --no-tags origin <mergeTarget>
   ```
-  and bases the new session branch on `FETCH_HEAD` (updating the local tracking ref).
+- **Safety rules:**
+  - Base the new session branch on `FETCH_HEAD` **only when** the local merge target is an ancestor of `FETCH_HEAD` (fast-forwardable; never silently discard local ahead commits).
+  - **Never** move the shared checkout's local branch pointer (`main` / `workDir` HEAD).
+  - **Skip** fresh-base fetch for sessions whose source commit/ref is already pinned (project tasks, forks, landing candidate commits).
 - If the fetch times out or fails (e.g., temporary GitHub outage), fall back to local `HEAD` and emit a visible one-line session note (*"Could not fetch latest `<branch>` from GitHub; branched from local checkout `<shortSha>`."*).
 
 ---
@@ -353,16 +356,18 @@ Every server subsystem that currently reads `Workspace.runnerId` or `Workspace.w
 | Forked task / session placement | `tasks/task-fork.ts:196-210`, `sessions/sessions.service.ts:1890` | Treat `forkRunnerId` as a hard constraint on machine selection (§5.1): select the workspace's active `WorkspaceMachine` on `forkRunnerId`, else refuse. |
 | Integration & landing jobs | `runner-api/integration-job-relay.ts:910-916, 1076`, `landing-observation.ts:463-506`, `project-integration-line.ts:1229`, `dispatch-pause.service.ts:128`, `managed-runners/managed-runner-work.ts:83-117` | Claimed by and executed in the **source session's `workspaceMachineId`** (`wm.runner_id`, `wm.work_dir`), fixing the mismatch between `job.runnerId` (`session.assignedRunnerId`) and `workspace.runnerId`. |
 
-### 6.2 Primary-Machine Rule in v1 (R9)
+### 6.2 `mirrorMachine` vs. `primaryAutoMachine` Rule in v1 (R9, N4)
 
-The following single-runner subsystems target the workspace's **primary (lowest `position` active) `WorkspaceMachine`** in v1, documented in one shared helper (`primaryWorkspaceMachine(workspaceId)`):
+Split primary selection into two distinct shared helpers so automatic features never run on a `MANUAL` machine:
 
-- **Wiki repo ops** (`wiki-worker/wiki-repo-ops.ts:282-312, 655-711, 1610-1661`, `wiki/wiki-articles.ts:869`)
-- **Conditions** (`conditions/conditions.service.ts:291-336`) — avoids duplicate probes across every attached machine
-- **Schedule start checks** (`schedules/schedule-start-check.ts:81-136`) — pre-check on primary (or any eligible `AUTO` machine when firing through §5)
-- **Main checkout** (`workspaces/main-checkout.service.ts:591-609`, `read` / `act` / `cancel`) — defaults to primary machine; all three doors accept optional `machineId` so multi-machine UI inspection can be added without breaking the API
-- **Transcript import by `workDir` prefix** (`sessions/sessions.service.ts:2636-2685`) — matches against any active `WorkspaceMachine.workDir` on the reporting runner
-- **Help-ask redaction, session move (`SessionMoveTarget`), `free-model-trial.controller.ts:38`, `open-list-version.ts:270`** — primary machine (and `open-list-version` disk/clone triggers read `Session.workspaceMachineId` for existing sessions)
+- **`mirrorMachine(workspaceId)`**: lowest-position active `WorkspaceMachine` (regardless of `schedulingMode`) — used **only** for keeping `Workspace` legacy mirror columns synchronized (§3.3).
+- **`primaryAutoMachine(workspaceId)`**: lowest-position active **`AUTO`** `WorkspaceMachine` — used by every R9 single-runner subsystem below. When `primaryAutoMachine` is offline, these features **wait** rather than falling back to a `MANUAL` host:
+  - **Wiki repo ops** (`wiki-worker/wiki-repo-ops.ts:282-312, 655-711, 1610-1661`, `wiki/wiki-articles.ts:869`, `wiki/wiki-plan-waiting.ts`)
+  - **Conditions** (`conditions/conditions.service.ts:257-336, 539`) — avoids duplicate probes across every attached machine
+  - **Schedule start checks** (`schedules/schedule-start-check.ts:81-136`, `schedules/schedules.service.ts:501`)
+  - **Main checkout** (`workspaces/main-checkout.service.ts:591-609`, `read` / `act` / `cancel`) — defaults to `primaryAutoMachine`; all three doors accept optional `machineId`
+  - **Transcript import by `workDir` prefix** (`sessions/sessions.service.ts:2600-2700`) — matches against any active `WorkspaceMachine.workDir` on the reporting runner
+  - **Help-ask redaction (across every attached `workDir`), session move (`SessionMoveTarget`), `free-model-trial.controller.ts:38`, `runners/attention-fix.ts:153`, `owner-requests/git-identity.ts:125`, `open-list-version.ts:270`** (`open-list-version` disk/clone triggers read `Session.workspaceMachineId` for existing sessions)
 
 ---
 
@@ -402,7 +407,9 @@ delegate({
    - **`needs` given (without `workspace`):**
      - If the parent session's own runner reports all `needs` → run locally (zero network sync).
      - Otherwise, walk **this workspace's** active `WorkspaceMachine` rows in **`position` order** (deliberate change from today's quota-headroom sort in `subagent-remote.ts:272-280`, consistent with ruling 4/R6): filter to `schedulingMode === 'AUTO'`, online, `cloneState === 'READY'`, reports all `needs`, and passes `routeSubagent` on that runner. Pick the **first** match.
-     - If none match → refuse `409 NO_MATCHING_MACHINE` naming what each attached machine lacked (do **not** silently scan other workspaces).
+     - If none match:
+       - **N5 (owner confirmed 2026-12-11):** When this `GITHUB` workspace has **exactly 1** active machine, fall back to today's legacy `repoUrl` cross-workspace lookup so existing GitHub-cloned duplicate setups keep working on deploy.
+       - When this `GITHUB` workspace has **≥2** active machines, refuse with `409 NO_MATCHING_MACHINE` naming what each attached machine lacked (do **not** scan other workspaces).
    - **Server plumbing fix (Gap 9):** Update `chooseSubagentWorkspace` (`subagent-remote.ts:205, 289`) and `remoteSubagentExec` to target `(workspaceId, workspaceMachineId, runnerId)` instead of assuming `targetWorkspace.id === parentWorkspace.id` means `local`.
 
 ### 7.2 Auto-Commit & Push Protocol via `refs/orbit/sync/*` (B6, R3, R10)
@@ -453,13 +460,13 @@ When the target runner claims the remote `SubagentRun`:
 
 #### Step 3: Completion, Sync-Back & Ref Cleanup
 - **Read-only runs:**
-  - Push nothing. Return text + `file_upload` artifacts (plus `Discarded changes:` if Bash dirtied files). Remove worktree.
-  - Delete remote sync ref (`git push origin :refs/orbit/sync/<session>/<run>`).
+  - Target pushes nothing, returns text + `file_upload` artifacts (plus `Discarded changes:` if Bash dirtied files), and removes its worktree.
+  - The **parent runner** (which created `refs/orbit/sync/<session>/<run>`) deletes the remote sync ref (`git push origin :refs/orbit/sync/<session>/<run>`) once the run ends; the 24h sweep covers crashes.
 - **Write-capable runs:**
   1. Check `git status --porcelain=v1` and `git rev-parse HEAD` in the target worktree.
   2. If dirty or new commits were made:
-     - Run the same secret scan (R10), 50 MiB cap, and nested-`.git` check.
-     - If dirty, auto-commit with `--no-verify`, `-c commit.gpgsign=false`, and Orbit identity fallback.
+     - Run the same secret scan (R10), 50 MiB cap, and nested-`.git` check. If some untracked paths fail the secret scan or size cap, **commit the vetted paths** and append a withheld-paths line to the returned result (matching `Discarded changes:`) so vetted work is not lost.
+     - If vetted dirty files exist, auto-commit with `--no-verify`, `-c commit.gpgsign=false`, and Orbit identity fallback.
      - Push `HEAD:<syncRef>` via `networkGitArgs` with `--force-with-lease=<syncRef>:<syncBaseSha>` (never blind `--force`).
      - Report `syncResultSha = <new HEAD SHA>` on run completion.
   3. **Parent pull-back:** Before returning the `delegate` result (or starting the background wakeup turn), when `syncResultSha != null`:
@@ -544,12 +551,14 @@ Replace the machine-first `MachineSetupCard` (`MachineSetupCard.tsx:242-411`) wi
 
 ## 10. Phased Implementation Plan
 
-| Phase | Scope | Key Verification |
+The full 32-task plan (`T0`–`T31`) with exact file lists, dependencies, parallel tracks, and release gates (`G1`–`G6`) lives in [`docs/workspace-machines-plan.md`](workspace-machines-plan.md). High-level phase summary:
+
+| Phase | Scope | Release Gate / Key Verification |
 |---|---|---|
-| **P0 — Schema, Dual-Write & Machine CRUD** | Migration (`WorkspaceSource`, `WorkspaceMachine`, `Session.workspaceMachineId`, constraints, backfill); dual-write mirror; machine CRUD + reorder + R4/R7 authority rules; Release N app-side runner deletion (`removeRunner`/`deregister`); `assertWorkspaceOnRunner` + PAT scopes; `claude-account-swap.ts` multi-machine guard; all census updates. | `pg.spec`: 1-machine cap on `MACHINE`, multi-machine on `GITHUB`, R4 refuse last detach, R7 card vs human-only vs free reorder, tenant isolation, public-ID reorder, lock-order, runner deletion preserves `GITHUB` workspace. |
-| **P0b — FK Cutover (Release N+1)** | Migration changing `Workspace.runner` FK to `ON DELETE SET NULL`; flip `ORBIT_MULTI_MACHINE_READS` once Release N replicas are universal. | `pg.spec`: deleting last runner leaves `GITHUB` workspace intact with 0 machines and preserves sessions. |
-| **P1 — Multi-Machine Clone, Credentials & Three-Pass Selection** | `GithubWorkspaceService` keyed by `WorkspaceMachine`; `cloneRootFor` managed-runner fallback; heartbeat `cloneRequests`/`cloneReports`/`agentDirs`; `SessionsService.create` per-machine resolution loop + 3-pass selection + `Session.workspaceMachineId` gating (`QueueService`, `workspaceCloneHoldSql`, `sessionDiskHoldSql`) + `POST /workspaces/:id/resolve-machine`. | `pg.spec`: first matching machine wins when #1 is offline/region-blocked/signed-out/missing model; Pass 2 queues `CLONING`; Pass 3 queues all-offline (R8); R2 wakes asleep Cloud at #1; single-machine refusals unchanged; `git-credential` revoked on detach. |
-| **P1.5 — Tasks, Projects, Integration & Single-Runner Features** | Task frozen plans, per-runner budgets, runnable predicates, auto-run "any machine ready" sweep, fork hard constraint, integration/landing jobs on `Session.workspaceMachineId`; primary-machine helper (R9) for wiki repo ops, conditions, schedules, main checkout, transcript import, help-ask, session move, free-model-trial, `open-list-version`. | `pg.spec`: multi-machine task dispatch (R6), fork pinning, landing job runs on source session's machine, wiki/conditions/main-checkout on primary. |
-| **P2 — Cross-Machine `delegate` & `refs/orbit/sync/*` Protocol** | `SubagentRun` sync columns & `RUNNING` write-lock partial unique index; `subagent-remote.ts` intra-workspace `machine` & `needs` (position order, `MANUAL` refusal, R1 legacy fallback on `MACHINE`); runner `workspace-machine-sync/v1` (bounded fresh-base fetch on new `GITHUB` worktree, secret scan R10, 50 MiB guard, `--no-verify` + `-c commit.gpgsign=false`, push to `refs/orbit/sync/<session>/<run>`, target fetch, write-back with `--force-with-lease`, parent fast-forward, sync ref cleanup, remote `resume`); runner release bump. | Go unit tests (clean push, dirty checkpoint, secret-scan refusal, >50 MiB refusal, nested `.git`, `--no-verify`/no-gpg, diverged background fallback, remote resume, fresh-base fetch timeout fallback) + apiserver `pg.spec` + **live two-runner GitHub App test** confirming `refs/orbit/sync/*` push/delete with installation token. |
-| **P3 — Web Client** | Mock board (`docs/mocks/workspace-machines/`) sign-off; source-first Create Workspace & onboarding; Workspace Settings → Machines; composer `recommendedMachineId` + omit `assignedRunnerId` for Auto; 0-machine state; SubAgent sync badge. | Vitest unit/layout tests + `copyLanguage.test.ts` green. |
-| **P4 — Native Clients (iOS, macOS, Android)** | Parity with P3 in `OrbitKit`, `OrbitApp`, `src/ios` (verified on `orbit-ws05`) and Android (including `ComposerApi.kt` 0-machine fix). | `swift test` / `xcodebuild` on `orbit-ws05` + Android unit/build checks. |
+| **P0 (`T0`–`T6`) — Schema, Dual-Write & Machine CRUD** | Migration (`WorkspaceSource`, `WorkspaceMachine`, `Session.workspaceMachineId`, non-ended session backfill); dual-write mirror + `mirrorMachine`/`primaryAutoMachine`; machine CRUD + reorder (behind `ORBIT_MULTI_MACHINE_ATTACH`) + R4/R7 authority; Release N app-side runner deletion (incl. soft-deleted `MACHINE` rows); service tokens/PATs; `claude-account-swap.ts` guard; censuses. | **Gate G1** (Release N universal across all replicas). `pg.spec` + all censuses green. |
+| **P0b (`T7`) — FK Cutover (Release N+1)** | Migration changing `Workspace.runner` FK to `ON DELETE SET NULL`; flip `ORBIT_MULTI_MACHINE_READS`. | **Gate G2**. `pg.spec`: deleting last runner leaves `GITHUB` workspace intact with 0 machines. |
+| **P1 (`T8`–`T12`) — Clone, Credentials, 3-Pass Selection & Fresh Base** | `GithubWorkspaceService` on `WorkspaceMachine`; `cloneRootFor` managed fallback; pure `selectWorkspaceMachine` per-machine loop + N1 3-class/3-pass selection; `Session.workspaceMachineId` gates; `resolve-machine`; runner `workspace-fresh-base/v1` (`T12`). | `pg.spec`: first matching machine wins; 1-machine refusals byte-identical; Pass 2/3 queueing; `git-credential` revoked on detach; Go fresh-base tests. |
+| **P1.5 (`T13`–`T18`) — Tasks, Projects, Integration & R9 Sites** | Task budgets/frozen plans/sweep, fork hard constraint, integration/landing jobs on `Session.workspaceMachineId`; R9 features on `primaryAutoMachine`; `workspace-runner-read-census.spec.ts`. | **Gate G3** (flip `ORBIT_MULTI_MACHINE_ATTACH`). `pg.spec` + read-census green. |
+| **P2 (`T19`–`T25`) — Cross-Machine `delegate` & `refs/orbit/sync/*`** | Server `delegate(machine)` + `RUNNING` write-lock + N5 fallback; runner staging vetter/secret scan + `workspace-machine-sync/v1` (parent & target) + 24h orphan sweep + runner release (`T24` → **Gate G4**) + live Linux + Mac mini GitHub App test (`T25` → **Gate G6**). | Go tests + apiserver `pg.spec` + live two-runner GitHub App test confirming `refs/orbit/sync/*` with installation token. |
+| **P3 (`T26`–`T29`) — Web Client** | Mock board (`docs/mocks/workspace-machines/` → **Gate G5**); source-first Create Workspace & onboarding; Machines panel & 0-machine state; composer `recommendedMachineId` + omit `assignedRunnerId` for Auto; SubAgent sync line. | Vitest + `copyLanguage.test.ts` + after-shots against board. |
+| **P4 (`T30`–`T31`) — Native Clients (iOS, macOS, Android)** | Parity with P3 in `OrbitKit`/`OrbitApp`/`src/ios` and Android (incl. `ComposerApi.kt` 0-machine fix). | `swift test` / `xcodebuild` on `orbit-ws05` + Android Gradle unit/build. |

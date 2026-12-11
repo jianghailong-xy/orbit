@@ -8,10 +8,12 @@ import { useFollowFirstSessionProvider, useManagedRunner } from '../lib/managedR
 import { GuestSessionView, guestSessionQuery } from '../pages/GuestSessionPage';
 import { sessionQuery } from '../lib/queries';
 import { firstOpenableWorkspace } from '../lib/workspaceOrder';
+import { hasNoWorkspaceMachine, recommendedRunnerId, workspaceUsesRunner } from '../lib/composerMachine';
 import { BareView, FlushView } from './AppShell';
 import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 import { Spinner } from './ui/Spinner';
+import { EmptyMachineWorkspace } from './EmptyMachineWorkspace';
 import { WorkspaceView } from './WorkspaceView';
 
 // The workspace console, mounted as the layout route shared by /workspaces/:id(/new), a machine's own
@@ -54,10 +56,10 @@ export function WorkspaceConsole() {
   const machineMatch = useMatch('/runners/:id/new');
   const draftRunnerId = machineMatch ? routeId(machineMatch.params.id) : null;
   const addsWorkspace = !!draftRunnerId && new URLSearchParams(search).get('add') === '1';
-  // Prefer the workspace's runner; fall back to treating the id as a runner so older
+  // Prefer the recommended machine. Fall back to treating the id as a runner so older
   // /workspaces/<runner> links still resolve, then to the open session's runner.
   const runnerId =
-    openWorkspace?.runnerId ??
+    recommendedRunnerId(openWorkspace) ??
     openWorkspaceId ??
     draftRunnerId ??
     sessionQ.data?.assignedRunnerId ??
@@ -65,8 +67,7 @@ export function WorkspaceConsole() {
   const selectedRunner = (runners.data ?? []).find((r: any) => r.id === runnerId) ?? null;
   // Navigating /workspaces/<id>/new -> /sessions/<newId> drops the workspace from the URL, so
   // the runner can only come from getSession — undefined until that request returns.
-  // The runner doesn't change across an in-console navigation, so hold the last resolved
-  // one as a fallback while getSession is in flight.
+  // Hold the last resolved runner while the new session's actual assignment loads.
   const lastRunner = useRef<any>(null);
   if (selectedRunner) lastRunner.current = selectedRunner;
   const viewRunner = selectedRunner ?? lastRunner.current;
@@ -83,7 +84,7 @@ export function WorkspaceConsole() {
         : draftRunnerId && !addsWorkspace
           ? (() => {
               const first = firstOpenableWorkspace(
-                (workspaces.data ?? []).filter((a: any) => a.runnerId === draftRunnerId),
+                (workspaces.data ?? []).filter((a: any) => workspaceUsesRunner(a, draftRunnerId)),
               );
               return first ? `/workspaces/${encodeId(first.id)}/new` : null;
             })()
@@ -130,16 +131,9 @@ export function WorkspaceConsole() {
   // Only hold the pane on a spinner while waiting for the guest door's first answer for this session.
   const askingGuestDoor =
     ownerNotFound && guestQ.isPending && guestQ.errorUpdateCount === 0 && guestQ.dataUpdatedAt === 0;
-  // The owner's managed runner, handed to the console only when it is this console's runner: its
-  // state stands above the composer. Nothing waits on it — the console draws as before while it
-  // loads, and with the capability missing or off there is none.
+  // Offer managed status for this runner and for machines the workspace draft can switch to.
   const { managed } = useManagedRunner();
   useFollowFirstSessionProvider(managed);
-  const consoleManaged =
-    managed?.status.runnerId && viewRunner && routeId(managed.status.runnerId) === routeId(viewRunner.id)
-      ? managed
-      : null;
-
   if (asGuest && selectedSessionId) {
     return (
       <FlushView>
@@ -172,7 +166,15 @@ export function WorkspaceConsole() {
       </FlushView>
     );
   }
+  const currentWorkspace = openWorkspace ?? (selectedSessionId &&
+    workspaces.data?.find(w => w.id === sessionQ.data?.workspace?.id));
+  if (hasNoWorkspaceMachine(currentWorkspace)) {
+    return <FlushView><EmptyMachineWorkspace workspace={currentWorkspace} session={selectedSessionId ? sessionQ.data : null} /></FlushView>;
+  }
   if (viewRunner) {
+    const managedId = managed?.status.runnerId;
+    const consoleManaged = managedId && (viewRunner.id === managedId || (openWorkspace && workspaceUsesRunner(openWorkspace, managedId)))
+      ? managed : null;
     return (
       <BareView>
         <WorkspaceView runner={viewRunner} managed={consoleManaged} fleet={runners.data} />

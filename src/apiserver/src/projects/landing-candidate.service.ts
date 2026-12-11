@@ -1,3 +1,4 @@
+import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -822,7 +823,6 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           select: {
             id: true,
             coordinatorSessionId: true,
-            coordinatorWorkspace: { select: { runnerId: true } },
           },
         }),
         tx.projectCodebase.findFirst({
@@ -897,7 +897,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         prepareJobId,
         candidateRef,
         policyRevision,
-        wakeRunnerId: project.coordinatorWorkspace?.runnerId ?? null,
+        wakeRunnerId: (await sessionMachineCheckout(tx, input.hostSessionId ?? project.coordinatorSessionId))?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'landingCandidate.create'));
 
@@ -1333,7 +1333,6 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           where: { id: candidate.projectId, ownerId: candidate.ownerId },
           select: {
             coordinatorSessionId: true,
-            coordinatorWorkspace: { select: { runnerId: true } },
           },
         }),
       ]);
@@ -1415,7 +1414,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         landJobId,
         candidateTreeSha: candidate.candidateTreeSha!,
         policyRevision: candidate.policyRevision,
-        wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
+        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'landingCandidate.approve'));
 
@@ -2148,7 +2147,6 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           where: { id: parent.projectId, ownerId: parent.ownerId },
           select: {
             coordinatorSessionId: true,
-            coordinatorWorkspace: { select: { runnerId: true } },
           },
         }),
       ]);
@@ -2217,7 +2215,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         childPrepareJobId,
         catchUpAttempt: nextAttempt,
         openItemId: null,
-        wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
+        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'landingCandidate.handleUpstreamMoved'));
 

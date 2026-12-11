@@ -307,7 +307,6 @@ import {
   cursorModelPick,
   cursorSettingRows,
   runnerKnowsCursor,
-  type CursorRunnerFacts,
 } from '../lib/cursorRuntime';
 import { PROVIDER_GLYPHS } from '../lib/providerGlyphs';
 import { accountNameOf, accountPlanUsage, ANTIGRAVITY_ACCOUNT_LOGIN_CAPABILITY } from '../lib/engineAccounts';
@@ -454,6 +453,8 @@ import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
 import { approvalAction, delegateCallOfApproval, delegateDescription, useSubagentRuns } from '../lib/subagentRuns';
+import { useComposerMachine, workspaceUsesRunner } from '../lib/composerMachine';
+import { ComposerMachinePicker } from './ComposerMachinePicker';
 import {
   SessionDecisionStrip,
   type StripPart,
@@ -668,7 +669,7 @@ import {
   isConnecting,
   machineDraftPath,
   machineName,
-  newWorkspaceOf,
+  workspaceCreateBody,
   SETUP_CONNECTING_POLL_MS,
   SETUP_POLL_MS,
   type PickedFolder,
@@ -3303,16 +3304,14 @@ const NO_LISTING_PAGES: readonly SessionListingPage[] = [];
 const lastSessionByWorkspace = new Map<string, { sessionId: string; projectId: string | null }>();
 
 export function WorkspaceView({
-  runner,
-  managed = null,
+  runner: routeRunner,
+  managed: accountManaged = null,
   fleet = null,
 }: {
   runner: Runner;
-  /** The managed runner, when this console's runner is it (WorkspaceConsole decides). */
+  /** The account's managed runner, used when the draft or session runs there. */
   managed?: ManagedRunner | null;
-  /** Every runner of the account, which decides whether the New Session hero offers Cursor CLI at all
-   *  (webShowsEngine); this console's runner alone without them. */
-  fleet?: readonly CursorRunnerFacts[] | null;
+  fleet?: readonly Runner[] | null;
 }) {
   // The confirmations this view asks, drawn by the holder at the foot of the view.
   const [confirm, confirmation] = useConfirm();
@@ -3329,8 +3328,7 @@ export function WorkspaceView({
   const taskColumnRoomy = useTaskColumnFit(splitEl?.closest<HTMLElement>('.app-shell') ?? null);
   const [searchParams, setSearchParams] = useSearchParams();
   // How this console names its machine: Orbit Cloud for the account's managed runner (machineName).
-  const managedRunnerId = useManagedRunnerId() ?? managed?.status.runnerId ?? null;
-  const runnerShownName = machineName(runner, managedRunnerId);
+  const managedRunnerId = useManagedRunnerId() ?? accountManaged?.status.runnerId ?? null;
   // Merge and Commit finish asynchronously on a runner heartbeat. Keep accepted operations by
   // session id so their result continues polling even if the user opens another conversation.
   const pendingOperationSeq = useRef(0);
@@ -3414,6 +3412,24 @@ export function WorkspaceView({
   const machineDraft = !!useMatch('/runners/:id/new');
   const addsWorkspace = machineDraft && searchParams.get('add') === '1';
   const composingRoute = (workspaceMatch?.params['*'] ?? '') === 'new' || machineDraft;
+  const workspacesQ = useQuery(workspacesQuery());
+  const [pickedWorkspaceId, setWorkspaceId] = useState<string | undefined>(undefined);
+  const workspaceId = lockedWorkspaceId ?? pickedWorkspaceId;
+  const draftScope = machineDraft ? routeRunner.id : workspaceId;
+  // Scope explicit choices to this draft so switching workspaces never pins the previous model or provider.
+  const [draftPick, setDraftPick] = useState<{
+    workspaceId?: string;
+    engine: AgentProvider;
+    provider: string;
+    model?: string;
+  } | null>(null);
+  const draftHere = draftPick?.workspaceId === draftScope ? draftPick : null;
+  const draftWorkspace = !selectedId && !machineDraft
+    ? workspacesQ.data?.find(w => w.id === draftScope) : undefined;
+  const placement = useComposerMachine(draftWorkspace, draftHere ?? {});
+  const runner = fleet?.find(r => r.id === placement.runnerId) ?? routeRunner;
+  const managed = managedRowOf(accountManaged, runner.id) ? accountManaged : null;
+  const runnerShownName = machineName(runner, managedRunnerId);
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
   // list → conversation → ← leaves the history where it started instead of stacking a third entry.
@@ -3653,7 +3669,6 @@ export function WorkspaceView({
   // React Query publishes isPending through a batched render; this synchronous lock closes the
   // small window where a second full-selection PUT could otherwise start before items disable.
   const tagSaveInFlight = useRef(false);
-  const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined);
   // An armed reply: the next composer send carries what is typed to one card's business instead of
   // being an ordinary message, and the card that armed it stays until then. Five presses arm it — a
   // question's "Chat about this", a decline of one of Orbit's own asks, the confirmation card's
@@ -4093,15 +4108,17 @@ export function WorkspaceView({
   const listingFolderId = onFolderPage ? (routeId(folderParam) ?? null) : null;
   // One factory call drives both the list query and the optimistic-update key below, so
   // they can never drift apart; it's also the exact key the BootGate splash pre-warms.
+  const workspaceAcrossMachines = workspacesQ.data?.some(w => w.id === scopeWorkspaceId && w.source === 'GITHUB');
+  const listRunnerId = workspaceAcrossMachines ? null : runner.id;
   const sessionsOpts = sessionsQuery({
-    runnerId: runner.id,
+    runnerId: listRunnerId,
     workspaceId: scopeWorkspaceId,
     view: effectiveView,
     tagId: tagFilter,
     limit: sessionLimit,
   });
   const listingOpts = sessionListingQuery({
-    runnerId: runner.id, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId,
+    runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId,
   });
   const sessionsKey = sessionsOpts.queryKey;
   // While the control-plane stream is connected it re-reads the list on every event that touches
@@ -4542,7 +4559,8 @@ export function WorkspaceView({
   // A managed runner that is asleep or on its way up comes back by itself, so work for it is not
   // refused as offline: the server queues a message for it, and the resume of an ended session
   // too (SessionsService.resume). Sending is what wakes it.
-  const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork;
+  const autoCanQueue = placement.machines.length > 1 && !placement.override && !!placement.recommended;
+  const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork || autoCanQueue;
   // The managed runner's shared state, for the column head's dot and the composer's asleep line.
   const managedHeadRow = managedRowOf(managed, runner.id);
   const managedResumes = !!managed?.display.acceptsWork && selectedResumeBlockedReason === 'RUNNER_OFFLINE';
@@ -5344,9 +5362,8 @@ export function WorkspaceView({
 
   // Workspaces belonging to this machine runner — each is a project dir + coding tool.
   // Picking one tells the server where (which dir) to run a new session.
-  const workspacesQ = useQuery(workspacesQuery());
   const workspacesForRunner = useMemo(
-    () => (workspacesQ.data ?? []).filter((a) => a.runnerId === runner.id),
+    () => (workspacesQ.data ?? []).filter((a) => workspaceUsesRunner(a, runner.id)),
     [workspacesQ.data, runner.id],
   );
   // The setup card's page: either this machine has no workspace yet (`bareMachine`) or the user
@@ -5357,7 +5374,7 @@ export function WorkspaceView({
   // While the card is up its machine is read every few seconds, and more often while it is still connecting:
   // its first heartbeat is what opens the folder step (lib/machineSetup SETUP_POLL_MS).
   const machineConnecting = setupCardPage && isConnecting(runner);
-  useQuery({
+  const setupRunners = useQuery({
     ...runnersQuery(),
     enabled: setupCardPage,
     refetchInterval: machineConnecting ? SETUP_CONNECTING_POLL_MS : SETUP_POLL_MS,
@@ -5383,18 +5400,6 @@ export function WorkspaceView({
     );
   }, [workspacesForRunner, lockedWorkspaceId]);
 
-  // The New Session pick, scoped to the workspace it was made under: switching workspaces means
-  // switching projects, so the previous pick must not follow. Kept as {workspaceId, engine, provider}
-  // rather than reset by an effect so the stale value is never readable for a render. The hero picks
-  // the engine and the composer's Provider menu a credential it runs on; a new session sends both
-  // (docs/provider-engine-contract.md §3.2).
-  const [draftPick, setDraftPick] = useState<{
-    workspaceId?: string;
-    engine: AgentProvider;
-    provider: string;
-  } | null>(null);
-  const draftScope = machineDraft ? runner.id : workspaceId;
-  const draftHere = draftPick && draftPick.workspaceId === draftScope ? draftPick : null;
   // What a NEW session would run: an explicit pick, else what this project last ran on — the engine
   // and the provider of its most recent interactive session, derived server-side (apiserver
   // workspaces/workspace-provider.ts): a workspace holds neither of its own. `provider` is the
@@ -5460,10 +5465,11 @@ export function WorkspaceView({
   // workspace says.
   const [draftAccountPick, setDraftAccountPick] = useState<{
     workspaceId?: string;
+    runnerId: string;
     engine: string;
     account: string;
   } | null>(null);
-  const draftPickHere = draftAccountPick && draftAccountPick.workspaceId === draftScope ? draftAccountPick : null;
+  const draftPickHere = draftAccountPick?.runnerId === runner.id && draftAccountPick.workspaceId === draftScope ? draftAccountPick : null;
   const draftCodexAccount = draftPickHere?.engine === 'codex' ? draftPickHere.account : null;
   const draftClaudeAccount = draftPickHere?.engine === 'claude' ? draftPickHere.account : null;
   const draftAntigravityAccount = draftPickHere?.engine === 'antigravity' ? draftPickHere.account : null;
@@ -5616,7 +5622,7 @@ export function WorkspaceView({
   }, [selected?.id, live]);
 
   const pickedModelDefault = pickedWorkspace || bareMachine
-    ? newSessionModelFor(
+    ? draftHere?.model ?? newSessionModelFor(
         pickedEngine,
         pickedProvider,
         { engine: lastWorkspaceEngine, provider: lastWorkspaceProvider, model: pickedWorkspace?.lastModel },
@@ -5710,7 +5716,7 @@ export function WorkspaceView({
   // workspace setting.
   const pickDraftAccount = (engine: AccountEngine, account: string | null): void => {
     if (pickedProvider !== engine) pickDraft(engine as AgentProvider, engine);
-    setDraftAccountPick(account === null ? null : { workspaceId: draftScope, engine, account });
+    setDraftAccountPick(account === null ? null : { workspaceId: draftScope, runnerId: runner.id, engine, account });
   };
 
   // The engine and provider are the draft's seed context: picking a different one has to re-seed
@@ -5719,7 +5725,7 @@ export function WorkspaceView({
   // new one's namespace.
   const modelContextKey = selectedId
     ? `session:${selectedId}`
-    : `draft:${runner.id}:${workspaceId ?? 'none'}:${pickedEngine}:${pickedProvider}`;
+    : `draft:${runner.id}:${workspaceId ?? 'none'}:${placement.override?.id ?? 'auto'}:${pickedEngine}:${pickedProvider}`;
   const effortContextKey = selectedId
     ? `session:${selectedId}:${live ? 'live' : 'ended'}`
     : modelContextKey;
@@ -7573,6 +7579,7 @@ export function WorkspaceView({
       turnId?: string;
       queuedItem?: QueuedTurn;
       created?: boolean;
+      assignedRunnerId?: string | null;
       /** Where the message actually landed, when the server routed it to the run that holds this
        *  session's task (`docs/session-message-routing-contract.md` §2.1). */
       routedToSessionId?: string;
@@ -7812,7 +7819,7 @@ export function WorkspaceView({
         if (vars.freeTrial) {
           const created = await createInteractiveSession({
             prompt: content,
-            assignedRunnerId: runner.id,
+            ...(placement.override && { assignedRunnerId: placement.override.runnerId }),
             workspaceId,
             engine: AgentProvider.OPENCODE,
             provider: AgentProvider.OPENCODE,
@@ -7825,11 +7832,11 @@ export function WorkspaceView({
             ...vars.optimized,
             ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
           }, signal);
-          return { id: created.id, created: true, clientTurnId: operation.clientTurnId };
+          return { id: created.id, assignedRunnerId: created.assignedRunnerId, created: true, clientTurnId: operation.clientTurnId };
         }
         const created = await createInteractiveSession({
           prompt: content,
-          assignedRunnerId: runner.id,
+          ...(placement.override && { assignedRunnerId: placement.override.runnerId }),
           workspaceId,
           // Only an explicit pick travels, and it is the pair — the engine the hero picked and the
           // credential of it (docs/provider-engine-contract.md §3.2). Leaving both off keeps the
@@ -7870,6 +7877,7 @@ export function WorkspaceView({
         // it), and writing that back would erase the workspace's real stored mode.
         return {
           id: created.id,
+          assignedRunnerId: created.assignedRunnerId,
           created: true,
           permissionMode: modeWasEdited ? MODE_TO_PERMISSION[mode] : undefined,
           clientTurnId: operation.clientTurnId,
@@ -7883,7 +7891,7 @@ export function WorkspaceView({
       }
     },
     onSuccess: (
-      { id, turnId, queuedItem, created, permissionMode: sentMode, clientTurnId, routedToSessionId },
+      { id, turnId, queuedItem, created, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
       vars,
     ) => {
       if (sendOperationRef.current?.clientTurnId === clientTurnId) {
@@ -7935,7 +7943,7 @@ export function WorkspaceView({
       if (created) {
         qc.setQueryData(sessionQuery(id).queryKey, {
           id,
-          assignedRunnerId: runner.id,
+          assignedRunnerId: assignedRunnerId ?? null,
           workspace: workspaceId ? { id: workspaceId } : null,
           ...(vars.freeTrial
             ? {
@@ -9356,18 +9364,18 @@ export function WorkspaceView({
   // name the card was given. The list then says the machine has one, and the console moves on to its new
   // session page (WorkspaceConsole), with the engine and credential picked here as its draft's.
   const createWorkspace = useMutation({
-    mutationFn: ({ folder, name }: { folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
+    mutationFn: ({ folder, name, runnerIds }: { runnerIds: string[]; folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
       api<{ id: string }>('/workspaces', {
         method: 'POST',
-        body: { name, runnerId: runner.id, ...newWorkspaceOf(folder) },
+        body: workspaceCreateBody(folder, name, runnerIds),
       }),
-    onSuccess: async (made, { history }) => {
+    onSuccess: async (made, { history, runnerIds }) => {
       if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
-      if (draftHere) setDraftPick({ ...draftHere, workspaceId: made.id });
+      if (draftHere && runnerIds[0] === runner.id) setDraftPick({ ...draftHere, workspaceId: made.id });
       await qc.invalidateQueries({ queryKey: ['workspaces'] });
       // For a bare machine, WorkspaceConsole moves on to the first workspace once the list updates;
       // when adding another workspace (`?add=1`), navigate straight to the new workspace's draft.
-      if (addsWorkspace) navigate(`/workspaces/${encodeId(made.id)}/new`);
+      if (addsWorkspace || runnerIds[0] !== runner.id) navigate(`/workspaces/${encodeId(made.id)}/new`);
     },
   });
   const resetCreateWorkspace = createWorkspace.reset;
@@ -9753,6 +9761,7 @@ export function WorkspaceView({
       !send.isPending &&
       !uploading &&
       runnerTakesWork &&
+      !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
       !(draftCantRun && !trialOffer) &&
       !selectedTrashed &&
       !sameSessionSendBlocked &&
@@ -10639,7 +10648,7 @@ export function WorkspaceView({
     const target = scopeWorkspaceId ?? selected?.workspace?.id;
     if (!target) return;
     setDraftPick({ workspaceId: target, engine: AgentProvider.CURSOR, provider: AgentProvider.CURSOR });
-    setDraftAccountPick({ workspaceId: target, engine: AgentProvider.CURSOR, account });
+    setDraftAccountPick({ workspaceId: target, runnerId: runner.id, engine: AgentProvider.CURSOR, account });
     goNew();
   };
   // The card holds its press across renders (autoRetryHelp is memoized): it calls the latest.
@@ -11579,6 +11588,9 @@ export function WorkspaceView({
   const pickModel = (v: string): void => {
     // A pick applies to this session (or draft) only: the next draft's model is the workspace's
     // `lastModel`, not an account-wide memory. A re-selection still marks the picker touched.
+    if (draftWorkspace?.machines?.length) {
+      setDraftPick({ workspaceId: draftScope, engine: shownEngine, provider: shownProvider, model: v });
+    }
     if (v === shownModelName) {
       modelSeedState.current = dirtyContextSeed(modelContextKey);
       return;
@@ -11696,6 +11708,9 @@ export function WorkspaceView({
   const pickCursorSetting = (id: string, value: string): void => {
     if (!shownCursorPick || cursorSettings.find((row) => row.id === id)?.value === value) return;
     const next = encodeCursorModel(shownCursorPick.model, { ...shownCursorPick.parameters, [id]: value }, shownCursorPick.row);
+    if (draftWorkspace?.machines?.length) {
+      setDraftPick({ workspaceId: draftScope, engine: shownEngine, provider: shownProvider, model: next });
+    }
     if (live) {
       configMut.mutate({ model: next });
       return;
@@ -13925,9 +13940,10 @@ export function WorkspaceView({
                   key={runner.id}
                   runner={runner}
                   managed={managed}
-                  onCreate={(folder, name, history) => createWorkspace.mutate({ folder, name, history })}
+                  onCreate={(folder, name, history, runnerIds) => createWorkspace.mutate({ folder, name, history, runnerIds })}
                   creating={createWorkspace.isPending}
                   createError={createWorkspace.error?.message ?? null}
+                  runners={setupRunners.data}
                   welcome={machineWelcome}
                   fullPathHint={addsWorkspace}
                 />
@@ -14290,6 +14306,11 @@ export function WorkspaceView({
           slashItems={slashItems}
           runner={runner}
           workspacesForRunner={workspacesForRunner}
+          machinePicker={placement.machines.length > 1 && <ComposerMachinePicker placement={placement} onChange={id => {
+            placement.choose(id);
+            setDraftPick(null);
+            setDraftAccountPick(null);
+          }} />}
           shellUnavailable={sameSessionSendBlocked || (!!selected && !live && !resumable)}
           workspaceReadOnly={workspaceReadOnly}
           shownWorkspaceId={shownWorkspaceId}
@@ -14500,6 +14521,7 @@ export interface SessionComposerProps {
   runner: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'>;
   /** The `@` menu's workspaces, and a draft's workspace picker's. */
   workspacesForRunner: ReadonlyArray<{ id: string; name: string }>;
+  machinePicker?: ReactNode;
   /** Whether a leading `!` makes the draft a shell command. A wiki chat opens with the owner's words, so its first
    *  message is never one. */
   shellOffered?: boolean;
@@ -15892,6 +15914,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           />
         </span>
         </Tooltip>
+        {owner?.machinePicker}
         <span className="composer-pill-spacer" />
         {/* Provider, model, effort and — on a model with a fast lane — speed are one control, the
             way a reference composer writes "model · effort" as one button: the model in the

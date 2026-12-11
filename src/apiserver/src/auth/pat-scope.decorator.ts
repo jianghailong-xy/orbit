@@ -43,7 +43,8 @@ export interface PatWorkspaceTargets {
    * or session it ties to (a list: each of its items). Matched by name at any depth. A request naming
    * anything else by id — a body or query field `PUBLIC_ID_FIELDS` lists and this does not — is
    * refused: the token's workspaces cannot vouch for it. A null workspace is none of them; a null task
-   * or session names nothing.
+   * or session names nothing. Machine and runner IDs are not workspace targets. In particular,
+   * machine attach must use `workspaceConfinable: false` because it adds a new host to the workspace.
    */
   readonly body?: Readonly<Record<string, PatWorkspaceObject>>;
   /**

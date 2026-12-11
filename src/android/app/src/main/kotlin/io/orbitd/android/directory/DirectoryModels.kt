@@ -22,7 +22,43 @@ import kotlinx.serialization.json.intOrNull
 data class DirectoryWorkspace(val id: String, val name: String, val runnerId: String? = null,
     val enabled: Boolean = true, val position: Int? = null, val createdAt: String? = null, val repoUrl: String? = null,
     /** `PULL_REQUEST` or `PUSH_AS_ME`; null with none chosen and from a server that does not send it. */
-    val landingMode: String? = null)
+    val landingMode: String? = null,
+    /** `GITHUB` or `MACHINE` (docs/workspace-machines-design.md §2), its attached machines in priority order, and the machine the
+     * server would place an Auto session on now. All null from a server before multi-machine workspaces. */
+    val source: String? = null, val machines: List<WorkspaceMachine>? = null, val recommendedMachineId: String? = null) {
+    /** A GitHub workspace whose last machine was deleted with its runner (§9.4): readable, but nothing new starts until one is added. */
+    val hasNoMachine get() = source == "GITHUB" && machines?.isEmpty() == true
+    /** Whether [runner] holds this workspace: its single runner, or one of its attached machines (web `workspaceUsesRunner`). */
+    fun usesRunner(runner: String?) = ObjectId.same(runnerId, runner) || machines.orEmpty().any { ObjectId.same(it.runnerId, runner) }
+    /** Opens a console: on a runner, or a GitHub workspace waiting for a machine (web `workspaceIsOpenable`). */
+    val isOpenable get() = runnerId != null || source == "GITHUB"
+    /** The quiet sidebar badge of a GitHub workspace (§9.2, web `machineBadge`): how many machines it has, and the warning when none can
+     * take an Auto session — none attached, or every Auto machine failed or offline, a [wakeableRunnerId] (Orbit Cloud asleep) aside. */
+    fun machineBadge(wakeableRunnerId: String? = null): MachineBadge? {
+        val attached = machines?.takeIf { source == "GITHUB" } ?: return null
+        val viable = attached.any { m -> !m.manual && m.cloneState != "FAILED" &&
+            (m.runner?.online != false || ObjectId.same(m.runnerId, wakeableRunnerId)) }
+        val warning = when {
+            attached.isEmpty() -> WorkspaceMachinesCopy.NO_MACHINES_ATTACHED
+            !viable -> WorkspaceMachinesCopy.NO_AUTO_MACHINE
+            else -> null
+        }
+        return MachineBadge(WorkspaceMachinesCopy.machineCount(attached.size), warning)
+    }
+}
+data class MachineBadge(val label: String, val warning: String?)
+
+/** One machine attached to a workspace (`GET /workspaces` `machines[]`, server `machineView`): the runner it is, where its checkout is,
+ * whether Auto may place sessions on it, and its clone. Every slot but the ids optional: the server sends nulls. */
+@Serializable
+data class WorkspaceMachine(val id: String, val runnerId: String, val position: Int? = null, val schedulingMode: String? = null,
+    val workDir: String? = null, val cloneState: String? = null, val cloneError: String? = null, val runner: WorkspaceMachineRunner? = null) {
+    /** `MANUAL`: only an explicit pick runs a session here. */
+    val manual get() = schedulingMode == "MANUAL"
+}
+@Serializable
+data class WorkspaceMachineRunner(val id: String? = null, val name: String? = null, val displayName: String? = null,
+    val status: String? = null, val online: Boolean? = null, val lastHeartbeatAt: String? = null, val capabilities: JsonElement? = null)
 @Serializable
 data class DirectoryRunner(val id: String, val name: String, val status: String? = null, val online: Boolean? = null,
     val displayName: String? = null, val lastHeartbeatAt: String? = null,
@@ -186,13 +222,15 @@ data class MoveTargets(val workspaceId: String? = null, val folderId: String? = 
     val unmergedFiles: Int = 0, val mergeTarget: String? = null, val targets: List<MoveTarget> = emptyList())
 
 /** iOS's order (AgentListLogic.ordered): the server's — placed workspaces by position, then never-placed ones
- * (position null) oldest first — with the workspaces that have no runner moved to the bottom. */
+ * (position null) oldest first — with the workspaces that have no runner moved to the bottom; a GitHub workspace waiting for a machine
+ * keeps its place (web `orderWorkspaces`). */
 fun orderedWorkspaces(workspaces: List<DirectoryWorkspace>): List<DirectoryWorkspace> =
-    workspaces.sortedWith(workspaceOrder({ it.runnerId }, { it.position }, { it.createdAt }))
+    workspaces.sortedWith(workspaceOrder({ w -> w.runnerId ?: w.id.takeIf { w.isOpenable } }, { it.position }, { it.createdAt }))
 
 /** The same order for the realtime directory's raw rows: Tasks' Set assignee and a task's Assignee picker (iOS `orderedAgents`). */
 fun orderedWorkspaceRows(rows: List<JsonObject>): List<JsonObject> = rows.sortedWith(workspaceOrder(
-    { (it["runnerId"] as? JsonPrimitive)?.contentOrNull }, { (it["position"] as? JsonPrimitive)?.intOrNull },
+    { (it["runnerId"] as? JsonPrimitive)?.contentOrNull ?: (it["source"] as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s == "GITHUB" } },
+    { (it["position"] as? JsonPrimitive)?.intOrNull },
     { (it["createdAt"] as? JsonPrimitive)?.contentOrNull }))
 
 private fun <T> workspaceOrder(runnerId: (T) -> String?, position: (T) -> Int?, createdAt: (T) -> String?) =

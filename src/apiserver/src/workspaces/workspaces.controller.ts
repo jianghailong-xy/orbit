@@ -96,8 +96,9 @@ export class WorkspacesController {
     @Param('id', PublicIdPipe) id: string,
     @Query('diff') diff?: string | string[],
     @Query('commit') commit?: string | string[],
+    @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.read(user.userId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit);
+    return this.mainCheckout.read(user.userId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit, machineId);
   }
 
   /** Move, commit, push or rescue the main checkout (§5). Queued for the runner; the outcome is a line in
@@ -111,8 +112,9 @@ export class WorkspacesController {
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body(PublicIdPipe.forFields('targetSessionId', 'initiatedFromSessionId')) body: MainCheckoutActionPost,
+    @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.act(user.userId, id, body);
+    return this.mainCheckout.act(user.userId, id, body, machineId);
   }
 
   /** Cancel an action the runner has not been handed yet (the RUNNER_OFFLINE line's Cancel). */
@@ -123,8 +125,9 @@ export class WorkspacesController {
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('requestId') requestId: string,
+    @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.cancel(user.userId, id, requestId);
+    return this.mainCheckout.cancel(user.userId, id, requestId, machineId);
   }
 
   /** What this workspace's sessions no longer ask about ("always allow" answers that outlived

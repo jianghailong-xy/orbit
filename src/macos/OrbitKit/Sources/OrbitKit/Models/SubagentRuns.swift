@@ -51,6 +51,10 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
     public let removed: [Removed]?
     /// The workspace a remote SubAgent ran on; nil on the parent's machine.
     public let workspaceName: String?
+    public let targetMachineName: String?
+    public let syncBaseSha: String?
+    /// Only published once the parent acknowledges the returned commit.
+    public let syncResultSha: String?
     /// The `delegate` call's description, which the session's list of Agents names each run by. Nil on
     /// older rows and from a server before it sent one.
     public let description: String?
@@ -89,7 +93,11 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
                 why: String? = nil,
                 removed: [Removed]? = nil, workspaceName: String? = nil, description: String? = nil, engine: String? = nil,
                 readonly: Bool? = nil, changedFiles: [String]? = nil, workflowRunId: String? = nil,
-                callIndex: Int? = nil, label: String? = nil, phase: String? = nil) {
+                callIndex: Int? = nil, label: String? = nil, phase: String? = nil,
+                targetMachineName: String? = nil, syncBaseSha: String? = nil, syncResultSha: String? = nil) {
+        self.targetMachineName = targetMachineName
+        self.syncBaseSha = syncBaseSha
+        self.syncResultSha = syncResultSha
         self.runId = runId
         self.toolUseId = toolUseId
         self.type = type
