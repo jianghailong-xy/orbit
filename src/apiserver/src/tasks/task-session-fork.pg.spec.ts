@@ -457,6 +457,9 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
        VALUES ($1,$2,'update-ws-a2',$3,'/tmp/update-a2',false)`,
       [sameMachine, w.ownerId, w.runnerA],
     );
+    await prisma.workspaceMachine.create({
+      data: { workspaceId: sameMachine, ownerId: w.ownerId, runnerId: w.runnerA, workDir: '/tmp/update-a2' },
+    });
     // A bound project the owner could move it into.
     const bound = randomUUID();
     await admin.query(

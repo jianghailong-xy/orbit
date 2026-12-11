@@ -204,7 +204,7 @@ export async function assertForkPlacement(
       throw new ConflictException(forkRefusalBody(
         'FORK_SOURCE_NOT_REACHABLE',
         `${where}the snapshot this task starts from exists only on the machine the forking session runs on, and `
-          + `workspace ${workspace.name} is does not have that machine attached. `
+          + `workspace ${workspace.name} does not have that machine attached. `
           + 'Attach the machine or assign the task to a workspace that has it attached.',
         { assigneeId: workspace.id, forkRunnerId, forkSessionId },
         itemIndex,
