@@ -325,9 +325,10 @@ export function WikiChatPanel({
 
   // A column stands from the window's top (board wiki-rail 03 Ⓑ); only a panel over the page keeps under the head.
   const style: CSSProperties = layout === 'sheet' ? {} : layout === 'over' ? { top, width: width ?? undefined } : { width: width ?? undefined };
+  const surface = layout === 'sheet' ? '' : layout === 'over' ? ' panel--float' : ' panel';
   return (
     <aside
-      className={`wk-chat-panel is-${layout}${layout === 'sheet' && sheetFull ? ' is-full' : ''}`}
+      className={`wk-chat-panel is-${layout}${layout === 'sheet' && sheetFull ? ' is-full' : ''}${surface}`}
       style={style}
       aria-label={chatTitle}
       onKeyDown={(event) => {

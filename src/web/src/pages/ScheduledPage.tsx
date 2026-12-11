@@ -619,10 +619,10 @@ export function ScheduledPage(): JSX.Element {
 
   return chat.render(
     <div
-      className={`sched-page${inspectorPanel.resizing ? ' is-resizing' : ''}`}
+      className={`sched-page panel-row${inspectorPanel.resizing ? ' is-resizing' : ''}`}
       style={inspectorPanel.customized ? ({ '--sched-inspector-width': `${inspectorPanel.width}px` } as CSSProperties) : undefined}
     >
-      <div className="sched-list">
+      <div className="sched-list panel">
         <header className="sched-head">
           <h1>{C.page.title}</h1>
           <span className="sched-total" data-schedule-total="">{schedules.length + waitingTasks.length}</span>
@@ -715,7 +715,7 @@ export function ScheduledPage(): JSX.Element {
           onOpenConversation={() => selectedDraft.askedBySessionId && navigate(`/sessions/${encodeURIComponent(selectedDraft.askedBySessionId)}`)}
         />
       ) : selectedPending ? (
-        <aside className="sched-inspector" data-schedule-inspector="pending">
+        <aside className="sched-inspector panel" data-schedule-inspector="pending">
           <div className="sched-block sched-card-sub">{`“${selectedPending.text}”`}</div>
           <div className="sched-buttons">
             <Button onClick={() => navigate(`/sessions/${encodeURIComponent(selectedPending.sessionId)}`)}>
@@ -823,7 +823,7 @@ function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into,
 /** A draft's inspector (board 1/2 ④): what was typed, the create card, and its conversation. */
 function DraftInspector({ card, onOpenConversation }: { card: ScheduleCreateCard; onOpenConversation: () => void }): JSX.Element {
   return (
-    <aside className="sched-inspector" data-schedule-inspector="draft">
+    <aside className="sched-inspector panel" data-schedule-inspector="draft">
       <h2 className="sched-inspector-title is-draft">{card.title}</h2>
       <div className="sched-inspector-meta">
         {scheduleFill(C.inspector.draftMeta, { workspace: card.runsIn.workspaceName ?? card.runsIn.text })}
@@ -955,7 +955,7 @@ function RunPane({ schedule, run, onSchedule }: {
   const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
   const gone = Boolean(sessionId) && (session.isError || Boolean((session.data as { deletedAt?: string | null } | undefined)?.deletedAt));
   return (
-    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="run">
+    <aside className="sched-inspector sched-run-pane panel" data-schedule-inspector="run">
       <div className="sched-run-pane-head">
         <div className="sched-run-pane-top">
           <h2 className="sched-inspector-title">{schedule.title}</h2>
@@ -1026,7 +1026,7 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
     />
   );
   return (
-    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="not-started">
+    <aside className="sched-inspector sched-run-pane panel" data-schedule-inspector="not-started">
       <div className="sched-run-pane-head">
         <div className="sched-run-pane-top">
           <h2 className="sched-inspector-title">{s.title}</h2>
@@ -1316,7 +1316,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   });
 
   return (
-    <aside className="sched-inspector" data-schedule-inspector="schedule">
+    <aside className="sched-inspector panel" data-schedule-inspector="schedule">
       {renaming !== null ? (
         <RenameField
           label={C.history.fields.title}

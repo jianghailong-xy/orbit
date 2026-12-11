@@ -90,6 +90,11 @@ export interface ChatHostOptions {
    * the page's button presses.
    */
   ownEntry?: boolean;
+  /**
+   * When true (Drive, Scheduled), the page renders its own `.panel-row` / `.panel` children inside `.wk-chat-host`, so
+   * `.wk-chat-host` stays a bare flex container instead of owning the document `.panel` surface and scroll container.
+   */
+  bareHost?: boolean;
 }
 
 /**
@@ -111,7 +116,7 @@ export interface ChatHostOptions {
  * with no scrim and is not opened by default; under 640 it is a sheet.
  */
 export function useChatHost(options: ChatHostOptions) {
-  const { scope, store, list, shown, toOpen, fixedWidth = null, frameClass, range = null, ownEntry = false } = options;
+  const { scope, store, list, shown, toOpen, fixedWidth = null, frameClass, range = null, ownEntry = false, bareHost = false } = options;
   const fab = options.fab ?? { state: 'idle' as WikiChatFabState, label: '', count: 0 };
   const onPress = options.opens === 'on-press';
   const location = useLocation();
@@ -262,6 +267,7 @@ export function useChatHost(options: ChatHostOptions) {
   ) => {
     const className = [
       'wk-chat-host',
+      bareHost ? 'wk-chat-host--bare' : 'wk-chat-host--doc panel',
       fabShown ? 'has-fab' : '',
       open ? `is-open is-${layout}` : '',
       docks ? 'is-docked' : '',
@@ -273,7 +279,7 @@ export function useChatHost(options: ChatHostOptions) {
     return (
       <>
         {/* Where it docks the panel is a column of the page beside it, not a layer over it (board wiki-rail 03 Ⓑ). */}
-        <div className={['wk-chat-frame', docks ? 'is-columned' : '', frameClass ?? ''].filter(Boolean).join(' ')}>
+        <div className={['wk-chat-frame', 'panel-row', docks ? 'is-columned' : '', frameClass ?? ''].filter(Boolean).join(' ')}>
           <div ref={hostRef} className={className} style={style}>
             {children}
           </div>
@@ -313,7 +319,7 @@ export function useChatHost(options: ChatHostOptions) {
   return { chat, open, shownChat, chats, go, openChat, closeHelp, toggle, close, render };
 }
 
-/** Where the panel's top is: below the Wiki's head while it shows, else the top of the page's own scroll. */
+/** Where the panel's top is: below the Wiki's head while it shows, else the top of the host's own viewport box. */
 function usePanelTop(hostRef: RefObject<HTMLDivElement | null>, open: boolean, pathname: string, folds: boolean): number {
   const [top, setTop] = useState(0);
   useLayoutEffect(() => {
@@ -321,8 +327,7 @@ function usePanelTop(hostRef: RefObject<HTMLDivElement | null>, open: boolean, p
     const measure = () => {
       const host = hostRef.current;
       if (!host) return;
-      const scroller = host.closest('.app-view');
-      const floor = scroller ? scroller.getBoundingClientRect().top : 0;
+      const floor = host.getBoundingClientRect().top;
       const head = host.querySelector('.wk-title-row');
       const below = head && head.getClientRects().length > 0 ? head.getBoundingClientRect().bottom + UNDER_HEAD : 0;
       setTop(Math.max(0, Math.round(Math.max(floor, below))));
