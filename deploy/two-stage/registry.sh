@@ -69,3 +69,10 @@ managed_runner_of_tag() {
 release_tag_at() {
   git describe --tags --abbrev=0 --match 'v[0-9]*' "$1" 2>/dev/null || true
 }
+
+# The newest stable release tag (vX.Y.Z, no prerelease) at or behind a commit, found as release_tag_at finds a release
+# tag: the release whose image an account without Beta updates has its hosted runners made from
+# (docs/runner-beta-updates-design.md §3). Empty when there is none.
+stable_release_tag_at() {
+  git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' "$1" 2>/dev/null || true
+}
