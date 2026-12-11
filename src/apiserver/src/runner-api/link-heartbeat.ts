@@ -487,6 +487,10 @@ export interface LinkBeatRow extends RunnerLinkHintColumns {
   landingNamed: boolean;
   maxConcurrent: number;
   minFreeDiskMb: number | null;
+  /** The runner's last reported version (`runner.version`), for Beta updates release assignment. */
+  runnerVersion?: string | null;
+  /** Whether the owner's `user.preferences.acceptBetaUpdates` is boolean true. */
+  acceptBetaUpdates?: boolean;
   /** Whether the presence row was written: false for a caller refused above, and for a managed runner. */
   beaten: boolean;
   inserted: boolean | null;
@@ -532,6 +536,8 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
     WITH caller AS (
       SELECT r."id", r."max_concurrent" AS "maxConcurrent",
              r."min_free_disk_mb" AS "minFreeDiskMb",
+             r."version" AS "runnerVersion",
+             COALESCE(u."preferences"->'acceptBetaUpdates' = 'true'::jsonb, false) AS "acceptBetaUpdates",
              prev."queued_subagent_run_ids" AS "prevQueuedSubagentRunIds",
              ${credentialHeld} AS "credentialHeld", u."disabled_at" IS NOT NULL AS "ownerDisabled",
              EXISTS (SELECT 1 FROM "managed_runner" m WHERE m."runner_id" = r."id") AS "managed", ${landingNamed} AS "landingNamed"
@@ -579,7 +585,7 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
                 (xmax = 0) AS "inserted"
     )
     SELECT c."credentialHeld", c."ownerDisabled", c."managed", c."landingNamed", c."maxConcurrent",
-           c."minFreeDiskMb", c."prevQueuedSubagentRunIds",
+           c."minFreeDiskMb", c."runnerVersion", c."acceptBetaUpdates", c."prevQueuedSubagentRunIds",
            (b."changes" IS NOT NULL) AS "beaten", b."inserted", b."changes", b."factsHash", b."reconcileHash", b."reconciledMs",
            (extract(epoch FROM now()) * 1000)::float8 AS "nowMs",
            (SELECT count(*)::int FROM "session" s

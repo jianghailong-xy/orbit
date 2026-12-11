@@ -67,6 +67,7 @@ const SECTIONS: Readonly<Record<string, string>> = {
   translationBilingual: 'Translation',
   enableOrchestration: 'Orchestration',
   cardFreeTaskCreates: 'Orchestration',
+  acceptBetaUpdates: 'Updates',
 };
 
 /** A Settings row, found by its anchor or by the preference key it writes. */

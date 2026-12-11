@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ManagedRunnerStatus, ManagedRunnerUpdate } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +44,8 @@ const BUSY = {
 };
 
 let status: ManagedRunnerStatus;
+/** The self-managed runner's own hold (`betaHeld` on GET /runners). */
+let ownBetaHeld: { latest: string } | undefined;
 let activeSessions = 0;
 let managedVersion = 'managed-95884b154feb3d4e2a575fb012c4185b20c282ac';
 /** What POST /managed-runner/update-now answers to each body; a busy runner refuses a plain press. */
@@ -60,6 +62,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   busy = false;
+  ownBetaHeld = undefined;
   activeSessions = 0;
   managedVersion = 'managed-95884b154feb3d4e2a575fb012c4185b20c282ac';
   status = { ...READY, update: AVAILABLE };
@@ -74,7 +77,7 @@ beforeEach(() => {
     }
     if (path === '/runners') {
       return [
-        runner(OWN, 'workstation', { version: '0.1.260' }),
+        runner(OWN, 'workstation', { version: '0.1.260', ...(ownBetaHeld ? { betaHeld: ownBetaHeld } : {}) }),
         runner(MANAGED, 'managed', { version: managedVersion }),
       ];
     }
@@ -337,5 +340,70 @@ describe("Orbit Cloud's Update card", () => {
       '/settings/machines',
     );
     expect(quiet.querySelector('.settings-nav-cloud [data-update]')).toBeNull();
+  });
+});
+
+/** Settings › General, standing in for the page: the row it was opened at (`state.settingsAnchor`). */
+function GeneralProbe() {
+  const anchor = (useLocation().state as { settingsAnchor?: string } | null)?.settingsAnchor ?? '';
+  return <div data-testid="general" data-anchor={anchor} />;
+}
+
+// docs/runner-beta-updates-design.md (board part-2 ②③): the server holds the account off a newer beta. It then drops `update`
+// and sends `betaHeld`; Orbit Cloud's card and its row say so as a self-managed runner's do.
+describe('held back from a beta by the account’s Beta updates', () => {
+  const HELD = { latest: '0.1.261-beta.150' };
+  const heldCard = (p: ParentNode) => p.querySelector<HTMLElement>('[data-testid="beta-held-card"]');
+  const settingsAt = (id: string) =>
+    render(
+      <Routes>
+        <Route path="/settings/machines/:id" element={<MachineSettingsPage />} />
+        <Route path="/settings/general" element={<GeneralProbe />} />
+      </Routes>,
+      `/settings/machines/${id}`,
+    );
+
+  it('Orbit Cloud: the line and Beta updates…, no Update Now, and the button opens the Beta updates row', async () => {
+    status = { ...READY, betaHeld: HELD };
+    const p = await settingsAt(MANAGED);
+    expect(heldCard(p)?.querySelector('.rd-update-title')?.textContent).toBe('Beta 0.1.261-beta.150 available · Beta updates are off');
+    expect(card(p)).toBeNull();
+    expect(updateNowButton(p)).toBeNull();
+    expect([...heldCard(p)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Beta updates…']);
+    await click(heldCard(p)!.querySelector('button'));
+    expect(document.querySelector<HTMLElement>('[data-testid="general"]')?.dataset.anchor).toBe('acceptBetaUpdates');
+  });
+
+  it('Orbit Cloud: a held status that still carried an update shows the held line, not Update Now', async () => {
+    status = { ...READY, update: AVAILABLE, betaHeld: HELD };
+    const p = await page(MANAGED);
+    expect(heldCard(p)).toBeTruthy();
+    expect(card(p)).toBeNull();
+    expect(updateNowButton(p)).toBeNull();
+  });
+
+  it('self-managed: the same line on its page; Orbit Cloud without betaHeld keeps its card', async () => {
+    ownBetaHeld = HELD;
+    status = { ...READY, update: AVAILABLE };
+    const own = await page(OWN);
+    expect(heldCard(own)?.querySelector('.rd-update-title')?.textContent).toBe('Beta 0.1.261-beta.150 available · Beta updates are off');
+    const cloud = await page(MANAGED);
+    expect(heldCard(cloud)).toBeNull();
+    expect(updateNowButton(cloud)?.textContent).toBe('Update Now…');
+  });
+
+  it('no update dot on either machine row while held', async () => {
+    ownBetaHeld = HELD;
+    status = { ...READY, update: AVAILABLE, betaHeld: HELD };
+    const layout = await render(
+      <Routes><Route path="/settings/*" element={<SettingsLayout />} /></Routes>,
+      '/settings/machines',
+    );
+    expect(layout.querySelector('.settings-nav-cloud .settings-managed-state')).toBeTruthy();
+    expect(layout.querySelector('[data-update]')).toBeNull();
+    expect(layout.querySelector('.settings-dot--update')).toBeNull();
+    // The self-managed row: its ordinary online dot, not an update or attention one.
+    const own = layout.querySelector(`a[href="/settings/machines/${OWN}"]`);
+    expect(own?.querySelector('.settings-dot')?.className).toBe('settings-dot settings-dot--online');
   });
 });

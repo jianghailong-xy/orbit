@@ -65,6 +65,13 @@ export const PERSONAL_SETTINGS = {
     'Prompt optimizer',
     "Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft.",
   ),
+  // docs/runner-beta-updates-design.md: off unless explicitly true; the last row of Settings › General.
+  acceptBetaUpdates: setting(
+    'acceptBetaUpdates',
+    '/settings/general',
+    'Beta updates',
+    'Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.',
+  ),
   recaps: setting(
     'recaps',
     '/settings/general',

@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { MANAGED_RUNNER_INSTANCE_CAPABILITY, MANAGED_RUNNER_SLEEP_CAPABILITY } from '@orbit/shared';
+import { ConflictException } from '@nestjs/common';
 import { Prisma, type ManagedRunner, type PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -34,6 +35,7 @@ import {
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
 import { testDockerRunnerProfile } from '../test-support/docker-runner-profile.fixture';
+import { managedRunnerWorld } from '../test-support/managed-runner-world';
 import { FakeDockerChannel } from '../test-support/fake-docker-channel';
 import { DockerBackend } from './docker-backend';
 import { ManagedRunnerManager, type ReconcileOutcome } from './managed-runner-manager';
@@ -238,6 +240,7 @@ test('the managed runner status says when its container runs an older image', {
   await t.test('(5) release images: managed-<sha> by commit, a release runner by version, none on the current release', async () => {
     const w = world();
     const { ownerId, mapping } = await w.readyRunner('release');
+    await db.user.update({ where: { id: ownerId }, data: { preferences: { acceptBetaUpdates: true } } });
     // The first release image, over an old image's runner that reports managed-<sha>.
     w.upgrade(NEW_SHA, '0.1.261-beta.83');
     w.advance(30_000);
@@ -272,4 +275,60 @@ test('the managed runner status says when its container runs an older image', {
     await w.heartbeat(mapping.runnerId, BUSY);
     assert.equal((await w.service.status(ownerId)).update, undefined);
   });
+
+  await t.test('a Kubernetes beta pin without a revision holds the Pod until its owner opts in', async () => {
+    const w = managedRunnerWorld(db);
+    const { ownerId, mapping } = await w.readyRunner('version-only');
+    await db.user.update({ where: { id: ownerId }, data: { preferences: { acceptBetaUpdates: false } } });
+    const imageVersion = '1.2.3-beta.1';
+    const profile = { ...w.profile, runner: { ...w.profile.runner, image: `registry.invalid/runner@${NEXT}`, imageVersion } };
+    const manager = new ManagedRunnerManager(prisma, w.cluster.client(), profile, { now: w.now, log: quiet, ownLocationOnly: true });
+    w.advance(1_000);
+    await w.heartbeat(mapping.runnerId);
+    assert.equal(await manager.reconcile(mapping.id), 'READY');
+    const held = await w.service.status(ownerId);
+    assert.deepEqual(held.betaHeld, { latest: imageVersion });
+    assert.equal('update' in held, false);
+    assert.equal((await w.mappingOf(ownerId)).imageRollTo, null);
+
+    await db.user.update({ where: { id: ownerId }, data: { preferences: { acceptBetaUpdates: true } } });
+    assert.equal(await manager.reconcile(mapping.id), 'DRAINING');
+    assert.equal((await w.mappingOf(ownerId)).imageRollTo, profile.runner.image);
+  });
+
+  for (const version of ['1.2.3-rc.1', '1.2.3']) {
+    for (const acceptBetaUpdates of [false, true]) {
+      await t.test(`idle image roll to ${version} with Beta updates ${acceptBetaUpdates ? 'on' : 'off'}`, async () => {
+        const w = world();
+        const { ownerId, mapping } = await w.readyRunner('channel');
+        if (acceptBetaUpdates) {
+          await db.user.update({ where: { id: ownerId }, data: { preferences: { acceptBetaUpdates } } });
+        }
+        w.upgrade(NEW_SHA, version);
+        w.advance(1_000);
+        await w.heartbeat(mapping.runnerId, BUSY);
+        assert.equal(await w.manager.reconcile(mapping.id), 'READY');
+        const status = await w.service.status(ownerId);
+        const held = !acceptBetaUpdates && version === '1.2.3-rc.1';
+        if (held) {
+          assert.equal('update' in status, false);
+          assert.deepEqual(status.betaHeld, { latest: version });
+          await assert.rejects(w.service.updateNow(ownerId, true), (e: unknown) => e instanceof ConflictException
+            && e.getStatus() === 409 && (e.getResponse() as { code: string }).code === 'MANAGED_RUNNER_CURRENT');
+        } else {
+          assert.equal(status.update?.current.version, version);
+          assert.equal(status.betaHeld, undefined);
+        }
+        w.advance(1_000);
+        await w.heartbeat(mapping.runnerId);
+        assert.equal(await w.manager.reconcile(mapping.id), held ? 'READY' : 'DRAINING');
+        const after = await w.mappingOf(ownerId);
+        assert.equal(after.imageRollTo, held ? null : NEXT);
+        if (held) {
+          assert.equal(after.stopRequestedAt, null);
+          assert.equal(after.updateRequestedAt, null);
+        }
+      });
+    }
+  }
 });
