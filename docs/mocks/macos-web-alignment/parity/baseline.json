@@ -223,7 +223,8 @@
     {
       "page": "shell",
       "text": "The + on Workspaces stays on the Mac.",
-      "by": "foundation 354BJR9z"
+      "by": "foundation 354BJR9z",
+      "status": "retired 2026-12-11: main 5ebaa1464d shows the Workspaces + only while the pointer is over its head, on both clients, so at rest neither draws it (task 35CVXGwW)"
     },
     {
       "page": "shell",
