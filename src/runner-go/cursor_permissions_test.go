@@ -1522,6 +1522,15 @@ func TestCursorPermissionBridge(t *testing.T) {
 			}}
 		}
 		for command, routine := range map[string]bool{
+			"cp {./a,/etc/evil}":            false,
+			"cat {,/etc/passwd}":            false,
+			"cat {../secret,a}":             false,
+			"cat /etc/{passwd,shadow}":      false,
+			"cat a/../../{secret,x}":        false,
+			"cat {.,..}/secret":             false,
+			`git log --format='{"h":"%h"}'`: true,
+			"rg -n 'foo{1,3}'":              true,
+
 			"touch auto.txt":                                                      true,
 			"echo shell-ok > probe-shell.txt":                                     true,
 			"mkdir -p build && go test ./...":                                     true,

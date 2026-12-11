@@ -581,10 +581,11 @@ func (s *agyACPSteer) finishWorker() {
 }
 
 type agyACPToolInfo struct {
-	id      string
-	rawName string
-	name    string
-	input   interface{}
+	rawInput interface{}
+	id       string
+	rawName  string
+	name     string
+	input    interface{}
 }
 
 type agyACPActiveTurn struct {
@@ -1432,7 +1433,7 @@ func (d *agyACPDriver) handleToolUpdate(turn *agyACPActiveTurn, upd map[string]i
 		turn.toolsOpen[toolID] = true
 		turn.toolsOrder = append(turn.toolsOrder, toolID)
 		name, input := canonicalAgyTool(rawName, rawInput)
-		turn.toolsInfo[toolID] = agyACPToolInfo{id: toolID, rawName: rawName, name: name, input: input}
+		turn.toolsInfo[toolID] = agyACPToolInfo{id: toolID, rawName: rawName, name: name, input: input, rawInput: rawInput}
 		d.emit(evToolUse, map[string]interface{}{"id": toolID, "name": name, "input": input})
 	}
 	status := strings.ToLower(firstString(upd, "status"))
@@ -1523,6 +1524,9 @@ func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
 				input = info.input
 			} else if rawInput == nil && info.input != nil {
 				input = info.input
+			}
+			if rawInput == nil {
+				rawInput = info.rawInput
 			}
 		}
 	}
