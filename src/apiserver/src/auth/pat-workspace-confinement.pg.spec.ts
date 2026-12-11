@@ -22,6 +22,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -372,6 +373,18 @@ test('a token confined to a workspace: its tasks, sessions and workspace and not
       [userId, taskMine],
     );
     assert.deepEqual(kept.rows, [{ workspaces: 3, task: 1 }]);
+  });
+
+  await t.test('a workspace-confined token cannot attach a machine', {
+    skip: !existsSync(path.join(__dirname, '../workspaces/workspace-machines.controller.js'))
+      && 'Owner machine routes are not in this build yet',
+  }, async () => {
+    const response = await api('POST', `/api/workspaces/${uuidToBase62(mine)}/machines`, confined, {
+      runnerId: uuidToBase62(runnerId),
+    });
+    assert.equal(response.status, 403, response.text);
+    assert.equal(response.json?.code, 'PAT_ROUTE_NOT_WORKSPACE_CONFINABLE', response.text);
+    assert.equal(await db.workspaceMachine.count({ where: { workspaceId: mine } }), 0);
   });
 
   await t.test('(5) a token confined to nothing, and a login, reach everything as before', async () => {
