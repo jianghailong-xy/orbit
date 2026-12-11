@@ -26,12 +26,12 @@ import {
 // A value import, not a type one: `WikiRepoOps` is a provider, and Nest reads its constructor's
 // parameter metadata out of the emitted JavaScript — a type-only import leaves that slot `Object` and the
 // process refuses to boot (checked in the e2e stack, 2026-10-08).
-import { primaryAutoMachine, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { classifyTransactionFault, loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { notifyRunnerWakeOnCommit } from '../realtime/runner-wake';
 import { stripNul } from '../runner-api/strip-nul';
 import { postgresSqlState } from '../tasks/task-supersession';
+import { primaryAutoMachine, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 import { WIKI_JOB_HANDED_BACK } from './wiki-jobs';
 import { wikiJsonIsStorable, wikiStoredText, wikiTextFromStored, wikiTextIsStorable, wikiTextIsWellFormed } from './wiki-stored-text';
 import { RUNNER_BEATS, RUNNER_OFFLINE_AFTER_MS, runnerPresentAt } from '../runners/runner-presence';
@@ -293,12 +293,10 @@ export class WikiRepoOps {
     }
     // A runner that reads folders (design §4.3) is allowed to, for every kind: a working directory that is not git is
     // then read as a folder — its snapshot, a read at its tree hash, its anchors — and a git checkout as always.
-    const folder = machine.runnerId
-      ? await this.prisma.runner.findFirst({
-        where: { id: machine.runnerId, ownerId: job.ownerId, capabilities: { has: WIKI_REPO_OP_FOLDER_CAPABILITY } },
-        select: { id: true },
-      })
-      : null;
+    const folder = await this.prisma.runner.findFirst({
+      where: { id: machine.runnerId, ownerId: job.ownerId, capabilities: { has: WIKI_REPO_OP_FOLDER_CAPABILITY } },
+      select: { id: true },
+    });
     const opInput = { ...(input.input ?? {}), ...(folder ? { allowFolder: true } : {}) };
     await withTransactionRetry(this.prisma, async (tx) => {
       await tx.$executeRaw`
@@ -1627,20 +1625,17 @@ export async function readWikiRepoReadiness(
     })
     : null;
   const machine = workspace && await primaryAutoMachine(prisma, workspace.id);
-  if (!workspace || !machine?.workDir) {
-    return {
-      look: 'no_workspace',
-      workspace: workspace ? { id: workspace.id, workDir: machine?.workDir || null } : null,
-      runner: null,
-      pending,
-    };
+  if (!workspace) return { look: 'no_workspace', workspace: null, runner: null, pending };
+  if (!machine) {
+    return { look: 'runner_missing', workspace: { id: workspace.id, workDir: null }, runner: null, pending };
   }
-  const runnerRow = machine.runnerId
-    ? await prisma.runner.findFirst({
-      where: { id: machine.runnerId, ownerId: input.ownerId },
-      select: { id: true, name: true, version: true, capabilities: true, capabilitiesReportedAt: true, ...RUNNER_BEATS },
-    })
-    : null;
+  if (!machine.workDir) {
+    return { look: 'no_workspace', workspace: { id: workspace.id, workDir: null }, runner: null, pending };
+  }
+  const runnerRow = await prisma.runner.findFirst({
+    where: { id: machine.runnerId, ownerId: input.ownerId },
+    select: { id: true, name: true, version: true, capabilities: true, capabilitiesReportedAt: true, ...RUNNER_BEATS },
+  });
   if (!runnerRow) {
     return {
       look: 'runner_missing',

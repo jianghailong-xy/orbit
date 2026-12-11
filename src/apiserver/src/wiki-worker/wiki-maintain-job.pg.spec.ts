@@ -1226,7 +1226,7 @@ test('an old runner names no reason: its words are read as the premise they say 
 test('the readiness premises — runner_offline, runner_missing, runner_upgrade — run on tier sessions and ask the runner nothing', { skip }, async () => {
   const breaks: Array<{ reason: string; change: (h: Harness, fx: Fixture) => Promise<unknown> }> = [
     { reason: 'runner_offline', change: (h, fx) => h.sql.query(`UPDATE "runner" SET "last_heartbeat_at" = now() - interval '1 hour' WHERE "id" = $1`, [fx.runnerId]) },
-    { reason: 'runner_missing', change: (h, fx) => h.sql.query(`UPDATE "workspace" SET "runner_id" = NULL WHERE "id" = $1`, [fx.workspaceId]) },
+    { reason: 'runner_missing', change: (h, fx) => h.prisma.workspaceMachine.deleteMany({ where: { workspaceId: fx.workspaceId } }) },
     { reason: 'runner_upgrade', change: (h, fx) => h.sql.query(`UPDATE "runner" SET "capabilities" = '{}' WHERE "id" = $1`, [fx.runnerId]) },
   ];
   for (const one of breaks) {

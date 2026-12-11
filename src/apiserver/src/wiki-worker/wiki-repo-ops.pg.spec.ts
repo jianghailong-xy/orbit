@@ -839,6 +839,7 @@ test('repo operations wait for the first AUTO checkout, skipping the MANUAL mirr
     { ownerId, workspaceId, runnerId: primary, position: 1, workDir: '/auto/primary' },
     { ownerId, workspaceId, runnerId: later, position: 2, workDir: '/auto/later' },
   ] });
+  await h.prisma.runner.update({ where: { id: manual }, data: { status: 'ONLINE' } });
   await h.prisma.runner.update({ where: { id: primary }, data: { status: 'OFFLINE', lastHeartbeatAt: new Date(0) } });
   const settings = { maintenance: { workspaceId } };
   await h.prisma.wikiPlanJob.create({ data: { ownerId, spaceId, kind: 'draft', trigger: 'owner', state: 'queued' } });
