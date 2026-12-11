@@ -1,3 +1,4 @@
+import { PanelResizer } from '../components/ui/PanelResizer';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -614,7 +615,7 @@ function DriveBrowser() {
   };
   const windowWidth = useWindowWidth();
   // The folder column's border drags its width, as the wiki directory's does; until dragged, the stylesheet's.
-  const [sideWidth, startSideResize] = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
+  const column = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
   // The search box looks through the whole drive; each result names the folder it is in.
   const searching = search.trim() !== '';
   const settled = useSettled(search.trim());
@@ -1019,7 +1020,7 @@ function DriveBrowser() {
       return (
       <div
         className={`files-page${overlay ? ' details-over' : ''}`}
-        style={sideWidth === null ? undefined : ({ '--files-side-w': `${sideWidth}px` } as CSSProperties)}
+        style={!column.customized ? undefined : ({ '--files-side-w': `${column.width}px` } as CSSProperties)}
       >
         <header className="files-head">
           <h1 className="files-title">
@@ -1094,7 +1095,7 @@ function DriveBrowser() {
                 />
               )}
             </nav>
-            <div className="files-side-resizer" role="separator" aria-orientation="vertical" aria-label="Resize folders" onMouseDown={startSideResize} />
+            <PanelResizer className="files-side-resizer" aria-label="Resize folders" {...column.handleProps} />
           </div>
           <section
             className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}

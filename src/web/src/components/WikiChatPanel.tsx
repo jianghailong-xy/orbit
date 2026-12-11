@@ -1,3 +1,4 @@
+import { PanelResizer } from './ui/PanelResizer';
 import {
   useEffect,
   useMemo,
@@ -5,7 +6,6 @@ import {
   useState,
   type CSSProperties,
   type Dispatch,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -135,7 +135,6 @@ import {
   WIKI_CHAT_RUNS_IN,
   WIKI_CHAT_TRASHED,
   WIKI_CHAT_WORKSPACE,
-  WIKI_CHAT_WIDTH,
   sendChatTurn,
   sendWikiChatTurn,
   wikiChatCapped,
@@ -144,7 +143,6 @@ import {
   wikiChatHistoryGroups,
   wikiChatHistoryLine,
   wikiChatOffline,
-  wikiChatPanelMax,
   wikiChatQuoteCounts,
   wikiChatRemove,
   wikiChatRunsIn,
@@ -154,7 +152,6 @@ import {
   wikiChatShownSchedule,
   wikiChatWorkspaceName,
   type ChatHostList,
-  type ChatPanelRange,
   type WikiChatAttachAction,
   type WikiChatAttachments,
   type WikiChatCreate,
@@ -269,7 +266,7 @@ export function WikiChatPanel({
   list,
   layout,
   width,
-  range = null,
+  handleProps,
   top,
   attachments,
   dispatch,
@@ -277,7 +274,6 @@ export function WikiChatPanel({
   focus = null,
   onChat,
   onClose,
-  onResize,
   activity = null,
   view = null,
 }: {
@@ -288,8 +284,7 @@ export function WikiChatPanel({
   list: ChatHostList | null | undefined;
   layout: WikiChatLayout;
   width: number | null;
-  /** Where a wide panel is dragged between; absent, 320 to half the window. */
-  range?: ChatPanelRange | null;
+  handleProps: React.HTMLAttributes<HTMLDivElement>;
   /** Where the panel's top is, in the window: under the Wiki's head until that scrolls away. */
   top: number;
   attachments: WikiChatAttachments;
@@ -300,7 +295,6 @@ export function WikiChatPanel({
   focus?: string | null;
   onChat: (chat: string) => void;
   onClose: () => void;
-  onResize: (width: number, done: boolean) => void;
   /** Drive's activity: the first row of the history, and what waits on the owner as a count beside the title. */
   activity?: { label: string; count: number; onOpen: () => void } | null;
   /** A view the host shows in place of the chat, under its own title (Drive's activity); the chat stays mounted behind it.
@@ -344,7 +338,7 @@ export function WikiChatPanel({
         }
       }}
     >
-      {layout === 'wide' && <WikiChatResizer width={width ?? WIKI_CHAT_WIDTH.panel.initial} range={range} onResize={onResize} />}
+      {layout === 'wide' && <PanelResizer className="wk-chat-resizer" aria-label={WIKI_CHAT_RESIZE} {...handleProps} />}
       {layout === 'sheet' && (
         <button type="button" className="wk-chat-grab" aria-label={WIKI_CHAT_RESIZE} onClick={() => setSheetFull((full) => !full)}>
           <span />
@@ -526,40 +520,6 @@ export function SessionChatNew({ workspace, placeholder, lead, create, onCreated
 }
 
 /** The left edge of a wide panel, dragged between 320 and 560 (design §4.1). */
-function WikiChatResizer({
-  width,
-  range,
-  onResize,
-}: {
-  width: number;
-  range: ChatPanelRange | null;
-  onResize: (width: number, done: boolean) => void;
-}) {
-  const start = useRef<{ x: number; width: number } | null>(null);
-  const move = (event: ReactPointerEvent<HTMLDivElement>, done: boolean) => {
-    if (!start.current) return;
-    onResize(start.current.width + (start.current.x - event.clientX), done);
-    if (done) start.current = null;
-  };
-  return (
-    <div
-      className="wk-chat-resizer"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={WIKI_CHAT_RESIZE}
-      aria-valuemin={range?.min ?? WIKI_CHAT_WIDTH.panel.min}
-      aria-valuemax={range?.max ?? wikiChatPanelMax(typeof window === 'undefined' ? WIKI_CHAT_WIDTH.wide : window.innerWidth)}
-      aria-valuenow={width}
-      onPointerDown={(event) => {
-        start.current = { x: event.clientX, width };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-      }}
-      onPointerMove={(event) => move(event, false)}
-      onPointerUp={(event) => move(event, true)}
-    />
-  );
-}
-
 /**
  * The space's chats, as the title opens them over the whole panel (board 45 ④, owner 11-11: Q3 A, Q4 A; contract
  * `chat.panel.history`): a search over titles, Open — the ones that need the owner, then the working ones, then the
