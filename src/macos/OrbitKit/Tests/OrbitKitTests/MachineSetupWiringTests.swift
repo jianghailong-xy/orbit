@@ -153,7 +153,7 @@ final class MachineSetupWiringTests: XCTestCase {
     func testCreateWorkspaceMakesItAloneAndMovesOn() throws {
         let model = try app("AppModel.swift")
         let create = try slice(model, from: "func createMachineWorkspace(", to: "func machineGotWorkspace(")
-        try assertInOrder(create, ["api.createAgent(MachineSetup.createRequest(folder: folder, name: name,",
+        try assertInOrder(create, ["api.createAgent(request)",
                                    "await agents?.load()",
                                    "if machineDraftRunnerID == runnerID { show(.compose(agentID: made.id, folderID: nil), agent: made.id) }",
                                    "return nil", "return APIClient.failureReason(error)"],
@@ -161,8 +161,8 @@ final class MachineSetupWiringTests: XCTestCase {
         let setup = try app("MachineSetupModel.swift")
         let press = try slice(setup, from: "func create(", to: "\n    }\n")
         try assertInOrder(press, ["guard !creating else { return }", "creating = true", "createError = nil",
-                                  "await app.createMachineWorkspace(runnerID: runnerID, folder: pick,",
-                                  "name: name.name(folder: followed))", "creating = false", "createError = why"],
+                                  "MachineSetup.createRequest(folder: pick, name: name, runnerID: runnerID, githubRunnerIDs: githubRunnerIDs)",
+                                  "await app.createMachineWorkspace(runnerID: self.runnerID, request: request)", "creating = false", "createError = why"],
                           "one at a time, and a refusal kept")
         XCTAssertTrue(setup.contains("var busy: Bool { creating }"), "the page doesn't move on under a create still out")
     }
@@ -174,7 +174,7 @@ final class MachineSetupWiringTests: XCTestCase {
         let page = try app("Views/MachineSetupCard.swift")
         let notice = try slice(page, from: "private var notice: String? {", to: "private func noticeLine(")
         try assertInOrder(notice, ["if offline {", "MachineSetup.isConnecting(runner) ? MachineSetupCopy.setupConnectingCreate(machine: machine)",
-                                   ": MachineSetupCopy.setupOfflineCreate(machine: machine)", "guard !checksFolders else { return nil }",
+                                   ": MachineSetupCopy.setupOfflineCreate(machine: machine)", "guard !fromGithub, !checksFolders else { return nil }",
                                    "MachineSetupCopy.setupUpdatingCreate(machine: machine)",
                                    "MachineSetupCopy.setupNeedsUpdate(machine: machine)"],
                           "connecting before offline, and only a machine that is here is said to update itself")
@@ -194,12 +194,12 @@ final class MachineSetupWiringTests: XCTestCase {
                       "a machine that can't make a folder can't be typed into")
         XCTAssertTrue(card.contains("MachineSetup.folderQuestion(folder: folder, root: root, canAsk: managedState == nil && !disabled)"),
                       "a name's question, or a full path's as typed")
-        try assertInOrder(card, ["guard let answer, let question, answer.path == question else { return nil }",
+        try assertInOrder(card, ["guard let answer, let question, answer.runnerID == runner.id, answer.path == question else { return nil }",
                                  "case .answered(let probe)? = current",
                                  "MachineSetup.typedPick(folder: folder, found: found, root: root, machine: machine, managedState: managedState)",
                                  "MachineSetup.canCreate(pick: candidate, name: setup.name.name(folder: followed), online: !offline,"],
                           "the folder is picked on the machine's answer to this name")
-        try assertInOrder(card, [".task(id: Question(path: question, attempt: attempt)) {",
+        try assertInOrder(card, [".task(id: Question(runnerID: runner.id, path: question, attempt: attempt)) {",
                                  "await app.probeDir(runnerID: runner.id, path: asked, ask: true)",
                                  "if !fullPath {", "Text(MachineSetup.newFolderPath(root: root, name: \"\"))",
                                  ".onSubmit { create() }", ".accessibilityLabel(MachineSetupCopy.SETUP_FOLDER)",
@@ -219,35 +219,17 @@ final class MachineSetupWiringTests: XCTestCase {
         }
     }
 
-    /// Board 04 A on the one-field card: under the folder and its Name, an "or" rule and the From GitHub row, locked only
-    /// offline; pressing it swaps the folder field for the repository picker, whose pick the Name follows and Create
-    /// workspace sends; "Type a folder name instead" swaps back. Which is open is kept with the page.
-    func testFromGithubIsARowUnderTheNameThatSwapsTheFolderFieldForThePicker() throws {
-        let page = try app("Views/MachineSetupCard.swift")
-        XCTAssertTrue(page.contains("private var github: GithubIntegration? { app.github?.available == true ? app.github : nil }"),
-                      "offered only where the deployment has a GitHub App")
-        let card = try slice(page, from: "private struct MachineSetupCard: View {", to: "private func noAnswer(again:")
-        try assertInOrder(card, ["if fromGithub { return setup.repository }", "checksFolders: fromGithub || checksFolders"],
-                          "the picked repository is what Create workspace makes, locked only offline")
-        try assertInOrder(card, ["if let github, setup.githubOpen { githubField(github) } else { folderField }", "nameField",
-                                 "if github != nil, !setup.githubOpen {", "githubRow"],
-                          "the picker in the folder field's place, and the row under the Name")
-        let row = try slice(card, from: "@ViewBuilder private var githubRow: some View {", to: "private func githubField(")
-        try assertInOrder(row, ["MachineSetupCopy.SETUP_OR", "setup.githubOpen = true", "MachineSetupCopy.SETUP_FROM_GITHUB",
-                                "SetupNewTag()", "MachineSetupCopy.SETUP_GITHUB_META", ".disabled(offline || setup.creating)"],
-                          "the or rule, then the row")
-        let field = try slice(card, from: "private func githubField(", to: "private func noAnswer(again:")
-        try assertInOrder(field, ["MachineSetupCopy.SETUP_FOLDER", "MachineSetupCopy.SETUP_FROM_GITHUB", "SetupNewTag()",
-                                  "GithubFolderOption(runner: runner, integration: integration,",
-                                  "onCandidate: { setup.repository = $0 }, onEnter: { create() })",
-                                  "MachineSetupCopy.setupGithubDonePath(", "MachineSetupCopy.SETUP_GITHUB_DONE",
-                                  "MachineSetupCopy.SETUP_FOLDER_NAME_INSTEAD", "setup.githubOpen = false", "setup.repository = nil"],
-                          "the picker, what it makes, and the way back")
-        XCTAssertFalse(page.contains("SETUP_USE_REPOSITORY"), "Create workspace sends the clone: no Use button of its own")
-        let model = try app("MachineSetupModel.swift")
-        XCTAssertTrue(model.contains("var githubOpen = false"), "kept with the page, so GitHub's sign-in comes back to it")
-        try assertInOrder(model, ["var followed: String {", "if case .github(let pick)? = repository { return pick.name }",
-                                  "name: name.name(folder: followed)"], "the Name follows the picked repository's folder")
+    func testSourcePickerPrecedesTheRepositoryAndLocalFolderFields() throws {
+        let card = try app("Views/MachineSetupCard.swift")
+        try assertInOrder(card, ["Picker(\"Workspace source\"", "SETUP_FROM_GITHUB).tag(true)",
+                                 "Text(\"From a machine\").tag(false)", "githubField(github)", "githubMachines",
+                                 "else { localFields }", "nameField.padding"],
+                          "source decides which fields create the workspace")
+        XCTAssertTrue(card.contains("Button(\"Connect a machine\")"))
+        XCTAssertTrue(card.contains("Text(\"Existing folder\").tag(true)"))
+        XCTAssertTrue(card.contains("Text(\"New folder\").tag(false)"))
+        XCTAssertTrue(card.contains("onCandidate: { setup.repository = $0 }"))
+        XCTAssertTrue(card.contains("setup.githubRunnerIDs.append(row.id)"), "machine picks preserve priority order")
     }
 
     // MARK: New workspace on a machine that has one (docs/mocks/new-workspace-form/02-apple-entry, owner A)
@@ -268,11 +250,11 @@ final class MachineSetupWiringTests: XCTestCase {
                                  "NewWorkspaceCopy.NEW_WORKSPACE"], "the machine page's row, after its workspaces")
         XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("model.openNewWorkspace(runner.id)"))
         let button = try app("Views/NewWorkspaceButton.swift")
-        try assertInOrder(button, ["var visible: Bool = true", "if machines.count == 1, let only = machines.first {",
-                                   "open(only.id)", "plus.opacity(visible ? 1 : 0)", "OrbitMenu(",
-                                   "NewWorkspaceCopy.NEW_WORKSPACE_ON", "for machine in machines", "open(machine.id)",
-                                   "plus.opacity(visible || isOpen ? 1 : 0)"],
-                          "one machine goes straight to its page, more are a menu, and hover or open menu reveals +")
+        try assertInOrder(button, ["var visible: Bool = true", "if let initial = machines.first {",
+                                   "open(initial.id)", "plus.opacity(visible ? 1 : 0)"],
+                          "the plus opens Create workspace directly with an initial machine")
+        XCTAssertFalse(button.contains("OrbitMenu("))
+
     }
 
     /// The page opened as New workspace makes one more: it doesn't move on to the first, its hint says a full path,
@@ -287,7 +269,7 @@ final class MachineSetupWiringTests: XCTestCase {
         XCTAssertTrue(moved.contains("!addsWorkspace(on: runnerID)"), "New workspace doesn't move on to the first")
         let page = try app("Views/MachineSetupCard.swift")
         XCTAssertTrue(page.contains("guard !addsWorkspace, app.agents?.firstWorkspace(onRunner: runnerID) != nil else { return false }"))
-        XCTAssertTrue(page.contains("Text(addsWorkspace ? NewWorkspaceCopy.NEW_WORKSPACE : MachineSetupCopy.SETUP_PAGE_TITLE)"))
+        XCTAssertTrue(page.contains("Text(\"Create workspace\")"))
         XCTAssertTrue(page.contains("pathHintRoot: addsWorkspace ? root : nil"))
         try assertInOrder(page, ["private var headless: Bool {", "#if os(iOS)", "addsWorkspace", "#else", "false"],
                           "headless only under the phone's title bar")

@@ -30,7 +30,8 @@ class SubagentBlockDeviceTest : IncrementDeviceTest() {
     override fun answer(req: Req): MockResponse? = when (req.path) {
         "sessions/$session" -> json(detail())
         "sessions/$session/events/page" -> json(EVENTS)
-        "sessions/$session/subagents" -> json(SUBAGENTS)
+        "sessions/$session/subagents" -> json(if (synced) SUBAGENTS.replace(""""toolUseId":"toolu_sa_fg",""",
+            """"toolUseId":"toolu_sa_fg","targetMachineName":"mac-studio","syncBaseSha":"4e1a9c07d2b3","syncResultSha":"b7f20c8e19aa",""") else SUBAGENTS)
         "sessions/$session/background" -> json("[]")
         else -> null
     }
@@ -59,6 +60,21 @@ class SubagentBlockDeviceTest : IncrementDeviceTest() {
         verify("opened, the italic live line gives way to the steps", !exists(hasTestTag("subagent-live-line"), unmerged = true))
         capture("android-open-background")
     }
+
+    /** A run on another of the workspace's machines (docs/workspace-machines-design.md §9.5): the machine and the commit synced to
+     *  it, then the commit it returned. */
+    @Test fun aSyncedSubagentNamesItsMachineAndCommits() = journey {
+        synced = true
+        signIn()
+        open("orbit-session:$session")
+        await("the session's page, fresh") { app.realtime.state.value.session?.fresh == true && exists(hasTestTag("transcript-list")) }
+        await("the sync badges") { exists(hasTestTag("subagent-sync") and hasAnyAncestor(hasTestTag("event:3")), unmerged = true) }
+        verify("the machine and the commit synced to it", says("event:3", "mac-studio · synced 4e1a9c0", substring = true))
+        verify("the commit it returned", says("event:3", "returned b7f20c8", substring = true))
+        capture("android-synced")
+    }
+
+    private var synced = false
 
     private fun row(event: String) = compose.onNode(hasTestTag("subagent-row") and hasAnyAncestor(hasTestTag(event)), useUnmergedTree = true)
 

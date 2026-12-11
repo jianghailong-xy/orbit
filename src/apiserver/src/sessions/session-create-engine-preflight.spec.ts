@@ -51,6 +51,8 @@ function makeService(engines: unknown, runnerOverrides: Record<string, unknown> 
       }),
     },
     modelProvider: { findFirst: async () => configuredRuntime ? { runtime: configuredRuntime } : null },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         creates.push(data);

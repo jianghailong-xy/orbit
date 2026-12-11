@@ -480,6 +480,7 @@ public struct WikiChatContext: Codable, Equatable, Sendable {
 /// effort and speed. Left out, each starts as a session of the workspace does.
 public struct WikiChatCreateRequest: Encodable, Equatable, Sendable {
     public let workspaceId: String?
+    public let assignedRunnerId: String?
     public let content: String
     public let clientTurnId: String
     public let wikiContext: WikiChatContext?
@@ -491,7 +492,8 @@ public struct WikiChatCreateRequest: Encodable, Equatable, Sendable {
 
     public init(workspaceId: String?, content: String, clientTurnId: String, wikiContext: WikiChatContext? = nil,
                 attachmentIds: [String]? = nil, model: String? = nil, permissionMode: String? = nil,
-                effort: String? = nil, fastMode: Bool? = nil) {
+                effort: String? = nil, fastMode: Bool? = nil, assignedRunnerId: String? = nil) {
+        self.assignedRunnerId = assignedRunnerId
         self.workspaceId = workspaceId
         self.content = content
         self.clientTurnId = clientTurnId

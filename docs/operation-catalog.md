@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `d829e78cadef6b4bb0d9471c2723e958123e23fb96ab1be4fc1df019de7d05f8`.
+> Content hash: `49088e46944b1582007b10bff7458b08faa4edaf1acc0a5f7aec3801e2448a16`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -33,6 +33,11 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `agent_create` | agent | high | yes | card (`orbit_agent_create`) | no | none | refused | orchestration | orchestration — `orbit agent create` | Create an agent: where and under which identity work runs. |
 | `agent_delete` | agent | high | yes | card (`orbit_agent_delete`) | yes | none | refused | orchestration | orchestration — `orbit agent delete` | Delete an agent. |
 | `agent_list` | agent | low | no | none | no | read | runs | orchestration | orchestration — `orbit agent list` | See the agents work can run under. |
+| `agent_machine_attach` | agent | high | yes | card (`orbit_agent_update`) | no | none | refused | orchestration | orchestration — `orbit agent machine-attach` | Attach a runner to a GitHub workspace after the owner approves the exact change. |
+| `agent_machine_detach` | agent | high | yes | card (`orbit_agent_update`) | yes | none | refused | orchestration | orchestration — `orbit agent machine-detach` | Detach a machine after owner approval without deleting files. Cannot detach the last machine. |
+| `agent_machine_list` | agent | low | no | none | no | read | runs | orchestration | orchestration — `orbit agent machine-list` | List active workspace machines in priority order, without environment values. |
+| `agent_machine_reorder` | agent | medium | yes | none | no | none | refused | orchestration | orchestration — `orbit agent machine-reorder` | Reorder all active workspace machines. List each machine once. No approval card. |
+| `agent_machine_update` | agent | high | yes | card (`orbit_agent_update`) | no | none | refused | orchestration | orchestration — `orbit agent machine-update` | Change one machine’s workDir or replace its environment after owner approval. Scheduling mode is human-only. |
 | `agent_update` | agent | high | yes | card (`orbit_agent_update`) | no | none | refused | orchestration | orchestration — `orbit agent update` | Change an agent's defaults, location or environment. |
 | `api` | account | high | yes | none | no | none | refused | absent | headless — `orbit api` | Call any user REST route with the person's own token. |
 | `ask_owner` | owner | high | yes | owner | no | none | runs | always | absent | Ask the account owner a question. |

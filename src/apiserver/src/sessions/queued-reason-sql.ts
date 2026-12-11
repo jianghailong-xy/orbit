@@ -32,8 +32,8 @@ export function queuedReasonSql(): Prisma.Sql {
                 THEN 'runner_offline'
               -- A GitHub workspace whose clone is not READY (docs/github-workspace-design.md §6): the claim's own gate,
               -- named before capacity, because a slot coming free would not start this session.
-              WHEN ${workspaceCloneHoldSql(Prisma.sql`s.workspace_id`)}
-                THEN ${workspaceCloneReasonSql(Prisma.sql`s.workspace_id`)}
+              WHEN ${workspaceCloneHoldSql(Prisma.sql`s`)}
+                THEN ${workspaceCloneReasonSql(Prisma.sql`s`)}
               -- Keep Free (runner-disk-gate.ts): the claim's own gate on a session that has never run. Before capacity,
               -- because a slot coming free would not start it; it lifts when the runner reports space above its floor.
               WHEN ${sessionDiskHoldSql('s')}

@@ -2985,11 +2985,10 @@ final class AppModel {
     /// The setup card's Create workspace (owner 2026-11-16): the workspace alone, in the folder and under the
     /// name the card was given (POST /workspaces). The list then says the machine has one, and the page moves
     /// on to the new workspace's new session page. Why it was refused, or nil.
-    func createMachineWorkspace(runnerID: String, folder: PickedFolder, name: String) async -> String? {
+    func createMachineWorkspace(runnerID: String, request: CreateAgentRequest) async -> String? {
         guard let api else { return "Not signed in." }
         do {
-            let made = try await api.createAgent(MachineSetup.createRequest(folder: folder, name: name,
-                                                                            runnerID: runnerID))
+            let made = try await api.createAgent(request)
             await agents?.load()
             machineSetups[PublicID.storageKey(runnerID)] = nil
             newWorkspaceRunners.remove(PublicID.storageKey(runnerID))

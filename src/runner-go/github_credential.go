@@ -100,6 +100,10 @@ func setOrbitGitCredentialSource(ask gitCredentialAsker) {
 // orbitGitCredentialFor is Orbit's credential for the repository dir belongs to, when it is a checkout Orbit cloned
 // from GitHub whose origin is that repository; nil with no error for any other checkout.
 func orbitGitCredentialFor(dir string) (*orbitGitCredential, error) {
+	return orbitGitCredentialForContext(context.Background(), dir)
+}
+
+func orbitGitCredentialForContext(ctx context.Context, dir string) (*orbitGitCredential, error) {
 	workspace := githubWorkspaceOf(dir)
 	if workspace == "" {
 		return nil, nil
@@ -112,7 +116,7 @@ func orbitGitCredentialFor(dir string) (*orbitGitCredential, error) {
 	if !ok {
 		return nil, nil
 	}
-	return askOrbitGitCredential(workspace, path)
+	return askOrbitGitCredentialWithContext(ctx, RunnerGitCredentialRequest{WorkspaceID: workspace, Host: githubGitHost, Path: path})
 }
 
 // askOrbitGitCredential asks the control plane for workspace's credential for the GitHub repository path.
@@ -123,6 +127,10 @@ func askOrbitGitCredential(workspace, path string) (*orbitGitCredential, error) 
 // askOrbitGitCredentialWith is askOrbitGitCredential for a request that may name more than the repository: Push as
 // me's, which names the attempt the owner's token is for (askOwnerGitCredential).
 func askOrbitGitCredentialWith(request RunnerGitCredentialRequest) (*orbitGitCredential, error) {
+	return askOrbitGitCredentialWithContext(context.Background(), request)
+}
+
+func askOrbitGitCredentialWithContext(ctx context.Context, request RunnerGitCredentialRequest) (*orbitGitCredential, error) {
 	role := firstNonEmpty(request.SessionRole, os.Getenv(envSessionRole))
 	if isReadOnlyGitSessionRole(role) && (request.Purpose == pushAsMePurpose || !strings.EqualFold(strings.TrimSpace(request.Scope), "read")) {
 		return nil, errGitPushForbiddenInReadOnlySession
@@ -132,7 +140,7 @@ func askOrbitGitCredentialWith(request RunnerGitCredentialRequest) (*orbitGitCre
 	if ask == nil {
 		return nil, errors.New("this process cannot ask Orbit for a GitHub credential")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), orbitGitCredentialTimeout)
+	ctx, cancel := context.WithTimeout(ctx, orbitGitCredentialTimeout)
 	defer cancel()
 	answer, err := (*ask)(ctx, request)
 	if err != nil {

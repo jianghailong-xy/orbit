@@ -17,6 +17,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import io.orbitd.android.directory.WorkspaceMachinesCopy
 import io.orbitd.android.management.ManagementFixture
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.serialization.json.JsonObject
@@ -34,9 +35,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * The setup card's From GitHub (board 01 P1–P4 in board 04 A's place, web `MachineSetupCard.tsx` + `GithubFolderOption.tsx`): a row
- * under the folder's name behind an "or" rule, offered only where the deployment has the App, which swaps the step to the picker and
- * back again with Type a folder name instead;
+ * The setup card's From GitHub (board docs/mocks/workspace-machines `github` / `local` frames, web `MachineSetupCard.tsx` +
+ * `GithubFolderOption.tsx`): one of the card's two peer sources, offered only where the deployment has the App, which swaps the folder
+ * step for the picker and back again with From a machine;
  * Connect until the account is connected, the repository list, a picked repository with its folder's verdict, the Name following its
  * folder, and what Create workspace sends. Each state is drawn to a PNG.
  */
@@ -56,6 +57,7 @@ class GithubFolderOptionTest {
     private val created = CopyOnWriteArrayList<Pair<PickedFolder, String>>()
     private val probed = CopyOnWriteArrayList<String>()
     private val settingsOpened = CopyOnWriteArrayList<Unit>()
+    private val ranOn = CopyOnWriteArrayList<List<String>>()
 
     @Before fun reset() = ManagementFixture.reset()
 
@@ -74,8 +76,8 @@ class GithubFolderOptionTest {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
                             MachineSetupCard(
                                 runner = runner, online = online,
-                                probeDir = { path, _ -> probe(path) },
-                                onCreate = { folder, name -> created += folder to name },
+                                probeDir = { _, path, _ -> probe(path) },
+                                onCreate = { folder, name, runnerIds -> created += folder to name; ranOn += runnerIds },
                                 creating = false, createError = null, onOpenMachine = {},
                                 github = github, onOpenGithubSettings = { settingsOpened += Unit },
                             )
@@ -88,7 +90,7 @@ class GithubFolderOptionTest {
 
     private fun chooseFromGithub() {
         compose.ghAwait(MachineSetupCopy.SETUP_FROM_GITHUB)
-        compose.onNodeWithTag("setup-github-row").performClick()
+        compose.onNodeWithTag("setup-source-github").performClick()
         compose.waitForIdle()
     }
 
@@ -100,49 +102,81 @@ class GithubFolderOptionTest {
         compose.ghAwait(MachineSetupCopy.SETUP_FOLDER_HINT)
         compose.waitForIdle()
         compose.onAllNodesWithText(MachineSetupCopy.SETUP_FROM_GITHUB, useUnmergedTree = true).assertCountEquals(0)
-        compose.onAllNodesWithText(MachineSetupCopy.SETUP_OR, useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithTag("setup-source-github", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText(WorkspaceMachinesCopy.MACHINE_HELP).assertExists()
     }
 
-    /** Board 04 A: the name field stays the step; From GitHub is the row under it, and the picker goes back to the name. */
-    @Test fun theRowUnderTheNameSwapsTheStepToThePickerAndBack() {
+    /** Board `local` / `github`: source first — From GitHub and From a machine are peers, the machine's folder step by default, the picker
+     *  in its place once From GitHub is chosen, and back again. */
+    @Test fun theSourcePairSwapsTheFolderStepForThePickerAndBack() {
         card(FakeGithub(FakeGithub.connected()))
         compose.ghAwait(MachineSetupCopy.SETUP_FROM_GITHUB)
         compose.ghAwait(MachineSetupCopy.SETUP_FOLDER_HINT)
-        compose.onNodeWithText(MachineSetupCopy.SETUP_OR, useUnmergedTree = true).assertExists()
-        compose.onNodeWithText(MachineSetupCopy.SETUP_GITHUB_META, useUnmergedTree = true).assertExists()
-        compose.onNodeWithText(MachineSetupCopy.SETUP_NEW_TAG, useUnmergedTree = true).assertExists()
+        compose.onNode(hasText(WorkspaceMachinesCopy.CREATE_TITLE) and !hasTestTag("setup-create")).assertExists()
+        compose.onNodeWithText(WorkspaceMachinesCopy.MACHINE_HELP).assertExists()
+        compose.onNodeWithTag("setup-source-machine").assertIsSelected()
+        compose.onNodeWithTag("setup-source-github").assertIsNotSelected().assertIsEnabled()
+        compose.onNodeWithTag("setup-machine-picker").assertExists()
+        compose.onNodeWithTag("setup-folder-new").assertIsSelected()
         compose.onNodeWithTag("setup-new-folder-name").assertExists()
-        compose.onNodeWithTag("setup-github-row").assertIsEnabled()
-        compose.ghShot("00-from-github-row")
+        compose.ghShot("00-source-from-a-machine")
 
         chooseFromGithub()
         compose.ghAwait(MachineSetupCopy.setupGithubAccount("ada", 14))
+        compose.onNodeWithTag("setup-source-github").assertIsSelected()
+        compose.onNodeWithText(WorkspaceMachinesCopy.GITHUB_HELP).assertExists()
         compose.onNodeWithTag("setup-new-folder-name").assertDoesNotExist()
-        compose.onNodeWithTag("setup-github-row").assertDoesNotExist()
+        compose.onNodeWithTag("setup-machine-picker").assertDoesNotExist()
+        // One machine: no Run on to choose from (board `onboarding`).
+        compose.onNodeWithTag("setup-run-on").assertDoesNotExist()
         compose.onNodeWithText(MachineSetupCopy.SETUP_FOLDER, useUnmergedTree = true).assertExists()
         // The picker takes the folder field's place; the Name and Create workspace stay.
         nameField().assertExists()
         createButton().assertExists()
 
-        compose.onNodeWithTag("setup-folder-name-instead").performClick()
+        compose.onNodeWithTag("setup-source-machine").performClick()
         compose.waitForIdle()
         compose.ghAwait(MachineSetupCopy.SETUP_FOLDER_HINT)
         compose.onNodeWithTag("setup-new-folder-name").assertExists()
-        compose.onNodeWithTag("setup-github-row").assertExists()
         compose.onAllNodesWithText(MachineSetupCopy.SETUP_GITHUB_SEARCH, useUnmergedTree = true).assertCountEquals(0)
     }
 
-    /** The row is not the name field's lock: a machine too old to make folders may still clone. Only an offline one can't be asked. */
-    @Test fun theRowFollowsTheMachineBeingOnlineNotTheNameFieldsLock() {
+    /** From GitHub is not the folder field's lock: a machine too old to make folders may still clone. */
+    @Test fun aMachineTooOldToMakeFoldersMayStillChooseGithub() {
         card(FakeGithub(FakeGithub.connected()), runner = cloningRunner(makesFolders = false))
         compose.ghAwait(MachineSetupCopy.SETUP_FROM_GITHUB)
-        compose.onNodeWithTag("setup-github-row").assertIsEnabled()
+        compose.onNodeWithTag("setup-source-github").assertIsEnabled()
+        chooseFromGithub()
+        compose.ghAwait(MachineSetupCopy.setupGithubAccount("ada", 14))
     }
 
-    @Test fun anOfflineMachinesRowCannotBePressed() {
+    /** The source is a choice, not a request: an offline machine's card still offers both, and says the machine is offline. */
+    @Test fun anOfflineMachineStillOffersBothSources() {
         card(FakeGithub(FakeGithub.connected()), online = false)
         compose.ghAwait(MachineSetupCopy.SETUP_FROM_GITHUB)
-        compose.onNodeWithTag("setup-github-row").assertIsNotEnabled()
+        compose.onNodeWithTag("setup-source-github").assertIsEnabled()
+        compose.ghAwait(MachineSetupCopy.setupOfflineCreate("orbit@austin"))
+        createButton().assertIsNotEnabled()
+    }
+
+    /** Board `local` / `local-new`: an existing folder is its full path; a name typed there is refused before anything is asked. */
+    @Test fun anExistingFolderTakesAFullPathOnly() {
+        card(FakeGithub(GithubIntegration(available = false, connected = false)))
+        compose.ghAwait(MachineSetupCopy.SETUP_FOLDER_HINT)
+        compose.onNodeWithTag("setup-folder-existing").performClick()
+        compose.waitForIdle()
+        compose.ghAwait(WorkspaceMachinesCopy.EXISTING_PATH_HINT)
+        compose.onNodeWithTag("setup-new-folder-name").performTextInput("orbit-web")
+        compose.waitForIdle()
+        createButton().assertIsNotEnabled()
+        compose.onNodeWithTag("setup-new-folder-name").performTextReplacement("/Users/austin/orbit-repos/orbit-web")
+        compose.waitUntil(10_000) { probed.contains("/Users/austin/orbit-repos/orbit-web") }
+        compose.waitUntil(10_000) { runCatching { createButton().assertIsEnabled() }.isSuccess }
+        nameField().assert(hasText("orbit-web"))
+        createButton().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("r1"), ranOn.single())
+        compose.ghShot("06-from-a-machine-existing-folder")
     }
 
     @Test fun notConnectedOffersConnectAndStaysChosenAcrossTheTripToGithub() {
@@ -151,10 +185,9 @@ class GithubFolderOptionTest {
         chooseFromGithub()
         compose.ghAwait(MachineSetupCopy.SETUP_GITHUB_META)
         compose.ghAwait(MachineSetupCopy.SETUP_CONNECT_GITHUB_META)
-        compose.onNodeWithText(MachineSetupCopy.SETUP_NEW_TAG).assertExists()
         // Nothing to create until the account is connected: the field offers Connect, and the way back.
         createButton().assertIsNotEnabled()
-        compose.onNodeWithTag("setup-folder-name-instead").assertExists()
+        compose.onNodeWithTag("setup-source-machine").assertExists()
         compose.ghShot("01-from-github-not-connected")
 
         compose.onNodeWithTag("setup-github-connect").performClick()
@@ -169,7 +202,7 @@ class GithubFolderOptionTest {
         compose.ghAwait(MachineSetupCopy.setupGithubAccount("ada", 14))
         // Still on the picker it left from, not back on the folder's name.
         compose.onNodeWithTag("setup-new-folder-name").assertDoesNotExist()
-        compose.onNodeWithTag("setup-folder-name-instead").assertExists()
+        compose.onNodeWithTag("setup-source-github").assertIsSelected()
     }
 
     @Test fun needsReconnectSaysWhoAndAFailedStartSaysWhy() {
@@ -255,7 +288,7 @@ class GithubFolderOptionTest {
             MachineSetup.createWorkspaceBody(name, "r1", picked))
     }
 
-    /** An edited Name stays the person's; Type a folder name instead drops the repository, and the Name follows the typed folder again. */
+    /** An edited Name stays the person's; From a machine drops the repository, and the Name follows the typed folder again. */
     @Test fun anEditedNameIsSentAndTheWayBackDropsTheRepository() {
         card(FakeGithub(FakeGithub.connected()))
         chooseFromGithub()
@@ -271,7 +304,7 @@ class GithubFolderOptionTest {
         assertEquals("api", created.single().second)
         assertEquals(ghJson("""{"github":{"repoId":102,"folder":"orbit-api"}}"""), created.single().first.newWorkspace.toJson())
 
-        compose.onNodeWithTag("setup-folder-name-instead").performClick()
+        compose.onNodeWithTag("setup-source-machine").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("setup-new-folder-name").assertExists()
         compose.onAllNodesWithText("orbit-labs/orbit-api → ~/orbit-repos/orbit-api", useUnmergedTree = true).assertCountEquals(0)

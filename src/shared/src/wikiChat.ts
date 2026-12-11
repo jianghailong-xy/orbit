@@ -1359,6 +1359,7 @@ export function wikiChatListPage(rows: readonly WikiChatRow[], page: WikiChatLis
 /** `POST /api/wiki/spaces/:id/chats` (contract `chat.create.body`). */
 export interface WikiChatCreateBody {
   workspaceId?: string;
+  assignedRunnerId?: string;
   content: string;
   clientTurnId: string;
   wikiContext?: WikiChatContext;

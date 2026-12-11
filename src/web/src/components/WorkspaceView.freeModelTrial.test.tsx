@@ -335,9 +335,9 @@ describe('the free-model card on a first message', { timeout: 60_000 }, () => {
       model: FREE,
       freeTrial: true,
       freeTrialConsent: true,
-      assignedRunnerId: RUNNER_ID,
       workspaceId: WORKSPACE_PUBLIC,
     });
+    expect(body).not.toHaveProperty('assignedRunnerId');
     expect(body.clientRequestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(card()).toBeNull();
   });
@@ -461,9 +461,9 @@ describe('the free-model card on a first message', { timeout: 60_000 }, () => {
       model: FREE,
       freeTrial: true,
       freeTrialConsent: true,
-      assignedRunnerId: RUNNER_ID,
       workspaceId: WORKSPACE_PUBLIC,
     });
+    expect(createMock.mock.calls[0][0]).not.toHaveProperty('assignedRunnerId');
     expect(eligibilityReads.length).toBeGreaterThanOrEqual(readsBeforeAccept);
   });
 });

@@ -62,6 +62,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/project-criterion-landing-zero-commit.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -200,6 +201,7 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
       workDir: '/srv/criterion-landing-zero-commit',
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   /** Settle an EXECUTABLE task the way `runnerApi.turnComplete` does, through 0193/0230's fence. */
   async function settleExecutable(taskId: string) {

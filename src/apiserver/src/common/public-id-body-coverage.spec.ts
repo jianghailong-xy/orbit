@@ -178,7 +178,8 @@ test('every free-form @Body() binds a PublicIdPipe', () => {
 const BLANK_GUARDED: Record<string, readonly string[]> = {
   // runner-agents-sanitize.spec.ts: 'a blank runnerId is a 400 on both routes, not a 500 and not
   // an unbind'.
-  'runner-agents.controller.ts': ['runnerId'],
+  // runner-workspace-write.pg.spec.ts also pins blank machine ids on reorder.
+  'runner-agents.controller.ts': ['runnerId', 'machineIds'],
   // runners/codex-rate-limit-reset.pg.spec.ts: 'a malformed body is a 400 and writes nothing', whose
   // cases include a blank workspaceId.
   'codex-rate-limit-reset.controller.ts': ['workspaceId'],
