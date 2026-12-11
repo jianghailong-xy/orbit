@@ -1301,6 +1301,14 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     as: ['service', 'session'],
     request: (of) => ({ params: {}, body: { prompt: 'opened by the census', agentId: of.workspaceId } }),
   },
+  'POST /runner/sessions body machineId': {
+    as: ['service', 'session'],
+    request: (of, mine) => ({ params: {}, body: { prompt: 'opened by the census', workspaceId: mine.workspaceId, machineId: of.machineId } }),
+  },
+  'POST /runner/sessions body assignedRunnerId': {
+    as: ['service', 'session'],
+    request: (of, mine) => ({ params: {}, body: { prompt: 'opened by the census', workspaceId: mine.workspaceId, assignedRunnerId: of.runnerId } }),
+  },
   'POST /runner/sessions/import body workspaceId': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, body: { claudeSessionId: '00000000-0000-4000-8000-0000000c1a0f', workspaceId: of.workspaceId } }),

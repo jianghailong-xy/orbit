@@ -1525,6 +1525,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'POST /sessions body assignedRunnerId': {
     request: (of, mine) => ({ params: {}, body: sessionBody(mine, { assignedRunnerId: of.runnerId }) }),
   },
+  'POST /sessions body machineId': {
+    request: (of, mine) => ({ params: {}, body: sessionBody(mine, { machineId: of.machineId }) }),
+  },
   'POST /sessions body taskId': { request: (of, mine) => ({ params: {}, body: sessionBody(mine, { taskId: of.taskId }) }) },
   'POST /sessions body attachmentIds': {
     request: (of, mine) => ({ params: {}, body: sessionBody(mine, { attachmentIds: [of.attachmentId] }) }),
