@@ -386,7 +386,7 @@ import { loadVerificationEpochGates } from './verification-epoch-read';
 import { readTaskProgress } from './task-progress.service';
 import { readTaskAcceptanceRounds } from './task-acceptance-round';
 import { DagOp, effectiveOps, findCycle, resultingEdges, stateChanges } from './task-dag';
-import { taskBindingRunner, taskBindingSelect, taskMachineExistsSql, taskMachineJoinSql, taskListAssigneeSelect, withTaskListRunner } from './task-workspace-machine';
+import { taskBindingRunner, taskBindingSelect, taskMachineExistsSql, taskMachineJoinSql, taskListAssigneeSelect, taskWorkspaceHasMachineSql, withTaskListRunner } from './task-workspace-machine';
 import { manualRunnableTaskSql } from './manual-runnable-task-sql';
 import { automaticAccount, runAccount } from '../providers/plan-usage-accounts';
 import { withAccountHealth } from '../providers/account-health-blocked';
@@ -15652,7 +15652,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       workspaceExists: boolean; workspaceEnabled: boolean;
     }>>(Prisma.sql`
       SELECT c."body", t."title" AS "taskTitle",
-             w."model" AS "workspaceModel", ${Prisma.raw(taskMachineExistsSql('w.id'))} AS "hasAutoMachine",
+             w."model" AS "workspaceModel", ${Prisma.raw(taskWorkspaceHasMachineSql('w'))} AS "hasAutoMachine",
              (w."id" IS NOT NULL) AS "workspaceExists",
              COALESCE(w."enabled", false) AS "workspaceEnabled"
         FROM "task_comment" c

@@ -1,7 +1,7 @@
 import { taskCarriedSql } from '../sessions/task-work-carrier';
 import { projectNotCancelledSql } from './project-cancelled-dispatch';
 import { dependenciesSatisfiedSql } from './task-dependencies';
-import { taskMachineExistsSql } from './task-workspace-machine';
+import { taskWorkspaceHasMachineSql } from './task-workspace-machine';
 import { taskNotObsoleteSql } from './task-supersession';
 
 /**
@@ -40,7 +40,7 @@ export function manualRunnableTaskSql(
   AND ${projectNotCancelledSql(alias)}
   AND EXISTS (
     SELECT 1 FROM workspace a
-    WHERE a.id = ${alias}.assignee_id AND a.enabled = true AND ${taskMachineExistsSql('a.id')}
+    WHERE a.id = ${alias}.assignee_id AND ${taskWorkspaceHasMachineSql('a')} AND a.enabled = true
   )
   AND NOT ${taskCarriedSql(alias, 'runnable_carrier')}
   AND ${dependenciesSatisfiedSql(alias)}

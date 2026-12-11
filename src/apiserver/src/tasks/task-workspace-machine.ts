@@ -4,12 +4,17 @@ import { multiMachineReads, primaryAutoMachineSql } from '../workspaces/workspac
 /** The rollout switch is read when building the query, as it is at session creation. */
 export function taskMachineExistsSql(workspaceId: string, cloneReady = false): string {
   if (!multiMachineReads()) {
-    return `EXISTS (SELECT 1 FROM workspace legacy WHERE legacy.id = ${workspaceId} AND legacy.runner_id IS NOT NULL
-      ${cloneReady ? "AND (legacy.clone_state IS NULL OR legacy.clone_state = 'READY')" : ''})`;
+    const ready = cloneReady ? " AND (a.clone_state IS NULL OR a.clone_state = 'READY')" : '';
+    return `EXISTS (SELECT 1 FROM workspace a WHERE a.id = ${workspaceId} AND a.runner_id IS NOT NULL${ready})`;
   }
   return `EXISTS (SELECT 1 FROM workspace_machine wm WHERE wm.workspace_id = ${workspaceId}
     AND wm.deleted_at IS NULL AND wm.scheduling_mode = 'AUTO'
     ${cloneReady ? "AND (wm.clone_state IS NULL OR wm.clone_state = 'READY')" : ''})`;
+}
+
+/** When the caller already joined the workspace, its legacy binding is on that row. */
+export function taskWorkspaceHasMachineSql(alias: string): string {
+  return multiMachineReads() ? taskMachineExistsSql(`${alias}.id`) : `${alias}.runner_id IS NOT NULL`;
 }
 
 /** The first AUTO runner for discovery and diagnostics. Dispatch evaluates the whole pool. */
