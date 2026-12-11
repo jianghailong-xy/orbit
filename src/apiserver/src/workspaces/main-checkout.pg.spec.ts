@@ -51,6 +51,7 @@ const FINGERPRINT = `mc1:${HEAD}:${'b'.repeat(64)}`;
 
 interface World {
   prisma: PrismaClient;
+  sessions: SessionsService;
   service: MainCheckoutService;
   workspaces: WorkspacesService;
   ownerId: string;
@@ -109,8 +110,9 @@ async function world(t: { after(fn: () => unknown): void }, opts: { capable?: bo
   const sessionId = (await session({ isolationStatus: 'worktree', branch: 'orbit/session-1' })).id;
   const targetId = (await session({ title: 'Retry work', isolationStatus: 'worktree', branch: 'orbit/session-2', assignedRunnerId: runnerId })).id;
   const db = prisma as unknown as PrismaService;
+  const sessions = new SessionsService(db, { notifySessionQueued() {} } as never, { publishSessionCreated() {} } as never);
   return {
-    prisma, service: new MainCheckoutService(db), workspaces: new WorkspacesService(db),
+    prisma, sessions, service: new MainCheckoutService(db), workspaces: new WorkspacesService(db, sessions),
     ownerId, runnerId, workspaceId, sharedWorkspaceId, sessionId, targetId,
   };
 }
@@ -712,16 +714,14 @@ test('R9 checkout routes to the primary AUTO machine unless explicitly selected,
   assert.equal((await w.service.cancel(w.ownerId, w.workspaceId, primaryRequest)).result?.code, 'CANCELLED');
 
   await w.prisma.workspaceMachine.update({ where: { id: machineB.id }, data: { schedulingMode: 'MANUAL' } });
-  const sessions = new SessionsService(w.prisma as unknown as PrismaService,
-    { notifySessionQueued() {} } as never, { publishSessionCreated() {} } as never);
   const sourceCwd = rootB + '/packages';
-  const result = await sessions.importSession(w.ownerId, { claudeSessionId: randomUUID(), sourceCwd }, { assignedRunnerId: runnerB });
+  const result = await w.sessions.importSession(w.ownerId, { claudeSessionId: randomUUID(), sourceCwd }, { assignedRunnerId: runnerB });
   assert.equal(result.workspace.id, w.workspaceId);
   assert.equal(result.assignedRunnerId, runnerB);
   assert.equal(result.workspaceMachineId, machineB.id);
   assert.equal(result.importSourceCwd, sourceCwd);
   await assert.rejects(
-    sessions.importSession(w.ownerId, { claudeSessionId: randomUUID(), sourceCwd }, { assignedRunnerId: w.runnerId }),
+    w.sessions.importSession(w.ownerId, { claudeSessionId: randomUUID(), sourceCwd }, { assignedRunnerId: w.runnerId }),
     /no workspace of yours on this machine contains/,
   );
 });
