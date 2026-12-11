@@ -227,6 +227,9 @@ export function CandidateReceiptCard({
 }): JSX.Element {
   const qc = useQueryClient();
   const [localCandidate, setLocalCandidate] = useState<ProjectLandingCandidateDto | null>(null);
+  useEffect(() => {
+    setLocalCandidate(null);
+  }, [initial]);
   const candidate = localCandidate && localCandidate.id === initial.id ? localCandidate : initial;
   const [expanded, setExpanded] = useState<boolean>(() =>
     defaultExpanded !== undefined ? defaultExpanded : !(variant === 'inline' && candidate.state === 'LANDED'),
@@ -244,6 +247,8 @@ export function CandidateReceiptCard({
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['project-landings', projectId] });
     void qc.invalidateQueries({ queryKey: ['project', projectId] });
+    void qc.invalidateQueries({ queryKey: ['project', projectId, 'integration'] });
+    void qc.invalidateQueries({ queryKey: ['project', projectId, 'open-items'] });
     if (candidate.landingSessionId) {
       void qc.invalidateQueries({ queryKey: ['session', candidate.landingSessionId] });
     }
@@ -389,6 +394,7 @@ export function CandidateReceiptCard({
       className={`candidate-receipt-card ${stateClass}`.trim()}
       data-candidate-id={candidate.id}
       data-candidate-state={candidate.state}
+      data-owner-item-id={isAwaiting ? candidate.id : undefined}
       data-collapsed="false"
     >
       <div className="candidate-receipt-head">

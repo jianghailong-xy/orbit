@@ -1,10 +1,11 @@
-import { type JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ProjectLandingCandidateDto } from '@orbit/shared';
 import {
   INLINE_LANDING_COPY as COPY,
   isCandidateTerminal,
   projectLandingsQuery,
+  resolveLineageCandidate,
 } from '../lib/landingPolicy';
 import { mainBranchName } from '../lib/projectStart';
 import { CandidateReceiptCard } from './CandidateReceiptCard';
@@ -13,10 +14,14 @@ import './LandingPolicy.css';
 
 /**
  * Inline Live Landing Card rendered directly under a Coordinator's `landing_submit_candidate`
- * tool call in `Transcript.tsx` (docs/design/agent-first-landing.md §11.3, mockup 05).
+ * tool call in `Transcript.tsx` (docs/design/agent-first-landing.md §11.3, mockup 05), or at the
+ * live tail of Coordinator chat when an active candidate is unanchored in mounted turns.
  *
  * Polls `GET /projects/:id/landings?candidateId=<id>` at 4s ONLY while the page is visible
- * (`refetchIntervalInBackground: false`) and the candidate is non-terminal.
+ * (`refetchIntervalInBackground: false`) and the resolved lineage candidate is non-terminal.
+ * Follows Smart Catch-Up `latestInLineage` so when C1 is superseded by catch-up child C2, the
+ * inline card seamlessly displays C2 (with its Smart Catch-Up banner) instead of freezing on
+ * `SUPERSEDED`.
  */
 export function InlineLandingCard({
   projectId,
@@ -25,6 +30,7 @@ export function InlineLandingCard({
   initialUpstreamRef = 'refs/heads/main',
   initialCandidate = null,
   onOpenSession,
+  onResolvedCandidate,
 }: {
   projectId: string | null;
   candidateId: string | null;
@@ -32,26 +38,39 @@ export function InlineLandingCard({
   initialUpstreamRef?: string;
   initialCandidate?: ProjectLandingCandidateDto | null;
   onOpenSession?: (sessionId: string) => void;
+  /** Notified when Smart Catch-Up lineage resolves to a candidate ID so Coordinator chat can
+   *  deduplicate multi-hop catch-up descendants in its unanchored tail slot. */
+  onResolvedCandidate?: (resolvedId: string) => void;
 }): JSX.Element {
   const query = useQuery({
     ...projectLandingsQuery(projectId ?? '', candidateId),
     enabled: Boolean(projectId && candidateId && !initialCandidate),
     refetchIntervalInBackground: false,
     refetchInterval: (q) => {
-      const candidate = q.state.data?.candidates?.[0];
+      const candidate = resolveLineageCandidate(q.state.data);
       if (!candidate) return 4_000;
       return isCandidateTerminal(candidate.state) ? false : 4_000;
     },
   });
 
-  const candidate = initialCandidate ?? query.data?.candidates?.[0] ?? null;
+  const candidate = initialCandidate ?? resolveLineageCandidate(query.data);
+  useEffect(() => {
+    if (candidate?.id && onResolvedCandidate) {
+      onResolvedCandidate(candidate.id);
+    }
+  }, [candidate?.id, onResolvedCandidate]);
+
   const effectiveTaskCount = candidate
     ? Math.max(1, candidate.sourceTaskIds.length || candidate.sourceCommits.length)
     : initialTaskCount;
   const branch = mainBranchName(candidate?.upstreamRef ?? initialUpstreamRef);
 
   return (
-    <div className="inline-landing-wrap" data-inline-landing-card={candidateId ?? 'pending'}>
+    <div
+      className="inline-landing-wrap"
+      data-inline-landing-card={candidateId ?? 'pending'}
+      data-resolved-candidate-id={candidate?.id}
+    >
       <div className="inline-landing-tool-bar">
         <span>
           <span className="inline-landing-tool-name">{COPY.TOOL_LABEL}</span>

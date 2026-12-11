@@ -146,6 +146,9 @@ class ReaderImageCache(maxKiB: Int = defaultMaxKiB()) {
     }
 }
 
+/** Fetched resource bytes along with server `Content-Type` and `Content-Disposition` filename when available. */
+data class FetchedResource(val bytes: ByteArray, val mime: String? = null, val fileName: String? = null)
+
 /** Only API paths can receive credentials. External image requests use a separate, bare client. [guestSessionId] is set on a guest
  * page's: its files are read through the guest door, since the owner's `attachments/:id` answers a guest 404. */
 class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sessionId: String? = null,
@@ -203,11 +206,23 @@ class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sess
         return read.folder
     }
 
-    suspend fun bytes(source: String): ByteArray {
+    suspend fun bytes(source: String): ByteArray = fetchResource(source).bytes
+
+    suspend fun fetchResource(source: String): FetchedResource {
         if ((auth.state.value as? AuthState.SignedIn)?.handle !== handle || !available()) throw SessionChanged()
         val request = resourceRequest(source, sessionId, guestSessionId)
-        val bytes = if (request != null) auth.request(handle, request).body else withContext(Dispatchers.IO) {
-            if (source.startsWith("data:image/") && source.substringBefore(',').endsWith(";base64")) {
+        val result = if (request != null) {
+            val response = auth.request(handle, request)
+            val mime = response.header("content-type")?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val fileName = io.orbitd.android.core.net.AttachmentHeaders.contentDispositionFileName(response.header("content-disposition"))
+            if (fileName != null || mime != null) {
+                val existing = rememberedFiles[source]
+                val resolvedName = io.orbitd.android.core.net.AttachmentHeaders.resolveAttachmentName(existing?.first ?: fileName.orEmpty(), fileName)
+                if (resolvedName.isNotEmpty()) rememberFileMetadata(source, resolvedName, mime ?: existing?.second)
+            }
+            FetchedResource(response.body, mime, fileName)
+        } else withContext(Dispatchers.IO) {
+            val data = if (source.startsWith("data:image/") && source.substringBefore(',').endsWith(";base64")) {
                 require(source.length <= MAX_BYTES * 2)
                 Base64.getDecoder().decode(source.substringAfter(','))
             } else {
@@ -221,10 +236,11 @@ class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sess
                     input.readByteArray(minOf(input.buffer.size, (MAX_BYTES + 1).toLong()))
                 }
             }
+            FetchedResource(data)
         }
-        require(bytes.size <= MAX_BYTES)
+        require(result.bytes.size <= MAX_BYTES)
         if ((auth.state.value as? AuthState.SignedIn)?.handle !== handle || !available()) throw SessionChanged()
-        return bytes
+        return result
     }
     companion object {
         private const val MAX_BYTES = 25 * 1024 * 1024 // Server's MAX_UPLOAD_BYTES.
@@ -289,7 +305,14 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
         val info = resources.fileMetadata(source)
         val name = info?.first ?: source.substringAfterLast('/').substringAfter(':').ifBlank { "orbit-file" }
         val mime = info?.second ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
-        AttachmentActions(name, mime, { resources.bytes(source) }, contentKey = source, open = handler) { file = null }
+        AttachmentActions(
+            name = name,
+            mime = mime,
+            bytes = { resources.bytes(source) },
+            fetch = { resources.fetchResource(source) },
+            contentKey = source,
+            open = handler,
+        ) { file = null }
     }
     message?.let { AlertDialog(onDismissRequest = { message = null }, text = { Text(it) }, confirmButton = {
         TextButton(onClick = { message = null }) { Text("OK") }

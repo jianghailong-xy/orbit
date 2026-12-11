@@ -40,6 +40,7 @@ object LandingCandidateStates {
 
     val terminal = setOf(LANDED, CONFLICT, FAILED, DECLINED, CANCELLED, SUPERSEDED)
     val inFlight = setOf(PREPARING, PLANNING, VERIFYING, JUDGING, LANDING, PULL_REQUEST)
+    val live = inFlight + AWAITING_OWNER
 }
 
 object LandingPlanStepKinds {
@@ -297,12 +298,93 @@ data class ProjectLandingCandidate(
     }
 }
 
-/** Response of `GET /projects/:id/landings` (§10.3). */
+/** Response of `GET /projects/:id/landings` (§10.3, Phase 1 read-model parity). */
 @Serializable
 data class ProjectLandingsResponse(
     val projectId: String = "",
+    val landingPolicy: ProjectLandingPolicy? = null,
     val candidates: List<ProjectLandingCandidate> = emptyList(),
+    val latestInLineage: ProjectLandingCandidate? = null,
+) {
+    /** The active (non-terminal) candidate, if one exists in [candidates]. */
+    val activeCandidate: ProjectLandingCandidate?
+        get() = candidates.firstOrNull { !it.isTerminal }
+
+    /** Resolved candidate when querying by `candidateId`, preferring Smart Catch-Up [latestInLineage]. */
+    val resolvedCandidate: ProjectLandingCandidate?
+        get() = latestInLineage ?: candidates.firstOrNull()
+}
+
+/** Step progress rollup carried on [ProjectListActiveCandidate]. */
+@Serializable
+data class ActiveCandidateStepProgress(
+    val completed: Int = 0,
+    val total: Int = 0,
 )
+
+/** Compact live-candidate summary carried on `ProjectListIntegration` and `ProjectIntegrationView`. */
+@Serializable
+data class ProjectListActiveCandidate(
+    val candidateId: String = "",
+    val state: String = LandingCandidateStates.PREPARING,
+    val upstreamRef: String = "main",
+    val taskCount: Int = 0,
+    val startedAt: String = "",
+    val stepProgress: ActiveCandidateStepProgress? = null,
+    val quiet: Boolean = false,
+    val quietSeconds: Int? = null,
+) {
+    val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
+    val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
+    val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
+    val isMoving: Boolean get() = state in LandingCandidateStates.inFlight
+    val isLive: Boolean get() = state in LandingCandidateStates.live
+
+    companion object {
+        fun decode(obj: JsonObject?): ProjectListActiveCandidate? = obj?.let {
+            runCatching { Wire.json.decodeFromJsonElement(serializer(), it) }.getOrNull()
+        }
+
+        /** Decode `integration.activeCandidate` from a `ProjectListIntegration` or `ProjectIntegrationView` JSON object. */
+        fun fromIntegration(integration: JsonObject?): ProjectListActiveCandidate? =
+            decode(integration?.get("activeCandidate") as? JsonObject)?.takeIf { it.candidateId.isNotEmpty() }
+    }
+}
+
+/** Response of `landing_submit_candidate` (§10.3, Phase 1 `projectId` parity). */
+@Serializable
+data class SubmitLandingCandidateResponse(
+    val projectId: String? = null,
+    val candidateId: String = "",
+    val landingId: String? = null,
+    val landingSessionId: String? = null,
+    val prepareJobId: String? = null,
+    val candidateRef: String? = null,
+    val upstreamRef: String = "refs/heads/main",
+    val policyRevision: Int = 0,
+    val state: String = LandingCandidateStates.PREPARING,
+    val sourceTaskIds: List<String> = emptyList(),
+    val sourceCommits: List<LandingCandidateSourceCommit> = emptyList(),
+    val note: String? = null,
+) {
+    companion object {
+        fun decode(raw: String?): SubmitLandingCandidateResponse? = raw?.trim()?.takeIf { it.startsWith("{") }?.let { text ->
+            runCatching { Wire.json.decodeFromString(serializer(), text) }.getOrNull()
+        }
+    }
+}
+
+/** Readers for Phase 1 Agent-First Landing fields on `ProjectOpenItemsView` and `ProjectOpenItemRow`. */
+object ProjectOpenItemLandings {
+    /** Full DTO of the project's live `AWAITING_OWNER` landing candidate from `openItems.awaitingLandingCandidate`. */
+    fun awaitingLandingCandidate(openItems: JsonObject?): ProjectLandingCandidate? =
+        ProjectLandingCandidate.decode(openItems?.get("awaitingLandingCandidate") as? JsonObject)
+            ?.takeIf { it.id.isNotEmpty() && !it.isTerminal }
+
+    /** `landingCandidateId` on a synthesized `PROMOTION_APPROVAL` open-item row, or null for legacy rows. */
+    fun landingCandidateId(row: JsonObject?): String? =
+        (row?.get("landingCandidateId") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotEmpty() }
+}
 
 /** Parsed payload of a `LANDING_POLICY_CHANGE` owner request (`ownerRequestLandingPolicy.ts`). */
 data class LandingPolicyChangeFacts(

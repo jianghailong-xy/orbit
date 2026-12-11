@@ -18,6 +18,24 @@ import AppKit
 //   under the selection highlight so a reader can drag-select across headings, paragraphs, nested
 //   lists, quotes, and bilingual originals in one gesture.
 
+/// In-session find highlight context propagated via SwiftUI environment so `SelectableText`
+/// paints matching words without mutating Markdown source strings. Nil when find is closed.
+struct SessionFindHighlightContext: Equatable, Hashable {
+    let query: String
+    let isCurrentRow: Bool
+}
+
+private struct SessionFindHighlightKey: EnvironmentKey {
+    static let defaultValue: SessionFindHighlightContext? = nil
+}
+
+extension EnvironmentValues {
+    var sessionFindHighlight: SessionFindHighlightContext? {
+        get { self[SessionFindHighlightKey.self] }
+        set { self[SessionFindHighlightKey.self] = newValue }
+    }
+}
+
 /// The base type role for a selectable prose leaf — picks the concrete `UIFont` / `NSFont`. Mirrors
 /// the `Font.orbit*` tokens.
 enum ProseRole: Hashable {
@@ -121,6 +139,7 @@ struct SelectableText: UIViewRepresentable {
     /// by its path needs: the artifact route fetches it from that session's runner.
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
+    @Environment(\.sessionFindHighlight) private var findHighlight
 
     /// Remembers what a text view was last built from, so `updateUIView` can no-op when nothing
     /// changed. That matters twice over: the transcript re-evaluates its rows on every stream publish
@@ -135,6 +154,7 @@ struct SelectableText: UIViewRepresentable {
         hasher.combine(ink)
         hasher.combine(tail)
         hasher.combine(dynamicTypeSize)
+        hasher.combine(findHighlight)
         return hasher.finalize()
     }
 
@@ -176,7 +196,27 @@ struct SelectableText: UIViewRepresentable {
         context.coordinator.key = key
         // Links take the tint from their own runs (`append`), so the tail's can stay grey.
         tv.linkTextAttributes = [:]
-        tv.attributedText = build()
+        let built = NSMutableAttributedString(attributedString: build())
+        Self.applyFindHighlight(to: built, context: findHighlight)
+        tv.attributedText = built
+    }
+
+    private static func applyFindHighlight(to attr: NSMutableAttributedString, context: SessionFindHighlightContext?) {
+        guard let context, !context.query.isEmpty, attr.length > 0 else { return }
+        let ranges = SessionFindLogic.matchUTF16Ranges(in: attr.string, query: context.query)
+        guard !ranges.isEmpty else { return }
+        let allBg = UIColor(red: 250 / 255, green: 204 / 255, blue: 21 / 255, alpha: 0.42)
+        let curBg = UIColor(red: 245 / 255, green: 166 / 255, blue: 35 / 255, alpha: 1)
+        let curFg = UIColor(red: 31 / 255, green: 35 / 255, blue: 41 / 255, alpha: 1)
+        for (idx, range) in ranges.enumerated() {
+            guard NSMaxRange(range) <= attr.length else { continue }
+            if context.isCurrentRow && idx == 0 {
+                attr.addAttribute(.backgroundColor, value: curBg, range: range)
+                attr.addAttribute(.foregroundColor, value: curFg, range: range)
+            } else {
+                attr.addAttribute(.backgroundColor, value: allBg, range: range)
+            }
+        }
     }
 
     // iOS 16+: report the fitted size for the proposed width so the List row is exactly the text's
@@ -1613,6 +1653,7 @@ struct SelectableText: NSViewRepresentable {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
+    @Environment(\.sessionFindHighlight) private var findHighlight
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1623,6 +1664,7 @@ struct SelectableText: NSViewRepresentable {
         hasher.combine(tail)
         hasher.combine(colorScheme)
         hasher.combine(sessionPreview?.sessionID)
+        hasher.combine(findHighlight)
         return hasher.finalize()
     }
 
@@ -1656,13 +1698,14 @@ struct SelectableText: NSViewRepresentable {
         context.coordinator.measuredKey = nil
         context.coordinator.measured = [:]
 
-        let built = Self.buildAttributedString(
+        let built = NSMutableAttributedString(attributedString: Self.buildAttributedString(
             segments: segments,
             defaultInk: ink,
             tail: tail,
             sessionID: sessionPreview?.sessionID,
             dark: colorScheme == .dark
-        )
+        ))
+        Self.applyFindHighlight(to: built, context: findHighlight)
         let priorSelection = tv.selectedRange()
         let sameString = tv.textStorage?.string == built.string
         tv.textStorage?.setAttributedString(built)
@@ -1670,6 +1713,24 @@ struct SelectableText: NSViewRepresentable {
         // preserve any live selection so leaving the bubble before ⌘C never clears what was selected.
         if sameString, priorSelection.length > 0, NSMaxRange(priorSelection) <= built.length {
             tv.setSelectedRange(priorSelection)
+        }
+    }
+
+    private static func applyFindHighlight(to attr: NSMutableAttributedString, context: SessionFindHighlightContext?) {
+        guard let context, !context.query.isEmpty, attr.length > 0 else { return }
+        let ranges = SessionFindLogic.matchUTF16Ranges(in: attr.string, query: context.query)
+        guard !ranges.isEmpty else { return }
+        let allBg = NSColor(srgbRed: 250 / 255, green: 204 / 255, blue: 21 / 255, alpha: 0.42)
+        let curBg = NSColor(srgbRed: 245 / 255, green: 166 / 255, blue: 35 / 255, alpha: 1)
+        let curFg = NSColor(srgbRed: 31 / 255, green: 35 / 255, blue: 41 / 255, alpha: 1)
+        for (idx, range) in ranges.enumerated() {
+            guard NSMaxRange(range) <= attr.length else { continue }
+            if context.isCurrentRow && idx == 0 {
+                attr.addAttribute(.backgroundColor, value: curBg, range: range)
+                attr.addAttribute(.foregroundColor, value: curFg, range: range)
+            } else {
+                attr.addAttribute(.backgroundColor, value: allBg, range: range)
+            }
         }
     }
 

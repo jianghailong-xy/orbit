@@ -349,6 +349,15 @@ public final class APIClient: @unchecked Sendable {
         ])
     }
 
+    /// Find within one session's entire persisted history (`GET /sessions/:id/events/search`, web
+    /// parity: `sessionEventSearchQuery`). Returns hits newest-first with collapsed snippets.
+    public func searchSessionEvents(sessionID: String, q: String, limit: Int = 200) async throws -> EventSearchResponse {
+        try await get("sessions/\(sessionID)/events/search", query: [
+            URLQueryItem(name: "q", value: q),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
     /// GET /sessions/:id decoded to the worktree-status-bar detail (branch, changedFiles, merge /
     /// commit status, targets). Same endpoint as `session(_:)`, but decodes the richer worktree
     /// fields the list-shaped `Session` drops.
@@ -818,6 +827,14 @@ public final class APIClient: @unchecked Sendable {
     public func guestAttachment(_ sessionID: String, id: String) async throws -> Data {
         try await send(makeRequest("guest-sessions/\(sessionID)/attachments/\(id)", method: "GET",
                                    body: Optional<Empty>.none))
+    }
+
+    /// Guest attachment bytes along with `Content-Type` and `Content-Disposition` filename headers.
+    public func guestAttachmentWithMetadata(_ sessionID: String, id: String) async throws -> FetchedAttachment {
+        let (data, response) = try await sendResponse(
+            makeRequest("guest-sessions/\(sessionID)/attachments/\(id)", method: "GET", body: Optional<Empty>.none)
+        )
+        return FetchedAttachment(data: data, response: response)
     }
 
     /// Upload one image for a guest's next message (`POST /guest-sessions/:id/attachments`): PNG,
@@ -2783,6 +2800,15 @@ public final class APIClient: @unchecked Sendable {
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.
     public func downloadAttachment(_ id: String) async throws -> Data {
         try await send(makeRequest("attachments/\(id)", method: "GET", body: Optional<Empty>.none))
+    }
+
+    /// Fetch an attachment's bytes along with `Content-Type` and `Content-Disposition` filename headers
+    /// in a single request (mirrors web `fetchAttachment`).
+    public func downloadAttachmentWithMetadata(_ id: String) async throws -> FetchedAttachment {
+        let (data, response) = try await sendResponse(
+            makeRequest("attachments/\(id)", method: "GET", body: Optional<Empty>.none)
+        )
+        return FetchedAttachment(data: data, response: response)
     }
 
     /// Fetch the bytes of a file a session's transcript named by its path — a reply that linked the
