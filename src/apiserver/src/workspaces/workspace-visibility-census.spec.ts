@@ -7,7 +7,7 @@ import { test } from 'node:test';
  * The owner's Drive-chat workspace is hidden from every owner-facing read (docs/drive-chat-runs-on-cloud.md S6,
  * workspaces/visible-workspace.ts). This census keeps it so: every read of the workspace table in the tree is found —
  *
- *   - READ: a Prisma `workspace.findMany` or `workspace.count`, a list of workspaces;
+ *   - READ: a Prisma list or count on workspace or workspaceMachine, including the directories a runner serves;
  *   - RAW: a `$queryRaw` statement that reads FROM or JOINs `workspace`;
  *   - RELATION: a `workspaces:` relation select or count, a runner's or an owner's workspaces;
  *
@@ -28,18 +28,23 @@ type Kind = 'READ' | 'RAW' | 'RELATION';
 const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   // The runner's own reads of the workspaces it serves: it runs its Drive chats in the hidden one.
   'runner-api/runner-api.controller.ts#me READ': { sites: 1, why: 'runner-facing: the agents a runner is told it serves, the Drive-chat workspace among them' },
+  'runner-api/runner-api.controller.ts#reclaim READ': { sites: 1, why: 'runner-facing: older reclaimable sessions use only the active pair on the calling runner, including Drive chats' },
   'runner-api/runner-api.controller.ts#reconcileHeartbeat READ': { sites: 1, why: 'runner-facing: the agent directories a runner probes; it skips the drive itself (S7d)' },
   'github/github-workspace.service.ts#cloneRequestsFor READ': { sites: 1, why: 'runner-facing: clones a runner owes; the Drive-chat workspace is no GitHub clone' },
   'github/github-workspace.service.ts#applyCloneReports READ': { sites: 1, why: 'runner-facing: a runner reporting on its own clones' },
+  'github/github-workspace.service.ts#applyCloneReports RAW': { sites: 1, why: "locks the runner owner's workspace by id before updating this runner's active GitHub checkout" },
+  'github/github-workspace.service.ts#retryClone RAW': { sites: 1, why: "locks the caller's workspace by id before selecting its failed active GitHub checkout; a Drive-chat workspace has no such checkout" },
+  'workspaces/workspace-machine.ts#reconcileMachineFromWorkspace READ': { sites: 1, why: 'mirror maintenance by locked machine ids, including the machine that runs Drive chats' },
+  'workspaces/workspace-machines.service.ts#reorderMachines READ': { sites: 1, why: 'reads back active machines only for the visible workspace locked by mutate' },
+  'sessions/session-machine-start.ts#resolveWorkspaceMachineStart READ': { sites: 1, why: 'selects attachments of one owned workspace already resolved for the session, including its Drive-chat workspace' },
+  'workspaces/workspace-machine.ts#reconcileMachineFromWorkspace RAW': { sites: 1, why: 'by id, for a writer that already scoped the workspace: brings its machine row to its own legacy columns, the Drive-chat workspace\'s included (its machine row mirrors it like any other)' },
   'runner-api/integration-job-relay.ts#claimOne RAW': { sites: 1, why: 'runner-facing: a runner claiming its integration jobs, joined to their workspace' },
   'runner-api/integration-job-relay.ts#silentClaimsOf RAW': { sites: 1, why: 'runner-facing: a runner\'s own claims, joined to their workspace' },
   'runner-api/link-heartbeat.ts#readLinkReconcilePending RAW': { sites: 1, why: 'runner-facing: what a runner link must reconcile for its own workspaces' },
   'runners/claude-account-swap.ts#swapClaudeAccountRecords RAW': { sites: 1, why: 'runner-facing: a runner\'s account swap over its own sessions and workspaces' },
   'wiki-worker/wiki-repo-ops.ts#claimOne RAW': { sites: 1, why: 'runner-facing: a runner claiming wiki repository operations of its workspaces' },
-  'wiki-worker/wiki-repo-ops.ts#folderOverlapRefusal RAW': { sites: 1, why: 'runner-facing: a wiki repository operation checked against the runner\'s folders' },
   'conditions/conditions.service.ts#probesFor RAW': { sites: 1, why: 'runner-facing: the condition probes a runner runs for its workspaces' },
   'conditions/conditions.service.ts#intake RAW': { sites: 1, why: 'runner-facing: what a runner read for a condition of a workspace it serves' },
-  'conditions/conditions.service.ts#runnerAsleep RAW': { sites: 1, why: 'a condition\'s own workspace by id, to tell an asleep managed runner from an offline one; a Drive chat\'s watch reads it too' },
   // Reads by ids that are never the hidden workspace's (no task, schedule or token can name it: S5), or of a session's
   // own workspace, which a Drive chat's is.
   'auth/pat.service.ts#list READ': { sites: 1, why: 'the names of the workspaces a token is confined to, by id; a token is never confined to it (S5)' },
@@ -52,18 +57,13 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'tasks/tasks.service.ts#quotaGate READ': { sites: 1, why: 'dispatch reading its tasks\' assignee workspaces\' env and accounts, by id; never the hidden one' },
   'tasks/tasks.service.ts#signedOutGate READ': { sites: 1, why: 'dispatch reading its tasks\' assignee workspaces\' env and accounts, by id; never the hidden one' },
   'tasks/tasks.service.ts#lockPlanExecutionIdentity RAW': { sites: 1, why: 'a lock of a plan\'s named assignee rows, by id; the assignee door refuses the hidden one' },
-  'tasks/tasks.service.ts#dispatchDueScheduledTasks RAW': { sites: 1, why: 'dispatch joined to tasks\' assignee workspaces; no task is assigned to it (S5)' },
-  'tasks/tasks.service.ts#autoRunCandidates RAW': { sites: 2, why: 'dispatch joined to tasks\' assignee workspaces; no task is assigned to it (S5)' },
-  'tasks/tasks.service.ts#endedAutoRunMoments RAW': { sites: 1, why: 'dispatch joined to tasks\' assignee workspaces; no task is assigned to it (S5)' },
   'tasks/tasks.service.ts#deliverOneMention RAW': { sites: 1, why: 'a mention\'s target workspace, already resolved with the hidden one left out (resolveMentionedWorkspaces)' },
   'projects/project-integration-line.ts#readMainBranchMemory RAW': { sites: 1, why: 'a project\'s integration joined to its coordinator\'s workspace, which the coordinator doors keep from being the hidden one' },
   'projects/project-integration-line.ts#readBranchCandidates RAW': { sites: 1, why: 'a project\'s integration joined to its tasks\' workspaces, never the hidden one (S5)' },
-  'projects/project-integration-line.ts#readInFlightJobsForProjects RAW': { sites: 1, why: 'a project\'s integration jobs joined to their workspace, never the hidden one (S5)' },
   'projects/project-integration-line.ts#coordinationRepository RAW': { sites: 1, why: 'a project\'s coordinator workspace by id, which the coordinator doors keep from being the hidden one' },
-  'projects/project-task-integration.ts#readTaskIntegrationViews RAW': { sites: 1, why: 'tasks\' integration joined to their assignee workspace, never the hidden one (S5)' },
   'workspaces/workspace-provider.ts#lastProviderByWorkspace RAW': { sites: 1, why: 'the seed of the workspaces a caller named, by id: the Drive chat\'s own seed reads the hidden one' },
   'runners/attention-fix.ts#mostRecentWorkspaces READ': { sites: 1, why: 'by the ids the filtered query above it picked' },
-  'managed-runners/managed-runner-work.ts#cloudWorkspaceIds READ': { sites: 1, why: 'which of the given workspaces wake a managed runner, by id: a Drive chat\'s does' },
+  'managed-runners/managed-runner-work.ts#cloudWorkspaceIds RAW': { sites: 1, why: 'which of the given workspaces wake a managed runner, by id: a Drive chat\'s does' },
   'wiki/wiki-plan-waiting.ts#maintenanceRunnersOnline READ': { sites: 1, why: 'the runners of the workspaces wiki settings name, by id; wiki settings are no owner listing' },
   // A session's own workspace, read with the session: a Drive chat's is the hidden one, and its rows show "From Drive".
   'sessions/sessions.service.ts#writeChat RAW': { sites: 1, why: 'a chat\'s workspace re-read under its lock as the chat is written: a Drive chat\'s is the hidden one' },
@@ -71,10 +71,10 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'sessions/sessions.service.ts#openListProbe RAW': { sites: 1, why: 'a list row\'s freshness token hashes its own workspace; nothing is listed from it, and leaving it out would resend every Drive chat\'s row' },
   'workspaces/workspaces.service.ts#remove RAW': { sites: 1, why: 'the row re-read under its lock after `editable` already refused the hidden one as absent' },
   // Locks, counts and redaction.
+  'runners/runner-deletion.ts#deleteRunnerWithWorkspaces RAW': { sites: 1, why: 'locks every affected workspace for runner removal, not an owner-facing listing' },
   'feishu/feishu-open-limits.ts#reserveOpenSlot RAW': { sites: 1, why: 'a Feishu open-access slot locked by the workspace the door already resolved without the hidden one' },
   'providers/provider-engine-migration.ts#lockUnit RAW': { sites: 1, why: 'a migration\'s lock over every row it may rewrite, hidden ones included' },
   'providers/provider-engine-migration.ts#aliasReferenceLines RAW': { sites: 1, why: 'a migration report over every row, hidden ones included' },
-  'queue/dispatch-pause.service.ts#wake RAW': { sites: 1, why: 'the dispatch pause waking every runner with queued work, a Drive chat\'s included' },
   'github/github-app-config.service.ts#settings READ': { sites: 1, why: 'an administrator\'s count of GitHub-cloned workspaces; the hidden one is none' },
   'github/github-webhook.ts#knows READ': { sites: 1, why: 'whether a GitHub delivery names a known repository; the hidden one has none' },
   'help/help-ask.ts#stuck READ': { sites: 1, why: 'the private names a help report is scrubbed of: every workspace\'s, the hidden one\'s path included' },
@@ -94,7 +94,7 @@ const OWNER_FACING: readonly string[] = [
   'wiki/wiki-workspaces.ts#wikiWorkspacesOfSpaces READ',
   'feishu/feishu-direct.service.ts#offerWorkspaces READ',
   'runner-api/runner-runners.controller.ts#listRunners RELATION',
-  'runner-api/runner-delete-approval.ts#runnerToDelete RELATION',
+  'runner-api/runner-delete-approval.ts#runnerToDelete READ',
   'tasks/reference-expansion.ts#describeMachine RELATION',
   'github/github-connection.service.ts#view READ',
   // The name-taken read, so the owner's own "Drive" folder is not made "Drive 2".
@@ -119,7 +119,7 @@ const OWNER_FACING: readonly string[] = [
   'queue/queue.service.ts#trySessionClaim RAW',
 ];
 
-const PRISMA_READ = /\b(?:this\.prisma|prisma|tx|db|client|reader|this\.db)\.workspace\.(findMany|count)\(/g;
+const PRISMA_READ = /\b(?:this\.prisma|prisma|tx|db|client|reader|this\.db)\.workspace(?:Machine)?\.(findMany|count)\(/g;
 const RELATION = /\bworkspaces:\s*\{/g;
 const RAW_OVER_WORKSPACE = /\b(?:FROM|JOIN)\s+"?workspace"?(?![A-Za-z0-9_"])/i;
 const FILTERED = /VISIBLE_WORKSPACE|visibleWorkspaceSql\(|systemPurpose|system_purpose/;

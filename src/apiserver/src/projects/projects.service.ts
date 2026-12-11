@@ -1,3 +1,4 @@
+import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
 import { previousCoordinatorAnchor } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -5403,7 +5404,7 @@ export class ProjectsService {
           select: { enabled: true, runnerId: true },
         })
       : null;
-    if (workspace?.enabled && workspace.runnerId) return;
+    if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!) : workspace.runnerId)) return;
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
@@ -6013,6 +6014,9 @@ export class ProjectsService {
     // is `sessions.create` refusing an unbound workspace, which `coordinator` translates on the
     // fixed branch — it is here so this read can say WHICH refusal rather than merely that there
     // is one. Evaluated in the order `coordinatorLanding` reaches them.
+    const boundRunner = workspace && (multiMachineReads()
+      ? (await primaryAutoMachine(this.prisma, project.coordinatorWorkspaceId!))?.runnerId
+      : workspace.runnerId);
     const landingRefusal: CoordinatorRefusalDetail =
       workspace == null
         ? null
@@ -6020,7 +6024,7 @@ export class ProjectsService {
           ? 'WORKSPACE_TRASHED'
           : !workspace.enabled
             ? 'WORKSPACE_DISABLED'
-            : workspace.runnerId == null
+            : boundRunner == null
               ? 'WORKSPACE_UNBOUND'
               : null;
     const landingUsable = workspace != null && landingRefusal == null;

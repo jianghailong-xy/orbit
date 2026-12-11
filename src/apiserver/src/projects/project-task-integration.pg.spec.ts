@@ -16,6 +16,7 @@
  *
  * Not destructive: every case owns freshly generated ids and asserts over its own project.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { asLegacyMainSyncItem } from '../test-support/legacy-main-sync';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -163,6 +164,7 @@ async function world(stack: Stack, label: string): Promise<World> {
       workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   // Coordinated from that workspace, whose remote is the repository the line lands in; with the
   // owner's Automatic off, so a stop is handed to the owner rather than to a conversation.
   await db.project.create({

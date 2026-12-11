@@ -254,6 +254,7 @@ var guideTopics = []guideTopic{
 			{Op: "session_await", Optional: true, Why: "Be woken when it finishes a turn; end your turn after it."},
 		},
 		Rules: []string{
+			"For a self-contained handoff whose result belongs in this conversation, use the delegate tool. It does not require Session orchestration. " + delegatePlacementGuide,
 			"Session, agent and runner tools exist only while the account's Session orchestration switch is on. Without them do not try `orbit session`: record the work as a task (task-create), tell the user the switch is in Settings -> Session orchestration, and never claim a delegation.",
 			"Never open a session for what this turn can do, or for work already recorded as this session's task (R3). Work the user wants tracked is a task first: a session is one execution and can end, the task outlives it.",
 		},

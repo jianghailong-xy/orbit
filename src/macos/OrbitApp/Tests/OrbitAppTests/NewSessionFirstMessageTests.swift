@@ -4,7 +4,11 @@ import FoundationNetworking
 #endif
 import XCTest
 import OrbitKit
+#if os(iOS)
+@testable import Orbit
+#else
 @testable import OrbitApp
+#endif
 
 /// POST /sessions, scripted: each create takes the next step — an answer, or no answer at all. Records
 /// every create's body.
@@ -84,11 +88,11 @@ final class NewSessionFirstMessageTests: XCTestCase {
 
     private var opened: [String] = []
 
-    private func draft() throws -> ConsoleModel {
-        let agent = try JSONDecoder().decode(Agent.self, from: Data(#"""
+    private func draft(_ workspace: String = #"""
         {"id":"a1","name":"orbit-develop","provider":"claude","runnerId":"hpc","enabled":true,"enableWorktree":false,
          "effort":"","workDir":"/root/orbit","appendSystemPrompt":"","workDirExists":true,"workDirIsGit":true}
-        """#.utf8))
+        """#) throws -> ConsoleModel {
+        let agent = try JSONDecoder().decode(Agent.self, from: Data(workspace.utf8))
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ScriptedCreateURLProtocol.self]
         let baseURL = URL(string: "https://orbit.test")!
@@ -118,6 +122,51 @@ final class NewSessionFirstMessageTests: XCTestCase {
         XCTAssertEqual(opened, ["S9"], "the session opens")
         XCTAssertNil(console.draftPendingBubble, "the bubble is the session's first message now")
         XCTAssertEqual(console.composerText, "")
+    }
+
+    func testAutoDisplaysTheRecommendedRunnerAndOnlyAnExplicitMachinePinsTheRequest() async throws {
+        let workspace = #"""
+        {"id":"a1","name":"Project","source":"GITHUB","runnerId":"primary","recommendedMachineId":"m2",
+         "machines":[{"id":"m1","runnerId":"primary","schedulingMode":"MANUAL"},
+                     {"id":"m2","runnerId":"recommended","schedulingMode":"AUTO"}]}
+        """#
+        ScriptedCreateURLProtocol.script([.answer(201, Self.made), .answer(201, Self.made), .answer(201, Self.made)])
+        let automatic = try draft(workspace)
+        XCTAssertEqual(automatic.runnerID, "recommended")
+        await send(automatic, "Use priority order")
+        XCTAssertNil(try XCTUnwrap(ScriptedCreateURLProtocol.creates.last)["assignedRunnerId"])
+
+        let manual = try draft(workspace)
+        manual.selectMachine("m1", runners: [])
+        XCTAssertEqual(manual.runnerID, "primary")
+        await send(manual, "Use the manual machine")
+        XCTAssertEqual(ScriptedCreateURLProtocol.creates.last?["assignedRunnerId"] as? String, "primary")
+
+        let reset = try draft(workspace)
+        reset.selectMachine("m1", runners: [])
+        reset.selectMachine(nil, runners: [])
+        XCTAssertEqual(reset.runnerID, "recommended")
+        await send(reset, "!pwd")
+        XCTAssertNil(try XCTUnwrap(ScriptedCreateURLProtocol.creates.last)["assignedRunnerId"])
+    }
+
+    func testADeletedLastMachineKeepsTheDraftAndAttachingOneAllowsAutoSend() async throws {
+        ScriptedCreateURLProtocol.script([.answer(201, Self.made)])
+        let console = try draft(#"{"id":"a1","name":"Project","source":"GITHUB","machines":[]}"#)
+        console.composerText = "Keep these words"
+        XCTAssertFalse(console.canSend)
+        await console.send()
+        XCTAssertTrue(ScriptedCreateURLProtocol.creates.isEmpty)
+        XCTAssertEqual(console.composerText, "Keep these words")
+        let workspace = try JSONDecoder().decode(Agent.self, from: Data(#"""
+        {"id":"a1","name":"Project","source":"GITHUB",
+         "machines":[{"id":"m1","runnerId":"r1","schedulingMode":"AUTO"}]}
+        """#.utf8))
+        console.updatePlacement(for: workspace, runners: [])
+        XCTAssertEqual(console.runnerID, "r1")
+        XCTAssertTrue(console.canSend)
+        await console.send()
+        XCTAssertNil(try XCTUnwrap(ScriptedCreateURLProtocol.creates.first)["assignedRunnerId"])
     }
 
     func testRefusedReadsNotSentAndSendStaysOffUntilItIsRetriedOrPutBack() async throws {

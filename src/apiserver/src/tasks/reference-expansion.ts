@@ -9,6 +9,7 @@ import { readProjectPanorama } from '../projects/project-panorama';
 import { runnerOs } from '../common/runner-platform';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
+import { multiMachineReads } from '../workspaces/workspace-machine';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
@@ -349,23 +350,21 @@ export class ReferenceExpansionService {
    * sessions are doing. Never its env, prompts or accounts: settings detail, and env may hold secrets.
    */
   private async describeWorkspace(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
-    const ws = await this.prisma.workspace.findFirst({
-      where: { id, ownerId, deletedAt: null },
-      select: {
-        id: true,
-        name: true,
-        workDir: true,
-        workDirExists: true,
-        workDirIsGit: true,
-        workDirFreeBytes: true,
-        enableWorktree: true,
-        model: true,
-        effort: true,
-        maxConcurrentTasks: true,
-        runnerId: true,
-        runner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS } },
-      },
-    });
+    const pool = multiMachineReads();
+    const runner = { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS } } as const;
+    const checkout = {
+      runnerId: true, runner, workDir: true, workDirExists: true, workDirIsGit: true, workDirFreeBytes: true,
+    } as const;
+    const where = { id, ownerId, deletedAt: null };
+    const summary = { id: true, name: true, enableWorktree: true, model: true, effort: true, maxConcurrentTasks: true } as const;
+    const ws = pool
+      ? await this.prisma.workspace.findFirst({ where, select: {
+        ...summary, machines: {
+          where: { deletedAt: null }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          select: { ...checkout, schedulingMode: true },
+        },
+      } })
+      : await this.prisma.workspace.findFirst({ where, select: { ...summary, ...checkout } });
     if (!ws) return null;
     const live = { workspaceId: id, deletedAt: null, finishedAt: null };
     const [byPhase, waiting, latest] = await Promise.all([
@@ -378,26 +377,25 @@ export class ReferenceExpansionService {
       }),
     ]);
     const count = (phase: string): number => byPhase.find((r) => r.phase === phase)?._count._all ?? 0;
-    const machine = ws.runner
-      ? `${ws.runner.displayName || ws.runner.name} · ${runnerIsOnline(ws.runner) ? 'online' : 'offline'}` +
-        (runnerId == null ? '' : ws.runnerId === runnerId ? ' (this runner)' : ' (not this runner)')
-      : 'none bound';
-    const dir = ws.workDir
-      ? [
-          ws.workDir,
-          ws.workDirExists === false ? 'missing' : null,
-          ws.workDirIsGit == null ? null : ws.workDirIsGit ? 'git' : 'not git',
-          ws.enableWorktree ? 'worktrees on' : null,
-          ws.workDirFreeBytes == null ? null : `${formatGb(ws.workDirFreeBytes)} free`,
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : 'none set';
+    const machines = 'machines' in ws ? ws.machines : [ws];
+    const locations = machines.flatMap(m => {
+      const name = m.runner
+        ? `${m.runner.displayName || m.runner.name} · ${runnerIsOnline(m.runner) ? 'online' : 'offline'}` +
+          (runnerId == null ? '' : m.runnerId === runnerId ? ' (this runner)' : ' (not this runner)')
+        : 'none bound';
+      const mode = 'schedulingMode' in m ? ` · ${m.schedulingMode.toLowerCase()}` : '';
+      const dir = m.workDir ? [
+        m.workDir, m.workDirExists === false ? 'missing' : null,
+        m.workDirIsGit == null ? null : m.workDirIsGit ? 'git' : 'not git',
+        ws.enableWorktree ? 'worktrees on' : null,
+        m.workDirFreeBytes == null ? null : `${formatGb(m.workDirFreeBytes)} free`,
+      ].filter(Boolean).join(' · ') : 'none set';
+      return [`  Machine     ${name}${mode}`, `  Directory   ${dir}`];
+    });
     return [
       `<referenced-workspace id="${uuidToBase62(ws.id)}">`,
       `  Name        ${ws.name}`,
-      `  Machine     ${machine}`,
-      `  Directory   ${dir}`,
+      ...(locations.length ? locations : ['  Machine     none bound']),
       `  Defaults    model ${ws.model ?? 'engine default'} · effort ${ws.effort ?? 'default'}` +
         ` · ${ws.maxConcurrentTasks == null ? 'no task cap' : `${ws.maxConcurrentTasks} concurrent tasks`}`,
       `  Sessions    ${count('RUNNING')} running, ${count('PENDING')} queued, ${waiting} waiting on the owner`,
@@ -412,6 +410,7 @@ export class ReferenceExpansionService {
    * runner build, slots in use, the workspaces on it, and its engines.
    */
   private async describeMachine(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
+    const pool = multiMachineReads();
     const r = await this.prisma.runner.findFirst({
       where: { id, ownerId },
       select: {
@@ -426,7 +425,7 @@ export class ReferenceExpansionService {
         capabilities: true,
         engines: true,
         // The names the owner sees: not the Drive-chat workspace's (visible-workspace.ts).
-        workspaces: { where: { ...VISIBLE_WORKSPACE }, select: { name: true }, orderBy: { name: 'asc' } },
+        ...(!pool && { workspaces: { where: VISIBLE_WORKSPACE, select: { name: true }, orderBy: { name: 'asc' as const } } }),
       },
     });
     if (!r) return null;
@@ -437,7 +436,11 @@ export class ReferenceExpansionService {
     const os = runnerOs(r.capabilities);
     const online = runnerIsOnline(r);
     const beat = runnerPresentAt(r)?.toISOString() ?? 'never';
-    const names = r.workspaces.map((w) => w.name);
+    const workspaces = pool ? await this.prisma.workspace.findMany({
+      where: { ownerId, ...VISIBLE_WORKSPACE, machines: { some: { runnerId: id, deletedAt: null } } },
+      select: { name: true }, orderBy: { name: 'asc' },
+    }) : r.workspaces;
+    const names = workspaces.map(w => w.name);
     const engines = (sanitizeRunnerEngines(r.engines) ?? [])
       .map((e) => `${e.engine}${e.version ? ` ${e.version}` : ''}${e.auth === 'no' ? ' (signed out)' : ''}`)
       .join(', ');

@@ -1,3 +1,4 @@
+import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-machine';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { AgentProvider, toUuid } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
@@ -71,13 +72,14 @@ export async function workspaceProviderView(
   if (!workspace) {
     throw refusal(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', `No workspace named or with id "${named}" in this account.`);
   }
-  const runner = workspace.runnerId
+  const runnerId = multiMachineReads() ? (await primaryAutoMachine(db, workspace.id))?.runnerId : workspace.runnerId;
+  const runner = runnerId
     ? await db.runner.findFirst({
-      where: { id: workspace.runnerId, ownerId: args.ownerId },
+      where: { id: runnerId, ownerId: args.ownerId },
       select: { name: true, displayName: true, status: true, ...RUNNER_BEATS },
     })
     : null;
-  if (!workspace.runnerId || !runner) {
+  if (!runnerId || !runner) {
     throw refusal(HttpStatus.CONFLICT, 'WORKSPACE_HAS_NO_RUNNER', `${workspace.name} has no runner, so nothing can run there.`);
   }
   const runnerName = runner.displayName || runner.name;
@@ -85,7 +87,7 @@ export async function workspaceProviderView(
   const input = await subagentRouteInput(db, {
     ownerId: args.ownerId,
     workspaceId: workspace.id,
-    runnerId: workspace.runnerId,
+    runnerId,
     // Nothing is routed here: only the reads and the pair checks of the input are used.
     dto: { toolUseId: '', type: 'general', definitionSource: 'builtin' },
     parent: { engine: seed.engine ?? seed.provider, provider: seed.provider, model: '', effort: null },

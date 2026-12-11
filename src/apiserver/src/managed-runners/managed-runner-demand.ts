@@ -60,12 +60,14 @@ const COMING_BACK: ReadonlySet<ManagedRunnerManagementState> = new Set([
 ]);
 
 /** FAILED, retryable, with its next automatic try recorded (managed-runner-manager.ts `fail`): it comes back by itself. */
-function slowRetryScheduled(mapping: ManagedRunner): boolean {
+type DemandMapping = Pick<ManagedRunner, 'managementState' | 'nextAttemptAt' | 'lastError'>;
+
+function slowRetryScheduled(mapping: DemandMapping): boolean {
   return mapping.managementState === 'FAILED' && mapping.nextAttemptAt !== null
     && (mapping.lastError as { retryable?: unknown } | null)?.retryable === true;
 }
 
-export function demandAnswer(mapping: ManagedRunner): ManagedRunnerDemandAnswer {
+export function demandAnswer(mapping: DemandMapping): ManagedRunnerDemandAnswer {
   const reason = mapping.lastError as ManagedRunnerReason | null;
   return {
     managed: true,
