@@ -1,5 +1,6 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -147,9 +148,12 @@ object StartReceipt {
 
     fun count(confirmation: JsonObject) = confirmation.objects("criteriaMaterial").size
 
+    /** Whether this confirmation record started the project (`startedWith != null`), vs a later re-confirmation. */
+    fun isStart(confirmation: JsonObject) = confirmation.obj("startedWith") != null
+
     /** A start says it started the project; any other confirmation says what it confirmed (OrbitKit `receiptLine`). */
     fun line(confirmation: JsonObject): String =
-        if (confirmation.obj("startedWith") != null) CardPreviews.startedLine(count(confirmation))
+        if (isStart(confirmation)) CardPreviews.startedLine(count(confirmation))
         else CardPreviews.reconfirmedLine(count(confirmation), confirmation.obj("changes"))
 
     /** "by you at 11/16 23:45"; "by you" where the moment cannot be read (OrbitKit `receiptStamp`). */
@@ -197,6 +201,11 @@ data class ProjectStarted(val by: String, val projectId: String, val projectTitl
             (s["mergeCheckCommand"].let { it == null || it is JsonNull || (it as? JsonPrimitive)?.isString == true })
 
         private fun count(value: JsonElement?) = (value as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it >= 0 }
+
+        /** The project id of a `CONFIRMATION` project-start user turn, or null for any other turn. */
+        fun confirmationProject(event: RunEvent): String? =
+            event.fields.obj("projectStarted")?.takeIf { event.type == "user" }?.let(::parse)
+                ?.takeIf { it.by == "CONFIRMATION" }?.projectId
     }
 }
 

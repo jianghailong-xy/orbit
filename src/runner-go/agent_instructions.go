@@ -238,7 +238,7 @@ const orbitProgressInstructions = "When this task's position changes -- a new ph
 // do on every turn rather than something to do rarely, and that is still why the two differ.
 const (
 	orbitProjectProposeInstructions = "Most newly discovered work is one task: record it and move on. When you have already worked out a plan for it and " +
-		"that plan comes to 4 or more steps that depend on one another, or the work plainly needs several agents on different " +
+		"that plan comes to 3 or more steps that depend on one another, or the work plainly needs several agents on different " +
 		"parts of it over days, you may propose recording it as an Orbit Project instead -- say why in a sentence or two, then " +
 		"call project_create from this same session so the conversation becomes its coordinator; do not switch or open a " +
 		"session for it. Its confirmation card is the user's answer: if they decline, a task is the right record, and do not " +
@@ -423,7 +423,7 @@ var orbitCLIAllowlistExclusions = map[string]orbitCLIAllowlistExclusion{
 	"register":      {allowlistHumanOnly, "registers this machine as a runner, approved in a person's browser"},
 	"unregister":    {allowlistHumanOnly, "deletes this runner and its local config"},
 	"token":         {allowlistHumanOnly, "mints, lists and revokes credentials for headless processes: a credential is the owner's to hand out"},
-	"resume":        {allowlistHumanOnly, "reopens a session in the interactive Orbit terminal client"},
+	"resume":        {allowlistHumanOnly, "reopens a session interactively in the engine's CLI"},
 	"host":          {allowlistHumanOnly, "sets the machine up for runners, as root, once per host"},
 	"upgrade":       {allowlistHumanOnly, "force-reinstalls the runner binary the session itself runs on"},
 	"run":           {allowlistHeadlessOnly, "the runner loop: the service manager starts it"},

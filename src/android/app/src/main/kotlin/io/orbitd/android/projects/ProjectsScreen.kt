@@ -47,10 +47,15 @@ import io.orbitd.android.cards.ProjectReopenCard
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.landing.LandingPolicyCopy
+import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectLandingPolicy
+import io.orbitd.android.core.landing.ProjectOpenItemLandings
 import io.orbitd.android.core.net.ApiError
+import io.orbitd.android.directory.ProjectMergeSlot
+import io.orbitd.android.directory.ProjectMergeTakeover
 import io.orbitd.android.navigation.*
 import io.orbitd.android.cards.CardFocus
+import io.orbitd.android.reader.InlineLandingCandidateCard
 import io.orbitd.android.reader.LandingFix
 import io.orbitd.android.reader.LandingFixWindowCopy
 import io.orbitd.android.realtime.PagePoll
@@ -236,6 +241,7 @@ internal class ProjectPageState {
     var integration by mutableStateOf<JsonObject?>(null)
     var integrationReadFailed by mutableStateOf(false)
     var landingPolicy by mutableStateOf<ProjectLandingPolicy?>(null)
+    var activeCandidate by mutableStateOf<ProjectLandingCandidate?>(null)
     var openItems by mutableStateOf<JsonObject?>(null)
     /** A failed first read must not leave the Open items sheet spinning or claim there are none. */
     var openItemsUnread by mutableStateOf(false)
@@ -312,6 +318,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 val panorama = async { runCatching { api.panorama(id) }.getOrNull() }
                 val integration = async { runCatching { api.integration(id) }.getOrNull() }
                 val landingPolicy = async { runCatching { api.landingPolicy(id) }.getOrNull() }
+                val activeLandings = async { runCatching { api.landings(id, state = "active") }.getOrNull() }
                 val openItems = async { runCatching { api.openItems(id) }.getOrNull() }
                 val coordinator = async { runCatching { api.coordinator(id) }.getOrNull() }
                 val graph = async { if (refreshGraph) runCatching { api.graph(id) }.getOrNull() else null }
@@ -329,6 +336,10 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                     if (view != null) state.integration = view
                 }
                 landingPolicy.await()?.let { state.landingPolicy = it }
+                activeLandings.await()?.let { res ->
+                    state.activeCandidate = res.activeCandidate
+                    if (state.landingPolicy == null && res.landingPolicy != null) state.landingPolicy = res.landingPolicy
+                }
                 openItems.await().let { if (it != null) { state.openItems = it; state.openItemsUnread = false } else state.openItemsUnread = state.openItems == null }
                 coordinator.await()?.let { state.coordinator = it }
                 graph.await()?.let { state.graph = it }
@@ -344,6 +355,17 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS, id,
         inFlightMs = { if (ProjectPage.landingInFlight(state.integration)) DETAIL_IN_FLIGHT_MS else null }) {
         load(refreshGraph = state.graph == null || !ProjectPage.landingInFlight(state.integration))
+    }
+    // Poll GET /projects/:id/landings?state=active at 4s only while an active candidate or integration job is in flight.
+    PagePoll(app, handle, PagePolls.PROJECT_EVENTS, id,
+        inFlightMs = { if (ProjectMergeTakeover.shouldFastPoll(state.integration, state.activeCandidate)) 4_000L else null },
+        initialRead = false) {
+        try {
+            val res = api.landings(id, state = "active")
+            state.activeCandidate = res.activeCandidate
+            res.landingPolicy?.let { state.landingPolicy = it }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { }
     }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = Instant.now() } }
     LaunchedEffect(state.copied) { if (state.copied != null) { delay(2500); state.copied = null } }
@@ -452,7 +474,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         val owners = row.text("assignee") != "COORDINATOR"
         val card = when {
             !owners -> null
-            row.text("kind") == "PROMOTION_APPROVAL" -> "promotion:${row.text("promotionId").orEmpty()}"
+            row.text("kind") == "PROMOTION_APPROVAL" -> ProjectOpenItemLandings.landingCandidateId(row)?.let(CardFocus::landing)
+                ?: "promotion:${row.text("promotionId").orEmpty()}"
             else -> row.text("itemId")?.let { "item:$it" }
         }
         when (action) {
@@ -517,6 +540,50 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             }
         }) }
         openItemsAttention(state, doc, enabled, openSheet = { dialog = ProjectDialog.OpenItems }, startOwn = { dialog = ProjectDialog.Start })
+        val activeMergeSlot = ProjectMergeTakeover.resolve(
+            candidates = listOfNotNull(state.activeCandidate),
+            landingPolicy = state.landingPolicy,
+            promotion = null,
+            integration = state.integration,
+        )
+        if (activeMergeSlot is ProjectMergeSlot.ActiveCandidate) {
+            item(key = "merge") {
+                Box(Modifier.padding(top = 8.dp).testTag("project-merge-candidate")) {
+                    InlineLandingCandidateCard(
+                        candidate = activeMergeSlot.candidate,
+                        onOpenSession = { sessionId -> open(OrbitRoute(Destination.SESSION, sessionId)) },
+                        onApprove = { cand ->
+                            try {
+                                val updated = api.approveLandingCandidate(id, cand.id, cand.candidateTreeSha.orEmpty(), cand.policyRevision)
+                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                                scope.launch { load(refreshGraph = false) }
+                                null
+                            } catch (cancel: CancellationException) { throw cancel }
+                            catch (err: Exception) { failureReason(err) }
+                        },
+                        onDecline = { cand ->
+                            try {
+                                val updated = api.declineLandingCandidate(id, cand.id)
+                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                                scope.launch { load(refreshGraph = false) }
+                                null
+                            } catch (cancel: CancellationException) { throw cancel }
+                            catch (err: Exception) { failureReason(err) }
+                        },
+                        onCancel = { cand ->
+                            try {
+                                val updated = api.cancelLandingCandidate(id, cand.id)
+                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                                scope.launch { load(refreshGraph = false) }
+                                null
+                            } catch (cancel: CancellationException) { throw cancel }
+                            catch (err: Exception) { failureReason(err) }
+                        },
+                        now = now,
+                    )
+                }
+            }
+        }
         overviewSection(state, doc, openTask)
         coordinatorSection(state, doc, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
             if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
@@ -527,7 +594,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
                 // Read at the press: a merge still live asks before the agent takes over. One that cannot be read asks too.
                 mergeLive = {
-                    try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
+                    if (ProjectMergeTakeover.skipLegacyMergePolling(state.landingPolicy)) state.activeCandidate != null
+                    else try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
                 },
                 updateLandingPolicy = { body ->
                     attempt("${LandingPolicyCopy.notSaved} — ") {

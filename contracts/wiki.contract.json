@@ -37,7 +37,7 @@
     "verificationTrail": "wiki_changeset_op.verification_duplicate_of names the entry a duplicate verdict pointed at, and is the one in-wiki pointer with no foreign key: it is part of the verdict's trail (reviewModes.verification.trail), which outlives the entry it named the way a history reference outlives its record. A cascade from that entry would delete the op, and with it the trail; a SET NULL would rewrite what the verifier said.",
     "answersChallenge": "wiki_changeset_op.answers_challenge names the challenge op an amend, retire, or supersede answers (reviewModes.challenge), and carries no foreign key for the same reason verification_duplicate_of carries none: it is part of what the op said, which outlives the op it names. wiki_changeset_op.answered_by says who closed a challenge — owner, agent or research — and is NULL on every row recorded before 0488 and on every answer given in Review, which read as the owner's.",
     "answersChallengeMigration": "src/apiserver/prisma/migrations/0488_wiki_op_answers_challenge/migration.sql",
-    "reversibleLifecycleMigration": "src/apiserver/prisma/migrations/2274_wiki_reversible_lifecycle_checks/migration.sql",
+    "reversibleLifecycleMigration": "src/apiserver/prisma/migrations/2275_wiki_reversible_lifecycle_checks/migration.sql",
     "singleWriter": "wiki_entry.status, trust, challenged and unsupported are written only by WikiService.applyOp and WikiService.recomputeFlags, and db-write-inventory registers those two writers and no other.",
     "appendOnly": "wiki_entry_revision is only ever inserted. A revision is never updated; a change is a new revision.",
     "search": {

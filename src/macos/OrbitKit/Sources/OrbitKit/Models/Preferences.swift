@@ -62,6 +62,9 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// Settings › Sandboxes (docs/sandbox-design.md §9): whether agents may create and wake Orbit Cloud
     /// sandboxes for this account. Absent means on; only opting out is ever written. Tolerant like the switches above.
     public let sandboxesEnabled: Bool?
+    /// Settings › Orchestration (`cardFreeTaskCreates`): how many tasks a session may file without a
+    /// confirmation card (0–50; absent reads as the server's default, 8). Tolerant like the switches above.
+    public let cardFreeTaskCreates: Int?
 
     /// Whether smart model selection is on for this account — on unless explicitly turned off.
     public var smartModelSelection: Bool { modelRouting != false }
@@ -71,11 +74,16 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     public var showRecaps: Bool { recaps != false }
     /// Whether Orbit Cloud sandboxes are on for this account — on unless explicitly turned off.
     public var sandboxesOn: Bool { sandboxesEnabled != false }
+    /// Effective card-free task creation allowance (0–50, defaulting to 8 when absent or out of range).
+    public var cardFreeTaskAllowance: Int {
+        guard let value = cardFreeTaskCreates, (0...50).contains(value) else { return 8 }
+        return value
+    }
 
     private enum CodingKeys: String, CodingKey {
         case theme, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
-        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled
+        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled, cardFreeTaskCreates
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,6 +106,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         promptOptimizer = (try? c.decodeIfPresent(Bool.self, forKey: .promptOptimizer)) ?? nil
         optimizeFor = (try? c.decodeIfPresent(String.self, forKey: .optimizeFor)) ?? nil
         sandboxesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sandboxesEnabled)) ?? nil
+        cardFreeTaskCreates = (try? c.decodeIfPresent(Int.self, forKey: .cardFreeTaskCreates)) ?? nil
     }
 }
 
@@ -142,6 +151,8 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var optimizeFor: String?
     /// Settings › Sandboxes' switch.
     public var sandboxesEnabled: Bool?
+    /// Settings › Orchestration: tasks a session files without asking (0–50).
+    public var cardFreeTaskCreates: Int?
     public init(theme: String? = nil, defaultModel: String? = nil,
                 defaultPermissionMode: String? = nil,
                 defaultEffort: String? = nil, enableOrchestration: Bool? = nil,
@@ -151,10 +162,12 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
                 translationAgentLanguage: String? = nil,
                 translationBilingual: Bool? = nil,
                 subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil,
-                optimizeFor: String? = nil, sandboxesEnabled: Bool? = nil) {
+                optimizeFor: String? = nil, sandboxesEnabled: Bool? = nil,
+                cardFreeTaskCreates: Int? = nil) {
         self.promptOptimizer = promptOptimizer
         self.optimizeFor = optimizeFor
         self.sandboxesEnabled = sandboxesEnabled
+        self.cardFreeTaskCreates = cardFreeTaskCreates
         self.theme = theme
         self.defaultModel = defaultModel
         self.defaultPermissionMode = defaultPermissionMode

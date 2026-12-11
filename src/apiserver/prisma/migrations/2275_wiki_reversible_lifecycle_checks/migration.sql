@@ -23,8 +23,9 @@
 --
 -- NUMBERING, RE-RUNNABILITY
 -- -------------------------
--- 2274: 2273 (`2273_managed_runner_volume_initialized_at`) was the highest number on origin/main
--- and this branch when written. Every statement can run twice: each CHECK is dropped IF EXISTS
+-- 2275: 2274 was claimed on origin/main by `2274_landing_candidate_single_active`, so this branch's
+-- migration (written as 2274) takes the next free number. 2273 was the highest number on origin/main
+-- and this branch before that. Every statement can run twice: each CHECK is dropped IF EXISTS
 -- before it is added again.
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 

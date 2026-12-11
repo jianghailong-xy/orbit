@@ -30,12 +30,11 @@ export const RUNNER_JOB_STATES_SQL = Prisma.raw(`(${RUNNER_JOB_STATES.map((state
 
 /**
  * The non-terminal states in which an Agent-First Landing `ProjectLandingCandidate` is live
- * (docs/design/agent-first-landing.md §7.2, §12 Phase 1). Every project/landing reader that asks
- * whether work is still moving or awaiting owner approval queries `project_landing_candidate` with
- * this list so no phase (`PLANNING`, `VERIFYING` agent checks, `JUDGING`, `AWAITING_OWNER`,
- * `LANDING`, `PULL_REQUEST`) is invisible when no `ProjectIntegrationJob` is queued/running.
+ * (docs/design/agent-first-landing.md §7.2, §12 Phase 1), including `AWAITING_OWNER`.
+ * Used by single-active-candidate enforcement, `GET /projects/:id/landings?state=active`,
+ * and readers that ask whether a project has any unsettled landing candidate.
  */
-export const IN_FLIGHT_CANDIDATE_STATES = [
+export const LIVE_CANDIDATE_STATES = [
   'PREPARING',
   'PLANNING',
   'VERIFYING',
@@ -44,13 +43,43 @@ export const IN_FLIGHT_CANDIDATE_STATES = [
   'LANDING',
   'PULL_REQUEST',
 ] as const;
-export type InFlightCandidateState = (typeof IN_FLIGHT_CANDIDATE_STATES)[number];
+export type LiveCandidateState = (typeof LIVE_CANDIDATE_STATES)[number];
 
-export function isInFlightCandidateState(state: string): state is InFlightCandidateState {
-  return (IN_FLIGHT_CANDIDATE_STATES as readonly string[]).includes(state);
+export function isLiveCandidateState(state: string): state is LiveCandidateState {
+  return (LIVE_CANDIDATE_STATES as readonly string[]).includes(state);
 }
 
-/** The same list for raw SQL: `plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}`. */
-export const IN_FLIGHT_CANDIDATE_STATES_SQL = Prisma.raw(
-  `(${IN_FLIGHT_CANDIDATE_STATES.map((state) => `'${state}'`).join(', ')})`,
+/** The same list for raw SQL: `plc."state" IN ${LIVE_CANDIDATE_STATES_SQL}`. */
+export const LIVE_CANDIDATE_STATES_SQL = Prisma.raw(
+  `(${LIVE_CANDIDATE_STATES.map((state) => `'${state}'`).join(', ')})`,
 );
+
+/**
+ * The non-terminal candidate states in which work is actively moving (excludes `AWAITING_OWNER`).
+ * `activeJobCount` / `integratingCount` / synthesized `inFlight` count ONLY these states so
+ * `AWAITING_OWNER` never renders a false spinner.
+ */
+export const MOVING_CANDIDATE_STATES = [
+  'PREPARING',
+  'PLANNING',
+  'VERIFYING',
+  'JUDGING',
+  'LANDING',
+  'PULL_REQUEST',
+] as const;
+export type MovingCandidateState = (typeof MOVING_CANDIDATE_STATES)[number];
+
+export function isMovingCandidateState(state: string): state is MovingCandidateState {
+  return (MOVING_CANDIDATE_STATES as readonly string[]).includes(state);
+}
+
+/** The same list for raw SQL: `plc."state" IN ${MOVING_CANDIDATE_STATES_SQL}`. */
+export const MOVING_CANDIDATE_STATES_SQL = Prisma.raw(
+  `(${MOVING_CANDIDATE_STATES.map((state) => `'${state}'`).join(', ')})`,
+);
+
+/** Backwards-compatible aliases for `LIVE_CANDIDATE_STATES` (includes `AWAITING_OWNER`). */
+export const IN_FLIGHT_CANDIDATE_STATES = LIVE_CANDIDATE_STATES;
+export type InFlightCandidateState = LiveCandidateState;
+export const isInFlightCandidateState = isLiveCandidateState;
+export const IN_FLIGHT_CANDIDATE_STATES_SQL = LIVE_CANDIDATE_STATES_SQL;

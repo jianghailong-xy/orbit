@@ -78,10 +78,11 @@ internal object ExchangeFold {
         return out
     }
 
-    /** A turn that asks the reader something, or went wrong, stays in view whatever opened it. */
+    /** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
     private fun needsReader(turn: List<TranscriptRow>) = turn.flatMap { listOf(it) + it.steps }.any { row ->
+        val toolName = row.event.fields.string("name") ?: row.event.fields.string("toolName")
         row.event.type in setOf("error", "auth_error", MainCheckout.ROW_CARD) ||
-            row.event.type == "tool_use" && asksTheOwner.containsMatchIn(row.event.fields.string("name") ?: row.event.fields.string("toolName").orEmpty())
+            row.event.type == "tool_use" && (asksTheOwner.containsMatchIn(toolName.orEmpty()) || InlineLandingCalls.isSubmitCandidateTool(toolName))
     }
 
     /** The type of a row that folds exchanges: no `user` row, so the sticky bar never names it as a question. */

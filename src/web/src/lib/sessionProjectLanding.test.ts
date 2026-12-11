@@ -174,3 +174,108 @@ describe('the project row, from a server that derives the claim’s liveness', (
     expect(sessionProjectLandingLine(old, NOW)).toEqual({ text: 'Landing · no report for 11m · 4m · P5', tone: 'queued' });
   });
 });
+
+describe('Agent-First Landing activeCandidate stages, quiet warning, and uncoordinated needsYou', () => {
+  const candidate = (
+    over: Partial<NonNullable<ProjectListIntegration['activeCandidate']>> = {},
+  ): NonNullable<ProjectListIntegration['activeCandidate']> => ({
+    candidateId: 'cand-1',
+    state: 'PREPARING',
+    upstreamRef: 'main',
+    taskCount: 2,
+    startedAt: ago(4),
+    stepProgress: null,
+    quiet: false,
+    quietSeconds: null,
+    ...over,
+  });
+
+  it('formats every moving activeCandidate stage and tone', () => {
+    expect(sessionProjectLandingLine(integration({
+      inFlight: { taskTitle: null, kind: 'PREPARE_CANDIDATE', phase: 'REBASE', state: 'RUNNING', startedAt: ago(2), heartbeatAt: ago(0) },
+      activeCandidate: candidate({ state: 'PREPARING', startedAt: ago(2) }),
+    }), NOW)).toEqual({ text: 'Merge check · preparing · 2m', tone: 'running' });
+
+    expect(sessionProjectLandingLine(integration({
+      inFlight: { taskTitle: null, kind: 'PREPARE_CANDIDATE', phase: null, state: 'QUEUED', startedAt: ago(2), heartbeatAt: null },
+      activeCandidate: candidate({ state: 'PREPARING', startedAt: ago(2) }),
+    }), NOW)).toEqual({ text: 'Merge check · preparing · 2m', tone: 'queued' });
+
+    expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'PLANNING', startedAt: ago(3) }),
+    }), NOW)).toEqual({ text: 'Merge check · planning · 3m', tone: 'running' });
+
+    expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'VERIFYING', startedAt: ago(5), stepProgress: { completed: 1, total: 3 } }),
+    }), NOW)).toEqual({ text: 'Merge check · verifying (1/3) · 5m', tone: 'running' });
+
+    expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'VERIFYING', startedAt: ago(5), stepProgress: null }),
+    }), NOW)).toEqual({ text: 'Merge check · verifying · 5m', tone: 'running' });
+
+    expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'JUDGING', startedAt: ago(6) }),
+    }), NOW)).toEqual({ text: 'Merge check · reviewing results · 6m', tone: 'running' });
+
+    expect(sessionProjectLandingLine(integration({
+      inFlight: { taskTitle: null, kind: 'LAND_CANDIDATE', phase: 'PUSH', state: 'RUNNING', startedAt: ago(1), heartbeatAt: ago(0) },
+      activeCandidate: candidate({ state: 'LANDING', upstreamRef: 'master', startedAt: ago(1) }),
+    }), NOW)).toEqual({ text: 'Merge to master · landing · 1m', tone: 'running' });
+
+    expect(sessionProjectLandingLine(integration({
+      inFlight: { taskTitle: null, kind: 'LAND_CANDIDATE', phase: null, state: 'QUEUED', startedAt: ago(1), heartbeatAt: null },
+      activeCandidate: candidate({ state: 'LANDING', upstreamRef: 'main', startedAt: ago(1) }),
+    }), NOW)).toEqual({ text: 'Merge to main · landing · 1m', tone: 'queued' });
+
+    expect(sessionProjectLandingLine(integration({
+      inFlight: {
+        taskTitle: null,
+        kind: 'LAND_CANDIDATE',
+        phase: null,
+        state: 'PULL_REQUEST',
+        startedAt: ago(7),
+        heartbeatAt: null,
+        pullRequest: { number: 42, url: 'https://github.com/org/repo/pull/42', headBranch: 'orbit/pr-42', baseBranch: 'main', state: 'OPEN', openedAt: ago(7), mergedAt: null, closedAt: null, lastSyncedAt: ago(1), headSha: 'abc1234' },
+      },
+      activeCandidate: candidate({ state: 'PULL_REQUEST', upstreamRef: 'main', startedAt: ago(7) }),
+    }), NOW)).toEqual({ text: 'Merge to main · awaiting PR #42 · 7m', tone: 'queued' });
+  });
+
+  it('shows warning-tone no progress for Xm when quiet === true without lighting needsYou', () => {
+    const row = lineOf([coordinator()], project({
+      integration: integration({
+        activeCandidate: candidate({ state: 'VERIFYING', quiet: true, quietSeconds: 18 * 60 }),
+      }),
+    }));
+    expect(row.line).toEqual({ text: 'Merge check · no progress for 18m', tone: 'warning' });
+    expect(row.needsYou).toBe(false);
+    expect(row.indicator).toBeNull();
+  });
+
+  it('surfaces AWAITING_OWNER via attention.ownerItems approval line with amber dot and no spinner, even without an open coordinator', () => {
+    expect(sessionProjectLandingLine(integration({
+      activeJobCount: 0,
+      inFlight: undefined,
+      activeCandidate: candidate({ state: 'AWAITING_OWNER' }),
+    }), NOW)).toBeNull();
+
+    const worker: Row = { ...coordinator(), id: 'worker-1', projectMembership: membership('TASK') };
+    const row = lineOf([worker], project({
+      mainBranch: 'main',
+      integration: integration({
+        activeJobCount: 0,
+        inFlight: undefined,
+        activeCandidate: candidate({ state: 'AWAITING_OWNER' }),
+      }),
+      attention: {
+        ownerItems: [{ kind: 'PROMOTION_APPROVAL', count: 1, oldestWaitingSince: ago(4) }],
+        startRequest: null,
+      },
+    }));
+    expect(row.coordinator).toBeNull();
+    expect(row.needsYou).toBe(true);
+    expect(row.indicator).toBe('needs-you');
+    expect(row.line).toEqual({ text: 'Approve merge to main', tone: 'approval' });
+    expect(row.target).toEqual({ kind: 'project', id: 'p1' });
+  });
+});

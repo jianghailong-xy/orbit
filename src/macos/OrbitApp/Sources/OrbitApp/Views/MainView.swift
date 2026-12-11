@@ -884,7 +884,6 @@ struct SectionSidebar: View {
         return VStack(alignment: .leading, spacing: 4) {
             Label {
                 Text(MachineSetupCopy.setupTitle(machine: machine.name))
-                    .fontWeight(machine.isManaged ? .semibold : nil)
                     .foregroundStyle(ink)
             } icon: {
                 Image(systemName: machine.isManaged ? "cloud" : "folder.badge.plus")

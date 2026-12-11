@@ -6823,6 +6823,15 @@ final class ConsoleModel {
         CoordinatorQuestions.held(drawn: decisionCards, read: openItems)
     }
 
+    /// The project's recorded start confirmation (`startedWith != nil`), handed down to
+    /// `ProjectStartedCardView` so the start turn folds `What this confirmed · N criteria` inline.
+    var startConfirmation: StartConfirmationContext? {
+        guard let projectID,
+              let confirmed = acceptanceConfirmation?.confirmation,
+              confirmed.startedWith != nil else { return nil }
+        return StartConfirmationContext(projectId: projectID, confirmation: confirmed)
+    }
+
     /// The words the turn of this conversation that handed one question's answer to its coordinator
     /// told it (`OwnerAnswer.handover`) — folded at the foot of that question's sheet. Nil where no
     /// turn here did.

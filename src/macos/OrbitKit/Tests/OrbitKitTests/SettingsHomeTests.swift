@@ -13,14 +13,16 @@ final class SettingsHomeTests: XCTestCase {
     // MARK: - The list
 
     /// The web Settings nav's groups and rows (`settingsIndex.ts`, `SettingsLayout.tsx`): Personal, then
-    /// Machines — up to second, what a person opens Settings for most (owner, 2026-11-25) — then
-    /// Integrations, then Providers; the pages the app has no page for left out.
+    /// Resources (Storage and Sandboxes), then Machines, then Integrations, then Providers; the pages the
+    /// app has no page for left out.
     func testTheGroupsReadAsTheWebsNavDoes() {
-        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .machines, .integrations, .providers])
+        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .resources, .machines, .integrations, .providers])
         // Providers has no header: its one row says that name. Machines' rows are the machines.
-        XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header), ["Personal", "Machines", "Integrations", nil])
+        XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header),
+                       ["Personal", "Resources", "Machines", "Integrations", nil])
         XCTAssertEqual(SettingsHome.rows(.personal),
-                       [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks, .accessTokens])
+                       [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens])
+        XCTAssertEqual(SettingsHome.rows(.resources), [.storage, .sandboxes])
         // Integrations, as the web's settings nav groups it: GitHub's page (docs/github-workspace-design.md §8).
         XCTAssertEqual(SettingsHome.rows(.integrations), [.github])
         XCTAssertEqual(SettingsHome.page(.github), .github)

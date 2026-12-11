@@ -1,7 +1,8 @@
 import { useEffect, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ProjectPromotionView } from '@orbit/shared';
+import type { ProjectLandingCandidateDto, ProjectLandingPolicyDto, ProjectPromotionView } from '@orbit/shared';
 import { api } from '../api';
+import { CandidateReceiptCard } from './CandidateReceiptCard';
 import { Dialog } from './ui/Dialog';
 import {
   LandingHead,
@@ -51,6 +52,12 @@ import {
   recheckPromotion,
 } from '../lib/projectMerge';
 import { projectIntegrationQuery, projectOpenItemsQuery, projectPromotionQuery } from '../lib/queries';
+import {
+  activeLandingsPollInterval,
+  isCandidateTerminal,
+  projectActiveLandingsQuery,
+  projectLandingPolicyQuery,
+} from '../lib/landingPolicy';
 import { integrationInFlight, pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
 import { mainBranchName } from '../lib/projectStart';
 import { ago } from '../lib/watches';
@@ -76,23 +83,127 @@ function MergeGlyph({ size = 14 }: { size?: number }): JSX.Element {
   );
 }
 
+type MergeSlotResolution =
+  | { kind: 'candidate'; candidate: ProjectLandingCandidateDto }
+  | { kind: 'empty' }
+  | { kind: 'legacy' };
+
+/**
+ * Single-slot Project Merge takeover shared by `ProjectMergeStrip` and `ProjectsPage`
+ * (`<ProjectPageBlock name="promotion">`):
+ *  1. Active (non-terminal) `ProjectLandingCandidate` -> render `CandidateReceiptCard`.
+ *  2. Sealed Landing Policy (`landingPolicy?.confirmedAt != null`) with no active candidate ->
+ *     render nothing and do NOT poll legacy `GET /projects/:id/merge`.
+ *  3. Otherwise -> preserve existing legacy `ProjectMergeStrip` / `ProjectPromotionCard`.
+ */
+function useProjectMergeSlot(projectId: string | null | undefined): MergeSlotResolution {
+  const qc = useQueryClient();
+  const enabled = Boolean(projectId);
+  const integration = useProjectIntegration(projectId ?? '', enabled);
+  const activeLandings = useQuery({
+    ...projectActiveLandingsQuery(projectId ?? ''),
+    enabled,
+    refetchIntervalInBackground: false,
+    refetchInterval: (q) => activeLandingsPollInterval(integration.data, q.state.data),
+  });
+  if (!projectId) return { kind: 'empty' };
+
+  const activeCandidate =
+    (activeLandings.data?.candidates ?? []).find((candidate) => !isCandidateTerminal(candidate.state)) ?? null;
+  if (activeCandidate) {
+    return { kind: 'candidate', candidate: activeCandidate };
+  }
+
+  const cachedPolicy = qc.getQueryData<ProjectLandingPolicyDto>(projectLandingPolicyQuery(projectId).queryKey);
+  const sealedLandingPolicy =
+    (activeLandings.data?.landingPolicy?.confirmedAt ?? cachedPolicy?.confirmedAt ?? null) != null;
+  if (sealedLandingPolicy) {
+    return { kind: 'empty' };
+  }
+
+  // Wait for activeLandings before mounting legacy /merge so a sealed Agent-First project never
+  // polls GET /projects/:id/merge, while allowing pre-seeded legacy promotion cache (e.g. SSR tests).
+  const hasLegacyPromotionCache =
+    qc.getQueryData(projectPromotionQuery(projectId).queryKey) !== undefined;
+  if (activeLandings.isPending && !hasLegacyPromotionCache) {
+    return { kind: 'empty' };
+  }
+
+  return { kind: 'legacy' };
+}
+
+/**
+ * Project Detail Page `<ProjectPageBlock name="promotion">` single-slot merge takeover:
+ * renders `CandidateReceiptCard` when an active candidate exists, nothing when settled on a
+ * sealed Agent-First project (without polling legacy `/merge`), and legacy `<ProjectPromotion>`
+ * otherwise.
+ */
+export function ProjectPromotionSlot({
+  projectId,
+  onOpenSession,
+}: {
+  projectId: string | null | undefined;
+  onOpenSession?: (sessionId: string) => void;
+}): JSX.Element | null {
+  const slot = useProjectMergeSlot(projectId);
+  if (!projectId || slot.kind === 'empty') return null;
+  if (slot.kind === 'candidate') {
+    return (
+      <div id="promotion" className="project-promotion-candidate-slot" data-candidate-slot="true">
+        <CandidateReceiptCard
+          candidate={slot.candidate}
+          projectId={projectId}
+          variant="inline"
+          onOpenSession={onOpenSession}
+        />
+      </div>
+    );
+  }
+  return <ProjectPromotion projectId={projectId} />;
+}
+
 /**
  * The merge into main on the project's sessions view, in the list under the progress card (owner
  * decisions 2026-10-06; mocks in docs/mocks/project-merge-sessions-page and
  * docs/mocks/project-sessions-page-web). One card at four moments: the merge check running, the
  * candidate asking, merging, or blocked — and nothing at all otherwise.
  *
- * Its presses are the card's own doors (`decidePromotion`), and Details opens the whole card — the
- * one the project page draws — for anyone who wants every row before pressing. It claims no
- * keyboard chord: ⌘/Ctrl+Enter stays with the card the reader opened.
+ * On Agent-First Landing projects, takes over this single slot with `CandidateReceiptCard` while
+ * an active candidate exists, and renders nothing (without polling legacy `/merge`) when settled.
  */
 export function ProjectMergeStrip({
   projectId,
   onOpenCoordinator,
+  onOpenSession,
 }: {
   projectId: string;
   /** Where a blocked candidate's handling is: the project's coordinator conversation, opened over
    *  this page the way its row opens it. Null when the page lists no coordinator. */
+  onOpenCoordinator: (() => void) | null;
+  onOpenSession?: (sessionId: string) => void;
+}): JSX.Element | null {
+  const slot = useProjectMergeSlot(projectId);
+  if (slot.kind === 'empty') return null;
+  if (slot.kind === 'candidate') {
+    return (
+      <div className="session-project-merge-candidate" data-candidate-slot="true">
+        <CandidateReceiptCard
+          candidate={slot.candidate}
+          projectId={projectId}
+          variant="inline"
+          onOpenSession={onOpenSession}
+        />
+      </div>
+    );
+  }
+  return <LegacyProjectMergeStrip projectId={projectId} onOpenCoordinator={onOpenCoordinator} />;
+}
+
+function LegacyProjectMergeStrip({
+  projectId,
+  onOpenCoordinator,
+}: {
+  projectId: string;
   onOpenCoordinator: (() => void) | null;
 }): JSX.Element | null {
   const qc = useQueryClient();

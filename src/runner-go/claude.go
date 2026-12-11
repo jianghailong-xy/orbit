@@ -299,8 +299,8 @@ func isAuthError(s string) bool {
 }
 
 // claudeFailureRules is Claude Code's table (§5.3), first match wins; each row's recorded sample is in
-// claude_failure_test.go. Claude Code says all of these itself, as the turn's whole reply, so the Text is the
-// reply as it is.
+// claude_failure_test.go. Most rows keep the reply as it is; "Not logged in" prefixes "Failed to authenticate: "
+// so older servers and clients still read it as a sign-in failure.
 //   - a spent window opens with "You've hit your … limit" (USAGE_LIMIT_ERROR_MARKERS);
 //   - "Failed to authenticate" wraps a refused credential, and also a failure of the connection — Cloudflare's
 //     block page, a dropped socket — which says nothing of the account (isConnectionFailure): those two come
@@ -321,8 +321,11 @@ var claudeFailureRules = []failureRule{
 	{Prefix: "Failed to authenticate", AndContains: "Attention Required! | Cloudflare", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", Kind: failureCredentialRefused},
 	// Claude Code's signed-out reply ("Not logged in · Please run /login"): classified directly so account health
-	// blocks the signed-out login without relying on legacy text fallback.
-	{Prefix: "Not logged in", Kind: failureCredentialRefused},
+	// blocks the signed-out login without relying on legacy text fallback, and worded with the "Failed to
+	// authenticate" prefix so older servers and clients still show the sign-in prompt.
+	{Prefix: "Not logged in", Kind: failureCredentialRefused, Text: func(said string) string {
+		return "Failed to authenticate: " + said
+	}},
 }
 
 // claudeTurnFailureOf is what a failed Claude turn failed with: the first of texts (its result, its last reply)

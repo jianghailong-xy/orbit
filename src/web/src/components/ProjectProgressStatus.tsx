@@ -427,6 +427,10 @@ function actionHref(
       if (row.kind === 'EVIDENCE_UNDECIDED') {
         return row.taskId ? `/tasks/${encodeURIComponent(encodeId(row.taskId))}` : null;
       }
+      // Agent-First Landing AWAITING_OWNER candidate: jump straight to the single-slot #promotion card.
+      if (row.landingCandidateId != null) {
+        return '#promotion';
+      }
       // The merge card, mounted beside this list by both hosts — the same anchor the question's
       // press uses, and for the same reason: one merge, confirmed in one place (§7.5).
       return row.promotionId != null

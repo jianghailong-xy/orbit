@@ -961,6 +961,7 @@ test('Agent-First Landing P2b: auto STAGE_TASK, J9/waitForUpstream, LANDING_WORK
     );
     assert.equal(batchRes.status, 201, `expected 201, got ${batchRes.status}: ${JSON.stringify(batchRes.json)}`);
     const batch = batchRes.json as {
+      projectId: string;
       candidateId: string;
       prepareJobId: string;
       upstreamRef: string;
@@ -968,6 +969,7 @@ test('Agent-First Landing P2b: auto STAGE_TASK, J9/waitForUpstream, LANDING_WORK
       sourceTaskIds: string[];
       sourceCommits: Array<{ taskId?: string; sha: string; ref: string }>;
     };
+    assert.equal(batch.projectId, uuidToBase62(projectId));
     assert.equal(batch.state, 'PREPARING');
     assert.equal(batch.upstreamRef, 'refs/heads/main');
     assert.deepEqual(batch.sourceTaskIds, [uuidToBase62(taskA.taskId), uuidToBase62(taskB.taskId)]);
@@ -1018,6 +1020,12 @@ test('Agent-First Landing P2b: auto STAGE_TASK, J9/waitForUpstream, LANDING_WORK
       },
     );
     assert.equal(ownerSubmitRes.status, 201, `expected 201 for owner submission, got ${ownerSubmitRes.status}: ${JSON.stringify(ownerSubmitRes.json)}`);
+    const ownerSubmit = ownerSubmitRes.json as { projectId: string; candidateId: string };
+    assert.equal(ownerSubmit.projectId, uuidToBase62(projectId));
+    const batchAfterOwnerSubmit = await prisma.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: toUuid(batch.candidateId) },
+    });
+    assert.equal(batchAfterOwnerSubmit.state, 'SUPERSEDED', 'owner submitCandidate supersedes active PREPARING candidate');
 
     // Third submission by Coordinator crosses maxSessionsOpenedPerDay = 2 -> trips F1 fuse!
     const thirdRes = await call(
@@ -1029,6 +1037,12 @@ test('Agent-First Landing P2b: auto STAGE_TASK, J9/waitForUpstream, LANDING_WORK
       { 'x-orbit-session-id': coordinatorSessionId },
     );
     assert.equal(thirdRes.status, 201);
+    const third = thirdRes.json as { projectId: string; candidateId: string };
+    assert.equal(third.projectId, uuidToBase62(projectId));
+    const ownerCandAfterThird = await prisma.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: toUuid(ownerSubmit.candidateId) },
+    });
+    assert.equal(ownerCandAfterThird.state, 'SUPERSEDED', 'newer submitCandidate supersedes prior candidate on same serialKey');
     const spendOver = await convergence.assessSpend(projectId);
     assert.equal(spendOver.spend.sessionsOpened, 3);
     assert.equal(spendOver.paused, true);

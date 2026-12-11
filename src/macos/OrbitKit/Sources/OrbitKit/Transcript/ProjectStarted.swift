@@ -123,6 +123,68 @@ public struct ProjectStarted: Sendable, Equatable, Codable {
     }
 }
 
+/// The project's recorded start confirmation (`confirmation.startedWith != nil`), paired with its
+/// project id so `ProjectStartedCardView` can fold `What this confirmed · N criteria` inline
+/// instead of drawing a second `Decision recorded` receipt card beside it.
+public struct StartConfirmationContext: Equatable, Sendable {
+    public let projectId: String
+    public let confirmation: RecordedStandardSetConfirmation
+
+    public init(projectId: String, confirmation: RecordedStandardSetConfirmation) {
+        self.projectId = projectId
+        self.confirmation = confirmation
+    }
+}
+
+extension ProjectStarted {
+    /// Canonical project id spelling so a start turn and the conversation's confirmation read match
+    /// whichever spelling each was served with (mirrors `OwnerAnswer.itemKey`).
+    public static func projectKey(_ projectId: String) -> String {
+        PublicID.storageKey(projectId)
+    }
+
+    /// The projects whose `CONFIRMATION` start turn is already drawn by this conversation — echoed,
+    /// accepted, or still on the queue (excluding turns held in the pending tray).
+    public static func confirmationStartProjects(_ state: TranscriptState) -> Set<String> {
+        func isConfirmationStart(_ b: UserBubble) -> Bool {
+            b.startedCard?.by == .confirmation
+        }
+        var projects: Set<String> = []
+        for case .user(let b) in state.items where isConfirmationStart(b) {
+            if let card = b.startedCard { projects.insert(projectKey(card.projectId)) }
+        }
+        for b in state.accepted where isConfirmationStart(b) {
+            if let card = b.startedCard { projects.insert(projectKey(card.projectId)) }
+        }
+        for b in state.queued where isConfirmationStart(b) && !PendingTray.holds(b) {
+            if let card = b.startedCard { projects.insert(projectKey(card.projectId)) }
+        }
+        return projects
+    }
+
+    /// Whether this conversation already carries a `CONFIRMATION` project-start turn (optionally
+    /// restricted to `projectId`). When true, `TranscriptRows.build` omits the duplicate start
+    /// `Decision recorded` receipt because `ProjectStartedCardView` folds the confirmed criteria in.
+    public static func hasConfirmationStart(_ state: TranscriptState, projectId: String? = nil) -> Bool {
+        let projects = confirmationStartProjects(state)
+        guard let projectId else { return !projects.isEmpty }
+        return projects.contains(projectKey(projectId))
+    }
+
+    /// The start confirmation to fold into `card`, or nil when `card` is not a `CONFIRMATION` start,
+    /// `context` carries a later re-confirmation (`startedWith == nil`), or the projects differ.
+    public static func confirmedCriteria(
+        for card: ProjectStarted,
+        in context: StartConfirmationContext?
+    ) -> RecordedStandardSetConfirmation? {
+        guard card.by == .confirmation,
+              let context,
+              context.confirmation.startedWith != nil,
+              projectKey(context.projectId) == projectKey(card.projectId) else { return nil }
+        return context.confirmation
+    }
+}
+
 /// What the card says, in the web's own words: `ProjectStartedCard.tsx`, which
 /// `ProjectStartedCopyParityTests` holds the other end to.
 public enum ProjectStartedCard {
