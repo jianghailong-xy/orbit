@@ -150,6 +150,10 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(fakeCursorACPDirEnv); dir != "" {
 		os.Exit(runFakeCursorACP(dir))
 	}
+	// A `pi --mode rpc` replaying a P0 recording (pi_fake_test.go).
+	if dir := os.Getenv(fakePiDirEnv); dir != "" {
+		os.Exit(runFakePiReplay(dir))
+	}
 	// A Kimi Code process refreshing its token under Kimi's lock, beside the runner's own refresh
 	// (kimi_refresh_lock_test.go).
 	if os.Getenv(fakeKimiCLIEnv) != "" {

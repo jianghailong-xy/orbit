@@ -163,8 +163,10 @@ func piExecutableIn(dir string) (string, error) {
 }
 
 // piRuntime is the node and entry point every PI process starts as (`<node> <entry> ...`), checked to
-// answer exactly the pinned version. Existing sessions keep the paths they started with.
-func piRuntime() (node, entry string, err error) {
+// answer exactly the pinned version. Existing sessions keep the paths they started with. A test replaces it.
+var piRuntime = piInstalledRuntime
+
+func piInstalledRuntime() (node, entry string, err error) {
 	node, err = piNode()
 	if err != nil {
 		return "", "", err
