@@ -377,7 +377,8 @@ export function DriveTrash() {
   }
 
   return (
-    <div className="files-page files-trash">
+    <div className="files-page files-trash panel-row">
+      <div className="files-main panel">
       <header className="files-head">
         <h1>
           <Link to="/settings/storage" className="files-title-parent">
@@ -442,17 +443,18 @@ export function DriveTrash() {
               ))}
             </table>
           </div>
-          {pickedGroup && (
-            <TrashPane
-              group={pickedGroup}
-              item={pickedItem}
-              onClose={() => setPicked(null)}
-              restore={() => void (pickedItem ? restoreOne(pickedGroup, pickedItem) : restore(pickedGroup))}
-              restoreVersion={(as) => void restoreVersion(pickedGroup, as)}
-              deleteForGood={() => deleteForGood(pickedGroup)}
-            />
-          )}
         </div>
+      )}
+      </div>
+      {groups.length > 0 && pickedGroup && (
+        <TrashPane
+          group={pickedGroup}
+          item={pickedItem}
+          onClose={() => setPicked(null)}
+          restore={() => void (pickedItem ? restoreOne(pickedGroup, pickedItem) : restore(pickedGroup))}
+          restoreVersion={(as) => void restoreVersion(pickedGroup, as)}
+          deleteForGood={() => deleteForGood(pickedGroup)}
+        />
       )}
       {holder}
     </div>
@@ -489,7 +491,7 @@ function TrashPane({
           : `${items(group.itemCount)} · ${formatSize(group.sizeBytes)}`;
   const live = version ? !version.entry.trashedAt : true;
   return (
-    <aside className="files-pane files-trash-pane" aria-label={`${name} details`}>
+    <aside className="files-pane files-trash-pane panel" aria-label={`${name} details`}>
       <button type="button" className="files-trash-pane-close" aria-label="Close details" onClick={onClose}>
         <CloseOutlined />
       </button>
