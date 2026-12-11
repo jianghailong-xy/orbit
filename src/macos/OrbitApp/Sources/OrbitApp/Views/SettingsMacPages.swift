@@ -1156,8 +1156,8 @@ struct SettingsMacPoolsPage: View {
 // MARK: - A workspace
 
 /// Settings → Workspaces → one workspace (web `WorkspaceSettingsPage.tsx`): its head (the machine, how many sessions and
-/// when it was last used, and a ⋯ menu), then Location, Landing, Sessions, SubAgents, Agent environment and Danger zone,
-/// each change written as it is made. What the web edits in a drawer — environment variables and instructions — opens
+/// when it was last used, and a ⋯ menu), then Machines (where the server reports them), Location, Landing, Sessions,
+/// SubAgents, Agent environment and Danger zone, each change written as it is made. What the web edits in a drawer — environment variables and instructions — opens
 /// the Mac's own workspace form; Always allowed opens a sheet of its answers.
 struct SettingsMacWorkspacePage: View {
     @Environment(AppModel.self) private var model
@@ -1266,15 +1266,12 @@ struct SettingsMacWorkspacePage: View {
             actionsMenu(workspace)
         }
         return SettingsMacPageBody(head: AnyView(head)) {
-            location(workspace, agents, machine: machine)
-            if workspace.machines != nil {
-                SettingsMacSection(title: "Machines") {
-                    SettingsMacCard {
-                        WorkspaceMachinesSection(agents: agents, workspace: workspace)
-                            .padding(.vertical, 12)
-                    }
-                }
+            // The web draws Machines above Location (`WorkspaceMachinesPanel`), for any workspace the server
+            // reports machines for.
+            if workspace.source != nil, workspace.machines != nil {
+                SettingsMacWorkspaceMachines(agents: agents, workspace: workspace)
             }
+            location(workspace, agents, machine: machine)
             if let landing = detail?.landing {
                 landingSection(workspace, landing)
             }
@@ -1312,6 +1309,10 @@ struct SettingsMacWorkspacePage: View {
                             Text("—").foregroundStyle(OrbitTokens.Palette.text2)
                         }
                     }
+                }
+                // As on the web: a local-folder workspace keeps its folder here; only one from GitHub, whose
+                // checkouts are per machine, leaves it out.
+                if workspace.source != "GITHUB" {
                     SettingsMacRow(title: "Working directory") {
                         field("/path/to/project on the runner", text: $workDir, mono: true)
                             .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
@@ -1953,4 +1954,252 @@ private struct WorkspaceInstructionsDrawer: View {
         .onAppear { draft = workspace.appendSystemPrompt ?? "" }
     }
 }
+
+// MARK: - A workspace's machines
+
+/// Settings → a workspace → Machines, as the web's `WorkspaceMachinesPanel` draws it above Location: the section's
+/// title and its lead line, then one framed card per attached machine (its name, its path, whether it is online)
+/// and the hint under them, with no card around the hint. A workspace from GitHub adds what the web lets it edit:
+/// the count and "+ Add machine", each machine's routing and Remove, Retry for a failed clone, and dragging to
+/// reorder. The iPhone keeps its own `WorkspaceMachinesSection` in the workspace form.
+private struct SettingsMacWorkspaceMachines: View {
+    @Environment(AppModel.self) private var app
+    let agents: AgentsModel
+    let workspace: Agent
+    @State private var adding = false
+    @State private var busy = false
+    @State private var failure: String?
+
+    private static let lastNote = "Cannot remove the last machine. Delete the workspace instead."
+    private var machines: [WorkspaceMachine] { workspace.machines ?? [] }
+    private var editable: Bool { workspace.source == "GITHUB" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // `.settings-section-head` (24 pt line, 10 under it) and `.settings-section-description` (13 px at 1.6,
+            // pulled up 4 and 10 under it).
+            Text("Machines")
+                .font(.orbitCardTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .frame(minHeight: 24)
+            Text(editable && !machines.isEmpty
+                 ? "Drag to reorder. Auto uses the first eligible machine in priority order."
+                 : "Manage where this workspace runs.")
+                .font(.orbitSubtext)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .frame(minHeight: 20)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+            // `.wm-stack`: 8 between its parts.
+            VStack(alignment: .leading, spacing: 8) {
+                if editable { summary }
+                ForEach(machines) { machine in
+                    if editable && machines.count > 1 {
+                        card(machine)
+                            .draggable(machine.id)
+                            .dropDestination(for: String.self) { ids, _ in
+                                guard !busy, let id = ids.first, let from = index(of: id),
+                                      let to = index(of: machine.id), from != to else { return false }
+                                reorder(from: from, to: to)
+                                return true
+                            }
+                    } else {
+                        card(machine)
+                    }
+                }
+                if let hint { Self.small(hint) }
+                if let failure {
+                    Text(failure).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.errorSolid)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(busy)
+        .sheet(isPresented: $adding) {
+            WorkspaceAttachSheet(agents: agents, workspaceID: workspace.id)
+        }
+    }
+
+    private var hint: String? {
+        if !editable { return "Local-folder workspaces run on one machine." }
+        if machines.count == 1 { return Self.lastNote }
+        return machines.count > 1 ? "Manual-only machines run sessions only when explicitly selected." : nil
+    }
+
+    /// The web's `<small>`: 0.8 of the section's 14 px, in the body colour, at 1.6.
+    private static func small(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.2))
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .frame(minHeight: 18)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// `.wm-summary`: the count (or that there is none) in bold, and "+ Add machine" at the far end.
+    private var summary: some View {
+        HStack(spacing: 8) {
+            Text(machines.isEmpty
+                 ? "No machines attached. Add a machine to start new sessions in this workspace."
+                 : "\(machines.count) attached machine\(machines.count == 1 ? "" : "s")")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Spacer(minLength: 0)
+            Button("+ Add machine") { failure = nil; adding = true }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    /// `.wm-card`: 14 px padding inside a 1 px border, 10 px corners, on the base background.
+    private func card(_ machine: WorkspaceMachine) -> some View {
+        let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
+        let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
+        let online = runner.map(AgentListLogic.isOnline) == true
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
+            ?? (online ? "Online" : "Offline")
+        let chips = (runner?.capabilities ?? []).filter { !$0.contains("/v") && !$0.hasSuffix("-v1") }
+        let first = machines.first?.id == machine.id
+        let last = machines.count == 1
+        return HStack(alignment: .center, spacing: 8) {
+            if editable && !last {
+                Text("⠿").font(.system(size: 14)).foregroundStyle(OrbitTokens.Palette.text1)
+                    .accessibilityLabel("Reorder \(name)")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(name).font(.system(size: 14, weight: .bold)).foregroundStyle(OrbitTokens.Palette.text1)
+                        .frame(minHeight: 22)
+                    ForEach(chips, id: \.self) { chip in
+                        SettingsMacMachineBadge(text: Self.chipLabel(chip), tone: .neutral)
+                    }
+                    if editable && first { SettingsMacMachineBadge(text: "1st priority", tone: .info) }
+                }
+                Text(Self.homeShortPath(machine.workDir ?? ""))
+                    .font(.system(size: 14, design: .monospaced))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: 22)
+                    .textSelection(.enabled)
+                    .help(machine.workDir ?? "")
+                HStack(spacing: 8) {
+                    SettingsMacMachineBadge(text: presence, tone: online ? .success : .neutral)
+                    if editable, let state = machine.cloneState {
+                        let heard = first ? app.cloneLedger.heard(workspace.id) : nil
+                        let progress = state == "CLONING" && heard?.state == .cloning ? heard?.progress : nil
+                        SettingsMacMachineBadge(
+                            text: state.capitalized + (progress.map { " \($0)%" } ?? ""),
+                            tone: state == "FAILED" ? .error : state == "READY" ? .success : .warning)
+                        if state == "FAILED" {
+                            Button("Retry") { change(.retryClone(machineID: machine.id)) }
+                                .controlSize(.small)
+                                .help(machine.cloneError ?? "")
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if editable {
+                HStack(spacing: 8) {
+                    Picker("\(name) routing", selection: Binding(get: { machine.schedulingMode }, set: {
+                        change(.scheduling(machineID: machine.id, automatic: $0 == "AUTO"))
+                    })) {
+                        Text("Auto").tag("AUTO")
+                        Text("Manual only").tag("MANUAL")
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    Button("Remove") { change(.detach(machineID: machine.id)) }
+                        .controlSize(.small)
+                        .disabled(last)
+                        .help(last ? Self.lastNote : "")
+                }
+            }
+        }
+        .padding(15)
+        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
+    }
+
+    /// The web's `OS_LABEL` for an `os:` capability; any other capability as it is.
+    private static func chipLabel(_ capability: String) -> String {
+        switch capability {
+        case "os:darwin": return "macOS"
+        case "os:linux": return "Linux"
+        case "os:windows": return "Windows"
+        default: return capability.hasPrefix("os:") ? String(capability.dropFirst(3)) : capability
+        }
+    }
+
+    /// The web's `homeShortPath`: a home folder (`/Users/<name>`, `/home/<name>`, `/root`) at the front becomes `~`.
+    static func homeShortPath(_ path: String) -> String {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        let home = parts.count > 1 && parts[0].isEmpty
+            ? (parts[1] == "root" ? 2 : (parts[1] == "Users" || parts[1] == "home") && parts.count > 2 && !parts[2].isEmpty ? 3 : 0)
+            : 0
+        guard home > 0 else { return path }
+        return (["~"] + parts.dropFirst(home)).joined(separator: "/")
+    }
+
+    private func index(of id: String) -> Int? { machines.firstIndex { $0.id == id } }
+
+    private func reorder(from: Int, to: Int) {
+        var ids = machines.map(\.id)
+        guard ids.indices.contains(from), ids.indices.contains(to) else { return }
+        ids.insert(ids.remove(at: from), at: to)
+        change(.reorder(machineIDs: ids))
+    }
+
+    private func change(_ request: WorkspaceMachineChange) {
+        guard !busy else { return }
+        busy = true
+        failure = nil
+        Task {
+            defer { busy = false }
+            do { try await agents.changeMachine(in: workspace.id, request) }
+            catch { failure = APIClient.failureReason(error) }
+        }
+    }
+}
+
+/// The web's `Badge` (components/ui/Badge.css): 12 px on a 20 px line, 7 px at the sides inside a 1 px border,
+/// 4 px corners, in its tone's colours (components/ui/foundation.css).
+private struct SettingsMacMachineBadge: View {
+    enum Tone { case neutral, info, success, warning, error }
+    let text: String
+    let tone: Tone
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .foregroundStyle(foreground)
+            .frame(height: 22)
+            .padding(.horizontal, 8)
+            .background(background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .fixedSize()
+    }
+
+    private var foreground: Color {
+        switch tone {
+        case .neutral: return OrbitTokens.Palette.text1
+        case .info: return Color(light: OrbitTokens.hex(0x3370FF), dark: OrbitTokens.hex(0x2E62DC))
+        case .success: return Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x399C50))
+        case .warning: return OrbitTokens.Palette.badgeWarning
+        case .error: return Color(light: OrbitTokens.hex(0xF54A45), dark: OrbitTokens.hex(0xCF726C))
+        }
+    }
+
+    private var background: Color {
+        switch tone {
+        case .neutral: return Color(light: OrbitTokens.hex(0xF5F5F5), dark: OrbitTokens.hex(0x3C3C3F))
+        case .info: return Color(light: OrbitTokens.hex(0xF0F7FF), dark: OrbitTokens.hex(0x14192C))
+        case .success: return Color(light: OrbitTokens.hex(0xD7E0D3), dark: OrbitTokens.hex(0x152119))
+        case .warning: return OrbitTokens.Palette.badgeWarningBg
+        case .error: return Color(light: OrbitTokens.hex(0xFFF3F0), dark: OrbitTokens.hex(0x291B1B))
+        }
+    }
+}
+
 #endif
