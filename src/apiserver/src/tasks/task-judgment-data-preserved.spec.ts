@@ -3964,8 +3964,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // and only its new column is backfilled; no task, judgment table, preserved trigger/function, or DONE
       // fence is named, altered, or written.
       '2276_workspace_machines',
-      // 2277 adds nullable sync metadata and a write lock that defaults to false.
-      '2277_subagent_machine_sync'],
+      // 2277 replaces the workspace Open-list update trigger and adds machine gate invalidation triggers.
+      // No migration-time rows are written and no task, judgment table, or DONE fence is altered.
+      '2277_open_list_machine_gates',
+      // 2278 adds nullable sync metadata and a write lock that defaults to false.
+      '2278_subagent_machine_sync'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

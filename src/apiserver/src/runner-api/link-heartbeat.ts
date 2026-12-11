@@ -770,8 +770,8 @@ export async function writeLinkBeatReports(
   const ctes: Prisma.Sql[] = [];
   let previous: string | null = null;
   const after = () => (previous ? Prisma.sql`(SELECT count(*) FROM ${Prisma.raw(previous)}) >= 0` : Prisma.sql`true`);
-  // The workspaces whose legacy columns and machine row disagree (an N-1 replica's write), read with the probes that
-  // name them; the caller folds them together (reconcileMachineDrift).
+  // Drift can come from an N-1 replica's write. Only inspect legacy workspace rows this runner actually probed.
+  // The caller folds them together (reconcileMachineDrift).
   let machineDrift: Prisma.Sql = Prisma.sql`ARRAY[]::uuid[]`;
   if (has('agentDirProbes') && Array.isArray(dto.agentDirProbes) && dto.agentDirProbes.length > 0) {
     const probes = directoryProbesSql(input.runnerId, dto.agentDirProbes);
@@ -779,7 +779,7 @@ export async function writeLinkBeatReports(
     previous = 'probes';
     ctes.push(Prisma.sql`machine_probes AS (${probes.machines(after())}), `);
     previous = 'machine_probes';
-    machineDrift = machineDriftSql(probes.ids);
+    machineDrift = machineDriftSql(Prisma.sql`ARRAY(SELECT id FROM probes)`);
   }
   if (has('sessions') && Array.isArray(dto.sessions) && dto.sessions.length > 0) {
     ctes.push(Prisma.sql`snapshots AS (${worktreeSnapshotsSql(input.runnerId, input.leaseOwner, dto.sessions, after())}), `);
@@ -919,7 +919,6 @@ const MAX_DIRECTORY_PROBES = 200;
 function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
   workspaces: (after: Prisma.Sql) => Prisma.Sql;
   machines: (after: Prisma.Sql) => Prisma.Sql;
-  ids: Prisma.Sql;
 } {
   const byId = new Map<string, Record<string, unknown>>();
   for (const entry of probes.slice(0, MAX_DIRECTORY_PROBES)) {
@@ -962,7 +961,7 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
        -- writes it: its directory is the mounted drive, whose top-level .git is no repository of the workspace's and
        -- whose quota is no free disk, so whatever a runner not yet updated reports of it is not written.
        AND w."system_purpose" IS NULL AND ${after}
-    RETURNING 1`,
+    RETURNING w."id"`,
     // The same readings on this runner's machine row of each workspace, under the same workspace conditions.
     machines: (after) => Prisma.sql`
     UPDATE "workspace_machine" wm
@@ -975,7 +974,6 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
      WHERE wm."workspace_id" = v."agentId" AND wm."runner_id" = ${runnerId}::uuid AND wm."deleted_at" IS NULL
        AND w."id" = wm."workspace_id" AND w."deleted_at" IS NULL AND w."system_purpose" IS NULL AND ${after}
     RETURNING 1`,
-    ids: Prisma.sql`${[...byId.keys()].sort()}::uuid[]`,
   };
 }
 
@@ -990,7 +988,7 @@ export async function writeDirectoryProbes(prisma: Pick<PrismaService, '$queryRa
   const rows = await prisma.$queryRaw<Array<{ machineDrift: string[] }>>`
     WITH probes AS (${sql.workspaces(Prisma.sql`true`)}),
          machine_probes AS (${sql.machines(Prisma.sql`(SELECT count(*) FROM probes) >= 0`)})
-    SELECT ${machineDriftSql(sql.ids)} AS "machineDrift", (SELECT count(*) FROM machine_probes)::int AS "machines"`;
+    SELECT ${machineDriftSql(Prisma.sql`ARRAY(SELECT id FROM probes)`)} AS "machineDrift", (SELECT count(*) FROM machine_probes)::int AS "machines"`;
   return rows[0]?.machineDrift ?? [];
 }
 

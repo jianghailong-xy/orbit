@@ -16,10 +16,11 @@
  * mirror columns (an N-1 replica cannot attach a second machine), so the next directory probe of that workspace finds
  * the disagreement (`machineDriftSql`) and `reconcileMachineDrift` folds the legacy columns into the machine row.
  */
-import { Logger } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { Prisma, type PrismaClient, type WorkspaceMachine } from '@prisma/client';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { VISIBLE_WORKSPACE } from './visible-workspace';
 
 const logger = new Logger('WorkspaceMachine');
 
@@ -28,6 +29,23 @@ export function multiMachineReads(): boolean {
 }
 
 type MachineReader = Pick<Prisma.TransactionClient, 'workspaceMachine'>;
+
+/** A legacy runner write has no way to say which machine it means. */
+export async function legacyGithubMachine(
+  db: MachineReader,
+  workspace: { id: string; source: string },
+  write: { runnerId?: string; workDir?: string },
+) {
+  if (workspace.source !== 'GITHUB' || (write.runnerId === undefined && write.workDir === undefined)) return null;
+  const machines = await db.workspaceMachine.findMany({
+    where: { workspaceId: workspace.id, deletedAt: null, workspace: VISIBLE_WORKSPACE }, orderBy: { id: 'asc' }, take: 2,
+  });
+  if (machines.length > 1) throw new ConflictException({
+    code: 'USE_WORKSPACE_MACHINES_API',
+    message: 'Use the workspace machines API to change an individual machine.',
+  });
+  return machines[0] ?? null;
+}
 
 /** Lowest position first; two rows at one position (never written by this layer) go by age, then id. */
 const MIRROR_ORDER: Prisma.WorkspaceMachineOrderByWithRelationInput[] = [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }];

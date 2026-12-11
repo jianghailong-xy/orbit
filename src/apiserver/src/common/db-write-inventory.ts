@@ -2085,7 +2085,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     shape: 'TX_RETRIED',
     locks: 'Affected workspaces (rank 15), then their machine rows (rank 18), both FOR UPDATE in id order. Deletes reach sessions via SET NULL. The runner is deleted last.',
     identity: 'The runner id, scoped to its owner for the web and card doors.',
-    isolation: 'Serializable',
+    isolation: 'SERIALIZABLE',
     attempts: 4,
     replay: 'Every attempt discovers the affected workspaces and picks their remaining mirrors again. A concurrent attachment cannot be swept up by the legacy cascade outside that snapshot.',
     effects: 'None inside.',
@@ -3132,7 +3132,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'workspaces/workspaces.service.ts#update',
     shape: 'TX_RETRIED',
-    locks: 'The workspace UPDATE by primary key (rank 15; a runner it connects is taken FOR KEY SHARE), then reconcileMachineFromWorkspace: the same row FOR UPDATE (already held), then the workspace\'s active workspace_machine rows FOR UPDATE in id order (rank 18) and at most an UPDATE of the mirror row, a soft delete of it and an UPDATE or INSERT of the row on the new runner. Ranks only rise.',
+    locks: 'The workspace UPDATE by primary key (rank 15; a runner it connects is taken FOR KEY SHARE), then reconcileMachineFromWorkspace: the same row FOR UPDATE (already held), then the workspace\'s active workspace_machine rows FOR UPDATE in id order (rank 18) and at most an UPDATE of the mirror row, a soft delete of it and an UPDATE or INSERT of the row on the new runner. A legacy runner write on GitHub locks the live workspace first, refuses a multi-machine pool under that lock, and updates its sole machine row before refreshing the held workspace mirror. Ranks only rise.',
     identity: 'The workspace id and the validated patch, both outside the closure. A patch written twice writes the same columns.',
     isolation: '',
     attempts: 4,
