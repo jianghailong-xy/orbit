@@ -522,129 +522,129 @@ export function App() {
             <Route
               path="wiki"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="home" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/review"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="review" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/review"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="review" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="home" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/activity"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="activity" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/t/:topic"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="topic" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/t/:topic/:part"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="topic" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/d/:doc"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="doc" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/plan"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="plan" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/plan/d/:doc"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="planDoc" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/plan/d/:doc/:section"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="planSection" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/browse"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="browse" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/az"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="index" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/e/:entry"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="entry" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/settings"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="settings" />
-                </DocView>
+                </BareView>
               }
             />
             <Route
               path="wiki/:space/run/:run"
               element={
-                <DocView>
+                <BareView>
                   <WikiPage route="run" />
-                </DocView>
+                </BareView>
               }
             />
             <Route path="runners" element={<InfrastructureRedirect />} />

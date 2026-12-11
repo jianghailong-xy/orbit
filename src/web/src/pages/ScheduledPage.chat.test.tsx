@@ -388,7 +388,7 @@ describe('the width bands (design §6, board 2)', () => {
     await open('/scheduled?id=sch-codex');
     await press(chatButton());
     expect(panel()?.classList.contains('is-wide')).toBe(true);
-    expect(frame()?.className).toBe('wk-chat-frame is-columned is-sched');
+    expect(frame()?.className).toBe('wk-chat-frame panel-row is-columned is-sched');
     expect(panel()?.style.width).toBe('400px');
     const resizer = document.querySelector('.wk-chat-resizer')!;
     expect([resizer.getAttribute('aria-valuemin'), resizer.getAttribute('aria-valuemax')]).toEqual(['400', '480']);
