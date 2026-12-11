@@ -11,7 +11,7 @@
  *     workspace with no queued session, the directory flags, the totals, `work_dir_probed_at` and a
  *     learned `repo_url` are silent; free bytes crossing the floor under a never-started PENDING
  *     session, either way or to "no reading", are not.
- *  2. drawn columns: a workspace's name, model, effort and clone_state, an owner change, an insert
+ *  2. drawn columns: a workspace's name, model, effort, an owner change, an insert
  *     and a delete still move the version and send a hint, alone or beside a probe column.
  *  3. the row: every undrawn column changed at once, on the side of the floor it was on, leaves the
  *     Open list's rows as they were.
@@ -109,6 +109,10 @@ async function fixture(t: T): Promise<Fixture> {
   });
   await db.workspace.create({ data: { id: gatedId, ownerId, runnerId, name: 'olw-gated', workDir: '/srv/olw-gated', enabled: true } });
   await db.workspace.create({ data: { id: freeId, ownerId, runnerId, name: 'olw-free', workDir: '/srv/olw-free', enabled: true } });
+  await db.workspaceMachine.createMany({ data: [
+    { workspaceId: gatedId, ownerId, runnerId, workDir: '/srv/olw-gated' },
+    { workspaceId: freeId, ownerId, runnerId, workDir: '/srv/olw-free' },
+  ] });
   const session = (id: string, workspaceId: string, running: boolean) => db.session.create({
     data: {
       id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title: `olw ${id}`,
@@ -215,9 +219,11 @@ function steps(f: Fixture, received: Array<{ version: string }>) {
   return { begin, quiet, loud, noHintSince };
 }
 
-test('0. the undrawn workspace columns are the probe columns both heartbeats write', () => {
+test('0. workspace mirror columns stay outside the open-list version', () => {
   assert.deepEqual([...OPEN_LIST_UNDRAWN_WORKSPACE_COLUMNS].sort(), [
-    'repo_url', 'work_dir_exists', 'work_dir_free_bytes', 'work_dir_is_git', 'work_dir_probed_at', 'work_dir_total_bytes',
+    'auto_create_work_dir', 'auto_init_git', 'clone_credential', 'clone_error', 'clone_finished_at', 'clone_started_at',
+    'clone_state', 'repo_url', 'work_dir', 'work_dir_exists', 'work_dir_free_bytes', 'work_dir_is_git',
+    'work_dir_probed_at', 'work_dir_total_bytes',
   ]);
 });
 
@@ -286,10 +292,10 @@ test('1. heartbeats: probe writes are silent unless free bytes cross a queued se
   assert.equal(await readOpenListVersion(f.prisma, f.ownerId), started);
 });
 
-test('2. drawn columns: a workspace\'s name, model, effort, clone state, owner, insert and delete still move the version', { skip, timeout: 120_000 }, async (t) => {
+test('2. drawn columns: a workspace\'s name, model, effort, owner, insert and delete still move the version', { skip, timeout: 120_000 }, async (t) => {
   const f = await fixture(t);
   const received = hints(f, t);
-  const { begin, loud } = steps(f, received);
+  const { begin, loud, quiet } = steps(f, received);
   await begin();
   const sql = (statement: string, ...args: unknown[]) => async () => {
     assert.equal(await f.db.$executeRawUnsafe(statement, ...args), 1, `${statement}: the write matched no row`);
@@ -299,7 +305,7 @@ test('2. drawn columns: a workspace\'s name, model, effort, clone state, owner, 
     `UPDATE workspace SET model = 'claude-sonnet-5-5', work_dir_probed_at = now() WHERE id = $1::uuid`, f.gatedId));
   await loud('workspace.effort with free bytes', sql(
     `UPDATE workspace SET effort = 'high', work_dir_free_bytes = 123 WHERE id = $1::uuid`, f.freeId));
-  await loud('workspace.clone_state', sql(`UPDATE workspace SET clone_state = 'CLONING' WHERE id = $1::uuid`, f.gatedId));
+  await quiet('workspace.clone_state mirror', sql(`UPDATE workspace SET clone_state = 'CLONING' WHERE id = $1::uuid`, f.gatedId));
   await loud('a column no list reads but no probe writes either (description)', sql(
     `UPDATE workspace SET description = 'olw' WHERE id = $1::uuid`, f.freeId));
   await loud('a workspace inserted', () => f.db.workspace.create({

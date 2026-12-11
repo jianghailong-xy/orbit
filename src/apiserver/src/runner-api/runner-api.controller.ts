@@ -251,6 +251,7 @@ import {
   withTransactionRetry,
 } from '../common/transaction-retry';
 import { TransactionSurface } from '../common/prisma-transaction-surface';
+import { claimMachineSelect, workspaceMachineEnv } from '../common/session-workspace-machine';
 import { reconcileMachineDrift } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { settleSteerWithdrawal, STEER_WITHDRAW_DELIVERY_WINDOW_MS } from '../sessions/steer-withdraw';
@@ -4791,6 +4792,7 @@ export class RunnerApiController {
         // Same standing "always allow" grants the claim path sends: a reclaimed session must
         // not start re-asking about calls this workspace already approved permanently.
         workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
+        workspaceMachine: { select: claimMachineSelect },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
         scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
@@ -4908,10 +4910,23 @@ export class RunnerApiController {
         maxSeqs.set(row.session_id, Number(row.max));
       }
     }
+    // A legacy session may be visible to reclaim before its first claim stamps the active pair.
+    // Read those pairs once per page. Reclaim is a snapshot and does not stamp them.
+    const unstampedWorkspaces = [...new Set(reclaimable.flatMap(s =>
+      s.workspaceMachineId == null && s.workspaceId != null ? [s.workspaceId] : [],
+    ))];
+    const activeMachines = new Map(unstampedWorkspaces.length === 0 ? [] : (await this.prisma.workspaceMachine.findMany({
+      where: { workspaceId: { in: unstampedWorkspaces }, runnerId: runner.id, deletedAt: null },
+      select: { ...claimMachineSelect, workspaceId: true },
+    })).map(m => [m.workspaceId, m]));
     // The credential row of each (owner, slug, built-in, workspace holds a DeepSeek key) a page's sessions share.
     const baseKeyRows = new Map<string, ReturnType<typeof dispatchKeyRow>>();
     for (const s of reclaimable) {
       const workspace = s.workspace;
+      const machine = s.workspaceMachineId == null && s.workspaceId != null
+        ? activeMachines.get(s.workspaceId)
+        : s.workspaceMachine;
+      const workspaceEnv = workspaceMachineEnv(workspace?.env, machine?.env);
       const taskIntegrationRef = s.task && !s.task.codeless
         ? s.task.project?.codebases[0]?.integrationRef
         : null;
@@ -4928,11 +4943,11 @@ export class RunnerApiController {
       // and a legacy built-in dsh session's default DeepSeek key when its workspace holds no key itself.
       // Claude Code on an OpenAI key is rebuilt on a token minted for this reclaim, as the claim mints one.
       const keyRow = await withKeyGatewayToken(this.prisma, s, engines.get(s.id), await (() => {
-        const cacheKey = `${s.ownerId}\u0000${declared ?? ''}\u0000${s.providerBuiltin ? 1 : 0}\u0000${workspaceHoldsDshKey(workspace?.env) ? 1 : 0}`;
+        const cacheKey = `${s.ownerId}\u0000${declared ?? ''}\u0000${s.providerBuiltin ? 1 : 0}\u0000${workspaceHoldsDshKey(workspaceEnv) ? 1 : 0}`;
         let pending = baseKeyRows.get(cacheKey);
         if (!pending) {
           pending = dispatchKeyRow(
-            this.prisma, { ownerId: s.ownerId, provider: declared, providerBuiltin: s.providerBuiltin }, workspace?.env,
+            this.prisma, { ownerId: s.ownerId, provider: declared, providerBuiltin: s.providerBuiltin }, workspaceEnv,
           );
           baseKeyRows.set(cacheKey, pending);
         }
@@ -4975,7 +4990,7 @@ export class RunnerApiController {
           runtimeDefaultModels: s.assignedRunner?.runtimeDefaultModels,
           workspaceModel: workspace?.model,
           modelCatalog: s.assignedRunner?.modelCatalog,
-          workspaceEnv: workspace?.env as Record<string, string> | null,
+          workspaceEnv,
           sessionEnv: s.env,
           codexAccount: s.codexAccount ?? workspace?.codexAccount,
           claudeAccount: s.claudeAccount ?? workspace?.claudeAccount,
@@ -5131,15 +5146,15 @@ export class RunnerApiController {
         importOnly: s.importSourceCwd != null,
         // A row the runner keeps cold, sent to a runner that takes its config from the claim, holds no secrets.
         agent: reclaimExecConfig(workspaceCfg, status, runnerDeclares),
-        workDir: workspace?.workDir ?? undefined,
+        workDir: machine?.workDir || undefined,
         branch: s.branch ?? undefined,
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
         ...(s.workSubdir ? { workSubdir: s.workSubdir } : {}),
         // cf. the claim path: a codeless run with no branch yet goes back to its detached checkout.
         ...codelessClaimFields(s, workspace, runner.capabilities),
-        autoInitGit: workspace?.autoInitGit ?? undefined,
+        autoInitGit: machine?.autoInitGit ?? undefined,
         // cf. the claim path: a folder Orbit made the workspace in is made on the machine if it is missing.
-        ...(workspace?.autoCreateWorkDir ? { createWorkDir: true } : {}),
+        ...(machine?.autoCreateWorkDir ? { createWorkDir: true } : {}),
         // cf. the claim path: the owner's Drive-chat workspace, whose workDir is the mounted drive.
         ...(isSystemWorkspace(workspace) ? { driveChat: true } : {}),
         // cf. the claim path: the branch this session merges into (including a project task's
