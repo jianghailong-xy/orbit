@@ -95,13 +95,13 @@ export async function fileSubagentWake(
     where: { id: runId },
     select: {
       id: true, ownerId: true, sessionId: true, status: true, description: true, resultSummary: true,
-      wakeOwed: true, wakeFiledAt: true, syncRef: true, syncResultSha: true, endedAt: true,
+      wakeOwed: true, wakeFiledAt: true, syncWriteLock: true, syncResultSha: true, endedAt: true,
     },
   });
   if (!row || !row.wakeOwed || row.wakeFiledAt || row.status === 'RUNNING') return 'NOT_OWED';
   // Let the parent apply the result and record its recovery note before waking it.
   // A crashed parent still receives its wake after the orphan-ref recovery window.
-  if (row.syncRef && row.syncResultSha && row.endedAt && row.endedAt.getTime() > Date.now() - 86_400_000) return 'NOT_OWED';
+  if (row.syncWriteLock && row.syncResultSha && row.endedAt && row.endedAt.getTime() > Date.now() - 86_400_000) return 'NOT_OWED';
   return fileRunWake(prisma, sessions, row, wakeOf(row), 'a SubAgent run',
     (tx) => markSubagentWakeFiled(tx, row.id), () => dropSubagentWake(prisma, row.id));
 }
@@ -290,7 +290,7 @@ export async function interruptOrphanedWorkflowRuns(
 export async function unfiledSubagentWakes(prisma: PrismaClient, limit: number): Promise<string[]> {
   const rows = await prisma.subagentRun.findMany({
     where: { wakeOwed: true, wakeFiledAt: null, status: { not: 'RUNNING' },
-      OR: [{ syncRef: null }, { syncResultSha: null }, { endedAt: { lte: new Date(Date.now() - 86_400_000) } }],
+      OR: [{ syncWriteLock: false }, { syncResultSha: null }, { endedAt: { lte: new Date(Date.now() - 86_400_000) } }],
     },
     orderBy: { endedAt: 'asc' },
     take: limit,

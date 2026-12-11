@@ -310,7 +310,19 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
       ownerId: e.ownerId, sessionId: e.sessionId, toolUseId: 'direct-writer', type: 'general',
       definitionSource: 'builtin', decision: {}, syncWriteLock: true,
     } }), { code: 'P2002' });
-    await subagents.endRemoteSubagentRun(mac, winner.id, update({ status: 'DONE' }));
+    const base = 'a'.repeat(40);
+    const result = 'b'.repeat(40);
+    await subagents.updateSubagentRun(e.host, e.sessionId, winner.id, { status: 'RUNNING', syncBaseSha: base });
+    await subagents.claimRemoteSubagentRun(mac, winner.id);
+    await subagents.endRemoteSubagentRun(mac, winner.id, update({ status: 'DONE', syncResultSha: result }));
+    const page = await subagents.readRelayedSubagentEvents(e.host, e.sessionId, winner.id);
+    assert.equal(page.syncResultSha, result);
+    await subagents.updateSubagentRun(e.host, e.sessionId, winner.id, {
+      status: 'DONE', syncFinished: true, resultSummary: 'Fetched remote changes.',
+    });
+    const finished = await prisma.subagentRun.findUniqueOrThrow({ where: { id: winner.id } });
+    assert.equal(finished.resultSummary, 'Fetched remote changes.');
+    assert.equal(finished.syncWriteLock, false);
     await open('next-writer');
     await prisma.workspaceMachine.update({ where: { id: attachment.id }, data: { deletedAt: new Date() } });
     await assert.rejects(subagents.openSubagentRun(e.host, e.sessionId, create({ toolUseId: 'resume', resumeOf: winner.id })),

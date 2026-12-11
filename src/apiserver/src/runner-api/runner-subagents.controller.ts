@@ -746,7 +746,7 @@ export class RunnerSubagentsController {
   }
 
   /** A remote run as openSubagentRun answers it. */
-  private remoteAnswer(row: { id: string; status: string; decision: unknown; workspaceId: string | null; targetWorkspaceMachineId?: string | null; syncRef?: string | null }): SubagentRemoteRunCreateResponse {
+  private remoteAnswer(row: { id: string; status: string; decision: unknown; workspaceId: string | null; targetWorkspaceMachineId?: string | null; syncRef?: string | null; syncBaseSha?: string | null }): SubagentRemoteRunCreateResponse {
     const decision = row.decision as unknown as SubagentDecision;
     return {
       runId: row.id,
@@ -757,6 +757,7 @@ export class RunnerSubagentsController {
         workspaceName: decision.workspace?.name ?? '',
         ...(row.targetWorkspaceMachineId ? { targetWorkspaceMachineId: row.targetWorkspaceMachineId } : {}),
         ...(row.syncRef ? { syncRef: row.syncRef } : {}),
+        ...(row.syncBaseSha ? { syncBaseSha: row.syncBaseSha } : {}),
       },
     };
   }
@@ -1599,7 +1600,7 @@ export class RunnerSubagentsController {
     if (dto.syncFinished && dto.status !== 'RUNNING') {
       const finished = await this.prisma.subagentRun.updateMany({
         where: { id: runId, sessionId, status: dto.status, targetWorkspaceMachineId: { not: null } },
-        data: { syncRef: null, resultSummary: truncateResultSummary(dto.resultSummary) },
+        data: { syncWriteLock: false, resultSummary: truncateResultSummary(dto.resultSummary) },
       });
       if (!finished.count) throw new ConflictException('The sync run has not reached this status.');
       await this.fileWake(runId);

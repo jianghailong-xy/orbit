@@ -3521,7 +3521,7 @@ export interface SubagentRemoteRunCreateResponse {
   runId: string;
   status: SubagentRunStatus;
   decision: SubagentDecision;
-  remote: { workspaceId: string; workspaceName: string; targetWorkspaceMachineId?: string; syncRef?: string };
+  remote: { workspaceId: string; workspaceName: string; targetWorkspaceMachineId?: string; syncRef?: string; syncBaseSha?: string };
 }
 
 /** A remote SubAgent run as its target runner claims it (§10.2): what to run, where, and how. */
