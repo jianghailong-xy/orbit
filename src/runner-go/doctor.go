@@ -608,6 +608,9 @@ func codexLoginStatus(ctx context.Context, binPath string, env []string) authSta
 	if err == nil {
 		return authYes
 	}
+	if ctx.Err() != nil {
+		return authUnknown // killed at the deadline: a non-zero exit, but not an answer
+	}
 	if _, ok := err.(*exec.ExitError); ok {
 		return authNo // ran and reported not-signed-in
 	}
