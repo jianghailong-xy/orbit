@@ -185,4 +185,54 @@ class LandingPolicyModelsTest {
         checkStrings(LandingPolicyCopy)
         checkStrings(LandingCandidateCopy)
     }
+
+    @Test fun phase1ActiveCandidateOpenItemsAndLineageDecodeCleanly() {
+        val integrationJson = Json.parseToJsonElement("""{
+            "line":"MAIN","ref":"main","activeJobCount":1,
+            "activeCandidate":{
+                "candidateId":"cand-live-1","state":"VERIFYING","upstreamRef":"main",
+                "taskCount":3,"startedAt":"2026-12-11T04:00:00.000Z",
+                "stepProgress":{"completed":1,"total":2},"quiet":true,"quietSeconds":1200
+            }
+        }""").jsonObject
+        val active = ProjectListActiveCandidate.fromIntegration(integrationJson)!!
+        assertEquals("cand-live-1", active.candidateId)
+        assertEquals(LandingCandidateStates.VERIFYING, active.state)
+        assertEquals("main", active.targetBranch)
+        assertEquals(3, active.taskCount)
+        assertEquals(1, active.stepProgress?.completed)
+        assertEquals(2, active.stepProgress?.total)
+        assertTrue(active.quiet)
+        assertEquals(1200, active.quietSeconds)
+        assertTrue(active.isMoving)
+        assertTrue(active.isLive)
+        assertFalse(active.isTerminal)
+        assertFalse(active.isAwaitingOwner)
+
+        val landingsRaw = """{
+            "projectId":"proj-1",
+            "landingPolicy":{"policyRevision":4,"authority":"ASK_OWNER","policyText":"Verify UI","hardGuardrails":[],"upstreamRef":"refs/heads/main","confirmedAt":"2026-12-10T01:00:00.000Z","updatedAt":"2026-12-10T01:00:00.000Z"},
+            "candidates":[{"id":"cand-1","projectId":"proj-1","state":"SUPERSEDED","upstreamRef":"refs/heads/main","createdAt":"2026-12-11T04:00:00.000Z"}],
+            "latestInLineage":{"id":"cand-2","projectId":"proj-1","state":"AWAITING_OWNER","upstreamRef":"refs/heads/main","catchUpFromId":"cand-1","catchUpAttempt":1,"createdAt":"2026-12-11T04:05:00.000Z"}
+        }"""
+        val landings = Wire.decode(landingsRaw.encodeToByteArray(), ProjectLandingsResponse.serializer())
+        assertTrue(landings.landingPolicy!!.isConfirmed)
+        assertNull(landings.activeCandidate)
+        assertEquals("cand-2", landings.latestInLineage?.id)
+        assertEquals("cand-2", landings.resolvedCandidate?.id)
+
+        val submitRaw = """{"projectId":"proj-9","candidateId":"cand-9","landingId":"land-9","landingSessionId":"sess-9","upstreamRef":"refs/heads/main","policyRevision":2,"state":"PREPARING","sourceTaskIds":["t1"]}"""
+        val submitted = SubmitLandingCandidateResponse.decode(submitRaw)!!
+        assertEquals("proj-9", submitted.projectId)
+        assertEquals("cand-9", submitted.candidateId)
+
+        val openItems = Json.parseToJsonElement("""{
+            "needsYou":[{"itemId":"cand-2","kind":"PROMOTION_APPROVAL","landingCandidateId":"cand-2","promotionId":null,"actions":["REVIEW"]}],
+            "awaitingLandingCandidate":{"id":"cand-2","projectId":"proj-1","state":"AWAITING_OWNER","upstreamRef":"refs/heads/main","candidateTreeSha":"abcdef123456","policyRevision":4,"sourceTaskIds":["t1","t2"],"createdAt":"2026-12-11T04:05:00.000Z"}
+        }""").jsonObject
+        val awaiting = ProjectOpenItemLandings.awaitingLandingCandidate(openItems)!!
+        assertEquals("cand-2", awaiting.id)
+        assertTrue(awaiting.isAwaitingOwner)
+        assertEquals("cand-2", ProjectOpenItemLandings.landingCandidateId(openItems.objects("needsYou").single()))
+    }
 }
