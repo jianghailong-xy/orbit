@@ -416,7 +416,7 @@ func (b *cursorPermissionBridge) permission(id interface{}, params map[string]in
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, cursorModeName(policy.Mode)+" allows an edit in the session's uploads directory")
 		}
-	case policy.Answer == cursorAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, b.sandboxInForce):
+	case policy.Answer == cursorAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, b.sandboxInForce, b.uploads):
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "Auto allows a routine command in the workspace")
 		}
@@ -641,7 +641,7 @@ var cursorGitWorktreeList = regexp.MustCompile(`\bgit\s+worktree\s+list\b`)
 // path outside the workspace to read it; any command, inline script or not, still goes to a person when
 // a high-impact marker appears anywhere in it — in a script body, or inside a $(…) substitution, whose
 // inner command meets the same markers as the rest of the line.
-func cursorAutoAllows(command, workspace string, sandboxInForce bool) bool {
+func cursorAutoAllows(command, workspace string, sandboxInForce bool, extraRoots ...string) bool {
 	command = strings.TrimSpace(command)
 	if command == "" || !filepath.IsAbs(workspace) {
 		return false
@@ -654,7 +654,7 @@ func cursorAutoAllows(command, workspace string, sandboxInForce bool) bool {
 		// and os.system("git push") meet the same markers as a shell invocation.
 		text := strings.Join(strings.Fields(strings.NewReplacer("'", " ", "\"", " ", "(", ";", ")", " ",
 			"[", ";", "]", " ", ",", " ").Replace(command)), " ")
-		tempRoots := dshWritableRoots(workspace)[1:]
+		tempRoots := append(dshWritableRoots(workspace)[1:], nonEmptyStrings(extraRoots...)...)
 		if codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(command, "git-worktree-list"), tempRoots, true) ||
 			codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(text, "git-worktree-list"), tempRoots, true) ||
 			cursorSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) {
@@ -690,10 +690,7 @@ func cursorAutoAllows(command, workspace string, sandboxInForce bool) bool {
 		}
 		return true
 	}
-	allowed, decided := codexAutoApproval(codexApprovalRequest{}, map[string]interface{}{"command": command, "cwd": workspace},
-		codexAutoApprovalContext{workspaceRoots: []string{workspace}})
-	return allowed && decided && dshToolGateMatch(command) == "" && !dshContainerCommand.MatchString(command) &&
-		dshCommandStaysInWorkspace(command, workspace, workspace)
+	return routineShellCommandAllowed(command, workspace, workspace, extraRoots...)
 }
 
 func cursorModeName(mode string) string {
