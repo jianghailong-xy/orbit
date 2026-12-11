@@ -260,3 +260,24 @@ test('a Claude account absent from planUsage.accounts reads as unread, not as un
   assert.equal(on('bbbbbbbb').quotaUnread, true, 'an account not yet read is unknown');
   assert.equal(on('bbbbbbbb').quota, null);
 });
+
+test('engineState marks authUnknown when the judged login reports auth unknown, never when signed in, signed out or bringing an env key', () => {
+  const unknownRunner = {
+    id: '00000000-0000-0000-0000-000000000098',
+    planUsage: null,
+    name: 'mac', displayName: null, status: 'ONLINE', lastHeartbeatAt: NOW, presence: { lastBeatAt: NOW },
+    engines: [{ engine: 'claude', installed: true, auth: 'unknown' }],
+    accountNames: null, accountPauses: null, defaultRemoved: null, capabilities: null, region: null,
+  } as unknown as RouteRunner;
+  const plain = engineState('claude', agent, unknownRunner, NOW);
+  assert.equal(plain.signedOut, false);
+  assert.equal(plain.authUnknown, true);
+
+  const withKey = engineState('claude', { ...agent, env: { ANTHROPIC_API_KEY: 'sk-ant-test' } } as unknown as RouteAgent, unknownRunner, NOW);
+  assert.equal(withKey.authUnknown, undefined, 'an env credential does not depend on the runner login');
+
+  const signedOutRunner = { ...unknownRunner, engines: [{ engine: 'claude', installed: true, auth: 'no' }] } as unknown as RouteRunner;
+  const signedOut = engineState('claude', agent, signedOutRunner, NOW);
+  assert.equal(signedOut.signedOut, true);
+  assert.equal(signedOut.authUnknown, undefined);
+});

@@ -22,7 +22,7 @@ func signOutRequest(engine string, force bool) AccountRemoveCommand {
 	return AccountRemoveCommand{Engine: engine, Account: accountSlotDefaultID, Action: accountRemoveActionSignOut, Force: force, Attempt: "a1"}
 }
 
-// fileDigests is every regular file under root by relative path, with its mode and a digest of its bytes:
+// fileDigests is every regular file under root by slash-separated relative path, with its mode and a digest of its bytes:
 // what "left as it was" means for the files beside a credential. Directories are left out — removing a
 // file changes its directory's modification time, which is not a change to anything kept there.
 func fileDigests(t *testing.T, root string) map[string]string {
@@ -48,7 +48,7 @@ func fileDigests(t *testing.T, root string) map[string]string {
 			digest += fmt.Sprintf(" %x", sha256.Sum256(b))
 		}
 		rel, _ := filepath.Rel(root, path)
-		out[rel] = digest
+		out[filepath.ToSlash(rel)] = digest
 		return nil
 	})
 	if err != nil {
@@ -80,6 +80,7 @@ func assertOnlyRemoved(t *testing.T, before, after map[string]string, removed []
 		want[k] = v
 	}
 	for _, rel := range removed {
+		rel = filepath.ToSlash(rel)
 		if _, ok := want[rel]; !ok {
 			t.Fatalf("the credential %s was not there before the sign-out: %v", rel, digestPaths(before))
 		}

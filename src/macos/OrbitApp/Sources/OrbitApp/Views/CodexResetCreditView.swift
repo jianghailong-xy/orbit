@@ -4,6 +4,9 @@ import OrbitKit
 /// The native counterpart of the web Plan usage reset-credit card, shared by macOS and iOS.
 struct CodexResetCreditCard: View {
     let console: ConsoleModel
+    /// When set (macOS floating hover popover), delegates confirmation presentation to the parent
+    /// window's anchor view so the dialog never attaches to a non-activating borderless panel.
+    var onRequestReset: (() -> Void)? = nil
     @State private var confirmationPresented = false
     @State private var now = Date()
 
@@ -86,7 +89,11 @@ struct CodexResetCreditCard: View {
             }
 
             Button {
-                confirmationPresented = true
+                if let onRequestReset {
+                    onRequestReset()
+                } else {
+                    confirmationPresented = true
+                }
             } label: {
                 HStack {
                     Spacer(minLength: 0)

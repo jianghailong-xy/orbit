@@ -65,3 +65,77 @@ func TestEngineProbeRefreshAskedMidRunProbesAgain(t *testing.T) {
 		t.Fatalf("snapshot = %+v, want Claude Code signed in", got)
 	}
 }
+
+// A transient CLI timeout returning "unknown" must not erase a previously known conclusive
+// "no" (or "yes") on the engine or its added accounts, while a conclusive answer or uninstall
+// still replaces it immediately.
+func TestEngineProbePreservesConclusiveAuthOverUnknown(t *testing.T) {
+	step := 0
+	p := &engineHealthProbe{
+		probe: func() []EngineHealthReport {
+			step++
+			switch step {
+			case 1:
+				return []EngineHealthReport{{
+					Engine: providerClaude, Installed: true, Auth: "no",
+					Accounts: []EngineAccountReport{
+						{ID: "default", Auth: "no"},
+						{ID: "acct-b", Auth: "yes"},
+					},
+				}}
+			case 2:
+				return []EngineHealthReport{{
+					Engine: providerClaude, Installed: true, Auth: "unknown",
+					Accounts: []EngineAccountReport{
+						{ID: "default", Auth: "unknown"},
+						{ID: "acct-b", Auth: "unknown"},
+					},
+				}}
+			case 3:
+				return []EngineHealthReport{{
+					Engine: providerClaude, Installed: true, Auth: "yes",
+					Accounts: []EngineAccountReport{
+						{ID: "default", Auth: "yes"},
+						{ID: "acct-b", Auth: "no"},
+					},
+				}}
+			default:
+				return []EngineHealthReport{{Engine: providerClaude, Installed: false, Auth: "unknown"}}
+			}
+		},
+		probeOne: func(engine string) []EngineHealthReport {
+			return []EngineHealthReport{{
+				Engine: engine, Installed: true, Auth: "unknown",
+				Accounts: []EngineAccountReport{
+					{ID: "default", Auth: "unknown"},
+					{ID: "acct-b", Auth: "unknown"},
+				},
+			}}
+		},
+	}
+
+	p.refresh()
+	p.refresh() // transient unknown must keep default=no and acct-b=yes
+	got := p.snapshotNow()
+	if len(got) != 1 || got[0].Auth != "no" || got[0].Accounts[0].Auth != "no" || got[0].Accounts[1].Auth != "yes" {
+		t.Fatalf("after transient unknown: snapshot = %+v, want auth=no, default=no, acct-b=yes", got)
+	}
+
+	p.refreshEngine(providerClaude) // single-engine transient unknown preserves too
+	got = p.snapshotNow()
+	if len(got) != 1 || got[0].Auth != "no" || got[0].Accounts[0].Auth != "no" || got[0].Accounts[1].Auth != "yes" {
+		t.Fatalf("after refreshEngine unknown: snapshot = %+v, want auth=no, default=no, acct-b=yes", got)
+	}
+
+	p.refresh() // conclusive flip updates immediately
+	got = p.snapshotNow()
+	if len(got) != 1 || got[0].Auth != "yes" || got[0].Accounts[0].Auth != "yes" || got[0].Accounts[1].Auth != "no" {
+		t.Fatalf("after conclusive flip: snapshot = %+v, want auth=yes, default=yes, acct-b=no", got)
+	}
+
+	p.refresh() // uninstalled clears carried-over auth
+	got = p.snapshotNow()
+	if len(got) != 1 || got[0].Installed || got[0].Auth != "unknown" {
+		t.Fatalf("after uninstall: snapshot = %+v, want installed=false, auth=unknown", got)
+	}
+}

@@ -29,43 +29,53 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
         return String(source[start.lowerBound..<end.lowerBound])
     }
 
-    func testSharedImageHelpersPresentSheetAndAcceptClicksOnMacOS() throws {
+    func testSharedImageHelpersPresentFullWindowOverlayAndAcceptClicksOnMacOS() throws {
         let viewer = try source(Self.viewerPath)
         let previewHelper = try section(viewer, from: "func imagePreview(", to: "func imageTap(")
         let macPreview = try section(previewHelper, from: "#else", to: "#endif")
-        XCTAssertTrue(macPreview.contains("self.sheet(item: target)"),
-                      "macOS imagePreview must present a sheet when a thumbnail is clicked")
-        XCTAssertTrue(macPreview.contains("MacImagePreviewSheet(images: images, startIndex: t.index)"),
-                      "macOS imagePreview must host MacImagePreviewSheet")
-        XCTAssertTrue(macPreview.contains(".environment(store)"),
-                      "macOS imagePreview must pass the AttachmentImageStore into the sheet")
+        XCTAssertTrue(macPreview.contains("MacImagePreviewPresenter(target: target, images: images, store: store)"),
+                      "macOS imagePreview must present the full-window overlay presenter when a thumbnail is clicked")
+        XCTAssertFalse(macPreview.contains(".sheet(item: target)"),
+                       "macOS imagePreview must not use .sheet, which leaves an opaque sheet platter and exposes the toolbar")
 
         let tapHelper = try section(viewer, from: "func imageTap(", to: "struct ImagePagerView: View {")
         let macTap = try section(tapHelper, from: "#else", to: "#endif")
         XCTAssertTrue(macTap.contains(".contentShape(Rectangle()).onTapGesture(perform: onTap)"),
                       "macOS imageTap must handle clicks instead of being a no-op")
 
-        let sheet = try section(viewer, from: "struct MacImagePreviewSheet: View {", to: "#if os(iOS)")
-        XCTAssertTrue(sheet.contains(".keyboardShortcut(.cancelAction)"), "Esc closes the preview sheet")
-        XCTAssertTrue(sheet.contains(".keyboardShortcut(key, modifiers: [])"), "arrow keys page between images")
-        XCTAssertTrue(sheet.contains("MagnificationGesture()"), "trackpad pinch zooms the preview")
-        XCTAssertTrue(sheet.contains(".onTapGesture(count: 2)"), "double-click toggles zoom")
-        XCTAssertTrue(sheet.contains("NSPasteboard.general.writeObjects([image])"), "context menu can copy the image")
-        XCTAssertTrue(sheet.contains(".modifier(FillParentWindowSizing())"),
-                      "the preview opens over nearly the whole window, not at the sheet's minimum")
-        XCTAssertTrue(sheet.contains(".presentationSizing(.fitted)"), "macOS 15 opens the sheet at its ideal size")
-        XCTAssertTrue(sheet.contains("?.contentLayoutRect.size ?? .zero"),
-                      "the preview takes the window's whole content area, edge to edge")
-        XCTAssertTrue(sheet.contains(".overlay(alignment: .topTrailing) { closeButton"),
+        let macSection = try section(viewer, from: "struct MacImagePreviewSheet: View {", to: "#if os(iOS)")
+        XCTAssertTrue(macSection.contains(".keyboardShortcut(.cancelAction)"), "Esc closes the preview")
+        XCTAssertTrue(macSection.contains(".keyboardShortcut(key, modifiers: [])"), "arrow keys page between images")
+        XCTAssertTrue(macSection.contains("MagnificationGesture()"), "trackpad pinch zooms the preview")
+        XCTAssertTrue(macSection.contains(".onTapGesture(count: 2)"), "double-click toggles zoom")
+        XCTAssertTrue(macSection.contains("NSPasteboard.general.writeObjects([image])"), "context menu can copy the image")
+        XCTAssertTrue(macSection.contains("styleMask: [.borderless]")
+                        && macSection.contains("panel.isOpaque = false")
+                        && macSection.contains("panel.backgroundColor = .clear")
+                        && macSection.contains("panel.hasShadow = false")
+                        && macSection.contains("panel.hidesOnDeactivate = false")
+                        && macSection.contains("parent.addChildWindow(panel, ordered: .above)"),
+                      "the preview is hosted in a borderless transparent child NSPanel over the full parent window")
+        XCTAssertTrue(macSection.contains("panel.setFrame(parent.frame, display: true)")
+                        && macSection.contains("NSWindow.didResizeNotification"),
+                      "the overlay tracks the parent window's full frame across resizes")
+        XCTAssertTrue(macSection.contains("panel.makeFirstResponder(nil)")
+                        && macSection.contains(".focusEffectDisabled()"),
+                      "controls suppress the default blue focus ring on open")
+        XCTAssertTrue(macSection.contains(".clipShape(RoundedRectangle(cornerRadius: session.cornerRadius, style: .continuous))"),
+                      "the overlay clips to the parent window's rounded corners")
+        XCTAssertTrue(macSection.contains(".overlay(alignment: .topTrailing) { closeButton"),
                       "the close button sits in the top-right corner, as on the web")
-        XCTAssertTrue(sheet.contains(".overlay(alignment: .bottom) {\n            footer"),
+        XCTAssertTrue(macSection.contains(".overlay(alignment: .bottom) {\n            footer"),
                       "the position and zoom controls sit in a bar under the image, as on the web")
-        XCTAssertTrue(sheet.contains("Color.black.opacity(0.45)") && sheet.contains(".presentationBackground(.clear)"),
-                      "the window behind shows through, dimmed, as the web's mask")
-        XCTAssertTrue(sheet.contains("LightboxGeometry("), "the picture is sized by the web's rules: actual size, or the fit")
-        XCTAssertTrue(sheet.contains("NSEvent.addLocalMonitorForEvents(matching: .scrollWheel)"),
+        XCTAssertTrue(macSection.contains("Color.black.opacity(0.45)"),
+                      "the window behind shows through dimmed at 45% black, as the web's mask")
+        XCTAssertTrue(macSection.contains("LightboxGeometry("), "the picture is sized by the web's rules: actual size, or the fit")
+        XCTAssertTrue(macSection.contains("NSEvent.addLocalMonitorForEvents(matching: .scrollWheel)"),
                       "the wheel scrolls a picture larger than the window, and zooms with command")
-        XCTAssertFalse(sheet.contains("topBar"), "no bar across the top of the image")
+        XCTAssertTrue(macSection.contains("NSEvent.addLocalMonitorForEvents(matching: .keyDown)"),
+                      "the overlay handles Esc, arrow paging, and zoom shortcuts cleanly")
+        XCTAssertFalse(macSection.contains("topBar"), "no bar across the top of the image")
     }
 
     func testComposerAttachmentsUseFullResAndPlaceRemoveButtonAbovePreviewTap() throws {

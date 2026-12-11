@@ -247,7 +247,8 @@ private struct DriveChatSheetHost: ViewModifier {
                 }
                 .animation(.snappy(duration: 0.25), value: chat.presented)
                 .sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {
-                    WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: true)
+                    WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: true,
+                                  expanded: detent == .large, onExpand: { detent = .large })
                         .presentationDetents([.medium, .large], selection: $detent)
                         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                         .presentationContentInteraction(.scrolls)
