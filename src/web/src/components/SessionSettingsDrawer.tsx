@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { SidePanel, type PanelWidth } from './ui/SidePanel';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { CloseOutlined, CopyOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionNotifyOverride, SessionSettings, SessionSettingsPatch } from '@orbit/shared';
@@ -212,6 +213,7 @@ export interface SessionSettingsDrawerProps {
   variant?: 'drawer' | 'column';
   width?: number;
   overlay?: boolean;
+  resize?: PanelWidth;
 }
 
 /**
@@ -220,7 +222,7 @@ export interface SessionSettingsDrawerProps {
  */
 export function SessionSettingsDrawer({
   open, onClose, sessionId, sessionTags, tagLibrary, onToggleTag, tagsSaving, engineName, runnerName, accountLabel,
-  title, onRename, focusNameRequest = 0, variant = 'drawer', width, overlay = false,
+  title, onRename, focusNameRequest = 0, variant = 'drawer', width, resize, overlay = false,
 }: SessionSettingsDrawerProps) {
   const message = useToast();
   const qc = useQueryClient();
@@ -551,14 +553,14 @@ export function SessionSettingsDrawer({
   if (variant === 'column') {
     if (!open) return null;
     return (
-      <aside className={`session-col ss-column${overlay ? ' ss-column-over' : ''}`}
-        style={{ width } as CSSProperties} aria-label="Session settings">
+      <SidePanel mode={overlay ? 'over' : 'docked'} resize={resize} onClose={onClose} className={`session-col ss-column${overlay ? ' ss-column-over' : ''}`}
+        width={width} label="Session settings">
         <div className="ss-column-head">
           <span className="ss-column-title">Session settings</span>
           <Button size="small" variant="text" icon={<CloseOutlined />} aria-label="Close session settings" onClick={onClose} />
         </div>
         <div className="ss-column-body autohide-scrollbar">{body}</div>
-      </aside>
+      </SidePanel>
     );
   }
   return (

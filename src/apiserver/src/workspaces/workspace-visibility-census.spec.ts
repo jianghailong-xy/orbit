@@ -42,10 +42,8 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'runner-api/link-heartbeat.ts#readLinkReconcilePending RAW': { sites: 1, why: 'runner-facing: what a runner link must reconcile for its own workspaces' },
   'runners/claude-account-swap.ts#swapClaudeAccountRecords RAW': { sites: 1, why: 'runner-facing: a runner\'s account swap over its own sessions and workspaces' },
   'wiki-worker/wiki-repo-ops.ts#claimOne RAW': { sites: 1, why: 'runner-facing: a runner claiming wiki repository operations of its workspaces' },
-  'wiki-worker/wiki-repo-ops.ts#folderOverlapRefusal RAW': { sites: 1, why: 'runner-facing: a wiki repository operation checked against the runner\'s folders' },
   'conditions/conditions.service.ts#probesFor RAW': { sites: 1, why: 'runner-facing: the condition probes a runner runs for its workspaces' },
   'conditions/conditions.service.ts#intake RAW': { sites: 1, why: 'runner-facing: what a runner read for a condition of a workspace it serves' },
-  'conditions/conditions.service.ts#runnerAsleep RAW': { sites: 1, why: 'a condition\'s own workspace by id, to tell an asleep managed runner from an offline one; a Drive chat\'s watch reads it too' },
   // Reads by ids that are never the hidden workspace's (no task, schedule or token can name it: S5), or of a session's
   // own workspace, which a Drive chat's is.
   'auth/pat.service.ts#list READ': { sites: 1, why: 'the names of the workspaces a token is confined to, by id; a token is never confined to it (S5)' },
@@ -69,7 +67,7 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'projects/project-task-integration.ts#readTaskIntegrationViews RAW': { sites: 1, why: 'tasks\' integration joined to their assignee workspace, never the hidden one (S5)' },
   'workspaces/workspace-provider.ts#lastProviderByWorkspace RAW': { sites: 1, why: 'the seed of the workspaces a caller named, by id: the Drive chat\'s own seed reads the hidden one' },
   'runners/attention-fix.ts#mostRecentWorkspaces READ': { sites: 1, why: 'by the ids the filtered query above it picked' },
-  'managed-runners/managed-runner-work.ts#cloudWorkspaceIds READ': { sites: 1, why: 'which of the given workspaces wake a managed runner, by id: a Drive chat\'s does' },
+  'managed-runners/managed-runner-work.ts#cloudWorkspaceIds RAW': { sites: 1, why: 'which of the given workspaces wake a managed runner, by id: a Drive chat\'s does' },
   'wiki/wiki-plan-waiting.ts#maintenanceRunnersOnline READ': { sites: 1, why: 'the runners of the workspaces wiki settings name, by id; wiki settings are no owner listing' },
   // A session's own workspace, read with the session: a Drive chat's is the hidden one, and its rows show "From Drive".
   'sessions/sessions.service.ts#writeChat RAW': { sites: 1, why: 'a chat\'s workspace re-read under its lock as the chat is written: a Drive chat\'s is the hidden one' },

@@ -466,7 +466,7 @@ describe('the panel (design §4.1, board 42 ①)', () => {
     expect(host().className).toMatch(/is-docked/);
     // Board docs/mocks/wiki-rail 03 Ⓑ C2: a column beside the page, which keeps its directory; the sidebar gives the width.
     expect(host().className).not.toMatch(/is-fold/);
-    expect(host().parentElement!.className).toBe('wk-chat-frame is-columned');
+    expect(host().parentElement!.className).toBe('wk-chat-frame panel-row is-columned');
     expect(panel()!.parentElement).toBe(host().parentElement);
     expect(panel()!.style.width, 'a third of 1300').toBe('433px');
     expect(panel()!.style.top, 'a column has no top of its own').toBe('');

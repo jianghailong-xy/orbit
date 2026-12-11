@@ -60,6 +60,7 @@ object SettingsFromConversation {
         row("promptSuggestions", "Suggested replies", GENERAL_PAGE, "General", "New sessions"),
         row("promptOptimizer", "Prompt optimizer", GENERAL_PAGE, "General", "New sessions"),
         // Providers → Model routing, beside the model tiers they route by: the web's page names no section.
+        row("acceptBetaUpdates", "Beta updates", GENERAL_PAGE, "General", "Updates"),
         row("modelRouting", "Route by tier", MODEL_ROUTING_PAGE, "Model routing", null),
         row("optimizeFor", "Optimize For", MODEL_ROUTING_PAGE, "Model routing", null),
         row("defaultPermissionMode", "Default permission mode", GENERAL_PAGE, "General", "New sessions"),

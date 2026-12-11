@@ -1,3 +1,4 @@
+import { useRightSlot } from '../lib/rightSlot';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CloseOutlined,
@@ -308,17 +309,16 @@ type Zoom = 'fit' | 'actual';
  */
 export function HtmlFilePanel({
   file,
-  back,
   onClose,
   expanded,
   onExpandedChange,
 }: {
   file: HtmlFileRequest;
-  back: { label: string; onBack: () => void } | null;
   onClose: () => void;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
 }) {
+  const { below, back } = useRightSlot();
   const kind = previewFileKind(file.name, file.mime) ?? 'text';
   const { data, failed, retry } = usePreviewFile(file.key, kind, file.load, file.onError, true);
   const [zoom, setZoom] = useState<Zoom>('fit');
@@ -346,10 +346,10 @@ export function HtmlFilePanel({
     <div className="html-panel">
       <div className="session-col-head session-folder-head html-panel-head">
         <span className="session-folder-titles">
-          {back && (
-            <button type="button" className="tdp-compact-back html-panel-back" onClick={back.onBack} aria-label={`Back to ${back.label}`}>
+          {below?.backLabel && (
+            <button type="button" className="tdp-compact-back html-panel-back" onClick={back} aria-label={`Back to ${below.backLabel}`}>
               <LeftOutlined aria-hidden />
-              <span className="tdp-compact-back-text">{back.label}</span>
+              <span className="tdp-compact-back-text">{below.backLabel}</span>
             </button>
           )}
           <span className="session-folder-title">{file.name}</span>

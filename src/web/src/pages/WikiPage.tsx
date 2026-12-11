@@ -1,3 +1,4 @@
+import { PanelResizer } from '../components/ui/PanelResizer';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -102,26 +103,30 @@ export function WikiPage({ route }: { route: WikiRoute }) {
     if (looked) writeWikiLastSpace(looked);
   }, [looked]);
 
+  // Pages outside WikiChatHost (disabled, account-wide Review, missing/loading space, Settings) own their own
+  // single document panel inside BareView.
+  const docPanel = (content: React.ReactNode) => <div className="app-view--doc panel">{content}</div>;
+
   // The server has not switched the wiki on for this account (WIKI_DISABLED): every route below it
   // would be refused, so the page says why instead of drawing a wiki with nothing in it.
   if (spaces.data === null) {
-    return (
+    return docPanel(
       <WikiFrame space={null}>
         <WikiEmpty>{WIKI_DISABLED_NOTE}</WikiEmpty>
-      </WikiFrame>
+      </WikiFrame>,
     );
   }
   // Review's own route carries no space and asks across every one of them, which is a different
   // question from the one its /wiki/:space/review sibling asks (see `wikiReviewQuery`).
   if (route === 'review' && !asked) {
-    return (
+    return docPanel(
       <WikiFrame space={null}>
         <WikiReviewPage spaceSlug={null} />
-      </WikiFrame>
+      </WikiFrame>,
     );
   }
   if (spaces.isSuccess && !resolved) {
-    return (
+    return docPanel(
       <WikiFrame space={null}>
         {asked ? (
           <WikiCard title={WIKI_TITLE}>
@@ -130,19 +135,19 @@ export function WikiPage({ route }: { route: WikiRoute }) {
         ) : (
           <WikiFirstStartCard />
         )}
-      </WikiFrame>
+      </WikiFrame>,
     );
   }
   if (!resolved) {
     // Still reading the list (a page opened by its address, before the drawer read it): nothing is known
     // yet, so nothing is said — not that there is no space.
-    return <WikiFrame space={null}>{spaces.isPending ? null : <WikiEmpty>{WIKI_NO_SPACES}</WikiEmpty>}</WikiFrame>;
+    return docPanel(<WikiFrame space={null}>{spaces.isPending ? null : <WikiEmpty>{WIKI_NO_SPACES}</WikiEmpty>}</WikiFrame>);
   }
 
   const space: SpaceRow = resolved;
   // The space's own settings are a page of their own, the app's Settings page for one space (mock 19):
   // no search line or status row over them, and no chat (design §3).
-  if (route === 'settings') return <WikiSettingsPage space={resolved} />;
+  if (route === 'settings') return docPanel(<WikiSettingsPage space={resolved} />);
   // Every other page of the space wears the chat's round button and docks its panel (design §3–§4): one host
   // over all of them, so turning a page keeps the panel and what its composer holds.
   return (
@@ -340,7 +345,7 @@ function WikiFrame({
   const rows = spaces.data ?? (space ? [space] : []);
   const activity = at?.view === 'activity';
   const home = at?.view === 'home';
-  const [directoryWidth, startDirectoryResize] = useWikiDirectoryWidth();
+  const column = useWikiDirectoryWidth();
   // A desktop draws the space's name and the directory as one column (boards docs/mocks/wiki-rail ③, wiki-rail-name); the
   // head row and the search line above stay for a phone and for a docked chat that folds the column away.
   const search = (
@@ -357,7 +362,7 @@ function WikiFrame({
   const page = (
     <div
       className={`wk-page${at && !home && !activity ? ' wk-page--reading' : ''}${activity ? ' wk-page--activity' : ''}${space && at ? ' wk-page--railed' : ''}`}
-      style={{ '--wk-dir-w': `${directoryWidth}px` } as CSSProperties}
+      style={{ '--wk-dir-w': `${column.width}px` } as CSSProperties}
     >
       <div className="wk-title-row">
         {/* With a space, its name is the title (board docs/mocks/wiki-rail-name B); without one, the Wiki's. */}
@@ -400,7 +405,7 @@ function WikiFrame({
               <WikiSettingsButton spaceSlug={space.slug} />
               <WikiShareButton spaceId={space.id} spaceSlug={space.slug} />
             </div>
-            <div className="wk-dir-resizer" role="separator" aria-orientation="vertical" onMouseDown={startDirectoryResize} />
+            <PanelResizer className="wk-dir-resizer" aria-label="Resize directory" {...column.handleProps} />
           </div>
           <div className="wk-main">{children}</div>
         </div>

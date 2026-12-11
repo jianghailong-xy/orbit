@@ -25,7 +25,7 @@ import type {
   SlashCommandInfo,
   RunnerUpdateTurn,
 } from '@orbit/shared';
-import { CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1 } from '@orbit/shared';
 import { loginStateOf } from './login-state';
 import type {
   RunnerSelfUpdateNowRequest,
@@ -61,6 +61,7 @@ import {
   accountLoginTooOld,
 } from '../runner-api/runner-api.controller';
 import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
+import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
 import { loginCodeRelay } from './login-code-relay';
 import { engineKeepsAccounts } from '../common/runner-engines';
 import { ENGINE_LABELS } from '../sessions/engine-signin-preflight';
@@ -115,6 +116,9 @@ export class RunnersService {
     // The managed runner runtime, for the profile a managed runner's concurrency ceiling is read from
     // (managed-runner-concurrency.ts). Absent, as on a server with the switch off, no ceiling is applied.
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
+    // What /dl publishes, for `betaHeld` on self-managed runners (docs/runner-beta-updates-design.md §2).
+    // Absent in specs that build this service without it: no runner is marked betaHeld.
+    @Optional() private readonly releases?: RunnerReleaseFeed,
   ) {}
 
   private readonly deviceLookups = new Map<string, number[]>();
@@ -271,6 +275,14 @@ export class RunnersService {
     const removalSessions = await accountRemoveSessionsOf(this.prisma, where.ownerId, runners);
     // The sessions a pending Set as default waits on, by title.
     const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, where.ownerId, runners);
+    // Whether the account opts into beta releases, for `betaHeld` on self-managed runners alone
+    // (docs/runner-beta-updates-design.md §2; Orbit Cloud is handled by the managed runner status).
+    const ownerAcceptsBetas =
+      this.releases && runners.some((r) => !r.managedRunner) && this.prisma.user?.findUnique
+        ? acceptsBetaUpdates(
+            (await this.prisma.user.findUnique({ where: { id: where.ownerId }, select: { preferences: true } }))?.preferences,
+          )
+        : false;
     return runners.map(({
       availableCommands,
       availableSkills,
@@ -344,6 +356,16 @@ export class RunnersService {
       ...(updateTurns.has(r.id) ? { updateTurns: updateTurns.get(r.id) } : {}),
       // Only while it drains and something of the viewer's waits on it: the banner and attention item (D3).
       ...(drainWaiting.has(r.id) ? { drainWaiting: drainWaiting.get(r.id) } : {}),
+      // Only on a self-managed runner held off a newer published beta release because Beta updates is off.
+      ...(!managedRunner
+        ? (() => {
+            const held = this.releases?.betaHeldFor(r.id, {
+              acceptBetaUpdates: ownerAcceptsBetas,
+              runnerVersion: r.version ?? null,
+            });
+            return held ? { betaHeld: held } : {};
+          })()
+        : {}),
       // Surface the `/` autocomplete catalog under clean names (mirrors the heartbeat DTO).
       commands: (availableCommands ?? []) as unknown as SlashCommandInfo[],
       skills: (availableSkills ?? []) as unknown as SlashCommandInfo[],
