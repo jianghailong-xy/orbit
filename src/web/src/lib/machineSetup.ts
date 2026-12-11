@@ -1,5 +1,4 @@
 import {
-  cloneRootFor,
   CREATE_WORKDIR_CAPABILITY,
   managedSetupState,
   type ManagedRunnerStatus,
@@ -68,11 +67,6 @@ export const answersDirProbe = (runner: { capabilities?: string[] }): boolean =>
   !!runner.capabilities?.includes(DIR_PROBE_CAPABILITY);
 export const makesNewFolders = (runner: { capabilities?: string[]; reposRoot?: string | null }): boolean =>
   !!runner.capabilities?.includes(CREATE_WORKDIR_CAPABILITY) && !!runner.reposRoot?.trim();
-/** Whether a machine clones a GitHub repository on request (docs/github-workspace-design.md §6): it declares
- *  clone-workdir/v1 and has reported the Repos Folder the clone goes in. POST /sessions refuses either missing. */
-export const clonesRepositories = (runner: { capabilities?: string[]; reposRoot?: string | null }): boolean =>
-  cloneRootFor(runner) !== null;
-
 /** A path as the board writes it: the home folder as `~` (`/Users/austin/orbit-repos/x` → `~/orbit-repos/x`). */
 export function homeShortPath(path: string): string {
   return path.replace(/^(?:\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/, '~');
@@ -203,4 +197,10 @@ export const installedLogins = (engines: readonly RunnerEngineHealth[] | null | 
 export function firstEngineOn(engines: readonly RunnerEngineHealth[] | null | undefined): LoginEngine {
   const installed = installedLogins(engines);
   return installed.find((engine) => engines?.find((e) => e.engine === engine)?.auth === 'yes') ?? installed[0] ?? 'claude';
+}
+
+/** POST /workspaces accepts ordered machine IDs for a GitHub clone and one machine for a local folder. */
+export function workspaceCreateBody(folder: PickedFolder, name: string, runnerIds: string[]) {
+  const machines = folder.kind === 'github' && runnerIds.length > 1 ? { runnerIds } : { runnerId: runnerIds[0] };
+  return { name, ...machines, ...newWorkspaceOf(folder) };
 }

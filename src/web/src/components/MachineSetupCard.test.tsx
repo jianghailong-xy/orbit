@@ -186,9 +186,9 @@ afterEach(async () => {
 describe('the card: a new workspace, from a folder and a name', () => {
   it('says what it makes, and asks a folder and a name and nothing else', async () => {
     const page = await open();
-    expect(said(page.querySelector('.msc-title'))).toBe('New workspace on orbit@austin');
+    expect(said(page.querySelector('.msc-title'))).toBe('Create workspace');
     expect(said(page.querySelector('.msc-sub'))).toBe(
-      'Pick the folder on orbit@austin this workspace works in. Its sessions can read and change everything in it.',
+      'Choose where your workspace starts.',
     );
     expect(page.querySelectorAll('input')).toHaveLength(2);
     expect(said(page.querySelector('.msc-prefix'))).toBe('/home/orbit/');
@@ -199,14 +199,14 @@ describe('the card: a new workspace, from a folder and a name', () => {
     // No sign-in, no steps, no second button.
     expect(page.textContent).not.toContain('Sign in');
     expect(page.querySelector('.msc-num, .rsi, .msc-step')).toBeNull();
-    expect(page.querySelectorAll('button')).toHaveLength(1);
+    expect(page.querySelector('[aria-label="Folder type"]')).toBeTruthy();
     // Nothing is asked until there is a name.
     expect(askDirProbe).not.toHaveBeenCalled();
   });
 
   it('names a machine by its display name', async () => {
     const page = await open(machine({ displayName: 'Austin box' }));
-    expect(said(page.querySelector('.msc-title'))).toBe('New workspace on Austin box');
+    expect(said(page.querySelector('option'))).toBe('Austin box');
   });
 
   it('a new account’s first machine is greeted instead', async () => {
@@ -226,7 +226,7 @@ describe('the folder: one name, in the machine’s home', () => {
     expect(field('name').value).toBe('payments-api');
     await press(createButton());
     expect(onCreate.mock.calls).toEqual([
-      [{ kind: 'new', name: 'payments-api', path: '/home/orbit/payments-api' }, 'payments-api', null],
+      [{ kind: 'new', name: 'payments-api', path: '/home/orbit/payments-api' }, 'payments-api', null, [RUNNER_ID]],
     ]);
   });
 
@@ -250,7 +250,7 @@ describe('the folder: one name, in the machine’s home', () => {
     expect(said(page.querySelector('[data-field="folder"] .msc-verdict.ok'))).toBe('Found · git repository · main');
     await press(createButton());
     expect(onCreate.mock.calls).toEqual([
-      [{ kind: 'existing', path: '/home/orbit/payments', note: 'git repository · main' }, 'payments', null],
+      [{ kind: 'existing', path: '/home/orbit/payments', note: 'git repository · main' }, 'payments', null, [RUNNER_ID]],
     ]);
   });
 
@@ -340,7 +340,7 @@ describe('a full path (docs/mocks/new-workspace-form, decision 2 A)', () => {
     expect(field('name').value).toBe('api');
     await press(createButton());
     expect(onCreate.mock.calls).toEqual([
-      [{ kind: 'existing', path: '/home/orbit/code/api', note: 'git repository · develop' }, 'api', null],
+      [{ kind: 'existing', path: '/home/orbit/code/api', note: 'git repository · develop' }, 'api', null, [RUNNER_ID]],
     ]);
   });
 
@@ -376,7 +376,7 @@ describe('a full path (docs/mocks/new-workspace-form, decision 2 A)', () => {
     await press(choices[1]);
     await press(createButton());
     expect(onCreate.mock.calls).toEqual([
-      [{ kind: 'existing', path: '/home/orbit/code/api', note: 'git repository · develop' }, 'api', { history: HISTORY, mode: 'latest' }],
+      [{ kind: 'existing', path: '/home/orbit/code/api', note: 'git repository · develop' }, 'api', { history: HISTORY, mode: 'latest' }, [RUNNER_ID]],
     ]);
   }, 15_000);
 
@@ -445,7 +445,7 @@ describe('the name: the folder’s until it is edited', () => {
       field('name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
     expect(onCreate).toHaveBeenCalledTimes(2);
-    expect(onCreate.mock.calls[0]).toEqual([{ kind: 'new', name: 'app', path: '/home/orbit/app' }, 'app', null]);
+    expect(onCreate.mock.calls[0]).toEqual([{ kind: 'new', name: 'app', path: '/home/orbit/app' }, 'app', null, [RUNNER_ID]]);
   });
 });
 
@@ -604,7 +604,7 @@ describe('the managed runner before it is up', () => {
       expect(askDirProbe).not.toHaveBeenCalled();
       expect(field('name').value).toBe('my-project');
       await press(createButton());
-      expect(onCreate).toHaveBeenCalledWith({ kind: 'new', name: 'my-project', path: `${root}my-project` }, 'my-project', null);
+      expect(onCreate).toHaveBeenCalledWith({ kind: 'new', name: 'my-project', path: `${root}my-project` }, 'my-project', null, [RUNNER_ID]);
     });
   }
 

@@ -668,7 +668,7 @@ import {
   isConnecting,
   machineDraftPath,
   machineName,
-  newWorkspaceOf,
+  workspaceCreateBody,
   SETUP_CONNECTING_POLL_MS,
   SETUP_POLL_MS,
   type PickedFolder,
@@ -5357,7 +5357,7 @@ export function WorkspaceView({
   // While the card is up its machine is read every few seconds, and more often while it is still connecting:
   // its first heartbeat is what opens the folder step (lib/machineSetup SETUP_POLL_MS).
   const machineConnecting = setupCardPage && isConnecting(runner);
-  useQuery({
+  const setupRunners = useQuery({
     ...runnersQuery(),
     enabled: setupCardPage,
     refetchInterval: machineConnecting ? SETUP_CONNECTING_POLL_MS : SETUP_POLL_MS,
@@ -9356,18 +9356,18 @@ export function WorkspaceView({
   // name the card was given. The list then says the machine has one, and the console moves on to its new
   // session page (WorkspaceConsole), with the engine and credential picked here as its draft's.
   const createWorkspace = useMutation({
-    mutationFn: ({ folder, name }: { folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
+    mutationFn: ({ folder, name, runnerIds }: { runnerIds: string[]; folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
       api<{ id: string }>('/workspaces', {
         method: 'POST',
-        body: { name, runnerId: runner.id, ...newWorkspaceOf(folder) },
+        body: workspaceCreateBody(folder, name, runnerIds),
       }),
-    onSuccess: async (made, { history }) => {
+    onSuccess: async (made, { history, runnerIds }) => {
       if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
-      if (draftHere) setDraftPick({ ...draftHere, workspaceId: made.id });
+      if (draftHere && runnerIds[0] === runner.id) setDraftPick({ ...draftHere, workspaceId: made.id });
       await qc.invalidateQueries({ queryKey: ['workspaces'] });
       // For a bare machine, WorkspaceConsole moves on to the first workspace once the list updates;
       // when adding another workspace (`?add=1`), navigate straight to the new workspace's draft.
-      if (addsWorkspace) navigate(`/workspaces/${encodeId(made.id)}/new`);
+      if (addsWorkspace || runnerIds[0] !== runner.id) navigate(`/workspaces/${encodeId(made.id)}/new`);
     },
   });
   const resetCreateWorkspace = createWorkspace.reset;
@@ -13923,9 +13923,10 @@ export function WorkspaceView({
                   key={runner.id}
                   runner={runner}
                   managed={managed}
-                  onCreate={(folder, name, history) => createWorkspace.mutate({ folder, name, history })}
+                  onCreate={(folder, name, history, runnerIds) => createWorkspace.mutate({ folder, name, history, runnerIds })}
                   creating={createWorkspace.isPending}
                   createError={createWorkspace.error?.message ?? null}
+                  runners={setupRunners.data}
                   welcome={machineWelcome}
                   fullPathHint={addsWorkspace}
                 />

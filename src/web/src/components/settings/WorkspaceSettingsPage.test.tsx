@@ -567,13 +567,12 @@ describe('New workspace: the machine first, then the setup card (docs/mocks/new-
 
   it('picks the machine, then makes a folder in its home and opens the new workspace’s conversation', async () => {
     const { sent } = await mount('/settings/workspaces/new');
-    expect(text(document.querySelector('.settings-header-title'))).toBe('New workspace');
-    expect($$('.workspace-machine-choice .settings-row-title').map(text)).toEqual(['gpu-box', 'studio-mac']);
-    expect(field('Folder')).toBeNull();
-
-    await click($$('.workspace-machine-choice')[1]);
-    expect(location).toBe(`/settings/workspaces/new?machine=${OTHER_RUNNER_ID}`);
-    expect(text(document.querySelector('.settings-header-description'))).toBe('On studio-mac · Change machine');
+    expect(text(document.querySelector('.settings-header-title'))).toBe('Create workspace');
+    const machine = document.querySelector('select')!;
+    await act(async () => {
+      machine.value = OTHER_RUNNER_ID;
+      machine.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     // The machine page's card, without the head this page's own header stands in for.
     expect(document.querySelector('.workspace-new .msc')).not.toBeNull();
     expect(document.querySelector('.msc-head')).toBeNull();
@@ -642,13 +641,11 @@ describe('New workspace: the machine first, then the setup card (docs/mocks/new-
     host!.remove();
     github = { available: true, connected: false, login: null, installations: null };
     await mount(`/settings/workspaces/new?machine=${OTHER_RUNNER_ID}`);
-    expect(text(document.querySelector('[data-field="github"] .msc-github-title'))).toBe('From GitHubNEW');
+    expect(text(button('From GitHub'))).toBe('From GitHub');
   });
 
-  it('Change machine goes back to the list', async () => {
+  it('keeps a machine-specific entry on its chosen machine', async () => {
     await mount(`/settings/workspaces/new?machine=${RUNNER_ID}`);
-    expect(text(document.querySelector('.settings-header-description'))).toBe('On gpu-box · Change machine');
-    await click(button('Change machine'));
-    expect(location).toBe('/settings/workspaces/new');
+    expect(document.querySelector('select')?.value).toBe(RUNNER_ID);
   });
 });

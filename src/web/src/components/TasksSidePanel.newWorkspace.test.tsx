@@ -136,13 +136,13 @@ describe('Workspaces + button (macOS parity)', () => {
     await act(async () => addBtn()!.click());
     await settle();
 
-    expect(location).toBe(`/runners/${encodeId(MAC)}/new?add=1`);
+    expect(location).toBe('/settings/workspaces/new');
     expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(document.body.querySelector('[role="menu"]')).toBeNull();
     expect(rowNames()).toEqual(['alpha', 'bravo']);
   });
 
-  it('with multiple machines, + opens the New workspace on menu (Orbit Cloud first) and opens the chosen machine', async () => {
+  it('with multiple machines, + opens source selection directly', async () => {
     runners = [
       { id: MAC, name: 'mac-mini', online: true },
       { id: CLOUD, name: 'managed-runner', online: true, managed: true },
@@ -153,46 +153,9 @@ describe('Workspaces + button (macOS parity)', () => {
     await act(async () => addBtn()!.click());
     await settle();
 
-    const menu = document.body.querySelector<HTMLElement>('[role="menu"]');
-    expect(menu).toBeTruthy();
-    expect(menu!.textContent).toContain('New workspace on');
-    const items = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((el) => el.querySelector('.tp-new-workspace-name')?.textContent)).toEqual([
-      'Orbit Cloud',
-      'mac-mini',
-      'build-box',
-    ]);
-    expect(items.map((el) => el.querySelector('.tp-new-workspace-detail')?.textContent)).toEqual([
-      'No workspaces yet',
-      '2 workspaces',
-      'Offline · No workspaces yet',
-    ]);
-    expect(items.map((el) => el.querySelector('.tp-account-machine-dot')?.getAttribute('data-online'))).toEqual([
-      'true',
-      'true',
-      'false',
-    ]);
-
-    // Picking a machine with workspaces opens /runners/:id/new?add=1.
-    await act(async () => items[1].click());
-    await settle();
-    expect(location).toBe(`/runners/${encodeId(MAC)}/new?add=1`);
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    expect(location).toBe('/settings/workspaces/new');
     expect(onNavigate).toHaveBeenCalledTimes(1);
-  });
-
-  it('picking a machine with no workspaces yet opens /runners/:id/new without ?add=1', async () => {
-    runners = [
-      { id: MAC, name: 'mac-mini', online: true },
-      { id: BUILD, name: 'build-box', online: false },
-    ];
-    await visit(`/workspaces/${A}`);
-    await act(async () => addBtn()!.click());
-    await settle();
-
-    const items = [...document.body.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
-    await act(async () => items[1].click());
-    await settle();
-    expect(location).toBe(`/runners/${encodeId(BUILD)}/new`);
   });
 });
 

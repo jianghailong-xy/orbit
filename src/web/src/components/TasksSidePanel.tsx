@@ -95,13 +95,7 @@ import { workspaceListPath } from '../lib/workspaceListFolder';
 import { Badge } from './ui/Badge';
 import { workspaceIsOpenable, orderWorkspaces, reorderedWorkspaceIds, workspaceRunnerId } from '../lib/workspaceOrder';
 import { machineDraftPath, machineName, machinesToSetUp } from '../lib/machineSetup';
-import {
-  NEW_WORKSPACE,
-  NEW_WORKSPACE_ON,
-  machineNewWorkspacePath,
-  newWorkspaceMachines,
-  type NewWorkspaceMachine,
-} from '../lib/newWorkspace';
+import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
@@ -639,17 +633,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     meta: { entities: ['workspace', 'checkout'] },
     queryFn: () => api<Workspace[]>('/workspaces'),
   });
-  const addWorkspaceMachines = useMemo(
-    () => newWorkspaceMachines(runners.data ?? [], workspaces.data ?? [], accountManaged, managedRunnerId),
-    [runners.data, workspaces.data, accountManaged, managedRunnerId],
-  );
-  const openNewWorkspace = useCallback(
-    (machine: NewWorkspaceMachine) => {
-      onNavigate?.();
-      navigate(machineNewWorkspacePath(machine.id, machine.workspaces > 0));
-    },
-    [navigate, onNavigate],
-  );
+  const openNewWorkspace = () => {
+    onNavigate?.();
+    navigate('/settings/workspaces/new');
+  };
   // One order, the user's: the rows below, ⌘1‒9 and ⌘↑/↓ all read it (lib/workspaceOrder). The
   // runner is metadata on each row, not a sort key.
   const orderedWorkspaces = useMemo(() => orderWorkspaces(workspaces.data ?? []), [workspaces.data]);
@@ -1092,9 +1079,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               <WorkspacesHead
                 count={orderedWorkspaces.length}
                 open={workspacesOpen}
-                machines={addWorkspaceMachines}
                 onToggle={() => setWorkspacesOpen((o) => !o)}
-                onNewWorkspace={openNewWorkspace}
+                onNewWorkspace={runners.data?.length ? openNewWorkspace : undefined}
               />
             )}
             {/* Rows with a runner drag directly to reorder; a config-only row with no runner stays
@@ -1917,25 +1903,19 @@ function SortableWorkspaceRow({
   );
 }
 
-/** The Workspaces group's head, in the Projects head's grammar: the name, the count, a caret that
- *  shows on hover and folds the rows, and macOS's trailing `+` to add a workspace on a machine
- *  (a menu of machines when there are several, straight to the machine when there is one, and
- *  nothing when the account has no machines). */
 export function WorkspacesHead({
   count,
   open,
-  machines = [],
   onToggle,
   onNewWorkspace,
 }: {
   count: number;
   open: boolean;
-  machines?: readonly NewWorkspaceMachine[];
   onToggle: () => void;
-  onNewWorkspace?: (machine: NewWorkspaceMachine) => void;
+  onNewWorkspace?: () => void;
 }) {
   const addButton =
-    machines.length === 0 || !onNewWorkspace ? null : machines.length === 1 ? (
+    onNewWorkspace ? (
       <Tooltip content={NEW_WORKSPACE} side="bottom" align="end">
         <button
           type="button"
@@ -1943,46 +1923,13 @@ export function WorkspacesHead({
           aria-label={NEW_WORKSPACE}
           onClick={(event) => {
             event.stopPropagation();
-            onNewWorkspace(machines[0]);
+            onNewWorkspace();
           }}
         >
           <PlusOutlined aria-hidden="true" />
         </button>
       </Tooltip>
-    ) : (
-      <Menu
-        side="bottom"
-        align="start"
-        tooltip={NEW_WORKSPACE}
-        popupClassName="tp-new-workspace-menu"
-        items={[
-          {
-            type: 'group',
-            key: 'machines',
-            label: NEW_WORKSPACE_ON,
-            children: machines.map((machine) => ({
-              key: machine.id,
-              textValue: machine.name,
-              icon: <span className="tp-account-machine-dot" data-online={machine.online} />,
-              label: (
-                <span className="tp-new-workspace-row">
-                  <span className="tp-new-workspace-name">
-                    {machine.name}
-                  </span>
-                  <span className="tp-new-workspace-detail">{machine.detail}</span>
-                </span>
-              ),
-              onSelect: () => onNewWorkspace(machine),
-            })),
-          },
-        ]}
-        trigger={
-          <button type="button" className="tp-group-add" aria-label={NEW_WORKSPACE}>
-            <PlusOutlined aria-hidden="true" />
-          </button>
-        }
-      />
-    );
+    ) : null;
   return (
     <div className="tp-group-head" onClick={onToggle}>
       <span className="tp-group-name">Workspaces</span>

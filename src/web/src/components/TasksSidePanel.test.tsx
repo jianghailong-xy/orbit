@@ -645,7 +645,6 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
       <WorkspacesHead
         count={9}
         open
-        machines={[{ id: 'r1', name: 'mac-mini', online: true, cloud: false, workspaces: 9, detail: '9 workspaces' }]}
         onToggle={noop}
         onNewWorkspace={noop}
       />,

@@ -11,7 +11,6 @@ import {
   repositoryCount,
 } from '../lib/githubIntegration';
 import {
-  clonesRepositories,
   isValidNewFolder,
   machineName,
   newFolderPath,
@@ -30,7 +29,6 @@ import {
   SETUP_GITHUB_ADD_REPOSITORIES,
   SETUP_GITHUB_CLONED_META,
   SETUP_GITHUB_LOADING,
-  SETUP_GITHUB_META,
   SETUP_GITHUB_NONE,
   SETUP_GITHUB_NOT_LISTED,
   SETUP_GITHUB_PRIVATE,
@@ -104,12 +102,14 @@ const RepoMark = ({ repo }: { repo: Pick<GithubRepository, 'private'> }) =>
 export function GithubFolderOption({
   runner,
   integration,
+  queued = false,
   disabled,
   onCandidate,
   onEnter,
 }: {
   runner: Runner;
   integration: GithubIntegration;
+  queued?: boolean;
   disabled: boolean;
   onCandidate: (folder: PickedFolder | null) => void;
   onEnter: () => void;
@@ -150,7 +150,8 @@ export function GithubFolderOption({
     }
   };
 
-  const clones = clonesRepositories(runner);
+  const root = cloneRootFor({ ...runner, managed: queued || runner.managed, up: runner.online });
+  const clones = root !== null;
   const [search, setSearch] = useState('');
   const q = useSettled(search.trim());
   const [repo, setRepo] = useState<GithubRepository | null>(null);
@@ -164,14 +165,14 @@ export function GithubFolderOption({
   const name = folder.trim();
   const settledName = useSettled(name, 400);
   // Where the server clones it (@orbit/shared cloneRootFor): home on a clone-workdir/v2 runner.
-  const cloneRoot = cloneRootFor(runner) ?? '';
-  const probe = useDirProbe(runner.id, repo && !disabled && isValidNewFolder(settledName) ? newFolderPath(cloneRoot, settledName) : undefined, true);
+  const cloneRoot = root ?? '';
+  const probe = useDirProbe(runner.id, repo && !queued && !disabled && isValidNewFolder(settledName) ? newFolderPath(cloneRoot, settledName) : undefined, true);
   const found = repo && settledName === name && probe.state === 'answered' ? probe.probe : null;
   const free = !!found && !found.error && !found.exists;
   const ref = branchOpen && branch.trim() && branch.trim() !== repo?.defaultBranch ? branch.trim() : null;
 
   const candidate: PickedFolder | null =
-    repo && clones && free && isValidNewFolder(name)
+    repo && clones && (queued || free) && isValidNewFolder(name)
       ? {
           kind: 'github',
           repoId: repo.id,
@@ -183,7 +184,7 @@ export function GithubFolderOption({
           path: newFolderPath(cloneRoot, name),
         }
       : null;
-  const candidateKey = candidate ? `${candidate.repoId}:${candidate.name}:${candidate.ref ?? ''}` : '';
+  const candidateKey = candidate ? `${runner.id}:${candidate.path}:${candidate.repoId}:${candidate.name}:${candidate.ref ?? ''}` : '';
   useEffect(() => {
     onCandidate(candidate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -208,7 +209,7 @@ export function GithubFolderOption({
   if (!integration.connected || integration.needsReconnect) {
     return (
       <>
-        <span className="msc-meta">{SETUP_GITHUB_META}</span>
+        <strong>Connect GitHub to choose a repository</strong>
         {integration.needsReconnect && <span className="msc-verdict warn">{setupGithubSignInAgain(integration.login ?? '')}</span>}
         {returned && <span className="msc-verdict bad">{githubErrorText(returned)}</span>}
         {connectError && <span className="msc-verdict bad">{setupGithubConnectFailed(connectError)}</span>}
@@ -218,7 +219,6 @@ export function GithubFolderOption({
           </Button>
           <span className="msc-meta">{SETUP_CONNECT_GITHUB_META}</span>
         </span>
-        {tooOld}
       </>
     );
   }
@@ -238,6 +238,7 @@ export function GithubFolderOption({
         {tooOld}
         {clones && (
           <>
+            <div className="msc-step-title">Repository</div>
             <Input
               className="msc-input ghp-search"
               size="small"
@@ -277,7 +278,7 @@ export function GithubFolderOption({
                       <RepoMark repo={r} />
                     </span>
                     <RepositoryName fullName={r.fullName} />
-                    <span className="ghp-when">{pushedAgo(r.pushedAt)}</span>
+                    <span className="ghp-when">{r.private && <span className="ghp-private">{SETUP_GITHUB_PRIVATE}</span>}{pushedAgo(r.pushedAt)}</span>
                   </button>
                 ))
               )}
@@ -317,6 +318,7 @@ export function GithubFolderOption({
       </span>
       {branchOpen && (
         <>
+          <div className="msc-step-title">Branch (optional)</div>
           <Input
             className="msc-input ghp-branch-input"
             size="small"
@@ -355,6 +357,8 @@ export function GithubFolderOption({
       />
       {!name ? null : !isValidNewFolder(name) ? (
         <span className="msc-verdict bad">{SETUP_NEW_FOLDER_INVALID}</span>
+      ) : queued ? (
+        <span className="msc-meta">Orbit Cloud will clone this repository when it starts.</span>
       ) : found?.exists ? (
         <span className="msc-verdict bad">{setupGithubFolderExists(machine)}</span>
       ) : found?.error ? (

@@ -1,7 +1,7 @@
 import { DesktopOutlined, GithubOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { MANAGED_RUNNER_COPY, managedSetupState, newFolderRootFor, type LoginEngine } from '@orbit/shared';
 import { githubIntegrationQuery } from '../lib/githubIntegration';
 import { encodeId } from '../lib/idCodec';
@@ -28,10 +28,8 @@ import {
   SETUP_CREATE,
   SETUP_FOLDER,
   SETUP_FOLDER_HINT,
-  SETUP_FOLDER_NAME_INSTEAD,
   SETUP_FROM_GITHUB,
   SETUP_GITHUB_DONE,
-  SETUP_GITHUB_META,
   SETUP_NAME,
   SETUP_NAME_EDITED,
   SETUP_NAME_EMPTY,
@@ -40,17 +38,13 @@ import {
   SETUP_NEW_FOLDER_INVALID,
   SETUP_NEW_FOLDER_NAME,
   SETUP_NEW_FOLDER_WITH_WORKSPACE,
-  SETUP_NEW_TAG,
   SETUP_OPEN_MACHINE,
-  SETUP_OR,
   setupChecking,
   setupConnectingCreate,
   setupCreateFailed,
   setupFolderOrPathHint,
   setupGithubDonePath,
   setupNeedsUpdate,
-  setupNewWorkspaceLead,
-  setupNewWorkspaceTitle,
   setupNoAnswer,
   setupOfflineCreate,
   setupPathUnchecked,
@@ -65,7 +59,6 @@ import { probeReportsSignedIn } from './RunnerSignIn';
 import type { Runner } from './TasksSidePanel';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
-import { WelcomeHead } from './WelcomeCard';
 import { useMachineName } from '../lib/managedRunner';
 import './MachineSetupCard.css';
 
@@ -119,28 +112,11 @@ function useSettled(value: string): string {
   return settled;
 }
 
-/**
- * A machine with no workspace, on its new session page, which it fills alone (owner 2026-11-16,
- * docs/mocks/new-folder-in-home/workspace-card-with-name): the card makes the machine's first workspace and asks
- * only what that needs. The folder is one name in the machine's home (its Repos Folder on an older runner), which
- * the machine checks as it is typed: a folder there is used, one that isn't is made with the workspace. The
- * workspace's name follows the folder's until it is edited. Signing in a coding CLI is not asked here: the new
- * workspace's sessions ask for it where they need it.
- *
- * From GitHub (docs/github-workspace-design.md §8, board 04 A): under the folder and its Name, an "or" rule and a row
- * that swaps the folder field for P2's repository picker; "Type a folder name instead" swaps it back. A picked
- * repository is cloned into the Repos Folder (`repo → ~/orbit-repos/<name>`), and the Name follows its folder as it
- * follows a typed one.
- *
- * Settings → New workspace shows this same card, without its head (docs/mocks/new-workspace-form, decision 1 A). The
- * field also takes a full path (`/srv/app`, `~/code/app`), which must already be there (decision 2 A); an existing
- * folder with Claude Code history offers to import it, as Settings' form did.
- *
- * The account's managed runner while it is being set up or asleep (docs/managed-runner-no-default-workspace.md) is
- * not offline here: it cannot check the folder, so the name goes unchecked, and the workspace is made all the same.
- */
 export function MachineSetupCard({
-  runner,
+  runner: initialRunner,
+  runners = [initialRunner],
+  preferGithub,
+  onCancel,
   managed,
   onCreate,
   creating,
@@ -150,10 +126,13 @@ export function MachineSetupCard({
   fullPathHint,
 }: {
   runner: Runner;
+  runners?: Runner[];
+  preferGithub?: boolean;
+  onCancel?: () => void;
   /** The account's managed runner, read once for the whole page: how the card treats this runner if it is that one. */
   managed?: ManagedRunner | null;
   /** Make the workspace in this folder, under this name, and bring in the folder's history if one was picked. */
-  onCreate: (folder: PickedFolder, name: string, history: HistoryChoice | null) => void;
+  onCreate: (folder: PickedFolder, name: string, history: HistoryChoice | null, runnerIds: string[]) => void;
   /** The workspace is being made: the fields and the button wait. */
   creating: boolean;
   /** Why the last Create workspace was refused, said on the card until the next try. */
@@ -168,13 +147,27 @@ export function MachineSetupCard({
   fullPathHint?: boolean;
 }) {
   // Orbit Cloud for the account's managed runner (machineName).
+  const machineSelectId = useId();
   const machineNameOf = useMachineName();
+  const github = useQuery(githubIntegrationQuery());
+  const offersGithub = github.data?.available === true;
+  const [params] = useSearchParams();
+  const [githubOpen, setGithubOpen] = useState<boolean | null>(() => {
+    const returned = takeGithubReturn(initialRunner.id) || params.has('github') || params.has('github_error');
+    return returned ? true : null;
+  });
+  const fromGithub = offersGithub && (githubOpen ?? (preferGithub || !!welcome));
+  const [localId, setLocalId] = useState(initialRunner.id);
+  const [selectedIds, setSelectedIds] = useState([initialRunner.id]);
+  const activeIds = runners.length === 1 ? [runners[0].id] : selectedIds.filter(id => runners.some(r => r.id === id));
+  const runner = runners.find(r => r.id === (fromGithub ? activeIds[0] : localId)) ?? initialRunner;
   const machine = machineNameOf(runner);
   const managedState = managedSetupState(runner.id, managed?.status);
   const offline = !managedState && runner.online !== true;
+  const [existingFolder, setExistingFolder] = useState(false);
   const probes = answersDirProbe(runner);
   // A managed runner that isn't up makes the folder when its first session is claimed, on any runner version.
-  const usable = !!managedState || (probes && makesNewFolders(runner));
+  const usable = !!managedState || (probes && (existingFolder || makesNewFolders(runner)));
   const disabled = offline || !usable;
   // Where the server will make it (@orbit/shared newFolderRootFor). Only a usable card shows or sends a root, and a
   // managed runner always has one, so '' is never drawn.
@@ -190,9 +183,11 @@ export function MachineSetupCard({
   const folder = typed.trim();
   const settled = useSettled(folder);
   // A full path is asked about as typed; a name, where it would go: a folder, or a file, may be there already.
-  const fullPath = isFolderPath(folder);
-  const asked = isFolderPath(settled) ? settled : isValidNewFolder(settled) ? newFolderPath(root, settled) : undefined;
-  const probe = useDirProbe(runner.id, !managedState && !disabled ? asked : undefined, true);
+  const fullPath = existingFolder || isFolderPath(folder);
+  const asked = isFolderPath(settled)
+    ? settled
+    : !existingFolder && isValidNewFolder(settled) ? newFolderPath(root, settled) : undefined;
+  const probe = useDirProbe(runner.id, !fromGithub && !managedState && !disabled ? asked : undefined, true);
   const found = settled === folder && probe.state === 'answered' ? probe.probe : null;
   const verdict = found ? (fullPath ? folderVerdict(found, machine) : newFolderVerdict(found, machine)) : null;
   // A managed runner that isn't up makes a named folder unchecked, but a full path is only taken once it's checked.
@@ -206,12 +201,8 @@ export function MachineSetupCard({
           ? newFolderPick(found, folder, root, machine)
           : null;
 
-  // From GitHub: offered only where the deployment has a GitHub App. A card come back from GitHub's sign-in opens on it.
-  const github = useQuery(githubIntegrationQuery());
-  const offersGithub = github.data?.available === true;
-  const [githubOpen, setGithubOpen] = useState(() => takeGithubReturn(runner.id));
   const [repository, setRepository] = useState<PickedFolder | null>(null);
-  const fromGithub = offersGithub && !!github.data && githubOpen;
+  const showDetails = !fromGithub || (github.data?.connected && !github.data.needsReconnect);
   const candidate = fromGithub ? repository : typedPick;
   // Not the folder field's lock: a machine too old to make folders may clone, and the picker says when it can't.
   const locked = fromGithub ? offline : disabled;
@@ -229,9 +220,11 @@ export function MachineSetupCard({
   const [importMode, setImportMode] = useState<ImportMode>('none');
   useEffect(() => setImportMode('none'), [history]);
 
-  const canCreate = !!candidate && !!name && !locked && !creating;
+  const canCreate = showDetails && (!fromGithub || activeIds.length > 0) && !!candidate && !!name && !locked && !creating;
   const create = () => {
-    if (canCreate && candidate) onCreate(candidate, name, history && importMode !== 'none' ? { history, mode: importMode } : null);
+    if (!canCreate || !candidate) return;
+    const importChoice = history && importMode !== 'none' ? { history, mode: importMode } : null;
+    onCreate(candidate, name, importChoice, fromGithub ? activeIds : [runner.id]);
   };
   const onFieldKey = (e: KeyboardEvent) => {
     if (e.key === 'Enter') create();
@@ -239,28 +232,52 @@ export function MachineSetupCard({
 
   return (
     <div className="msc">
-      {headless ? null : welcome ? (
-        <WelcomeHead />
-      ) : (
+      {!headless && (
         <div className="msc-head">
-          <span className="msc-head-icon">
-            <DesktopOutlined aria-hidden="true" />
-          </span>
           <div>
-            <div className="msc-title">{setupNewWorkspaceTitle(machine)}</div>
-            <div className="msc-sub">{setupNewWorkspaceLead(machine)}</div>
+            {welcome && <div className="msc-meta">Welcome to Orbit</div>}
+            <div className="msc-title">Create workspace</div>
+            <div className="msc-sub">Choose where your workspace starts.</div>
           </div>
         </div>
       )}
+      <div className="msc-body">
+        {offersGithub && (
+          <div className="msc-choices" role="group" aria-label="Workspace source">
+            <button type="button" aria-pressed={fromGithub} disabled={creating} onClick={() => setGithubOpen(true)}>
+              <GithubOutlined /> {SETUP_FROM_GITHUB}
+            </button>
+            <button type="button" aria-pressed={!fromGithub} disabled={creating} onClick={() => { setGithubOpen(false); setRepository(null); }}>
+              <DesktopOutlined /> From a machine
+            </button>
+          </div>
+        )}
+        <div className="msc-sub">{fromGithub ? 'Clone from GitHub. You can attach more machines to this workspace later.' : 'Uses a folder on this machine. Stays on this machine.'}</div>
+        {!fromGithub && (
+          <div className="msc-machine">
+            <label htmlFor={machineSelectId}>Machine</label>
+            <select id={machineSelectId} value={runner.id} disabled={creating} onChange={e => {
+              setLocalId(e.target.value);
+              setTyped('');
+              setEditedName(null);
+            }}>
+              {runners.map(r => <option key={r.id} value={r.id}>{machineNameOf(r)}</option>)}
+            </select>
+            <Link to="/runners/register">Connect a machine</Link>
+          </div>
+        )}
+      </div>
 
       {managedState ? (
-        <div className="msc-notice">{MANAGED_RUNNER_COPY.setup.notice[managedState]}</div>
+        <div className="msc-notice">{fromGithub && managedState === 'preparing' ? (
+          <><strong>Orbit Cloud is getting ready</strong><br />You can choose a repository while your machine starts.</>
+        ) : MANAGED_RUNNER_COPY.setup.notice[managedState]}</div>
       ) : offline ? (
         // Never heard from is a machine still coming up, not one gone away; and with nothing declared yet, not
         // one too old to check folders either.
         <div className="msc-notice">{isConnecting(runner) ? setupConnectingCreate(machine) : setupOfflineCreate(machine)}</div>
       ) : (
-        !usable && (
+        !fromGithub && !usable && (
           <div className="msc-notice">
             {updatesItself(runner) ? (
               setupUpdatingCreate(machine)
@@ -276,15 +293,11 @@ export function MachineSetupCard({
       <div className="msc-body">
         {fromGithub && github.data ? (
           <div className="msc-field msc-github" data-field="folder">
-            <div className="msc-step-title">{SETUP_FOLDER}</div>
-            <span className="msc-github-title">
-              <GithubOutlined aria-hidden="true" /> {SETUP_FROM_GITHUB}
-              <span className="msc-new-tag">{SETUP_NEW_TAG}</span>
-            </span>
             <GithubFolderOption
               runner={runner}
               integration={github.data}
-              disabled={offline || creating}
+              queued={!!managedState && !runner.online}
+              disabled={creating || (offline && !!github.data.connected && !github.data.needsReconnect)}
               onCandidate={setRepository}
               onEnter={create}
             />
@@ -300,28 +313,23 @@ export function MachineSetupCard({
                 )
               )}
             </div>
-            <div className="msc-back">
-              <button
-                className="msc-change"
-                type="button"
-                disabled={creating}
-                onClick={() => {
-                  setGithubOpen(false);
-                  setRepository(null);
-                }}
-              >
-                {SETUP_FOLDER_NAME_INSTEAD}
-              </button>
-            </div>
           </div>
         ) : (
           <div className="msc-field" data-field="folder">
-            <div className="msc-step-title">{SETUP_FOLDER}</div>
+            <div className="msc-choices" role="group" aria-label="Folder type">
+              {['Existing folder', 'New folder'].map(label => (
+                <button key={label} type="button" aria-pressed={fullPath === (label === 'Existing folder')} disabled={creating} onClick={() => {
+                  setExistingFolder(label === 'Existing folder');
+                  setTyped('');
+                }}>{label}</button>
+              ))}
+            </div>
+            <div className="msc-step-title">{fullPath ? SETUP_FOLDER : 'Folder name'}</div>
             <Input
               className="msc-input"
               size="small"
               prefix={fullPath ? undefined : <span className="msc-prefix">{newFolderPath(root, '')}</span>}
-              placeholder={SETUP_NEW_FOLDER_NAME}
+              placeholder={existingFolder ? '/path/to/folder' : SETUP_NEW_FOLDER_NAME}
               aria-label={SETUP_FOLDER}
               value={typed}
               disabled={disabled || creating}
@@ -335,7 +343,9 @@ export function MachineSetupCard({
               {createError ? (
                 <span className="msc-verdict bad">{setupCreateFailed(createError)}</span>
               ) : !folder ? (
-                <span className="msc-meta">{headless || fullPathHint ? setupFolderOrPathHint(root.replace(/[/\\]+$/, '')) : SETUP_FOLDER_HINT}</span>
+                <span className="msc-meta">{existingFolder ? 'Enter the full path to an existing folder.' : headless || fullPathHint ? setupFolderOrPathHint(root.replace(/[/\\]+$/, '')) : SETUP_FOLDER_HINT}</span>
+              ) : existingFolder && !isFolderPath(folder) ? (
+                <span className="msc-verdict bad">Enter the full path to an existing folder.</span>
               ) : !fullPath && !isValidNewFolder(folder) ? (
                 <span className="msc-verdict bad">{SETUP_NEW_FOLDER_INVALID}</span>
               ) : managedState && fullPath ? (
@@ -358,58 +368,55 @@ export function MachineSetupCard({
           </div>
         )}
 
-        <div className="msc-field" data-field="name">
-          <div className="msc-step-title">{SETUP_NAME}</div>
-          <div className="msc-row">
-            <Input
-              className="msc-input"
-              size="small"
-              placeholder={followed || SETUP_NAME_PLACEHOLDER}
-              aria-label={SETUP_NAME}
-              value={shownName}
-              disabled={locked || creating}
-              onChange={(e) => setEditedName(e.target.value)}
-              onKeyDown={onFieldKey}
-              invalid={nameMissing}
-            />
-            <Button variant="primary" disabled={!canCreate} loading={creating} onClick={create}>
-              {SETUP_CREATE}
-            </Button>
-          </div>
-          <div className="msc-line">
-            {nameMissing ? (
-              <span className="msc-verdict bad">{SETUP_NAME_EMPTY}</span>
-            ) : (
-              <span className="msc-meta">{editedName !== null ? SETUP_NAME_EDITED : SETUP_NAME_HINT}</span>
+        {showDetails && (
+          <>
+            <div className="msc-field" data-field="name">
+              <div className="msc-step-title">Workspace name</div>
+              <div className="msc-row">
+                <Input
+                  className="msc-input"
+                  size="small"
+                  placeholder={followed || SETUP_NAME_PLACEHOLDER}
+                  aria-label={SETUP_NAME}
+                  value={shownName}
+                  disabled={locked || creating}
+                  onChange={(e) => setEditedName(e.target.value)}
+                  onKeyDown={onFieldKey}
+                  invalid={nameMissing}
+                />
+              </div>
+              <div className="msc-line">
+                {nameMissing ? (
+                  <span className="msc-verdict bad">{SETUP_NAME_EMPTY}</span>
+                ) : (
+                  <span className="msc-meta">{editedName !== null ? SETUP_NAME_EDITED : SETUP_NAME_HINT}</span>
+                )}
+              </div>
+            </div>
+
+            {fromGithub && runners.length > 1 && (
+              <fieldset className="msc-run-on" disabled={creating}>
+                <legend>Run on</legend>
+                {runners.map(r => <label key={r.id}>
+                  <input type="checkbox" checked={activeIds.includes(r.id)} onChange={e => {
+                    setSelectedIds(e.target.checked ? [...activeIds, r.id] : activeIds.filter(id => id !== r.id));
+                  }} /> {machineNameOf(r)}
+                </label>)}
+                <div className="msc-meta">Add more anytime in workspace settings.</div>
+              </fieldset>
             )}
-          </div>
-        </div>
-
-        {history && !fromGithub && (
-          <div className="msc-field" data-field="history">
-            <ClaudeHistoryOffer history={history} value={importMode} onChange={setImportMode} />
-          </div>
-        )}
-
-        {offersGithub && !fromGithub && (
-          <div className="msc-field" data-field="github">
-            <div className="msc-or">{SETUP_OR}</div>
-            <button
-              className="msc-github-row"
-              type="button"
-              disabled={offline || creating}
-              onClick={() => setGithubOpen(true)}
-            >
-              <GithubOutlined className="msc-github-mark" aria-hidden="true" />
-              <span>
-                <span className="msc-github-title">
-                  {SETUP_FROM_GITHUB}
-                  <span className="msc-new-tag">{SETUP_NEW_TAG}</span>
-                </span>
-                <span className="msc-meta">{SETUP_GITHUB_META}</span>
-              </span>
-            </button>
-          </div>
+            {history && !fromGithub && (
+              <div className="msc-field" data-field="history">
+                <ClaudeHistoryOffer history={history} value={importMode} onChange={setImportMode} />
+              </div>
+            )}
+            <div className="msc-actions">
+              {onCancel && <Button disabled={creating} onClick={onCancel}>Cancel</Button>}
+              <Button variant="primary" disabled={!canCreate} loading={creating} onClick={create}>
+                {SETUP_CREATE}
+              </Button>
+            </div>
+          </>
         )}
       </div>
     </div>

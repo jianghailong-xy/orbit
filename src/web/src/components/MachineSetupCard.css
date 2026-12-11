@@ -391,17 +391,6 @@ a.msc-change:hover {
 }
 
 /* From GitHub (docs/mocks/github-workspace, board 01 P1–P3): the repository picker under the option, in the app's tokens. */
-.msc-new-tag {
-  margin-left: 6px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--error-bg, #fff1f0);
-  color: var(--error);
-  font-size: 10px;
-  font-weight: 600;
-  vertical-align: 1px;
-}
-
 .ghp-acct {
   color: var(--text-2);
   font-size: 12px;
@@ -497,69 +486,56 @@ a.msc-change:hover {
   text-decoration: none;
 }
 
-/* From GitHub under the folder and its Name (docs/mocks/github-workspace, board 04 A): an "or" rule, then a row that
-   swaps the folder field to the repository picker. */
-.msc-or {
+.msc-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.msc-choices button {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-
-.msc-or::before,
-.msc-or::after {
-  content: '';
-  flex: 1;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.msc-github-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  width: 100%;
-  margin-top: 8px;
-  padding: 10px 12px;
+  padding: 10px;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
   border: 1px solid var(--border);
   border-radius: 8px;
+  cursor: pointer;
+}
+.msc-choices button[aria-pressed=true] {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+}
+.msc-machine, .msc-run-on {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.msc-run-on { border: 1px solid var(--border); border-radius: 8px; }
+.msc-run-on .msc-meta { flex-basis: 100%; }
+.msc-machine label { flex-basis: 100%; font-weight: 600; }
+.msc-machine select {
+  flex: 1;
+  min-height: 34px;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--bg-raised);
   color: inherit;
   font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
-
-.msc-github-row:hover:enabled,
-.msc-github-row:focus-visible {
-  background: var(--bg-hover);
-}
-
-.msc-github-row:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.msc-github-row > span {
+.msc-actions {
+  gap: 8px;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
 }
 
-.msc-github-mark {
-  margin-top: 3px;
-  font-size: 16px;
-}
-
-.msc-github-title {
-  font-weight: 600;
-}
-
-.msc-back {
-  margin-top: 6px;
-}
-
-.msc-github > .msc-github-title {
-  display: block;
-  margin-top: 6px;
-}
+.msc-run-on legend { width: auto; font: inherit; font-weight: 600; }
+.msc-run-on label { display: inline-flex; align-items: center; gap: 4px; }
+.ghp-private { margin-inline-end: 4px; color: var(--text-2); font-weight: 600; }

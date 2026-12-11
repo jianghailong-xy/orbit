@@ -11,9 +11,9 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { machineName, newWorkspaceOf, type PickedFolder } from '../../lib/machineSetup';
+import { machineName, workspaceCreateBody, type PickedFolder } from '../../lib/machineSetup';
 import { startHistoryImport, useClaudeHistory } from '../../lib/claudeHistoryImport';
-import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
+import { useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
 import type { SessionReach } from '../../lib/sessionReach';
 import { type MainCheckoutRepoHealth, type RunnerRepoHealth, type WorkspaceLandingMode, type WorkspaceLandingView } from '@orbit/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -37,7 +37,6 @@ import {
   workspacesQuery,
 } from '../../lib/queries';
 import { REPO_CLEANUP_QUEUED, repoCleanupConfirm } from '../../lib/repoCleanup';
-import { runnerIsOffline } from '../../lib/runnerAttention';
 import { ago } from '../../lib/runnerEngines';
 import { CLAUDE_SESSION_ID_RE, importClaudeSessionAndWait } from '../../lib/sessionImport';
 import { defaultModelLabel, engineVia } from '../../lib/sessionProviderChoices';
@@ -1075,30 +1074,25 @@ function WorkspacePermissionRules({ workspaceId }: { workspaceId: string }) {
   );
 }
 
-/**
- * New workspace (the Workspaces group's +): the machine first — a workspace is a folder on one machine — then the
- * same card a machine with no workspace shows on its own page (docs/mocks/new-workspace-form, decision 1 A), under
- * this page's header. A made workspace opens on its conversation, where a GitHub clone's progress is drawn
- * (decision 3 A).
- */
+/** Machine settings can open the shared form with a local source already selected. */
 function NewWorkspacePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const message = useToast();
   const refreshSessionLists = useRefreshSessionLists();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const runnersQ = useQuery(runnersQuery());
   const runners = (runnersQ.data ?? []) as Runner[];
   // The account's managed runner reads its shared state here (Asleep, Waking up…), never Offline.
   const { managed } = useManagedRunner();
   const machineId = routeId(params.get('machine'));
-  const runner = runners.find((r) => r.id === machineId) ?? null;
+  const runner = runners.find((r) => r.id === machineId) ?? runners[0];
 
   const createMut = useMutation({
-    mutationFn: ({ folder, name }: { folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
+    mutationFn: ({ folder, name, runnerIds }: { runnerIds: string[]; folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
       api<{ id: string }>('/workspaces', {
         method: 'POST',
-        body: { name, runnerId: runner?.id, ...newWorkspaceOf(folder) },
+        body: workspaceCreateBody(folder, name, runnerIds),
       }),
     onSuccess: async (made, { history }) => {
       if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
@@ -1116,70 +1110,26 @@ function NewWorkspacePage() {
   }
 
   if (!runner) {
-    const nowMs = Date.now();
     return (
       <div className="settings-page workspace-new">
-        <SettingsHeader title="New workspace" description="A workspace is a folder on one machine. Pick the machine first." />
-        <SettingsSection title="Machine">
-          {runners.length === 0 ? (
-            <SettingsCard>
-              <SettingsRow
-                title="No machines yet"
-                description="Add a machine, then add its folders as workspaces."
-                control={
-                  <Button variant="primary" onClick={() => navigate('/runners/register')}>
-                    Add a machine
-                  </Button>
-                }
-              />
-            </SettingsCard>
-          ) : (
-            <SettingsCard>
-              {runners.map((r) => {
-                const offline = runnerIsOffline(r, nowMs);
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    className="workspace-machine-choice"
-                    data-runner-id={r.id}
-                    onClick={() => setParams({ machine: r.id })}
-                  >
-                    <SettingsRow
-                      title={runnerName(r, managed?.status.runnerId ?? null)}
-                      description={managedRowOf(managed, r.id)?.label ?? (offline ? 'Offline' : 'Online')}
-                      control={<RightOutlined />}
-                    />
-                  </button>
-                );
-              })}
-            </SettingsCard>
-          )}
-        </SettingsSection>
+        <SettingsHeader title="Create workspace" description="Connect a machine to create your first workspace." />
+        <Button onClick={() => navigate('/runners/register')}>Connect a machine</Button>
       </div>
     );
   }
 
   return (
     <div className="settings-page workspace-new">
-      <SettingsHeader
-        title="New workspace"
-        description={
-          <>
-            On {runnerName(runner, managed?.status.runnerId ?? null)} ·{' '}
-            <button type="button" className="workspace-change-machine" onClick={() => setParams({})}>
-              Change machine
-            </button>
-          </>
-        }
-      />
-      {/* Keyed by the machine: another one is a new card, with nothing typed for the last one carried over. */}
+      <SettingsHeader title="Create workspace" description="Choose where your workspace starts." />
       <MachineSetupCard
         key={runner.id}
         runner={runner}
         managed={managed}
         headless
-        onCreate={(folder, name, history) => createMut.mutate({ folder, name, history })}
+        runners={runners}
+        preferGithub={!machineId}
+        onCancel={() => navigate(machineId ? `/settings/machines/${encodeId(machineId)}` : '/settings')}
+        onCreate={(folder, name, history, runnerIds) => createMut.mutate({ folder, name, history, runnerIds })}
         creating={createMut.isPending}
         createError={createMut.error?.message ?? null}
       />

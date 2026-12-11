@@ -91,14 +91,15 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let client: QueryClient | null = null;
 /** What Create workspace was pressed with. */
-let created: { folder: PickedFolder; name: string } | null = null;
+let created: { folder: PickedFolder; name: string; runnerIds: string[] } | null = null;
 
-function Page({ runner }: { runner: never }) {
+function Page({ runner, runners }: { runner: never; runners?: never[] }) {
   return (
     <MachineSetupCard
       runner={runner}
-      onCreate={(folder, name) => {
-        created = { folder, name };
+      runners={runners}
+      onCreate={(folder, name, _history, runnerIds) => {
+        created = { folder, name, runnerIds };
       }}
       creating={false}
       createError={null}
@@ -120,7 +121,7 @@ const wait = async (ms: number) => {
   await settle();
 };
 
-async function open({ runner = machine() } = {}): Promise<HTMLDivElement> {
+async function open({ runner = machine(), runners }: { runner?: never; runners?: never[] } = {}): Promise<HTMLDivElement> {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   host = document.createElement('div');
   document.body.append(host);
@@ -129,7 +130,7 @@ async function open({ runner = machine() } = {}): Promise<HTMLDivElement> {
     root!.render(
       <QueryClientProvider client={client!}>
         <MemoryRouter>
-          <Page runner={runner} />
+          <Page runner={runner} runners={runners} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -144,7 +145,7 @@ function said(element: Element | null | undefined): string {
   while (walk.nextNode()) pieces.push(walk.currentNode.textContent ?? '');
   return pieces.join(' ').replace(/\s+/g, ' ').trim();
 }
-const githubRow = () => host!.querySelector<HTMLButtonElement>('.msc-github-row');
+const githubRow = () => host!.querySelector<HTMLButtonElement>('[aria-label="Workspace source"] button');
 /** The step on From GitHub: the picker, under its title. */
 const step = () => host!.querySelector<HTMLElement>('.msc-github');
 const button = (label: string) => [...host!.querySelectorAll<HTMLButtonElement>('button')].find((b) => said(b) === label);
@@ -222,29 +223,15 @@ describe('the option', () => {
     expect(githubRow()).toBeNull();
   });
 
-  it('is a row under the folder and its Name, behind an “or”, saying what it is', async () => {
+  it('switches between peer sources above the folder or repository', async () => {
     await open();
-    expect(said(host!.querySelector('.msc-or'))).toBe('or');
-    expect(said(githubRow())).toBe(
-      'From GitHub NEW Clone a repository you can reach on GitHub. Orbit signs in for the clone and when it lands your work — nothing is saved on the machine.',
-    );
-    // The folder and the Name with Create workspace come first: the row follows them.
-    const order = [...host!.querySelectorAll('[data-field], .msc-github-row')].map(
-      (e) => e.getAttribute('data-field') ?? e.className.split(' ')[0],
-    );
-    expect(order).toEqual(['folder', 'name', 'github', 'msc-github-row']);
-  });
-
-  it('swaps the step to the picker, and Type a folder name instead swaps it back', async () => {
-    await open();
+    expect(githubRow()?.getAttribute('aria-pressed')).toBe('false');
     await chooseGithub();
     expect(step()).toBeTruthy();
-    expect(said(step()!.querySelector('.msc-github-title'))).toBe('From GitHub NEW');
-    expect(host!.querySelector('.msc-github-row')).toBeNull();
-    await press(button('Type a folder name instead')!);
-    expect(step()).toBeNull();
+    expect(githubRow()?.getAttribute('aria-pressed')).toBe('true');
+    expect(host!.querySelector('[aria-label="Workspace source"]')!.compareDocumentPosition(step()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await press(button('From a machine')!);
     expect(nameField()).toBeTruthy();
-    expect(githubRow()).toBeTruthy();
   });
 
   it('is offline’s only lock: a machine that can’t make folders may still be asked to clone', async () => {
@@ -255,7 +242,7 @@ describe('the option', () => {
     root = null;
     host!.remove();
     await open({ runner: machine({ online: false, status: 'OFFLINE' }) });
-    expect(githubRow()!.disabled).toBe(true);
+    expect(githubRow()!.disabled).toBe(false);
   });
 });
 
@@ -269,11 +256,11 @@ describe('P1: not connected', () => {
     await chooseGithub();
     const option = step()!;
     expect(said(option)).toContain(
-      'Clone a repository you can reach on GitHub. Orbit signs in for the clone and when it lands your work — nothing is saved on the machine.',
+      'Connect GitHub to choose a repository',
     );
     expect(said(option)).toContain('Connect GitHub Opens GitHub, then comes back here.');
     // Nothing to pick until GitHub is connected, so nothing to create yet.
-    expect(button('Create workspace')!.disabled).toBe(true);
+    expect(button('Create workspace')).toBeUndefined();
   });
 
   it('Connect leaves for GitHub, coming back to this page, and the card comes back on From GitHub', async () => {
@@ -307,8 +294,8 @@ describe('P2: connected, picking a repository', () => {
     expect(said(host!.querySelector('.ghp-acct'))).toBe('Signed in to GitHub as @octo-dev · 14 repositories · Change');
     const rows = repoRows();
     expect(rows).toHaveLength(8);
-    expect(rows[0]).toBe('orbit-labs/ orbit-web pushed 2 hours ago');
-    expect(rows[1]).toBe('orbit-labs/ orbit-runner pushed yesterday');
+    expect(rows[0]).toBe('orbit-labs/ orbit-web Private pushed 2 hours ago');
+    expect(rows[1]).toBe('orbit-labs/ orbit-runner Private pushed yesterday');
     expect(rows[2]).toMatch(/^octo-dev\/ orbit-playground pushed [A-Z][a-z]{2} \d{1,2}/);
   });
 
@@ -325,7 +312,7 @@ describe('P2: connected, picking a repository', () => {
     await type(host!.querySelector<HTMLInputElement>('.ghp-search input')!, 'runner');
     await wait(400);
     expect(asked).toContain('/integrations/github/repos?q=runner');
-    expect(repoRows()).toEqual(['orbit-labs/ orbit-runner pushed yesterday']);
+    expect(repoRows()).toEqual(['orbit-labs/ orbit-runner Private pushed yesterday']);
   });
 
   it('offers to add repositories on GitHub when one isn’t listed', async () => {
@@ -393,6 +380,19 @@ describe('P3: a repository picked', () => {
     expect(newWorkspaceOf(created!.folder)).toEqual({ github: { repoId: 11, folder: 'orbit-web' } });
   });
 
+  it('submits the checked machines in selection order', async () => {
+    const runners = [machine(), machine({ id: 'lab', displayName: 'Lab Mac' })];
+    await open({ runner: runners[0], runners });
+    await chooseGithub();
+    const boxes = host!.querySelectorAll<HTMLInputElement>('.msc-run-on input');
+    expect([...boxes].map(box => box.checked)).toEqual([true, false]);
+    await press(boxes[1]);
+    await press(host!.querySelector<HTMLButtonElement>('.ghp-item')!);
+    await wait(450);
+    await press(button('Create workspace')!);
+    expect(created?.runnerIds).toEqual([RUNNER_ID, 'lab']);
+  });
+
   it('a folder already there can’t be cloned into: it says so, and Create workspace is off', async () => {
     await pickWeb();
     await type(folderField(), 'orbit-runner');
@@ -442,7 +442,7 @@ describe('P4: picked, and ready', () => {
     await chooseGithub();
     await press(host!.querySelector<HTMLButtonElement>('.ghp-item')!);
     await wait(450);
-    await press(button('Type a folder name instead')!);
+    await press(button('From a machine')!);
     expect(workspaceName().value).toBe('');
     expect(button('Create workspace')!.disabled).toBe(true);
   });
