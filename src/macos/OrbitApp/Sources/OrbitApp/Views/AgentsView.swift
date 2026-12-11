@@ -118,7 +118,11 @@ struct WorkspaceNavigationRow: View {
             HStack(spacing: 0) {
                 workspaceName
                 disabledBadge
-                if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
+                if let count = agent.machineCountLabel {
+                    Text(" · \(count)")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
+                } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
@@ -1934,7 +1938,7 @@ struct AgentSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            AgentFormContent(agents: agents, agent: agent)
+            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent)
                 .navigationTitle("\(agent.name) settings")
         }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
@@ -3524,9 +3528,13 @@ struct AgentFormContent: View {
             }
             #endif
 
-            Section("Working directory") {
-                TextField("Path", text: $workDir,
-                          prompt: Text("/path/to/project on the runner (optional)"))
+            if agent.machines != nil {
+                Section("Machines") { WorkspaceMachinesSection(agents: agents, workspace: agent) }
+            } else {
+                Section("Working directory") {
+                    TextField("Path", text: $workDir,
+                              prompt: Text("/path/to/project on the runner (optional)"))
+                }
             }
 
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
@@ -3543,20 +3551,20 @@ struct AgentFormContent: View {
             }
 
             Section {
-                Button("Delete agent", role: .destructive) { confirmingDelete = true }
+                Button("Delete workspace", role: .destructive) { confirmingDelete = true }
                     // Delete is destructive and drops the agent from the list, so gate it behind an
                     // explicit confirmation — on the button that asks, so the panel opens against it
                     // rather than at the top of the form. The server soft-deletes (its sessions are
                     // kept and stay linked); close the sheet afterward since the agent is gone from
                     // here.
                     .orbitConfirmation("Delete \(agent.name)?", isPresented: $confirmingDelete) {
-                        Button("Delete agent", role: .destructive) {
+                        Button("Delete workspace", role: .destructive) {
                             dismiss()
                             Task { await agents.delete(agent.id) }
                         }
                         Button("Cancel", role: .cancel) { }
                     } message: {
-                        Text("This removes the workspace from your Workspaces list. Its sessions are kept.")
+                        Text(agent.deleteMessage)
                     }
             }
         }
@@ -3617,7 +3625,7 @@ struct AgentFormContent: View {
         name != agent.name
         || effort != prefilledEffort
         || instructions != (agent.appendSystemPrompt ?? "")
-        || workDir != (agent.workDir ?? "")
+        || (agent.machines == nil && workDir != (agent.workDir ?? ""))
         || enabled != (agent.enabled ?? true)
         || subagentsEnabled != (agent.subagentsEnabled ?? true)
         || workflowsEnabled != (agent.workflowsEnabled ?? true)
@@ -3639,7 +3647,7 @@ struct AgentFormContent: View {
             // Always send the raw value ("" for Default) so picking Default actually clears a
             // previously-set effort — omitting (nil) would leave the old value unchanged.
             effort: effort.rawValue,
-            workDir: workDir.isEmpty ? nil : workDir,
+            workDir: agent.machines == nil && !workDir.isEmpty ? workDir : nil,
             enabled: enabled,
             // SubAgents: each only when moved.
             subagentsEnabled: subagentsEnabled != (agent.subagentsEnabled ?? true) ? subagentsEnabled : nil,

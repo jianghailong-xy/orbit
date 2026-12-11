@@ -1728,6 +1728,26 @@ public final class APIClient: @unchecked Sendable {
     public func deleteAgent(_ id: String) async throws { try await deleteRaw("agents/\(id)") }
     public func reorderAgents(_ ids: [String]) async throws { try await postRaw("agents/reorder", body: ReorderAgentsRequest(ids: ids)) }
 
+    public func changeMachine(in workspaceID: String, _ change: WorkspaceMachineChange) async throws {
+        let path = "workspaces/\(workspaceID)/machines"
+        switch change {
+        case let .attach(runnerID, workDir):
+            var body = ["runnerId": runnerID]
+            body["workDir"] = workDir
+            try await postRaw(path, body: body)
+        case let .detach(machineID):
+            try await deleteRaw("\(path)/\(machineID)")
+        case let .reorder(machineIDs):
+            try await postRaw("\(path)/reorder", body: ["machineIds": machineIDs])
+        case let .scheduling(machineID, automatic):
+            _ = try await send(makeRequest("\(path)/\(machineID)", method: "PATCH",
+                                           body: ["schedulingMode": automatic ? "AUTO" : "MANUAL"]))
+        case let .retryClone(machineID):
+            try await postRaw("\(path)/\(machineID)/clone/retry", body: Optional<Empty>.none)
+        }
+    }
+
+
     // MARK: tasks
     public func tasks() async throws -> [TaskItem] { try await get("tasks") }
     /// `creatorSessionId` scopes the page to the tasks one session created — where that session's
