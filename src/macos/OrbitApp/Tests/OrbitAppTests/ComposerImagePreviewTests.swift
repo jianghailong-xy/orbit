@@ -100,4 +100,61 @@ final class ComposerImagePreviewTests: XCTestCase {
         XCTAssertEqual(attachment.title, "photo.jpg")
         XCTAssertNil(attachment.inlineImage)
     }
+
+    func testOverlayControllerCoversParentWindowTracksResizeAndDismissesCleanly() throws {
+        let parent = NSWindow(
+            contentRect: NSRect(x: 120, y: 120, width: 920, height: 640),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+
+        let img = try XCTUnwrap(NSImage(data: try makePNG(width: 120, height: 80)))
+        let controller = MacImagePreviewOverlayController()
+        var dismissed = false
+
+        controller.present(
+            targetID: "img-1",
+            startIndex: 0,
+            images: [.inline(id: "img-1", image: img, title: "shot.png")],
+            store: nil,
+            over: parent,
+            onDismiss: { dismissed = true }
+        )
+
+        let panel = try XCTUnwrap(controller.panel)
+        XCTAssertFalse(panel.isOpaque, "overlay panel must be transparent so the real parent window shows dimmed behind it")
+        XCTAssertEqual(panel.backgroundColor, .clear)
+        XCTAssertFalse(panel.hasShadow)
+        XCTAssertFalse(panel.hidesOnDeactivate, "preview must stay visible when another app is focused")
+        XCTAssertEqual(panel.styleMask, [.borderless])
+        XCTAssertEqual(panel.frame, parent.frame, "overlay must cover the full parent window including its titlebar")
+        XCTAssertTrue(parent.childWindows?.contains(panel) == true)
+        XCTAssertGreaterThan(MacImagePreviewOverlayController.windowCornerRadius(for: parent), 0)
+
+        let resizedFrame = NSRect(x: 160, y: 140, width: 1100, height: 760)
+        parent.setFrame(resizedFrame, display: false)
+        controller.syncFrame()
+        XCTAssertEqual(panel.frame, parent.frame, "overlay must follow parent window resizes edge to edge")
+
+        // Cancel operation (Esc) triggers dismissal and detaches the child panel.
+        panel.cancelOperation(nil)
+        XCTAssertTrue(dismissed)
+        XCTAssertNil(controller.panel)
+        XCTAssertFalse(parent.childWindows?.contains(panel) == true)
+    }
+
+    func testWindowCornerRadiusIsZeroInFullScreen() {
+        let fullScreenWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
+            styleMask: [.titled, .fullScreen],
+            backing: .buffered,
+            defer: false
+        )
+        fullScreenWindow.isReleasedWhenClosed = false
+        defer { fullScreenWindow.close() }
+        XCTAssertEqual(MacImagePreviewOverlayController.windowCornerRadius(for: fullScreenWindow), 0)
+    }
 }

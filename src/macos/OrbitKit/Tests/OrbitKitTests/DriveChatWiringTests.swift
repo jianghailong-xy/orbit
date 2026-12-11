@@ -88,7 +88,8 @@ final class DriveChatWiringTests: XCTestCase {
         let sheet = try slice(views, from: "private struct DriveChatSheetHost: ViewModifier {", to: "extension View {")
         assertOrder(sheet, [".overlay(alignment: .bottomTrailing) {", "if shown && !chat.presented { DriveChatButton(chat: chat, compact: true) }",
                             ".sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {",
-                            "WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: true)",
+                            "WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: true,",
+                            "expanded: detent == .large, onExpand: { detent = .large })",
                             ".presentationDetents([.medium, .large], selection: $detent)",
                             ".presentationBackgroundInteraction(.enabled(upThrough: .medium))",
                             ".driveChatLive(chat, sheet: true, shown: shown)"], "the iPhone's sheet")

@@ -408,6 +408,11 @@ struct ComposerView: View {
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
+    /// iOS: the `+` button's popover is open.
+    @State private var showAddMenu = false
+    /// iOS: a modal `+` action (File, Image, Drive) deferred until the popover finishes dismissing,
+    /// so UIKit never drops the sheet/picker presentation while the popover controller is still up.
+    @State private var pendingAddMenuAction: ComposerAddMenuRow.Kind?
     /// iOS: the Mode capsule's menu is open.
     @State private var showModeMenu = false
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
@@ -2062,39 +2067,24 @@ struct ComposerView: View {
                 .environment(app)
         }
         #else
-        Menu {
-            ForEach(Array(addMenuRows.enumerated()), id: \.offset) { _, row in
-                if row.kind == .separator {
-                    Divider()
-                } else {
-                    Button { performAddMenuAction(row.kind) } label: {
-                        Label(row.title, systemImage: row.systemImage)
-                    }
-                    .disabled(row.disabled)
-                }
-            }
-        } label: {
+        Button { showAddMenu = true } label: {
             Image(systemName: "plus")
                 .font(addGlyphFont)
                 .foregroundStyle(.secondary)
                 // The toolbar's left end: a 32pt square, the same frame Send has on the right, so
                 // the glyph's centre sits on the card's corner centre (8pt of toolbar padding + 16).
-                // The whole square is tappable, and its explicit size is also what keeps this Menu
-                // from ever measuring zero (see `footerMenuChrome`).
                 .frame(width: 32, height: 32)
+                .background(showAddMenu ? Color(.tertiarySystemFill) : Color.clear, in: Circle())
                 .contentShape(Rectangle())
         }
-        // Keep the web composer's exact top-to-bottom order (File, Image, Drive, divider, Shell, Skill, Command)
-        // so Command stays nearest `+` without reversing the attachment group.
-        .menuOrder(.fixed)
-        .borderlessMenuStyle()
-        .menuIndicator(.hidden)
-        .fixedSize()
-        // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
-        // pickers); keep it neutral so the send button stays the composer box's only accent.
-        .neutralMenuTint(.secondary)
+        .buttonStyle(.plain)
         .keepsKeyboardOpen()
+        .popover(isPresented: $showAddMenu, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+            addMenuPopover
+                .presentationCompactAdaptation(.popover)
+        }
         .help("Add a command, skill, shell command, or attachment")
+        .accessibilityLabel("Add attachment")
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                       maxSelectionCount: 5, matching: .images)
         .onChange(of: pickedPhotos) { _, items in
@@ -2112,6 +2102,68 @@ struct ComposerView: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    /// The iOS `+` popover: Liquid Glass card anchored above `+` with circular icon badges and
+    /// spacious rows, preserving the exact top-to-bottom order of `ComposerAddMenu.rows`.
+    private var addMenuPopover: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(addMenuRows.enumerated()), id: \.offset) { _, row in
+                if row.kind == .separator {
+                    Divider()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                } else {
+                    addMenuRowButton(row)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .frame(width: 236)
+        .onDisappear {
+            guard let pending = pendingAddMenuAction else { return }
+            pendingAddMenuAction = nil
+            DispatchQueue.main.async { performAddMenuAction(pending) }
+        }
+    }
+
+    private func addMenuRowButton(_ row: ComposerAddMenuRow) -> some View {
+        Button {
+            triggerAddMenuAction(row.kind)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: row.systemImage)
+                    .font(.orbitControl)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.primary.opacity(row.disabled ? 0.04 : 0.08)))
+                Text(row.title)
+                    .font(.orbitControl)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(row.disabled ? Color(.tertiaryLabel) : Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(row.disabled)
+    }
+
+    /// Modal pickers (File, Image, Drive) wait until the popover finishes dismissing so UIKit never
+    /// drops the second presentation; inline actions (Paste image, Shell, Skill, Command) fire right away.
+    private func triggerAddMenuAction(_ kind: ComposerAddMenuRow.Kind) {
+        switch kind {
+        case .file, .image, .drive:
+            pendingAddMenuAction = kind
+            showAddMenu = false
+        default:
+            showAddMenu = false
+            performAddMenuAction(kind)
+        }
+    }
+    #endif
 
     // MARK: borderless footer menus (mirror the web composer's plain dropdowns)
 
@@ -3078,6 +3130,7 @@ struct PlanUsageIndicator: View {
     @State private var showDetail = false
     #if os(macOS)
     @State private var hovering = false
+    @State private var popoverID = UUID()
     #endif
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -3108,7 +3161,13 @@ struct PlanUsageIndicator: View {
     var body: some View {
         if let row = plan.row, !(foldsIntoContext && !gaugeShowsNumber) {
             let reading = planReading(row)
-            Button { showDetail.toggle() } label: {
+            Button {
+                #if os(macOS)
+                OrbitHoverPopoverController.shared.triggerClicked(id: popoverID)
+                #else
+                showDetail.toggle()
+                #endif
+            } label: {
                 HStack(spacing: pillSpacing) {
                     UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
                         .frame(width: gaugeShowsNumber ? 26 : 20, height: 4)
@@ -3148,14 +3207,20 @@ struct PlanUsageIndicator: View {
             #if os(macOS)
             .onHover { hovering = $0 }
             .modifier(MacPointingHandCursor())
-            .help(showDetail ? "" : "Plan usage \(reading)")
             #else
             .help("Plan usage \(reading)")
             #endif
             .accessibilityLabel("Plan usage \(reading)\(resetting ? ", reset in progress" : "")")
+            #if os(macOS)
+            .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, popoverID: popoverID,
+                                                   usage: plan.usage, account: plan.account,
+                                                   resetConsole: plan.resetConsole,
+                                                   onSignIn: plan.onSignIn))
+            #else
             .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, usage: plan.usage,
                                                    account: plan.account, resetConsole: plan.resetConsole,
                                                    onSignIn: plan.onSignIn))
+            #endif
         }
     }
 }
@@ -3172,7 +3237,7 @@ private func fmtTokens(_ n: Int) -> String {
 /// plan-usage bar) + percent of the model's context window filled by the latest turn; tapping shows the token
 /// counts. Distinct from plan usage — that's the subscription rate limit, this is the session's
 /// live context occupancy (the figure Claude Code's own gauge shows).
-private struct ContextWindowIndicator: View {
+struct ContextWindowIndicator: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -3207,6 +3272,10 @@ private struct ContextWindowIndicator: View {
     /// sheet reads both (board composer-usage-tap); elsewhere the plan has its own gauge.
     var plan: FooterPlanUsage? = nil
     @State private var showDetail = false
+    #if os(macOS)
+    @State private var hovering = false
+    @State private var popoverID = UUID()
+    #endif
 
     /// The plan row this button draws, only where it carries the plan (a phone).
     private var foldedPlanRow: PlanUsageRow? { gaugeShowsNumber ? nil : plan?.row }
@@ -3232,7 +3301,32 @@ private struct ContextWindowIndicator: View {
 
     var body: some View {
         let planRow = foldedPlanRow
-        Button { showDetail.toggle() } label: {
+        Button {
+            #if os(macOS)
+            OrbitHoverPopoverController.shared.triggerClicked(id: popoverID)
+            #else
+            showDetail.toggle()
+            #endif
+        } label: {
+            #if os(macOS)
+            HStack(spacing: 6) {
+                UsageRing(percent: pct, unavailable: unavailable != nil)
+                    .frame(width: 14, height: 14)
+                Text(headline)
+                    .font(.orbitMeta)
+                    .monospacedDigit()
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 24)
+            .background(
+                (hovering || showDetail) ? OrbitTokens.Palette.bgHover : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .fixedSize()
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            #else
             HStack(spacing: gaugeShowsNumber ? 5 : planRow == nil ? 6 : 3) {
                 if let planRow {
                     UsageBar(percent: planRow.percent, warn: planRow.remaining ? planRow.nearLimit : nil,
@@ -3265,14 +3359,28 @@ private struct ContextWindowIndicator: View {
             // The ring is only a stroke — dashed when there is no reading — and a plain button takes
             // a tap only where it draws: the whole gauge opens the detail, its hollow centre too.
             .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        .modifier(MacPointingHandCursor())
+        #else
         .help(accessibilityText)
+        #endif
         .accessibilityLabel(accessibilityText)
+        #if os(macOS)
+        .modifier(ContextWindowDetailPresentation(isPresented: $showDetail, popoverID: popoverID,
+                                                  tokens: tokens, window: window, pct: pct,
+                                                  known: known, unavailable: unavailable, modelLine: modelLine,
+                                                  actions: actions, plan: planRow == nil ? nil : plan,
+                                                  startNewCoordinator: startNewCoordinator))
+        #else
         .modifier(ContextWindowDetailPresentation(isPresented: $showDetail, tokens: tokens, window: window, pct: pct,
                                                   known: known, unavailable: unavailable, modelLine: modelLine,
                                                   actions: actions, plan: planRow == nil ? nil : plan,
                                                   startNewCoordinator: startNewCoordinator))
+        #endif
         .modifier(CoordinatorHandoffConfirmPresentation(waits: $confirmWaits, actions: actions))
     }
 
@@ -3335,6 +3443,9 @@ private enum ComposerFooterDetailLayout {
 /// sits against the bottom-trailing safe area and the system must place the panel above it.
 private struct ContextWindowDetailPresentation: ViewModifier {
     @Binding var isPresented: Bool
+    #if os(macOS)
+    let popoverID: UUID
+    #endif
     let tokens: Int
     let window: Int?
     let pct: Int
@@ -3371,22 +3482,51 @@ private struct ContextWindowDetailPresentation: ViewModifier {
 
     private var detail: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
+                #if os(macOS)
+                Text("Context window")
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                Spacer()
+                Text(reading)
+                    .font(.orbitListTitle.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(readingEmphasized ? readingTint : OrbitTokens.Palette.text1)
+                #else
                 Text("Context window").foregroundStyle(.secondary)
                 Spacer()
                 Text(reading)
                     .monospacedDigit()
                     .fontWeight(readingEmphasized ? .semibold : .regular)
                     .foregroundStyle(readingEmphasized ? readingTint : Color.primary)
+                #endif
             }
-            if sized && unavailable == nil { UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4) }
+            if sized && unavailable == nil {
+                #if os(macOS)
+                UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 6)
+                #else
+                UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4)
+                #endif
+            }
+            #if os(macOS)
+            Text(detailCaption)
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text4)
+            #else
             Text(detailCaption).font(.caption).foregroundStyle(.secondary)
+            #endif
             if let modelLine {
                 Divider().padding(.vertical, 4)
                 HStack {
+                    #if os(macOS)
+                    Text("Model").font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text3)
+                    Spacer()
+                    Text(modelLine).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
+                    #else
                     Text("Model").foregroundStyle(.secondary)
                     Spacer()
                     Text(modelLine).lineLimit(1)
+                    #endif
                 }
             }
         }
@@ -3406,14 +3546,23 @@ private struct ContextWindowDetailPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        content.popover(isPresented: $isPresented, arrowEdge: .top) {
+        content.orbitHoverPopover(id: popoverID, isPresented: $isPresented, side: .top, align: .end) {
             if actions.isEmpty {
-                detail.padding(14).frame(width: 220)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(CoordinatorContextCopy.title)
+                        .font(.orbitListTitle.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    detail
+                }
+                .padding(14)
+                .frame(width: 280)
             } else {
                 // Board 01: the reading as it was, a rule, then the action rows.
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(CoordinatorContextCopy.title).font(.headline)
+                        Text(CoordinatorContextCopy.title)
+                            .font(.orbitListTitle.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.text1)
                         detail
                     }
                     .padding(14)
@@ -3477,6 +3626,10 @@ private struct ContextWindowDetailPresentation: ViewModifier {
 /// detent. Treating iPad as a phone produces a wide floating sheet far away from the usage pill.
 private struct PlanUsageDetailPresentation: ViewModifier {
     @Binding var isPresented: Bool
+    #if os(macOS)
+    let popoverID: UUID
+    @State private var resetConfirmationPresented = false
+    #endif
     let usage: PlanUsageSnapshot
     let account: PlanUsageAccount?
     let resetConsole: ConsoleModel?
@@ -3516,36 +3669,50 @@ private struct PlanUsageDetailPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        content.popover(isPresented: $isPresented, arrowEdge: .top) {
-            let otherAccounts = resetConsole?.planUsageOtherAccounts ?? []
-            let hasResetCard = resetConsole?.codexResetCardVisible == true
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Plan usage")
-                    .font(.orbitListTitle.weight(.semibold))
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                if let account { PlanUsageAccountRow(account: account, compact: true) }
-                PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider, compact: true)
-                if let resetConsole, hasResetCard {
-                    CodexResetCreditCard(console: resetConsole)
-                }
-                if let resetConsole, !otherAccounts.isEmpty {
-                    PlanUsageOtherAccountsSection(
-                        accounts: otherAccounts,
-                        canSwitch: resetConsole.canSwitchPlanUsageAccount,
-                        switchingID: resetConsole.switchingAccountID,
-                        onSwitch: { id in
-                            Task { await resetConsole.switchAccount(id) }
-                        },
-                        onSignIn: {
+        content
+            .orbitHoverPopover(id: popoverID, isPresented: $isPresented, side: .top, align: .end) {
+                let otherAccounts = resetConsole?.planUsageOtherAccounts ?? []
+                let hasResetCard = resetConsole?.codexResetCardVisible == true
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Plan usage")
+                        .font(.orbitListTitle.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    if let account { PlanUsageAccountRow(account: account, compact: true) }
+                    PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider, compact: true)
+                    if let resetConsole, hasResetCard {
+                        CodexResetCreditCard(console: resetConsole, onRequestReset: {
                             isPresented = false
-                            onSignIn()
-                        }
-                    )
+                            resetConfirmationPresented = true
+                        })
+                    }
+                    if let resetConsole, !otherAccounts.isEmpty {
+                        PlanUsageOtherAccountsSection(
+                            accounts: otherAccounts,
+                            canSwitch: resetConsole.canSwitchPlanUsageAccount,
+                            switchingID: resetConsole.switchingAccountID,
+                            onSwitch: { id in
+                                Task { await resetConsole.switchAccount(id) }
+                            },
+                            onSignIn: {
+                                isPresented = false
+                                onSignIn()
+                            }
+                        )
+                    }
                 }
+                .padding(14)
+                .frame(width: (hasResetCard || !otherAccounts.isEmpty) ? 320 : 288)
             }
-            .padding(14)
-            .frame(width: (hasResetCard || !otherAccounts.isEmpty) ? 320 : 288)
-        }
+            .orbitConfirmation("Use reset credit?", isPresented: $resetConfirmationPresented) {
+                Button("Use reset") {
+                    if let resetConsole {
+                        Task { await resetConsole.useCodexReset() }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This consumes 1 earned credit and resets eligible Codex usage windows. This action can't be undone. Your conversations and context aren't affected.")
+            }
         #else
         if ComposerFooterDetailLayout.usesPopover(horizontalSizeClass: horizontalSizeClass) {
             // Let iPadOS choose the arrow edge. This control lives against the bottom-trailing

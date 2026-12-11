@@ -38,6 +38,9 @@ final class MenuBarWiringTests: XCTestCase {
                       "RunnerTraySection must expose context-aware local-Mac controls")
         XCTAssertTrue(content.contains("private enum MenuBarPalette"),
                       "Dynamic colors must stay hoisted as static constants in MenuBarPalette")
+        XCTAssertFalse(content.contains("OrbitTokens.Palette.bgSunken")
+                       || content.contains("OrbitTokens.Menu.border"),
+                       "MenuBarContent must use translucent glass tokens rather than opaque web fills/borders")
     }
 
     func testMenuBarIconUsesMultiAgentOrbitTemplateGlyph() throws {

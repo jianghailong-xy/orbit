@@ -275,6 +275,24 @@ public enum WorktreeDiff {
         worktreeDirty || commits.contains { $0.sha != commit.sha && $0.files.contains { $0.path == path } }
     }
 
+    // MARK: sheet size
+
+    /// The Mac sheet's smallest size: the rail at its default width beside a diff pane that still reads.
+    public static let sheetMinimum = CGSize(width: 900, height: 560)
+    /// Its first size: smaller than the window it opens over, so the session stays in view around it.
+    public static let sheetDefault = CGSize(width: 1200, height: 820)
+
+    /// The size the sheet opens at: the size the person last gave it, else the default, held inside the window it
+    /// opens over (90% of it for the default, 95% for a remembered size) and never below the minimum.
+    public static func sheetSize(room: CGSize?, remembered: CGSize?) -> CGSize {
+        let kept = remembered.flatMap { $0.width >= sheetMinimum.width && $0.height >= sheetMinimum.height ? $0 : nil }
+        let wanted = kept ?? sheetDefault
+        guard let room else { return wanted }
+        let share: CGFloat = kept == nil ? 0.9 : 0.95
+        return CGSize(width: max(sheetMinimum.width, min(wanted.width, room.width * share)),
+                      height: max(sheetMinimum.height, min(wanted.height, room.height * share)))
+    }
+
     /// Under a commit's head when `showsMoreThanCommit` holds (web `CommitHead`).
     public static let showsMoreThanCommitNote =
         "This file has other changes on the branch too, so its diff below is the file’s whole change, not this commit’s alone."

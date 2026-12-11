@@ -1011,6 +1011,10 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 		if limit, limited = subagentLimitFailure(res, err); !limited {
 			break
 		}
+		if (isSubagentLoginFailure(limit) || (res.Failure != nil && res.Failure.Kind == failureCredentialRefused)) &&
+			!hasInjectedCredentials(subagentEngine(target, s.currentJob()), target.Env) {
+			noteEngineSignedOut()
+		}
 		next, ferr := s.nextSubagentCandidate(run.id, limit, res, def)
 		if ferr != nil {
 			limitNote = "It was not moved to another candidate: " + ferr.Error()

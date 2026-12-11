@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>iOS Max Concurrent Sheet v2 — Prominent Number</title>
+<style>
+  :root {
+    --studio-bg: #f3f4f6;
+    --card-bg: #ffffff;
+    --ink: #111827;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --blue: #0a84ff;
+    --amber-ios: #ff9f0a;
+
+    --ios-card: #1c1c1e;
+    --ios-sep: rgba(255, 255, 255, 0.10);
+    --ios-text: #ffffff;
+    --ios-text-2: rgba(235, 235, 245, 0.62);
+    --ios-text-3: rgba(235, 235, 245, 0.34);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--studio-bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 36px 40px 44px;
+    width: 1680px;
+    overflow: hidden;
+  }
+
+  .board-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 28px;
+  }
+  .board-head h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .board-head p {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--muted);
+    max-width: 980px;
+    line-height: 1.45;
+  }
+  .board-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: #374151;
+    background: #e5e7eb;
+    padding: 6px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 380px);
+    gap: 26px;
+    align-items: start;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .col-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .pill-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .pill-rec { background: #dcfce7; color: #15803d; }
+  .pill-alt { background: #e0f2fe; color: #0369a1; }
+  .pill-state { background: #f3f4f6; color: #4b5563; border: 1px solid #d1d5db; }
+
+  .col-sub {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.4;
+    min-height: 36px;
+  }
+
+  /* iPhone Frame */
+  .phone {
+    width: 380px;
+    height: 760px;
+    border-radius: 46px;
+    background: #000;
+    border: 6px solid #262629;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+    position: relative;
+    overflow: hidden;
+    color: var(--ios-text);
+  }
+
+  .status-bar {
+    height: 50px;
+    padding: 14px 26px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    position: relative;
+    z-index: 3;
+  }
+  .island {
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 30px;
+    border-radius: 16px;
+    background: #050506;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .battery {
+    background: #ef4444;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .settings-sheet {
+    position: absolute;
+    top: 52px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #0e0e10;
+    border-top-left-radius: 26px;
+    border-top-right-radius: 26px;
+    overflow: hidden;
+  }
+  .settings-sheet::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.36);
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  .nav-bar {
+    height: 56px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nav-circle {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: #fff;
+  }
+  .nav-title {
+    font-size: 15.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+  }
+
+  .page-body {
+    padding: 4px 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .ios-card {
+    background: var(--ios-card);
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+
+  .disk-label { font-size: 13px; color: var(--ios-text-2); margin-bottom: 4px; }
+  .disk-pct { font-size: 30px; font-weight: 700; color: #e8902c; line-height: 1.05; }
+  .disk-pct span { font-size: 16px; font-weight: 500; color: var(--ios-text-2); margin-left: 2px; }
+  .disk-sub { font-size: 13px; color: var(--ios-text-2); margin-top: 4px; }
+  .spark {
+    margin-top: 12px;
+    height: 44px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(232, 144, 44, 0.25) 0%, rgba(232, 144, 44, 0.14) 100%);
+    border-top: 2px solid #e8902c;
+  }
+
+  .section-head {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ios-text-2);
+    padding: 0 12px;
+    margin-bottom: 8px;
+  }
+
+  .cap-row-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cap-name { font-size: 15.5px; color: var(--ios-text); }
+  .cap-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cap-running { color: var(--ios-text-2); }
+  .cap-edit { color: var(--blue); font-weight: 500; }
+
+  .meter-bar {
+    margin-top: 10px;
+    height: 7px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .meter-fill.amber { width: 100%; height: 100%; background: var(--amber-ios); border-radius: 4px; }
+
+  .divider {
+    height: 1px;
+    background: var(--ios-sep);
+    margin: 14px -16px;
+  }
+
+  .keep-free-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15.5px;
+  }
+  .keep-free-val { color: var(--blue); font-size: 15px; }
+
+  /* Liquid Glass Fitted Sheet */
+  .glass-sheet {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    border-radius: 36px;
+    background: rgba(44, 44, 48, 0.88);
+    backdrop-filter: blur(28px) saturate(145%);
+    -webkit-backdrop-filter: blur(28px) saturate(145%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.58);
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .grabber {
+    width: 36px;
+    height: 4.5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.28);
+    margin: 8px auto 0;
+  }
+
+  .sheet-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px 12px;
+  }
+  .sheet-inline-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .glass-btn {
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 500;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .glass-btn.disabled {
+    color: rgba(255, 255, 255, 0.30);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  .glass-btn.primary {
+    background: var(--blue);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  /* A1: Centered Hero Stepper */
+  .hero-block {
+    padding: 10px 20px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .hero-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    margin-top: 4px;
+  }
+  .round-step {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.13);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 400;
+    color: #fff;
+  }
+  .round-step.dis {
+    color: rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  .hero-num {
+    min-width: 84px;
+    text-align: center;
+    font-size: 56px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+  }
+  .hero-num.amber {
+    color: var(--amber-ios);
+  }
+  .hero-caption {
+    margin-top: 10px;
+    font-size: 13.5px;
+    color: var(--ios-text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .hero-caption .dot {
+    margin: 0 5px;
+    opacity: 0.55;
+  }
+  .hero-hint {
+    margin-top: 16px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    text-align: center;
+    width: 100%;
+    color: var(--ios-text-2);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .hero-hint.warn {
+    color: #ffb340;
+    background: rgba(255, 159, 10, 0.12);
+    border: 1px solid rgba(255, 159, 10, 0.22);
+  }
+
+  /* A2: Card Metric Hero (echoes Disk card's 92%) */
+  .card-block {
+    padding: 2px 16px 20px;
+    display: flex;
+    flex-direction: column;
+  }
+  .metric-row {
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 22px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .metric-left {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .metric-headline {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+  }
+  .metric-big {
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+  }
+  .metric-big.amber {
+    color: var(--amber-ios);
+  }
+  .metric-unit {
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--ios-text-2);
+  }
+  .metric-sub {
+    font-size: 12.5px;
+    color: var(--ios-text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stepper-lg {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.13);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    height: 40px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .stepper-lg span {
+    width: 48px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+    font-weight: 400;
+    color: #fff;
+  }
+  .stepper-lg span.dis {
+    color: rgba(255, 255, 255, 0.25);
+  }
+  .stepper-lg .sep {
+    width: 1px;
+    height: 20px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .card-hint {
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--ios-text-2);
+    padding: 10px 12px 0;
+  }
+  .card-hint.warn {
+    color: #ffb340;
+  }
+
+  .notes {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: #374151;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .notes strong { color: var(--ink); }
+
+  .summary {
+    margin-top: 26px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 22px;
+  }
+  .summary h2 {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 12px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 12px;
+    border-top: 1px solid var(--border);
+    vertical-align: top;
+    line-height: 1.45;
+  }
+  th {
+    border-top: none;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  tr.rec-row td { background: #f0fdf4; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    background: rgba(17, 24, 39, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+</style>
+</head>
+<body>
+
+<div class="board-head">
+  <div>
+    <h1>iOS Max Concurrent Sheet · v2 — Prominent Number Focal Point</h1>
+    <p>
+      Both options use a content-fitted compact sheet (<code>.presentationDetents([fitted, .large], selection: $detent)</code>) with an inline bar, disabled <code>Save</code> when unchanged, live <code>2 running</code> context, and amber below-running warning — elevating the adjustable number to the unmistakable centerpiece.
+    </p>
+  </div>
+  <div class="board-badge">iPhone 390pt · Dark · iOS 26 Glass</div>
+</div>
+
+<div class="grid">
+
+  <!-- COL 1: A1 State 1 -->
+  <div class="col">
+    <div class="col-label">
+      A1 · Centered Hero <span class="pill-tag pill-rec">Recommended</span>
+    </div>
+    <div class="col-sub">Opened at <code>1</code> while <code>2</code> are running: 56pt amber numeral between 48pt circular <code>−</code> / <code>+</code> buttons.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span><div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span><span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-sheet">
+        <div class="grabber"></div>
+        <div class="sheet-toolbar">
+          <div class="glass-btn">Cancel</div>
+          <div class="sheet-inline-title">Max Concurrent</div>
+          <div class="glass-btn disabled">Save</div>
+        </div>
+        <div class="hero-block">
+          <div class="hero-controls">
+            <div class="round-step dis">−</div>
+            <div class="hero-num amber">1</div>
+            <div class="round-step">+</div>
+          </div>
+          <div class="hero-caption">session at once<span class="dot">·</span>2 running</div>
+          <div class="hero-hint warn">
+            The 2 running now carry on; new ones wait until fewer than 1 are running.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Unmistakable hero number:</strong> 56pt bold <code>monospacedDigit</code> numeral turns amber when below active count, immediately tying the number to the warning below.</div>
+      <div><strong>Thumb-friendly controls:</strong> 48×48 pt circular <code>−</code> / <code>+</code> glass buttons flanking the number — easy one-handed taps, zero text-wrap risk at any digit count (<code>1</code>–<code>64</code>).</div>
+    </div>
+  </div>
+
+  <!-- COL 2: A1 State 2 -->
+  <div class="col">
+    <div class="col-label">
+      A1 · Centered Hero <span class="pill-tag pill-state">Raised to 4</span>
+    </div>
+    <div class="col-sub">After tapping <code>+</code> to <code>4</code>: numeral returns to white, warning clears, and <code>Save</code> turns primary blue.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span><div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span><span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-sheet">
+        <div class="grabber"></div>
+        <div class="sheet-toolbar">
+          <div class="glass-btn">Cancel</div>
+          <div class="sheet-inline-title">Max Concurrent</div>
+          <div class="glass-btn primary">Save</div>
+        </div>
+        <div class="hero-block">
+          <div class="hero-controls">
+            <div class="round-step">−</div>
+            <div class="hero-num">4</div>
+            <div class="round-step">+</div>
+          </div>
+          <div class="hero-caption">sessions at once<span class="dot">·</span>2 running</div>
+          <div class="hero-hint">
+            Applies to the next session it picks up — no restart.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Clean pluralization &amp; rhythm:</strong> <code>session at once</code> for <code>1</code>, <code>sessions at once</code> for <code>2+</code>, paired with <code>· 2 running</code> when online.</div>
+      <div><strong>Optional tap-to-type:</strong> tapping the large <code>4</code> can switch it in-place to a numeric keypad field for jumping straight to e.g. <code>16</code> without 15 taps.</div>
+    </div>
+  </div>
+
+  <!-- COL 3: A2 State 1 -->
+  <div class="col">
+    <div class="col-label">
+      A2 · Metric Card Hero <span class="pill-tag pill-alt">Compact Alt</span>
+    </div>
+    <div class="col-sub">36pt numeral inside a grouped card (echoing the <code>Disk 92%</code> card right behind it) + pill stepper.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span><div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span><span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-sheet">
+        <div class="grabber"></div>
+        <div class="sheet-toolbar">
+          <div class="glass-btn">Cancel</div>
+          <div class="sheet-inline-title">Max Concurrent</div>
+          <div class="glass-btn disabled">Save</div>
+        </div>
+        <div class="card-block">
+          <div class="metric-row">
+            <div class="metric-left">
+              <div class="metric-headline">
+                <span class="metric-big amber">1</span>
+                <span class="metric-unit">session at once</span>
+              </div>
+              <div class="metric-sub">2 running</div>
+            </div>
+            <div class="stepper-lg">
+              <span class="dis">−</span>
+              <div class="sep"></div>
+              <span>+</span>
+            </div>
+          </div>
+          <div class="card-hint warn">
+            The 2 running now carry on; new ones wait until fewer than 1 are running.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Echoes parent page typography:</strong> <code>1 session at once</code> uses the exact big-number + muted-unit hierarchy as <code>92%</code> on the Disk tile above it.</div>
+      <div><strong>Tightest vertical footprint (~238 pt):</strong> keeps almost the entire runner page visible behind the sheet.</div>
+    </div>
+  </div>
+
+  <!-- COL 4: A2 State 2 -->
+  <div class="col">
+    <div class="col-label">
+      A2 · Metric Card Hero <span class="pill-tag pill-state">Raised to 16</span>
+    </div>
+    <div class="col-sub">Two-digit stress test (<code>16</code>): still fits cleanly on one line beside the pill stepper with room to spare.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span><div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span><span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-sheet">
+        <div class="grabber"></div>
+        <div class="sheet-toolbar">
+          <div class="glass-btn">Cancel</div>
+          <div class="sheet-inline-title">Max Concurrent</div>
+          <div class="glass-btn primary">Save</div>
+        </div>
+        <div class="card-block">
+          <div class="metric-row">
+            <div class="metric-left">
+              <div class="metric-headline">
+                <span class="metric-big">16</span>
+                <span class="metric-unit">sessions at once</span>
+              </div>
+              <div class="metric-sub">2 running</div>
+            </div>
+            <div class="stepper-lg">
+              <span>−</span>
+              <div class="sep"></div>
+              <span>+</span>
+            </div>
+          </div>
+          <div class="card-hint">
+            Applies to the next session it picks up — no restart.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Native <code>Stepper</code> compatible:</strong> can use SwiftUI's native <code>Stepper</code> control directly inside the card, matching Apple HIG &amp; VoiceOver conventions.</div>
+      <div><strong>Small caveat:</strong> at larger Accessibility Dynamic Type sizes, <code>16 sessions at once</code> beside the stepper is tighter horizontally than A1's stacked layout.</div>
+    </div>
+  </div>
+
+</div>
+
+<div class="summary">
+  <h2>A1 vs A2 — Quick Pick</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 190px;">Variant</th>
+        <th style="width: 240px;">Number Prominence</th>
+        <th style="width: 260px;">Dynamic Type &amp; Tap Targets</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="rec-row">
+        <td><strong>A1 (Recommended)</strong><br/>Centered Hero Stepper</td>
+        <td><strong>56pt bold</strong> centerpiece flanked by <code>−</code> / <code>+</code>; turns amber when below running count.</td>
+        <td>48×48 pt circular buttons; caption sits below the number so it never collides or wraps even at 2–3 digits or Accessibility text sizes.</td>
+        <td>Feels purpose-built for adjusting a single value (like iOS Timer/Focus limit sheets) and naturally supports optional tap-to-type on the hero numeral.</td>
+      </tr>
+      <tr>
+        <td><strong>A2</strong><br/>Metric Card Hero</td>
+        <td><strong>36pt bold</strong> left-aligned beside <code>sessions at once</code>, echoing the <code>Disk 92%</code> card above.</td>
+        <td>Compact (~238 pt tall) and works directly with native <code>Stepper</code>, though tighter horizontally under large Dynamic Type.</td>
+        <td>Closest to standard iOS grouped settings rows while still elevating the number far above today's 14pt grey text.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+</body>
+</html>

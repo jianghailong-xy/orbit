@@ -938,6 +938,10 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the run is read by id and refused 404 unless it is a remote run of the runner\'s own account, 403 '
     + 'SUBAGENT_RUN_NOT_TARGET unless this runner is its target_runner_id (runner-api/subagent-remote.ts:403); '
     + 'subagent-remote.pg.spec.ts sends another runner of the account',
+  'POST /runner/subagent-runs/:runId/fallback':
+    'the same check as the claim (runner-api/subagent-remote.ts:795): refused 404 unless it is a remote run '
+    + 'of the runner\'s own account, 403 SUBAGENT_RUN_NOT_TARGET unless this runner is its target_runner_id; '
+    + 'subagent-remote.pg.spec.ts sends another runner of the account',
   'POST /runner/subagent-runs/:runId/events':
     'the same check as the claim (runner-api/subagent-remote.ts:403) before anything is written; subagent-remote.pg.spec.ts '
     + 'sends the parent\'s runner, another runner of the account and another account\'s runner, and finds no event stored',

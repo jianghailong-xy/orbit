@@ -402,17 +402,14 @@ struct InterleavedReplyView: View {
             MarkdownView(source: pair.text)
             if let original = pair.original {
                 #if os(macOS)
-                let rendered = inlineMarkdownRendered(original, style: .bilingual)
-                (rendered.text + (last ? tail?.text ?? Text("") : Text("")))
-                    .proseChipped(active: rendered.hasChips)
-                    .font(.orbitNote)
-                    .lineSpacing(ProseLayout.bilingualLineSpacing)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .tailTint(last ? tail : nil)
-                    .accessibilityIdentifier("translation.original")
+                SelectableText(
+                    segments: [ProseSegment(text: original, role: .bilingual, ink: .bilingual,
+                                            markdown: true, codeBackground: true)],
+                    ink: .bilingual,
+                    tail: last ? tail : nil
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("translation.original")
                 #else
                 (Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text("") : Text("")))
                     .font(.orbitLabel)
@@ -451,25 +448,32 @@ struct BilingualEnglishView: View {
         VStack(alignment: alignment, spacing: 6) {
             DashedDivider()
             #if os(macOS)
-            let rendered = inlineMarkdownRendered(english, style: .bilingual)
-            (rendered.text + (collapsed ? Text("") : tail?.text ?? Text("")))
-                .proseChipped(active: rendered.hasChips)
-                .font(.orbitNote)
-                .lineSpacing(ProseLayout.bilingualLineSpacing)
-                .foregroundStyle(OrbitTokens.Palette.text3)
-                .lineLimit(collapsed ? 2 : nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .mask {
-                    if collapsed {
+            if collapsed {
+                let rendered = inlineMarkdownRendered(english, style: .bilingual)
+                rendered.text
+                    .proseChipped(active: rendered.hasChips)
+                    .font(.orbitNote)
+                    .lineSpacing(ProseLayout.bilingualLineSpacing)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .mask {
                         LinearGradient(colors: [.black, .black.opacity(0.15)], startPoint: .center, endPoint: .bottom)
-                    } else {
-                        Rectangle()
                     }
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("translation.english")
+            } else {
+                SelectableText(
+                    segments: [ProseSegment(text: english, role: .bilingual, ink: .bilingual,
+                                            markdown: true, codeBackground: true)],
+                    ink: .bilingual,
+                    fillWidth: false,
+                    tail: tail
+                )
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .tailTint(collapsed ? nil : tail)
                 .accessibilityIdentifier("translation.english")
+            }
             #else
             (Text(Self.inline(english)) + (collapsed ? Text("") : tail?.text ?? Text("")))
                 .font(.orbitLabel)

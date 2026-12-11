@@ -629,6 +629,7 @@ struct SectionSidebar: View {
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.never)
+            .rememberMacScrollPosition(key: "sidebar")
             // The source list's keyboard (owner ruling 4, the Mac's conventions): a click on a row gives the rail the
             // keyboard, and ↑/↓ move the selection through the rows in order, opening each row's page.
             .focusable()

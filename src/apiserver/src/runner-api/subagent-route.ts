@@ -293,6 +293,7 @@ export async function subagentRouteInput(
         : new Map<string, number>();
       claudeAccounts = judged.accounts.map(({ id, label, primary, state }) => ({
         id, label, ...(primary ? { primary } : {}), ...(state.signedOut ? { signedOut: true } : {}),
+        ...(state.authUnknown ? { authUnknown: true } : {}),
         ...(load.get(id) ? { load: load.get(id) } : {}),
         ...accountOf(state),
       }));
@@ -301,10 +302,14 @@ export async function subagentRouteInput(
   const engines: Record<string, SubagentEngineReport> | null = health
     ? Object.fromEntries(health.map((entry) => {
       const state = states[entry.engine];
+      const signedOut = state?.signedOut === true || entry.auth === 'no';
+      const authUnknown = isLoginEngine(entry.engine) && !signedOut
+        && (state ? state.authUnknown === true : entry.auth === 'unknown');
       return [entry.engine, {
         installed: entry.installed,
         // The account a run there would use, or the CLI's own answer when that is plainly no.
-        signedOut: state?.signedOut === true || entry.auth === 'no',
+        signedOut,
+        ...(authUnknown ? { authUnknown: true } : {}),
         ...(state?.regionBlocked ? { regionBlocked: true } : {}),
       }];
     }))

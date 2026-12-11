@@ -172,6 +172,32 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.statusLine(neverSeen, now: now), "Offline")
     }
 
+    func testMaxConcurrentSheetCopyAndWarning() {
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentUnit(count: 1), "session at once")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentUnit(count: 4), "sessions at once")
+
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 1, active: 2), "session at once · 2 running")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 4, active: 2), "sessions at once · 2 running")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 1, active: nil), "session at once")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 16, active: nil), "sessions at once")
+
+        let below = RunnerPageFormat.maxConcurrentNote(limit: 1, active: 2)
+        XCTAssertTrue(below.warn)
+        XCTAssertEqual(below.text, "The 2 running now carry on; new ones wait until fewer than 1 are running.")
+
+        let equal = RunnerPageFormat.maxConcurrentNote(limit: 2, active: 2)
+        XCTAssertFalse(equal.warn)
+        XCTAssertEqual(equal.text, RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT)
+
+        let above = RunnerPageFormat.maxConcurrentNote(limit: 4, active: 2)
+        XCTAssertFalse(above.warn)
+        XCTAssertEqual(above.text, RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT)
+
+        let offline = RunnerPageFormat.maxConcurrentNote(limit: 1, active: nil)
+        XCTAssertFalse(offline.warn)
+        XCTAssertEqual(offline.text, RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT)
+    }
+
     func testTheLocationIsTheCountryItsIPIsIn() throws {
         XCTAssertNil(RunnerPageFormat.location(try wikova()), "no check has decided: nothing is shown")
         let japan: [String: Any] = ["verdict": "allowed", "country": "JP", "regionCode": NSNull(), "name": "Japan",
