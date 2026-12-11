@@ -511,9 +511,6 @@ struct MacTasksTable<Banners: View>: View {
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
             .padding(.bottom, 16)
-            // Beside an open task the rows are wider than the list; a ScrollView would centre them, so pin them
-            // to the leading edge and let the right edge cut them, as the web's is.
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -549,6 +546,8 @@ struct MacTasksTable<Banners: View>: View {
     }
 
     private func row(_ task: TaskItem) -> some View {
+        // Beside an open task a row is wider than the list; the LazyVStack would centre it, so it keeps to the
+        // leading edge and the list's right edge cuts it, as the web's is.
         decorate(AnyView(MacTaskRow(
             task: task,
             checked: picked.contains(task.id),
@@ -558,6 +557,7 @@ struct MacTasksTable<Banners: View>: View {
             toggle: { if !picked.insert(task.id).inserted { picked.remove(task.id) } },
             open: { model.selectedTaskID = task.id },
             run: { Task { _ = await tasks.execute(task.id) } })), task)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: batch questions, in the web's words
