@@ -491,17 +491,18 @@ struct SettingsMacHead<Action: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            // With the web's line heights: a 35 pt title line (22 px at 1.6), 6 pt, a 21 pt subtitle line.
+            // With the web's line heights: a 35 pt title line (22 px at 1.6), 6 pt, a 20.5 pt subtitle line.
             VStack(alignment: .leading, spacing: webLineHeights ? 6 : 4) {
                 Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(minHeight: webLineHeights ? 35 : nil, alignment: .leading)
                     .padding(.leading, titleLeading)
                 if !subtitle.isEmpty {
-                    // The web's 13 px line at 1.6 (20.5 pt a line): a line that wraps keeps its pitch.
+                    // The web's 13 px line at 1.6 (20.5 pt a line; 41 for two): the Mac's 16 pt line with 2.25 over
+                    // and under it and 4.5 between lines (parity run 48770795377 read 21 a line as +1 under the head).
                     Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
-                        .lineSpacing(webLineHeights ? 5 : 0)
-                        .padding(.vertical, webLineHeights ? 2.5 : 0)
-                        .frame(minHeight: webLineHeights ? 21 : nil, alignment: .leading)
+                        .lineSpacing(webLineHeights ? 4.5 : 0)
+                        .padding(.vertical, webLineHeights ? 2.25 : 0)
+                        .frame(minHeight: webLineHeights ? 20 : nil, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
