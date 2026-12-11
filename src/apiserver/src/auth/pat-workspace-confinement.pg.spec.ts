@@ -375,17 +375,19 @@ test('a token confined to a workspace: its tasks, sessions and workspace and not
     assert.deepEqual(kept.rows, [{ workspaces: 3, task: 1 }]);
   });
 
-  await t.test('a workspace-confined token cannot attach a machine', {
-    skip: !existsSync(path.join(__dirname, '../workspaces/workspace-machines.controller.js'))
-      && 'Owner machine routes are not in this build yet',
-  }, async () => {
-    const response = await api('POST', `/api/workspaces/${uuidToBase62(mine)}/machines`, confined, {
-      runnerId: uuidToBase62(runnerId),
+  // T4 adds the owner machine controller on a separate branch.
+  if (existsSync(path.join(__dirname, '../workspaces/workspace-machines.controller.js'))) {
+    await t.test('a workspace-confined token cannot attach a machine', async () => {
+      const response = await api('POST', `/api/workspaces/${uuidToBase62(mine)}/machines`, confined, {
+        runnerId: uuidToBase62(runnerId),
+      });
+      assert.equal(response.status, 403, response.text);
+      assert.equal(response.json?.code, 'PAT_ROUTE_NOT_WORKSPACE_CONFINABLE', response.text);
+      assert.equal(await db.workspaceMachine.count({ where: { workspaceId: mine } }), 0);
     });
-    assert.equal(response.status, 403, response.text);
-    assert.equal(response.json?.code, 'PAT_ROUTE_NOT_WORKSPACE_CONFINABLE', response.text);
-    assert.equal(await db.workspaceMachine.count({ where: { workspaceId: mine } }), 0);
-  });
+  } else {
+    t.diagnostic('Machine attach is covered in the T4 integration build');
+  }
 
   await t.test('(5) a token confined to nothing, and a login, reach everything as before', async () => {
     for (const [who, bearer] of [['an unconfined token', unconfined], ['a login', login]] as const) {
