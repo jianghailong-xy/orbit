@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 // One resident `pi --mode rpc` per session (docs/pi-runtime-contract.md §6): the loop prompts it one turn at a
@@ -51,12 +52,11 @@ func loadPiTurnLedger(root string) (*dshTurnLedger, error) {
 
 // piCompactInstructions is a `/compact [instructions]` message's instructions, or false for any other message.
 func piCompactInstructions(content string) (string, bool) {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "/compact" {
-		return "", true
+	rest, ok := strings.CutPrefix(strings.TrimSpace(content), "/compact")
+	if !ok || (rest != "" && !unicode.IsSpace(rune(rest[0]))) {
+		return "", false
 	}
-	rest, ok := strings.CutPrefix(trimmed, "/compact ")
-	return strings.TrimSpace(rest), ok
+	return strings.TrimSpace(rest), true
 }
 
 // piPrepareAuto readies Auto's sandbox for PI's bash, or says why it cannot be: PI's commands then run unsandboxed,
@@ -433,7 +433,11 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 					err = client.closedErr()
 				}
 			}
-			promptDone <- piPromptResult{turnID: turnID, err: piTurnError(err)}
+			if !compact {
+				err = piTurnError(err)
+			}
+			// A compaction PI could not make fails with PI's own reason ("Nothing to compact ...").
+			promptDone <- piPromptResult{turnID: turnID, err: err}
 		}()
 		return true
 	}

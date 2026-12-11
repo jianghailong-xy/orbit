@@ -31,6 +31,16 @@ type piTurnState struct {
 	produced  bool
 }
 
+// add counts one model call's usage (pi-ai's Usage: cacheWrite includes cacheWrite1h, output includes reasoning).
+func (t *piTurnState) add(usage map[string]interface{}) {
+	t.usage.InputTokens += toInt(usage["input"])
+	t.usage.OutputTokens += toInt(usage["output"])
+	t.usage.CacheReadInputTokens += toInt(usage["cacheRead"])
+	t.usage.CacheCreationInputTokens += toInt(usage["cacheWrite"])
+	t.reasoning += toInt(usage["reasoning"])
+	t.cost += toFloat(mapValue(usage["cost"])["total"])
+}
+
 type piEventMapper struct {
 	mu        sync.Mutex
 	runtimeID string
@@ -123,6 +133,10 @@ func (m *piEventMapper) handle(ev map[string]interface{}) {
 		case result == nil:
 			m.compaction.Fail(turnID, m.compactionEmit, firstString(ev, "errorMessage"))
 		default:
+			// The summary is a model call of its own, paid for by the turn it ran in.
+			if turn != nil {
+				turn.add(mapValue(result["usage"]))
+			}
 			m.compaction.Complete(turnID, m.compactionEmit, acpCompactionComplete{
 				TokensBefore: toInt(result["tokensBefore"]), TokensAfter: toInt(result["estimatedTokensAfter"]),
 				ContextWindow: m.contextWindow, Summary: firstString(result, "summary"), Reason: firstString(ev, "reason"),
@@ -163,13 +177,7 @@ func (m *piEventMapper) handle(ev map[string]interface{}) {
 		if firstString(msg, "role") != "assistant" {
 			return
 		}
-		usage := mapValue(msg["usage"])
-		turn.usage.InputTokens += toInt(usage["input"])
-		turn.usage.OutputTokens += toInt(usage["output"])
-		turn.usage.CacheReadInputTokens += toInt(usage["cacheRead"])
-		turn.usage.CacheCreationInputTokens += toInt(usage["cacheWrite"])
-		turn.reasoning += toInt(usage["reasoning"])
-		turn.cost += toFloat(mapValue(usage["cost"])["total"])
+		turn.add(mapValue(msg["usage"]))
 		turn.stop = firstString(msg, "stopReason")
 		if text := strings.TrimSpace(firstString(msg, "errorMessage")); text != "" {
 			turn.errorText = text

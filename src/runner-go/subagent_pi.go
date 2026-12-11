@@ -110,7 +110,10 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 		client.cancelDialogs()
 		abortCtx, cancel := context.WithTimeout(context.Background(), piStopGrace)
 		defer cancel()
-		_ = client.abort(abortCtx)
+		if err := client.abort(abortCtx); err != nil {
+			// A PI that does not settle is ended, which ends the prompt waited on below.
+			client.fail(errors.New("PI did not settle a stopped SubAgent"))
+		}
 	}()
 	data, promptErr := client.call(context.Background(), map[string]interface{}{"type": "prompt", "message": c.prompt})
 	if promptErr == nil && firstString(data, "disposition") == "started" {
@@ -121,9 +124,11 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 		}
 	}
 	bridge.close()
-	if stats, err := client.call(context.Background(), map[string]interface{}{"type": "get_session_stats"}); err == nil {
+	statsCtx, statsCancel := context.WithTimeout(context.Background(), piCallTimeout)
+	if stats, err := client.call(statsCtx, map[string]interface{}{"type": "get_session_stats"}); err == nil {
 		mapper.setContext(stats)
 	}
+	statsCancel()
 	req, _ := mapper.settle(piChildTurnID, stopping.Load() || ctx.Err() != nil, piTurnError(promptErr))
 	if ctx.Err() != nil {
 		return ExecResult{Status: stCancelled}, sessionID, nil

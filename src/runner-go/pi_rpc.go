@@ -405,7 +405,8 @@ func (c *piClient) handshake(ctx context.Context, nonce string) error {
 		if json.Unmarshal([]byte(text), &status) != nil || status.Protocol != piGateProtocol {
 			return unverified("orbit-gate reported an unknown protocol")
 		}
-		if status.Nonce != "" && status.Nonce != nonce {
+		// The nonce is what proves the gate read this launch's configuration.
+		if status.Nonce != nonce {
 			return unverified("orbit-gate reported another launch's nonce")
 		}
 	case <-c.done:
