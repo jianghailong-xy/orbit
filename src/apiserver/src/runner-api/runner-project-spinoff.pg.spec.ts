@@ -287,7 +287,7 @@ test('project_create newCoordinator: true spin-off door and migration invariants
     );
 
   // ── (1), (4), (5): bound OPEN, bound DONE, bound CANCELLED, and unbound sessions ──────────────
-  await t.test('(1)/(4)/(5) bound OPEN, DONE, CANCELLED, and unbound sessions spin off projects with orchestration off', async () => {
+  await t.test('(1)/(4)/(5)/(7) bound and unbound sessions spin off with a current opening and caller receipt', async () => {
     const scenarios = [
       {
         label: 'bound OPEN',
@@ -374,9 +374,11 @@ test('project_create newCoordinator: true spin-off door and migration invariants
       assert.equal(coordSession.model, 'gpt-5.4', `${s.label}: model must anchor to caller`);
 
       // (7) The server's opening is still current, with origin and brief after the standing body.
-      const standing = buildCoordinatorInstructions(payload.title, createdProjectUuid);
+      // Smart model selection is on for this owner (preferences = {}).
+      const standing = buildCoordinatorInstructions(payload.title, createdProjectUuid, true);
+      assert.equal(coordSession.promptByOrbit, true);
       assert.ok(coordSession.prompt.startsWith(standing + '\n\n'));
-      assert.equal(coordinatorOpeningIsCurrent(coordSession.prompt, createdProjectUuid), true);
+      assert.equal(coordinatorOpeningIsCurrent(coordSession.prompt, createdProjectUuid, true), true);
       const appended = coordSession.prompt.slice(standing.length);
       const originId = uuidToBase62(s.callerId);
       const originProjectId = s.existingProjectId ? uuidToBase62(s.existingProjectId) : null;
