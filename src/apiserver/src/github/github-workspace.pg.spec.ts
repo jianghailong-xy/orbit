@@ -103,7 +103,7 @@ test('GitHub P1 on PostgreSQL: create from GitHub, the clone reconcile, the disp
   const stranger = await account('stranger');
   const loner = await account('loner');
 
-  server = await startApiserver(url, `github-p1-${randomUUID()}`);
+  server = await startApiserver(url, `github-p1-${randomUUID()}`, { ORBIT_MULTI_MACHINE_ATTACH: 'true' });
   const api = (method: string, route: string, bearer?: string, body?: unknown, headers?: Record<string, string>) =>
     call(server!, method, route, bearer, body, headers);
   const signIn = async (who: { email: string; password: string }) => {
@@ -460,4 +460,26 @@ test('GitHub P1 on PostgreSQL: create from GitHub, the clone reconcile, the disp
     const log = server!.output();
     for (const token of github.installationTokens) assert.equal(log.includes(token), false, 'a token is in the apiserver log');
   });
+  await t.test('source-first GitHub creation validates all machines and commits their order and mirror together', async () => {
+    const create = (machines: Machine[]) => api('POST', '/api/workspaces', ownerToken, {
+      source: 'GITHUB', github: { repoId: String(APP_REPO) }, enableWorktree: false,
+      runnerIds: machines.map(m => uuidToBase62(m.runnerId)),
+    });
+    const before = await written();
+    const invalid = await create([cloner, old]);
+    assert.equal(invalid.status, 409, invalid.text);
+    assert.equal(invalid.json.code, 'CLONE_UNSUPPORTED');
+    assert.deepEqual(await written(), before);
+    const made = await create([second, cloner]);
+    assert.equal(made.status, 201, made.text);
+    const workspace = await api('GET', '/api/workspaces/' + made.json.id, ownerToken);
+    assert.equal(workspace.status, 200, workspace.text);
+    assert.equal(workspace.json.source, 'GITHUB');
+    assert.equal(workspace.json.name, 'app');
+    assert.equal(workspace.json.enableWorktree, false);
+    assert.equal(workspace.json.runnerId, uuidToBase62(second.runnerId));
+    assert.deepEqual(workspace.json.machines.map((m: { workDir: string; cloneState: string }) => [m.workDir, m.cloneState]),
+      [['/srv/second/app', 'PENDING'], [ROOT + '/app', 'PENDING']]);
+  });
+
 });
