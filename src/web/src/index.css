@@ -33406,6 +33406,32 @@ td > .routing-report-tier + .model-routing-flag {
    right-hand column (project column, session settings, task detail) is a second panel of the same kind
    beside it: one radius, one gap, one elevation, so opening it adds a panel and moves nothing else.
    Prefixed with .app-shell so these win over the per-component rules above and in component CSS. */
+/* Opt-in surface primitives: below 961px, gap and radius collapse to 0 so mobile flattens naturally. */
+.app-shell,
+.settings-shell {
+  --panel-gap: 0px;
+  --panel-radius: 0px;
+}
+.panel,
+.app-shell .panel {
+  background: var(--bg-base);
+  border-radius: var(--panel-radius, 0px);
+  box-shadow: var(--panel-shadow, none);
+}
+.panel--float,
+.app-shell .panel--float {
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--panel-radius, 0px);
+  box-shadow: var(--panel-float, -8px 0 24px rgba(0, 0, 0, 0.08));
+}
+.panel-row {
+  display: flex;
+  gap: var(--panel-gap, 0px);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
 @media (min-width: 961px) {
   .app-shell,
   .settings-shell:not(.settings-shell--narrow) {
@@ -33420,6 +33446,19 @@ td > .routing-report-tier + .model-routing-flag {
   :root[data-theme='dark'] :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) {
     --canvas: var(--bg-sunken);
   }
+  .panel,
+  .app-shell .panel {
+    border: 1px solid var(--border-subtle);
+  }
+  .panel-row > .session-resizer {
+    width: var(--panel-gap);
+    margin: 0 calc(-1 * var(--panel-gap));
+    background: transparent;
+    z-index: 2;
+  }
+  .panel-row > .session-resizer:is(:hover, .resizing) {
+    background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
+  }
   .app-shell .app-nav {
     background: transparent;
     border-right: 0;
@@ -33429,13 +33468,6 @@ td > .routing-report-tier + .model-routing-flag {
   }
   .app-shell .app-main {
     padding: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
-  }
-  /* Every page's content is one panel... */
-  .app-shell .app-main > .app-view {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
   }
   /* ...except the session console, whose list + conversation is the panel and whose right column is
      a second one, so the view itself stays bare. */

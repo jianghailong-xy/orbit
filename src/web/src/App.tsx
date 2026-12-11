@@ -124,7 +124,7 @@ function DriveGate({ children, notFound }: { children: ReactNode; notFound: Reac
   if (!drive.settled) {
     return (
       <main className="app-main">
-        <div className="app-view app-view--doc" style={{ padding: 48, textAlign: 'center' }}>
+        <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
       </main>
@@ -196,7 +196,7 @@ function InfrastructureRoute() {
   if (runners.isPending) {
     return (
       <main className="app-main">
-        <div className="app-view app-view--doc" style={{ padding: 48, textAlign: 'center' }}>
+        <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
       </main>
@@ -238,7 +238,7 @@ function DefaultLanding() {
   if (!listed || (!first && !managed.settled)) {
     return (
       <main className="app-main">
-        <div className="app-view app-view--doc" style={{ padding: 48, textAlign: 'center' }}>
+        <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
       </main>

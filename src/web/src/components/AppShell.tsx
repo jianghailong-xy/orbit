@@ -132,18 +132,27 @@ export function AppShell() {
 
 // Layout contract primitives a routed view wraps itself in. A view fills the main
 // region; DocView adds the page gutter and owns its scroll (the document-style views),
-// while FlushView is full-bleed (the workspace console / runner install guide). The task
+// FlushView is full-bleed inside one panel, and BareView leaves the view un-styled so
+// multi-panel pages (Workspace, Drive) render their own `.panel` children. The task
 // list is the exception — it renders its own <main> so its detail panel can sit as a
-// third column beside it — so it uses neither wrapper.
+// third column beside it — so it uses none of these wrappers.
 export function DocView({ children }: { children: ReactNode }) {
   return (
     <main className="app-main">
-      <div className="app-view app-view--doc">{children}</div>
+      <div className="app-view app-view--doc panel">{children}</div>
     </main>
   );
 }
 
 export function FlushView({ children }: { children: ReactNode }) {
+  return (
+    <main className="app-main">
+      <div className="app-view panel">{children}</div>
+    </main>
+  );
+}
+
+export function BareView({ children }: { children: ReactNode }) {
   return (
     <main className="app-main">
       <div className="app-view">{children}</div>

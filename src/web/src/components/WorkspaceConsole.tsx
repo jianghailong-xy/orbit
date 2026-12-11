@@ -141,7 +141,7 @@ export function WorkspaceConsole() {
 
   return (
     <main className="app-main">
-      <div className="app-view">
+      <div className="app-view panel">
         {asGuest && selectedSessionId ? (
           <GuestSessionView sessionId={selectedSessionId} />
         ) : askingGuestDoor ? (
