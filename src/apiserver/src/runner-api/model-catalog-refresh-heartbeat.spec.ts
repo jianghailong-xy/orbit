@@ -38,7 +38,7 @@ function harness(pending: boolean) {
         return { count: 1 };
       },
     },
-    workspace: { findMany: async () => [] },
+    workspaceMachine: { findMany: async () => [] },
   } as never;
   const realtime = {
     drainCancellations: async () => [],

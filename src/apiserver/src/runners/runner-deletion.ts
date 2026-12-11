@@ -1,4 +1,5 @@
 import { Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { refuseManagedRunnerDeletion } from '../managed-runners/managed-runner-delete';
@@ -59,5 +60,5 @@ export async function deleteRunnerWithWorkspaces(prisma: PrismaService, id: stri
       });
     }
     await tx.runner.delete({ where: { id } });
-  }, loggedRetry(logger, 'runner.deleteWithWorkspaces', { transaction: { isolationLevel: 'Serializable' } }));
+  }, loggedRetry(logger, 'runner.deleteWithWorkspaces', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } }));
 }
