@@ -189,7 +189,9 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
             onSettings = { open(OrbitRoute(Destination.SETTINGS, id = "workspace", workspaceId = workspace)) },
             folder = if (!isFolder) null else FolderMenu(
                 onRename = { folder?.let { action = DirectoryDialog.EditFolder(it) } },
-                onDelete = { folder?.let { action = DirectoryDialog.DeleteFolder(it) } }))
+                onDelete = { folder?.let { action = DirectoryDialog.DeleteFolder(it) } },
+                isPinned = folder?.isPinned == true,
+                onTogglePin = { folder?.let { sessionActions.pinFolder(it.id, !it.isPinned) } }))
         IconButton(onClick = { open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, folderId = folderId)) }) {
             val composeLabel = if (isFolder) SessionListCopy.startSessionIn(folderTitle ?: "Folder")
                 else SessionListCopy.startSession(workspaceName)
@@ -224,9 +226,17 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                         } else {
                             items(content.folders, key = { "folder:${it.first.id}" }) { (f, children) ->
                                 // A project is one row on the folder's page, so it counts once.
-                                FolderRow(f, children, children.distinctBy { content.held[it.id]?.let { p -> "project:$p" } ?: it.id }.size, runnerOffline, watching,
-                                    onOpen = { open(OrbitRoute(Destination.FOLDER, f.id, workspace, origin = Origin.LIST, sessionView = view.query)) },
-                                    onOptions = { action = DirectoryDialog.FolderMenu(f) })
+                                SwipeableFolderRow(
+                                    folder = f,
+                                    onTogglePin = { sessionActions.pinFolder(f.id, !f.isPinned) },
+                                    onNewSession = { open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, folderId = f.id)) },
+                                    onRename = { action = DirectoryDialog.EditFolder(f) },
+                                    onDelete = { action = DirectoryDialog.DeleteFolder(f) },
+                                ) {
+                                    FolderRow(f, children, children.distinctBy { content.held[it.id]?.let { p -> "project:$p" } ?: it.id }.size, runnerOffline, watching,
+                                        onOpen = { open(OrbitRoute(Destination.FOLDER, f.id, workspace, origin = Origin.LIST, sessionView = view.query)) },
+                                        onOptions = { action = DirectoryDialog.FolderMenu(f) })
+                                }
                                 RowDivider()
                             }
                             content.groups.forEachIndexed { index, group ->
@@ -326,7 +336,9 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     // A row's menu does not wait for a read either (iOS): what the server refuses comes back in its own words. A marked member's
     // Sessions opens its project's sessions page, as the project's row does where its coordinator runs.
     action?.let { DirectoryActionDialog(it, api, data.copy(fresh = true), setDialog = { action = it },
-        openSessions = { project -> open(OrbitRoute(Destination.PROJECT_SESSIONS, project, workspace, origin = Origin.LIST)) }, onChanged = refresh) }
+        openSessions = { project -> open(OrbitRoute(Destination.PROJECT_SESSIONS, project, workspace, origin = Origin.LIST)) },
+        openNewSessionInFolder = { target -> open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, folderId = target.id)) },
+        onChanged = refresh) }
     projectMenu?.let { row ->
         ProjectRowMenu(row, true, view, close = { projectMenu = null },
             complete = { SessionActions(api, app) { refresh() }.completeProject(row.projectId, row.title) },

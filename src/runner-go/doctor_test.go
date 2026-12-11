@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEngineMissingMessage(t *testing.T) {
@@ -81,6 +82,17 @@ func TestProbeAuthCodex(t *testing.T) {
 	no := writeFakeBin(t, t.TempDir(), "codex", `exit 1`)
 	if got := probeAuth(providerCodex, no); got != authNo {
 		t.Fatalf("non-zero exit should be authNo, got %v", got)
+	}
+}
+
+// A `codex login status` the probe kills at its deadline exits non-zero too, but it never answered:
+// reading that as authNo told the owner Codex had signed out every time a busy runner was slow.
+func TestProbeAuthCodexTimeoutIsUnknown(t *testing.T) {
+	slow := writeFakeBin(t, t.TempDir(), "codex", `exec sleep 5`)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if got := probeAuthIn(ctx, providerCodex, slow, nil); got != authUnknown {
+		t.Fatalf("a probe killed at its deadline should be authUnknown, got %v", got)
 	}
 }
 

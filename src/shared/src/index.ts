@@ -41,6 +41,7 @@ export * from './searchTerms';
 export * from './sessionCreatedTasks';
 export * from './questionRecord';
 export * from './ownerChatReply';
+export * from './toolReceiptError';
 export * from './session-message';
 export * from './session-guests';
 export * from './session-phase';
@@ -70,6 +71,7 @@ export * from './translation';
 export * from './help';
 export * from './clients';
 export * from './prompt-optimizer';
+export * from './beta-updates';
 
 /** Hard cap on a single user prompt / turn message, in characters. An oversized input
  *  freezes the web and macOS clients — one giant text node lays out synchronously on the

@@ -11,7 +11,10 @@ import {
   questionFilesLead,
   type ProjectOpenItemRow,
 } from './CoordinatorQuestionCard';
+import { fetchAttachment } from '../api';
 import { AttachmentResolverContext } from '../lib/attachmentResolver';
+import { closeHtmlFile, registerHtmlFilePanel, useOpenHtmlFile, type HtmlFileRequest } from '../lib/htmlFilePanel';
+import { saveUserFile } from '../lib/userFile';
 
 /**
  * The pictures a coordinator attaches to a question. `file_upload` answers an `orbit-attachment:`
@@ -19,7 +22,15 @@ import { AttachmentResolverContext } from '../lib/attachmentResolver';
  * the ids alone say nothing to the person answering.
  */
 
-vi.mock('../api', () => ({ api: vi.fn() }));
+vi.mock('../api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api')>()),
+  api: vi.fn(),
+  fetchAttachment: vi.fn(),
+}));
+vi.mock('../lib/userFile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/userFile')>()),
+  saveUserFile: vi.fn(),
+}));
 
 const PROJECT_ID = '34ODoUKJGEsfbgcJDGS4q';
 const ITEM_ID = '4BLRNxGq7TOI1lIiOh4g1j';
@@ -278,5 +289,166 @@ describe('the pictures themselves', () => {
     await draw(() => Promise.reject(new Error('gone')));
     await until(() => host.querySelector('.md-image-unavailable') !== null, 'the unavailable chip');
     expect(host.querySelector('.md-image-unavailable')?.textContent).toContain('Option A — three accounts');
+  });
+});
+
+describe('clicking attached files in a coordinator question', () => {
+  const mockedFetchAttachment = vi.mocked(fetchAttachment);
+  const mockedSaveUserFile = vi.mocked(saveUserFile);
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:preview' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
+    mockedFetchAttachment.mockReset();
+    mockedSaveUserFile.mockReset();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    closeHtmlFile();
+    vi.unstubAllGlobals();
+    delete (URL as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+  });
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    }
+  }
+
+  it('opens a bare HTML attachment in the right sidebar panel and toggles closed on second click', async () => {
+    const release = registerHtmlFilePanel();
+    const opened: Array<HtmlFileRequest | null> = [];
+    function Probe() {
+      opened.push(useOpenHtmlFile());
+      return null;
+    }
+    try {
+      mockedFetchAttachment.mockResolvedValue({
+        blob: new Blob(['<!doctype html><h1>W10 board</h1>'], { type: 'text/html' }),
+        mime: 'text/html',
+        fileName: 'board.html',
+      });
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={client()}>
+            <Probe />
+            <CoordinatorQuestionCard
+              projectId={PROJECT_ID}
+              row={row(`Board: orbit-attachment:${A}`)}
+              now={NOW}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      const chip = () => host.querySelector<HTMLButtonElement>('button.chat-file')!;
+      expect(chip().textContent).toContain('Attached file');
+
+      await act(async () => chip().click());
+      await settle();
+
+      expect(mockedFetchAttachment).toHaveBeenCalledWith(A);
+      expect(mockedSaveUserFile).not.toHaveBeenCalled();
+      const open = opened.at(-1);
+      expect(open?.key).toBe(`attachment:${A}`);
+      expect(open?.name).toBe('board.html');
+      expect(open?.mime).toBe('text/html');
+      expect(chip().textContent).toContain('board.html');
+      expect(chip().getAttribute('aria-pressed')).toBe('true');
+      expect(chip().classList.contains('is-open')).toBe(true);
+
+      // Clicking again closes the right sidebar without refetching.
+      await act(async () => chip().click());
+      expect(opened.at(-1)).toBeNull();
+      expect(chip().getAttribute('aria-pressed')).toBe('false');
+      expect(mockedFetchAttachment).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => release());
+    }
+  });
+
+  it('opens a bare raster image attachment in the right sidebar panel', async () => {
+    const release = registerHtmlFilePanel();
+    const opened: Array<HtmlFileRequest | null> = [];
+    function Probe() {
+      opened.push(useOpenHtmlFile());
+      return null;
+    }
+    try {
+      mockedFetchAttachment.mockResolvedValue({
+        blob: new Blob(['png-bytes'], { type: 'image/png' }),
+        mime: 'image/png',
+        fileName: null,
+      });
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={client()}>
+            <Probe />
+            <CoordinatorQuestionCard
+              projectId={PROJECT_ID}
+              row={row(`See board ①: orbit-attachment:${B}`)}
+              now={NOW}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await act(async () => host.querySelector<HTMLButtonElement>('button.chat-file')!.click());
+      await settle();
+
+      const open = opened.at(-1);
+      expect(open?.key).toBe(`attachment:${B}`);
+      expect(open?.name).toBe('Attached file');
+      expect(open?.mime).toBe('image/png');
+      expect(mockedSaveUserFile).not.toHaveBeenCalled();
+    } finally {
+      act(() => release());
+    }
+  });
+
+  it('downloads a bare non-previewable binary attachment under its real server filename', async () => {
+    const release = registerHtmlFilePanel();
+    const opened: Array<HtmlFileRequest | null> = [];
+    function Probe() {
+      opened.push(useOpenHtmlFile());
+      return null;
+    }
+    try {
+      mockedFetchAttachment.mockResolvedValue({
+        blob: new Blob(['zip-bytes'], { type: 'application/zip' }),
+        mime: 'application/zip',
+        fileName: 'artifacts.zip',
+      });
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={client()}>
+            <Probe />
+            <CoordinatorQuestionCard
+              projectId={PROJECT_ID}
+              row={row(`Archive: orbit-attachment:${A}`)}
+              now={NOW}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await act(async () => host.querySelector<HTMLButtonElement>('button.chat-file')!.click());
+      await settle();
+
+      expect(opened.at(-1)).toBeNull();
+      expect(mockedSaveUserFile).toHaveBeenCalledWith('blob:preview', 'artifacts.zip');
+    } finally {
+      act(() => release());
+    }
   });
 });

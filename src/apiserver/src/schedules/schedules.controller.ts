@@ -22,7 +22,6 @@
  * WHO IS ASKING: a personal access token is the person (PAT, recorded USER) and may read and use the controls; it
  * may not press a card (OWNER_INTERACTIVE_CREDENTIAL_REQUIRED). A request carrying an acting session
  * (`X-Orbit-Session-*`) is that session, and a session never presses a card (SCHEDULE_DECISION_OWNER_CHANNEL_ONLY).
- * Neither door is a @TerminalRoute, so `orbit` in a terminal is refused at the guard.
  */
 import {
   BadRequestException,

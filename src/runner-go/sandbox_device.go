@@ -58,6 +58,12 @@ func cmdSandboxAndroid(action string, args []string, out, errW io.Writer) error 
 	if err != nil {
 		return err
 	}
+	if action == "adb" {
+		// Refused here, before any socket opens or adb is looked for (docs/windows-sandbox-design.md §8).
+		if _, err := sandboxKindCheck(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), id, "adb"); err != nil {
+			return err
+		}
+	}
 	c := newSandboxExecClient(t, id, nil, out, errW)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()

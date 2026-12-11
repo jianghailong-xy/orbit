@@ -89,7 +89,7 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
     createdVia: 'WEB',
   });
 
-  // Runner + workspace + terminal credential for the same owner.
+  // Runner + workspace for the same owner.
   const runnerId = randomUUID();
   const runnerToken = `runner-tok-${randomUUID()}`;
   const { createHash } = await import('node:crypto');

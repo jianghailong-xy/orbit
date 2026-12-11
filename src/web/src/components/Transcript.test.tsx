@@ -1827,6 +1827,53 @@ describe('Orbit write tool cards', () => {
     expect(html).toContain('chat-result');
   });
 
+  // A failed Orbit receipt starts with ~18 lines of metadata (receiptVersion, approval, idempotency)
+  // before `error`, so dumping the raw JSON into a 12-line <Pre> hid the failure reason completely.
+  it('surfaces the failure reason from a failed Orbit receipt without hiding it behind JSON metadata', () => {
+    const receipt = JSON.stringify(
+      {
+        receiptVersion: 1,
+        ok: false,
+        outcome: 'invalid',
+        operation: 'task_create_batch',
+        action: 'create',
+        entityType: 'task',
+        id: null,
+        status: null,
+        changedFields: [],
+        approval: { required: false, kind: 'card', outcome: 'not_asked' },
+        idempotency: { kind: 'none' },
+        error: {
+          code: 'INVALID_ARGUMENTS',
+          message: 'task_create_batch was not sent, and nothing was written or asked: "tasks" is required.',
+          retryable: false,
+          retry: 'fix_input',
+        },
+      },
+      null,
+      2,
+    );
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Transcript
+          events={[
+            toolEvent('mcp__orbit__task_create_batch', { tasks: [{ title: '分片 A' }] }),
+            {
+              seq: 2,
+              type: 'tool_result',
+              payload: { toolUseId: 't1', content: receipt, isError: true },
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(html).toContain('INVALID_ARGUMENTS');
+    expect(html).toContain('task_create_batch was not sent, and nothing was written or asked');
+    expect(html).toContain('Show raw receipt');
+    expect(html).not.toContain('&quot;receiptVersion&quot;');
+  });
+
   // A batch's titles are written out in full, whatever the glyphs cost: the picture above them is
   // the project page's canvas, whose cards wrap a title rather than clipping it — the hand-rolled
   // SVG that had to budget title width in half-ems is gone.

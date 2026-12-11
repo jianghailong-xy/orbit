@@ -29,7 +29,7 @@ Orbit gives a coding agent a computer and a task, and keeps the conversation and
 ## Where things that need you show up
 
 - Questions, confirmations and approval cards appear in the session that asked. Its row in the session list gets an amber dot and says what it wants, such as **Decision for you**.
-- Terminals asking to sign in wait on their machine's page under **Settings → Machines**, and scheduled runs that need you wait on the **Scheduled** page.
+- Scheduled runs that need you wait on the **Scheduled** page.
 - [Find what needs you](orbit:/help/projects-and-tasks/find-what-needs-you) lists every kind.
 - Your phone can notify you; see the article on notifications.
 

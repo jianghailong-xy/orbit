@@ -142,6 +142,7 @@ export async function reviewPodAdmission(
     managerUsername: profile.admission.managerUsername,
     image: profile.runner.image,
     previousImage: profile.runner.previousImage,
+    stableImage: profile.runner.stableImage,
   });
 }
 

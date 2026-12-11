@@ -217,6 +217,51 @@ class AttachmentViewerTest {
         compose.onNodeWithText(attId).assertDoesNotExist()
     }
 
+    @Test fun bareAttachedFileResolvesHtmlAndMarkdownFromServerHeaders() {
+        val htmlId = "01a250bb-7334-7343-8bab-3aa592e61e01"
+        val mdId = "01a250bb-7334-7343-8bab-3aa592e61e02"
+        val server = FakeReaderServer()
+        server.respond = { req ->
+            when {
+                req.path.lastOrNull() == "folder" -> ApiResponse(404, """{"error":"not a folder"}""".encodeToByteArray())
+                req.path == listOf("attachments", htmlId) -> ApiResponse(
+                    200,
+                    "<!doctype html><h1>Design Board</h1>".encodeToByteArray(),
+                    mapOf("content-type" to "text/html", "content-disposition" to """attachment; filename="board.html""""),
+                )
+                req.path == listOf("attachments", mdId) -> ApiResponse(
+                    200,
+                    "# Overview\n\nReady for review.".encodeToByteArray(),
+                    mapOf("content-type" to "text/markdown", "content-disposition" to """attachment; filename="overview.md""""),
+                )
+                else -> ApiResponse(404, ByteArray(0))
+            }
+        }
+        val handle = runBlocking { server.signIn() }
+        val resources = ReaderResources(server.auth, handle, sessionId = "s1")
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme {
+                    CompositionLocalProvider(LocalReaderResources provides resources) {
+                        val open = rememberReaderLinkHandler(resources) {}
+                        MarkdownText("Board: [Attached file](orbit-attachment:$htmlId)\n\nOverview: [Attached file](orbit-attachment:$mdId)", open = open)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Attached file").fetchSemanticsNodes().size == 2 }
+        compose.onAllNodesWithText("Attached file")[0].performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("attachment-html").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("attachment-title").assertTextEquals("board.html")
+        compose.onNodeWithTag("attachment-done").performClick()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText("Attached file")[1].performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("attachment-markdown").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("attachment-title").assertTextEquals("overview.md")
+    }
+
     private fun shot(name: String) {
         compose.waitForIdle()
         val root = generateSequence(File(System.getProperty("user.dir")!!)) { it.parentFile }

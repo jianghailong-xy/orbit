@@ -9,9 +9,14 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.cards.LandingApprovalRevealCard
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -214,11 +219,89 @@ class InlineLandingCardViewTest {
 
     @Test fun parseReceiptReadsSubmitCandidateToolResponse() {
         val receipt = InlineLandingCalls.parseReceipt(
-            """{"candidateId":"cand-99","landingId":"land-99","landingSessionId":"sess-99","upstreamRef":"refs/heads/main","policyRevision":4,"state":"PREPARING","sourceTaskIds":["t1","t2"]}""",
+            """{"projectId":"proj-99","candidateId":"cand-99","landingId":"land-99","landingSessionId":"sess-99","upstreamRef":"refs/heads/main","policyRevision":4,"state":"PREPARING","sourceTaskIds":["t1","t2"]}""",
         )!!
+        assertEquals("proj-99", receipt.projectId)
         assertEquals("cand-99", receipt.candidateId)
         assertEquals("sess-99", receipt.landingSessionId)
         assertEquals("main", receipt.targetBranch)
         assertEquals(2, receipt.taskCount)
+    }
+
+    @Test fun inlineToolRowFollowsSmartCatchUpLineageToActiveDescendant() {
+        val c1 = sampleCandidate(LandingCandidateStates.SUPERSEDED).copy(id = "cand-old")
+        val c2 = sampleCandidate(LandingCandidateStates.VERIFYING).copy(
+            id = "cand-child",
+            catchUpFromId = "cand-old",
+            catchUpAttempt = 1,
+        )
+        val callEvent = RunEvent(
+            "tool_use",
+            10L,
+            buildJsonObject {
+                put("id", "toolu_1")
+                put("name", "mcp__orbit__landing_submit_candidate")
+                putJsonArray("taskIds") { }
+            },
+        )
+        val resultEvent = RunEvent(
+            "tool_result",
+            11L,
+            buildJsonObject {
+                put("toolUseId", "toolu_1")
+                put("content", """{"projectId":"proj-1","candidateId":"cand-old","state":"PREPARING","upstreamRef":"refs/heads/main"}""")
+            },
+        )
+        val row = TranscriptRow(callEvent, result = resultEvent)
+        val host = LandingCandidateHost(
+            candidates = mapOf(c1.id to c1, c2.id to c2),
+            lineageByAncestor = mapOf(c1.id to c2),
+            activeCandidate = c2,
+            projectId = "proj-1",
+        )
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalLandingCandidates provides host) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            InlineLandingToolRowView(row = row, highlighted = false, open = {})
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // Displays descendant C2 (with its Smart Catch-Up banner) instead of freezing on superseded C1.
+        compose.onNodeWithTag("inline-landing:cand-child:live").assertExists()
+        compose.onNodeWithTag("inline-landing:cand-child:catchup").assertExists()
+        compose.onNodeWithTag("inline-landing:cand-old:live").assertDoesNotExist()
+    }
+
+    @Test fun sessionCardsLandingApprovalRevealCardTriggersRevealOnTap() {
+        var revealed = false
+        val awaiting = sampleCandidate(
+            state = LandingCandidateStates.AWAITING_OWNER,
+            allPassed = true,
+            verdict = "PASS",
+            gateSummary = "All checks passed.",
+        )
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    LandingApprovalRevealCard(candidate = awaiting, onReveal = { revealed = true })
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "landing-approval:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("Ready to merge into main · 4 tasks")
+        compose.onNodeWithTag("$tag:review", useUnmergedTree = true).assertTextEquals("Review ›")
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitForIdle()
+        assertTrue(revealed)
     }
 }

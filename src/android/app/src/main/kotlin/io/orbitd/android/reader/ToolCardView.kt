@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.ToolReceiptError
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.realtime.Transcript
 import io.orbitd.android.text.LongTextDialog
@@ -204,6 +205,9 @@ internal fun ToolCardView(
         }
 
         if (isOpen) {
+            if (isError && !output.isNullOrEmpty()) {
+                ToolOutputPanel(text = output, isError = true)
+            }
             if (taskKind == "Workflow" && progress != null) {
                 TaskProgressView(progress, row) { card ->
                     TranscriptRowView(card, model, live, open, detailOnly = true)
@@ -239,8 +243,8 @@ internal fun ToolCardView(
 
             images.forEach { TranscriptImage(it, "Tool result image") }
 
-            if (!output.isNullOrEmpty()) {
-                ToolOutputPanel(text = output, isError = isError)
+            if (!isError && !output.isNullOrEmpty()) {
+                ToolOutputPanel(text = output, isError = false)
             }
 
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -456,18 +460,60 @@ private fun ToolOutputPanel(text: String, isError: Boolean) {
     val bg = if (isError) MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val labelColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    val receiptError = remember(text) { ToolReceiptError.parse(text) }
+    var showRawReceipt by rememberSaveable(text.hashCode(), text.length) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth()
             .background(bg, RoundedCornerShape(6.dp))
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            if (isError) "ERROR" else "OUTPUT",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
-            color = labelColor,
-        )
-        CollapsibleMono(text, viewerTitle = if (isError) "Error output" else "Tool output")
+        if (receiptError != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    if (isError) "ERROR" else "OUTPUT",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
+                    color = labelColor,
+                )
+                receiptError.code?.let { code ->
+                    Text(
+                        code,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            SelectionContainer {
+                Text(
+                    receiptError.message,
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                if (showRawReceipt) "Hide raw receipt" else "Show raw receipt",
+                Modifier.clickable(role = Role.Button) { showRawReceipt = !showRawReceipt }.padding(vertical = 2.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (showRawReceipt) {
+                CollapsibleMono(text, viewerTitle = if (isError) "Error output" else "Tool output")
+            }
+        } else {
+            Text(
+                if (isError) "ERROR" else "OUTPUT",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
+                color = labelColor,
+            )
+            CollapsibleMono(text, viewerTitle = if (isError) "Error output" else "Tool output")
+        }
     }
 }
 

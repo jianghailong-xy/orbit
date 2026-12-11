@@ -126,9 +126,13 @@ func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
 		// The command as it runs there, and where (§7.3): the card never shows `orbit sandbox exec`, which is how the
 		// runner reaches the sandbox and would read as a grant for anything. `sandbox` is what the server scopes an
 		// "always allow" from this card by: to sandboxes alone (apiserver common/permission-rules.ts).
+		cwd := sandboxJobDir
+		if spec.SandboxKind == sandboxKindWindows {
+			cwd = `C:\work`
+		}
 		input := map[string]interface{}{
 			"command": spec.Command,
-			"cwd":     sandboxJobDir,
+			"cwd":     cwd,
 			"kind":    spec.Kind,
 			"runsOn":  "sandbox " + spec.Sandbox,
 			"sandbox": spec.Sandbox,

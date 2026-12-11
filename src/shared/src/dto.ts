@@ -6130,6 +6130,8 @@ export interface ProjectLandingsResponse {
   /** The project's current landing policy, the ruler these candidates are judged against. */
   landingPolicy: ProjectLandingPolicySummary | null;
   candidates: ProjectLandingCandidateDto[];
+  /** When querying by `candidateId`, the active/latest descendant along its `catchUpFromId` chain if superseded; otherwise null. */
+  latestInLineage?: ProjectLandingCandidateDto | null;
 }
 
 /** Explicit source commit input for `landing_submit_candidate` (§5.1, §10.3). */
@@ -6148,6 +6150,7 @@ export interface SubmitLandingCandidateBody {
 
 /** Response of `landing_submit_candidate` (§10.3). */
 export interface SubmitLandingCandidateResponse {
+  projectId: string;
   candidateId: string;
   landingId: string;
   landingSessionId: string;

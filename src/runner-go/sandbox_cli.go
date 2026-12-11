@@ -18,6 +18,8 @@ import (
 
 	xterm "github.com/charmbracelet/x/term"
 	"github.com/coder/websocket"
+
+	"orbit/mountfs"
 )
 
 // `orbit sandbox` (docs/sandbox-design.md §7.2, §8): the six control commands, which call the same routes as the
@@ -31,7 +33,7 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox adb <id> [--port N]
   orbit sandbox screenshot <id> --out PATH
   orbit sandbox reset <id>
@@ -46,7 +48,8 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>
   orbit sandbox cp <id>:<path> <dir>
 
-An Android sandbox is an ephemeral emulator. A Linux sandbox is a machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
+An Android sandbox is an ephemeral emulator, and a Windows sandbox an ephemeral Windows 11 machine whose commands run in
+PowerShell 7. A Linux sandbox is a machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
 ` + "`orbit sandbox wake`" + ` brings it back as it was. Run in a session, these commands act for that session;
 run in your own shell, they act as you.
 
@@ -57,12 +60,12 @@ const mountControlHelp = "  --mount MODE             Mount this session's worktr
 
 var sandboxActionHelp = map[string]string{
 	"adb":        "orbit sandbox adb <id> [--port N] — connect local adb to the device until interrupted.\n",
-	"reset":      "orbit sandbox reset <id> — discard apps and data and restore the clean snapshot.\n",
-	"screenshot": "orbit sandbox screenshot <id> --out PATH — save the device display as a PNG.\n",
+	"reset":      "orbit sandbox reset <id> — discard apps and data, or a Windows machine's files and installed programs, and restore the clean snapshot.\n",
+	"screenshot": "orbit sandbox screenshot <id> --out PATH — save an Android or Windows sandbox's display as a PNG.\n",
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
 Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
 Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
@@ -71,16 +74,20 @@ Flags:
   --purpose TEXT       Required. What you will do in the sandbox, in one short sentence (at most 200 characters),
                        for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
                        sandbox's title.
-  --kind linux|android  Create a Linux sandbox (default) or an ephemeral Android emulator.
-  --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet.
+  --kind linux|android|windows
+                       Create a Linux sandbox (default), an ephemeral Android emulator, or an ephemeral Windows 11
+                       machine. Windows commands run in PowerShell 7, and its paths are C:/work/....
+  --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet. Windows profile: win11-dev,
+                       the default and only one.
   --image REF          Linux image to start from (default orbit-sandbox).
-  --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
+  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
                        compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
                        sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
-  --seed checkout|none checkout copies this session's checkout into /work: whatever it holds, a .env included,
-                       stays in the sandbox up to 30 days after it stops. none (the default) copies nothing.
+  --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows): whatever it holds,
+                       a .env included, stays in the sandbox up to 30 days after it stops. none (the default) copies
+                       nothing.
   --json               Compact JSON.
 
 Refused in Plan and Don't Ask modes.
@@ -155,8 +162,9 @@ Usage:
   orbit sandbox exec <id> [-t] [-w DIR] [--mount[=read-only]]
   orbit sandbox exec <id> [-t] [-w DIR] [--mount[=read-only]] -- CMD [ARG...]
 
-With no command: an interactive login shell on a terminal, in /work when it exists. With one: the command, with
-this process's stdin forwarded, and no terminal unless -t. The exit status is the command's.
+With no command: an interactive login shell on a terminal, in /work when it exists; on Windows, an interactive pwsh
+in C:\work. With one: the command, with this process's stdin forwarded, and no terminal unless -t. The exit status
+is the command's. On Windows, use cmd /c for batch files.
 
 A command outlives a lost connection: this client reattaches for up to 10 minutes, and the sandbox kills a command
 no client reattached to in that time. When it cannot say how the command ended, exec exits 255 and says why:
@@ -170,7 +178,7 @@ the worktree.
 Flags:
   -t       A terminal (pty) for the command.
   --mount[=read-only]   Mount the session worktree for this command.
-  -w DIR   The directory it runs in: an absolute path in the sandbox.
+  -w DIR   The directory it runs in: an absolute path in the sandbox, C:/work on Windows.
 ` + mountDescription + "\n",
 	"cp": `orbit sandbox cp — copy files or a directory into or out of a sandbox
 
@@ -178,7 +186,7 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>     into the sandbox: <path> lands in <dir> (made if missing)
   orbit sandbox cp <id>:<path> <dir>     out of the sandbox: <path> lands in <dir> (made if missing)
 
-A sandbox path is absolute. At most 2 GiB either way. A copy out refuses to replace what is already in <dir>.
+A sandbox path is absolute, or drive-absolute in a Windows sandbox (<id>:C:/work/out.txt). At most 2 GiB either way. A copy out refuses to replace what is already in <dir>.
 
 The sandbox is untrusted, so a copy out keeps only regular files, directories and links that stay inside <dir>.
 It refuses absolute paths, "..", devices and links pointing out, and stops at 2 GiB or 1,000,000 entries while it
@@ -191,8 +199,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
-		Arguments: []string{"--purpose <text> (required)", "--kind linux|android", "--profile <profile>", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Arguments: []string{"--purpose <text> (required)", "--kind linux|android|windows", "--profile <profile>", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
 	},
@@ -276,6 +284,13 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		t, err := cliTransport()
 		if err != nil {
 			return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
+		}
+		if opts.mount != "" && mountfs.Supported() == nil {
+			// A mount is local work on this runner: a sandbox that takes none says so first. A machine that serves no
+			// mount refuses it in the runner's job service, with no server call.
+			if _, err := sandboxKindCheck(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), opts.id, "mount"); err != nil {
+				return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
+			}
 		}
 		hold, err := holdCommandMount(opts, errW)
 		if err != nil {
@@ -604,8 +619,8 @@ func parseSandboxExecArgs(args []string) (sandboxExecOptions, error) {
 	if id == "" {
 		return opts, errors.New("orbit sandbox exec needs the sandbox's id")
 	}
-	if flagWasSet(fs, "w") && !strings.HasPrefix(*dir, "/") {
-		return opts, fmt.Errorf("-w %q: the directory is an absolute path in the sandbox", *dir)
+	if flagWasSet(fs, "w") && !strings.HasPrefix(*dir, "/") && !sandboxWindowsDrive.MatchString(*dir) {
+		return opts, fmt.Errorf("-w %q: the directory is an absolute path in the sandbox, or drive-absolute in a Windows sandbox (C:/work)", *dir)
 	}
 	opts.mount = mount
 	opts.id, opts.cwd = id, *dir

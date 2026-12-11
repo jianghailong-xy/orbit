@@ -1,4 +1,5 @@
-import { SANDBOX_INIT } from './managed-sandbox-pods';
+import { SANDBOX_INIT, WINDOWS_INIT } from './managed-sandbox-pods';
+import { isWindowsSandboxPath, WINDOWS_PATH_MESSAGE } from './windows-sandbox-path';
 
 /**
  * The sandbox exec WebSocket's protocol, v=1 (docs/sandbox-design.md §8), and the supervisor's frames it is
@@ -38,6 +39,9 @@ import { SANDBOX_INIT } from './managed-sandbox-pods';
  *   kill     `id`
  *   tar-in   `path`: the tar comes as stdin messages, ended by an empty one; at most SANDBOX_COPY_MAX_BYTES
  *   tar-out  `path`: the tar goes as stdout messages, at most SANDBOX_COPY_MAX_BYTES, then the exit
+ *
+ * `cwd` and `path` are checked once the row's kind is known (checkExecPaths): absolute POSIX paths for Linux, and
+ * drive-absolute paths (`C:\…` or `C:/…`) for Windows (docs/windows-sandbox-design.md §7).
  *
  * A worktree mount (docs/sandbox-worktree-mount-plan.md §6.2.3, §6.3.1, §6.5, §6.6.3) rides the same socket:
  *   mount         `id` (the mount's id: 32 lowercase hexadecimal digits, 128 random bits the runner chose), `mode`
@@ -86,6 +90,37 @@ export const SANDBOX_EXEC_RELEASE = '0.1.261-beta.136';
 export const SANDBOX_PURPOSE_RELEASE = '0.1.261-beta.145';
 export const SANDBOX_EXEC_VERSION_REFUSED = 'SANDBOX_EXEC_VERSION';
 export const SANDBOX_EXEC_BAD_REQUEST = 'SANDBOX_EXEC_BAD_REQUEST';
+
+export type SandboxKind = 'LINUX' | 'ANDROID' | 'WINDOWS';
+
+/**
+ * Which kinds take which operation (docs/windows-sandbox-design.md §7), and the refusal of the rest: HTTP 400 with
+ * the operation and an English message. Linux keeps SANDBOX_ANDROID_REQUIRED for a screenshot or a reset, so an older
+ * runner still reads it; only its message names Windows too.
+ */
+export function execKindRefusal(op: ExecRequest['op'], kind: SandboxKind): { code: string; operation: string; message: string } | null {
+  const mount = op === 'mount' || op === 'mount-attach' || op === 'mount-direct' || op === 'unmount';
+  if (op === 'adb') {
+    if (kind === 'ANDROID') return null;
+    return kind === 'WINDOWS'
+      ? { code: 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', operation: op, message: 'This sandbox runs Windows. Use orbit sandbox exec.' }
+      : { code: 'SANDBOX_ANDROID_REQUIRED', operation: op, message: 'This operation requires an Android device.' };
+  }
+  if (op === 'emu-screenshot' || op === 'emu-reset') {
+    if (kind !== 'LINUX') return null;
+    return { code: 'SANDBOX_ANDROID_REQUIRED', operation: op, message: 'This operation requires an Android or Windows sandbox.' };
+  }
+  if (kind === 'ANDROID') {
+    const message = mount ? 'Worktree mounts require a Linux sandbox.'
+      : op.startsWith('tar-') ? 'Sandbox copy requires Linux. Use adb push or adb pull for Android files.'
+      : 'This device takes adb commands. Run adb on the runner.';
+    return { code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: op, message };
+  }
+  if (kind === 'WINDOWS' && mount) {
+    return { code: 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', operation: op, message: 'Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp.' };
+  }
+  return null;
+}
 
 /** The most a copy moves, either way (§8). */
 export const SANDBOX_COPY_MAX_BYTES = 2 * 1024 ** 3;
@@ -152,9 +187,27 @@ function size(q: URLSearchParams, name: string): number | undefined {
   return Number(raw);
 }
 
-function absolute(raw: string | null, name: string): string {
-  if (!raw || !raw.startsWith('/') || raw.includes('\0') || raw.length > 4096) throw bad(`${name} must be an absolute path in the sandbox.`);
+/** A path before the row's kind is known: present. checkExecPaths checks the rest against the kind. */
+function pathParam(raw: string | null, name: string): string {
+  if (!raw) throw bad(`${name} must be an absolute path in the sandbox.`);
   return raw;
+}
+
+/**
+ * The request's `cwd` or `path` against the row's kind (docs/windows-sandbox-design.md §7): a Windows row takes only
+ * drive-absolute paths (windows-sandbox-path.ts, the rule admission runs too), and any other row only absolute POSIX
+ * paths. Android takes neither op, and is refused by the kind/op matrix first.
+ */
+export function checkExecPaths(request: ExecRequest, kind: SandboxKind): void {
+  const check = (value: string, name: string) => {
+    if (kind === 'WINDOWS') {
+      if (!isWindowsSandboxPath(value)) throw bad(WINDOWS_PATH_MESSAGE);
+    } else if (!value.startsWith('/') || value.includes('\0') || Buffer.byteLength(value, 'utf8') > 4096) {
+      throw bad(`${name} must be an absolute path in the sandbox.`);
+    }
+  };
+  if (request.op === 'run' && request.cwd !== undefined) check(request.cwd, 'cwd');
+  if (request.op === 'tar-in' || request.op === 'tar-out') check(request.path, 'path');
 }
 
 /** The request a query makes, or why it is refused. The version is checked first. */
@@ -199,7 +252,7 @@ export function parseExecQuery(q: URLSearchParams): ExecRequest {
         argv: argv.length > 0 ? argv : null,
         tty,
         ...(rows !== undefined && cols !== undefined ? { rows, cols } : {}),
-        ...(cwdRaw !== null ? { cwd: absolute(cwdRaw, 'cwd') } : {}),
+        ...(cwdRaw !== null ? { cwd: pathParam(cwdRaw, 'cwd') } : {}),
         ...(term !== undefined ? { term } : {}),
       };
     }
@@ -214,7 +267,7 @@ export function parseExecQuery(q: URLSearchParams): ExecRequest {
     }
     case 'tar-in':
     case 'tar-out':
-      return { op, path: absolute(q.get('path'), 'path') };
+      return { op, path: pathParam(q.get('path'), 'path') };
     case 'mount':
     case 'mount-attach':
     case 'mount-direct':
@@ -240,10 +293,51 @@ export const LOGIN_SHELL: readonly string[] = Object.freeze([
 ]);
 
 /**
- * What the relay runs in the run Pod for a request: always the supervisor's `ctl`, never the command itself (§2).
- * `env` is the image's environment (the row's `imageEnv`), and `workingDir` its working directory.
+ * A Windows run's first stdin record (docs/windows-sandbox-design.md §7): the command, its cwd, env and terminal,
+ * which never appear in the Kubernetes argv, so the CONNECT allowlist stays closed. No argv: an interactive pwsh in
+ * C:\work on a ConPTY, which the guest agent starts.
  */
-export function ctlCommand(request: ExecRequest, image: { env: string[]; workingDir: string | null }): string[] {
+export function windowsRunRecord(request: Extract<ExecRequest, { op: 'run' }>, env: string[]): Buffer {
+  return encodeFrame(KIND_CONTROL, Buffer.from(JSON.stringify({
+    ...(request.argv ? { argv: request.argv } : {}),
+    ...(request.cwd !== undefined ? { cwd: request.cwd } : {}),
+    ...(env.length > 0 ? { env } : {}),
+    tty: request.tty,
+    ...(request.tty && request.rows !== undefined && request.cols !== undefined ? { rows: request.rows, cols: request.cols } : {}),
+  }), 'utf8'));
+}
+
+/** The largest Windows run record PID 1 reads (src/win-init/internal/wire, MaxRunRequest). */
+export const WINDOWS_RUN_RECORD_MAX = 64 << 10;
+
+/** What a Windows run Pod's `orbit-win-init ctl` is asked (§4's allowlist); the command itself goes in windowsRunRecord. */
+function windowsCtlCommand(request: ExecRequest): string[] {
+  switch (request.op) {
+    case 'run':
+      return [WINDOWS_INIT, 'ctl', 'run', '--frames'];
+    case 'attach':
+      return [WINDOWS_INIT, 'ctl', 'attach', '--frames', request.commandId, String(request.offset)];
+    case 'kill':
+      return [WINDOWS_INIT, 'ctl', 'kill', request.commandId];
+    case 'tar-in':
+    case 'tar-out':
+      return [WINDOWS_INIT, 'ctl', request.op, request.path];
+    case 'emu-screenshot':
+      return [WINDOWS_INIT, 'ctl', 'screenshot'];
+    case 'emu-reset':
+      throw new Error('Windows reset runs through the sandbox lifecycle.');
+    default:
+      throw new Error(`A Windows sandbox has no ${request.op}.`);
+  }
+}
+
+/**
+ * What the relay runs in the run Pod for a request: always the supervisor's `ctl`, never the command itself (§2).
+ * `env` is the image's environment (the row's `imageEnv`), and `workingDir` its working directory. A Windows row's
+ * supervisor is `orbit-win-init` (windowsCtlCommand).
+ */
+export function ctlCommand(request: ExecRequest, image: { env: string[]; workingDir: string | null }, kind: SandboxKind = 'LINUX'): string[] {
+  if (kind === 'WINDOWS') return windowsCtlCommand(request);
   switch (request.op) {
     case 'adb':
       return ['/.orbit/orbit-emu-init', 'ctl', 'adb', request.resume ? 'resume' : 'open', request.id, String(request.offset)];

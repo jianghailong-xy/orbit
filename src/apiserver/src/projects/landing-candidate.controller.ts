@@ -45,12 +45,14 @@ export class LandingCandidateController {
     @Param('id', PublicIdPipe) id: string,
     @Query('candidateId', PublicIdPipe) candidateId?: string,
     @Query('state') state?: string,
+    @Query('followLineage') followLineage?: string,
   ) {
     return this.candidates.listLandings({
       ownerId: user.userId,
       projectId: id,
       candidateId,
       state: state?.trim() || undefined,
+      followLineage: followLineage === 'true' || followLineage === '1',
     });
   }
 

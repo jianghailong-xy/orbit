@@ -70,20 +70,34 @@ struct ChatAttachmentFile: View {
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
     @State private var previewData: Data?
+    @State private var resolvedAttachment: ResolvedAttachment?
     #if os(macOS)
     @State private var macFallbackPreview: FilePreviewRequest?
     #endif
 
-    private var name: String { attachment.name ?? FileKind.untitled }
-    private var kind: FileKind { FileKind(name: attachment.name, mime: attachment.mime) }
+    private struct ResolvedAttachment {
+        let id: String
+        let name: String
+        let mime: String?
+        let kind: FilePreviewKind?
+    }
+
+    private var resolvedHit: ResolvedAttachment? {
+        guard let hit = resolvedAttachment, hit.id == attachment.id else { return nil }
+        return hit
+    }
+    private var baseName: String { attachment.name ?? FileKind.untitled }
+    private var name: String { resolvedHit?.name ?? baseName }
+    private var effectiveMime: String? { resolvedHit?.mime ?? attachment.mime }
+    private var kind: FileKind { FileKind(name: resolvedHit?.name ?? attachment.name, mime: effectiveMime) }
     #if os(macOS)
     private var previewRequest: FilePreviewRequest? {
-        guard let previewKind = FilePreviewLogic.previewKind(name: name, mime: attachment.mime) else { return nil }
+        guard let previewKind = FilePreviewLogic.previewKind(name: name, mime: effectiveMime) ?? resolvedHit?.kind else { return nil }
         return FilePreviewRequest(
             key: "attachment:\(attachment.id)",
             name: name,
             path: nil,
-            mime: attachment.mime,
+            mime: effectiveMime,
             source: .attachment(id: attachment.id),
             kind: previewKind
         )
@@ -195,20 +209,60 @@ struct ChatAttachmentFile: View {
         #endif
         guard !fetching else { return }
         fetching = true
+        let shouldProbeMetadata = resolvedHit == nil && attachment.mime == nil && !FilePreviewLogic.hasFileExtension(attachment.name)
         Task {
             defer { fetching = false }
-            guard let data = await store.data(for: attachment.id) else {
+            let data: Data?
+            var resolvedName = name
+            var resolvedMime = effectiveMime
+            if shouldProbeMetadata {
+                if let fetched = await store.attachment(for: attachment.id) {
+                    data = fetched.data
+                    resolvedName = FilePreviewLogic.resolveAttachmentName(label: baseName, headerFileName: fetched.fileName)
+                    resolvedMime = fetched.mime
+                    let detectedKind = FilePreviewLogic.previewKind(name: resolvedName, mime: fetched.mime)
+                    resolvedAttachment = ResolvedAttachment(
+                        id: attachment.id,
+                        name: resolvedName,
+                        mime: fetched.mime,
+                        kind: detectedKind
+                    )
+                    #if os(macOS)
+                    if let previewKind = detectedKind {
+                        let request = FilePreviewRequest(
+                            key: "attachment:\(attachment.id)",
+                            name: resolvedName,
+                            path: nil,
+                            mime: fetched.mime,
+                            source: .attachment(id: attachment.id),
+                            kind: previewKind
+                        )
+                        if app?.macFilePreviewPanelAvailable == true {
+                            app?.openMacFilePreview(request)
+                        } else {
+                            macFallbackPreview = request
+                        }
+                        return
+                    }
+                    #endif
+                } else {
+                    data = nil
+                }
+            } else {
+                data = await store.data(for: attachment.id)
+            }
+            guard let data else {
                 // Told its bytes went, the chip says so; anything else may come back.
                 if store.expiry(attachment.id) == nil {
-                    app?.showToast("Couldn't open that file", detail: name, tone: .error)
+                    app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
                 }
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: name, mime: attachment.mime) {
+            if let preview = TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime) {
                 previewData = data
                 textPreview = preview
-            } else if !FileHandoff.deliver(data, named: name, app: app) {
-                app?.showToast("Couldn't open that file", detail: name, tone: .error)
+            } else if !FileHandoff.deliver(data, named: resolvedName, app: app) {
+                app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
             }
         }
     }

@@ -692,7 +692,7 @@ export function AcceptanceConfirmationReceipt({
  * In order: what changed, in the change card's own rows; the set, numbered, in the words that were
  * confirmed; a note when some of it has moved or its words were never kept; and the seal.
  */
-function AcceptanceReceiptFold({
+export function AcceptanceReceiptFold({
   confirmation,
 }: {
   confirmation: RecordedStandardSetConfirmation;

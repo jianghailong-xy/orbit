@@ -8,6 +8,7 @@ import type { SessionStream } from '../lib/useSessionStream';
 import { OrbitLinkCardsProvider } from './OrbitLinkCard';
 import { BgJobHostCtx, JobQueuedWakesCtx } from './JobCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
+import { StartConfirmationCtx } from './ProjectStartedCard';
 import { SubagentQueuedWakesCtx, SubagentStopCtx } from './SubagentCardEnd';
 import { isSandboxLiveNoticeText } from '../lib/orbitWrittenNotice';
 import { useSessionSandboxes } from './SessionSandboxesStrip';
@@ -17,10 +18,12 @@ import {
   AutoRetryCtx,
   FreeModelCtx,
   EventFullCtx,
+  LandingCandidateClaimCtx,
   LiveToolOutputsCtx,
   PendingSendCtx,
   SandboxFixCtx,
   SessionNavCtx,
+  SessionProjectIdCtx,
   SessionSandboxesCtx,
   SteerWithdrawCtx,
   StreamingDraftsCtx,
@@ -64,6 +67,7 @@ export function SessionConversation({
   linkStateWord,
   linkRefreshKey,
   answeredQuestions,
+  startConfirmation = null,
   wikiChat = null,
   subagentWaiting = NO_SUBAGENT_WAITING,
   subagentRuns: givenRuns,
@@ -71,6 +75,8 @@ export function SessionConversation({
   onStopSubagent = null,
   jobQueuedWakes = NO_QUEUED_WAKES,
   jobWhere = null,
+  projectId = null,
+  onClaimLandingCandidate = null,
 }: {
   sessionId: string;
   stream: SessionStream;
@@ -95,6 +101,8 @@ export function SessionConversation({
   /** Moves when the conversation's own data is re-read. */
   linkRefreshKey: number;
   answeredQuestions: ContextType<typeof AnsweredQuestionsCtx>;
+  /** Start confirmation record for this project's `ProjectStartedCard` fold (`StartConfirmationCtx`). */
+  startConfirmation?: ContextType<typeof StartConfirmationCtx>;
   /** The card host of a wiki chat (`WikiDraftCard`); null for any other session. */
   wikiChat?: WikiDraftCardHost | null;
   /** What each SubAgent waits for a person to approve, by its delegate call (`SubagentWaitingCtx`). */
@@ -109,6 +117,10 @@ export function SessionConversation({
   jobQueuedWakes?: ReadonlyMap<string, () => void>;
   /** Where the session runs, as a bg_run job's opened card names it (`BgJobHost.where`). */
   jobWhere?: string | null;
+  /** The project this session belongs to, used as fallback for clipped `landing_submit_candidate` calls. */
+  projectId?: string | null;
+  /** Notified when a mounted inline landing card resolves Smart Catch-Up lineage to a candidate id. */
+  onClaimLandingCandidate?: ((candidateId: string) => void) | null;
 }) {
   const navigate = useNavigate();
   const ownRuns = useSubagentRuns(
@@ -140,6 +152,8 @@ export function SessionConversation({
   );
   return (
     <SessionNavCtx.Provider value={(rawId) => navigate(`/sessions/${encodeId(rawId)}`)}>
+      <SessionProjectIdCtx.Provider value={projectId}>
+      <LandingCandidateClaimCtx.Provider value={onClaimLandingCandidate}>
       <EventFullCtx.Provider value={stream.fetchEventFull}>
         <AuthErrorCtx.Provider value={authErrorHelp}>
           <AutoRetryCtx.Provider value={autoRetryHelp}>
@@ -162,6 +176,7 @@ export function SessionConversation({
                           only clock the console has. */}
                       <OrbitLinkCardsProvider stateWord={linkStateWord} refreshKey={linkRefreshKey}>
                         <AnsweredQuestionsCtx.Provider value={answeredQuestions}>
+                          <StartConfirmationCtx.Provider value={startConfirmation}>
                           <WikiDraftCardCtx.Provider value={wikiChat}>
                             <SandboxFixCtx.Provider value={sandboxFixHelp}>
                               <SessionSandboxesCtx.Provider value={sessionSandboxes}>
@@ -178,6 +193,7 @@ export function SessionConversation({
                               </SessionSandboxesCtx.Provider>
                             </SandboxFixCtx.Provider>
                           </WikiDraftCardCtx.Provider>
+                          </StartConfirmationCtx.Provider>
                         </AnsweredQuestionsCtx.Provider>
                       </OrbitLinkCardsProvider>
                     </StreamingDraftsCtx.Provider>
@@ -196,6 +212,8 @@ export function SessionConversation({
           </AutoRetryCtx.Provider>
         </AuthErrorCtx.Provider>
       </EventFullCtx.Provider>
+      </LandingCandidateClaimCtx.Provider>
+      </SessionProjectIdCtx.Provider>
     </SessionNavCtx.Provider>
   );
 }

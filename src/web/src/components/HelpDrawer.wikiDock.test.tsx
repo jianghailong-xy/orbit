@@ -316,7 +316,7 @@ const pressQuestion = async (): Promise<void> => {
 };
 
 describe('the help drawer and the wiki chat share one dock', () => {
-  it('opening help closes an open chat panel', async () => {
+  it('Help suspends the named chat and restores it on close', async () => {
     await open('/wiki/orbit/d/session-runtime?chat=new');
     expect(panel()).toBeTruthy();
     expect(helpDrawer()).toBeNull();
@@ -324,7 +324,9 @@ describe('the help drawer and the wiki chat share one dock', () => {
     await pressQuestion();
     expect(helpDrawer()).toBeTruthy();
     expect(panel()).toBeNull();
-    expect(where(), 'the address no longer names the chat').toBe('/wiki/orbit/d/session-runtime');
+    expect(where()).toBe('/wiki/orbit/d/session-runtime?chat=new');
+    await pressQuestion();
+    expect(panel()).toBeTruthy();
   });
 
   it('opening the chat panel closes help', async () => {

@@ -234,8 +234,7 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
       if (CAN_PAINT) CSS.highlights.get(HL_CURRENT)?.forEach((r) => painted.push(r as Range));
       const box = painted[0]?.getBoundingClientRect();
       const target = box && (box.height || box.width) ? box : host.getBoundingClientRect();
-      const topInset = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
-      root.scrollBy({ top: target.top - c.top - topInset - SCROLL_MARGIN, behavior: 'smooth' });
+      root.scrollBy({ top: target.top - c.top - SCROLL_MARGIN, behavior: 'smooth' });
     },
     [containerRef],
   );

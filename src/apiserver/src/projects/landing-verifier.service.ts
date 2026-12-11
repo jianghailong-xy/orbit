@@ -17,6 +17,11 @@ import { SessionsService } from '../sessions/sessions.service';
 import { deterministicLandingSessionId } from './landing-candidate';
 import {
   LANDING_VERIFIER_ATTEMPT_BUDGET,
+  MAX_STEP_EXPECTED_EVIDENCE,
+  MAX_STEP_INSTRUCTIONS,
+  MAX_STEP_NAME,
+  MAX_STEP_WHY,
+  clipPromptText,
   resolvePolicyGateModelSeed,
   sanitizeUntrustedFenceText,
 } from './policy-gate';
@@ -118,6 +123,15 @@ export function validateVerifierStepReport(raw: unknown): VerifierStepReportInpu
   };
 }
 
+/** Upper bounds for the two verifier prompt inputs that plan validation does not cap. */
+const VERIFIER_FOCUS_PATHS_CHARS = 4_000;
+const VERIFIER_PREVIOUS_FAILURE_CHARS = 2_000;
+
+/**
+ * The LANDING_VERIFIER prompt. Spec fields are clipped to the limits `policy_gate_submit_plan`
+ * validates, and focus paths and the previous failure note have their own caps, so the prompt
+ * stays far below `MAX_PROMPT_CHARS` whatever is stored on the step.
+ */
 export function renderLandingVerifierPrompt(input: {
   projectId: string;
   candidateId: string;
@@ -134,12 +148,12 @@ export function renderLandingVerifierPrompt(input: {
     'You are strictly read-only: NEVER modify tracked repository files or run git commit/push (CHECK_MUTATED_TREE is enforced).',
     `Project: ${input.projectId}`,
     `Candidate: ${input.candidateId} (commit ${input.candidateCommitSha}, tree ${input.candidateTreeSha})`,
-    `Step: ${input.stepId} — ${input.spec.name} [mode: ${input.spec.mode}]`,
-    `Why: ${input.spec.why}`,
+    `Step: ${input.stepId} — ${clipPromptText(input.spec.name, MAX_STEP_NAME)} [mode: ${input.spec.mode}]`,
+    `Why: ${clipPromptText(input.spec.why, MAX_STEP_WHY)}`,
     `Attempt: ${input.retryCount + 1} of ${MAX_VERIFIER_RETRIES + 1}`,
   ];
   if (input.previousFailureReason) {
-    lines.push(`Previous attempt note: ${sanitizeUntrustedFenceText(input.previousFailureReason)}`);
+    lines.push(`Previous attempt note: ${clipPromptText(sanitizeUntrustedFenceText(input.previousFailureReason), VERIFIER_PREVIOUS_FAILURE_CHARS)}`);
   }
   if (input.spec.mode === 'BROWSER_VISUAL') {
     lines.push(
@@ -154,16 +168,20 @@ export function renderLandingVerifierPrompt(input: {
     );
   }
   if (input.spec.focusPaths?.length) {
-    lines.push(`Focus paths: ${input.spec.focusPaths.join(', ')}`);
+    lines.push(clipPromptText(
+      `Focus paths: ${input.spec.focusPaths.join(', ')}`,
+      VERIFIER_FOCUS_PATHS_CHARS,
+      ' … (more focus paths omitted)',
+    ));
   }
   lines.push(
     '',
     '## Verification Checklist',
-    input.spec.instructions,
+    clipPromptText(input.spec.instructions, MAX_STEP_INSTRUCTIONS),
     '',
     '## Required Evidence',
     input.spec.expectedEvidence
-      ? `${input.spec.expectedEvidence} (MANDATORY: upload artifacts via \`file_upload\` and pass their IDs in \`evidenceFileIds\`; reporting PASS without \`evidenceFileIds\` will be rejected as INCONCLUSIVE.)`
+      ? `${clipPromptText(input.spec.expectedEvidence, MAX_STEP_EXPECTED_EVIDENCE)} (MANDATORY: upload artifacts via \`file_upload\` and pass their IDs in \`evidenceFileIds\`; reporting PASS without \`evidenceFileIds\` will be rejected as INCONCLUSIVE.)`
       : 'None required, though uploading supporting transcripts/screenshots via `file_upload` is encouraged.',
     '',
     `AttemptBudget: maxTurns=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxTurns}, maxWallClockMs=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxWallClockMs}, maxToolCalls=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxToolCalls}.`,

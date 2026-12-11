@@ -80,6 +80,16 @@ export interface ManagedRunnerProfile {
      *  reports as its version: what the status compares a runner's reported version with. Optional: without it the
      *  status compares by revision. */
     imageVersion?: string;
+    /** The image of the newest stable release (a `vX.Y.Z` tag) at or behind the deployed commit, pinned the same way:
+     *  an account without Beta updates has its Pods made from it and is rolled onto it, and the admission guard also
+     *  admits a Pod wholly on it (docs/runner-beta-updates-design.md §3). Absent until a stable release exists. */
+    stableImage?: string;
+    /** `stableImage`'s source commit, as `imageRevision` is `image`'s: what lets such an account be offered Update Now
+     *  onto it. Only beside `stableImage`. */
+    stableImageRevision?: string;
+    /** The stable release `stableImage` was published for, `X.Y.Z`, as `imageVersion` is `image`'s. Only beside
+     *  `stableImage`: without it no runner on a beta is moved onto `stableImage` while it runs (decision B1). */
+    stableImageVersion?: string;
     /** The Orbit server the runner reports to: HTTPS, or HTTP to a loopback address. */
     serverUrl: string;
     /** Host names every runner Pod resolves to a private address of this deployment instead of asking DNS: the
@@ -292,6 +302,8 @@ export interface DockerRunnerHost extends DockerChannelHost {
 const SOURCE_REVISION = /^[0-9a-f]{7,40}$/;
 /** A release version, as the image's version label carries it: the release tag without its "v". */
 const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$/;
+/** A stable release version: one with no prerelease part. */
+const STABLE_RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 
 /** `runner.image` on a remote profile: adopt the image each channel reports in /v1/info. */
 export const DOCKER_IMAGE_FROM_CHANNEL = 'channel';
@@ -446,6 +458,15 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
       ...(at('runner.imageVersion') !== undefined
         ? { imageVersion: text('runner.imageVersion', RELEASE_VERSION, 'must be a release version, such as 0.1.261-beta.83') }
         : {}),
+      ...(at('runner.stableImage') !== undefined
+        ? { stableImage: text('runner.stableImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)') }
+        : {}),
+      ...(at('runner.stableImageRevision') !== undefined
+        ? { stableImageRevision: text('runner.stableImageRevision', SOURCE_REVISION, 'must be a git commit SHA (7 to 40 lowercase hex)') }
+        : {}),
+      ...(at('runner.stableImageVersion') !== undefined
+        ? { stableImageVersion: text('runner.stableImageVersion', STABLE_RELEASE_VERSION, 'must be a stable release version, such as 0.2.0') }
+        : {}),
       serverUrl: https('runner.serverUrl', true),
       ...(at('runner.hostAliases') !== undefined ? { hostAliases: hostAliasesOf(at('runner.hostAliases'), at('runner.serverUrl'), problems) } : {}),
       maxConcurrent: count('runner.maxConcurrent', 1),
@@ -472,6 +493,9 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     },
     lifecycle: lifecycleOf(count, backoff),
   };
+  for (const field of ['stableImageRevision', 'stableImageVersion'] as const) {
+    if (at(`runner.${field}`) !== undefined && at('runner.stableImage') === undefined) problems.push(`runner.${field} is given without runner.stableImage`);
+  }
   // The mount credential never enters the runner's namespace (§4.3): its Secret lives where only the plugin reads it.
   if (profile.files && profile.files.namespace === profile.kubernetes.namespace) {
     problems.push("files.namespace must not be kubernetes.namespace: the mount credential never enters the runner's namespace");

@@ -24,6 +24,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.taskprojects.canWrite
@@ -35,9 +36,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Polls live landing candidates for a Coordinator session that has invoked `landing_submit_candidate`
- * and builds the [LandingCandidateHost] provided via [LocalLandingCandidates]. Extracted from
- * [SessionReader] to keep that composable's bytecode compact.
+ * Polls live landing candidates for a Coordinator session (or any session that has invoked
+ * `landing_submit_candidate`), follows Smart Catch-Up lineage via
+ * `GET /projects/:id/landings?candidateId=<id>`, and builds the [LandingCandidateHost] provided via
+ * [LocalLandingCandidates]. Extracted from [SessionReader] to keep that composable's bytecode compact.
  */
 @Composable
 internal fun rememberLandingCandidateHost(
@@ -46,42 +48,102 @@ internal fun rememberLandingCandidateHost(
     sessionId: String?,
     events: List<RunEvent>,
     sessionDetail: JsonObject?,
+    isCoordinator: Boolean = false,
+    openItems: JsonObject? = null,
+    snapshotReads: Long = 0L,
+    fallbackProjectId: String? = null,
 ): LandingCandidateHost {
     val signature = remember(events) { InlineLandingCalls.signature(events) }
     var candidates by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
-    val projectId = sessionDetail?.string("projectId")
+    var lineageByAncestor by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
+    var polledActive by remember(handle, sessionId) { mutableStateOf<ProjectLandingCandidate?>(null) }
+    val sessionProjectId = sessionDetail?.string("projectId")
         ?: (sessionDetail?.get("project") as? JsonObject)?.string("id")
         ?: (sessionDetail?.get("projectMembership") as? JsonObject)?.string("projectId")
+        ?: fallbackProjectId
+    val projectId = remember(events, sessionProjectId) {
+        InlineLandingCalls.extractProjectId(events, sessionProjectId)
+    }
+    val openItemsAwaiting = remember(openItems) { ProjectOpenItemLandings.awaitingLandingCandidate(openItems) }
     val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
-    LaunchedEffect(handle, projectId, signature) {
-        if (signature.isEmpty() || projectId.isNullOrBlank()) {
+    val currentEvents by rememberUpdatedState(events)
+    LaunchedEffect(handle, projectId, signature, isCoordinator, snapshotReads) {
+        if ((!isCoordinator && signature.isEmpty()) || projectId.isNullOrBlank()) {
             candidates = emptyMap()
+            lineageByAncestor = emptyMap()
+            polledActive = null
             return@LaunchedEffect
         }
         while (true) {
             try {
-                val res = projectApi.landings(projectId)
-                candidates = res.candidates.associateBy { it.id }
-                if (res.candidates.isNotEmpty() && res.candidates.all { it.isTerminal }) break
+                val res = if (signature.isNotEmpty()) {
+                    projectApi.landings(projectId)
+                } else {
+                    projectApi.landings(projectId, state = "active")
+                }
+                val merged = LinkedHashMap<String, ProjectLandingCandidate>(res.candidates.size)
+                res.candidates.forEach { merged[it.id] = it }
+                val nextLineage = LinkedHashMap<String, ProjectLandingCandidate>()
+                val receipts = InlineLandingCalls.mountedReceipts(currentEvents, projectId)
+                for (receipt in receipts) {
+                    val resolved = InlineLandingCalls.resolveLineage(receipt.candidateId, merged.values)
+                    if (resolved == null || resolved.state == LandingCandidateStates.SUPERSEDED) {
+                        val queryProjectId = receipt.projectId?.takeIf { it.isNotBlank() } ?: projectId
+                        val byId = try {
+                            projectApi.landings(queryProjectId, candidateId = receipt.candidateId)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (byId != null) {
+                            byId.candidates.forEach { merged[it.id] = it }
+                            byId.latestInLineage?.let { descendant ->
+                                merged[descendant.id] = descendant
+                                val key = ObjectId.canonical(receipt.candidateId) ?: receipt.candidateId
+                                nextLineage[key] = descendant
+                            }
+                        }
+                    }
+                }
+                val liveActive = merged.values.firstOrNull { !it.isTerminal }
+                candidates = merged
+                lineageByAncestor = nextLineage
+                polledActive = liveActive
+                val anyMountedLive = receipts.any { r ->
+                    val c = InlineLandingCalls.resolveLineage(r.candidateId, merged.values, nextLineage)
+                    c == null || !c.isTerminal
+                }
+                if (liveActive == null && !anyMountedLive) break
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { break }
             delay(4_000)
         }
     }
-    return remember(candidates, projectId, projectApi) {
+    val effectiveCandidates = remember(candidates, openItemsAwaiting) {
+        if (openItemsAwaiting == null || candidates.containsKey(openItemsAwaiting.id)) candidates
+        else candidates + (openItemsAwaiting.id to openItemsAwaiting)
+    }
+    val effectiveActive = polledActive ?: openItemsAwaiting
+    return remember(effectiveCandidates, lineageByAncestor, effectiveActive, projectId, projectApi) {
         LandingCandidateHost(
-            candidates = candidates,
+            candidates = effectiveCandidates,
+            lineageByAncestor = lineageByAncestor,
+            activeCandidate = effectiveActive,
             projectId = projectId,
             onApprove = projectId?.let { pid ->
                 { candidate ->
                     try {
                         val updated = projectApi.approveLandingCandidate(
-                            pid,
+                            candidate.projectId.ifBlank { pid },
                             candidate.id,
                             candidate.candidateTreeSha.orEmpty(),
                             candidate.policyRevision,
                         )
-                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        if (updated != null) {
+                            candidates = candidates + (updated.id to updated)
+                            polledActive = updated.takeUnless { it.isTerminal }
+                        }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (err: Exception) { failureReason(err) }
@@ -90,8 +152,11 @@ internal fun rememberLandingCandidateHost(
             onDecline = projectId?.let { pid ->
                 { candidate ->
                     try {
-                        val updated = projectApi.declineLandingCandidate(pid, candidate.id)
-                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        val updated = projectApi.declineLandingCandidate(candidate.projectId.ifBlank { pid }, candidate.id)
+                        if (updated != null) {
+                            candidates = candidates + (updated.id to updated)
+                            polledActive = updated.takeUnless { it.isTerminal }
+                        }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (err: Exception) { failureReason(err) }
@@ -100,8 +165,11 @@ internal fun rememberLandingCandidateHost(
             onCancel = projectId?.let { pid ->
                 { candidate ->
                     try {
-                        val updated = projectApi.cancelLandingCandidate(pid, candidate.id)
-                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        val updated = projectApi.cancelLandingCandidate(candidate.projectId.ifBlank { pid }, candidate.id)
+                        if (updated != null) {
+                            candidates = candidates + (updated.id to updated)
+                            polledActive = updated.takeUnless { it.isTerminal }
+                        }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (err: Exception) { failureReason(err) }
@@ -125,7 +193,9 @@ internal fun InlineLandingToolRowView(
     val host = LocalLandingCandidates.current
     val input = row.event.fields["input"] as? JsonObject
     val resultText = row.result?.let { contentText(it.fields["content"]) ?: it.fields.string("result") }
-    val receipt = remember(resultText, input) { InlineLandingCalls.parseReceipt(resultText, input) }
+    val receipt = remember(resultText, input, host.projectId) {
+        InlineLandingCalls.parseReceipt(resultText, input, host.projectId)
+    }
     val candidate = receipt?.let { host.find(it.candidateId) ?: it.toFallbackCandidate(host.projectId.orEmpty()) }
         ?: ProjectLandingCandidate(
             id = row.event.toolId() ?: row.key,

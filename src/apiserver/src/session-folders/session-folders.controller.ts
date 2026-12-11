@@ -3,7 +3,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
-import { CreateSessionFolderDto, RenameSessionFolderDto } from './dto';
+import { CreateSessionFolderDto, UpdateSessionFolderDto } from './dto';
 import { SessionFoldersService } from './session-folders.service';
 
 // Filing a session in a folder is `POST /sessions/:id/move`, beside the session's other doors.
@@ -12,7 +12,7 @@ import { SessionFoldersService } from './session-folders.service';
 export class SessionFoldersController {
   constructor(private readonly folders: SessionFoldersService) {}
 
-  /** The caller's folders across all their workspaces, by name: `{ id, workspaceId, name }`. */
+  /** The caller's folders across all their workspaces, by name: `{ id, workspaceId, name, pinnedAt }`. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get()
   list(@CurrentUser() user: AuthUser) {
@@ -28,12 +28,12 @@ export class SessionFoldersController {
 
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Patch(':id')
-  rename(
+  update(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
-    @Body() dto: RenameSessionFolderDto,
+    @Body() dto: UpdateSessionFolderDto,
   ) {
-    return this.folders.rename(user.userId, id, dto);
+    return this.folders.update(user.userId, id, dto);
   }
 
   /** Delete the folder only; the sessions in it go back to the workspace's list. */

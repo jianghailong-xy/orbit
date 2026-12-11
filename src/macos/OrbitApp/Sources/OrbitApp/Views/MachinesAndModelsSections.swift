@@ -42,8 +42,7 @@ struct MachinesAndModelsLists {
                                  memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools)
     }
 
-    /// What Settings' row counts: the page's Needs you holds the waiting terminals beside the
-    /// machines and pools that need a person.
+    /// What Settings' row counts: the machines and pools that need a person.
     var needsYouCount: Int {
         attention.count
     }
@@ -57,8 +56,7 @@ struct MachinesAndModelsLists {
 // MARK: - Needs you
 
 /// A line for each thing that waits on a person, in the web's words, each with its way out: a machine's
-/// record, a pool's page — and the terminals asking to be approved above them, as their cards
-/// (docs/mocks/waiting-on-you-removal/02 ①).
+/// record or a pool's page (docs/mocks/waiting-on-you-removal/02 ①).
 struct MachinesAndModelsNeedsYouSection: View {
     let items: [MachinesAndModels.Attention]
     /// Whether a pool's line opens its page — the Mac has no pool pages, so there the line only says why.

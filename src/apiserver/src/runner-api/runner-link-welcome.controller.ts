@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, Inject, Logger, Optional, Post, UseGuards } from '@nestjs/common';
+import { acceptsBetaUpdates } from '@orbit/shared';
 
 import { MachineProtocol } from '../common/machine-protocol';
 import {
@@ -55,7 +56,7 @@ export class RunnerLinkWelcomeController {
   @Post('welcome')
   @HttpCode(200)
   async welcome(
-    @CurrentRunner() runner: { id: string },
+    @CurrentRunner() runner: { id: string; ownerId?: string; version?: string | null },
     @Body() body: RunnerLinkWelcomeRequest,
     @CurrentRunnerLink() link?: RunnerLinkContext,
     @CurrentManagedRunnerInstance() managedInstance?: ManagedRunnerInstance,
@@ -68,7 +69,16 @@ export class RunnerLinkWelcomeController {
         this.log.warn(`runner ${runner.id}: its last beat before this connection was not kept: ${(error as Error).message}`));
     }
     const sessions = await readRunnerLinkSessionStates(this.prisma, runner.id, leaseOwner, sessionIds);
-    const release = this.releases?.assignedTo(runner.id);
+    const acceptBetaUpdates =
+      this.releases && runner.ownerId && this.prisma.user?.findUnique
+        ? acceptsBetaUpdates(
+            (await this.prisma.user.findUnique({ where: { id: runner.ownerId }, select: { preferences: true } }))?.preferences,
+          )
+        : false;
+    const release = this.releases?.assignedTo(runner.id, {
+      acceptBetaUpdates,
+      runnerVersion: runner.version ?? null,
+    });
     const browser = this.browserGate.enabled && managedInstance !== undefined;
     return { sessions, ...(release ? { release } : {}), browser };
   }

@@ -941,7 +941,7 @@ export class SessionsController {
 
   /**
    * Run now (docs/mocks/queued-run-now): start this session's queued message at once, over its runner's limit, for that
-   * one turn. A person's own act (decision E): a token is refused here, a terminal by TERMINAL_REFUSED_ROUTES, and a
+   * one turn. A person's own act (decision E): a token is refused here, and a
    * request carrying an acting session RUN_NOW_OWNER_CHANNEL_ONLY. 409 RUN_NOW_REFUSED with the English reason when
    * a free slot would not start it, or the runner cannot take one more (run-now.ts).
    */
@@ -958,7 +958,7 @@ export class SessionsController {
 
   /**
    * Start anyway: let this session's first run start although its runner is below its Keep Free floor. A person's own
-   * act, as Run now is: a token is refused here, a terminal by TERMINAL_REFUSED_ROUTES, and a request carrying an acting
+   * act, as Run now is: a token is refused here, and a request carrying an acting
    * session START_ANYWAY_OWNER_CHANNEL_ONLY. 409 START_ANYWAY_REFUSED when Keep Free is not what holds it
    * (start-anyway.ts).
    */

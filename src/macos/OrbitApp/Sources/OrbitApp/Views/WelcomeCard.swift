@@ -156,7 +156,7 @@ private struct NoMachineWelcomePage: View {
 /// after it. The machine list is read every 5 s, as the web's guide reads it, until one comes online.
 private struct NoMachineWelcomeCard: View {
     @Environment(AppModel.self) private var app
-    @State private var platform = RunnerPageFormat.Platform.macOS
+    @State private var platform = RunnerPageFormat.Platform.linux
     @State private var baseline: Set<String>?
     @State private var addingRunner = false
 

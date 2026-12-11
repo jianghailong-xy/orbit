@@ -850,6 +850,41 @@ async function attachmentBlob(res: Response, id: string): Promise<Blob> {
   return res.blob();
 }
 
+/** An attachment's bytes along with the Content-Type and filename headers the server sent. */
+export interface FetchedAttachment {
+  blob: Blob;
+  /** Bare media type from Content-Type (before inertObjectUrl replaces non-inline types with octet-stream). */
+  mime: string;
+  /** File name from Content-Disposition when the server sent one, else null (e.g. inline images/PDFs). */
+  fileName: string | null;
+}
+
+/** Parse `filename*=UTF-8''…` or `filename="…"` from a Content-Disposition header. */
+export function contentDispositionFileName(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*utf-8''([^;\s]+)/i.exec(header);
+  if (star?.[1]) {
+    try {
+      const decoded = decodeURIComponent(star[1].trim());
+      if (decoded) return decoded;
+    } catch {
+      // Malformed percent-encoding: fall back to the ASCII filename parameter.
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\s]+)/i.exec(header);
+  const raw = (plain?.[1] ?? plain?.[2] ?? '').trim();
+  return raw || null;
+}
+
+/** Fetch an attachment's bytes and response metadata (MIME type and filename) in one request. */
+export const fetchAttachment = async (id: string): Promise<FetchedAttachment> => {
+  const res = await authedFetch(`/api/attachments/${encodeURIComponent(id)}`);
+  const mime = (res.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+  const fileName = contentDispositionFileName(res.headers.get('content-disposition'));
+  const blob = await attachmentBlob(res, id);
+  return { blob, mime: mime || blob.type.split(';', 1)[0].trim().toLowerCase(), fileName };
+};
+
 /** Fetch an attachment's bytes as a blob object URL, for rendering a past turn's image in
  *  the transcript after reload. The download endpoint is bearer-guarded, so an `<img src>`
  *  pointing straight at it would 401 — fetch with the token, then hand back an object URL
@@ -1343,6 +1378,7 @@ export interface SessionFolder {
   id: string;
   workspaceId: string;
   name: string;
+  pinnedAt?: string | null;
 }
 
 /** The server trims the name and holds it to 1–60 characters; a name the workspace already has is
@@ -1352,6 +1388,9 @@ export const createSessionFolder = (body: { workspaceId: string; name: string })
 
 export const renameSessionFolder = (id: string, name: string) =>
   api<SessionFolder>(`/session-folders/${id}`, { method: 'PATCH', body: { name } });
+
+export const setSessionFolderPinned = (id: string, pinned: boolean) =>
+  api<SessionFolder>(`/session-folders/${id}`, { method: 'PATCH', body: { pinned } });
 
 /** Deletes the folder only: the sessions in it go back to their workspace's list. */
 export const deleteSessionFolder = (id: string) =>

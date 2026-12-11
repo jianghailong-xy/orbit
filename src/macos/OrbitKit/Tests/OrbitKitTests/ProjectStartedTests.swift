@@ -150,4 +150,92 @@ final class ProjectStartedTests: XCTestCase {
                        "orbit-project:01a0cca0-aeaa-7618-bd5a-caccc089108c")
         XCTAssertNil(ProjectStartedCard.taskLink(ProjectStartedTask(id: "not an id", title: "x")))
     }
+
+    func testStartConfirmationFoldsIntoConfirmationStartCardAndSuppressesDuplicateReceipt() throws {
+        let projectUUID = "01a0cca0-aeaa-7618-bd5a-caccc089108c"
+        let projectPublic = PublicID.toPublic(projectUUID)
+        let startSettings = ProjectStartRecord(
+            settings: ProjectStartSettings(line: .projectBranch, maxConcurrentTasks: 2)
+        )
+        let startConfirmation = RecordedStandardSetConfirmation(
+            criteriaDigest: String(repeating: "a", count: 64),
+            criteriaMaterial: [],
+            confirmedAt: "2026-09-23T05:06:07.000Z",
+            confirmedById: "owner-1",
+            startedWith: startSettings
+        )
+        let reconfirmation = RecordedStandardSetConfirmation(
+            criteriaDigest: String(repeating: "b", count: 64),
+            criteriaMaterial: [],
+            confirmedAt: "2026-09-23T05:10:00.000Z",
+            confirmedById: "owner-1",
+            startedWith: nil
+        )
+        let card = ProjectStarted(by: .confirmation, projectId: projectUUID, projectTitle: "Alpha", criteriaCount: 5)
+        let switchCard = ProjectStarted(by: .switch, projectId: projectUUID, projectTitle: "Alpha")
+
+        // Matches across uuid / base62 spellings for CONFIRMATION + startedWith != nil.
+        let ctx = StartConfirmationContext(projectId: projectPublic, confirmation: startConfirmation)
+        XCTAssertEqual(ProjectStarted.confirmedCriteria(for: card, in: ctx), startConfirmation)
+        XCTAssertNil(ProjectStarted.confirmedCriteria(for: switchCard, in: ctx))
+        XCTAssertNil(ProjectStarted.confirmedCriteria(
+            for: card,
+            in: StartConfirmationContext(projectId: projectPublic, confirmation: reconfirmation)
+        ))
+        XCTAssertNil(ProjectStarted.confirmedCriteria(
+            for: card,
+            in: StartConfirmationContext(projectId: "01a0cca0-aeaa-7618-bd5a-caccc089108d", confirmation: startConfirmation)
+        ))
+
+        // TranscriptRows suppresses the start receipt when the CONFIRMATION start turn is present.
+        var reducer = TranscriptReducer()
+        reducer.apply(try echo("{\"text\": \(Self.jsonString(Self.told)), \"projectStarted\": \(Self.card)}"))
+        XCTAssertTrue(ProjectStarted.hasConfirmationStart(reducer.state, projectId: projectPublic))
+
+        let startReceiptCard = DeliveredDecisionCard(
+            kind: .acceptanceConfirmationReceipt(confirmed: startConfirmation),
+            placement: .at(startConfirmation.confirmedAt)
+        )
+        let mergedRows = TranscriptRows.build(
+            state: reducer.state,
+            statusCards: [],
+            canPageOlder: false,
+            showWorkingIndicator: false,
+            decisionCards: [startReceiptCard]
+        )
+        XCTAssertFalse(mergedRows.contains {
+            if case .decisionCard(let c) = $0, case .acceptanceConfirmationReceipt = c.kind { return true }
+            return false
+        })
+
+        // A later re-confirmation (`startedWith == nil`) is NOT suppressed.
+        let reconfirmReceiptCard = DeliveredDecisionCard(
+            kind: .acceptanceConfirmationReceipt(confirmed: reconfirmation),
+            placement: .at(reconfirmation.confirmedAt)
+        )
+        let reconfirmRows = TranscriptRows.build(
+            state: reducer.state,
+            statusCards: [],
+            canPageOlder: false,
+            showWorkingIndicator: false,
+            decisionCards: [reconfirmReceiptCard]
+        )
+        XCTAssertTrue(reconfirmRows.contains {
+            if case .decisionCard(let c) = $0, case .acceptanceConfirmationReceipt = c.kind { return true }
+            return false
+        })
+
+        // Without a CONFIRMATION start turn in the transcript, the start receipt renders as fallback.
+        let fallbackRows = TranscriptRows.build(
+            state: TranscriptState(),
+            statusCards: [],
+            canPageOlder: false,
+            showWorkingIndicator: false,
+            decisionCards: [startReceiptCard]
+        )
+        XCTAssertTrue(fallbackRows.contains {
+            if case .decisionCard(let c) = $0, case .acceptanceConfirmationReceipt = c.kind { return true }
+            return false
+        })
+    }
 }

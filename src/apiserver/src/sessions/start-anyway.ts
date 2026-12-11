@@ -11,8 +11,8 @@ import { sessionTurnStateSql } from './session-turn-state';
  * It lifts nothing else: a full runner, an offline or updating one, or a clone not ready still holds the session, and
  * the list then names that gate instead.
  *
- * People only, as Run now is (run-now.ts): the door refuses a personal access token (@PatForbidden('OWNER_INTERACTIVE')),
- * a terminal (TERMINAL_REFUSED_ROUTES) and a request carrying an acting session, so an agent cannot fill a disk its
+ * People only, as Run now is (run-now.ts): the door refuses a personal access token (@PatForbidden('OWNER_INTERACTIVE'))
+ * and a request carrying an acting session, so an agent cannot fill a disk its
  * owner set a floor on.
  */
 export const START_ANYWAY_REFUSED = 'START_ANYWAY_REFUSED';

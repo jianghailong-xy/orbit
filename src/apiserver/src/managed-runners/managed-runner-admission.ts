@@ -52,8 +52,9 @@ import { windowsProfiles } from './windows-sandbox-profile';
  *   - its owner, runner, PVC UID and generation annotations are the mapping's, and that generation
  *     is reserved: the mapping is STARTING with no Pod recorded and a CREATE_POD pending;
  *   - its `orbit.dev/runner-id` label, when it has one, is the mapping's runner too;
- *   - every container runs one image, the profile's `runner.image` or its `runner.previousImage`
- *     (never some of each: a deploy leaves apiservers pinning either), it has no ephemeral containers, and its
+ *   - every container runs one image, the profile's `runner.image`, its `runner.previousImage` or its
+ *     `runner.stableImage` (never some of each: a deploy leaves apiservers pinning either of the first two, and an
+ *     account without Beta updates has its Pods made from the third), it has no ephemeral containers, and its
  *     volumes are only that claim, emptyDirs, its own bootstrap Secret and at most one Drive
  *     volume — no host namespaces, host paths or privileged containers. The drive volume
  *     (docs/drive-technical-design.md §6.1, B13) is a `csi` volume of `drive.orbit.dev`
@@ -120,6 +121,8 @@ export interface PodAdmissionPolicy {
   managerUsername: string;
   image: string;
   previousImage?: string;
+  /** The newest stable release's image, which an account without Beta updates has its Pods made from. */
+  stableImage?: string;
 }
 
 export type PodAdmissionDecision =
@@ -210,7 +213,8 @@ function templateProblem(pod: Pod, mapping: PodAdmissionMapping, policy: PodAdmi
   if (containersOf(pod, 'ephemeralContainers').length > 0) return 'it has ephemeral containers';
   const all = [...containersOf(pod, 'initContainers'), ...containersOf(pod, 'containers')];
   const image = all[0]?.image;
-  if ((image !== policy.image && (!policy.previousImage || image !== policy.previousImage)) || all.some((c) => c.image !== image)) {
+  const pinned = [policy.image, policy.previousImage, policy.stableImage].filter((pin): pin is string => !!pin);
+  if (typeof image !== 'string' || !pinned.includes(image) || all.some((c) => c.image !== image)) {
     return 'a container does not run the pinned runner image';
   }
   if (all.some((c) => (c.securityContext as Record<string, unknown> | undefined)?.privileged === true)) return 'a container is privileged';

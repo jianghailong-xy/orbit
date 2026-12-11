@@ -1973,9 +1973,10 @@ daemon on the host's FUSE with a stand-in relay, not under gVisor. Figures: §6.
 
 #### 6.8.6 Figures as built (W4 and T1 labs, 2026-12-10)
 
-The latest measurements, which S22's sentence (§1.1), the tool descriptions and the guide (§6.12) quote. Neither is
-production: the release that carries W3, W4 and T1 is measured on the cluster by the project's idle and loaded
-benchmark tasks, and the guide's figures move to theirs if they differ by more than half.
+The latest measurements, which S22's sentence (§1.1), the tool descriptions and the guide (§6.12) quote. They are the
+lab's, except the two rows marked **production**: the project's idle benchmark (task `35BjmM5dmU1i125YQMsn6`,
+2026-12-10) differed from the lab there by more than half, so they carry its figures. It measured only the large writes
+and the re-read, and nothing here is from the loaded benchmark.
 
 **Through the relay, with write-behind (W4).** Phase 0's kit (`scripts/mount-bench/bench.py`) in the gVisor lab
 (`scripts/mount-bench/lab`: runsc, a 1-CPU sandbox, the real daemon and file server, the relay modelled at 30 MB/s and
@@ -1989,9 +1990,17 @@ journal is empty, that is, when the runner has every change, as a command's exit
 | `rm -r` 5,000 files | 0.72 s | 0.11 s | 6.3× | 3.04 s |
 | `ls -l` 5,000 files | 1.01 s | 0.18 s | 5.5× | |
 | Read 5,000 files just created | 2.91 s | 0.67 s | 4.4× | |
-| Write 100 MiB random, `dd bs=1M`, `fsync` | 3.79 s | 1.89 s | 2.0× | 4.0 s |
+| Write 100 MiB random, `dd bs=1M`, `fsync` (**production**) | 16.21 s | 2.38 s | 6.8× | 4.0 s (lab) |
 | Write 500 MiB random, `dd bs=1M`, `fsync` | 17.90 s | 12.73 s | 1.4× | |
-| Re-read 100 MiB just written, `dd bs=1M` | 2.54 s (41 MB/s) | 0.02 s | | |
+| Re-read 100 MiB just written, `dd bs=1M` (**production**) | 0.12 s (890 MB/s) | 0.02 s | | |
+
+**The production rows** are from a 1-core Orbit Cloud sandbox whose mount was served through the relay by a
+self-hosted runner (24 cores, load 11–12), 3 repeats, median; the write took 4.7 to 17.3 s on the mount and 1.7 to
+4.4 s on the sandbox's disk, most of the median sample waiting for room in the write-behind journal (12.0 s). The lab
+had 3.79 s against 1.89 s (2.0×) and 2.54 s (41 MB/s). The same report's run on an Orbit Cloud runner took 323.5 s
+against 1.76 s for the write and is not quoted: task `35CJrLKtALjXqVbwV5PHb` found that its mount had lost its first
+relay before it was mounted and so ran without write-behind, and fixed that. Its re-read, served from the sandbox's
+cache, took 0.22 s (470 MB/s).
 
 Before the project, under F6 on production (2026-12-09), 5,000 small files took 697 s against 36 s on the sandbox's
 disk, and re-reading a just-written 100 MiB file took 261 s.
@@ -2186,13 +2195,13 @@ go to the sandbox's local directories, whose contents never reach the worktree.*
 states every limit; S22 carries the sentence about speed (§1.1), and the tool descriptions and the agent guide carry
 the text at the end of this section.
 
-**Speed, as built** (§6.8.6: the W4 lab through the relay and the T1 lab direct; not yet measured on production).
+**Speed, as built** (§6.8.6: the W4 lab through the relay and the T1 lab direct, except where a row says production).
 
 | Limit | Measured | Why it remains |
 | --- | --- | --- |
 | **Many small files from one process** | Creating 5,000: 2.29 s, **5.5×** the sandbox's disk; `rm -r` of them: 0.72 s, **6.3×**. A process per file: 1.1× | About 60 µs for each FUSE request inside gVisor, six per file created; no daemon inside gVisor removes it (plan N1, not chosen) |
-| **A large write** | 100 MiB with `fsync`: 3.79 s, **2.0×** through the relay (0.58 s direct, before write-behind); 500 MiB: 1.4× | The bytes cross the link at its rate before the command's exit is reported |
-| **A first read** | Re-reading 100 MiB just written: 41 MB/s through the relay, 0.38 s direct | A miss waits for its bytes at the link's rate; later reads are from the daemon's cache |
+| **A large write** | 100 MiB with `fsync` on production, through the relay to a self-hosted runner: 16.2 s, **6.8×** (in the lab, direct, before write-behind: 0.58 s); 500 MiB in the lab: 1.4× | The bytes cross the link at its rate before the command's exit is reported |
+| **A first read** | On production, 100 MiB just written was re-read from the daemon's cache at 470 to 890 MB/s | A miss waits for its bytes at the link's rate; later reads are from the daemon's cache |
 | **Changes are behind** | A command's exit is reported after its changes are on the runner, and a runner refusal is reported in the command's output, not to the call | Write-behind (§6.4.7) |
 
 B1c's figures under F6 (§6.8.3), which these replace: 364 s for 5,000 small files and 25.3 s for 500 MB from a Cloud
@@ -2245,9 +2254,10 @@ same constants, and `docs/agent-tools-guide.md`). In the guide's own layout, say
 > outputs on the sandbox's volume.
 >
 > **How fast it is.** In the lab, through the relay, 5,000 small files from one process took about 2.3 s against
-> 0.4 s on the sandbox's disk, deleting them 0.7 s, and 100 MiB written with `fsync` about 3.8 s against 1.9 s. On the
-> direct path a Cloud runner can use, a request takes under 0.5 ms instead of about 13 ms. A first read waits for its
-> bytes at the link's rate; later reads are served from memory.
+> 0.4 s on the sandbox's disk, and deleting them 0.7 s. On production, through the relay to a self-hosted runner,
+> 100 MiB written with `fsync` took about 16 s against 2.4 s. On production, a file just written was re-read at
+> 470 MB/s or more. In the lab, on the direct path a Cloud runner can use, a request took under 0.5 ms instead of
+> about 13 ms. A first read waits for its bytes at the link's rate; later reads are served from memory.
 >
 > **Changes are written behind.** A create, write, rename or delete is answered once the sandbox has queued it, and
 > reaches the runner behind it. The sandbox refuses at once what it can tell the runner would refuse. The mounting
@@ -2286,9 +2296,9 @@ same constants, and `docs/agent-tools-guide.md`). In the guide's own layout, say
 > refused. The engine's configuration, git hooks, hook managers' files and CI files are read-only, and nested
 > repositories are not shown.
 
-The figures are §6.8.6's, rounded. If the project's benchmarks on the cluster (idle and loaded) differ from them by
-more than half, the guide's figures change to the cluster's; S22's sentence ("seconds", "about twice") is worded to
-stand either way.
+The figures are §6.8.6's, rounded. Where the project's benchmarks on the cluster (idle and loaded) differ from one by
+more than half, the guide quotes the cluster's, as it does for the 100 MiB write and the re-read; S22's sentence
+("seconds", "about twice") is worded to stand either way.
 
 ### 6.13 The direct path: a Cloud runner straight to the sandbox (T1)
 

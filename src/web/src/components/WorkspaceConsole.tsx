@@ -8,6 +8,7 @@ import { useFollowFirstSessionProvider, useManagedRunner } from '../lib/managedR
 import { GuestSessionView, guestSessionQuery } from '../pages/GuestSessionPage';
 import { sessionQuery } from '../lib/queries';
 import { firstOpenableWorkspace } from '../lib/workspaceOrder';
+import { BareView, FlushView } from './AppShell';
 import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 import { Spinner } from './ui/Spinner';
@@ -139,34 +140,50 @@ export function WorkspaceConsole() {
       ? managed
       : null;
 
+  if (asGuest && selectedSessionId) {
+    return (
+      <FlushView>
+        <GuestSessionView sessionId={selectedSessionId} />
+      </FlushView>
+    );
+  }
+  if (askingGuestDoor) {
+    return (
+      <FlushView>
+        <div style={{ padding: 48, textAlign: 'center' }}>
+          <Spinner />
+        </div>
+      </FlushView>
+    );
+  }
+  if (sessionNotFound || retiredLanding) {
+    return (
+      <FlushView>
+        <Result
+          status="404"
+          title="Session not found"
+          subTitle={retiredLanding ? "This landing view has been retired." : "This session doesn't exist or has been deleted."}
+          extra={
+            <Button variant="primary" onClick={() => navigate('/')}>
+              Go home
+            </Button>
+          }
+        />
+      </FlushView>
+    );
+  }
+  if (viewRunner) {
+    return (
+      <BareView>
+        <WorkspaceView runner={viewRunner} managed={consoleManaged} fleet={runners.data} />
+      </BareView>
+    );
+  }
   return (
-    <main className="app-main">
-      <div className="app-view">
-        {asGuest && selectedSessionId ? (
-          <GuestSessionView sessionId={selectedSessionId} />
-        ) : askingGuestDoor ? (
-          <div style={{ padding: 48, textAlign: 'center' }}>
-            <Spinner />
-          </div>
-        ) : sessionNotFound || retiredLanding ? (
-          <Result
-            status="404"
-            title="Session not found"
-            subTitle={retiredLanding ? "This landing view has been retired." : "This session doesn't exist or has been deleted."}
-            extra={
-              <Button variant="primary" onClick={() => navigate('/')}>
-                Go home
-              </Button>
-            }
-          />
-        ) : viewRunner ? (
-          <WorkspaceView runner={viewRunner} managed={consoleManaged} fleet={runners.data} />
-        ) : (
-          <div style={{ padding: 48, textAlign: 'center' }}>
-            <Spinner />
-          </div>
-        )}
+    <FlushView>
+      <div style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner />
       </div>
-    </main>
+    </FlushView>
   );
 }

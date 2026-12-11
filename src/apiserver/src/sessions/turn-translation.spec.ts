@@ -5,6 +5,7 @@ import { TRANSLATION_TIMEOUT_MS } from '@orbit/shared';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { SessionsService } from './sessions.service';
 import {
+  dropAddedBold,
   onTranslationAvailabilityChange,
   protectVerbatim,
   resetTranslationBreaker,
@@ -1186,4 +1187,16 @@ test('while open, a held message stores UNAVAILABLE at once and a card answer is
   assert.equal(turn.translationState, 'DONE');
   assert.equal(calls.n, 1);
   assert.equal(translationUnavailableUntil(), null);
+});
+
+test('translate drops bold markers the translator added to a label that had none', async () => {
+  stubDeepSeek(['**加粗选项标签**']);
+  assert.equal(await translate('Bold option labels', 'en', 'zh-Hans'), '加粗选项标签');
+});
+
+test('dropAddedBold keeps bold that the source had, and code spans untouched', async () => {
+  assert.equal(dropAddedBold('Run **now**', '**立即**运行'), '**立即**运行');
+  assert.equal(dropAddedBold('Use x', '使用 **x**'), '使用 x');
+  stubDeepSeek(['运行 \u27e60\u27e7']);
+  assert.equal(await translate('Run `a**b`', 'en', 'zh-Hans'), '运行 `a**b`');
 });

@@ -1388,8 +1388,8 @@ public enum RunnerPageFormat {
 
     /// The machine a new runner is installed on.
     public enum Platform: String, CaseIterable, Identifiable, Sendable {
-        case macOS
         case linux
+        case macOS
         case windows
 
         public var id: String { rawValue }
