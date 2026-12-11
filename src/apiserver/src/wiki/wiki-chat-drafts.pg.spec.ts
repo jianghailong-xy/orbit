@@ -262,12 +262,12 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
     sessionId, name: 'WebFetch', toolUseId: `web-${randomUUID()}`, input: { url: 'https://example.com/leases' }, result: false,
   });
 
-  /** Six ops, one of each kind a chat drafts: add, amend, reinforce, challenge, retire, and a principle's add. */
+  /** Six ops, one of each kind a chat drafts: add, amend, reinforce, supersede, retire, and a principle's add. */
   const sixOps = () => [
     { op: 'add', entry: { kind: 'concept', title: 'Lease length on main', summary: 'A turn lease lasts two minutes on main.', fields: { definition: 'Two minutes.', boundaries: 'Turn leases only.' } }, sources: [source] },
     { op: 'amend', entryId: pub(E_CONV), baseRevision: 1, changes: { summary: 'A runner holds a turn for two minutes now.' }, sources: [source] },
     { op: 'reinforce', entryId: pub(E_REIN), sources: [source] },
-    { op: 'challenge', entryId: pub(E_CHAL), reason: 'The owner says a steer no longer joins the running turn.' },
+    { op: 'supersede', entryId: pub(E_CHAL), baseRevision: 1, entry: { kind: 'concept', title: 'Steer delivery after leases', summary: 'A steer waits for the running turn to settle.', fields: { definition: 'Queued until the running turn settles.', boundaries: 'Applies to active turns.' } }, sources: [source] },
     { op: 'retire', entryId: pub(E_RET), baseRevision: 1, reason: 'The inbox has not been polled since leases.' },
     { op: 'add', entry: { kind: 'principle', title: 'The owner words what the wiki holds', summary: 'What the owner says in a chat is first-hand.', fields: { statement: 'Owner words are first-hand.', rationale: 'They were said by the owner.' } }, sources: [source] },
   ];
@@ -373,9 +373,8 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
   });
 
   // ── 4 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-  let challengeOp = '';
   let applyChangeset = '';
-  await t.test('4. Apply records one changeset of the chat and accepts it — confirmed, a principle the owner\'s, no verification — and queues its rewrite', async () => {
+  await t.test('4. Apply records one changeset of the chat and settles it in one press — confirmed, a principle the owner\'s, no verification — and queues its rewrite', async () => {
     // Automatic, the mode that would otherwise verify every op: a card is no op of the mode.
     await setMode('automatic');
     const before = await writes();
@@ -385,17 +384,16 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
     const applied = await press(cards.manual!, 'apply');
     assert.equal(applied.status, 200, applied.text);
     const view = withoutTwins(applied.json.draft) as Record<string, any>;
-    assert.deepEqual([view.state, view.decision, view.undoable], ['applied', 'applied', false], 'applied; a card with a retire is not undoable');
+    assert.deepEqual([view.state, view.decision, view.undoable], ['applied', 'applied', false], 'applied; a card with a retire/supersede is not undoable');
     applyChangeset = toUuid(view.changesetId);
     const changeset = (await sql.query(`SELECT * FROM "wiki_changeset" WHERE "id" = $1::uuid`, [applyChangeset])).rows[0];
     assert.deepEqual([changeset.origin, changeset.session_id, changeset.idempotency_key, changeset.status],
-      ['agent', chats.manual, `wiki-chat:${cards.manual}`, 'pending'], "origin agent, the chat its session; open while the challenge waits");
+      ['agent', chats.manual, `wiki-chat:${cards.manual}`, 'settled'], "origin agent, the chat its session; settled in one press");
     const ops = (await sql.query(`SELECT * FROM "wiki_changeset_op" WHERE "changeset_id" = $1::uuid ORDER BY "seq"`, [applyChangeset])).rows;
     assert.deepEqual(ops.map((op) => [op.op, op.decision, op.applied_by_mode, op.spot_check]), [
       ['add', 'accepted', null, false], ['amend', 'accepted', null, false], ['reinforce', 'accepted', null, false],
-      ['challenge', 'pending', null, false], ['retire', 'accepted', null, false], ['add', 'accepted', null, false],
-    ], 'every op accepted by the owner, the challenge waiting in Review; nothing by the mode, no spot check, nothing verifying');
-    challengeOp = ops[3].id;
+      ['supersede', 'accepted', null, false], ['retire', 'accepted', null, false], ['add', 'accepted', null, false],
+    ], 'every op accepted by the owner and settled in one press; nothing by the mode, no spot check, nothing verifying');
     const added = await entryRow(ops[0].result_entry_id);
     assert.deepEqual([added.status, added.trust], ['active', 'confirmed'], 'an add is confirmed');
     const principle = await entryRow(ops[5].result_entry_id);
@@ -407,19 +405,15 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
     assert.equal(reinforced.trust, 'owner', "a reinforce leaves the entry's trust as it found it");
     assert.equal(await count(`SELECT count(*)::int AS n FROM "wiki_source" s JOIN "wiki_entry_revision" r ON r."id" = s."revision_id" WHERE r."entry_id" = $1::uuid`, [E_REIN]),
       reinSources + 1, 'and adds its source');
-    const challenged = await entryRow(E_CHAL);
-    assert.deepEqual([challenged.challenged, challenged.trust, challenged.status], [true, 'owner', 'active'], 'the challenge flags the entry, and confirms nothing');
+    const superseded = await entryRow(E_CHAL);
+    const successor = await entryRow(ops[3].result_entry_id);
+    assert.equal(superseded.status, 'superseded', 'the supersede replaces the old entry');
+    assert.deepEqual([successor.status, successor.trust], ['active', 'confirmed'], 'its successor is active and confirmed');
     assert.equal((await entryRow(E_RET)).status, 'retired');
     const after = await writes();
     assert.equal(after.verifyJobs, before.verifyJobs, 'no verification, even in Automatic');
-    assert.equal((await spaceRow()).pendingOps, pendingBefore + 1, "the challenge counts in the space's waiting number");
-    const review = await api('GET', `/api/wiki/review?space=${pub(spaceId)}`, ownerToken);
-    assert.equal(review.status, 200, review.text);
-    assert.ok(JSON.stringify(review.json).includes(pub(challengeOp)), 'and waits in Review');
-    // The card reads as raised: its challenge op pending, its entry challenged, its trust untouched — not confirmed.
-    const challengeView = view.ops[3];
-    assert.deepEqual([challengeView.op, challengeView.decision, challengeView.entry.challenged, challengeView.entry.trust], ['challenge', 'pending', true, 'owner']);
-    assert.deepEqual(view.ops.map((op: { decision: string }) => op.decision), ['accepted', 'accepted', 'accepted', 'pending', 'accepted', 'accepted']);
+    assert.equal((await spaceRow()).pendingOps, pendingBefore, 'settling in one press adds nothing to Review');
+    assert.deepEqual(view.ops.map((op: { decision: string }) => op.decision), ['accepted', 'accepted', 'accepted', 'accepted', 'accepted', 'accepted']);
     // The rewrite: the card's two sections marked stale and queued as forced sections of a follow job at priority 1.
     const jobs = await followJobs();
     const job = jobs.find((one) => one.input.facts.some((fact) => fact.draftId === cards.manual));
@@ -441,10 +435,6 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
     const undo = await press(cards.manual!, 'undo');
     assert.equal(undo.status, 409, undo.text);
     assert.match(undo.json.message, /cannot be undone/u);
-    // Re-confirm in Review answers the challenge, and the flag goes.
-    const decided = await api('POST', `/api/wiki/changesets/${pub(applyChangeset)}/decide`, ownerToken, { decisions: [{ opId: pub(challengeOp), action: 'reconfirm' }] });
-    assert.equal(decided.status, 200, decided.text);
-    assert.equal((await entryRow(E_CHAL)).challenged, false, 'Re-confirm clears it');
   });
 
   // ── 5 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -618,19 +608,49 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
   });
 
   // ── 9 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-  await t.test("9. a wiki_note's corrects in a chat drafts its challenge as a card; the note is kept as anywhere", async () => {
+  await t.test("9. draftChatOps rejects op='challenge' with WIKI_SCHEMA advising retire, amend, or supersede directly (and wiki_note keeps the note)", async () => {
     const chat = await newChat(null);
     const before = await writes();
-    const noted = await api('POST', '/api/runner/wiki/notes', hpc.token, { text: 'The steer waits for the running turn now.', corrects: pub(E_CHAL) }, asSession(chat));
+    // Standalone op='challenge' in wiki_propose is refused WIKI_SCHEMA with guidance and creates no card.
+    const solo = await propose(chat, {
+      ops: [{ op: 'challenge', entryId: pub(E_REIN), reason: 'This entry is outdated.' }],
+      rationale: 'challenge in chat',
+      idempotencyKey: `chal-solo-${RUN}`,
+    });
+    assert.equal(solo.status, 400, solo.text);
+    assert.equal(solo.json.ops[0].status, 'refused');
+    assert.equal(solo.json.ops[0].reasons[0].code, 'WIKI_SCHEMA');
+    assert.match(solo.json.ops[0].reasons[0].message, /retire, amend, or supersede/u);
+    assert.equal(await count(`SELECT count(*)::int AS n FROM "wiki_chat_draft" WHERE "session_id" = $1::uuid`, [chat]), 0, 'no card created for rejected challenge');
+
+    // Mixed with a valid op: the valid op is drafted while op='challenge' is refused WIKI_SCHEMA.
+    const mixed = await propose(chat, {
+      ops: [
+        { op: 'reinforce', entryId: pub(E_REIN), sources: [source] },
+        { op: 'challenge', entryId: pub(E_REIN), reason: 'Also tried to challenge.' },
+      ],
+      rationale: 'mixed ops in chat',
+      idempotencyKey: `chal-mixed-${RUN}`,
+    });
+    assert.equal(mixed.status, 200, mixed.text);
+    assert.equal(mixed.json.status, 'draft');
+    assert.equal(mixed.json.ops[0].status, 'draft');
+    assert.equal(mixed.json.ops[1].status, 'refused');
+    assert.equal(mixed.json.ops[1].reasons[0].code, 'WIKI_SCHEMA');
+    assert.match(mixed.json.ops[1].reasons[0].message, /retire, amend, or supersede/u);
+    const mixedRow = await draftRow(toUuid(mixed.json.draftId));
+    assert.deepEqual(mixedRow.ops.map((o: { op: string }) => o.op), ['reinforce'], 'only the non-challenge op is kept on the card');
+
+    // wiki_note with corrects in a chat refuses the challenge WIKI_SCHEMA while still keeping the note.
+    const noted = await api('POST', '/api/runner/wiki/notes', hpc.token, { text: 'The steer waits for the running turn now.', corrects: pub(E_REIN) }, asSession(chat));
     assert.equal(noted.status, 200, noted.text);
     assert.equal(noted.json.noted, true);
-    assert.equal(noted.json.challenged.status, 'draft');
-    const id = toUuid(noted.json.challenged.draftId);
-    const row = await draftRow(id);
-    assert.deepEqual([row.kind, row.ops[0].op, row.session_id], ['entry', 'challenge', chat]);
+    assert.equal(noted.json.challenged.status, 'refused');
+    assert.equal(noted.json.challenged.reasons[0].code, 'WIKI_SCHEMA');
+    assert.match(noted.json.challenged.reasons[0].message, /retire, amend, or supersede/u);
     const after = await writes();
     assert.deepEqual({ ...after }, { ...before }, 'no op filed, and the entry not flagged');
-    assert.equal((await entryRow(E_CHAL)).challenged, false);
+    assert.equal((await entryRow(E_REIN)).challenged, false);
     assert.equal(await count(`SELECT count(*)::int AS n FROM "wiki_note" WHERE "session_id" = $1::uuid`, [chat]), 1, 'the note is kept');
     // A note without corrects is what it was.
     const plain = await api('POST', '/api/runner/wiki/notes', hpc.token, { text: 'Leases moved to two minutes in the runner.' }, asSession(chat));
@@ -863,7 +883,7 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
     const first = await notes(chats.manual!);
     assert.ok(first?.startsWith('And what about the steer?\n\n<orbit_wiki_drafts applied="1" edited="0" discarded="0" undone="0" rewritten="0" settled="0">'), String(first));
     assert.match(first!, new RegExp(`- ${pub(cards.manual!)} 6 changes: applied by the owner\\. It wrote entry `, 'u'));
-    assert.match(first!, /\(challenge, challenged, waiting for the owner in Review\)|\(challenge, owner\)/u);
+    assert.match(first!, /\(supersede, confirmed\)/u);
     assert.match(first!, /Rewrite: Wiki updated · 1\.1 §3 — reads the same · 1\.1 §2 — 1 sentence\./u);
     assert.notEqual((await draftRow(cards.manual!)).told_at, null);
     assert.equal(await notes(chats.manual!), 'And what about the steer?', 'told once: the next message carries nothing');
@@ -882,7 +902,7 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
   await t.test('12. a card of a chat that ended reads Not applied, and nothing presses it', async () => {
     const chat = await newChat(null);
     const drafted = await propose(chat, {
-      ops: [{ op: 'challenge', entryId: pub(E_REIN), reason: 'The owner doubts it.' }], rationale: 'r', idempotencyKey: `ended-${RUN}`,
+      ops: [{ op: 'reinforce', entryId: pub(E_REIN), sources: [source] }], rationale: 'r', idempotencyKey: `ended-${RUN}`,
     });
     const id = toUuid(drafted.json.draftId);
     await sql.query(`UPDATE "session" SET "turn_state" = NULL, "finished_at" = COALESCE("finished_at", now()) WHERE "id" = $1::uuid`, [chat]);

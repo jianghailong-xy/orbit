@@ -3954,7 +3954,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // rows) and installs partial unique index `project_landing_candidate_active_serial_key` on
       // `(project_id, serial_key)` for non-terminal states. No task, preserved relation, trigger,
       // function, or DONE fence is named or written.
-      '2274_landing_candidate_single_active'],
+      '2274_landing_candidate_single_active',
+      // 2275 (renumbered from the branch's 2274, which main claimed) widens three CHECK constraints on
+      // `wiki_changeset_op` (0311 applied_by_mode_op_chk, 0312 verification_op_chk, 0488
+      // answers_challenge_op_chk) to admit `retire` and `supersede`; catalog-only, idempotent DROP IF
+      // EXISTS + ADD CONSTRAINT, no row written, and no preserved relation, trigger, function, or DONE
+      // fence is named.
+      '2275_wiki_reversible_lifecycle_checks'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

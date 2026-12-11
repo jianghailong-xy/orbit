@@ -529,8 +529,12 @@ describe('a challenge', () => {
       shared.challenge.after.retire,
     ]);
     expect(shared.challenge.after.label).toBe('After');
-    expect(shared.challenge.after.retire).toContain('This cannot be undone.');
+    expect(shared.challenge.after.retire).not.toContain('This cannot be undone.');
     expect(WIKI_RETIRE_NOTE).toBe(shared.challenge.retireNote);
+    expect(WIKI_RETIRE_NOTE).not.toContain('This cannot be undone.');
+    expect(wikiRevertBody({ revertAdds: 0, revertAmends: 0, revertRetires: 2, revertSupersedes: 1 })).toBe(
+      'The 3 changes it applied are undone: 2 retired entries are restored and 1 superseded entry is restored. Restored entries return as unreviewed.',
+    );
     expect(WIKI_CHALLENGE_WAITS).toBe(shared.challenge.waits);
     expect(WIKI_CHALLENGED).toBe(shared.challenge.challenged);
     expect(WIKI_AMEND_NOTE).toBe(shared.challenge.amendNote);
