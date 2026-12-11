@@ -19,16 +19,16 @@ func TestOrphanSyncRefSweep(t *testing.T) {
 	mustGit(t, dir, "commit", "--allow-empty", "-m", "A new tip")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/runner/workspaces/workspace/sync-refs/session/stale":
+		case "/api/runner/workspaces/workspace/sync-refs/session/stale":
 			_, _ = w.Write([]byte(`{"eligible":true}`))
-		case "/runner/workspaces/workspace/sync-refs/session/changed":
+		case "/api/runner/workspaces/workspace/sync-refs/session/changed":
 			if _, err := git(dir, "push", "origin", "HEAD:"+prefix+"changed"); err != nil {
 				t.Error(err)
 			}
 			_, _ = w.Write([]byte(`{"eligible":true}`))
-		case "/runner/workspaces/workspace/sync-refs/session/live":
+		case "/api/runner/workspaces/workspace/sync-refs/session/live":
 			_, _ = w.Write([]byte(`{"eligible":false}`))
-		case "/runner/workspaces/workspace/sync-refs/session/unknown":
+		case "/api/runner/workspaces/workspace/sync-refs/session/unknown":
 			w.WriteHeader(http.StatusServiceUnavailable)
 		default:
 			t.Errorf("unexpected eligibility request: %s", r.URL.Path)

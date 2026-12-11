@@ -282,7 +282,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     const e = await githubEstate();
     const mac = await machine(e.ownerId, 'sweep-mac', { capabilities: [...e.sync, 'os:darwin'] });
     await e.attach(mac, 1);
-    const { runId } = await subagents.openSubagentRun(e.host, e.sessionId, create({ needs: ['os:darwin'] }));
+    const { runId } = await subagents.openSubagentRun(e.host, e.sessionId, create({ toolUseId: 'sweep', needs: ['os:darwin'] }));
     const check = (runner = e.host, workspace = e.workspaceId, session = e.sessionId, run = runId) =>
       subagents.syncRefSweepEligibility(runner, workspace, session, run);
     const endedAt = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
