@@ -2403,7 +2403,7 @@ export class SessionsService {
    */
   async githubWorkspaceFor(
     ownerId: string,
-    runner: { id: string; reposRoot: string | null; capabilities: string[]; capabilitiesReportedAt: Date | null },
+    runner: { id: string; reposRoot: string | null; capabilities: string[]; capabilitiesReportedAt: Date | null; managedRunner?: { id: string } | null },
     ask: NewWorkspaceGithubAsk,
   ): Promise<NewWorkspaceTarget> {
     if (!this.githubConnections) {
@@ -2418,7 +2418,7 @@ export class SessionsService {
     }
     const capabilities = runner.capabilitiesReportedAt ? runner.capabilities : [];
     const clones = capabilities.includes(CLONE_WORKDIR_CAPABILITY);
-    const cloneRoot = cloneRootFor({ reposRoot: runner.reposRoot, capabilities });
+    const cloneRoot = cloneRootFor({ reposRoot: runner.reposRoot, capabilities, managed: !!runner.managedRunner });
     if (cloneRoot === null) {
       throw new ConflictException({
         code: 'CLONE_UNSUPPORTED',

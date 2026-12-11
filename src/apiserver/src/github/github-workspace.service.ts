@@ -267,23 +267,26 @@ export class GithubWorkspaceService {
     });
     if (!workspace) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of yours by that id.' });
     const retried = { cloneState: 'PENDING', cloneError: null, cloneStartedAt: null, cloneFinishedAt: null };
-    // On the mirror machine's row, mirrored back onto the workspace (§3.3); a workspace with no machine left keeps its
-    // legacy columns only.
-    const count = await withTransactionRetry(this.prisma, async (tx) => {
+    // Retry the first failed checkout by priority. A legacy workspace without machine rows keeps its own clone state.
+    const retriedRunner = await withTransactionRetry(this.prisma, async (tx) => {
       await reconcileMachineFromWorkspace(tx, workspace.id);
-      const machine = await mirrorMachine(tx, workspace.id);
+      const machine = await tx.workspaceMachine.findFirst({
+        where: { workspaceId, deletedAt: null, cloneState: 'FAILED' },
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      }) ?? await mirrorMachine(tx, workspace.id);
       if (!machine) {
-        return (await tx.workspace.updateMany({ where: { id: workspace.id, ownerId, deletedAt: null, cloneState: 'FAILED' }, data: retried })).count;
+        const written = await tx.workspace.updateMany({ where: { id: workspace.id, ownerId, deletedAt: null, cloneState: 'FAILED' }, data: retried });
+        return written.count ? workspace.runnerId : undefined;
       }
       const written = (await tx.workspaceMachine.updateMany({ where: { id: machine.id, cloneState: 'FAILED' }, data: retried })).count;
       if (written > 0) await mirrorOntoWorkspace(tx, workspace.id);
-      return written;
+      return written ? machine.runnerId : undefined;
     }, loggedRetry(this.log, 'githubWorkspace.retryClone'));
-    if (count === 0) {
+    if (retriedRunner === undefined) {
       throw new ConflictException({ code: 'CLONE_NOT_FAILED', message: 'Only a clone that failed can be retried.' });
     }
-    if (workspace.runnerId) this.realtime.markRunnerChanged(workspace.runnerId);
-    await this.announce(ownerId, workspace.id, 'PENDING', null);
+    if (retriedRunner) this.realtime.markRunnerChanged(retriedRunner);
+    if (retriedRunner === workspace.runnerId) await this.announce(ownerId, workspace.id, 'PENDING', null);
     return { id: workspace.id, cloneState: 'PENDING' };
   }
 

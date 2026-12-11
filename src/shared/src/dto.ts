@@ -1566,8 +1566,9 @@ export const CLONE_WORKDIR_HOME_CAPABILITY = 'clone-workdir/v2';
  *  (new-folder-root.fixture.json `clones`): its home on a runner that declares CLONE_WORKDIR_HOME_CAPABILITY, its
  *  reposRoot on an older one; null on a runner that does not clone or has not reported its reposRoot. `capabilities` is
  *  what it has reported ([] before it reports). */
-export function cloneRootFor(runner: { reposRoot?: string | null; capabilities?: readonly string[] | null }): string | null {
+export function cloneRootFor(runner: { managed?: boolean; reposRoot?: string | null; capabilities?: readonly string[] | null }): string | null {
   const reposRoot = runner.reposRoot?.trim() ?? '';
+  if (runner.managed && (!reposRoot || !runner.capabilities?.length)) return MANAGED_RUNNER_HOME;
   if (!reposRoot || !runner.capabilities?.includes(CLONE_WORKDIR_CAPABILITY)) return null;
   return runner.capabilities.includes(CLONE_WORKDIR_HOME_CAPABILITY) ? homeOfReposRoot(reposRoot) : trimReposRoot(reposRoot);
 }

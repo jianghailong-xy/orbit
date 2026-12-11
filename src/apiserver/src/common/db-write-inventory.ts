@@ -3108,9 +3108,20 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   // ── Workspace machine pool dual-write (P0 / T2, docs/workspace-machines-design.md §3.3). Every writer of the legacy
   //    runner / workDir / clone / probe columns writes the mirror machine row in the same transaction.
   {
+    at: 'workspaces/workspace-machines.service.ts#mutate',
+    shape: 'TX_RETRIED',
+    locks: 'Owner-visible workspace FOR UPDATE, then active machine rows in id order during mirror reconciliation.',
+    identity: 'Workspace id and requested machine ids. Pool membership is checked under the workspace lock.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Reloads the pool and validates membership and state on each attempt.',
+    effects: 'Runner notifications follow commit.',
+    answer: 'Typed 503 after retry exhaustion.',
+  },
+  {
     at: 'workspaces/workspaces.service.ts#create',
     shape: 'TX_RETRIED',
-    locks: 'The workspace INSERT (rank 15; its foreign keys take the user and the runner FOR KEY SHARE), then reconcileMachineFromWorkspace: that new row FOR UPDATE, then the one workspace_machine INSERT at position 0 (rank 18; its composite foreign keys take the workspace and the runner FOR KEY SHARE). Ranks only rise, under rows nothing else can see yet.',
+    locks: 'The workspace INSERT (rank 15; its foreign keys take the user and the runner FOR KEY SHARE), then reconcileMachineFromWorkspace: that new row FOR UPDATE, then the selected workspace_machine INSERTs in priority order (rank 18; its composite foreign keys take the workspace and the runner FOR KEY SHARE). Ranks only rise, under rows nothing else can see yet.',
     identity: 'None beyond the request: POST /workspaces carries no idempotency key, so a request sent twice makes two workspaces, as it always did. One attempt that is re-run makes one: the aborted attempt wrote nothing.',
     isolation: '',
     attempts: 4,
@@ -3143,7 +3154,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'github/github-workspace.service.ts#retryClone',
     shape: 'TX_RETRIED',
-    locks: "POST /workspaces/:id/clone/retry (§5.3), after the workspace is read by (id, the caller, not deleted): reconcileMachineFromWorkspace (the workspace FOR UPDATE, rank 15, then its active workspace_machine rows FOR UPDATE in id order, rank 18), then one UPDATE of the mirror machine row predicated on clone_state = 'FAILED' that moves it to PENDING and clears clone_error and both clone times, then mirrorOntoWorkspace's UPDATE of the held workspace row. A workspace with no machine left has the same compare-and-set on its own row instead.",
+    locks: "POST /workspaces/:id/clone/retry (§5.3), after the workspace is read by (id, the caller, not deleted): reconcileMachineFromWorkspace (the workspace FOR UPDATE, rank 15, then its active workspace_machine rows FOR UPDATE in id order, rank 18), then one UPDATE of the first failed machine by priority predicated on clone_state = 'FAILED' that moves it to PENDING and clears clone_error and both clone times, then mirrorOntoWorkspace's UPDATE of the held workspace row. A workspace with no machine left has the same compare-and-set on its own row instead.",
     identity: 'The workspace id. Two Retries at once move it once: the second matches no FAILED row.',
     isolation: '',
     attempts: 4,
@@ -4177,6 +4188,11 @@ export interface TransactionParticipant {
  * silently.
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
+  { at: 'workspaces/workspace-machines.service.ts#attachMachine', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the attach operation and mirror refresh.' },
+  { at: 'workspaces/workspace-machines.service.ts#patchMachine', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the patch operation and mirror refresh.' },
+  { at: 'workspaces/workspace-machines.service.ts#reorderMachines', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the reorder operation and mirror refresh.' },
+  { at: 'workspaces/workspace-machines.service.ts#detachMachine', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the detach operation and mirror refresh.' },
+  { at: 'workspaces/workspace-machines.service.ts#retryMachine', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the retry operation and mirror refresh.' },
   { at: 'workspaces/workspace-machine.ts#reconcileMachineFromWorkspace', under: "workspaces.create, workspaces.update, sessions.createInNewWorkspace, driveChat.cloudWorkspace, githubWorkspace.applyCloneReports and retryClone, and workspaceMachine.reconcileMachineDrift (docs/workspace-machines-design.md §3.3): the workspace row FOR UPDATE (rank 15), its active workspace_machine rows FOR UPDATE in id order (rank 18), then at most an UPDATE of the mirror row's differing columns, a soft delete of a mirror on another runner, and an UPDATE or INSERT of the row on the workspace's runner at the mirror's position (its composite foreign keys take the workspace and the runner FOR KEY SHARE)" },
   { at: 'workspaces/workspace-machine.ts#mirrorOntoWorkspace', under: "githubWorkspace.applyCloneReports and retryClone, and workspaceMachine.reconcileMachineDrift, after the machine row is written and with the workspace row already held FOR UPDATE: a read of the mirror machine and one UPDATE of the workspace's differing legacy columns, or nothing" },
   { at: 'projects/landing-session.ts#openCandidateLanding', under: 'projects/landing-candidate.service.ts#createCandidate: one project_landing INSERT (rank 60) with subject CANDIDATE and pre-generated container sessionId' },
