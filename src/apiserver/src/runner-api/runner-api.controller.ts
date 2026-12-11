@@ -1873,8 +1873,9 @@ export class RunnerApiController {
   @Inject(LandingCandidateService)
   private readonly landingCandidates?: LandingCandidateService;
 
+  @Optional()
   @Inject(CreateRequestReceipts)
-  private readonly createReceipts!: CreateRequestReceipts;
+  private readonly createReceipts?: CreateRequestReceipts;
 
   private readonly files: FilesService;
 
@@ -7267,8 +7268,8 @@ export class RunnerApiController {
     let replayMessage: string | null = null;
     if (context && !refused && !conditionRun) {
       const current = context.coordinatorForProject;
-      if (dto.acceptsNewCoordinator === true && current && !projectInput?.workspaceId && projectInput?.newCoordinator !== true) {
-        const replay = await this.createReceipts.completedAnswerFor(session.ownerId, 'PROJECT_CREATE',
+      if (dto.acceptsNewCoordinator === true && current?.id && !projectInput?.workspaceId && projectInput?.newCoordinator !== true) {
+        const replay = await this.createReceipts?.completedAnswerFor(session.ownerId, 'PROJECT_CREATE',
           { sessionId, dto: projectCreatePayload(projectInput) }, uuidToBase62(current.id));
         if (!replay) throw new ConflictException({
           code: 'ALREADY_COORDINATING', coordinatingProject: { ...current, id: uuidToBase62(current.id) },
@@ -7336,8 +7337,9 @@ export class RunnerApiController {
         checkOnly ? { ...(dto.input as object), orbitScheduleCheckOnly: true } : dto.input, { runnerId: runner.id, sessionId },
         dto.acceptsStartAfterCreate === true, context && {
           mode: projectInput?.newCoordinator === true ? 'new' : 'bind',
-          currentProject: context.coordinatorForProject && { ...context.coordinatorForProject, id: uuidToBase62(context.coordinatorForProject.id) },
-          workspace: context.workspace && { ...context.workspace, id: uuidToBase62(context.workspace.id) },
+          currentProject: context.coordinatorForProject?.id
+            ? { ...context.coordinatorForProject, id: uuidToBase62(context.coordinatorForProject.id) } : null,
+          workspace: context.workspace?.id ? { ...context.workspace, id: uuidToBase62(context.workspace.id) } : null,
           engine: await sessionEngine(this.prisma, session),
         }),
       // Empty is no id at all, as the lookup above reads it. Stored as '', the session's second such
