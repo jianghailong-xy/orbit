@@ -268,6 +268,17 @@ func TestDshAutoRoutineEscalation(t *testing.T) {
 		name, command, workdir string
 		want                   bool
 	}{
+		{name: "absolute brace branch", command: "cp {./a,/etc/evil}"},
+		{name: "empty brace branch", command: "cat {,/etc/passwd}"},
+		{name: "absolute first branch", command: "cat {/etc/passwd,a}"},
+		{name: "relative first branch", command: "cat {../secret,a}"},
+		{name: "absolute brace prefix", command: "cat /etc/{passwd,shadow}"},
+		{name: "relative brace prefix", command: "cat a/../../{secret,x}"},
+		{name: "parent assembled with suffix", command: "cat {.,..}/secret"},
+		{name: "nested brace list", command: "cat src/{a,{b,../../escape}}"},
+		{name: "brace range", command: "cat src/{1..3}"},
+		{name: "quoted format", command: `git log --format='{"h":"%h"}'`, want: true},
+		{name: "quoted repetition", command: "rg -n 'foo{1,3}'", want: true},
 		{name: "commit", command: "git add -A && git commit -q -m 'session work'", want: true},
 		{name: "commit in the workspace by absolute cd", command: "cd /w && git add -A && git commit -q -F - <<'EOF'\nfix(api): GET /admin/sign-in answers ~/.secret no more\n\nSee /root/orbit/.git/worktrees/x.\nEOF", want: true},
 		{name: "message from command substitution", command: "git commit -q -m \"$(cat <<'MSG'\nfeat: one\nMSG\n)\" && git log --oneline -1", want: true},

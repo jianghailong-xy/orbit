@@ -859,6 +859,7 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 		}
 
 		// Read a shell word token (possibly mixing quoted and unquoted segments).
+		braceDepth, braceStart := 0, 0
 		inWord = true
 		for i < n {
 			if skip := dshIsLineContinuation(text, i); skip > 0 {
@@ -956,6 +957,23 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 				continue
 			}
 			hasUnquoted = true
+			// Brace lists and ranges can assemble paths that are absent from the
+			// literal word. Require approval instead of expanding their branches.
+			switch ch {
+			case '{':
+				if braceDepth == 0 {
+					braceStart = valBuf.Len()
+				}
+				braceDepth++
+			case '}':
+				if braceDepth > 0 {
+					body := valBuf.String()[braceStart:]
+					if strings.Contains(body, ",") || strings.Contains(body, "..") {
+						return nil, false
+					}
+					braceDepth--
+				}
+			}
 			if runtime.GOOS != "windows" && ch == '\\' {
 				if i+1 >= n {
 					return nil, false
