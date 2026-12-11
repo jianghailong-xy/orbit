@@ -95,8 +95,9 @@ test('POST /sessions freeTrial: a free-model trial session, with consent asked o
   async function workspace(ownerId: string, runnerId: string, env: Record<string, string>): Promise<string> {
     const made = await db.workspace.create({
       data: { ownerId, runnerId, name: `free-trial-${RUN}-${(n += 1)}`, workDir: `/home/orbit/free-trial-${n}`, env },
-      select: { id: true },
+      select: { id: true, workDir: true },
     });
+    await db.workspaceMachine.create({ data: { workspaceId: made.id, ownerId, runnerId, workDir: made.workDir! } });
     return made.id;
   }
 
