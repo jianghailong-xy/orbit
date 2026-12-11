@@ -912,7 +912,8 @@ struct QuestionCard: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.blue.opacity(0.07), in: shape)
+        // Web's `--brand-tint` (#eaf1ff), light and dark.
+        .background(OrbitTokens.Palette.brandTint, in: shape)
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.blue) }
     }
