@@ -168,6 +168,8 @@ struct SettingsMacSwitch: View {
 struct SettingsMacTabs<Value: Hashable>: View {
     let tabs: [(value: Value, label: String, count: Int)]
     @Binding var selection: Value
+    /// With the web's line heights (Access tokens), the web's 14 px tabs 32 pt tall in a 36 pt track.
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
         HStack(spacing: 2) {
@@ -175,13 +177,14 @@ struct SettingsMacTabs<Value: Hashable>: View {
                 let on = tab.value == selection
                 Button { selection = tab.value } label: {
                     HStack(spacing: 6) {
-                        Text(tab.label).font(.orbitTableCell.weight(on ? .semibold : .regular))
+                        Text(tab.label).font((webLineHeights ? Font.orbitListTitle : .orbitTableCell).weight(on ? .semibold : .regular))
                         Text("\(tab.count)")
-                            .font(.orbitBadge.monospaced())
+                            .font(webLineHeights ? .orbitBadge.monospaced().weight(on ? .semibold : .regular) : .orbitBadge.monospaced())
                             .foregroundStyle(OrbitTokens.Palette.text3)
                     }
                     .foregroundStyle(on ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
-                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .padding(.horizontal, 12).padding(.vertical, webLineHeights ? 0 : 5)
+                    .frame(height: webLineHeights ? 32 : nil)
                     .background {
                         if on {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
