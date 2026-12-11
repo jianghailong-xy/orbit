@@ -540,7 +540,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
-| `PATCH` | `/api/session-folders/:id` | body `RenameSessionFolderDto`; path `id` | `SessionFoldersController.rename` |
+| `PATCH` | `/api/session-folders/:id` | body `UpdateSessionFolderDto`; path `id` | `SessionFoldersController.update` |
 | `GET` | `/api/session-requests/:id` | path `id` | `SessionRequestsController.get` |
 | `GET` | `/api/session-tags` | — | `SessionTagsController.list` |
 | `POST` | `/api/session-tags` | body `CreateSessionTagDto` | `SessionTagsController.create` |

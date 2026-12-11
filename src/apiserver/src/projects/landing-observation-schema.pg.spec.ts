@@ -782,7 +782,7 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
         // 2195 restates the open item's resolution CHECK (over 1110's) and `project_paused_shape`. Self-contained and
         // without BEGIN/COMMIT, so it is replayed as it ships.
         await sql.query(readFileSync(path.join(MIGRATIONS, '2195_retired_item_and_coordinator_ended_pause', 'migration.sql'), 'utf8'));
-        // 2227 widens `task_engine_check` to admit `'grok'`, and 2275 widens it to admit `'pi'`.
+        // 2227 widens `task_engine_check` to admit `'grok'`, and 2276 widens it to admit `'pi'`.
         await sql.query(`ALTER TABLE "task"
           DROP CONSTRAINT IF EXISTS "task_engine_check",
           ADD CONSTRAINT "task_engine_check" CHECK ("engine" IS NULL OR "engine" IN (

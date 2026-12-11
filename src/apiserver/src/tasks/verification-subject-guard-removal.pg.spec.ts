@@ -254,7 +254,7 @@ suite('(g) the core tables carry exactly the triggers the inventory registers, m
     + 'dropped the trigger that kept the stored word with the column, and 70 once 2227 added '
     + '`session_grok_runner_acquisition_guard` to `session`, which lets a Grok Build session be claimed only by a '
     + 'runner and a request that declare Grok, and 71 once 2246 added `session_schedule_chat_guard` to `session`, '
-    + 'which refuses a write that would make a session the Scheduled page chat or not, and 72 once 2275 added '
+    + 'which refuses a write that would make a session the Scheduled page chat or not, and 72 once 2276 added '
     + '`session_pi_runner_acquisition_guard` to `session`, which lets a PI session be claimed only by a runner and a '
     + 'request that declare PI');
   for (const [, trigger] of DROPPED_TRIGGERS) {

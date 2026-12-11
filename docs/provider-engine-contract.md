@@ -5,7 +5,7 @@
 **代码基线**：main `caea4729b`，下文的文件与行号都指这一版。兼容表只在 [`src/shared/src/providerEngines.ts`](../src/shared/src/providerEngines.ts) 实现一次，服务端直接调用，Swift/Kotlin 镜像。
 **第七个 engine**：项目「Cursor CLI 原生接入」的 P1（迁移 `0426_cursor_engine`）加入 `cursor`（Cursor CLI）。文档收尾任务（`34hJAyWIuEl2rXy6q9HlL`，2026-10-19）把本文列举 engine 的表和句子改成七个，
 Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的迁移，不涉及 `cursor`，没有改。Cursor 运行时本身见 [`docs/cursor-runtime-contract.md`](cursor-runtime-contract.md)。
-**第八、九个 engine**：迁移 `2227_grok_engine` 加入 `grok`（Grok Build）；项目「PI Engine Native Integration」的 P1（迁移 `2275_pi_engine`）加入 `pi`（PI，`@earendil-works/pi-coding-agent`）。PI 运行时契约见 [`docs/pi-runtime-contract.md`](pi-runtime-contract.md)。
+**第八、九个 engine**：迁移 `2227_grok_engine` 加入 `grok`（Grok Build）；项目「PI Engine Native Integration」的 P1（迁移 `2276_pi_engine`）加入 `pi`（PI，`@earendil-works/pi-coding-agent`）。PI 运行时契约见 [`docs/pi-runtime-contract.md`](pi-runtime-contract.md)。
 
 ## 0. 一页结论
 
@@ -31,7 +31,7 @@ Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的
 
 ### 1.1 `Session.engine`
 
-- 列：`session.engine TEXT NULL`，Prisma `engine String?`。约束 `session_engine_check`：`engine IS NULL OR engine IN ('claude','codex','kimi','antigravity','opencode','dsh','cursor','grok','pi')`（0414 建，0426 加入 `cursor`，2227 加入 `grok`，2275 加入 `pi`）。schema 里所有 provider/engine 列都是 TEXT，没有枚举类型，这一列也一样。
+- 列：`session.engine TEXT NULL`，Prisma `engine String?`。约束 `session_engine_check`：`engine IS NULL OR engine IN ('claude','codex','kimi','antigravity','opencode','dsh','cursor','grok','pi')`（0414 建，0426 加入 `cursor`，2227 加入 `grok`，2276 加入 `pi`）。schema 里所有 provider/engine 列都是 TEXT，没有枚举类型，这一列也一样。
 - 含义：产生（或即将产生）这个会话 `runtimeSessionId` 的 engine。新代码在 INSERT 时写入。
 - 不可改：`BEFORE UPDATE OF "engine"` 触发器 `session_engine_immutable` 在 `OLD.engine IS NOT NULL AND NEW.engine IS DISTINCT FROM OLD.engine` 时报 `check_violation`（约束名 `session_engine_immutable`）。从 NULL 写成某个值是允许的（回填、首次领取补写）。
 - 可空期间 NULL 只有两种来源：旧 API 副本写入的行（它不认识这一列），以及回填无法确定的行（§7.1 的 `UNRESOLVED`）。
@@ -68,7 +68,7 @@ Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的
 | 账号池 | `ProviderPool.slug` | false | 池的 engine | 自有池为 `claude` 或 `codex`，共享池为 `codex`（`provider_pool_engine_check`）；领取时选成员 |
 | key | `ModelProvider.slug` | false | 兼容表（§2） | 经别名解析到的 key，存 key 自己的 slug |
 | OpenCode 自身配置 | `opencode` | true | 仅 `opencode` | runner 上 OpenCode 自己的 provider 配置 |
-| PI 自身配置 | `pi` | true | 仅 `pi` | runner 本地 `~/.pi/agent` 配置（`PI_CODING_AGENT_DIR`），与 OpenCode 同构；2275 保留 `pi` 名字 |
+| PI 自身配置 | `pi` | true | 仅 `pi` | runner 本地 `~/.pi/agent` 配置（`PI_CODING_AGENT_DIR`），与 OpenCode 同构；2276 保留 `pi` 名字 |
 
 - 旧编码只在读取时兼容，新写入不再产生：
   - `provider='dsh' AND providerBuiltin`：engine `dsh`。今天这类会话派发时服务端不注入 key，只有工作区 env 里手写了 `ORBIT_DSH_API_KEY` 才能运行，否则在 runner 上以 `DSH_CREDENTIAL_MISSING` 失败。解耦后，工作区 env 里有这把 key 的照旧运行，凭据不变；没有的由该用户的默认 DeepSeek key 补上（§3.3）。
@@ -563,7 +563,7 @@ Orbit 把 key 写进 engine 进程的环境（§4.2）。agent 跑的命令是 e
 
 0426（Cursor 项目 P1）为 `cursor` 加了同类的第四个守卫 `guard_cursor_runner_acquisition`（触发器 `session_cursor_runner_acquisition_guard`）：
 `COALESCE(NEW.engine, NEW.provider) = 'cursor'` 的领取和续租，要求事务声明 `orbit.runner_supports_cursor = '1'`，而且 runner 持久化的心跳带 `provider:cursor`，否则 `RETURN NULL` 跳过。
-2227（Grok）和 2275（PI）沿用同一模式分别加入 `guard_grok_runner_acquisition`（`orbit.runner_supports_grok` + `provider:grok`）与 `guard_pi_runner_acquisition`（`orbit.runner_supports_pi` + `provider:pi`）。
+2227（Grok）和 2276（PI）沿用同一模式分别加入 `guard_grok_runner_acquisition`（`orbit.runner_supports_grok` + `provider:grok`）与 `guard_pi_runner_acquisition`（`orbit.runner_supports_pi` + `provider:pi`）。
 
 ### 5.6 领取 SQL 与辅助函数
 
