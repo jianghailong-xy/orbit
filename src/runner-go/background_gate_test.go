@@ -664,11 +664,12 @@ func TestBgGateAutoRoutineAcrossAllEngines(t *testing.T) {
 				}
 
 				wantAsk := eng.routineGated && tc.nonRout
-				cards := f.cards.cards()
 				if wantAsk {
 					if status.Status != bgStatusWaitingForOwner {
 						t.Fatalf("status = %q, want %q", status.Status, bgStatusWaitingForOwner)
 					}
+					awaitCondition(t, 10*time.Second, "no card was filed", func() bool { return len(f.cards.cards()) > 0 })
+					cards := f.cards.cards()
 					if len(cards) != 1 {
 						t.Fatalf("cards = %d, want 1", len(cards))
 					}
@@ -680,7 +681,7 @@ func TestBgGateAutoRoutineAcrossAllEngines(t *testing.T) {
 					if status.Status == bgStatusWaitingForOwner {
 						t.Fatalf("unexpectedly asked for owner approval: %+v", status)
 					}
-					if len(cards) != 0 {
+					if cards := f.cards.cards(); len(cards) != 0 {
 						t.Fatalf("unexpectedly filed %d card(s): %+v", len(cards), cards)
 					}
 				}
