@@ -6862,6 +6862,24 @@ button.toast--pill:focus-visible {
   margin-top: 5px;
 }
 /* What the sessions inside are doing, on the folder as the sidebar marks a Workspace: a dot while one runs. */
+.session-folder-pin {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #5856d6;
+  color: #fff;
+  font-size: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1.5px var(--row-bg, var(--bg-raised));
+}
+:root[data-theme='dark'] .session-folder-pin {
+  background: #5e5ce6;
+}
 .session-folder-activity {
   position: absolute;
   right: -3px;

@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 
 // A folder's name is judged after its surrounding whitespace is dropped, so "  Notes " is stored
@@ -13,6 +13,9 @@ export class CreateSessionFolderDto {
   @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(60) name!: string;
 }
 
-export class RenameSessionFolderDto {
-  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(60) name!: string;
+export class UpdateSessionFolderDto {
+  @IsOptional() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(60) name?: string;
+  @IsOptional() @IsBoolean() pinned?: boolean;
 }
+
+export { UpdateSessionFolderDto as RenameSessionFolderDto };
