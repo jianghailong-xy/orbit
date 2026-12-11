@@ -155,6 +155,14 @@ export interface ManagedDriveMountDelivery {
   remove(mapping: ManagedRunner, credential: ManagedCredential): Promise<void>;
 }
 
+/**
+ * Which pinned image an owner's instances are made from and measured against (docs/runner-beta-updates-design.md §3):
+ * `latest`, the one every instance is made from (Kubernetes: the profile's `runner.image`), or `stable`, the newest
+ * stable release's (`runner.stableImage`, the backend's `stableImage`), for an account without Beta updates. Where the
+ * backend pins no stable image, both are the one image.
+ */
+export type ManagedImageChannel = 'latest' | 'stable';
+
 /** A runner's instance, as found under its name. */
 export interface ManagedInstance {
   /** Its fixed name. Recorded as `podName`. */
@@ -188,15 +196,17 @@ export interface ManagedInstance {
   readonly exit: { readonly code: number | null; readonly outOfMemory: boolean; readonly storageFull?: boolean } | null;
   /** The image it was made from, when its host says and that is not the one this backend makes instances from
    *  now (Docker: the image ID against the profile's `runner.image`, which an upgrade moves on; Kubernetes: a Pod
-   *  container's image against the profile's `runner.image`). Absent otherwise. */
+   *  container's image against the profile's `runner.image`, or its `runner.stableImage` for the `stable` channel).
+   *  Absent otherwise. */
   readonly previousImage?: string;
   /** With `previousImage`: the source commit the image it is made from now was built from (its
    *  `org.opencontainers.image.revision` label; Docker: as the channel reports it, Kubernetes: the profile's
-   *  `runner.imageRevision`). Absent when the host or profile does not say. */
+   *  `runner.imageRevision`, or `runner.stableImageRevision`). Absent when the host or profile does not say. */
   readonly currentImageRevision?: string;
   /** The release that image was published for, which its runner reports as its version
    *  (its `org.opencontainers.image.version` label; Docker: as the channel reports it, Kubernetes: the profile's
-   *  `runner.imageVersion`). Absent for an image built from a checkout, and when the host or profile does not say. */
+   *  `runner.imageVersion`, or `runner.stableImageVersion`). Absent for an image built from a checkout, and when the
+   *  host or profile does not say. */
   readonly currentImageVersion?: string;
   /** True when this instance was created without the root volume-initialization step (Kubernetes: a Pod built
    *  without the `private-volume-directories` initContainer on an already-initialized volume). Used for
@@ -304,6 +314,13 @@ export interface ManagedRunnerBackend {
    * backend whose instances keep their image until they next sleep, or while that image is not known yet.
    */
   readonly rollImage?: string;
+  /**
+   * The image a `stable` channel's instances are made from and rolled onto, where the backend pins one besides
+   * `rollImage` (Kubernetes: the profile's `runner.stableImage`). Absent: every owner's instances are `rollImage`'s.
+   */
+  readonly stableImage?: string;
+  /** With `stableImage`: the release it was published for (Kubernetes: `runner.stableImageVersion`), where known. */
+  readonly stableImageVersion?: string;
 
   /** The fixed names of one runner's objects, from its UUID alone. */
   names(runnerId: string): { volume: string; instance: string; credential: string };
@@ -362,15 +379,16 @@ export interface ManagedRunnerBackend {
   readonly driveMount?: ManagedDriveMountDelivery;
 
   // ── the instance ──
-  readInstance(mapping: ManagedRunner): Promise<ManagedInstance | null>;
+  /** The instance under the mapping's name, its image measured against `channel`'s (default `latest`). */
+  readInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<ManagedInstance | null>;
   /**
    * Prove the backend's single-instance guard is in force before any instance is created (Kubernetes:
    * a dry run of a Pod the admission guard must refuse comes back refused by it). Throws a
    * ManagedRunnerConflict when it is missing or cannot be shown; a transient failure as it came.
    */
-  requireInstanceGuard(mapping: ManagedRunner): Promise<void>;
-  /** Create the one instance of the mapping's generation on its recorded volume (create once). */
-  createInstance(mapping: ManagedRunner): Promise<ManagedInstance>;
+  requireInstanceGuard(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<void>;
+  /** Create the one instance of the mapping's generation on its recorded volume (create once), from `channel`'s image. */
+  createInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<ManagedInstance>;
   /** Why the instance found under the mapping's name is not its generation's, or null when it is. */
   instanceProblem(instance: ManagedInstance, mapping: ManagedRunner): string | null;
   /** Remove the recorded instance (`mapping.podUid`), by that UID. Called only once its stop is proven. */

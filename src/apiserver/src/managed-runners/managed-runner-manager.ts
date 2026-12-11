@@ -22,6 +22,7 @@ import {
   ManagedRunnerConflict,
   ManagedVolumeHeld,
   type ManagedCredential,
+  type ManagedImageChannel,
   type ManagedInstance,
   type ManagedRunnerBackend,
   type ManagedVolume,
@@ -46,7 +47,7 @@ import { ownerAccountDisabled } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
-import { heldBetaVersion } from './managed-runner-beta';
+import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
 import { readVolumeMeasurement, type VolumeMeasurement } from './managed-runner-storage';
 import { managedKeySupply, managedRuntimeSupply, managedTrialSupply, type ManagedSupplyRunner } from './managed-runner-supply';
@@ -168,6 +169,12 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  *     of a previous image is drained as for sleep once it is idle, and woken at once as the next generation
  *     on the current image (`rollPreviousImage`): an upgrade's new runner image reaches every runner
  *     without cutting short anything in flight.
+ *   - Where the backend pins a stable release's image besides (`stableImage`, Kubernetes' `runner.stableImage`), an
+ *     account without Beta updates has its instances made from it, rolled onto it and updated onto it; the others
+ *     stay on `rollImage` (`imageChannel`, docs/runner-beta-updates-design.md §3). Its runner that last reported a
+ *     beta newer than that stable release stays on `rollImage` until a stable release overtakes the beta (decision B1:
+ *     a held runner is never moved back). Without one, such an account's idle runner is rolled onto no beta and
+ *     offered no Update Now for one (`rollAllowedImage`, decision A1).
  *   - A backend that cannot be reached at all — no request got to it: the Kubernetes API server or
  *     the Docker channel down, restarting or cut off — spends no attempt in any state (`unreachable`),
  *     any more than a held volume does: the budget counts tries that failed, and an outage lasts as
@@ -916,10 +923,12 @@ export class ManagedRunnerManager {
           startupDeadlineAt: new Date(this.now().getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000),
         });
       }
-      await this.backend.requireInstanceGuard(mapping);
+      // An account without Beta updates has its Pods made from the stable release's image, where one is pinned.
+      const channel = await this.imageChannel(mapping);
+      await this.backend.requireInstanceGuard(mapping, channel);
       const begun = await this.beginOperation(mapping, 'CREATE_POD');
       try {
-        instance = await this.backend.createInstance(begun);
+        instance = await this.backend.createInstance(begun, channel);
       } catch (error) {
         // Refused for a holder that came after the look above, with nothing made: the same wait.
         if (error instanceof ManagedVolumeHeld) return this.volumeInUse(begun, error.detail, { resourceOperationState: 'COMPLETED' });
@@ -973,7 +982,8 @@ export class ManagedRunnerManager {
 
   private async ready(mapping: ManagedRunner): Promise<Step> {
     await this.verifyStorage(mapping);
-    const instance = await this.backend.readInstance(mapping);
+    const channel = await this.imageChannel(mapping);
+    const instance = await this.backend.readInstance(mapping, channel);
     if (!instance) {
       return this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', this.goneUnproven(mapping));
     }
@@ -989,15 +999,33 @@ export class ManagedRunnerManager {
     // A stale heartbeat makes READY unusable (the status says so); it is not proof the instance died,
     // and on its own it authorizes nothing. Of a previous image, on a link-only server, it is asked to stop.
     return (await this.stopSilentPrevious(mapping, instance))
-      ?? (await this.rollAllowedImage(mapping, instance))
+      ?? (await this.rollAllowedImage(mapping, instance, channel))
       ?? (await this.beginDrain(mapping))
       ?? { done: 'READY' };
   }
 
-  private async rollAllowedImage(mapping: ManagedRunner, instance: ManagedInstance): Promise<Step | null> {
-    // A1 holds voluntary image rolls only. Wakes, crash restarts and new Pods still use runner.image.
+  private async rollAllowedImage(mapping: ManagedRunner, instance: ManagedInstance, channel: ManagedImageChannel): Promise<Step | null> {
+    // A1 holds voluntary image rolls onto a beta only. Wakes, crash restarts and new Pods still use the channel's image:
+    // runner.image, a beta, until a stable release is pinned for the `stable` channel.
     if (instance.previousImage && await heldBetaVersion(this.prisma, mapping.ownerId, instance.currentImageVersion)) return null;
-    return (await this.ownerUpdate(mapping, instance)) ?? this.rollPreviousImage(mapping, instance);
+    const image = channel === 'stable' ? (this.backend.stableImage ?? this.backend.rollImage) : this.backend.rollImage;
+    return (await this.ownerUpdate(mapping, instance, image)) ?? this.rollPreviousImage(mapping, instance, image);
+  }
+
+  /**
+   * Which pinned image this owner's instances are made from and measured against (docs/runner-beta-updates-design.md
+   * §3): `stable`, the newest stable release's, for an account without Beta updates where the backend pins one
+   * (`stableImage`), and `latest` otherwise. Decision B1: such an account's runner that last reported a beta newer than
+   * that stable release (`runsNewerBeta`) stays on `latest`, so it is never moved back, by a roll, an update or its
+   * next Pod; once a stable release overtakes the beta, its next idle roll moves it onto the stable image. Read afresh
+   * on every pass that creates or judges an instance, so that the setting, turned on or off, moves the runner at its
+   * next idle roll; nothing is read where no stable image is pinned.
+   */
+  private async imageChannel(mapping: ManagedRunner): Promise<ManagedImageChannel> {
+    if (!this.backend.stableImage) return 'latest';
+    if (await acceptsBetaUpdates(this.prisma, mapping.ownerId)) return 'latest';
+    const runner = await this.prisma.runner.findUnique({ where: { id: mapping.runnerId }, select: { version: true } });
+    return runsNewerBeta(runner?.version, this.backend.stableImageVersion) ? 'latest' : 'stable';
   }
 
   /**
@@ -1024,14 +1052,14 @@ export class ManagedRunnerManager {
 
   /**
    * A READY instance made from a previous image (`previousImage`) on a backend that moves such instances onto the
-   * image it makes them from now (`rollImage`, Kubernetes and Docker): once it is idle — by its own fresh report and by the
+   * image it makes them from now (`image`: the backend's `rollImage`, Kubernetes and Docker, or its `stableImage` for an
+   * account without Beta updates): once it is idle — by its own fresh report and by the
    * records, as for sleep, but without waiting out the idle interval — it drains exactly as for sleep, marked as a
    * roll (`imageRollTo`). Demand calls the roll off like any drain, and the next idle pass tries again. Once the
    * instance has stopped and the mapping falls asleep, the mark wakes it at once: the next generation is made from
    * the current image, on the same volume and runner. Nothing in flight is cut short. Null when it stays.
    */
-  private async rollPreviousImage(mapping: ManagedRunner, instance: ManagedInstance): Promise<Step | null> {
-    const image = this.backend.rollImage;
+  private async rollPreviousImage(mapping: ManagedRunner, instance: ManagedInstance, image: string | undefined): Promise<Step | null> {
     if (!image || !instance.previousImage || !instance.running || mapping.desiredState !== 'RUNNING') return null;
     return this.rollWhenIdle(mapping, image, `idle on a previous image (${instance.previousImage})`);
   }
@@ -1047,11 +1075,11 @@ export class ManagedRunnerManager {
    *   - Otherwise — an idle runner's request, or a busy one's on a backend that cannot stop it — the same
    *     roll as `rollPreviousImage`, on any backend: once the instance is idle, by its own fresh report and by the
    *     records, it drains marked as a roll and wakes at once as the next generation, made from the image the backend
-   *     makes instances from now, on the same volume and runner. Nothing in flight is cut short: while busy it stays
-   *     READY and the next pass asks again. The mark names the backend's roll image, or where it has none the current
-   *     build's commit. Demand does not call that drain off (`drainAbort`).
+   *     makes this owner's instances from now, on the same volume and runner. Nothing in flight is cut short: while busy
+   *     it stays READY and the next pass asks again. The mark names that image (`rollImage`), or where the backend has
+   *     none the current build's commit. Demand does not call that drain off (`drainAbort`).
    */
-  private async ownerUpdate(mapping: ManagedRunner, instance: ManagedInstance): Promise<Step | null> {
+  private async ownerUpdate(mapping: ManagedRunner, instance: ManagedInstance, rollImage: string | undefined): Promise<Step | null> {
     if (!ownerUpdatePending(mapping)) return null;
     if (await this.skewedPeers()) return null;
     if (!instance.previousImage) {
@@ -1064,7 +1092,7 @@ export class ManagedRunnerManager {
     }
     if (!instance.running || mapping.desiredState !== 'RUNNING') return null;
     if (mapping.updateInterruptTurns && this.backend.stopInstance) return this.stopForOwnerUpdate(mapping, instance);
-    const image = this.backend.rollImage ?? mapping.currentImageSha ?? instance.currentImageRevision ?? instance.previousImage;
+    const image = rollImage ?? mapping.currentImageSha ?? instance.currentImageRevision ?? instance.previousImage;
     return this.rollWhenIdle(
       mapping,
       image,

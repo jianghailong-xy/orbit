@@ -25,6 +25,7 @@ import {
 } from '@orbit/shared';
 
 import { heldBetaVersion } from './managed-runner-beta';
+import { compareRunnerReleaseVersions, isRunnerReleaseVersion } from '../runner-api/runner-release';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { heldFilter } from '../common/session-release';
 import { turnStateFilter } from '../sessions/session-turn-state';
@@ -163,7 +164,26 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       delete status.update;
       status.betaHeld = { latest };
     }
+    // Where a stable release is pinned (runner.stableImage), an account without Beta updates is measured against it, so
+    // `update` above offers only the stable image. The newer beta it does not take is said when there is no such update
+    // to offer, since a held card stands in place of Update Now.
+    const ahead = !latest && !status.update && !ownerDisabled && mapping?.managementState === 'READY' ? this.betaBesideStable(runner?.version) : undefined;
+    const held = ahead ? await heldBetaVersion(this.prisma, ownerId, ahead) : undefined;
+    if (held) status.betaHeld = { latest: held };
     return status;
+  }
+
+  /**
+   * The release of `runner.image` where the Kubernetes profile pins another stable release's image beside it
+   * (docs/runner-beta-updates-design.md §3), when a runner reporting `running` runs an older release: one it reports
+   * no release for (`managed-<sha>`) is older. Undefined otherwise.
+   */
+  private betaBesideStable(running: string | null | undefined): string | undefined {
+    const profile = this.runtime?.available ? this.runtime.profile : undefined;
+    if (!profile || profile.backend === 'docker' || !running) return undefined;
+    const { image, imageVersion, stableImage } = profile.runner;
+    if (!stableImage || stableImage === image || !imageVersion) return undefined;
+    return !isRunnerReleaseVersion(running) || compareRunnerReleaseVersions(running, imageVersion) < 0 ? imageVersion : undefined;
   }
 
   /**
