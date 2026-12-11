@@ -14,7 +14,7 @@ import { checkedWorkSubdir } from './work-subdir';
 import {
   chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
 } from './session-machine-start';
-import { machineManualOnly, runnerNotAttached } from './machine-selection';
+import { forkRunnerNotAttached, machineManualOnly, runnerNotAttached } from './machine-selection';
 import { visibleQuestions, questionsWithCoordinator } from './run-question';
 import { isRunNotifyTurn, runNotifyContent } from './run-notify';
 import {
@@ -1659,13 +1659,6 @@ export class SessionsService {
     let enableWorktree = workspace?.enableWorktree ?? !!newWorkspace?.clone;
     if (wikiChat && !enableWorktree) throw chatWorktreeRequired();
 
-    const selectMachine = !!workspace && (multiMachineReads() || dto.machineId != null ||
-      (dto.assignedRunnerId != null && dto.assignedRunnerId !== workspace.runnerId));
-    const legacyRunnerId = dto.assignedRunnerId ?? workspace?.runnerId;
-    if (!selectMachine) {
-      if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
-      await this.assertOwnedRunner(ownerId, legacyRunnerId);
-    }
     // The engine it runs on and the credential it spends, resolved together by the one rule every door
     // follows (providers/engine-provider.ts, docs/provider-engine-contract.md §3): the pair the caller
     // named, an engine alone (its own sign-in, OpenCode's own config, or DeepSeek Harness on the
@@ -1719,8 +1712,8 @@ export class SessionsService {
     // written is a session a claim starts Legacy.
     //
     // Deliberately reads only the task and its project's code binding: no workspace, no workDir, no
-    // `defaultMergeTarget` (SR1/SR3). Which machine this lands on is decided above and contributes
-    // nothing here. A session that executes no task, or whose project has no binding, resolves
+    // `defaultMergeTarget` (SR1/SR3). Machine admission happens below and takes the fork runner as
+    // a constraint. A session that executes no task, or whose project has no binding, resolves
     // `UNBOUND` and behaves exactly as it did before migration 0231 (SR45).
     //
     // A wiki chat is the one session that executes no task and still freezes a selector: origin/main,
@@ -1737,6 +1730,15 @@ export class SessionsService {
           }
           throw error;
         });
+    if (source.forkRunnerId && !workspace) throw forkRunnerNotAttached();
+    // A fork must use its attachment even while ordinary starts still read the rollout mirror.
+    const selectMachine = !!workspace && (source.forkRunnerId || multiMachineReads() || dto.machineId != null ||
+      (dto.assignedRunnerId != null && dto.assignedRunnerId !== workspace.runnerId));
+    const legacyRunnerId = selectMachine ? undefined : dto.assignedRunnerId ?? workspace?.runnerId;
+    if (!selectMachine) {
+      if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
+      await this.assertOwnedRunner(ownerId, legacyRunnerId);
+    }
     const input: SessionStartInput = {
       ownerId, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
       workspace: workspace ?? undefined, accountPermissionMode, accountEffort, anchor: opts?.anchor,
@@ -1752,19 +1754,6 @@ export class SessionsService {
       : await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!);
     const assignedRunnerId = start.runnerId;
     const { engine: runtime } = start.columns;
-    // SR55's placement rule, at the door every run passes: a forked task's snapshot exists only in the
-    // forking session's repository, on that session's machine, so a run placed anywhere else could only
-    // be refused there later (or worse, find a same-named commit in some other repository). The create
-    // doors refuse an assignee on another machine; this is what holds after an edit moved the task, or
-    // its workspace, since.
-    if (source.forkRunnerId && source.forkRunnerId !== assignedRunnerId) {
-      throw new ConflictException(forkRefusalBody(
-        'FORK_SOURCE_NOT_REACHABLE',
-        "this task starts from a session's snapshot, which exists only on the machine that session ran on, and this "
-          + 'run would be placed on another machine. Assign the task to a workspace on that machine.',
-        { taskId: sourceTask?.id ?? null, forkRunnerId: source.forkRunnerId, runnerId: assignedRunnerId },
-      ));
-    }
     // Validate any compose-page image refs up front (caller's, still unscoped) so a bad
     // one fails the request before a session is created. They're scoped to the session
     // below and linked to the seeded first turn when the runner claims it (queue.service).
@@ -1918,7 +1907,7 @@ export class SessionsService {
             JOIN workspace_machine m ON m.workspace_id = w.id
            WHERE m.id = ${workspaceMachineId}::uuid AND m.runner_id = ${assignedRunnerId}::uuid
              AND m.owner_id = ${ownerId}::uuid AND m.deleted_at IS NULL FOR SHARE OF m`;
-        if (!active) throw runnerNotAttached();
+        if (!active) throw source.forkRunnerId ? forkRunnerNotAttached() : runnerNotAttached();
         if (active.schedulingMode === 'MANUAL' && !(ownerPick && (dto.machineId || dto.assignedRunnerId))) {
           throw machineManualOnly('This machine');
         }

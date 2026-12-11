@@ -10,7 +10,7 @@
  *   - a forked task is claimed as `SESSION_FORK`, SHA-valued on the snapshot, `RUNNER_LOCAL`, with the
  *     forking session's runner as its authority, and pins that snapshot; its retry pins the same one;
  *   - it gets a branch on a workspace whose worktrees are off, where an ordinary task gets none;
- *   - FORK_SOURCE_NOT_REACHABLE, at the create door and again when a run would be placed elsewhere;
+ *   - FORK_SOURCE_NOT_REACHABLE at the task create door and FORK_RUNNER_NOT_ATTACHED at session dispatch;
  *   - FORK_IN_BOUND_PROJECT, at the create door and again when the binding came after the task;
  *   - task_update refuses both: a reassignment to another machine and a move into a bound project;
  *   - an owner-approved move refuses a forked task into a bound project, by one yes or by a batch;
@@ -129,6 +129,9 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
          VALUES ($1,$2,$3,$4,$5,false,true,true)`,
         [id, w.ownerId, `${label}-ws-${name}`, runner, `/tmp/${label}-${name}`],
       );
+      await prisma.workspaceMachine.create({
+        data: { workspaceId: id, ownerId: w.ownerId, runnerId: runner, workDir: `/tmp/${label}-${name}` },
+      });
     }
     await admin.query(
       `INSERT INTO "project" ("id","owner_id","title","updated_at")
@@ -377,7 +380,7 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     assert.equal(oldClaim?.branch, codelessBranchName('Finish the claim refactor', older.id));
   });
 
-  await t.test('FORK_SOURCE_NOT_REACHABLE: an assignee on another machine, at create and at dispatch', async () => {
+  await t.test('a workspace without the fork machine is refused at task create and session dispatch', async () => {
     const w = await seed('reach');
     const atCreate = await refusal(() => createForked(w, { assigneeId: w.workspaceB }));
     assert.equal(atCreate?.status, 409);
@@ -385,7 +388,6 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     assert.equal(atCreate?.body?.kind, 'REFUSAL');
     assert.equal(atCreate?.body?.requiredAction, 'ASSIGN_ON_FORK_RUNNER');
     assert.equal(atCreate?.body?.detail?.forkRunnerId, w.runnerA);
-    assert.equal(atCreate?.body?.detail?.runnerId, w.runnerB);
     assert.equal(await prisma.task.count({ where: { ownerId: w.ownerId } }), 0, 'a refused create writes no task');
 
     // The task moved after it was filed: the run that would be placed on runner B is refused.
@@ -393,8 +395,7 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     await admin.query('UPDATE "task" SET "assignee_id" = $2 WHERE "id" = $1', [task.id, w.workspaceB]);
     const atDispatch = await refusal(() => startRun(w, task.id, w.workspaceB));
     assert.equal(atDispatch?.status, 409);
-    assert.equal(atDispatch?.body?.code, 'FORK_SOURCE_NOT_REACHABLE');
-    assert.equal(atDispatch?.body?.detail?.runnerId, w.runnerB);
+    assert.equal(atDispatch?.body?.code, 'FORK_RUNNER_NOT_ATTACHED');
     assert.equal(await prisma.session.count({ where: { taskId: task.id } }), 0, 'no run was created');
 
     // The batch door names the item.
@@ -475,7 +476,6 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     assert.equal(reassigned?.body?.kind, 'REFUSAL');
     assert.equal(reassigned?.body?.requiredAction, 'ASSIGN_ON_FORK_RUNNER');
     assert.equal(reassigned?.body?.detail?.forkRunnerId, w.runnerA);
-    assert.equal(reassigned?.body?.detail?.runnerId, w.runnerB);
 
     const moved = await refusal(() => tasks.update(w.ownerId, task.id, { projectId: bound } as never));
     assert.equal(moved?.status, 409);

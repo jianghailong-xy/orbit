@@ -25,6 +25,10 @@ export function runnerNotAttached() {
   return new ConflictException({ code: 'RUNNER_NOT_ATTACHED', message: 'That machine is not attached to this workspace.' });
 }
 
+export function forkRunnerNotAttached() {
+  return new ConflictException({ code: 'FORK_RUNNER_NOT_ATTACHED', message: 'The machine holding this fork is no longer attached to the workspace.' });
+}
+
 export function machineManualOnly(name: string) {
   return new ConflictException({ code: 'MACHINE_MANUAL_ONLY', message: `${name} is set to manual-only and cannot be scheduled by an agent.` });
 }
@@ -38,10 +42,10 @@ export function workspaceMachineCandidates<M extends Machine>(active: readonly M
   const { machineId, assignedRunnerId, forkRunnerId } = placement;
   const explicit = machineId || assignedRunnerId;
   const target = explicit && active.find(m => (!machineId || m.id === machineId) && (!assignedRunnerId || m.runnerId === assignedRunnerId));
-  if (explicit && !target) throw runnerNotAttached();
   if (forkRunnerId && !active.some(m => m.runnerId === forkRunnerId)) {
-    throw new ConflictException({ code: 'FORK_RUNNER_NOT_ATTACHED', message: 'The machine holding this fork is no longer attached to the workspace.' });
+    throw forkRunnerNotAttached();
   }
+  if (explicit && !target) throw runnerNotAttached();
   if (target) {
     if (forkRunnerId && target.runnerId !== forkRunnerId) {
       throw new ConflictException(forkRefusalBody(

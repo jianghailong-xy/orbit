@@ -16491,9 +16491,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async recordForkRefusalOf(taskId: string, e: unknown): Promise<void> {
     if (!(e instanceof ConflictException)) return;
     const body = e.getResponse() as { code?: unknown; message?: unknown };
-    if (body?.code !== 'FORK_SOURCE_NOT_REACHABLE' && body?.code !== 'FORK_IN_BOUND_PROJECT') return;
+    const detached = body?.code === 'FORK_RUNNER_NOT_ATTACHED';
+    const code = detached ? 'FORK_SOURCE_NOT_REACHABLE' : body?.code;
+    if (code !== 'FORK_SOURCE_NOT_REACHABLE' && code !== 'FORK_IN_BOUND_PROJECT') return;
     await recordForkDispatchRefusal(
-      this.prisma, taskId, { code: body.code, message: String(body.message ?? '') }, new Date(),
+      this.prisma, taskId, { code, detached, message: String(body.message ?? '') }, new Date(),
     ).catch((err) =>
       this.logger.warn(`fork refusal of task ${taskId} not recorded: ${err?.message ?? err}`));
     await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((err) =>
