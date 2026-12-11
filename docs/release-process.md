@@ -417,11 +417,13 @@ once for the same reason. From then on the answers survive updates. After the ne
   at one nor rolled back to one.
 
 A registered runner asks `GET /api/runner/release` with its runner token at startup and at every update check
-(every 10 minutes), naming both versions. The apiserver answers with the release that runner is to run,
-following the release pointer, `runner-release.json` at the repository root:
+(every 10 minutes), naming both versions (and over the runner link, Welcome and HeartbeatAck state the same
+assignment via `RunnerReleaseFeed`). The apiserver answers with the release that runner is to run,
+following the release pointer, `runner-release.json` at the repository root, and the account's **Beta updates**
+setting (`User.preferences.acceptBetaUpdates`, absent = off):
 
 ```json
-{ "rolloutPercent": 100, "rollback": null }
+{ "rolloutPercent": 100, "rollback": null, "minimumVersion": null }
 ```
 
 - `rolloutPercent` (0–100): the share of runners the latest release goes to. A runner's place is fixed by its
@@ -432,6 +434,21 @@ following the release pointer, `runner-release.json` at the repository root:
   previous one: every runner is assigned the previous release, marked as a rollback. Naming the previous
   release withdraws it: every runner gets the latest, and none is held on the withdrawn one. Any other
   version is ignored.
+- `minimumVersion`: `null`, or a release version. A floor the operator owns: a runner whose last reported
+  version (`Runner.version`) is below `minimumVersion` takes the rollout/rollback assignment even when its
+  account has **Beta updates** off, so a runner held off betas for months can still be moved across a breaking
+  server change.
+- **Beta updates hold:** after rollout and rollback pick a release, if the account has `acceptBetaUpdates: true`,
+  or the assigned release is stable (no prerelease suffix), or it is a rollback, or the runner's version is below
+  `minimumVersion`, the server answers it unchanged. Otherwise the server holds the self-managed runner off the
+  beta and answers, in order:
+  1. the newest published stable release `/dl` carries, if any;
+  2. else the newest published release not newer than the runner's own version (so the runner does not move);
+  3. else `409 RUNNER_RELEASE_BETA_DECLINED` over HTTPS (and no release over the runner link), leaving the runner
+     on its current version until a stable release ships or the owner turns Beta updates on in Settings → General.
+  When this hold applies, the answer adds `betaDeclined: true` and `heldFrom: <latest>` (older runners ignore
+  unknown fields). `GET /api/runners` and `GET /api/runners/:id` compute `betaHeld: { latest }` on a held
+  self-managed runner from the same rule, so clients can show the held card without changing the runner.
 
 A runner installs a newer assigned release as it always did. It installs an older one only when the answer is
 marked as a rollback, and only if that release's `version.json` carries `runsAssignedRelease`. A release
