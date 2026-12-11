@@ -8,6 +8,7 @@ import {
   DSH_RUNNER_UPGRADE_ERROR,
   GROK_RUNNER_UPGRADE_ERROR,
   OPENCODE_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   advertisedRunnerProviders,
   runnerAdvertisesProvider,
 } from './runner-provider-support';
@@ -46,10 +47,13 @@ test('the gated runtimes are exactly the runtimes a legacy runner would start as
     { provider: AgentProvider.DSH, upgradeError: DSH_RUNNER_UPGRADE_ERROR },
     { provider: AgentProvider.GROK, upgradeError: GROK_RUNNER_UPGRADE_ERROR },
     { provider: AgentProvider.CURSOR, upgradeError: CURSOR_RUNNER_UPGRADE_ERROR },
+    { provider: AgentProvider.PI, upgradeError: PI_RUNNER_UPGRADE_ERROR },
   ]);
   // The stalled row says which runtime it is waiting for and what to do about it.
   assert.match(ANTIGRAVITY_RUNNER_UPGRADE_ERROR, /^Antigravity requires a newer Orbit runner/);
   assert.match(ANTIGRAVITY_RUNNER_UPGRADE_ERROR, /update this runner first$/);
   assert.match(CURSOR_RUNNER_UPGRADE_ERROR, /^Cursor CLI requires a newer Orbit runner/);
   assert.match(CURSOR_RUNNER_UPGRADE_ERROR, /update this runner first$/);
+  assert.match(PI_RUNNER_UPGRADE_ERROR, /^PI requires a newer Orbit runner/);
+  assert.match(PI_RUNNER_UPGRADE_ERROR, /update this runner first$/);
 });

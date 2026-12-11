@@ -95,7 +95,8 @@ declare const URL: new (url: string) => { hostname: string };
 export type AnthropicBoundCredential =
   | { kind: 'login' | 'pool'; engine: string }
   | { kind: 'key'; presetSlug: string | null; baseUrl?: string | null }
-  | { kind: 'opencode' };
+  | { kind: 'opencode' }
+  | { kind: 'pi' };
 
 /**
  * Whether a credential talks to Anthropic (owner decision ①, contract §8): Claude Code's own sign-in,
@@ -112,6 +113,7 @@ export function credentialIsAnthropicBound(credential: AnthropicBoundCredential)
     case 'key':
       return credential.presetSlug === ANTHROPIC_PRESET || isAnthropicHost(credential.baseUrl);
     case 'opencode':
+    case 'pi':
       return false;
   }
 }

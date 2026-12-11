@@ -78,7 +78,7 @@ export function isLocalSlashCommand(name: string): boolean {
  *  through ACP. Asked of the session's engine, never of its provider: a key on Codex's protocol runs
  *  on Codex, and a DeepSeek key on Claude Code has Claude Code's commands. */
 export function supportsRunnerSlashAssets(engine?: string | null): boolean {
-  return engine !== 'codex' && engine !== 'opencode' && engine !== 'antigravity' && engine !== 'dsh' && engine !== 'grok';
+  return engine !== 'codex' && engine !== 'opencode' && engine !== 'antigravity' && engine !== 'dsh' && engine !== 'grok' && engine !== 'pi';
 }
 
 /** Match one runner-owned slash asset to the session's engine. Untagged assets come from older

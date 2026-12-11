@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_d231ca3536d8",
+  "stdinLines": 2,
+  "stdoutLines": 4,
+  "description": "Explicit compact rejected when session is below keepRecentTokens threshold, followed by get_session_stats."
+}

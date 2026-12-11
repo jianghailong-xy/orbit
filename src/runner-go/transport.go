@@ -71,6 +71,9 @@ const (
 	// Mid-turn delivery for DeepSeek Harness (`orbit-steer` Cordis plugin calling `agent.steer()`).
 	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
 	sessionDshSteerV1 = "session-dsh-steer-v1"
+	// Mid-turn delivery for PI (`steer` on `pi --mode rpc`, acknowledged by orbit-gate.ts's claim receipt).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionPiSteerV1 = "session-pi-steer-v1"
 	// A cold session's supervisor takes its config from its claim: the job service's env and job, and the Claude
 	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
 	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
@@ -446,7 +449,7 @@ func isLeaseOwnershipError(err error) bool {
 // It states protocol support only: whether dsh is installed on this machine is its health report's
 // (dsh_health.go), and a session started without it fails with that report's repair, not as Claude.
 // Cursor CLI is added to it only while this runner can run its sessions (supportedProvidersHeader).
-const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh,grok"
+const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh,grok,pi"
 
 func NewTransport(baseURL, token string) *Transport {
 	leaseOwner, err := newLeaseGeneration()

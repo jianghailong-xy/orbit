@@ -228,6 +228,14 @@ func installEngineNow(spec engineSpec) InstallResultRequest {
 		}
 		return InstallResultRequest{Status: installDone, Command: spec.installCmd}
 	}
+	if spec.bin == providerPi {
+		ctx, cancel := context.WithTimeout(context.Background(), engineInstallTimeout)
+		defer cancel()
+		if err := installPi(ctx, proxyVars); err != nil {
+			return InstallResultRequest{Status: installFailed, Command: spec.installCmd, Message: err.Error()}
+		}
+		return InstallResultRequest{Status: installDone, Command: spec.installCmd}
+	}
 	// The pinned build, put in place of another build in its directory too: a person asked.
 	if spec.bin == providerCursor {
 		ctx, cancel := context.WithTimeout(context.Background(), engineInstallTimeout)
@@ -322,6 +330,9 @@ func installEngineNow(spec engineSpec) InstallResultRequest {
 func ensureEngine(ctx context.Context, bin string, notify func(string)) string {
 	if bin == providerDsh {
 		return ensureDsh(ctx, notify)
+	}
+	if bin == providerPi {
+		return ensurePi(ctx, notify)
 	}
 	if bin == providerCursor {
 		return ensureCursor(ctx, notify)
@@ -446,6 +457,11 @@ func engineAuthPreflight(bin string, agentEnv map[string]string) string {
 	if bin == providerOpenCode {
 		return ""
 	}
+	// PI runs on a key Orbit synthesizes into its own models.json, or on the runner's own ~/.pi/agent
+	// configuration; which of its providers has a credential is PI's to answer when the model is chosen.
+	if bin == providerPi {
+		return ""
+	}
 	// Cursor CLI runs on the credential its launch chooses (cursorLaunchCredential): a key, the login of the
 	// account the session borrows, or the workspace's own. It is read here the way the launch reads it,
 	// without asking Cursor: `agent models` would put a network round trip in front of every session.
@@ -536,6 +552,8 @@ func hasInjectedCredentials(bin string, agentEnv map[string]string) bool {
 	switch bin {
 	case providerDsh:
 		keys = []string{"ORBIT_DSH_API_KEY"}
+	case providerPi:
+		keys = []string{piModelsJSONVar}
 	case providerCodex:
 		keys = []string{"OPENAI_API_KEY", "OPENAI_BASE_URL"}
 	case providerKimi:
@@ -574,6 +592,10 @@ func hasInjectedCredentials(bin string, agentEnv map[string]string) bool {
 func lookEngine(engine string) (string, bool) {
 	if engine == providerDsh {
 		p, err := dshExecutablePath()
+		return p, err == nil
+	}
+	if engine == providerPi {
+		p, err := piExecutablePath()
 		return p, err == nil
 	}
 	// The pinned build in Orbit's version directory, never a Cursor CLI the user put on PATH.

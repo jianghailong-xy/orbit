@@ -117,6 +117,9 @@ private struct RunnerEngineContent: View {
             } else if engine == "opencode" {
                 installSection(MachinesAndModels.rowKind(health, install: runner.install, slug: engine),
                                installable: MachinesAndModels.installsOpenCode(runner), offline: offline)
+            } else if engine == "pi" {
+                installSection(MachinesAndModels.rowKind(health, install: runner.install, slug: engine),
+                               installable: MachinesAndModels.installsFromPage(runner, engine: engine), offline: offline)
             }
             // Cursor CLI stays on the build Orbit pins, which a runner release moves: Update Engines Now
             // has nothing to do for it (board iOS 2).

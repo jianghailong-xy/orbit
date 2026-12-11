@@ -1359,7 +1359,7 @@ final class ConsoleModel {
     }
 
     var providerCapabilitiesResolved: Bool {
-        AgentDefaults.isBuiltInProvider(provider) || configuredProvidersLoaded
+        AgentDefaults.isProviderIdentityResolved(provider, configuredLoaded: configuredProvidersLoaded)
     }
 
     // `/` command & skill autocomplete (the `+` menu opens it scoped). `slashItems` is the
@@ -3041,7 +3041,7 @@ final class ConsoleModel {
         // What became of the session's own key, when its engine's menu no longer lists it (board iOS 5
         // ④): only the account's own keys still hold one that is turned off.
         if configuredProvidersLoaded, !providerListed, !ProviderEngines.isLoginProvider(provider),
-           provider != "opencode", !configuredProviders.contains(where: { $0.slug == provider }) {
+           provider != "opencode", provider != "pi", !configuredProviders.contains(where: { $0.slug == provider }) {
             ownKeys = try? await api.personalProviders()
         }
         // A stored model the Runtime has since retired is no longer something this session can
@@ -3608,7 +3608,7 @@ final class ConsoleModel {
         // parent's list carries no pools, so this draft's own stay folded in.
         if loaded { adoptProviders(providers, pools: providerPools) }
         if modelSelectionRevision.isPristine,
-           AgentDefaults.isBuiltInProvider(provider) || loaded {
+           AgentDefaults.isProviderIdentityResolved(provider, configuredLoaded: loaded) {
             // `defaultModel` is the parent's, computed for the WORKSPACE's engine and provider. Once
             // this draft has been pointed somewhere else, that value belongs to a different model space
             // — resolve the picked pair's own default instead of dragging the workspace's back in.
@@ -3942,7 +3942,7 @@ final class ConsoleModel {
             }
             // Asked of the engine: Codex, OpenCode, Antigravity and DeepSeek Harness take slash text as
             // an ordinary prompt, whichever key they run on.
-            if replyContext == nil, !["codex", "opencode", "antigravity", "dsh"].contains(engine) {
+            if replyContext == nil, !["codex", "opencode", "antigravity", "dsh", "pi"].contains(engine) {
                 if command.isEmpty {
                     statusMessage = "Pick a slash command before sending"
                     return
@@ -4697,7 +4697,7 @@ final class ConsoleModel {
     }
 
     private func showStatusCommand() {
-        let window: Int? = engine == "opencode" && modelID.isEmpty
+        let window: Int? = (engine == "opencode" || engine == "pi") && modelID.isEmpty
             ? nil
             : state.contextWindow ?? AgentDefaults.contextWindow(for: modelID, catalog: modelCatalog,
                                                                  configured: configuredProviders,

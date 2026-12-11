@@ -749,11 +749,13 @@ private class RunPins(val task: JsonObject, val data: TaskDetailData, assignee: 
     val engineDefault = when (runEngine) {
         ProviderEngines.DSH -> firstDeepSeekKey?.label ?: EngineCopy.FIRST_DEEPSEEK_KEY
         ProviderEngines.OPENCODE -> EngineCopy.OPENCODE_OWN
+        ProviderEngines.PI -> EngineCopy.PI_OWN
         else -> runnerName?.let(EngineCopy::signInOn) ?: EngineCopy.RUNNER_SIGN_IN
     }
     fun pinLabel(slug: String) = credentials.firstOrNull { it.id == slug }?.label ?: when {
         slug in ProviderEngines.LOGIN_ENGINES -> (runnerName?.let(EngineCopy::signInOn) ?: EngineCopy.RUNNER_SIGN_IN).replaceFirstChar { it.uppercase() }
         slug == ProviderEngines.OPENCODE -> EngineCopy.OPENCODE_OWN
+        slug == ProviderEngines.PI -> EngineCopy.PI_OWN
         else -> data.providers.firstOrNull { it.text("slug") == slug }?.text("label") ?: slug
     }
     // Unpinned on a key or a pool (runsWith), that credential; on an engine's own sign-in, as before.
@@ -826,7 +828,7 @@ private fun RunsWithSheet(app: OrbitApplication, handle: SessionHandle, task: Js
                 listOf<Pair<String?, String>>(null to EngineCopy.ENGINE_DEFAULT) + listOfNotNull(pins.offList?.let { it to pins.pinLabel(it) }) +
                     (pins.pools + pins.keys).map { it.id to it.label },
                 details = mapOf<String?, String>(null to when (pins.runEngine) {
-                    ProviderEngines.DSH -> EngineCopy.FIRST_DEEPSEEK_KEY; ProviderEngines.OPENCODE -> EngineCopy.OWN_SIGN_IN; else -> EngineCopy.RUNNER_SIGN_IN
+                    ProviderEngines.DSH -> EngineCopy.FIRST_DEEPSEEK_KEY; ProviderEngines.OPENCODE, ProviderEngines.PI -> EngineCopy.OWN_SIGN_IN; else -> EngineCopy.RUNNER_SIGN_IN
                 }) + pins.credentials.mapNotNull { option -> option.unavailable?.let { option.id to it } },
                 headers = listOfNotNull(pins.pools.firstOrNull()?.let { it.id to EngineCopy.ACCOUNT_POOLS },
                     pins.keys.firstOrNull()?.let { it.id to if (pins.runEngine == ProviderEngines.DSH) EngineCopy.YOUR_DEEPSEEK_KEYS else EngineCopy.YOUR_KEYS }).toMap(),

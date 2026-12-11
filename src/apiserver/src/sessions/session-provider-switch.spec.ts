@@ -162,7 +162,7 @@ test('a switch onto a credential the session engine cannot run is refused rather
 
   await assert.rejects(
     () => service.updateConfig(ownerId, id, { provider: 'openai' }),
-    incompatible('provider "openai" cannot run on Claude Code; it runs on Codex, OpenCode'),
+    incompatible('provider "openai" cannot run on Claude Code; it runs on Codex, OpenCode, PI'),
   );
   assert.equal(reloads().length, 0);
 });
