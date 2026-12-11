@@ -60,7 +60,7 @@ import {
   LOGIN_RELAY_TIMEOUT_MS,
   accountLoginTooOld,
 } from '../runner-api/runner-api.controller';
-import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
+import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
 import { loginCodeRelay } from './login-code-relay';
 import { engineKeepsAccounts } from '../common/runner-engines';
 import { ENGINE_LABELS } from '../sessions/engine-signin-preflight';
@@ -1222,8 +1222,10 @@ export class RunnersService {
     if (engine === 'antigravity' && !antigravityState(runner).supported) {
       throw new BadRequestException('Antigravity needs Orbit runner 0.1.209 or newer — updates itself when idle');
     }
-    if ((engine === 'grok' || engine === 'cursor') && !runnerKnowsEngine(runner, engine)) {
-      throw new BadRequestException(engine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR);
+    if ((engine === 'grok' || engine === 'cursor' || engine === 'pi') && !runnerKnowsEngine(runner, engine)) {
+      throw new BadRequestException(
+        engine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : engine === 'pi' ? PI_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR,
+      );
     }
     const r = await this.prisma.runner.update({
       where: { id },

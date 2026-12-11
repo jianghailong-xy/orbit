@@ -9,7 +9,7 @@ test('the guard rows are the OpenCode, Antigravity, Cursor CLI and Orbit compati
   // Migrations 0080, 0367, 0426 and 0436 each park one on a reserved slug: three built-in runtimes
   // and the LANDING session's provider.
   assert.deepEqual(COMPATIBILITY_GUARD_SLUGS, [
-    AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, LANDING_PROVIDER_SLUG,
+    AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, AgentProvider.PI, LANDING_PROVIDER_SLUG,
   ]);
 });
 
@@ -37,7 +37,7 @@ test('provider catalogs hide the OpenCode, Antigravity, Cursor CLI and Orbit rol
   assert.equal(whereClauses.length, 3);
   for (const where of whereClauses) {
     assert.deepEqual((where as { slug?: unknown }).slug, {
-      notIn: [AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, LANDING_PROVIDER_SLUG],
+      notIn: [AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, AgentProvider.PI, LANDING_PROVIDER_SLUG],
     });
   }
 });
@@ -63,6 +63,15 @@ test('legacy custom-provider resolution rejects the Cursor CLI compatibility cip
   // before a runner can be told to run a Cursor CLI session as Claude.
   assert.throws(
     () => decryptSecret('orbit-cursor-compatibility-guard'),
+    /malformed encrypted secret/,
+  );
+});
+
+test('legacy custom-provider resolution rejects the PI compatibility ciphertext', () => {
+  // Migration 2275's row: an older replica resolving `pi` as a configured provider fails on it
+  // before a runner can be told to run a PI session as Claude.
+  assert.throws(
+    () => decryptSecret('orbit-pi-compatibility-guard'),
     /malformed encrypted secret/,
   );
 });

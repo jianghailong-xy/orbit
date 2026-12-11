@@ -18,6 +18,7 @@ import {
   DSH_RUNNER_UPGRADE_ERROR,
   GROK_RUNNER_UPGRADE_ERROR,
   OPENCODE_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
 } from './runner-provider-support';
 
@@ -292,6 +293,7 @@ test('Rollback messages: the Antigravity, DeepSeek Harness and OpenCode notices 
     // 2227's Grok Build, gated the same way.
     [AgentProvider.GROK, GROK_RUNNER_UPGRADE_ERROR],
     [AgentProvider.CURSOR, CURSOR_RUNNER_UPGRADE_ERROR],
+    [AgentProvider.PI, PI_RUNNER_UPGRADE_ERROR],
   ]);
 
   // A runner that withholds every gated engine marks each waiting row with its own engine's notice; only
@@ -303,6 +305,7 @@ test('Rollback messages: the Antigravity, DeepSeek Harness and OpenCode notices 
     'dsh-1': DSH_RUNNER_UPGRADE_ERROR,
     'grok-1': GROK_RUNNER_UPGRADE_ERROR,
     'cursor-1': CURSOR_NOT_INSTALLED_ERROR,
+    'pi-1': PI_RUNNER_UPGRADE_ERROR,
   });
 
   // DeepSeek Harness's door refuses a runner that does not declare it with its own notice, whatever that

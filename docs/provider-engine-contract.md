@@ -5,6 +5,7 @@
 **代码基线**：main `caea4729b`，下文的文件与行号都指这一版。兼容表只在 [`src/shared/src/providerEngines.ts`](../src/shared/src/providerEngines.ts) 实现一次，服务端直接调用，Swift/Kotlin 镜像。
 **第七个 engine**：项目「Cursor CLI 原生接入」的 P1（迁移 `0426_cursor_engine`）加入 `cursor`（Cursor CLI）。文档收尾任务（`34hJAyWIuEl2rXy6q9HlL`，2026-10-19）把本文列举 engine 的表和句子改成七个，
 Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的迁移，不涉及 `cursor`，没有改。Cursor 运行时本身见 [`docs/cursor-runtime-contract.md`](cursor-runtime-contract.md)。
+**第八、九个 engine**：迁移 `2227_grok_engine` 加入 `grok`（Grok Build）；项目「PI Engine Native Integration」的 P1（迁移 `2275_pi_engine`）加入 `pi`（PI，`@earendil-works/pi-coding-agent`）。PI 运行时契约见 [`docs/pi-runtime-contract.md`](pi-runtime-contract.md)。
 
 ## 0. 一页结论
 
@@ -17,8 +18,8 @@ Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的
 
 | 词 | 本文的含义 |
 | --- | --- |
-| engine | 执行会话的 CLI；代码里是 `AgentProvider` 值：`claude`、`codex`、`kimi`、`antigravity`、`opencode`、`dsh`、`cursor` |
-| CLI 名称 | `ENGINE_CLI_NAMES`：Claude Code、Codex、Kimi Code、Antigravity CLI、OpenCode、DeepSeek Harness、Cursor CLI，与 Web 现有的 `ENGINE_CLI_NAME`（`src/web/src/lib/runnerEngines.ts`）相同 |
+| engine | 执行会话的 CLI；代码里是 `AgentProvider` 值：`claude`、`codex`、`kimi`、`antigravity`、`opencode`、`dsh`、`cursor`、`grok`、`pi` |
+| CLI 名称 | `ENGINE_CLI_NAMES`：Claude Code、Codex、Kimi Code、Antigravity CLI、OpenCode、DeepSeek Harness、Cursor CLI、Grok Build、PI，与 Web 现有的 `ENGINE_CLI_NAME`（`src/web/src/lib/runnerEngines.ts`）相同 |
 | provider、凭据 | 会话花的凭据从哪来；`Session.provider`、`Task.provider` 里的 slug |
 | key | 一行 `ModelProvider`：一把厂商 API key 和它的 endpoint |
 | 方言 | key 的 endpoint 说的协议，即 `ModelProvider.runtime` 列（列名不改） |
@@ -30,7 +31,7 @@ Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的
 
 ### 1.1 `Session.engine`
 
-- 列：`session.engine TEXT NULL`，Prisma `engine String?`。约束 `session_engine_check`：`engine IS NULL OR engine IN ('claude','codex','kimi','antigravity','opencode','dsh','cursor')`（0414 建，0426 加入 `cursor`）。schema 里所有 provider/engine 列都是 TEXT，没有枚举类型，这一列也一样。
+- 列：`session.engine TEXT NULL`，Prisma `engine String?`。约束 `session_engine_check`：`engine IS NULL OR engine IN ('claude','codex','kimi','antigravity','opencode','dsh','cursor','grok','pi')`（0414 建，0426 加入 `cursor`，2227 加入 `grok`，2275 加入 `pi`）。schema 里所有 provider/engine 列都是 TEXT，没有枚举类型，这一列也一样。
 - 含义：产生（或即将产生）这个会话 `runtimeSessionId` 的 engine。新代码在 INSERT 时写入。
 - 不可改：`BEFORE UPDATE OF "engine"` 触发器 `session_engine_immutable` 在 `OLD.engine IS NOT NULL AND NEW.engine IS DISTINCT FROM OLD.engine` 时报 `check_violation`（约束名 `session_engine_immutable`）。从 NULL 写成某个值是允许的（回填、首次领取补写）。
 - 可空期间 NULL 只有两种来源：旧 API 副本写入的行（它不认识这一列），以及回填无法确定的行（§7.1 的 `UNRESOLVED`）。
@@ -67,6 +68,7 @@ Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的
 | 账号池 | `ProviderPool.slug` | false | 池的 engine | 自有池为 `claude` 或 `codex`，共享池为 `codex`（`provider_pool_engine_check`）；领取时选成员 |
 | key | `ModelProvider.slug` | false | 兼容表（§2） | 经别名解析到的 key，存 key 自己的 slug |
 | OpenCode 自身配置 | `opencode` | true | 仅 `opencode` | runner 上 OpenCode 自己的 provider 配置 |
+| PI 自身配置 | `pi` | true | 仅 `pi` | runner 本地 `~/.pi/agent` 配置（`PI_CODING_AGENT_DIR`），与 OpenCode 同构；2275 保留 `pi` 名字 |
 
 - 旧编码只在读取时兼容，新写入不再产生：
   - `provider='dsh' AND providerBuiltin`：engine `dsh`。今天这类会话派发时服务端不注入 key，只有工作区 env 里手写了 `ORBIT_DSH_API_KEY` 才能运行，否则在 runner 上以 `DSH_CREDENTIAL_MISSING` 失败。解耦后，工作区 env 里有这把 key 的照旧运行，凭据不变；没有的由该用户的默认 DeepSeek key 补上（§3.3）。
@@ -144,14 +146,15 @@ CREATE INDEX "provider_slug_alias_provider_id_idx" ON "provider_slug_alias" ("pr
 | runner 登录 `<e>` | `<e>` |
 | 账号池 | 池的 engine；部署开关 `ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY=true` 时，自己建且未共享的 Codex 登录池为 `codex`、`claude`（默认仍是 `codex`，D7）；共享池、别人的池不变 |
 | OpenCode 自身配置 | `opencode` |
-| Anthropic 方言 key（非 DeepSeek） | `claude`、`opencode` |
-| DeepSeek key（Anthropic 方言） | `claude`、`opencode`、`dsh` |
-| 遗留 `runtime='dsh'` 行 | `dsh`、`claude`、`opencode` |
-| Claude 订阅 token（`sk-ant-oat…`） | 只有 `claude`；方言不是 Anthropic 时没有可用 engine |
-| OpenAI Responses key | `codex`、`opencode`；部署开关 `ORBIT_CLAUDE_OPENAI_GATEWAY=true` 时为 `codex`、`claude`、`opencode`（默认仍是 `codex`，D7） |
-| OpenAI-compatible (Chat Completions) key, `runtime='kimi'`, Moonshot's included | `kimi`, `opencode`; with `ORBIT_CLAUDE_OPENAI_GATEWAY=true` and an endpoint that passes the gateway's upstream rule, `kimi`, `claude`, `opencode` (the default stays `kimi`, D7) |
-| Gemini key | `antigravity`、`opencode` |
-| Cursor key（`runtime='cursor'`） | 只有 `cursor`：它不是模型 API，OpenCode 用不了（`keyEngines`，`openCodeDialect` 不认它） |
+| PI 自身配置 | `pi` |
+| Anthropic 方言 key（非 DeepSeek） | `claude`、`opencode`、`pi` |
+| DeepSeek key（Anthropic 方言） | `claude`、`opencode`、`dsh`、`pi` |
+| 遗留 `runtime='dsh'` 行 | `dsh`、`claude`、`opencode`、`pi` |
+| Claude 订阅 token（`sk-ant-oat…`） | 只有 `claude`；方言不是 Anthropic 时没有可用 engine（排除 `opencode` 与 `pi`） |
+| OpenAI Responses key | `codex`、`opencode`、`pi`；部署开关 `ORBIT_CLAUDE_OPENAI_GATEWAY=true` 时为 `codex`、`claude`、`opencode`、`pi`（默认仍是 `codex`，D7） |
+| OpenAI-compatible (Chat Completions) key, `runtime='kimi'`, Moonshot's included | `kimi`, `opencode`, `pi`; with `ORBIT_CLAUDE_OPENAI_GATEWAY=true` and an endpoint that passes the gateway's upstream rule, `kimi`, `claude`, `opencode`, `pi` (the default stays `kimi`, D7) |
+| Gemini key | `antigravity`、`opencode`、`pi` |
+| Cursor key（`runtime='cursor'`） | 只有 `cursor`：它不是模型 API，OpenCode 与 PI 都用不了（`keyEngines`，`openCodeDialect`、`piDialect` 不认它） |
 | 方言未知的行 | 无 |
 
 - DeepSeek key 的判定与 `isDeepSeekAccountRow`（`src/apiserver/src/providers/deepseek-balance.ts`）相同：
@@ -173,14 +176,15 @@ CREATE INDEX "provider_slug_alias_provider_id_idx" ON "provider_slug_alias" ("pr
 共享模块 `src/shared/src/providerEngines.ts` 从包入口导出：
 
 ```ts
-export const ALL_ENGINES: readonly AgentProvider[];          // claude, codex, kimi, antigravity, opencode, dsh, cursor
+export const ALL_ENGINES: readonly AgentProvider[];          // claude, codex, kimi, antigravity, opencode, dsh, cursor, grok, pi
 export const ENGINE_CLI_NAMES: Readonly<Record<AgentProvider, string>>;
 export function isEngine(value: unknown): value is AgentProvider;
 export type EngineCredential =
   | { kind: 'login'; engine: LoginEngine }
   | { kind: 'pool'; engine: AgentProvider }
   | { kind: 'key'; runtime: string | null; presetSlug: string | null; baseUrl: string; subscriptionToken: boolean }
-  | { kind: 'opencode' };
+  | { kind: 'opencode' }
+  | { kind: 'pi' };
 export function isDeepSeekKey(row: { presetSlug: string | null; baseUrl: string }): boolean;
 export function credentialEngines(credential: EngineCredential): AgentProvider[]; // 默认在前，其余按 ALL_ENGINES
 export function defaultEngineOf(credential: EngineCredential): AgentProvider | null;
@@ -209,6 +213,8 @@ export function isEngineCompatible(engine: string, credential: EngineCredential)
 | `opencode` | 任一可用 key | 该 key 在其原生 engine 上的模型表 | 那张表的默认 |
 | `dsh` | DeepSeek key | runner 上报的 DSH ACP 目录（不透明值），没有静态回退 | `runtimeDefaultModels.dsh` → 目录第一行；目录到达前为空 |
 | `cursor` | 登录（Default 或加进来的账号）、Cursor key | runner 上报的 Cursor CLI ACP 目录（带参数的变体串，不透明值），没有静态回退；Cursor key 行不带模型（preset `cursor-api` 的 `models: []`，`withPreset` 对它给空表和 `modelsFromRuntime`） | 空（`DEFAULT_MODEL_BY_PROVIDER.cursor`）：新会话用 Auto |
+| `pi` | PI 自身配置（`~/.pi/agent`） | runner 上报的 PI 目录（`pi --list-models` / RPC `get_available_models`） | `runtimeDefaultModels.pi` → 目录第一行 → 空（由 PI 自选） |
+| `pi` | 任一可用 BYOK key（4 种模型 API 方言） | 该 key 在其原生 engine 上的模型表 | 那张表的默认 |
 
 - 存储一律是裸模型 id。OpenCode 用 key 时，派发才拼成 `orbit-<slug>/<model>`（§4.2）。
 - 退役判断（`retiredPin`）、`modelForProvider`、`runnerCatalogRow` 的 runtime 参数都传 engine。DeepSeek key 上的 `claude` 会话用 key 厂商的表；同一把 key 上的 `dsh` 会话用 ACP 目录。
@@ -437,6 +443,7 @@ export function isEngineCompatible(engine: string, credential: EngineCredential)
 | `kimi` | Moonshot key | `KIMI_MODEL_*` |
 | `antigravity` | Gemini key | `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL` |
 | `cursor` | Cursor key | 只有 `ORBIT_CURSOR_API_KEY`（`custom-provider.ts` 的 `CURSOR_KEY_VAR`），没有 endpoint：runner 读出后以 `CURSOR_API_KEY` 交给 CLI，memory 存储，这个变量本身到不了 CLI（`docs/cursor-runtime-contract.md` §16.3） |
+| `pi` | 任一可用 BYOK key（4 种模型 API 方言） | `ORBIT_PI_MODELS_JSON`（`custom-provider.ts` 的 `PI_MODELS_JSON_VAR`）：按方言规范化 `baseUrl`/`api` 并带 `contextWindow`/`maxTokens`/`cost`/`reasoning`/`input` 的单 provider `models.json`，runner 写入隔离的 `PI_CODING_AGENT_DIR/models.json` 并在子进程前清除该变量（`docs/pi-runtime-contract.md` §4、§7.1）；`runnerModel` 为 `orbit-<slug>/<model>` |
 
 同一把 DeepSeek key 在三种 engine 上的 endpoint 都是它自己的 `baseUrl`。
 
@@ -556,6 +563,7 @@ Orbit 把 key 写进 engine 进程的环境（§4.2）。agent 跑的命令是 e
 
 0426（Cursor 项目 P1）为 `cursor` 加了同类的第四个守卫 `guard_cursor_runner_acquisition`（触发器 `session_cursor_runner_acquisition_guard`）：
 `COALESCE(NEW.engine, NEW.provider) = 'cursor'` 的领取和续租，要求事务声明 `orbit.runner_supports_cursor = '1'`，而且 runner 持久化的心跳带 `provider:cursor`，否则 `RETURN NULL` 跳过。
+2227（Grok）和 2275（PI）沿用同一模式分别加入 `guard_grok_runner_acquisition`（`orbit.runner_supports_grok` + `provider:grok`）与 `guard_pi_runner_acquisition`（`orbit.runner_supports_pi` + `provider:pi`）。
 
 ### 5.6 领取 SQL 与辅助函数
 

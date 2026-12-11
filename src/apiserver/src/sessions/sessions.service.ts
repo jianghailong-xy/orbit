@@ -453,6 +453,7 @@ import {
   DSH_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
   GROK_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -1825,6 +1826,7 @@ export class SessionsService {
       runtime !== AgentProvider.DSH &&
       runtime !== AgentProvider.CURSOR &&
       runtime !== AgentProvider.GROK &&
+      runtime !== AgentProvider.PI &&
       requestedMode &&
       ROOT_REFUSED_PERMISSION_MODES.has(requestedMode)
     ) {
@@ -1976,6 +1978,12 @@ export class SessionsService {
     if (runtime === AgentProvider.GROK && (!targetRunner?.capabilitiesReportedAt ||
         !targetRunner.capabilities?.includes('provider:grok'))) {
       throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+    }
+    if (runtime === AgentProvider.PI) {
+      if (!targetRunner?.capabilitiesReportedAt || !targetRunner.capabilities?.includes('provider:pi')) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
+      }
+      if (dto.permissionMode) normalizeBuiltinPermissionMode(runtime, model ?? '', dto.permissionMode as PermissionMode);
     }
     if (runtime === AgentProvider.CURSOR) {
       if (!targetRunner?.capabilitiesReportedAt || !targetRunner.capabilities?.includes('provider:cursor')) {
@@ -12918,6 +12926,10 @@ export class SessionsService {
           !current.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
       }
+      if (resumeRuntime === AgentProvider.PI && (!current.assignedRunner?.capabilitiesReportedAt ||
+          !current.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
+      }
       if (resumeRuntime === AgentProvider.CURSOR) {
         if (!current.assignedRunner?.capabilitiesReportedAt || !current.assignedRunner.capabilities?.includes('provider:cursor')) {
           throw new ConflictException(cursorRunnerRefusal(current.assignedRunner));
@@ -13634,6 +13646,10 @@ export class SessionsService {
       if (exec.provider === AgentProvider.GROK && (!session.assignedRunner?.capabilitiesReportedAt ||
           !session.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
+      if (exec.provider === AgentProvider.PI && (!session.assignedRunner?.capabilitiesReportedAt ||
+          !session.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
       }
       if (exec.provider === AgentProvider.CURSOR && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:cursor'))) {
