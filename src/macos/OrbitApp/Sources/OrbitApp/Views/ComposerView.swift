@@ -1070,7 +1070,7 @@ struct ComposerView: View {
                                     if let rid = console.runnerID { app.route(to: .runner(rid)) }
                                 })
             }
-            let showsContext = !(console.engine == "opencode" && console.modelID.isEmpty)
+            let showsContext = !((console.engine == "opencode" || console.engine == "pi") && console.modelID.isEmpty)
             if let plan {
                 // On a phone the context gauge carries this bar in its own button (below).
                 PlanUsageIndicator(plan: plan, foldsIntoContext: showsContext)

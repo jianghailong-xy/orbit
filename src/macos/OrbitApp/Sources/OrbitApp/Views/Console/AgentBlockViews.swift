@@ -13,7 +13,7 @@ private func engineTint(_ engine: String?) -> Color {
     case "dsh": return Color(red: 0.30, green: 0.42, blue: 1.0)
     case "kimi": return Color(red: 0.10, green: 0.45, blue: 0.95)
     case "antigravity": return Color(red: 0.26, green: 0.52, blue: 0.96)
-    case "cursor", "codex", "opencode", "grok": return .primary
+    case "cursor", "codex", "opencode", "grok", "pi": return .primary
     default: return .secondary
     }
 }
