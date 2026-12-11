@@ -50,6 +50,7 @@ import { ProjectHandoffService } from '../projects/project-handoff.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { SessionAttemptService } from '../projects/session-attempt.service';
 import { ProjectsService } from '../projects/projects.service';
+import { projectSpinoffSessionRequiredBody } from '../projects/project-spinoff-approval';
 import { readRequestAsk } from '../sessions/session-request';
 import { assertClientTurnIdNotReserved } from '../sessions/watch-turn-key';
 import { CreateRequestReceipts, readRequestId, REQUEST_ID_HEADER } from './create-request-receipts';
@@ -213,6 +214,12 @@ export class RunnerProjectsController {
         { type: 'RUNNER', id: runner.id },
         inSession,
       );
+    }
+    if (dto.newCoordinator) {
+      if (!inSession) {
+        throw new ForbiddenException(projectSpinoffSessionRequiredBody());
+      }
+      return this.projects.createWithNewCoordinator(runner.ownerId, runner.id, inSession, dto);
     }
     return inSession
       ? this.createInSessionOrReplay(runner, inSession, dto)
