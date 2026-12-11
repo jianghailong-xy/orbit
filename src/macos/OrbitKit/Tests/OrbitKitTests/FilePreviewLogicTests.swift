@@ -24,7 +24,43 @@ final class FilePreviewLogicTests: XCTestCase {
         XCTAssertEqual(FilePreviewLogic.previewKind(name: "blob", mime: "application/pdf"), .pdf)
         XCTAssertNil(FilePreviewLogic.previewKind(name: "archive.zip"))
         XCTAssertNil(FilePreviewLogic.previewKind(name: "diagram.svg", mime: "image/svg+xml"))
-        XCTAssertNil(FilePreviewLogic.previewKind(name: "photo.png", mime: "image/png"))
+        XCTAssertEqual(FilePreviewLogic.previewKind(name: "photo.png", mime: "image/png"), .image)
+        XCTAssertEqual(FilePreviewLogic.previewKind(name: "board-1.png"), .image)
+        XCTAssertEqual(FilePreviewLogic.previewKind(name: "Attached file", mime: "image/png"), .image)
+    }
+
+    func testContentDispositionAndAttachmentNameResolution() {
+        XCTAssertEqual(
+            FilePreviewLogic.contentDispositionFileName(#"attachment; filename="board.html""#),
+            "board.html"
+        )
+        XCTAssertEqual(
+            FilePreviewLogic.contentDispositionFileName(#"attachment; filename="r_sum_.html"; filename*=UTF-8''r%C3%A9sum%C3%A9.html"#),
+            "résumé.html"
+        )
+        XCTAssertNil(FilePreviewLogic.contentDispositionFileName("inline"))
+        XCTAssertNil(FilePreviewLogic.contentDispositionFileName(nil))
+
+        XCTAssertFalse(FilePreviewLogic.hasFileExtension("Attached file"))
+        XCTAssertTrue(FilePreviewLogic.hasFileExtension("board.html"))
+        XCTAssertTrue(FilePreviewLogic.hasFileExtension("bundle.zip"))
+
+        XCTAssertEqual(
+            FilePreviewLogic.resolveAttachmentName(label: "Attached file", headerFileName: "board.html"),
+            "board.html"
+        )
+        XCTAssertEqual(
+            FilePreviewLogic.resolveAttachmentName(label: "Attached file", headerFileName: "attachment"),
+            "Attached file"
+        )
+        XCTAssertEqual(
+            FilePreviewLogic.resolveAttachmentName(label: "Design board", headerFileName: "board.html"),
+            "board.html"
+        )
+        XCTAssertEqual(
+            FilePreviewLogic.resolveAttachmentName(label: "Attached file", headerFileName: nil),
+            "Attached file"
+        )
     }
 
     func testHeaderSubtitlesMatchWeb() {
@@ -51,6 +87,14 @@ final class FilePreviewLogicTests: XCTestCase {
         XCTAssertEqual(
             FilePreviewLogic.subtitle(name: "spec.pdf", path: nil),
             "PDF document · Attached to this conversation"
+        )
+        XCTAssertEqual(
+            FilePreviewLogic.subtitle(name: "Attached file", path: nil, mime: "image/png"),
+            "Image · Attached to this conversation"
+        )
+        XCTAssertEqual(
+            FilePreviewLogic.subtitle(name: "board-1.png", path: nil),
+            "Image · Attached to this conversation"
         )
     }
 

@@ -65,7 +65,9 @@ final class AppModel {
     /// letter stands in.
     private(set) var avatarImage: PlatformImage?
     /// Whose photo, at which version, `avatarImage` is — so a new `user` refetches only on a change.
-    private var avatarImageKey: String?
+    /// Key of the profile photo currently loaded or being fetched (`<userId>|<avatarUpdatedAt>`),
+    /// kept `@ObservationIgnored` so in-flight avatar fetches don't trigger view invalidations.
+    @ObservationIgnored private var avatarImageKey: String?
     var sessions: [Session] = [] {
         didSet {
             if let single = pendingSingleRowReplacement {
@@ -1637,7 +1639,7 @@ final class AppModel {
     private func runControlPlane() async {
         guard let baseURL, let api else { return }
         let stream = URLSessionControlStream(baseURL: baseURL,
-                                             token: { [tokenStore] in tokenStore.token(for: baseURL) })
+                                             token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) })
         let loop = ControlPlaneLoop(stream: stream,
                                     refreshSession: { await api.refreshSession() },
                                     sleep: { [weak self] ms in await self?.sleepMs(ms) })
@@ -4674,15 +4676,22 @@ final class AppModel {
             ?? "Project"
     }
 
-    /// Whether the Mac shell currently hosts a right-hand file preview column beside an active
-    /// conversation (mirrors web `WorkspaceView.tsx` `htmlColumnShown` eligibility).
+    /// Whether the Mac shell currently hosts a right-hand file preview column beside the active
+    /// detail pane (active conversation on `.agents`, or a selected project on `.projects`, matching
+    /// web's `WorkspaceView` + `AppShell` right preview sidebar).
     var macFilePreviewPanelAvailable: Bool {
-        guard selectedSection == .agents,
-              !composingAgentSession,
-              guestSessionID == nil,
-              machineDraftRunnerID == nil,
-              let sid = selectedAgentSessionID else { return false }
-        return session(id: sid)?.effectiveLifecycleState != .trash
+        switch selectedSection {
+        case .agents:
+            guard !composingAgentSession,
+                  guestSessionID == nil,
+                  machineDraftRunnerID == nil,
+                  let sid = selectedAgentSessionID else { return false }
+            return session(id: sid)?.effectiveLifecycleState != .trash
+        case .projects:
+            return selectedProjectID != nil
+        default:
+            return false
+        }
     }
 
     /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
@@ -5469,7 +5478,7 @@ final class AppModel {
            session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
-        taskOverPageID = id
+        if taskOverPageID != id { taskOverPageID = id }
         tasks?.setSelectedDetailID(id)
     }
 

@@ -85,11 +85,11 @@ public enum ControlStreamURL {
 /// and the consumer's reconnect loop takes over. Apple-only, like `URLSessionEventStream`.
 public struct URLSessionControlStream: ControlPlaneStreaming {
     let baseURL: URL
-    let token: @Sendable () -> String?
+    let token: @Sendable () async -> String?
     let session: URLSession
     let watchdogTimeout: TimeInterval
 
-    public init(baseURL: URL, token: @escaping @Sendable () -> String?,
+    public init(baseURL: URL, token: @escaping @Sendable () async -> String?,
                 session: URLSession = .shared, watchdogTimeout: TimeInterval = 45) {
         self.baseURL = baseURL
         self.token = token
@@ -105,7 +105,7 @@ public struct URLSessionControlStream: ControlPlaneStreaming {
                     var req = URLRequest(url: ControlStreamURL.events(baseURL))
                     req.timeoutInterval = 3600
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    if let t = token() { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+                    if let t = await token() { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
 
                     let (bytes, response) = try await session.bytes(for: req)
                     if let http = response as? HTTPURLResponse, http.statusCode != 200 {

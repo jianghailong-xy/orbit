@@ -1193,6 +1193,9 @@ struct StepsRowView: View, Equatable {
     @State private var expanded = false
     /// macOS: the pointer over the line, which shows its caret (web `.chat-steps-line:hover`).
     @State private var hovering = false
+    /// When a record link or an in-session find jump lands inside this steps group, expand so the
+    /// matched tool call / thinking block is visible (web parity: `REVEAL_EVENT` on `.chat-steps`).
+    @Environment(\.revealedItemID) private var revealedItemID
 
     /// `live`: whether the turn is still running — only then is a call without its answer drawn under
     /// the line as in flight (`StepsSummary.make`).
@@ -1234,6 +1237,12 @@ struct StepsRowView: View, Equatable {
         // the tap uses no `withAnimation` AND an animation inherited from an ancestor's
         // transaction is refused here, so nothing off-screen can re-animate the fold.
         .animation(nil, value: expanded)
+        .onChange(of: revealedItemID, initial: true) { _, target in
+            guard let target, !expanded else { return }
+            if items.contains(where: { $0.id == target }) {
+                expanded = true
+            }
+        }
     }
 
     /// The muted sentence and its failures. Touch has no hover, so the chevron stays, faint, to say
