@@ -2663,18 +2663,27 @@ export class ProjectsService {
       approvalId: dto.approvalId,
       dto,
     });
-    const principal = { type: 'RUNNER', id: runnerId } as const;
-    const project = await this.create(
-      ownerId,
-      dto,
-      undefined,
-      principal,
-      undefined,
-      { createdByApprovalId: verified.approvalId, originSessionId: seed.sessionId },
-    );
-    await this.coordinator(ownerId, project.id, seed.workspaceId, 'open', undefined, {
-      anchor: () => sessionAnchor(this.prisma, ownerId, seed.sessionId, ANCHOR_ROLE.origin, true),
+    const createdByApprovalId = verified.approvalId;
+    const findStampedProject = () => this.prisma.project.findUnique({
+      where: { createdByApprovalId },
+      select: { id: true, coordinatorSessionId: true },
     });
+    let project = await findStampedProject();
+    if (!project) {
+      try {
+        project = await this.create(ownerId, dto, undefined, { type: 'RUNNER', id: runnerId }, undefined,
+          { createdByApprovalId, originSessionId: seed.sessionId });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+        project = await findStampedProject();
+        if (!project) throw error;
+      }
+    }
+    if (!project.coordinatorSessionId) {
+      await this.coordinator(ownerId, project.id, seed.workspaceId, 'open', undefined, {
+        anchor: () => sessionAnchor(this.prisma, ownerId, seed.sessionId, ANCHOR_ROLE.origin, true),
+      });
+    }
     return this.get(ownerId, project.id);
   }
 
