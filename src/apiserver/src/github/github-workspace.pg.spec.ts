@@ -516,7 +516,7 @@ test('GitHub P1 on PostgreSQL: create from GitHub, the clone reconcile, the disp
     await sql.query(
       `INSERT INTO managed_runner (id, owner_id, runner_id, management_state, cluster_key, namespace, pvc_name, updated_at)
        VALUES ($1, $2, $3, 'PROVISIONING', 'test', 'orbit', $4, now())`,
-      [randomUUID(), owner.id, cloud.runnerId, `test-${RUN}`],
+      [randomUUID(), owner.id, cloud.runnerId, `mr-data-${cloud.runnerId}`],
     );
     const created = await api('POST', '/api/workspaces', ownerToken, {
       name: 'Provisioning clone', runnerId: uuidToBase62(cloud.runnerId), github: { repoId: APP_REPO, folder: 'cloud-app' },
