@@ -11375,6 +11375,42 @@ button.chat-jump-start:hover {
   font-size: 14px;
   line-height: 1.6;
 }
+.file-preview-image-wrap {
+  align-items: center;
+  justify-content: flex-start;
+  padding: 20px;
+}
+.file-preview-image-wrap .orbit-image {
+  max-width: 100%;
+}
+.file-preview-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+/* Shell-level file preview column on document pages (e.g. ProjectDetailPage) when no page-owned column is mounted. */
+.app-html-column {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 46vw);
+  min-width: 360px;
+  height: var(--app-vh, 100vh);
+  padding: 12px 14px;
+  box-sizing: border-box;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-1);
+}
+.app-html-column.is-expanded {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.app-shell.html-expanded > .app-main {
+  display: none;
+}
 .file-preview-note {
   position: sticky;
   bottom: 0;
@@ -33550,7 +33586,8 @@ td > .routing-report-tier + .model-routing-flag {
   }
 
   /* The help drawer is a column of the shell beside the page (or Settings' page): a second panel. */
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer {
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  .app-shell > .app-html-column {
     height: auto;
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
     background: var(--bg-base);
@@ -33559,7 +33596,7 @@ td > .routing-report-tier + .model-routing-flag {
     box-shadow: var(--panel-shadow);
     overflow: hidden;
   }
-  .app-shell .app-main:has(~ .help-drawer) {
+  .app-shell .app-main:has(~ :is(.help-drawer, .app-html-column)) {
     padding-right: var(--panel-gap);
   }
 
