@@ -33386,12 +33386,6 @@ td > .routing-report-tier + .model-routing-flag {
    right-hand column (project column, session settings, task detail) is a second panel of the same kind
    beside it: one radius, one gap, one elevation, so opening it adds a panel and moves nothing else.
    Prefixed with .app-shell so these win over the per-component rules above and in component CSS. */
-/* Opt-in surface primitives: below 961px, gap and radius collapse to 0 so mobile flattens naturally. */
-.app-shell,
-.settings-shell {
-  --panel-gap: 0px;
-  --panel-radius: 0px;
-}
 .panel,
 .app-shell .panel {
   background: var(--bg-base);
@@ -33544,6 +33538,19 @@ td > .routing-report-tier + .model-routing-flag {
     box-shadow: none;
     background: none;
   }
+}
+
+/* Keep the desktop values first for gen-mac-tokens, then flatten mobile panels. */
+@media (max-width: 960px) {
+  .app-shell,
+  .settings-shell {
+    --panel-gap: 0px;
+    --panel-radius: 0px;
+  }
+}
+.settings-shell--narrow {
+  --panel-gap: 0px;
+  --panel-radius: 0px;
 }
 
 /* Drive's Agents button (board drive-web 01 ①④): pressed while the chat panel is open; a white ring while work runs. */
