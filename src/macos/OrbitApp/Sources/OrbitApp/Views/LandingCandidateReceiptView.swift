@@ -934,7 +934,7 @@ struct LandingCandidateReceiptView: View {
                 .foregroundStyle(.blue)
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-            Text("PR #\(pr.number)")
+            Text(pr.number.map { "PR #\($0)" } ?? "PR")
                 .font(.orbitSubtext.weight(.semibold))
             Spacer(minLength: 6)
             if let urlStr = pr.url, let url = URL(string: urlStr) {
@@ -1295,7 +1295,7 @@ private struct LandingCandidateAuditSheet: View {
                             .foregroundStyle(.blue)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                        Text("PR #\(pr.number)")
+                        Text(pr.number.map { "PR #\($0)" } ?? "PR")
                             .font(.orbitSubtext.weight(.semibold))
                         Spacer(minLength: 6)
                         if let urlStr = pr.url, let url = URL(string: urlStr) {
