@@ -1160,6 +1160,9 @@ describe('one waiting completion decision on the session page', () => {
       if (path === `/projects/${PROJECT_ID}/open-items`) {
         return reply({ needsYou: [], withCoordinator: [] });
       }
+      if (path === `/projects/${PROJECT_ID}/landings?state=active`) {
+        return reply({ projectId: PROJECT_ID, landingPolicy: null, candidates: [] });
+      }
       // Nothing is waiting to be merged into main either: the promotion card reads this door
       // wherever a conversation coordinates a project, and null is the ordinary answer —
       // no candidate, no card (contract §3.6).

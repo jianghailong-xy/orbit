@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.ProjectLandingCandidate
+import io.orbitd.android.core.landing.ProjectLandingPolicy
+import io.orbitd.android.core.landing.ProjectListActiveCandidate
 import io.orbitd.android.projects.LandingLine
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.ProjectDoc
@@ -100,9 +103,55 @@ object ProjectMergePolls {
     }
 }
 
+/**
+ * Single-slot Project Merge precedence (Agent-First Landing Visibility Phase 2):
+ *  1. Active (non-terminal) Agent-First Landing candidate -> [ActiveCandidate]
+ *  2. Sealed Landing Policy (`landingPolicy?.isConfirmed == true`) with no active candidate -> [None]
+ *     (zero chrome when settled, and skip legacy `/promotions/current` polling)
+ *  3. Legacy project (no sealed Landing Policy) -> [Legacy] when legacy merge card applies, else [None]
+ *
+ * Settled/terminal candidates (`LANDED`, `FAILED`, `CONFLICT`, `DECLINED`, `CANCELLED`, `SUPERSEDED`)
+ * are never rendered in the project merge slot.
+ */
+sealed interface ProjectMergeSlot {
+    data class ActiveCandidate(val candidate: ProjectLandingCandidate) : ProjectMergeSlot
+    data class Legacy(val shape: ProjectMergeCard.Shape) : ProjectMergeSlot
+    data object None : ProjectMergeSlot
+}
+
+object ProjectMergeTakeover {
+    fun resolve(
+        candidates: List<ProjectLandingCandidate>,
+        landingPolicy: ProjectLandingPolicy?,
+        promotion: JsonObject?,
+        integration: JsonObject?,
+    ): ProjectMergeSlot {
+        val active = candidates.firstOrNull { !it.isTerminal }
+        if (active != null) return ProjectMergeSlot.ActiveCandidate(active)
+        if (landingPolicy?.isConfirmed == true) return ProjectMergeSlot.None
+        val legacyShape = ProjectMergeCard.shape(promotion, integration)
+        return if (legacyShape != null) ProjectMergeSlot.Legacy(legacyShape) else ProjectMergeSlot.None
+    }
+
+    /** Whether legacy `/promotions/current` (legacy `/merge`) polling must be skipped. */
+    fun skipLegacyMergePolling(landingPolicy: ProjectLandingPolicy?): Boolean =
+        landingPolicy?.isConfirmed == true
+
+    /** Whether the page should poll `GET /projects/:id/landings?state=active` every 4s. */
+    fun shouldFastPoll(integration: JsonObject?, activeCandidate: ProjectLandingCandidate? = null): Boolean =
+        activeCandidate?.let { !it.isTerminal } == true ||
+            ProjectListActiveCandidate.fromIntegration(integration)?.let { !it.isTerminal } == true ||
+            (integration?.number("activeJobCount") ?: 0) > 0 ||
+            ProjectPage.landingInFlight(integration)
+}
+
 @Stable
 class ProjectMergeModel(private val api: ProjectApi, val projectId: String, private val clock: () -> Instant = Instant::now) {
-    /** The candidate on offer, or null while the project is asking nothing. */
+    /** The active (non-terminal) Agent-First Landing candidate, or null when settled. */
+    var activeCandidate by mutableStateOf<ProjectLandingCandidate?>(null); private set
+    /** The project's landing policy summary returned by `GET /projects/:id/landings?state=active`. */
+    var landingPolicy by mutableStateOf<ProjectLandingPolicy?>(null); private set
+    /** The legacy candidate on offer, or null while the project is asking nothing. */
     var current by mutableStateOf<JsonObject?>(null); private set
     /** The project's open items, or null until read: a blocked candidate's holder is one of them. */
     var openItems by mutableStateOf<JsonObject?>(null); private set
@@ -122,6 +171,17 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
         val mine = ++generation
         val before = current
         try {
+            val landings = api.landings(projectId, state = "active")
+            if (mine != generation) return
+            landingPolicy = landings.landingPolicy
+            activeCandidate = landings.activeCandidate
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { if (mine != generation) return }
+        if (activeCandidate != null || ProjectMergeTakeover.skipLegacyMergePolling(landingPolicy)) {
+            current = null
+            return
+        }
+        try {
             val read = api.currentPromotion(projectId)
             if (mine != generation) return
             current = read
@@ -139,6 +199,33 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
                 criteriaReadAt = clock()
             } }
         }
+    }
+
+    /** Agent-First Landing owner approval with strict CAS (`candidateTreeSha` + `policyRevision`). */
+    suspend fun approveCandidate(candidate: ProjectLandingCandidate): String? = pressCandidate {
+        api.approveLandingCandidate(projectId, candidate.id, candidate.candidateTreeSha.orEmpty(), candidate.policyRevision)
+    }
+
+    /** Agent-First Landing owner decline (`Not now`). */
+    suspend fun declineCandidate(candidate: ProjectLandingCandidate): String? = pressCandidate {
+        api.declineLandingCandidate(projectId, candidate.id)
+    }
+
+    /** Agent-First Landing owner cancel of an in-flight candidate. */
+    suspend fun cancelCandidate(candidate: ProjectLandingCandidate): String? = pressCandidate {
+        api.cancelLandingCandidate(projectId, candidate.id)
+    }
+
+    private suspend fun pressCandidate(door: suspend () -> ProjectLandingCandidate?): String? {
+        generation++
+        var refused: String? = null
+        try {
+            val updated = door()
+            if (updated != null) activeCandidate = updated.takeUnless { it.isTerminal }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (error: Exception) { refused = failureReason(error) }
+        load(force = true)
+        return refused
     }
 
     /** M-T4: merge it, with the candidate's own source SHA. */

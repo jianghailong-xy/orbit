@@ -49,7 +49,7 @@ import {
   LandingVerifierService,
   type VerifierStepReportOutcome,
 } from './landing-verifier.service';
-import type { PolicyGateDiffMetadata } from './policy-gate';
+import { describePolicyGateSpawnFailure, type PolicyGateDiffMetadata } from './policy-gate';
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
 import { readProjectLandingPolicySummary } from './project-landing-policy';
@@ -1080,18 +1080,35 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
     if (!committed.alreadyTerminal) {
       if (committed.state === 'PLANNING' && committed.policySessionId) {
-        await this.policyGate
-          .spawnPolicyGateForPlanning(
+        try {
+          await this.policyGate.spawnPolicyGateForPlanning(
             input.ownerId,
             committed.candidate.id,
             committed.policySessionId,
             input.diffOverride,
-          )
-          .catch((error) => {
-            this.logger.warn(
-              `failed to spawn POLICY_GATE PLANNING session ${committed.policySessionId}: ${(error as Error)?.message ?? error}`,
-            );
+          );
+        } catch (error) {
+          // Never leave the candidate in PLANNING behind a session that does not exist.
+          const detail = describePolicyGateSpawnFailure('PLANNING', error);
+          this.logger.warn(`candidate ${committed.candidate.id}: ${detail}`);
+          const failed = await this.failCandidateWithRouting({
+            ownerId: input.ownerId,
+            candidateId: committed.candidate.id,
+            failureCode: 'GATE_SESSION_FAILED',
+            kind: 'INTEGRATION_ERROR',
+            title: 'Policy Gate could not start its PLANNING session',
+            detail,
+            onlyIf: { state: 'PLANNING', policySessionId: committed.policySessionId },
           });
+          if (failed) {
+            return {
+              candidateId: committed.candidate.id,
+              state: 'FAILED',
+              policySessionId: committed.policySessionId,
+              openItemId: failed.openItemId,
+            };
+          }
+        }
       } else if (isTerminalCandidateState(committed.state)) {
         await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `prepare:${committed.state}`);
         if (committed.openItemId) {
@@ -2459,7 +2476,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     conflicts?: readonly string[];
     retryAnchorJobId?: string | null;
     extraCheckOutputTail?: string | null;
-  }): Promise<void> {
+    /** Fail the candidate only while it is still in this state (and on this POLICY_GATE session). */
+    onlyIf?: { state: ProjectLandingCandidateState; policySessionId?: string };
+  }): Promise<{ openItemId: string } | null> {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
         id: string;
@@ -2469,14 +2488,22 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         landingId: string;
         candidateRef: string | null;
         state: string;
+        policySessionId: string | null;
       }>>`
         SELECT "id", "owner_id" AS "ownerId", "project_id" AS "projectId", "codebase_id" AS "codebaseId",
-               "landing_id" AS "landingId", "candidate_ref" AS "candidateRef", "state"
+               "landing_id" AS "landingId", "candidate_ref" AS "candidateRef", "state",
+               "policy_session_id" AS "policySessionId"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate || isTerminalCandidateState(candidate.state)) return null;
+      if (input.onlyIf && (
+        candidate.state !== input.onlyIf.state
+        || (input.onlyIf.policySessionId !== undefined && candidate.policySessionId !== input.onlyIf.policySessionId)
+      )) {
+        return null;
+      }
       assertValidCandidateTransition(candidate.state, 'FAILED');
       const now = new Date();
       await tx.projectLandingCandidate.update({
@@ -2500,9 +2527,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       return { candidate, openItemId: opened.itemId };
     }, loggedRetry(this.logger, 'landingCandidate.failWithRouting'));
 
-    if (!committed) return;
+    if (!committed) return null;
     await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `failed:${input.failureCode}`);
     await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+    return { openItemId: committed.openItemId };
   }
 
   /**

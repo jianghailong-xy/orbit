@@ -1,6 +1,7 @@
 package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.ProjectListActiveCandidate
 import io.orbitd.android.directory.DirectorySession
 import io.orbitd.android.directory.SessionProjectGrouping
 import io.orbitd.android.directory.isRunning
@@ -111,7 +112,9 @@ object ProjectAttention {
     private fun autoRemediationBlockers(project: JsonObject) =
         (project.obj("attention")?.number("coordinatorBlockers") ?: 0) + (project.obj("attention")?.number("systemBlockers") ?: 0)
     private fun platformWorking(project: JsonObject) =
-        (project.obj("integration")?.number("activeJobCount") ?: 0) > 0 || project.obj("coordinatorActivity")?.flag("working") == true
+        (project.obj("integration")?.number("activeJobCount") ?: 0) > 0 ||
+            ProjectListActiveCandidate.fromIntegration(project.obj("integration"))?.isMoving == true ||
+            project.obj("coordinatorActivity")?.flag("working") == true
 
     /** The owner item the row leads with: the longest waiting, a fixed kind order settling a tie. */
     fun leadOwnerItem(project: JsonObject): JsonObject? {
@@ -200,7 +203,8 @@ object ProjectAttention {
         val waiting = needsYouItemCount(project)
         if (waiting > 0) return DrawerMark.NeedsYou(waiting)
         val working = if (coordinator != null) coordinator.working else project.obj("coordinatorActivity")?.flag("working") == true
-        if (count(project, "running") > 0 || working || (project.obj("integration")?.number("activeJobCount") ?: 0) > 0) return DrawerMark.Running
+        if (count(project, "running") > 0 || working || (project.obj("integration")?.number("activeJobCount") ?: 0) > 0 ||
+            ProjectListActiveCandidate.fromIntegration(project.obj("integration"))?.isMoving == true) return DrawerMark.Running
         return DrawerMark.Idle
     }
 
