@@ -18,6 +18,7 @@ export class SessionsScheduleRunPort implements ScheduleRunSessionPort {
       input.ownerId,
       {
         workspaceId: input.workspaceId,
+        assignedRunnerId: input.runnerId,
         title: input.title,
         prompt: input.prompt,
         permissionMode: input.permissionMode,

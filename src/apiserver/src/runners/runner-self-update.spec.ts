@@ -90,7 +90,7 @@ function heartbeatHarness(row: Record<string, unknown> = {}) {
         return { count: 1 };
       },
     },
-    workspace: { findMany: async () => [] },
+    workspaceMachine: { findMany: async () => [] },
   } as never;
   const realtime = {
     drainCancellations: async () => [],

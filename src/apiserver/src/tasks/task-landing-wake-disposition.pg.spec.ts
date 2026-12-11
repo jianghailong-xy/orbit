@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -215,6 +216,7 @@ async function fixture(
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-workspace`, enabled: true },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   // The conversation a person opened to drive this project, in the state a standing coordinator is
   // in between turns: AWAITING_INPUT, which is one of `SessionsService.LIVE`, so a delivery to it
   // APPENDS a turn instead of reviving anything. `dispatch_origin` is USER because that is what

@@ -118,6 +118,7 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/NewSessionFirstMessageTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/SessionSandboxShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/ScheduledRunCardShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/OwnerRequestMultiSecretShotsTests.swift

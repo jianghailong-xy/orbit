@@ -37,6 +37,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/promotion-landed-by-receipt.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -169,6 +170,7 @@ test('a merge recorded outside the card ends the candidate offering the same bra
         repoUrl: 'ssh://git@example.invalid/the-project', workDir: `/srv/landed-by-receipt-${label}`,
       },
     });
+    await reconcileMachineFromWorkspace(prisma, workspaceId);
     const projectId = randomUUID();
     await prisma.project.create({ data: { id: projectId, ownerId, title: `${label}: the project` } });
     await prisma.projectCodebase.create({

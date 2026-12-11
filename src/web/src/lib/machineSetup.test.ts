@@ -71,6 +71,11 @@ describe('rule 9: which machines get a Set up row', () => {
   const hpc = { id: 'hpc', online: true };
   const gone = { id: 'gone', online: false };
 
+  it('recognizes a machine attached below first priority', () => {
+    const workspace = { id: 'w', createdAt: '', runnerId: 'hpc', machines: [{ runnerId: 'hpc' }, { runnerId: 'austin' }] };
+    expect(machinesToSetUp([hpc, austin], [workspace])).toEqual([]);
+  });
+
   it('an online machine with no workspace on it', () => {
     expect(machinesToSetUp([austin, hpc], [{ id: 'w', createdAt: '', runnerId: 'hpc' }])).toEqual([austin]);
   });

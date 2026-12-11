@@ -650,7 +650,7 @@ test('an @-mention answers the comment without cancelling the schedule', async (
     const text = String(query?.strings?.join('') ?? query?.sql ?? '');
     if (text.includes('task_comment')) {
       return [{ body: 'what is the status here?', taskTitle: 'Ship it', workspaceModel: null,
-        runnerId: 'runner-1', workspaceExists: true, workspaceEnabled: true }];
+        hasAutoMachine: true, workspaceExists: true, workspaceEnabled: true }];
     }
     return [];
   };

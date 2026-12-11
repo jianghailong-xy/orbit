@@ -1564,9 +1564,10 @@ export const CLONE_WORKDIR_HOME_CAPABILITY = 'clone-workdir/v2';
 
 /** Where a GitHub workspace's clone goes on this runner, for every client and the server alike
  *  (new-folder-root.fixture.json `clones`): its home on a runner that declares CLONE_WORKDIR_HOME_CAPABILITY, its
- *  reposRoot on an older one; null on a runner that does not clone or has not reported its reposRoot. `capabilities` is
- *  what it has reported ([] before it reports). */
-export function cloneRootFor(runner: { reposRoot?: string | null; capabilities?: readonly string[] | null }): string | null {
+ *  reposRoot on an older one. Like newFolderRootFor, a managed runner not up or not yet reporting uses the
+ *  current image's home. Other runners need both the clone capability and a reported reposRoot. */
+export function cloneRootFor(runner: Partial<NewFolderRunner>): string | null {
+  if (runner.managed && (!runner.up || !runner.capabilities?.length)) return MANAGED_RUNNER_HOME;
   const reposRoot = runner.reposRoot?.trim() ?? '';
   if (!reposRoot || !runner.capabilities?.includes(CLONE_WORKDIR_CAPABILITY)) return null;
   return runner.capabilities.includes(CLONE_WORKDIR_HOME_CAPABILITY) ? homeOfReposRoot(reposRoot) : trimReposRoot(reposRoot);
@@ -1580,6 +1581,8 @@ export type WorkspaceCloneState = 'PENDING' | 'CLONING' | 'READY' | 'FAILED';
  *  handles each one idempotently, and a workspace missing from it is no longer the runner's to clone. */
 export interface CloneRequest {
   workspaceId: string;
+  /** The active attachment on this runner. Older runners identify it by workspaceId and their own runner id. */
+  workspaceMachineId?: string;
   /** The absolute directory to clone into, `<reposRoot>/<folder>`. */
   workDir: string;
   /** `https://github.com/<owner>/<name>.git`, without any credential. */
@@ -1960,6 +1963,9 @@ export const TASK_FORK_V1 = 'task-fork/v1';
  *  the run changed something (`ClaimedSession.codelessCheckout`, docs/task-fork-from-session-design.md §3 B2). An
  *  older runner is handed the branch up front instead. runner-go asserts the same string. */
 export const CODELESS_CHECKOUT_V1 = 'codeless-checkout/v1';
+
+/** The runner can refresh the base of a new GitHub workspace worktree. */
+export const WORKSPACE_FRESH_BASE_V1 = 'workspace-fresh-base/v1';
 
 /** Declared by a runner that honours the owner's Later (`postponeSelfUpdateUntil`,
  *  docs/runner-update-drain-design.md §4). A runner without it is refused a postpone as too old.
@@ -3352,6 +3358,10 @@ export interface SubagentRunView {
   resultSummary: string | null;
   /** The workspace a remote SubAgent ran on, which the block names as `on <workspace>`; null on the parent's machine. */
   workspaceName: string | null;
+  /** The target of a published cross-machine checkpoint and the commit returned by a completed writer. */
+  targetMachineName?: string;
+  syncBaseSha?: string;
+  syncResultSha?: string;
   /** The `delegate` call's description, which the session's list of Agents names each run by. Null on older rows. */
   description: string | null;
   /** The engine it runs on now (`claude`, `codex`, …): its last attempt's, else the pick's. Null on a shadow row,
@@ -3490,12 +3500,14 @@ export interface SubagentRunCreateRequest {
   description?: string;
   /** A workspace to run on, by name (§10.1 row 1): any workspace of the owner's account, in its own repository. */
   workspace?: string;
+  /** An attached machine's name or id. Not with workspace or needs. */
+  machine?: string;
   /** Runner capabilities the work needs, e.g. `os:darwin` (§10.1 row 2): the call's and its definition's. */
   needs?: string[];
   /** The brief. Sent for a call that may run remotely: the target runner needs it, the parent's machine has it. */
   prompt?: string;
   /** A finished remote run of this session to continue (§10.2): the new run goes to the workspace and runner that
-   *  ran it, whose runner continues its conversation. Not with `workspace` or `needs`. */
+   *  ran it, whose runner continues its conversation. Not with `machine`, `workspace` or `needs`. */
   resumeOf?: string;
 }
 
@@ -3508,7 +3520,7 @@ export interface SubagentRunCreateResponse {
 }
 
 /**
- * The answer for a delegate call that runs on another workspace (§10): no `exec`, because the parent's machine
+ * The answer for a delegate call that runs on another machine: no `exec`, because the parent's machine
  * runs nothing and the target's credential never reaches it. The parent reads the run's events from
  * `GET /runner/sessions/:id/subagents/:runId/events` and its end from the run.
  */
@@ -3516,7 +3528,7 @@ export interface SubagentRemoteRunCreateResponse {
   runId: string;
   status: SubagentRunStatus;
   decision: SubagentDecision;
-  remote: { workspaceId: string; workspaceName: string };
+  remote: { workspaceId: string; workspaceName: string; targetWorkspaceMachineId?: string; syncRef?: string; syncBaseSha?: string };
 }
 
 /** A remote SubAgent run as its target runner claims it (§10.2): what to run, where, and how. */
@@ -3527,6 +3539,10 @@ export interface RemoteSubagentClaim {
   /** The delegate call: the parent's events nest under it. */
   toolUseId: string;
   workspaceId: string;
+  targetWorkspaceMachineId?: string;
+  syncRef?: string;
+  syncBaseSha?: string;
+  readonly?: boolean;
   /** The target workspace's work dir, which the runner makes a temporary detached worktree of, or runs in with `inPlace`. */
   workDir: string | null;
   /** A read-only run in a work dir that is not a git repository: the child runs in the work dir itself, read-only, with
@@ -3563,6 +3579,7 @@ export interface RemoteSubagentEventBatch {
  * into its own stream, which it numbers. `status` is the run's, so a reader knows when no more will come.
  */
 export interface RemoteSubagentEventsPage {
+  syncResultSha?: string;
   events: RemoteSubagentEvent[];
   status: SubagentRunStatus;
   resultSummary: string | null;
@@ -3909,6 +3926,11 @@ export interface ProviderModelTierUpdate {
  * that does not end it: the foreground call waiting for it stopped waiting, so its end is to wake the parent (§2).
  */
 export interface SubagentRunUpdateRequest {
+  syncBaseSha?: string;
+  syncResultSha?: string;
+  /** Parent acknowledgment of a fetched and verified target commit. */
+  syncReceivedSha?: string;
+  syncFinished?: boolean;
   status: SubagentRunStatus;
   /** The parent is owed a wake when the run ends; the server files it (`<orbit-subagent-finished>`). */
   wake?: boolean;
@@ -3992,6 +4014,8 @@ export interface ClaimedSession {
    *  judges "already merged" against it, so work landed in e.g. `develop` isn't reported
    *  unmerged just because it isn't in main. Omitted → the runner auto-detects main/master. */
   mergeTarget?: string;
+  /** Refresh the base of a new, unpinned GitHub worktree. Absent on other claims. */
+  workspaceFreshBase?: boolean;
   /** Pre-generated Claude session id to pass via --session-id (and --resume on respawn). */
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */

@@ -223,7 +223,9 @@ func (ops worktreeGitOps) addAllArgs(dir string) []string {
 func addAllArgs(dir string) []string { return unboundedWorktreeGitOps.addAllArgs(dir) }
 
 // checkoutInstructions is what a session's engine is told about the sparse checkout it runs in (sparseCheckoutNote),
-// so that a missing directory reads as left out rather than as gone. "" for any other checkout.
+// so that a missing directory reads as left out rather than as gone. Read exclusions at the
+// actual base, which for a fresh GitHub worktree can be newer than the shared checkout.
+// "" for any other checkout.
 func checkoutInstructions(wt *Worktree) string {
 	if wt == nil || wt.Path == "" || !unboundedWorktreeGitOps.sparseCheckout(wt.Path) {
 		return ""

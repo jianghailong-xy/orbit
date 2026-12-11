@@ -26,6 +26,7 @@ import { PermissionMode, SCHEDULE_COPY } from '@orbit/shared';
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource, type Runner } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import type { AuthUser } from '../common/current-user.decorator';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -153,6 +154,7 @@ async function makeSession(
       assignedRunnerId: runnerId, ...extra,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return id;
 }
 

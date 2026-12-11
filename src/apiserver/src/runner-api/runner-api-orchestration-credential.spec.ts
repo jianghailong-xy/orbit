@@ -19,6 +19,7 @@ function makeController(options: {
     $executeRaw: async () => 0,
   };
   const prisma = {
+    workspaceMachine: { findMany: async () => [] },
     // A runner that names no runtime makes the claim/reclaim ask which providers borrow one
     // (providerSlugsOn); none do here.
     modelProvider: { findMany: async () => [] },

@@ -32,6 +32,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { WIKI_MODEL_QUEUE, WIKI_REPO_OPS, WIKI_REPO_OP_CAPABILITY } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -95,6 +96,7 @@ async function fixture(prisma: PrismaClient): Promise<Pick<Harness, 'ownerId' | 
       repoUrlNorm: 'github.com/example/orbit', rootCommitSha: 'a'.repeat(40), settings: { maintenance: { workspaceId } },
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   return { ownerId, spaceId, runnerId };
 }
 

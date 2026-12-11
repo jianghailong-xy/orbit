@@ -1235,6 +1235,8 @@ model Runner {
   abandonedCheckouts AbandonedCheckout[]
   // Workspaces `orbit register` minted for this machine (one per project dir + tool).
   workspaces Workspace[]
+  // Workspace machine attachments on this runner (migration 2276, docs/workspace-machines-design.md §3.1).
+  workspaceMachines WorkspaceMachine[]
   // Narrow, revocable credentials minted for headless processes on this machine.
   serviceTokens ServiceToken[]
   /// Code lines whose ref resolution is authoritative only on THIS machine (`refAuthority =
@@ -1512,10 +1514,28 @@ model DeviceEnrollment {
 // property of the checkout lives elsewhere on purpose: the permission posture is per-run
 // (Session.permissionMode) with an account-level default (UserPreferences.defaultPermissionMode),
 // and tool allowlists / MCP servers are machine or account concerns, not directory ones.
+enum WorkspaceSource {
+  GITHUB
+  MACHINE
+
+  @@map("workspace_source")
+}
+
+enum WorkspaceMachineSchedulingMode {
+  AUTO
+  MANUAL
+
+  @@map("workspace_machine_scheduling_mode")
+}
+
 model Workspace {
   id                  String    @id @default(uuid(7)) @db.Uuid
   name                String
   description         String?
+  // Whether this workspace is backed by a GitHub repository (1..N attached machines, cross-machine
+  // scheduling) or a folder on a single machine (migration 2276, docs/workspace-machines-design.md §3.1).
+  // Held to `github_repo_id IS NOT NULL` iff `GITHUB` by `workspace_source_github_chk`.
+  source              WorkspaceSource @default(MACHINE)
   // A workspace holds no provider: it names a machine and a project directory, while the provider
   // is a per-session binding (Session.provider, fixed for that session's lifetime). The default a
   // new session inherits is derived from what this workspace last ran — see
@@ -1699,6 +1719,9 @@ model Workspace {
   feishuAppOpenAccess FeishuApp[] @relation("FeishuAppOpenWorkspace")
   /// Feishu groups whose sessions open here (migration 0496).
   feishuChatRoutes FeishuChatRoute[]
+  /// Compute machines attached to this workspace, ordered by `position` (migration 2276,
+  /// docs/workspace-machines-design.md §3.1).
+  machines WorkspaceMachine[]
 
   /// The key a wiki binding's composite foreign key names (migration 0307), so a space can only be
   /// bound to its own owner's workspaces. `id` alone is already unique.
@@ -1706,6 +1729,55 @@ model Workspace {
   @@index([ownerId])
   @@index([runnerId])
   @@map("workspace")
+}
+
+/// One compute resource (Runner + local checkout directory) attached to a Workspace (migration 2276,
+/// docs/workspace-machines-design.md §3.1). Both parent foreign keys are composite with `owner_id`,
+/// matching `WikiSpaceWorkspace`, so an attachment can never link a workspace to another owner's runner.
+/// Partial unique index `workspace_machine_active_pair_key` on `(workspace_id, runner_id) WHERE deleted_at IS NULL`
+/// and CHECK constraints `workspace_machine_clone_state_chk` / `workspace_machine_clone_cred_chk` live in the migration.
+model WorkspaceMachine {
+  id                  String                         @id @default(uuid(7)) @db.Uuid
+  workspaceId         String                         @map("workspace_id") @db.Uuid
+  workspace           Workspace                      @relation(fields: [workspaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "workspace_machine_workspace_fkey")
+  runnerId            String                         @map("runner_id") @db.Uuid
+  runner              Runner                         @relation(fields: [runnerId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "workspace_machine_runner_fkey")
+  ownerId             String                         @map("owner_id") @db.Uuid
+
+  /// Priority order within the workspace (0, 1, 2...). Lower = preferred on session create, tasks, and delegate(needs).
+  position            Int                            @default(0)
+  /// AUTO: eligible for automatic selection. MANUAL: explicit human selection only.
+  schedulingMode      WorkspaceMachineSchedulingMode @default(AUTO) @map("scheduling_mode")
+
+  workDir             String                         @map("work_dir")
+  autoCreateWorkDir   Boolean                        @default(false) @map("auto_create_work_dir")
+  autoInitGit         Boolean                        @default(false) @map("auto_init_git")
+  /// Optional per-machine env overrides merged on top of Workspace.env at claim time.
+  env                 Json?                          @map("env")
+
+  // Per-machine clone lifecycle (Workspace.source = GITHUB; all NULL for MACHINE workspaces).
+  cloneState          String?                        @map("clone_state")
+  cloneError          String?                        @map("clone_error")
+  cloneStartedAt      DateTime?                      @map("clone_started_at") @db.Timestamptz(3)
+  cloneFinishedAt     DateTime?                      @map("clone_finished_at") @db.Timestamptz(3)
+  cloneCredential     String?                        @map("clone_credential")
+
+  // Per-machine heartbeat directory probe.
+  workDirExists       Boolean?                       @map("work_dir_exists")
+  workDirIsGit        Boolean?                       @map("work_dir_is_git")
+  workDirProbedAt     DateTime?                      @map("work_dir_probed_at")
+  workDirFreeBytes    BigInt?                        @map("work_dir_free_bytes")
+  workDirTotalBytes   BigInt?                        @map("work_dir_total_bytes")
+
+  createdAt           DateTime                       @default(now()) @map("created_at")
+  deletedAt           DateTime?                      @map("deleted_at")
+
+  sessions            Session[]
+
+  @@index([workspaceId, position])
+  @@index([runnerId])
+  @@index([ownerId])
+  @@map("workspace_machine")
 }
 
 /// What the owner asked of their managed runner (docs/managed-runner-design.md, "Management and
@@ -2062,6 +2134,11 @@ model Session {
   assignedRunner       Runner?   @relation(fields: [assignedRunnerId], references: [id])
   workspaceId          String?   @map("workspace_id") @db.Uuid
   workspace            Workspace? @relation(fields: [workspaceId], references: [id])
+  /// The attached WorkspaceMachine this session runs on (migration 2276,
+  /// docs/workspace-machines-design.md §3.1 B2/N3). Set at session creation for workspace-backed
+  /// sessions and backfilled for all non-ended sessions; nulled if the attachment row is deleted.
+  workspaceMachineId   String?           @map("workspace_machine_id") @db.Uuid
+  workspaceMachine     WorkspaceMachine? @relation(fields: [workspaceMachineId], references: [id], onDelete: SetNull)
   // Optional parent work item; deleting the Task detaches but keeps the session.
   taskId               String?   @map("task_id") @db.Uuid
   task                 Task?     @relation("SessionTask", fields: [taskId], references: [id], onDelete: SetNull)
@@ -2849,6 +2926,8 @@ model Session {
   @@index([retryAt])
   // What a folder delete's ON DELETE SET NULL looks its sessions up by.
   @@index([folderId])
+  // What a machine delete's ON DELETE SET NULL and per-machine gates look sessions up by (migration 2276).
+  @@index([workspaceMachineId])
   @@map("session")
 }
 
@@ -3524,6 +3603,15 @@ model SubagentRun {
   /// The runner a remote run was handed to: the only one that may claim it, relay its events, ask its cards and
   /// report its end (§10.3). No foreign key, so a deleted runner leaves the run remote, for the offline sweep to end.
   targetRunnerId   String?   @map("target_runner_id") @db.Uuid
+  /// Keep the original attachment id even if it is detached, so a resume cannot use a replacement.
+  targetWorkspaceMachineId String? @map("target_workspace_machine_id") @db.Uuid
+  syncRef          String?   @map("sync_ref")
+  syncBaseSha      String?   @map("sync_base_sha")
+  syncResultSha    String?   @map("sync_result_sha")
+  /// The result commit the parent confirmed fetching and verifying against the target's SHA.
+  syncReceivedSha  String?   @map("sync_received_sha")
+  /// The partial unique index allows only one RUNNING sync writer per parent session.
+  syncWriteLock    Boolean   @default(false) @map("sync_write_lock")
   /// What the target runner needs that the parent's machine had locally: prompt, readonly, permissionMode, needs.
   remote           Json?
   /// When the target runner claimed it.
