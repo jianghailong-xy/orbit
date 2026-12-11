@@ -510,8 +510,15 @@ function sandboxShapeProblem(pod: Pod, expected: Pod): string | null {
   const expectedCapabilities = expectedAll.map((c) => ((c.securityContext as Record<string, any> | undefined)?.capabilities?.add ?? []) as unknown[]);
   if (!sameJson(capabilities, expectedCapabilities)) return 'a container adds a capability the shape does not';
   // Only the two Windows Localhost profiles, and only where the shape has them: any other type or name is refused.
-  if (!sameJson(securityProfilesOf(pod), securityProfilesOf(expected))) return 'a seccompProfile or appArmorProfile differs from the shape';
+  if (canonicalJson(securityProfilesOf(pod)) !== canonicalJson(securityProfilesOf(expected))) return 'a seccompProfile or appArmorProfile differs from the shape';
   return sandboxPodDifference(pod, expected);
+}
+
+/** JSON with every object's keys sorted, so two objects with the same fields compare equal whatever order they arrive in. */
+function canonicalJson(value: unknown): string {
+  const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, sorted(x)])) : v;
+  return JSON.stringify(sorted(value ?? null));
 }
 
 function securityProfilesOf(pod: Pod): unknown[] {

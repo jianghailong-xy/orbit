@@ -238,6 +238,32 @@ test('the negative matrix: every difference from the Windows run or canary templ
   }
 });
 
+/** The profile objects with their keys in another order: reversed, or alphabetized as kubectl prints them. */
+function reorderProfiles(pod: Pod, order: (keys: string[]) => string[]): Pod {
+  const out = structuredClone(pod);
+  const reorder = (o: Record<string, unknown>) => Object.fromEntries(order(Object.keys(o)).map(k => [k, o[k]]));
+  const contexts = [out.spec.securityContext, ...(out.spec.containers as Array<Record<string, any>>).map(c => c.securityContext)] as Array<Record<string, any> | undefined>;
+  for (const c of contexts) for (const key of ['seccompProfile', 'appArmorProfile']) if (c?.[key]) c[key] = reorder(c[key]);
+  return out;
+}
+
+test('the valid run Pod and canary are admitted whatever the key order inside their security profiles', () => {
+  const orders: Array<[string, (keys: string[]) => string[]]> = [['reversed', k => [...k].reverse()], ['alphabetized', k => [...k].sort()]];
+  for (const [name, order] of orders) {
+    for (const [shape, base, row] of [['run', runPod, windowsRow('STARTING')], ['canary', canaryPod, null]] as const) {
+      const pod = reorderProfiles(base(), order);
+      const profile = (pod.spec.containers as Array<Record<string, any>>)[0].securityContext.seccompProfile;
+      assert.deepEqual(Object.keys(profile), order(['type', 'localhostProfile']), `${shape}: the keys were not reordered`);
+      assert.equal(outcome(review(pod, row)), 'ADMITTED', `${shape} (${name} keys)`);
+      assert.deepEqual(review(pod, row), { allowed: true, reason: 'AUTHORIZED' });
+    }
+  }
+  // A reordered profile with another name is still refused.
+  const bad = reorderProfiles(runPod(), k => [...k].reverse());
+  (bad.spec.containers as Array<Record<string, any>>)[0].securityContext.seccompProfile.localhostProfile = 'profiles/other.json';
+  assert.equal(review(bad, windowsRow('STARTING')).allowed, false);
+});
+
 test('kinds never cross: a Linux or Android row never authorizes a Windows Pod, nor a Windows row theirs', () => {
   const linux: SandboxAdmissionRow = { ...windowsRow('STARTING'), kind: 'LINUX', windowsProfile: null, imageRef: 'postgres:17', imageDigest: 'sha256:' + 'c'.repeat(64),
     pvcName: `sandbox-${ID}`, reservedCpu: 1000, reservedMemoryMiB: 4096, reservedEphemeralMiB: 1024, reservedDiskGiB: 10 };
