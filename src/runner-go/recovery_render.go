@@ -321,6 +321,8 @@ func renderRecoveryNext(env recoveryEnvelope, surface recoverySurface, requestID
 		return recoveryStep(recoveryNextManual, env, "The outcome is not known and no reader for it is available here: check the state by hand before sending anything again.")
 	case "AWAIT_OWNER_DECISION":
 		return recoveryStep(recoveryNextAskUser, env, "The account owner has to decide; nothing is sent again until they have.")
+	case "RETRY_WITH_NEW_COORDINATOR":
+		return recoveryStep(recoveryNextAskUser, env, "Retry project_create with newCoordinator: true (CLI --new-coordinator) and a self-contained brief ending in an explicit next-step sentence. The owner confirms the new coordinator on the project card.")
 	case "CREATE_PROJECT_IN_CHILD_SESSION":
 		// ALREADY_COORDINATING. The user decides first either way; what this surface can reach decides
 		// what their yes leads to.

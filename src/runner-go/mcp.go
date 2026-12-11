@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // orbit mcp — a minimal Model Context Protocol server (JSON-RPC 2.0 over stdio,
@@ -875,7 +876,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult(err.Error(), true)
 		}
 		body := map[string]interface{}{"title": title}
-		copyIfPresent(body, args, "goal", "instructions", "workspaceId")
+		copyIfPresent(body, args, "goal", "instructions", "workspaceId", "newCoordinator", "brief")
 		if structuredCriteria {
 			items, err := normalizeMCPProjectAcceptanceItems(args["acceptanceCriteriaItems"], false)
 			if err != nil {
@@ -883,7 +884,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			}
 			body["acceptanceCriteriaItems"] = items
 		}
-		if declined, err := askBeforeCreate(s.t, s.sessionID, projectCreateApprovalToolName, body); err != nil {
+		if declined, err := askBeforeProjectCreate(s.t, s.sessionID, body); err != nil {
 			return toolResult(err.Error(), true)
 		} else if declined != "" {
 			return toolResult(declinedText("the human rejected this project", declined), false)
@@ -2451,6 +2452,36 @@ func askBeforeCreate(t *Transport, sessionID, toolName string, input interface{}
 	return declinedReason(dec), nil
 }
 
+const maxProjectBriefChars = 10000
+
+func askBeforeProjectCreate(t *Transport, sessionID string, body map[string]interface{}) (string, error) {
+	if brief, ok := body["brief"]; ok {
+		text, valid := brief.(string)
+		if !valid || utf8.RuneCountInString(text) > maxProjectBriefChars {
+			return "", errors.New("brief must be a string of at most 10,000 characters")
+		}
+	}
+	newCoordinator, valid := body["newCoordinator"].(bool)
+	if _, present := body["newCoordinator"]; present && !valid {
+		return "", errors.New("newCoordinator must be a boolean")
+	}
+	if newCoordinator && sessionID == "" {
+		return "", errors.New("newCoordinator requires an acting session")
+	}
+	dec, err := askCreateCard(t, sessionID, projectCreateApprovalToolName, body, map[string]interface{}{"acceptsNewCoordinator": true})
+	if err != nil || dec == nil {
+		return "", err
+	}
+	if reason := declinedReason(dec); reason != "" {
+		return reason, nil
+	}
+	// Only spin-offs spend the card. Default-mode receipt reconciliation hashes the project payload alone.
+	if newCoordinator {
+		body["approvalId"] = dec.ID
+	}
+	return "", nil
+}
+
 // askBeforeTaskCreate is askBeforeCreate for a single task create, the one card whose yes can carry a
 // second choice: the owner's "Create and start" (startAfterCreate), which asks for the task to be
 // started as soon as it is written (task_start_now.go). Anything but a yes carries no start, and
@@ -2547,16 +2578,24 @@ func askCreateCard(t *Transport, sessionID, toolName string, input interface{}, 
 	if jobID := strings.TrimSpace(os.Getenv(envBgJobID)); jobID != "" {
 		body["backgroundJobId"] = jobID
 	}
-	id, err := t.createApproval(context.Background(), sessionID, body)
+	card, err := t.registerApproval(context.Background(), sessionID, body)
 	if err != nil {
+		var refusal *transportHTTPError
+		if toolName == projectCreateApprovalToolName && errors.As(err, &refusal) && refusal.statusCode == http.StatusConflict && recoveryOf(err, false).Code == "ALREADY_COORDINATING" {
+			return nil, refusal
+		}
 		return nil, fmt.Errorf("could not register approval: %w", err)
+	}
+	if project, ok := input.(map[string]interface{}); toolName == projectCreateApprovalToolName && ok && project["newCoordinator"] == true && !card.SupportsNewCoordinator {
+		return nil, errors.New("the server did not advertise newCoordinator support. Upgrade the server before retrying this spin-off")
 	}
 	// Unbounded, exactly like permissionPrompt: this asks a human who may be asleep, and a deadline
 	// here would turn "not answered yet" into a refusal nobody gave.
-	dec, err := awaitApprovalDecision(context.Background(), t, sessionID, id)
+	dec, err := awaitApprovalDecision(context.Background(), t, sessionID, card.ID)
 	if err != nil {
 		return nil, fmt.Errorf("approval poll failed: %w", err)
 	}
+	dec.ID = card.ID
 	return dec, nil
 }
 
