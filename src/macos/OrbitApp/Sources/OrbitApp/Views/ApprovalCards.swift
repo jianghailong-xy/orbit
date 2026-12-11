@@ -1126,10 +1126,10 @@ private struct QuestionActionStyle: ButtonStyle {
     let prominent: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration, prominent: prominent)
+        Face(configuration: configuration, prominent: prominent)
     }
 
-    private struct Body: View {
+    private struct Face: View {
         let configuration: Configuration
         let prominent: Bool
         @Environment(\.isEnabled) private var isEnabled
