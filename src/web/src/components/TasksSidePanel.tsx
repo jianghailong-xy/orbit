@@ -50,6 +50,7 @@ import type {
   PlanUsage,
   RunnerAntigravityState,
   RunnerAccountRemoveState,
+  RunnerBetaHeld,
   RunnerClaudeAccountSwapState,
   RunnerEngineHealth,
   RunnerEngineUpdateDismissals,
@@ -301,6 +302,8 @@ export interface Runner {
   updateTurns?: RunnerUpdateTurn[];
   // Only while it drains and something of the reader's waits on it: the workspace banner (D3).
   drainWaiting?: RunnerDrainWaiting | null;
+  // Present on a self-managed runner when Beta updates is off and the server holds it back from a newer beta.
+  betaHeld?: RunnerBetaHeld;
   // Free-space floor in MB (PATCH minFreeDiskMb): below it this machine takes no new task runs.
   // null = no floor.
   minFreeDiskMb?: number | null;
