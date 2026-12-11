@@ -71,7 +71,8 @@ test('the workspace mirror and its machine row agree after every writer', {
   await sql.query(`INSERT INTO "user" (id, email, name, password_hash, role) VALUES ($1, $2, 'owner', $3, 'MEMBER')`,
     [ownerId, email, hashPassword(password)]);
 
-  server = await startApiserver(url, `workspace-machine-dual-write-${randomUUID()}`);
+  const secret = `workspace-machine-dual-write-${randomUUID()}`;
+  server = await startApiserver(url, secret, { ORBIT_MULTI_MACHINE_ATTACH: '' });
   const api = (method: string, route: string, bearer?: string, body?: unknown, headers?: Record<string, string>) =>
     call(server!, method, route, bearer, body, headers);
   const login = await api('POST', '/api/auth/login', undefined, { email, password });
@@ -328,4 +329,63 @@ test('the workspace mirror and its machine row agree after every writer', {
     assert.equal(await primaryAutoMachine(prisma, workspaceId), null, 'no AUTO machine: the automatic feature waits');
     assert.equal((await mirrorMachine(prisma, workspaceId))?.id, manualFirst);
   });
+  await t.test('owner machine routes serialize membership, apply the rollout gate and mirror public-ID reorder', async () => {
+    const made = await api('POST', '/api/workspaces', token, {
+      source: 'MACHINE', name: 'Owner pool', runnerId: uuidToBase62(alpha.runnerId), workDir: '/app',
+    });
+    assert.equal(made.status, 201, made.text);
+    const id = made.json.id;
+    const route = `/api/workspaces/${id}/machines`;
+    const send = (method: string, suffix: string, body?: object) => api(method, route + suffix, token, body);
+    const attach = { runnerId: uuidToBase62(bravo.runnerId) };
+    const refusal = async (response: ReturnType<typeof send>, code: string) => {
+      const r = await response;
+      assert.equal(r.status, 409, r.text);
+      assert.equal(r.json.code, code, r.text);
+    };
+    await refusal(send('POST', '', attach), 'WORKSPACE_SINGLE_MACHINE');
+    await prisma.workspace.update({ where: { id: toUuid(id) }, data: {
+      source: 'GITHUB', githubRepoId: 42n, repoUrl: 'https://github.com/example/pool.git',
+    } });
+    const listed = await send('GET', '');
+    assert.equal(listed.status, 200, listed.text);
+    const first = listed.json[0].id;
+    await refusal(send('POST', '', { runnerId: uuidToBase62(alpha.runnerId) }), 'MACHINE_ALREADY_ATTACHED');
+    await refusal(send('DELETE', '/' + first), 'CANNOT_DETACH_LAST_MACHINE');
+    await refusal(send('POST', '', attach), 'MULTI_MACHINE_ATTACH_DISABLED');
+    await refusal(send('POST', '/reorder', { machineIds: [first] }), 'MULTI_MACHINE_ATTACH_DISABLED');
+
+    const enabled = await startApiserver(url, secret, { ORBIT_MULTI_MACHINE_ATTACH: 'true' });
+    t.after(() => enabled.stop());
+    const request = (method: string, suffix: string, body?: object) => call(enabled, method, route + suffix, token, body);
+    for (const workDir of ['/outside', `/srv/${RUN}/../outside`, `/srv/${RUN}-other/app`]) {
+      assert.equal((await request('POST', '', { ...attach, workDir })).status, 400);
+    }
+    const duplicates = await Promise.all([1, 2].map(() => request('POST', '', { ...attach, workDir: `/srv/${RUN}/existing` })));
+    assert.deepEqual(duplicates.map(r => r.status).sort(), [201, 409]);
+    const second = duplicates.find(r => r.status === 201)!.json.id;
+    assert.equal(duplicates.find(r => r.status === 409)!.json.code, 'MACHINE_ALREADY_ATTACHED');
+    const reordered = await request('POST', '/reorder', { machineIds: [second, first] });
+    assert.equal(reordered.status, 201, reordered.text);
+    assert.equal((await agrees(toUuid(id), 'public-ID reorder')).legacy.runnerId, bravo.runnerId);
+    const patched = await request('PATCH', '/' + second, { schedulingMode: 'MANUAL', env: { REGION: 'test' } });
+    assert.equal(patched.status, 200, patched.text);
+    assert.equal(patched.json.schedulingMode, 'MANUAL');
+    for (const path of ['/api/workspaces', '/api/workspaces/' + id]) {
+      const res = await call(enabled, 'GET', path, token);
+      assert.equal(res.status, 200, res.text);
+      const workspace = Array.isArray(res.json) ? res.json.find(w => w.id === id) : res.json;
+      assert.equal(workspace.source, 'GITHUB');
+      assert.deepEqual(workspace.machines.map((m: { id: string }) => m.id), [second, first]);
+    }
+    await prisma.workspaceMachine.update({ where: { id: toUuid(first) }, data: { cloneState: 'FAILED', cloneError: 'failure' } });
+    const retry = await request('POST', '/' + first + '/clone/retry');
+    assert.equal(retry.status, 201, retry.text);
+    assert.equal(retry.json.cloneState, 'PENDING');
+    const removals = await Promise.all([first, second].map(m => request('DELETE', '/' + m)));
+    assert.deepEqual(removals.map(r => r.status).sort(), [200, 409]);
+    assert.equal(removals.find(r => r.status === 409)!.json.code, 'CANNOT_DETACH_LAST_MACHINE');
+    assert.equal((await agrees(toUuid(id), 'concurrent detach')).active, 1);
+  });
+
 });

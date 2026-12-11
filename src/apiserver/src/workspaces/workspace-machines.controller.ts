@@ -1,0 +1,73 @@
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PatScope } from '../auth/pat-scope.decorator';
+import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { PublicIdPipe } from '../common/public-id';
+import { AttachMachineDto, PatchMachineDto, ReorderMachinesDto } from './dto';
+import { WorkspaceMachinesService } from './workspace-machines.service';
+
+@UseGuards(JwtAuthGuard)
+@Controller('workspaces')
+export class WorkspaceMachinesController {
+  constructor(private readonly machines: WorkspaceMachinesService) {}
+
+  @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
+  @Get(':id/machines')
+  list(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+  ) {
+    return this.machines.list(user.userId, id);
+  }
+
+  @PatScope('workspaces:write', { workspaceConfinable: false })
+  @Post(':id/machines')
+  attach(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: AttachMachineDto,
+  ) {
+    return this.machines.attach(user.userId, id, dto);
+  }
+
+  @PatScope('workspaces:write', { workspaceConfinable: false })
+  @Post(':id/machines/reorder')
+  reorder(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ReorderMachinesDto,
+  ) {
+    return this.machines.reorder(user.userId, id, dto.machineIds);
+  }
+
+  @PatScope('workspaces:write', { workspaceConfinable: false })
+  @Patch(':id/machines/:machineId')
+  patch(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('machineId', PublicIdPipe) machineId: string,
+    @Body() dto: PatchMachineDto,
+  ) {
+    return this.machines.patch(user.userId, id, machineId, dto);
+  }
+
+  @PatScope('workspaces:write', { workspaceConfinable: false })
+  @Delete(':id/machines/:machineId')
+  detach(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('machineId', PublicIdPipe) machineId: string,
+  ) {
+    return this.machines.detach(user.userId, id, machineId);
+  }
+
+  @PatScope('workspaces:write', { workspaceConfinable: false })
+  @Post(':id/machines/:machineId/clone/retry')
+  retry(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('machineId', PublicIdPipe) machineId: string,
+  ) {
+    return this.machines.retry(user.userId, id, machineId);
+  }
+}
