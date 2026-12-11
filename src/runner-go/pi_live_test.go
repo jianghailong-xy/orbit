@@ -299,8 +299,8 @@ func TestLivePiAutoBoundaries(t *testing.T) {
 		livePiToolReply("external", "write", map[string]string{"path": target, "content": "denied"}),
 		livePiToolReply("third", "codemode", map[string]string{"code": `text(await tools.mcp__fixture__echo({}))`}),
 		livePiToolReply("impact", "bash", map[string]string{"command": "git push --dry-run"}),
-		livePiToolReply("boundary", "bash", map[string]string{"command": "git push --dry-run; printf approved > " + shellQuote(target)}),
-		livePiToolReply("again", "bash", map[string]string{"command": "git push --dry-run; printf approved > " + shellQuote(target)}),
+		livePiToolReply("boundary", "bash", map[string]string{"command": "printf approved > " + shellQuote(target)}),
+		livePiToolReply("again", "bash", map[string]string{"command": "printf approved > " + shellQuote(target)}),
 		livePiToolReply("redirect", "bash", map[string]string{"command": "printf blocked > " + shellQuote(target)}), dshMockTextReply("DONE"))
 	run := r.start()
 	r.cp.add("checks", "message", "exercise the permission boundaries")

@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // autoSandboxHighImpact is matched only with the sandbox in force. Besides git's network verbs and secret
@@ -19,6 +21,104 @@ var autoSandboxHighImpact = regexp.MustCompile(`(?i)(?:\.ssh|\.aws|\bgit(?:\s+[^
 // refuses every `git worktree` subcommand; with the sandbox in force the listing is routine.
 var autoGitWorktreeList = regexp.MustCompile(`\bgit\s+worktree\s+list\b`)
 
+// Check actual shell redirections, including those in pipelines and command
+// substitutions. A quoted '>' in data is not an output operation.
+func autoRedirectsWithinRoots(command, workspace string) bool {
+	if !strings.Contains(command, ">") {
+		return true
+	}
+	tree, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	if err != nil {
+		return false
+	}
+	roots := dshWritableRoots(workspace)
+	allowed := true
+	changedDir := false
+	syntax.Walk(tree, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.CallExpr:
+			if len(n.Args) > 0 {
+				switch n.Args[0].Lit() {
+				case "cd", "pushd", "popd":
+					changedDir = true
+				}
+			}
+		case *syntax.Redirect:
+			switch n.Op {
+			case syntax.RdrOut, syntax.AppOut, syntax.ClbOut, syntax.RdrAll, syntax.AppAll, syntax.DplOut, syntax.RdrInOut:
+				allowed = allowed && autoRedirectAllowed(n, workspace, roots, changedDir)
+			}
+		}
+		return allowed
+	})
+	return allowed
+}
+
+var autoDescriptor = regexp.MustCompile(`^[0-9]+$`)
+
+func autoRedirectAllowed(redir *syntax.Redirect, workspace string, roots []string, changedDir bool) bool {
+	// Resolve literal words only. Expansions, globs and computed destinations
+	// need a decision before the sandbox helper can receive an escape grant.
+	var word strings.Builder
+	for _, part := range redir.Word.Parts {
+		switch p := part.(type) {
+		case *syntax.Lit:
+			if strings.ContainsAny(p.Value, `\*?[]{}`) || strings.HasPrefix(p.Value, "~") {
+				return false
+			}
+			word.WriteString(p.Value)
+		case *syntax.SglQuoted:
+			if p.Dollar {
+				return false
+			}
+			word.WriteString(p.Value)
+		case *syntax.DblQuoted:
+			if p.Dollar {
+				return false
+			}
+			for _, inner := range p.Parts {
+				lit, ok := inner.(*syntax.Lit)
+				if !ok || strings.Contains(lit.Value, `\`) {
+					return false
+				}
+				word.WriteString(lit.Value)
+			}
+		default:
+			return false
+		}
+	}
+	path := word.String()
+	if redir.Op == syntax.DplOut && (path == "-" || autoDescriptor.MatchString(strings.TrimSuffix(path, "-"))) {
+		return true
+	}
+	switch path {
+	case "/dev/null", "/dev/stdout", "/dev/stderr":
+		return true
+	case "":
+		return false
+	}
+	if fd, ok := strings.CutPrefix(path, "/dev/fd/"); ok && autoDescriptor.MatchString(fd) {
+		return true
+	}
+	if !filepath.IsAbs(path) {
+		if changedDir {
+			return false
+		}
+		path = workspace + string(filepath.Separator) + path
+	}
+	// Resolve the parent before cleaning '..': a preceding symlink may
+	// change which directory is its parent.
+	if strings.Contains("/"+filepath.ToSlash(path)+"/", "/../") {
+		parent, file := filepath.Split(path)
+		real, err := filepath.EvalSymlinks(parent)
+		if err != nil {
+			return false
+		}
+		path = filepath.Join(real, file)
+	}
+	return pathWithinAny(path, roots)
+}
+
 // autoRoutineCommand decides whether Auto mode may run a shell command without
 // asking a person. Without the OS sandbox in force it keeps the conservative
 // unsandboxed policy; with the sandbox in force the OS refuses writes outside
@@ -32,7 +132,7 @@ func autoRoutineCommand(command, workspace string, sandboxInForce bool) bool {
 		return false
 	}
 	if sandboxInForce {
-		if autoSandboxHighImpact.MatchString(command) {
+		if autoSandboxHighImpact.MatchString(command) || !autoRedirectsWithinRoots(command, workspace) {
 			return false
 		}
 		// Normalize script string arguments as well as shell words, so e.g. ['git', 'push']
