@@ -503,6 +503,14 @@ import {
   promotionRecordMoment,
 } from './ProjectPromotionCard';
 import { ProjectMergeStrip } from './ProjectMergeStrip';
+import { InlineLandingCard } from './InlineLandingCard';
+import {
+  activeLandingsPollInterval,
+  isActiveCandidateClaimed,
+  isCandidateTerminal,
+  mountedLandingCandidateIds,
+  projectActiveLandingsQuery,
+} from '../lib/landingPolicy';
 import { isLandingSessionDetail } from '../lib/landingSession';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
@@ -6216,9 +6224,12 @@ export function WorkspaceView({
     if (top < LOAD_OLDER_AT) loadOlder();
     const topY = el.getBoundingClientRect().top;
     setOpenItemsAbove(
-      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
+      [
+        ...Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]')),
+        ...Array.from(el.querySelectorAll<HTMLElement>('[data-owner-item-id]')),
+      ]
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
-        .map((card) => card.getAttribute('data-open-item') ?? card.id)
+        .map((card) => card.getAttribute('data-open-item') ?? card.getAttribute('data-owner-item-id') ?? card.id)
         .join(' '),
     );
     // A turn the control plane queued is scanned too — it is where the answer under it starts — but
@@ -6708,6 +6719,53 @@ export function WorkspaceView({
     refetchInterval: streamPoll(20_000),
   });
 
+  // Live Agent-First Landing candidate for Coordinator chat: used for the unanchored live tail
+  // fallback when a candidate was submitted via CLI/REST or lives >30 turns up in unloaded
+  // scrollback, and deduplicated against candidate IDs (and catchUpFromId ancestors) claimed by
+  // mounted `landing_submit_candidate` tool calls.
+  const coordinatedActiveLandings = useQuery({
+    ...projectActiveLandingsQuery(coordinatedProjectId ?? ''),
+    enabled: Boolean(coordinatedProjectId) && !selectedTrashed,
+    refetchIntervalInBackground: false,
+    refetchInterval: (q) => activeLandingsPollInterval(
+      (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId)?.integration,
+      q.state.data,
+    ),
+  });
+  const [claimedLineageIds, setClaimedLineageIds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    setClaimedLineageIds(new Set());
+  }, [selectedId]);
+  const handleClaimLandingCandidate = useCallback((candidateId: string) => {
+    setClaimedLineageIds((prev) => (prev.has(candidateId) ? prev : new Set([...prev, candidateId])));
+  }, []);
+  const mountedCandidateIds = useMemo(
+    () => mountedLandingCandidateIds(transcriptEvents),
+    [transcriptEvents],
+  );
+  const liveActiveCandidate = useMemo(() => {
+    if (!coordinatedProjectId || selectedTrashed) return null;
+    const fromActive = (coordinatedActiveLandings.data?.candidates ?? []).find(
+      (candidate) => !isCandidateTerminal(candidate.state),
+    );
+    if (fromActive) return fromActive;
+    const awaiting = openItems.data?.awaitingLandingCandidate ?? null;
+    return awaiting && !isCandidateTerminal(awaiting.state) ? awaiting : null;
+  }, [
+    coordinatedProjectId,
+    selectedTrashed,
+    coordinatedActiveLandings.data,
+    openItems.data?.awaitingLandingCandidate,
+  ]);
+  const unanchoredLiveCandidate = useMemo(() => {
+    if (!liveActiveCandidate) return null;
+    return isActiveCandidateClaimed(liveActiveCandidate, mountedCandidateIds, claimedLineageIds)
+      ? null
+      : liveActiveCandidate;
+  }, [liveActiveCandidate, mountedCandidateIds, claimedLineageIds]);
+  const coordinatedHasSealedLandingPolicy =
+    coordinatedActiveLandings.data?.landingPolicy?.confirmedAt != null;
+
   // Which of those rows the pinned strip lists: the ones the evidence card below is drawn for, by
   // the card's own filter over the same read, the project this session coordinates and this
   // session itself (a dispatched task's card names the one conversation it is drawn in). The strip
@@ -7040,9 +7098,16 @@ export function WorkspaceView({
   const ownerExceptionRows = useMemo(
     () =>
       coordinatedProjectId
-        ? exceptionCardRows(openItems.data, transcriptEvents)
-          .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
-          .map(({ row }) => row)
+        ? [
+            ...exceptionCardRows(openItems.data, transcriptEvents)
+              .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
+              .map(({ row }) => row),
+            // Synthesized Agent-First `AWAITING_OWNER` landing candidate rows from `openItems.needsYou`,
+            // wired to DecisionRail so pressing Review/Approve scrolls straight to `[data-owner-item-id]`.
+            ...(openItems.data?.needsYou ?? []).filter(
+              (row) => row.kind === 'PROMOTION_APPROVAL' && Boolean(row.landingCandidateId) && !row.outcome,
+            ),
+          ]
         : [],
     [coordinatedProjectId, openItems.data, transcriptEvents],
   );
@@ -12342,7 +12407,9 @@ export function WorkspaceView({
       )}
       <ProjectMergeStrip key={`merge:${projectId}`} projectId={projectId}
         onOpenCoordinator={pageCoordinator ? () => navigateWithPaneSlide('push', () =>
-          navigate(sessionPath(pageCoordinator.id), { state: stampFromList() })) : null} />
+          navigate(sessionPath(pageCoordinator.id), { state: stampFromList() })) : null}
+        onOpenSession={(sid) => navigateWithPaneSlide('push', () =>
+          navigate(sessionPath(sid), { state: stampFromList() }))} />
       <ProjectStaleDoneRow view={pageOpenItemsQ.data} />
       <ProjectDoneDeclineRow items={pageOpenItemsQ.data} />
     </>
@@ -12652,12 +12719,12 @@ export function WorkspaceView({
             }
           : null
       }
-      // The exception cards the owner presses, with how long each has been theirs and which
-      // side of the reader it sits on now: unlike a question, one can be above.
+      // The exception cards the owner presses (plus AWAITING_OWNER landing candidates), with how
+      // long each has been theirs and which side of the reader it sits on now.
       needsYou={ownerExceptionRows.map((row) => ({
         row,
         need: selectedSession?.ownerItems?.find((item: any) => item.itemId === row.itemId)?.need
-          ?? null,
+          ?? (row.kind === 'PROMOTION_APPROVAL' && row.landingCandidateId ? row.title : null),
         ageSeconds: (() => {
           const at = Date.parse(row.escalatedAt ?? row.waitingSince);
           return Number.isFinite(at)
@@ -13542,6 +13609,8 @@ export function WorkspaceView({
                 onStopSubagent={onStopSubagent}
                 jobQueuedWakes={jobQueuedWakes}
                 jobWhere={shownWorkspaceName ?? null}
+                projectId={coordinatedProjectId ?? selectedSession?.projectMembership?.projectId ?? null}
+                onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
               </ResolutionTurnsCtx.Provider>
               </TurnStatusFootCtx.Provider>
@@ -13588,7 +13657,24 @@ export function WorkspaceView({
                   the card itself (`blockedPromotionCard` above) — rather than kept here under
                   everything that came afterwards. Keyed apart from its siblings for the reason the
                   evidence card's note gives below. */}
-              {selected && selectedId && !selectedTrashed && (
+              {/* Unanchored live Agent-First Landing candidate tail fallback: renders a single
+                  InlineLandingCard above the composer when the project's active candidate is not
+                  claimed by any mounted `landing_submit_candidate` tool call (CLI/REST submission
+                  or >30 turns up in unloaded scrollback). Zero duplication when already mounted. */}
+              {selected && selectedId && !selectedTrashed && coordinatedProjectId && unanchoredLiveCandidate && (
+                <div
+                  key={`live-landing:${selectedId}:${unanchoredLiveCandidate.id}`}
+                  data-unanchored-landing-tail={unanchoredLiveCandidate.id}
+                >
+                  <InlineLandingCard
+                    projectId={coordinatedProjectId}
+                    candidateId={unanchoredLiveCandidate.id}
+                    initialCandidate={unanchoredLiveCandidate}
+                    onOpenSession={(sid) => navigate(sessionPath(sid))}
+                  />
+                </div>
+              )}
+              {selected && selectedId && !selectedTrashed && !coordinatedHasSealedLandingPolicy && !liveActiveCandidate && (
                 <ProjectPromotion
                   key={`promotion:${selectedId}`}
                   projectId={coordinatedProjectId}
