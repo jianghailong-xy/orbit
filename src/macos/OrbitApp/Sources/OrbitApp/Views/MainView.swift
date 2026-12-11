@@ -1760,7 +1760,9 @@ struct MacPagePanel: View {
     private var taskPanelWidth: CGFloat { min(780, max(460, (windowWidth * 0.52).rounded())) }
 
     private var taskSplit: some View {
-        HStack(spacing: OrbitTokens.Space.panelGap) {
+        // The web's gap here is 16: `.app-main`'s 8 of canvas, then the task panel's 8px resize handle
+        // (`.side-panel-resizer`), which sits in `.app-shell` and not a `.panel-row`, so it takes its width.
+        HStack(spacing: OrbitTokens.Space.panelGap * 2) {
             VStack(spacing: 0) {
                 MacPageHeader(section: section)
                 SectionContent(section: section)
