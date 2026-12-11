@@ -372,7 +372,7 @@ export function anchorChallengeReason(anchors: readonly WikiAnchor[], ref: strin
     .map((anchor) => `${describeAnchor(anchor)} ${anchor.check?.state === 'changed' ? 'has changed' : 'is missing'}`);
   const where = source === 'folder' ? `the repository's folder at tree ${ref}` : `the repository's default branch at ${ref}`;
   const text = `Anchor re-verification on ${where}: ${broken.join('; ')}. `
-    + 'Agents stop getting this entry until it is re-confirmed, amended or retired.';
+    + 'Quarantined from default search for machine entries (or shown with a warning if confirmed) until it is re-confirmed, amended or retired.';
   const chars = [...text];
   return chars.length <= WIKI_LIMITS.fieldTextMaxChars ? text : `${chars.slice(0, WIKI_LIMITS.fieldTextMaxChars - 1).join('')}…`;
 }

@@ -341,11 +341,17 @@ export async function runWikiDocsFollowJob(context: WikiJobContext, deps: WikiDo
           throw error;
         }
       },
-      write: async (slug, request) => {
+      write: async (slug, request, options) => {
         const key = request.sections[0]?.key ?? '';
-        const answer = await write(deps, job.ownerId, job.spaceId, slug, request, causeOf(slug, key));
+        const cause = causeOf(slug, key);
+        const answer = await write(deps, job.ownerId, job.spaceId, slug, request, options?.forceRewrite ? { ...cause, forceRewrite: true } : cause);
         for (const section of answer.sections) {
-          answers.set(at(slug, section.key), { versionId: section.versionId ?? null, changed: section.changed ?? null });
+          const id = at(slug, section.key);
+          const prev = answers.get(id);
+          answers.set(id, {
+            versionId: section.versionId ?? prev?.versionId ?? null,
+            changed: section.changed ?? prev?.changed ?? null,
+          });
         }
         return answer;
       },
@@ -388,7 +394,7 @@ export async function runWikiDocsFollowJob(context: WikiJobContext, deps: WikiDo
       onSection: async (doc, run, answer: WikiDocsWriteAnswer | null) => {
         const id = at(doc.slug, run.key);
         finished.set(id, run);
-        done += 1;
+        done = finished.size;
         await writeWikiJobProgress(prisma, { id: job.id, generation: job.leaseGeneration, progress: { step: 'documents', done: Math.min(done, total), total, sha: head } });
         if (run.outcome !== 'written') return;
         const written = answers.get(id) ?? { versionId: answer?.sections[0]?.versionId ?? null, changed: answer?.sections[0]?.changed ?? null };

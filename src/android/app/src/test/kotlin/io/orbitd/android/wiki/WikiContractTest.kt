@@ -113,6 +113,8 @@ class WikiContractTest {
             "recordedAt" to JsonPrimitive("2026-10-03T11:39:54.768Z"), "changedAt" to JsonPrimitive("2026-10-05T08:00:12.001Z"),
             "anchorCheckedRef" to JsonPrimitive("7de4f86bcf1c01d2fcff6d154a039e5c54961df8"),
             "anchorCheckedAt" to JsonPrimitive("2026-10-10T06:46:16.532Z"),
+            "challenged" to JsonPrimitive(true),
+            "challengeReason" to JsonPrimitive("Anchor missing."),
         )
         val hit = Wire.json.decodeFromJsonElement(WikiSearchHit.serializer(), JsonObject(fields.associateWith { sample[it] ?: JsonPrimitive("$it as a word") }))
         assertEquals("2026-10-03T11:39:54.768Z", hit.recordedAt)

@@ -348,8 +348,8 @@ async function settledSessions(h: Harness, s: Space, count: number, minutes = 30
 
 const hintOf = (sessionIds: string[] = [], taskIds: string[] = []): WikiMaintenanceHint => ({ sessionIds, taskIds });
 
-function consider(h: Harness, s: Space, hint: WikiMaintenanceHint) {
-  return considerWikiMaintenance(h.prisma as unknown as PrismaService, s.owner.id, s.spaceId, hint);
+function consider(h: Harness, s: Space, hint: WikiMaintenanceHint, now?: Date) {
+  return considerWikiMaintenance(h.prisma as unknown as PrismaService, s.owner.id, s.spaceId, hint, now);
 }
 
 /** The space's `maintain` jobs, oldest first: each is one run. */
@@ -1063,18 +1063,18 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
   });
 });
 
-test('an adopted op\'s unsupported verdict counts toward the fallback as any does, and sends the space back to Tiered', { skip }, async () => {
+test('an adopted maintenance op\'s unsupported verdict counts toward the >40% extraction cooldown while staying Automatic', { skip }, async () => {
   const h = await boot();
   const s = await automaticSpace(h, 'adoption-fallback');
   const failed = await serverRun(h, s);
   const [left] = await proposeAsRun(h, s, failed, [{ op: 'add', entry: concept('A claim its record never made'), sources: [{ kind: 'turn', ref: s.cite }] }]);
   await failRun(h, s, failed);
-  // Forty-nine verdicts the space's verification already gave since it was made Automatic: fifteen unsupported.
+  // Forty-nine maintenance verdicts the space's verification already gave since it was made Automatic: twenty unsupported (40%).
   const earlier = randomUUID();
   await h.sql.query(`INSERT INTO "wiki_changeset"("id","owner_id","space_id","origin","status","decided_at") VALUES ($1,$2,$3,'maintenance','settled',now())`,
     [earlier, s.owner.id, s.spaceId]);
   for (let seq = 0; seq < 49; seq += 1) {
-    const unsupported = seq < 15;
+    const unsupported = seq < 20;
     await h.sql.query(
       `INSERT INTO "wiki_changeset_op"("id","changeset_id","owner_id","seq","op","payload","decision","decision_reason","decided_at","applied_by_mode",
                                        "verification_verdict","verification_reason","verification_model","verified_at","verification_evidence")
@@ -1086,15 +1086,15 @@ test('an adopted op\'s unsupported verdict counts toward the fallback as any doe
   const next = await serverRun(h, s);
   const report = await adopt(h, s, next, [verdictFor(left!.opId, 'unsupported')]);
   assert.equal(report.outcomes[0]!.status, 'rejected');
-  assert.equal(report.mode, 'tiered', 'sixteen of the latest fifty is over the line');
+  assert.equal(report.mode, 'automatic', 'twenty-one of fifty enters extraction cooldown while staying Automatic');
   const settings = (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: s.spaceId } })).settings as Record<string, unknown>;
-  assert.equal(settings.reviewMode, 'tiered');
-  assert.equal(settings.reviewModeChangedBy, 'verification');
-  assert.deepEqual(h.fellBack.filter((one) => one.spaceId === s.spaceId), [{ ownerId: s.owner.id, spaceId: s.spaceId, unsupported: 16 }],
+  assert.equal(settings.reviewMode, 'automatic');
+  assert.equal(typeof settings.extractionCooldownUntil, 'string', 'timed extraction cooldown recorded');
+  assert.deepEqual(h.fellBack.filter((one) => one.spaceId === s.spaceId), [{ ownerId: s.owner.id, spaceId: s.spaceId, unsupported: 21 }],
     'the owner is told once');
-  // Out of Automatic, the adoption list says so before a model is asked anything.
+  // Still Automatic during cooldown, so verification remains active.
   const list = await h.service.listVerifications(verifierOf(s, next), s.spaceId, { adopt: true });
-  assert.equal(list.mode, 'tiered');
+  assert.equal(list.mode, 'automatic');
 });
 
 // ── 7. the documents follow what changed ─────────────────────────────────────────────────────────
@@ -1682,4 +1682,52 @@ test('a run made while the space is behind is made in catch-up; the first run af
     [`runner-ops#${pitfall}`, false, [toUuid(timeout!)]],
     [`plan-flow#${decision}`, false, [toUuid(decided!)]],
   ], 'the sections both catch-up runs\' entries fit, at once; not the convention, not the design document\'s');
+});
+
+test('phase 4 · infra-induced catch-up pauses auto-probe recovery with exponential backoff', { skip }, async () => {
+  const h = await boot();
+  const s = await maintainedSpace(h, 'catch-up-infra-probe', { dailyRunLimit: 1 });
+  await settledSessions(h, s, 25, 30 * 60);
+
+  const now = new Date();
+  // Three consecutive infra failures pause catch-up with base backoff (15 min).
+  let lastInfraRunId = '';
+  for (let n = 1; n <= 3; n += 1) {
+    const made = madeRun(await consider(h, s, hintOf([await newFact(h, s, 10 - n)]), now), `infra run ${n}`);
+    assert.equal(made.catchUp, 'active');
+    lastInfraRunId = made.runId;
+    await finishWikiMaintenanceJob(h.prisma as unknown as PrismaService, h.maintenance, s.owner.id, s.spaceId, made.jobId, {
+      outcome: 'failed', failureKind: 'infra', error: 'runner offline',
+    }, now);
+    await jobIn(h, made.jobId, 'failed');
+  }
+
+  // Before the 15-minute backoff elapses (10 min since 3rd infra failure): catch-up is paused.
+  await h.prisma.wikiMaintenanceRun.update({ where: { id: lastInfraRunId }, data: { endedAt: new Date(now.getTime() - 10 * 60_000) } });
+  const pausedRun = madeRun(await consider(h, s, hintOf([await newFact(h, s, 6)]), now), 'fact before backoff');
+  assert.equal(pausedRun.catchUp, 'paused', 'still paused before base backoff elapses');
+  // Spend today's dailyRunLimit=1 on this paused infra failure.
+  await finishWikiMaintenanceJob(h.prisma as unknown as PrismaService, h.maintenance, s.owner.id, s.spaceId, pausedRun.jobId, {
+    outcome: 'failed', failureKind: 'infra', error: '503 service unavailable',
+  }, now);
+  await jobIn(h, pausedRun.jobId, 'failed');
+  assert.equal((await today(h, s)).remaining, 0, 'daily limit spent on the paused run');
+
+  // Now 4 consecutive infra failures -> exponential backoff doubles to 30 min since the 4th failure.
+  await h.prisma.wikiMaintenanceRun.update({ where: { id: pausedRun.runId }, data: { endedAt: new Date(now.getTime() - 20 * 60_000) } });
+  const heldBeforeDouble = await consider(h, s, hintOf([await newFact(h, s, 5)]), now);
+  assert.deepEqual(heldBeforeDouble, { made: false, spaceId: s.spaceId, why: 'daily_limit_reached' }, 'still paused at 20m elapsed (backoff is 30m after 4 infra failures)');
+
+  // At 31 min elapsed since the 4th infra failure: exponential-backoff recovery probe fires as active catch-up even with daily limit spent!
+  await h.prisma.wikiMaintenanceRun.update({ where: { id: pausedRun.runId }, data: { endedAt: new Date(now.getTime() - 31 * 60_000) } });
+  const probe = madeRun(await consider(h, s, hintOf([await newFact(h, s, 4)]), now), 'infra recovery probe at +31m');
+  assert.equal(probe.catchUp, 'active', 'infra recovery probe runs in active catch-up once backoff elapses');
+
+  // Once the probe succeeds, normal catch-up resumes with consecutive failures reset.
+  const { token } = await pageToExpected(h, s, probe.expect);
+  await finishWikiMaintenanceJob(h.prisma as unknown as PrismaService, h.maintenance, s.owner.id, s.spaceId, probe.jobId, {
+    to: token, outcome: 'succeeded',
+  }, now);
+  await jobIn(h, probe.jobId, 'succeeded');
+  assert.equal((await cursorRow(h, s)).consecutive_failures, 0, 'probe success clears failure streak');
 });

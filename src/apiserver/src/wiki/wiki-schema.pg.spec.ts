@@ -545,24 +545,34 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
     await refuses(op({ seq: -1 }), 'wiki_changeset_op_seq_chk', 'ops are numbered from 0');
     await refuses(op({ payload: JSON.stringify(['add']) }), 'wiki_changeset_op_payload_chk', 'a payload is an object');
     await refuses(op({ similar: JSON.stringify({}) }), 'wiki_changeset_op_similar_chk', 'similar is a list');
-    // 0311: only an add or an amend is ever applied by a review mode, and only such an op is a spot check.
-    await refuses(op({ op: 'retire', entry_id: ENTRY, base_revision: 1, applied_by_mode: 'automatic' }),
-      'wiki_changeset_op_applied_by_mode_op_chk', 'a review mode applied an op that ends a lineage');
-    await refuses(op({ op: 'supersede', entry_id: ENTRY, base_revision: 1, applied_by_mode: 'tiered' }),
-      'wiki_changeset_op_applied_by_mode_op_chk', 'a review mode applied an op that ends a lineage');
+    // 0311 + 2274: add, amend, retire, and supersede may be applied by a review mode; reinforce and
+    // challenge never are, and only an op applied by a mode is a spot check.
+    await admits(client, () => op({ op: 'retire', entry_id: ENTRY, base_revision: 1, applied_by_mode: 'automatic' })());
+    await admits(client, () => op({ op: 'supersede', entry_id: ENTRY, base_revision: 1, applied_by_mode: 'automatic' })());
+    await refuses(op({ op: 'reinforce', entry_id: ENTRY, applied_by_mode: 'automatic' }),
+      'wiki_changeset_op_applied_by_mode_op_chk', 'a review mode applied a reinforce');
+    await refuses(op({ op: 'challenge', entry_id: ENTRY, applied_by_mode: 'tiered' }),
+      'wiki_changeset_op_applied_by_mode_op_chk', 'a review mode applied a challenge');
     await refuses(op({ spot_check: true }), 'wiki_changeset_op_spot_check_chk',
       'a spot check of an op no review mode applied');
     await admits(client, () => op({ op: 'amend', entry_id: ENTRY, base_revision: 1, applied_by_mode: 'tiered', spot_check: true })());
-    // 0488: only an amend answers a challenge, and only a challenge records who answered it.
+    // 0488 + 2274: amend, retire, and supersede may answer a challenge; add, reinforce, and challenge
+    // never do; and only a challenge records who answered it.
     await admits(client, () => op({ op: 'amend', entry_id: ENTRY, base_revision: 1, answers_challenge: id(62) })());
+    await admits(client, () => op({ op: 'retire', entry_id: ENTRY, base_revision: 1, answers_challenge: id(62) })());
+    await admits(client, () => op({ op: 'supersede', entry_id: ENTRY, base_revision: 1, answers_challenge: id(62) })());
     await refuses(op({ op: 'add', answers_challenge: id(62) }), 'wiki_changeset_op_answers_challenge_op_chk',
       'an add answers no challenge');
+    await refuses(op({ op: 'reinforce', entry_id: ENTRY, answers_challenge: id(62) }), 'wiki_changeset_op_answers_challenge_op_chk',
+      'a reinforce answers no challenge');
+    await refuses(op({ op: 'challenge', entry_id: ENTRY, answers_challenge: id(62) }), 'wiki_changeset_op_answers_challenge_op_chk',
+      'a challenge answers no challenge');
     await admits(client, () => op({ op: 'challenge', entry_id: ENTRY, answered_by: 'agent' })());
     await refuses(op({ answered_by: 'agent' }), 'wiki_changeset_op_answered_by_op_chk',
       'an add records no answer source');
-    // 0312: an op waiting for its verdict is undecided and carries none; a verdict is a whole trail;
-    // a duplicate names what it duplicates and nothing else names anything; only an add or an amend
-    // ever waits for a verdict or carries one.
+    // 0312 + 2274: an op waiting for its verdict is undecided and carries none; a verdict is a whole trail;
+    // a duplicate names what it duplicates and nothing else names anything; add, amend, retire, and supersede
+    // may wait for a verdict or carry one, while reinforce and challenge never do.
     const trail = {
       verification_verdict: 'supported',
       verification_reason: 'Every claim is in the cited tool output.',
@@ -571,6 +581,10 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
     };
     await admits(client, () => op({ decision: 'verifying' })());
     await admits(client, () => op({ op: 'amend', entry_id: ENTRY, base_revision: 1, decision: 'verifying' })());
+    await admits(client, () => op({ op: 'retire', entry_id: ENTRY, base_revision: 1, decision: 'verifying' })());
+    await admits(client, () => op({ op: 'supersede', entry_id: ENTRY, base_revision: 1, decision: 'verifying' })());
+    await admits(client, () => op({ op: 'retire', entry_id: ENTRY, base_revision: 1, decision: 'auto_applied', decided_at: new Date(), applied_by_mode: 'automatic', ...trail })());
+    await admits(client, () => op({ op: 'supersede', entry_id: ENTRY, base_revision: 1, decision: 'auto_applied', decided_at: new Date(), applied_by_mode: 'automatic', ...trail })());
     await admits(client, () => op({ decision: 'auto_applied', decided_at: new Date(), applied_by_mode: 'automatic', ...trail })());
     await admits(client, () => op({
       decision: 'rejected', decided_at: new Date(), decision_reason: 'duplicate',
@@ -580,8 +594,8 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
       'an op waiting for its verdict already decided');
     await refuses(op({ decision: 'verifying', ...trail }), 'wiki_changeset_op_verifying_chk',
       'an op waiting for its verdict already carries one');
-    await refuses(op({ op: 'retire', entry_id: ENTRY, base_revision: 1, decision: 'verifying' }),
-      'wiki_changeset_op_verification_op_chk', 'an op that ends a lineage waits for no verdict');
+    await refuses(op({ op: 'reinforce', entry_id: ENTRY, decision: 'verifying' }),
+      'wiki_changeset_op_verification_op_chk', 'a reinforce waits for no verdict');
     await refuses(op({ op: 'challenge', entry_id: ENTRY, decision: 'accepted', decided_at: new Date(), ...trail }),
       'wiki_changeset_op_verification_op_chk', 'a verdict on an op no verification decides');
     await refuses(op({ decision: 'auto_applied', decided_at: new Date(), ...trail, verification_model: null }),
@@ -880,5 +894,35 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
       await planFor(`("title" || ' ' || "summary") ILIKE '%renumber the later%'`),
       /wiki_entry_search_trgm/u,
       'an expression that is not the index\'s reached it');
+  });
+
+  await t.test('2274 reversible lifecycle CHECK widening migration is idempotent and catalog-only', async () => {
+    const sql = readFileSync(
+      path.resolve(__dirname, '../../prisma/migrations/2274_wiki_reversible_lifecycle_checks/migration.sql'),
+      'utf8',
+    );
+    await client.query('BEGIN');
+    try {
+      await client.query(sql);
+      await client.query(sql);
+      const defs = await client.query<{ name: string; def: string }>(
+        `SELECT conname AS name, pg_get_constraintdef(oid) AS def
+           FROM pg_constraint
+          WHERE conrelid = 'wiki_changeset_op'::regclass
+            AND conname IN (
+              'wiki_changeset_op_applied_by_mode_op_chk',
+              'wiki_changeset_op_verification_op_chk',
+              'wiki_changeset_op_answers_challenge_op_chk'
+            )
+          ORDER BY conname`,
+      );
+      assert.equal(defs.rows.length, 3, 'all three widened CHECK constraints exist after re-running 2274');
+      for (const row of defs.rows) {
+        assert.match(row.def, /retire/u, `${row.name} admits retire`);
+        assert.match(row.def, /supersede/u, `${row.name} admits supersede`);
+      }
+    } finally {
+      await client.query('ROLLBACK');
+    }
   });
 });
