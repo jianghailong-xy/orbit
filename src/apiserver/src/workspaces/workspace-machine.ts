@@ -63,8 +63,13 @@ export function mirrorMachine(db: MachineReader, workspaceId: string): Promise<W
  * checkout, …) runs on: the lowest-position active `AUTO` row. A `MANUAL` machine is never returned, even when it is
  * the first one; with no `AUTO` machine the answer is null and the feature waits.
  */
+export const PRIMARY_AUTO_MACHINE = {
+  where: { deletedAt: null, schedulingMode: 'AUTO' },
+  orderBy: MIRROR_ORDER,
+} as const;
+
 export function primaryAutoMachine(db: MachineReader, workspaceId: string): Promise<WorkspaceMachine | null> {
-  return db.workspaceMachine.findFirst({ where: { workspaceId, deletedAt: null, schedulingMode: 'AUTO' }, orderBy: MIRROR_ORDER });
+  return db.workspaceMachine.findFirst({ ...PRIMARY_AUTO_MACHINE, where: { workspaceId, ...PRIMARY_AUTO_MACHINE.where } });
 }
 
 /** The same primary AUTO selection for set-based SQL, including atomic queue claims. */

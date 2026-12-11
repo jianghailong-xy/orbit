@@ -29,8 +29,7 @@ function makeService(opts: { claimed?: Set<string>; imported?: string[] } = {}) 
   const workspace = {
     id: WORKSPACE,
     name: 'orbit',
-    workDir: '/root/orbit',
-    runnerId: 'runner-1',
+    machines: [{ id: 'machine-1', workDir: '/root/orbit', runnerId: 'runner-1' }],
     enableWorktree: false,
     enabled: true,
   };

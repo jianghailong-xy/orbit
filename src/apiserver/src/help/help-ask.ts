@@ -281,7 +281,7 @@ export class HelpAsk {
     const [row, admin, workspaces] = await Promise.all([
       this.own(ownerId, id),
       this.adminFor(ownerId),
-      this.prisma.workspace.findMany({ where: { ownerId }, select: { name: true, workDir: true, repoUrl: true } }),
+      this.prisma.workspace.findMany({ where: { ownerId }, select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } } }),
     ]);
     return {
       admin: admin ? { name: admin.name } : null,
@@ -383,11 +383,11 @@ function publicOrigin(): string {
 }
 
 /**
- * The words that name the person's code, for a GitHub report to leave out: each workspace's name, its folder's name,
+ * The words that name the person's code, for a GitHub report to leave out: each workspace's name, its machine directories and their folder names,
  * and its repository as `owner/repo` and `repo`. Shorter than three characters is not a name a report could be
  * told by, and would cut ordinary words.
  */
-export function privateNamesOf(workspaces: { name: string; workDir: string | null; repoUrl: string | null }[]): string[] {
+export function privateNamesOf(workspaces: { name: string; machines: { workDir: string }[]; repoUrl: string | null }[]): string[] {
   const names = new Set<string>();
   const add = (value: string | null | undefined) => {
     const v = value?.trim();
@@ -395,7 +395,10 @@ export function privateNamesOf(workspaces: { name: string; workDir: string | nul
   };
   for (const ws of workspaces) {
     add(ws.name);
-    add(ws.workDir?.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop());
+    for (const { workDir } of ws.machines) {
+      add(workDir);
+      add(workDir.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop());
+    }
     const repo = ws.repoUrl?.trim().replace(/\.git$/u, '').match(/[:/]([^/:]+)\/([^/:]+)$/u);
     if (repo) {
       add(`${repo[1]}/${repo[2]}`);

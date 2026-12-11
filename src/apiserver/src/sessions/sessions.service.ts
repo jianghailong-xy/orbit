@@ -202,7 +202,7 @@ import {
   type SessionOpenedBy,
 } from '../workspaces/workspace-provider';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from '../workspaces/visible-workspace';
-import { machineIdFor, multiMachineReads, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
+import { machineIdFor, multiMachineReads, PRIMARY_AUTO_MACHINE, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -513,6 +513,7 @@ import {
   mergeTargetOf,
   moveNeedsRunnerOnline,
   moveTargetRefusal,
+  moveTargetOf,
   runnerLabel,
   sessionMoveVerdict,
 } from './session-move';
@@ -2330,46 +2331,41 @@ export class SessionsService {
     if (!SessionsService.CLAUDE_SESSION_ID_RE.test(dto.claudeSessionId)) {
       throw new BadRequestException('claudeSessionId must be a UUID');
     }
-    let workspace: {
-      id: string;
-      name: string;
-      workDir: string | null;
-      runnerId: string | null;
-      enableWorktree: boolean;
-      enabled: boolean;
-    } | null;
-    // The machine the transcript is on, when a runner asks (the CLI door): the import runs there,
-    // so only a workspace on that machine can hold it. The same path on another machine is another
-    // directory — on 2026-11-06 a transcript recorded in /root/orbit on one host went to a
-    // workspace at that path on a different host, the first of four that matched it.
-    const machine = opts?.assignedRunnerId;
-    const onThisMachine = machine ? ' on this machine' : '';
+    // The reporting runner already has the transcript. Without one, use the primary AUTO machine.
+    const runnerId = opts?.assignedRunnerId;
+    const onThisMachine = runnerId ? ' on this machine' : '';
+    const select = {
+      id: true, name: true, enableWorktree: true, enabled: true,
+      machines: {
+        ...(runnerId ? { where: { runnerId, deletedAt: null } } : PRIMARY_AUTO_MACHINE),
+        take: 1,
+        select: { id: true, runnerId: true, workDir: true },
+      },
+    } as const satisfies Prisma.WorkspaceSelect;
+    let workspace: Prisma.WorkspaceGetPayload<{ select: typeof select }>;
     if (dto.workspaceId) {
-      workspace = await this.prisma.workspace.findFirst({
+      const picked = await this.prisma.workspace.findFirst({
         where: { id: dto.workspaceId, ownerId, deletedAt: null },
-        select: { id: true, name: true, workDir: true, runnerId: true, enableWorktree: true, enabled: true },
+        select,
       });
-      if (!workspace) throw new ForbiddenException('workspace not found');
-      if (workspace.enabled === false) throw new ForbiddenException('workspace is disabled');
-      if (machine && workspace.runnerId && workspace.runnerId !== machine) {
+      if (!picked) throw new ForbiddenException('workspace not found');
+      if (picked.enabled === false) throw new ForbiddenException('workspace is disabled');
+      if (runnerId && !picked.machines.length) {
         throw new BadRequestException(
-          `workspace ${workspace.name} is on another machine, and the transcript is on this one; pick a workspace on this machine`,
+          `workspace ${picked.name} is on another machine, and the transcript is on this one; pick a workspace on this machine`,
         );
       }
+      workspace = picked;
     } else {
-      // No explicit pick: the transcript's cwd names its workspace. Longest workDir prefix wins,
-      // so a project nested inside another binds the transcript to the tighter one; two that hold
-      // it equally are the caller's to choose between, never the order the rows come back in. A
-      // workspace bound to no runner at all may be this machine's.
+      // Longest workDir prefix wins. Equal matches on this runner are the caller's to choose between.
       const cwd = dto.sourceCwd;
       if (!cwd) throw new BadRequestException('pick a workspace or pass the transcript cwd');
       const candidates = await this.prisma.workspace.findMany({
         where: { ownerId, ...VISIBLE_WORKSPACE },
-        select: { id: true, name: true, workDir: true, runnerId: true, enableWorktree: true, enabled: true },
+        select,
       });
       const matches = candidates
-        .filter((c) => !machine || c.runnerId === null || c.runnerId === machine)
-        .map((c) => ({ c, matched: c.workDir === null ? -1 : workDirPrefixLength(c.workDir, cwd) }))
+        .map((c) => ({ c, matched: c.machines[0]?.workDir ? workDirPrefixLength(c.machines[0].workDir, cwd) : -1 }))
         .filter((s) => s.matched >= 0);
       const longest = Math.max(-1, ...matches.map((s) => s.matched));
       const tightest = matches.filter((s) => s.matched === longest).map((s) => s.c);
@@ -2389,21 +2385,14 @@ export class SessionsService {
       }
       workspace = open[0];
     }
-    if (!workspace.workDir) throw new BadRequestException('the workspace has no work directory');
-    if (dto.sourceCwd) {
-      // Rejection ②, checked at create so the caller never waits for a runner to refuse it: the
-      // resumed engine runs in this workspace, so a transcript recorded elsewhere would carry
-      // paths that mean nothing here.
-      if (workDirPrefixLength(workspace.workDir, dto.sourceCwd) < 0) {
-        throw new BadRequestException(
-          `the transcript's cwd ${dto.sourceCwd} is not inside workspace ${workspace.name} (${workspace.workDir})`,
-        );
-      }
+    const machine = workspace.machines[0];
+    if (!machine?.workDir) throw new BadRequestException('the workspace has no work directory');
+    if (dto.sourceCwd && workDirPrefixLength(machine.workDir, dto.sourceCwd) < 0) {
+      throw new BadRequestException(
+        `the transcript's cwd ${dto.sourceCwd} is not inside workspace ${workspace.name} (${machine.workDir})`,
+      );
     }
-    const assignedRunnerId = opts?.assignedRunnerId ?? workspace.runnerId ?? undefined;
-    if (!assignedRunnerId) {
-      throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
-    }
+    const assignedRunnerId = machine.runnerId;
     const accountPermissionMode = accountDefaultPermissionMode(
       await this.prisma.user.findUnique({
         where: { id: ownerId },
@@ -2414,7 +2403,7 @@ export class SessionsService {
     const title = dto.title ?? importPlaceholderTitle(dto.claudeSessionId);
     const enableWorktree = workspace.enableWorktree;
     const branch = enableWorktree ? makeBranchName(title) : null;
-    const sourceCwd = dto.sourceCwd ?? workspace.workDir;
+    const sourceCwd = dto.sourceCwd ?? machine.workDir;
     // The lock key is a hash of the Claude session id, so two concurrent imports of the same
     // transcript serialize and the second one sees the first's row. Namespace is a constant
     // distinct from the claim serializer's, so imports never queue behind claims.
@@ -2474,8 +2463,7 @@ export class SessionsService {
             effort: normalizeEffortForProvider(AgentProvider.CLAUDE, accountEffort),
             workspaceId: workspace.id,
             assignedRunnerId,
-            // The machine it runs on (docs/workspace-machines-design.md §3.1 item 2), from this statement.
-            workspaceMachineId: await machineIdFor(tx, workspace.id, assignedRunnerId),
+            workspaceMachineId: machine.id,
             creatorId: ownerId,
             ownerId,
           },
@@ -14298,16 +14286,13 @@ export class SessionsService {
     if (!subject) throw new NotFoundException('session not found');
     const { session, runtime, verdict } = subject;
     if (session.workspaceId === workspaceId || verdict.reason || !verdict.needsEnd) return;
-    const target = await this.prisma.workspace.findFirst({
+    const workspace = await this.prisma.workspace.findFirst({
       where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE },
-      select: {
-        enabled: true,
-        runnerId: true,
-        runner: { select: { name: true, displayName: true, capabilities: true, engines: true } },
-      },
+      select: { enabled: true, machines: SessionsService.MOVE_MACHINES },
     });
     // A workspace that is gone: the transaction says which way.
-    if (!target) return;
+    if (!workspace) return;
+    const target = moveTargetOf(workspace);
     const sourceRunner = session.assignedRunner;
     const refusal = moveTargetRefusal(
       { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner' },
@@ -14394,15 +14379,11 @@ export class SessionsService {
     const { session, runtime, verdict, regionHeld } = subject;
     if (verdict.reason) throw new ConflictException(verdict.reason);
     if (verdict.needsEnd) throw new ConflictException(MOVE_REFUSAL.END);
-    const target = await tx.workspace.findUniqueOrThrow({
+    const workspace = await tx.workspace.findUniqueOrThrow({
       where: { id: to.workspaceId },
-      select: {
-        enabled: true,
-        runnerId: true,
-        enableWorktree: true,
-        runner: { select: { name: true, displayName: true, capabilities: true, engines: true } },
-      },
+      select: { enabled: true, enableWorktree: true, machines: SessionsService.MOVE_MACHINES },
     });
+    const target = moveTargetOf(workspace);
     const sourceRunner = session.assignedRunner;
     const refusal = moveTargetRefusal(
       {
@@ -14420,7 +14401,8 @@ export class SessionsService {
         workspaceId: to.workspaceId,
         folderId,
         assignedRunnerId: target.runnerId,
-        branch: branchAfterMove(session, fromWorktree, target.enableWorktree),
+        workspaceMachineId: target.machineId,
+        branch: branchAfterMove(session, fromWorktree, workspace.enableWorktree),
         // A folder below the old workspace's directory names nothing in the new one.
         workSubdir: null,
         baseSha: null,
@@ -14458,6 +14440,15 @@ export class SessionsService {
     // Queued still: the runner it is now assigned to is the one to wake.
     return regionHeld ? target.runnerId : null;
   }
+
+  private static readonly MOVE_MACHINES = {
+    ...PRIMARY_AUTO_MACHINE,
+    take: 1,
+    select: {
+      id: true, runnerId: true, workDir: true,
+      runner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, capabilities: true, engines: true } },
+    },
+  } as const;
 
   /** What the move reads of a session: what §5.2 judges, and what the move then writes from. */
   private static readonly MOVE_SUBJECT = {
@@ -14596,11 +14587,7 @@ export class SessionsService {
         id: true,
         name: true,
         enabled: true,
-        runnerId: true,
-        workDir: true,
-        runner: {
-          select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, capabilities: true, engines: true },
-        },
+        machines: SessionsService.MOVE_MACHINES,
       },
     });
     const folders = await this.prisma.sessionFolder.findMany({
@@ -14643,7 +14630,8 @@ export class SessionsService {
             session.task && !session.task.codeless ? session.task.project?.codebases[0]?.integrationRef : null,
           )
         : null,
-      targets: others.map((w): SessionMoveTarget => {
+      targets: others.map((workspace): SessionMoveTarget => {
+        const w = { ...workspace, ...moveTargetOf(workspace) };
         const sameRunner = w.runnerId != null && w.runnerId === session.assignedRunnerId;
         return {
           workspaceId: w.id,

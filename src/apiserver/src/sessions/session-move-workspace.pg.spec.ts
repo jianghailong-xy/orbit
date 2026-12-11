@@ -236,9 +236,22 @@ test('moving a session to another workspace: the panel, the move, its refusals a
         position: position++, ...extra,
       } as never,
     });
+    if (runnerId && !extra.deletedAt) {
+      await db.workspaceMachine.create({ data: { workspaceId: id, ownerId, runnerId, workDir: `/srv/${label}` } });
+    }
   }
   await db.workspace.create({
     data: { id: ws.theirs, ownerId: otherId, runnerId: runners.theirs, name: `theirs ${RUN}`, enabled: true },
+  });
+
+  // The lower-position manual machine is the legacy mirror, but it is not the move target.
+  await db.workspaceMachine.updateMany({ where: { workspaceId: ws.sibling }, data: { position: 1 } });
+  await db.workspaceMachine.create({
+    data: { workspaceId: ws.sibling, ownerId, runnerId: runners.oldBox, schedulingMode: 'MANUAL', workDir: '/manual/sibling' },
+  });
+  await db.workspace.update({ where: { id: ws.sibling }, data: { runnerId: runners.oldBox, workDir: '/manual/sibling' } });
+  const siblingMachine = await db.workspaceMachine.findFirstOrThrow({
+    where: { workspaceId: ws.sibling, runnerId: runners.wikova },
   });
 
   async function folder(workspaceId: string, name: string, owner = ownerId): Promise<string> {
@@ -459,6 +472,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     const after = await row(id);
     assert.equal(after.workspace_id, ws.sibling);
     assert.equal(after.folder_id, bugs);
+    assert.equal(after.workspace_machine_id, siblingMachine.id);
     assert.equal(after.assigned_runner_id, runners.wikova, "the target workspace's runner");
     assert.equal(after.branch, before.branch, 'both workspaces isolate: the branch keeps its name');
     for (const column of OLD_CHECKOUT) assert.equal(after[column], null, `${column} still describes the old checkout`);

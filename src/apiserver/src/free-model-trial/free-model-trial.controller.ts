@@ -1,3 +1,4 @@
+import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { BadRequestException, Controller, Get, NotFoundException, Query, UseGuards } from '@nestjs/common';
 import { OPENCODE_FREE_DEFAULT_MODEL, OPENCODE_FREE_MODELS, type FreeModelTrialEligibility } from '@orbit/shared';
 
@@ -31,14 +32,15 @@ export class FreeModelTrialController {
     const workspace = workspaceId
       ? await this.prisma.workspace.findFirst({
           where: { id: workspaceId, ownerId: user.userId, ...VISIBLE_WORKSPACE },
-          select: { runnerId: true, env: true },
+          select: { id: true, env: true },
         })
       : null;
     if (workspaceId && !workspace) throw new NotFoundException('workspace not found');
-    if (workspace && runnerId && workspace.runnerId !== runnerId) {
+    const machine = workspace ? await primaryAutoMachine(this.prisma, workspace.id) : null;
+    if (workspace && runnerId && machine?.runnerId !== runnerId) {
       throw new BadRequestException('the workspace is not on that runner');
     }
-    const on = runnerId ?? workspace?.runnerId ?? undefined;
+    const on = runnerId ?? machine?.runnerId;
     if (!on) throw new BadRequestException(workspace ? 'the workspace is bound to no runner' : 'runnerId is required');
     const [answer, account] = await Promise.all([
       freeModelTrialEligibility(this.prisma, user.userId, on, workspace ?? undefined),

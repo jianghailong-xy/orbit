@@ -69,6 +69,12 @@ function makeService(
     },
     ...(opts.extraWorkspaces ?? []),
   ];
+  const withMachine = (ws: TestWorkspace, runnerId?: string) => ({
+    ...ws,
+    machines: ws.runnerId && (!runnerId || ws.runnerId === runnerId)
+      ? [{ id: ws.id, runnerId: ws.runnerId, workDir: ws.workDir }]
+      : [],
+  });
   const tx = {
     // The import-claim serializer's advisory lock — a template tag on the real client.
     $executeRaw: async () => undefined,
@@ -98,12 +104,13 @@ function makeService(
     workspace: {
       // Two different reads land here: the import's own (runner/workDir/enabled) and
       // `resolveDefaultEffort`'s. Answered from the same row, distinguished by the select.
-      findFirst: async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
+      findFirst: async ({ where, select }: { where: { id: string }; select?: { effort?: boolean; machines?: { where: { runnerId?: string } } } }) => {
         if (select?.effort) return { effort: null };
         const ws = workspaces.find((w) => w.id === where.id);
-        return ws ?? null;
+        return ws ? withMachine(ws, select?.machines?.where.runnerId) : null;
       },
-      findMany: async () => workspaces,
+      findMany: async ({ select }: { select: { machines: { where: { runnerId?: string } } } }) =>
+        workspaces.map((ws) => withMachine(ws, select.machines.where.runnerId)),
     },
     user: { findUnique: async () => ({ preferences: {} }) },
   };
@@ -200,11 +207,11 @@ test('a disabled workspace refuses the import', async () => {
   const prisma = (service as unknown as { prisma: { workspace: { findFirst: unknown } } }).prisma;
   const realFindFirst = prisma.workspace.findFirst as (args: {
     where: { id: string };
-    select?: Record<string, boolean>;
+    select?: { effort?: boolean; machines?: { where: { runnerId?: string } } };
   }) => Promise<Record<string, unknown> | null>;
   prisma.workspace.findFirst = async (args: {
     where: { id: string };
-    select?: Record<string, boolean>;
+    select?: { effort?: boolean; machines?: { where: { runnerId?: string } } };
   }) => {
     const ws = await realFindFirst(args);
     if (ws && !args.select?.effort) return { ...ws, enabled: false };
@@ -328,11 +335,11 @@ test('a workspace bound to no runner is refused at create', async () => {
   const prisma = (service as unknown as { prisma: { workspace: { findFirst: unknown } } }).prisma;
   const realFindFirst = prisma.workspace.findFirst as (args: {
     where: { id: string };
-    select?: Record<string, boolean>;
+    select?: { effort?: boolean; machines?: { where: { runnerId?: string } } };
   }) => Promise<Record<string, unknown> | null>;
   prisma.workspace.findFirst = async (args: {
     where: { id: string };
-    select?: Record<string, boolean>;
+    select?: { effort?: boolean; machines?: { where: { runnerId?: string } } };
   }) => {
     const ws = await realFindFirst(args);
     if (ws && !args.select?.effort) return { ...ws, runnerId: null };
