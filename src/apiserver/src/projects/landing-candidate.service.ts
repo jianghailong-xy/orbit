@@ -1502,6 +1502,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     projectId: string;
     candidateId?: string;
     state?: string;
+    followLineage?: boolean;
     now?: Date;
   }): Promise<ProjectLandingsResponse> {
     const project = await this.prisma.project.findFirst({
@@ -1511,29 +1512,90 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     if (!project) throw new NotFoundException('project not found');
 
     const now = input.now ?? new Date();
+    const trimmedState = input.state?.trim();
+    const stateFilter: Prisma.ProjectLandingCandidateWhereInput = trimmedState
+      ? trimmedState.toLowerCase() === 'active'
+        ? { state: { in: [...LIVE_CANDIDATE_STATES] } }
+        : { state: trimmedState }
+      : {};
+
+    if (input.candidateId) {
+      const [landingPolicy, requested] = await Promise.all([
+        readProjectLandingPolicySummary(this.prisma, input.projectId),
+        this.prisma.projectLandingCandidate.findFirst({
+          where: {
+            id: input.candidateId,
+            projectId: input.projectId,
+            ownerId: input.ownerId,
+          },
+        }),
+      ]);
+      if (!requested) {
+        throw new NotFoundException('landing candidate not found');
+      }
+
+      // Smart Catch-Up descendant resolution: walk catchUpFromId -> newest active/latest child.
+      const visited = new Set<string>([requested.id]);
+      let latestDescendant: typeof requested | null = null;
+      let cursorId = requested.id;
+      for (let depth = 0; depth < 32; depth += 1) {
+        const children = await this.prisma.projectLandingCandidate.findMany({
+          where: {
+            projectId: input.projectId,
+            ownerId: input.ownerId,
+            catchUpFromId: cursorId,
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 5,
+        });
+        const nextChild =
+          children.find((child) => (LIVE_CANDIDATE_STATES as readonly string[]).includes(child.state) && !visited.has(child.id))
+          ?? children.find((child) => !visited.has(child.id));
+        if (!nextChild) break;
+        visited.add(nextChild.id);
+        latestDescendant = nextChild;
+        cursorId = nextChild.id;
+      }
+
+      const toHydrate = latestDescendant ? [requested, latestDescendant] : [requested];
+      const hydrated = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, toHydrate, { now });
+      const requestedDto = hydrated[0]!;
+      const latestInLineageDto = latestDescendant ? hydrated[1]! : null;
+
+      const selectedRow = input.followLineage && latestDescendant ? latestDescendant : requested;
+      const matchesState =
+        !trimmedState
+        || (trimmedState.toLowerCase() === 'active'
+          ? (LIVE_CANDIDATE_STATES as readonly string[]).includes(selectedRow.state)
+          : selectedRow.state === trimmedState);
+
+      return {
+        projectId: input.projectId,
+        landingPolicy,
+        candidates: matchesState ? [input.followLineage && latestInLineageDto ? latestInLineageDto : requestedDto] : [],
+        latestInLineage: latestInLineageDto,
+      };
+    }
+
     const [landingPolicy, candidates] = await Promise.all([
       readProjectLandingPolicySummary(this.prisma, input.projectId),
       this.prisma.projectLandingCandidate.findMany({
         where: {
           projectId: input.projectId,
           ownerId: input.ownerId,
-          ...(input.candidateId ? { id: input.candidateId } : {}),
-          ...(input.state ? { state: input.state } : {}),
+          ...stateFilter,
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 50,
       }),
     ]);
-    if (input.candidateId && candidates.length === 0) {
-      throw new NotFoundException('landing candidate not found');
-    }
     if (candidates.length === 0) {
-      return { projectId: input.projectId, landingPolicy, candidates: [] };
+      return { projectId: input.projectId, landingPolicy, candidates: [], latestInLineage: null };
     }
 
     const dtos = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, candidates, { now });
 
-    return { projectId: input.projectId, landingPolicy, candidates: dtos };
+    return { projectId: input.projectId, landingPolicy, candidates: dtos, latestInLineage: null };
   }
 
   /**
@@ -1546,6 +1608,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     sessionId: string | undefined;
     candidateId?: string;
     state?: string;
+    followLineage?: boolean;
     now?: Date;
   }): Promise<ProjectLandingsResponse> {
     const project = await this.prisma.project.findFirst({
@@ -1587,6 +1650,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       projectId: input.projectId,
       candidateId: input.candidateId,
       state: input.state,
+      followLineage: input.followLineage,
       now: input.now,
     });
   }

@@ -28,6 +28,7 @@ import {
   type ProjectDoneRequestDeclined,
   type ProjectDoneRequestFiled,
   type ProjectIntegrationJob,
+  type ProjectLandingCandidateDto,
   type ProjectStartNotReadyBody,
   type ProjectStartRequest,
   type ProjectStartRequestBody,
@@ -120,7 +121,9 @@ import {
 } from './coordinator-health';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { canonicalJson } from './canonical-json';
-import { mainBranchOf, taskLandingSql } from './project-criterion-landing';
+import { branchName, mainBranchOf, taskLandingSql } from './project-criterion-landing';
+import { awaitingOwnerCandidateTitle } from './landing-candidate';
+import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
 import { landingFixMessage, landingFixTurnId, readLandingFixFacts } from './landing-fix-turn';
 import {
   candidateFailurePayloadOf,
@@ -358,6 +361,7 @@ export interface OpenItemRow {
     pushReported: boolean;
   } | null;
   promotionId: string | null;
+  landingCandidateId?: string | null;
   fuseEpisodeId: string | null;
   /** Where this item is on its way to the coordinator, or that it is not owed to one. */
   delivery: {
@@ -609,6 +613,8 @@ export interface ProjectOpenItems {
   signIns: ProjectSignInWait[];
   /** The tasks held because no account can run them, as one row (`projectAccountWait`). */
   accountWait: ProjectAccountWait<Date> | null;
+  /** Newest `AWAITING_OWNER` Agent-First Landing candidate when present, else null. */
+  awaitingLandingCandidate?: ProjectLandingCandidateDto | null;
 }
 
 /** The hold of one task, as the project row needs it (TasksService.accountHolds). */
@@ -4370,6 +4376,82 @@ export class ProjectOpenItemService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { state: true, resolution: true, resolvedBy: true, resolutionNote: true, resolvedAt: true },
     });
+
+    const awaitingCandidateRows = this.prisma.projectLandingCandidate
+      ? await this.prisma.projectLandingCandidate.findMany({
+          where: { projectId, ownerId, state: 'AWAITING_OWNER' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        })
+      : [];
+    const hydratedAwaitingCandidates = awaitingCandidateRows.length > 0
+      ? await hydrateLandingCandidateDtos(this.prisma, ownerId, awaitingCandidateRows)
+      : [];
+    const awaitingLandingCandidate = hydratedAwaitingCandidates[0] ?? null;
+    const synthesizedAwaitingItems: OpenItemRow[] = awaitingCandidateRows.map((cand, index) => {
+      const candDto = hydratedAwaitingCandidates[index];
+      const candMainBranch = branchName(cand.upstreamRef);
+      const detail =
+        cand.gateSummary?.trim()
+        || (cand.gateVerdict === 'NEEDS_OWNER'
+          ? 'Policy Gate requested owner review before landing.'
+          : 'Inspection checks passed — ready for your merge approval.');
+      return {
+        itemId: cand.id,
+        kind: 'PROMOTION_APPROVAL',
+        title: awaitingOwnerCandidateTitle(cand),
+        detailLine: detail,
+        question: null,
+        startRequest: null,
+        doneRequest: null,
+        facts: null,
+        assignee: 'OWNER',
+        assigneeReason: 'DEFAULT',
+        waitingSince: cand.createdAt,
+        escalateAt: null,
+        escalatedAt: null,
+        handoverNote: null,
+        taskId: cand.sourceTaskIds.length === 1 ? cand.sourceTaskIds[0]! : null,
+        handledBy: [],
+        sessionId: null,
+        landingSessionId: candDto?.landingSessionId ?? null,
+        integrationJobId: null,
+        lease: null,
+        promotionId: null,
+        landingCandidateId: cand.id,
+        fuseEpisodeId: null,
+        delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
+        actions: ['REVIEW'],
+        requiredAction: openItemRequiredAction({
+          kind: 'PROMOTION_APPROVAL',
+          assignee: 'OWNER',
+          taskId: null,
+          promotionId: null,
+          fuseEpisodeId: null,
+          askable,
+          payload: {},
+          state: 'OPEN',
+          handledBy: [],
+          handoverNote: null,
+          mainBranch: candMainBranch,
+        }),
+        primaryAction: 'REVIEW',
+        handling: null,
+        outcome: null,
+        chat: openItemChat({
+          assignee: 'OWNER',
+          handling: false,
+          resolution: null,
+          coordinator,
+        }),
+        coordinatorUnreachable: unreachable,
+        workSession: null,
+      };
+    });
+
+    const rawNeedsYou = view.filter((row) => row.assignee === 'OWNER' && !heldBySession(row)
+      && row.kind !== START_REQUEST_KIND && row.kind !== DONE_REQUEST_KIND
+      && (synthesizedAwaitingItems.length === 0 || row.kind !== 'PROMOTION_APPROVAL'));
+
     return {
       latestDoneRequestSuperseded: latestRequest?.state === 'SUPERSEDED'
         && latestRequest.resolvedBy === 'PLATFORM' && latestRequest.resolvedAt
@@ -4382,8 +4464,7 @@ export class ProjectOpenItemService {
         : null,
       // Revision 42 (§12.7): an item in its task's own work session's hands is nobody's to act on yet — not the
       // owner's Needs you, and not among what the coordinator is handling — and is listed apart.
-      needsYou: view.filter((row) => row.assignee === 'OWNER' && !heldBySession(row)
-        && row.kind !== START_REQUEST_KIND && row.kind !== DONE_REQUEST_KIND),
+      needsYou: [...synthesizedAwaitingItems, ...rawNeedsYou],
       withCoordinator: view.filter((row) => row.assignee === 'COORDINATOR' && !heldBySession(row)),
       withWorkSession: view.filter(heldBySession),
       startRequest: view.find((row) => row.kind === START_REQUEST_KIND) ?? null,
@@ -4393,6 +4474,7 @@ export class ProjectOpenItemService {
       mainBranch,
       signIns: await this.signInWaits(ownerId, projectId),
       accountWait: await this.accountWait(ownerId, projectId),
+      awaitingLandingCandidate,
     };
   }
 
