@@ -674,10 +674,11 @@ private struct WorktreeCommitListPanel: View {
     let onOpenCommit: (String) -> Void
     let onOpenAll: () -> Void
     @State private var hoveringAllChanges = false
+    /// The rows' own height, measured: the list is as tall as its rows up to `listCap`, then scrolls.
+    @State private var rowsHeight: CGFloat = 0
 
     /// Leaves room for the footer (~32pt) so the whole panel matches web's 260px cap.
     private static let listCap: CGFloat = 224
-    private static let rowHeight: CGFloat = 40
 
     var body: some View {
         let showPending = WorktreeBarLogic.shouldShowPendingRow(commits: commits, worktreeDirty: dirty)
@@ -695,12 +696,13 @@ private struct WorktreeCommitListPanel: View {
         VStack(spacing: 0) {
             Divider().opacity(0.5)
             if rowCount > 0 {
-                ViewThatFits(in: .vertical) {
-                    rows.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { rows }
-                        .frame(minHeight: CGFloat(min(rowCount, 2)) * Self.rowHeight, maxHeight: Self.listCap)
+                // A fixed height, not `maxHeight`: a flexible frame takes all the height the composer band
+                // offers, which left one commit's list 224pt tall with the space empty under its row.
+                ScrollView {
+                    rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
                 }
-                .frame(maxHeight: Self.listCap, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(rowsHeight, Self.listCap))
             }
             Divider().opacity(0.5)
             HStack(spacing: 6) {
