@@ -31,7 +31,9 @@ data class DirectoryRunner(val id: String, val name: String, val status: String?
     /** The runner's Max Concurrent and the sessions it runs now; null from an older server. */
     val maxConcurrent: Int? = null, val activeSessions: Int? = null)
 @Serializable
-data class Folder(val id: String, val workspaceId: String, val name: String)
+data class Folder(val id: String, val workspaceId: String, val name: String, val pinnedAt: String? = null) {
+    val isPinned: Boolean get() = pinnedAt != null
+}
 @Serializable
 data class Tag(val id: String, val name: String, val color: String? = null,
     val isSystem: Boolean = false, val position: Int = 0)
@@ -214,7 +216,12 @@ internal fun listShowsFolders(isFolder: Boolean, view: SessionView, tag: String?
 /** Folders by name as iOS `SessionFolderGrouping.byName` (`localizedStandardCompare`) orders them: case-insensitive with digit
  * runs compared by numeric value ("Sprint 2" before "Sprint 10"), and id settling a tie. */
 internal fun orderedFolders(folders: List<Folder>): List<Folder> =
-    folders.sortedWith(Comparator { a, b -> compareNatural(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id) })
+    folders.sortedWith(Comparator { a, b ->
+        when {
+            a.isPinned != b.isPinned -> if (a.isPinned) -1 else 1
+            else -> compareNatural(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id)
+        }
+    })
 
 internal fun compareNatural(a: String, b: String): Int {
     var i = 0
