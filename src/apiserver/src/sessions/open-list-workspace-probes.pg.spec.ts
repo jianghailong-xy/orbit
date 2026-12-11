@@ -5,7 +5,7 @@
  * does both.
  *
  *  1. heartbeats: the probe as both heartbeat paths write it — the link's `directoryProbesSql`
- *     (writeLinkBeatReports) and the HTTPS route's per-workspace updateMany — run step by step. Each
+ *     (writeLinkBeatReports) and the HTTPS route's (writeDirectoryProbes) — run step by step. Each
  *     step asserts whether it moved the workspace counter, the version, and sent a hint, and what the
  *     queued row's `queuedReason` reads: free bytes moving on one side of the runner's floor, on a
  *     workspace with no queued session, the directory flags, the totals, `work_dir_probed_at` and a
@@ -37,7 +37,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { linkBeatDigests, writeLinkBeatReports } from '../runner-api/link-heartbeat';
+import { linkBeatDigests, writeDirectoryProbes, writeLinkBeatReports } from '../runner-api/link-heartbeat';
 import { OPEN_LIST_UNDRAWN_WORKSPACE_COLUMNS, readOpenListVersion, readOpenListVersionParts } from './open-list-version';
 import { SessionsService } from './sessions.service';
 import { turnStateOfWord } from './session-turn-state';
@@ -176,27 +176,9 @@ function linkBeat(f: Fixture, probes: Probe[]) {
   });
 }
 
-/** The HTTPS heartbeat's probe write (runner-api.controller.ts heartbeat), one updateMany per workspace, as it writes it. */
+/** The HTTPS heartbeat's probe write (runner-api.controller.ts heartbeat): the link's statement, on its own. */
 async function httpsBeat(f: Fixture, probes: Probe[]) {
-  const bytes = (v: number | undefined) => (v == null ? null : BigInt(Math.floor(v)));
-  await Promise.all(probes.map(async (p) => {
-    await f.db.workspace.updateMany({
-      where: { id: p.agentId, runnerId: f.runnerId, deletedAt: null },
-      data: {
-        workDirExists: p.exists,
-        workDirIsGit: p.exists ? p.isGitRepo : null,
-        workDirFreeBytes: bytes(p.freeBytes),
-        workDirTotalBytes: bytes(p.totalBytes),
-        workDirProbedAt: new Date(),
-      },
-    });
-    if (p.exists && p.isGitRepo && p.workDir && p.repoUrl) {
-      await f.db.workspace.updateMany({
-        where: { id: p.agentId, runnerId: f.runnerId, workDir: p.workDir, deletedAt: null, OR: [{ repoUrl: null }, { repoUrl: '' }] },
-        data: { repoUrl: p.repoUrl },
-      });
-    }
-  }));
+  await writeDirectoryProbes(f.prisma, f.runnerId, probes);
 }
 
 /** Asserts a step's verdict: silent (no counter, no version, no hint) or loud (all three). */
