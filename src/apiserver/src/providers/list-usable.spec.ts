@@ -97,7 +97,7 @@ test('the query matches the check task and session writes run', async () => {
   await serviceFor([], captured).listUsable('user-1');
 
   assert.deepEqual(captured.where, {
-    // Not the compatibility rows migrations 0080, 0367, 0426, 0436, 2227 and 2276 parked on reserved names.
+    // Not the compatibility rows migrations 0080, 0367, 0426, 0436, 2227 and 2280 parked on reserved names.
     slug: { notIn: ['opencode', 'antigravity', 'cursor', 'grok', 'pi', 'orbit'] },
     AND: [{ OR: [{ enabled: true }, { slug: 'dsh' }] }],
     ownerId: 'user-1',

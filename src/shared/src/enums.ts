@@ -543,7 +543,7 @@ export enum AgentProvider {
   CURSOR = 'cursor',
   GROK = 'grok',
   /** PI CLI (`@earendil-works/pi-coding-agent`), driven headless over `--mode rpc`; see docs/pi-runtime-contract.md.
-   *  Migration 2276 moved any configured provider, pool or retired name that held the slug aside. */
+   *  Migration 2280 moved any configured provider, pool or retired name that held the slug aside. */
   PI = 'pi',
 }
 

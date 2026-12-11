@@ -7,7 +7,7 @@ import { Client } from 'pg';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 /**
- * 2276 against a real server: `pi` stops being a slug anybody's key, pool or retired name can hold,
+ * 2280 against a real server: `pi` stops being a slug anybody's key, pool or retired name can hold,
  * and becomes a built-in engine (the 9th engine).
  *
  * Whatever held the slug moves to the first `pi-N` free in all three tables of the dispatch
@@ -18,8 +18,8 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 const PG_URL = process.env.COORDINATOR_PG_URL;
 
 const MIGRATIONS = path.resolve(__dirname, '../../prisma/migrations');
-const MIGRATION = readFileSync(path.join(MIGRATIONS, '2276_pi_engine', 'migration.sql'), 'utf8');
-const GUARD_ID = '00000000-0000-7000-8000-000000002276';
+const MIGRATION = readFileSync(path.join(MIGRATIONS, '2280_pi_engine', 'migration.sql'), 'utf8');
+const GUARD_ID = '00000000-0000-7000-8000-000000002280';
 const GUARD_CIPHERTEXT = 'orbit-pi-compatibility-guard';
 const PREVIOUS_ENGINES = "'claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'cursor', 'grok'";
 
@@ -30,7 +30,7 @@ const pgError = (code: string, constraint?: string) => (e: unknown) => {
   return true;
 };
 
-async function before2276(sql: Client): Promise<void> {
+async function before2280(sql: Client): Promise<void> {
   await sql.query('DROP TRIGGER IF EXISTS model_provider_builtin_pi_guard_delete ON model_provider');
   await sql.query('DROP TRIGGER IF EXISTS model_provider_builtin_pi_guard_rename ON model_provider');
   await sql.query('DROP TRIGGER IF EXISTS session_pi_runner_acquisition_guard ON session');
@@ -61,7 +61,7 @@ test('P1 pi engine migration on PostgreSQL', { concurrency: 1, timeout: 300_000 
     const id = randomUUID();
     await sql.query(
       `INSERT INTO "user" (id, email, name, password_hash, preferences) VALUES ($1, $2, 'pi', 'x', $3)`,
-      [id, `pi-2276-${id}@example.invalid`, JSON.stringify(preferences)],
+      [id, `pi-2280-${id}@example.invalid`, JSON.stringify(preferences)],
     );
     return id;
   };
@@ -127,7 +127,7 @@ test('P1 pi engine migration on PostgreSQL', { concurrency: 1, timeout: 300_000 
       'SELECT migration_name AS name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
     )).rows.map((row) => row.name).sort();
     assert.deepEqual(applied, onDisk, 'this is not a database every migration has run on');
-    assert.ok(applied.includes('2276_pi_engine'));
+    assert.ok(applied.includes('2280_pi_engine'));
     assert.deepEqual(
       await one('SELECT slug, label, runtime, enabled, owner_id, api_key_enc FROM model_provider WHERE id = $1', [GUARD_ID]),
       {
@@ -161,7 +161,7 @@ test('P1 pi engine migration on PostgreSQL', { concurrency: 1, timeout: 300_000 
   });
 
   await t.test('P1 a key named pi moves aside with its sessions, tasks, preferences and every other reference', async () => {
-    await before2276(sql);
+    await before2280(sql);
     const held = await newProvider('pi', ann);
     const second = await newProvider('pi-2', ann);
     await newPool('pi-3', ann);
@@ -227,7 +227,7 @@ test('P1 pi engine migration on PostgreSQL', { concurrency: 1, timeout: 300_000 
   });
 
   await t.test('P1 an account pool or a retired name holding pi moves aside, and the guard row then takes it', async () => {
-    await before2276(sql);
+    await before2280(sql);
     const pool = await newPool('pi', ann);
     const pooled = await newSession(ann, 'pi', { engine: 'claude' });
     const pinned = await newTask(ann, 'pi', { engine: 'claude' });
@@ -239,7 +239,7 @@ test('P1 pi engine migration on PostgreSQL', { concurrency: 1, timeout: 300_000 
     assert.equal((await rowOf('task', pinned)).provider, 'pi-6');
     await guardHolds();
 
-    await before2276(sql);
+    await before2280(sql);
     const key = (await slugsHolding('pi-2')).providers[0];
     await newAlias('pi', key);
     const aliased = await newSession(ann, 'pi', { engine: 'dsh' });

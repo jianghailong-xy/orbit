@@ -146,7 +146,7 @@ INSERT INTO "model_provider" (
     "default_model", "preset_slug", "follows_preset", "enabled", "position",
     "owner_id", "created_at", "updated_at"
 ) VALUES (
-    '00000000-0000-7000-8000-000000002276',
+    '00000000-0000-7000-8000-000000002280',
     'pi',
     '__orbit_builtin_pi_guard__',
     'claude',
@@ -169,7 +169,7 @@ ALTER TABLE "model_provider"
     CHECK (
         "slug" <> 'pi'
         OR (
-            "id" = '00000000-0000-7000-8000-000000002276'
+            "id" = '00000000-0000-7000-8000-000000002280'
             AND "owner_id" IS NULL
             AND "enabled" = true
             AND "api_key_enc" = 'orbit-pi-compatibility-guard'

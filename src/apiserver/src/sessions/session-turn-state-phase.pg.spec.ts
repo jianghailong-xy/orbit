@@ -332,7 +332,7 @@ test('D1: turn_state and phase kept from the word by triggers, the backfill and 
         for (const facts of FACTS) await insertShape(db, w, shape, facts);
       }
     }
-    // The down script: session as it was before 1611. Drop 2227's Grok and 2276's PI triggers (which name turn_state)
+    // The down script: session as it was before 1611. Drop 2227's Grok and 2280's PI triggers (which name turn_state)
     // before dropping the column and restore them after migrateDeploy puts turn_state back.
     await sql.query(`DROP TRIGGER IF EXISTS "session_grok_runner_acquisition_guard" ON "session"`);
     await sql.query(`DROP TRIGGER IF EXISTS "session_pi_runner_acquisition_guard" ON "session"`);

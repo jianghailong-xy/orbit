@@ -3957,10 +3957,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2274_landing_candidate_single_active',
       // 2275 adds pinned_at to session_folder without changing judgment rows.
       '2275_session_folder_pinned_at',
-      // 2276 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
+      // 2280 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
       // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
       // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
-      '2276_pi_engine'],
+      '2280_pi_engine'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
