@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import test from 'node:test';
+import { HttpException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { PermissionMode, toUuid } from '@orbit/shared';
+import { Prisma } from '@prisma/client';
+import { Client } from 'pg';
+
+import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
+import { sha256 } from '../common/crypto.util';
+import { ManagedRunnerDemandService, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
+import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
+import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { encryptSecret } from '../providers/provider-crypto';
+import type { QueueService } from '../queue/queue.service';
+import type { RealtimeService } from '../realtime/realtime.service';
+import { createRunnerOrchestrationJwt, RunnerOrchestrationAuthorizer } from '../runner-api/runner-orchestration-authorizer';
+import {
+  CURSOR_NOT_INSTALLED_ERROR, CURSOR_RUNNER_UPGRADE_ERROR, DSH_NOT_INSTALLED_ERROR, DSH_PLATFORM_UNSUPPORTED_ERROR,
+  DSH_RUNNER_UPGRADE_ERROR, DSH_VERSION_INCOMPATIBLE_ERROR, GROK_RUNNER_UPGRADE_ERROR,
+} from '../runner-api/runner-provider-support';
+import { SessionsService } from './sessions.service';
+
+const url = process.env.COORDINATOR_PG_URL;
+const signedOut = (engine: string) => [{ engine, installed: true, auth: 'no' }];
+const freshRegion = () => ({
+  verdict: 'blocked', country: 'CN', regionCode: null, name: 'mainland China', viaProxy: false,
+  decidedAt: new Date().toISOString(), checkedAt: new Date().toISOString(), blockedChecks: 2,
+});
+
+test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeout: 240_000 }, async t => {
+  assertCoordinatorPgUrlIsIsolated(url!);
+  const sql = new Client({ connectionString: url });
+  await sql.connect();
+  const db = prismaClientFor(url!);
+  const servers: Apiserver[] = [];
+  t.after(async () => {
+    await Promise.all(servers.map(server => server.stop()));
+    await db.$disconnect();
+    await sql.end();
+  });
+  await verifyCoordinatorPgIdentity(sql);
+  const secret = randomUUID();
+  const keySecret = process.env.PROVIDER_SECRET_KEY;
+  process.env.PROVIDER_SECRET_KEY = secret;
+  t.after(() => {
+    if (keySecret === undefined) delete process.env.PROVIDER_SECRET_KEY;
+    else process.env.PROVIDER_SECRET_KEY = keySecret;
+  });
+  // For release verification the control may be an independently compiled pre-change revision.
+  // CI compares the rolling-deployment door and the new door on precisely the same database rows.
+  const baseline = process.env.MACHINE_SELECTION_BASELINE_BUILD;
+  const startControl: typeof startApiserver = baseline
+    ? require(path.resolve(baseline, 'auth/pat-test-apiserver')).startApiserver : startApiserver;
+  const control = await startControl(url!, secret, { ORBIT_MULTI_MACHINE_READS: 'false', PROVIDER_SECRET_KEY: secret });
+  servers.push(control);
+  const selected = await startApiserver(url!, secret, { ORBIT_MULTI_MACHINE_READS: 'true', PROVIDER_SECRET_KEY: secret });
+  servers.push(selected);
+  const ownerId = randomUUID();
+  const email = ownerId + '@selection.invalid';
+  await db.user.create({ data: { id: ownerId, email, name: 'Owner', passwordHash: 'unused' } });
+  const login = await new JwtService({ secret }).signAsync({ sub: ownerId, email });
+  const runner = (name: string) => db.runner.create({ data: {
+    ownerId, name, tokenHash: sha256(secret + name), status: 'ONLINE', lastHeartbeatAt: new Date(),
+  } });
+  const a = await runner('First');
+  const b = await runner('Second');
+  const workspace = await db.workspace.create({ data: { ownerId, runnerId: a.id, name: 'Main' } });
+  const attach = (workspaceId: string, runnerId: string, position: number) => db.workspaceMachine.create({ data: {
+    ownerId, workspaceId, runnerId, workDir: '/repo', position,
+  } });
+  const first = await attach(workspace.id, a.id, 0);
+  const body = (overrides: Record<string, unknown>) => ({ prompt: 'Work here', workspaceId: workspace.id, ...overrides });
+  const post = (server: Apiserver, overrides: Record<string, unknown>) =>
+    call(server, 'POST', '/api/sessions', login, body(overrides));
+  const prisma = db as unknown as PrismaService;
+  const sessionsOn = (Service = SessionsService, demand?: ManagedRunnerDemand) => new Service(prisma,
+    { notifySessionQueued() {} } as unknown as QueueService, new Proxy({}, { get: () => () => undefined }) as RealtimeService, demand);
+  const reset = (data: Prisma.RunnerUpdateInput = {}) => db.runner.update({ where: { id: a.id }, data: {
+    status: 'ONLINE', lastHeartbeatAt: new Date(), capabilitiesReportedAt: new Date(), capabilities: [],
+    engines: Prisma.DbNull, region: Prisma.DbNull, runsAsRoot: false, ...data,
+  } });
+  const compatible = async (
+    name: string, dto: Record<string, unknown>, status: number, expected: string | RegExp, state?: Prisma.RunnerUpdateInput,
+  ) => t.test(name, async () => {
+    await reset(state);
+    const old = await post(control, dto);
+    const current = await post(selected, dto);
+    assert.equal(old.status, status, old.text);
+    if (typeof expected === 'string') assert.ok(old.json.code === expected || old.json.message === expected, old.text);
+    else assert.match(old.json.message, expected);
+    assert.equal(current.status, old.status);
+    assert.equal(current.text, old.text, 'complete serialized HTTP body, including recovery actions and public IDs');
+  });
+  await compatible('unknown engine', { engine: 'unknown' }, 400, 'ENGINE_UNKNOWN');
+  await compatible('incompatible engine and credential', { engine: 'claude', provider: 'opencode' }, 400, 'PROVIDER_ENGINE_INCOMPATIBLE');
+  await compatible('unavailable provider', { provider: 'missing-key' }, 400, /not available/);
+  await compatible('DSH without a DeepSeek key', { engine: 'dsh' }, 400, 'DEEPSEEK_KEY_REQUIRED');
+  await compatible('root permission refusal', { engine: 'claude', permissionMode: PermissionMode.BYPASS }, 400, /runs as root/, { runsAsRoot: true });
+  await compatible('free model outside the offer', { freeTrial: true, model: 'missing' }, 400, 'FREE_MODEL_NOT_OFFERED');
+  await compatible('trial unavailable on this machine', { freeTrial: true }, 409, 'FREE_TRIAL_NOT_ELIGIBLE');
+  await compatible('trial consent missing', { freeTrial: true }, 409, 'FREE_TRIAL_CONSENT_REQUIRED', {
+    engines: [{ engine: 'opencode', installed: true, auth: 'unknown' }],
+  });
+  await compatible('Cursor upgrade', { engine: 'cursor' }, 409, CURSOR_RUNNER_UPGRADE_ERROR);
+  await compatible('Cursor installation', { engine: 'cursor' }, 409, CURSOR_NOT_INSTALLED_ERROR, { capabilities: ['cursor-account-login/v1'] });
+  await compatible('Cursor permission mode', { engine: 'cursor', permissionMode: 'default' }, 400, /permission mode/, { capabilities: ['provider:cursor'] });
+  await compatible('Grok upgrade', { engine: 'grok' }, 409, GROK_RUNNER_UPGRADE_ERROR);
+  for (const engine of ['claude', 'codex', 'kimi', 'antigravity', 'grok']) {
+    await compatible(engine + ' signed out', { engine }, 409, 'ENGINE_SIGNED_OUT', {
+      engines: signedOut(engine), capabilities: ['provider:grok', 'antigravity-google-login/v1'],
+    });
+  }
+  await compatible('Claude region', { engine: 'claude' }, 409, 'CLAUDE_REGION_UNSUPPORTED', {
+    region: freshRegion(), capabilities: ['claude-region/v1'],
+  });
+  const slug = 'harness-' + randomUUID();
+  const key = await db.modelProvider.create({ data: {
+    ownerId, slug, label: 'Test DeepSeek', runtime: 'dsh', baseUrl: 'https://api.deepseek.com/anthropic',
+    apiKeyEnc: encryptSecret('test-key'),
+  } });
+  const dsh = { engine: 'dsh', provider: slug };
+  await compatible('DSH upgrade', dsh, 409, DSH_RUNNER_UPGRADE_ERROR);
+  await compatible('DSH installation', dsh, 409, DSH_NOT_INSTALLED_ERROR, { capabilities: ['provider:dsh'] });
+  await compatible('DSH permission mode', { ...dsh, permissionMode: 'plan' }, 400, /permission mode/, { capabilities: ['provider:dsh'] });
+  for (const [name, error, message] of [
+    ['DSH platform', 'DSH_PLATFORM_UNSUPPORTED', DSH_PLATFORM_UNSUPPORTED_ERROR],
+    ['DSH version', 'DSH_VERSION_INCOMPATIBLE', DSH_VERSION_INCOMPATIBLE_ERROR],
+  ]) {
+    await compatible(name, dsh, 409, message, { capabilities: ['provider:dsh'], engines: [
+      { engine: 'dsh', installed: true, auth: 'unknown', installationError: error + ': test', dsh: { versionCompatible: false } },
+    ] });
+  }
+  await db.modelProvider.delete({ where: { id: key.id } });
+  const mapping = await db.managedRunner.create({ data: {
+    ownerId, runnerId: a.id, managementState: 'READY', clusterKey: 'selection', namespace: 'selection', pvcName: 'mr-data-' + a.id,
+  } });
+  await compatible('Cloud first-session runtime unavailable', { engine: 'codex' }, 409, 'MODEL_UNAVAILABLE', { engines: [] });
+  await compatible('Cloud first-session refusal naming an available runtime', { engine: 'codex' }, 409, 'MODEL_UNAVAILABLE', {
+    engines: [{ engine: 'claude', installed: true, auth: 'yes' }],
+  });
+  await t.test('wiki chat requires a worktree, including a Git checkout on the selected machine', async sub => {
+    const oldFlag = process.env.ORBIT_MULTI_MACHINE_READS;
+    sub.after(() => {
+      if (oldFlag === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+      else process.env.ORBIT_MULTI_MACHINE_READS = oldFlag;
+    });
+    const controlService = baseline ? require(path.resolve(baseline, 'sessions/sessions.service')).SessionsService : SessionsService;
+    const wikiChat = { spaceId: randomUUID(), clientTurnId: randomUUID(), wikiContext: null,
+      repository: { repoUrl: 'https://github.com/example/repo', rootCommitSha: null } };
+    const refused = async (service: SessionsService) => {
+      const error = await service.create(ownerId, { workspaceId: workspace.id, prompt: 'Ask the wiki' }, { wikiChat })
+        .then(() => null, (e: unknown) => e);
+      assert.ok(error instanceof HttpException);
+      assert.equal(error.getStatus(), 409);
+      assert.match(error.message, /wiki chat/);
+      return JSON.stringify(error.getResponse());
+    };
+    await db.workspace.update({ where: { id: workspace.id }, data: { enableWorktree: false } });
+    process.env.ORBIT_MULTI_MACHINE_READS = 'false';
+    const before = await refused(sessionsOn(controlService));
+    process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+    assert.equal(await refused(sessionsOn()), before);
+    await db.workspace.update({ where: { id: workspace.id }, data: { enableWorktree: true } });
+    await db.workspaceMachine.update({ where: { id: first.id }, data: { workDirIsGit: false } });
+    assert.equal(await refused(sessionsOn()), before);
+    await db.workspaceMachine.update({ where: { id: first.id }, data: { workDirIsGit: null } });
+  });
+  await t.test('hard refusals leave both the session and trial consent untouched', async () => {
+    assert.equal(await db.session.count({ where: { ownerId } }), 0);
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: ownerId } })).freeModelTrialConsentedAt, null);
+  });
+  const second = await attach(workspace.id, b.id, 1);
+  const placed = async (dto: Record<string, unknown>, expected: typeof first) => {
+    const reply = await post(selected, dto);
+    assert.equal(reply.status, 201, reply.text);
+    const row = await db.session.findUniqueOrThrow({ where: { id: toUuid(reply.json.id) } });
+    assert.equal(row.workspaceMachineId, expected.id);
+    assert.equal(row.assignedRunnerId, expected.runnerId);
+    return row;
+  };
+  await t.test('sleeping Cloud with its own seed wins over a later online runner and receives demand', async sub => {
+    await reset({ status: 'OFFLINE', engines: [{ engine: 'codex', installed: true, auth: 'yes' }] });
+    await db.managedRunner.update({ where: { id: mapping.id }, data: { managementState: 'SLEEPING', initialProvider: 'codex' } });
+    const row = await placed({}, first);
+    assert.equal(row.engine, 'codex');
+    // The HTTP fixture has no Cloud backend. Drive the same create with the production demand writer
+    // and its gate enabled; the worker kick is the boundary before provisioning a real machine.
+    const old = process.env.ORBIT_MULTI_MACHINE_READS;
+    process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+    sub.after(() => {
+      if (old === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+      else process.env.ORBIT_MULTI_MACHINE_READS = old;
+    });
+    let kicks = 0;
+    const demand = new ManagedRunnerDemandService(prisma, { enabled: true, problem: null }, {
+      available: true, worker: { kick: () => { kicks++; } },
+    } as unknown as ManagedRunnerRuntime);
+    const sessions = sessionsOn(SessionsService, demand);
+    const queued = await sessions.create(ownerId, { workspaceId: workspace.id, prompt: 'Wake the selected machine' });
+    assert.equal(queued.assignedRunnerId, a.id);
+    const awake = await db.managedRunner.findUniqueOrThrow({ where: { id: mapping.id } });
+    assert.ok(awake.lastDemandAt);
+    assert.equal(kicks, 1);
+  });
+  await t.test('a failed Cloud machine is hard only until its scheduled retry can bring it back', async () => {
+    const lastError = { code: 'START_FAILED', message: 'Could not start', retryable: false };
+    await db.managedRunner.update({ where: { id: mapping.id }, data: { managementState: 'FAILED', nextAttemptAt: null, lastError } });
+    const refused = await post(selected, { machineId: first.id, engine: 'codex' });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.json.code, 'MANAGED_RUNNER_FAILED');
+    assert.ok(refused.json.recovery);
+    await placed({ engine: 'codex' }, second);
+    await db.managedRunner.update({ where: { id: mapping.id }, data: {
+      nextAttemptAt: new Date(Date.now() + 60_000), lastError: { ...lastError, retryable: true },
+    } });
+    await placed({ engine: 'codex' }, first);
+  });
+  await db.managedRunner.delete({ where: { id: mapping.id } });
+  await t.test('single-machine runner spawn keeps its exact offline and disk refusal bodies', async () => {
+    const target = await db.workspace.create({ data: { ownerId, runnerId: b.id, name: 'Spawn target' } });
+    const machine = await attach(target.id, b.id, 0);
+    const parent = await db.session.findFirstOrThrow({ where: { assignedRunnerId: a.id, ownerId } });
+    const authorizer = new RunnerOrchestrationAuthorizer(db as unknown as PrismaService,
+      createRunnerOrchestrationJwt(new ConfigService({ JWT_SECRET: secret })));
+    const headers = { 'x-orbit-session-id': parent.id, 'x-orbit-session-token': await authorizer.issue(a.id, parent.id) };
+    const spawn = (server: Apiserver) => call(server, 'POST', '/api/runner/sessions', secret + a.name,
+      { workspaceId: target.id, prompt: 'Start the child', engine: 'codex' }, headers);
+    await db.runner.update({ where: { id: b.id }, data: { status: 'OFFLINE', minFreeDiskMb: 100 } });
+    for (const code of ['SESSION_RUNNER_OFFLINE', 'RUNNER_DISK_BELOW_FLOOR']) {
+      if (code === 'RUNNER_DISK_BELOW_FLOOR') {
+        await db.runner.update({ where: { id: b.id }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
+        await db.workspace.update({ where: { id: target.id }, data: { workDirFreeBytes: 1n } });
+        await db.workspaceMachine.update({ where: { id: machine.id }, data: { workDirFreeBytes: 1n } });
+      }
+      const legacy = await spawn(control);
+      const current = await spawn(selected);
+      assert.equal(legacy.status, 409, legacy.text);
+      assert.equal(legacy.json.code, code);
+      assert.equal(current.status, legacy.status);
+      assert.equal(current.text, legacy.text);
+      assert.equal(await db.session.count({ where: { parentSessionId: parent.id } }), 0);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: parent.id } })).rootSessionId, parent.rootSessionId);
+    }
+  });
+  await t.test('live presence picks B when A is offline, and uses B’s environment for signed-out Claude', async () => {
+    await reset({ status: 'OFFLINE' });
+    await db.runner.update({ where: { id: b.id }, data: { lastHeartbeatAt: null, engines: signedOut('claude') } });
+    await db.runnerPresence.create({ data: { runnerId: b.id, linkState: 'HTTP', lastBeatAt: new Date() } });
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { env: { ANTHROPIC_API_KEY: 'local-env' } } });
+    await placed({ engine: 'claude' }, second);
+  });
+  await t.test('cloning alone beats offline, disk shortage and failed clone preserve the first queueable candidate', async () => {
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { cloneState: 'CLONING' } });
+    await placed({ engine: 'claude' }, second);
+    await db.runner.update({ where: { id: b.id }, data: { minFreeDiskMb: 100 } });
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { workDirFreeBytes: 1n } });
+    await placed({ engine: 'claude' }, first);
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { cloneState: 'FAILED', workDirFreeBytes: null } });
+    await placed({ engine: 'claude' }, first);
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { cloneState: null, env: Prisma.DbNull } });
+  });
+  await t.test('each machine is checked against its own account, pause, quota and model catalog', async () => {
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    await reset({ accountPauses: { codex: { default: until } } });
+    const account = '3fa91c2e';
+    await db.runner.update({ where: { id: b.id }, data: { defaultRemoved: ['codex'], engines: [{
+      engine: 'codex', installed: true, auth: 'yes', accounts: [
+        { id: 'default', home: '/home/runner/.codex', codexHome: '/home/runner/.codex', auth: 'yes' },
+        { id: account, name: 'Work', home: '/home/runner/.orbit/codex-accounts/' + account, auth: 'yes' },
+      ],
+    }] } });
+    assert.equal((await placed({ engine: 'codex' }, second)).codexAccount, account);
+    await reset({ accountPauses: Prisma.DbNull, planUsage: { codex: {
+      provider: 'codex', primary: { utilization: 100, resetsAt: until },
+    } } });
+    await placed({ engine: 'codex' }, second);
+    await reset({ planUsage: Prisma.DbNull, modelCatalog: { codex: [{ value: 'model-a' }] } });
+    await db.runner.update({ where: { id: b.id }, data: { modelCatalog: { codex: [{ value: 'model-b' }] } } });
+    await placed({ engine: 'codex', model: 'model-b' }, second);
+    await placed({ engine: 'codex', model: 'absent-everywhere' }, first);
+  });
+  await t.test('fork creation follows its snapshot runner and refuses a detached fork machine', async () => {
+    const parent = await db.session.findFirstOrThrow({ where: { ownerId, assignedRunnerId: b.id } });
+    const fork = await db.task.create({ data: {
+      ownerId, creatorId: ownerId, creatorType: 'USER', title: 'Fork on Second', assigneeId: workspace.id, completionCriterion: 'EVIDENCE_JUDGMENT',
+      forkSessionId: parent.id, forkRunnerId: b.id, forkSha: 'a'.repeat(40), forkBaseHead: 'a'.repeat(40),
+      forkIncludesUncommitted: false,
+    } });
+    const forked = await placed({ engine: 'codex', taskId: fork.id }, second);
+    assert.equal(forked.sourceKind, 'SESSION_FORK');
+    const redirectsFork = { engine: 'codex', taskId: fork.id, assignedRunnerId: a.id };
+    const legacy = await post(control, redirectsFork);
+    assert.equal(legacy.status, 409, legacy.text);
+    assert.equal(legacy.json.code, 'FORK_SOURCE_NOT_REACHABLE');
+    assert.equal((await post(selected, redirectsFork)).text, legacy.text);
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { deletedAt: new Date() } });
+    const refused = await post(selected, { engine: 'codex', taskId: fork.id });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.json.code, 'FORK_RUNNER_NOT_ATTACHED');
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { deletedAt: null } });
+  });
+  await t.test('an empty workspace resolves the managed seed on the second machine independently', async () => {
+    const empty = await db.workspace.create({ data: { ownerId, name: 'Independent seed', runnerId: a.id } });
+    await attach(empty.id, a.id, 0);
+    const cloud = await attach(empty.id, b.id, 1);
+    await reset({ engines: signedOut('claude') });
+    const managed = await db.managedRunner.create({ data: { ownerId, runnerId: b.id, initialProvider: 'codex',
+      managementState: 'READY', clusterKey: 'selection', namespace: 'selection', pvcName: 'mr-data-' + b.id } });
+    const chosen = await placed({ workspaceId: empty.id }, cloud);
+    assert.equal(chosen.engine, 'codex');
+    await db.managedRunner.delete({ where: { id: managed.id } });
+  });
+  await t.test('all hard refusals preserve the first actionable response and explain both machines', async () => {
+    await reset({ engines: signedOut('claude') });
+    await db.runner.update({ where: { id: b.id }, data: { region: freshRegion(), capabilities: ['claude-region/v1'] } });
+    const reply = await post(selected, { engine: 'claude' });
+    assert.equal(reply.status, 409, reply.text);
+    assert.equal(reply.json.error, 'NO_MATCHING_MACHINE');
+    assert.equal(reply.json.code, 'ENGINE_SIGNED_OUT');
+    assert.ok(reply.json.recovery);
+    assert.equal(reply.json.action, reply.json.requiredAction);
+    assert.deepEqual(reply.json.machines.map((m: { machineId: string; code: string }) => [toUuid(m.machineId), m.code]), [
+      [first.id, 'ENGINE_SIGNED_OUT'], [second.id, 'CLAUDE_REGION_UNSUPPORTED'],
+    ]);
+  });
+  await t.test('explicit picks, MANUAL, absent and mismatched attachments', async () => {
+    await reset();
+    await db.workspaceMachine.updateMany({ where: { workspaceId: workspace.id }, data: { schedulingMode: 'MANUAL' } });
+    assert.equal((await post(selected, { engine: 'codex' })).json.code, 'WORKSPACE_NO_MACHINE');
+    await placed({ machineId: second.id, engine: 'codex' }, second);
+    await placed({ assignedRunnerId: a.id, engine: 'codex' }, first);
+    const minted = await call(selected, 'POST', '/api/runner/service-tokens', secret + a.name, {
+      scopes: ['session:create'], workspaceId: workspace.id, ttlSeconds: 3600,
+    });
+    assert.equal(minted.status, 201, minted.text);
+    const agent = await call(selected, 'POST', '/api/runner/sessions', minted.json.token, body({ machineId: first.id, engine: 'codex' }));
+    assert.equal(agent.status, 409, agent.text);
+    assert.equal(agent.json.code, 'MACHINE_MANUAL_ONLY');
+    const other = await db.workspace.create({ data: { ownerId, runnerId: b.id, name: 'Other' } });
+    const foreign = await attach(other.id, b.id, 0);
+    for (const pin of [{ machineId: foreign.id }, { assignedRunnerId: randomUUID() }, { machineId: first.id, assignedRunnerId: b.id }]) {
+      const reply = await post(selected, pin);
+      assert.equal(reply.status, 409);
+      assert.equal(reply.json.code, 'RUNNER_NOT_ATTACHED');
+    }
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { deletedAt: new Date() } });
+    assert.equal((await post(selected, { machineId: second.id })).json.code, 'RUNNER_NOT_ATTACHED');
+  });
+});

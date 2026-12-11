@@ -30,7 +30,8 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'runner-api/runner-api.controller.ts#me READ': { sites: 1, why: 'runner-facing: the agents a runner is told it serves, the Drive-chat workspace among them' },
   'runner-api/runner-api.controller.ts#reconcileHeartbeat READ': { sites: 1, why: 'runner-facing: the agent directories a runner probes; it skips the drive itself (S7d)' },
   'github/github-workspace.service.ts#cloneRequestsFor READ': { sites: 1, why: 'runner-facing: clones a runner owes; the Drive-chat workspace is no GitHub clone' },
-  'github/github-workspace.service.ts#applyCloneReports READ': { sites: 2, why: 'runner-facing: a runner reporting on its own clones' },
+  'github/github-workspace.service.ts#applyCloneReports RAW': { sites: 1, why: 'runner-facing: locks the named workspace before updating the reporting runner’s GitHub attachment' },
+  'github/github-workspace.service.ts#retryClone RAW': { sites: 1, why: 'locks the owned workspace by id before checking its GitHub source and retrying its failed clone' },
   'workspaces/workspace-machine.ts#reconcileMachineFromWorkspace RAW': { sites: 1, why: 'by id, for a writer that already scoped the workspace: brings its machine row to its own legacy columns, the Drive-chat workspace\'s included (its machine row mirrors it like any other)' },
   'runner-api/integration-job-relay.ts#claimOne RAW': { sites: 1, why: 'runner-facing: a runner claiming its integration jobs, joined to their workspace' },
   'runner-api/integration-job-relay.ts#silentClaimsOf RAW': { sites: 1, why: 'runner-facing: a runner\'s own claims, joined to their workspace' },
@@ -121,7 +122,7 @@ const OWNER_FACING: readonly string[] = [
   'queue/queue.service.ts#trySessionClaim RAW',
 ];
 
-const PRISMA_READ = /\b(?:this\.prisma|prisma|tx|db|client|reader|this\.db)\.workspace\.(findMany|count)\(/g;
+const PRISMA_READ = /\b(?:this\.prisma|prisma|tx|db|client|reader|this\.db)\.(workspace|workspaceMachine)\.(findMany|count)\(/g;
 const RELATION = /\bworkspaces:\s*\{/g;
 const RAW_OVER_WORKSPACE = /\b(?:FROM|JOIN)\s+"?workspace"?(?![A-Za-z0-9_"])/i;
 const FILTERED = /VISIBLE_WORKSPACE|visibleWorkspaceSql\(|systemPurpose|system_purpose/;
@@ -253,7 +254,8 @@ function scan(): Site[] {
       sites.push({ key: `${rel}#${methodAt[line]} ${kind}`, filtered });
     };
     for (const hit of code.matchAll(PRISMA_READ)) {
-      record(hit.index, 'READ', balanced(code, hit.index + hit[0].length - 1));
+      const read = balanced(code, hit.index + hit[0].length - 1);
+      if (hit[1] === 'workspace' || /\bworkspace:\s*/.test(read)) record(hit.index, 'READ', read);
     }
     for (const hit of code.matchAll(RELATION)) {
       record(hit.index, 'RELATION', balanced(code, hit.index + hit[0].length - 1));
