@@ -80,8 +80,9 @@ struct SettingsMacCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content
         }
-        .padding(.horizontal, 16)
-        // The web's card has a 1 px border inside its box model, so its rows start 1 pt in.
+        // The web's card has a 1 px border inside its box model, so its rows start 1 pt in: 17 at the sides (its
+        // 16 px padding and the border), and 1 over and under with the web's line heights.
+        .padding(.horizontal, 17)
         .padding(.vertical, webLineHeights ? 1 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
