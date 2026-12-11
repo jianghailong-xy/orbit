@@ -182,6 +182,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // Agent-First Landing Phase 1 (migration 2230): addresses across project_landing_candidate,
   // project_landing_plan, and project_landing_plan_step, all encoded as public ids on the wire.
   'candidateId',
+  'landingCandidateId',
   'sourceTaskIds',
   'catchUpFromId',
   'policySessionId',

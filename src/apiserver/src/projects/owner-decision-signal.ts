@@ -14,6 +14,7 @@ import {
 import { readWaitingOwnerConfirmations } from '../tasks/owner-confirmation-read';
 import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
+import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { branchName, mainBranchOf } from './project-criterion-landing';
 import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
 import { deadMansSwitchOf } from './coordinator-health';
@@ -454,11 +455,34 @@ async function readOwnerItemSignals(
   });
   const settled = await openItemsNoLongerOwed(tx, rows.map((row) => row.id));
 
+  // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
+  // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session,
+  // superseding any stale legacy `PROMOTION_APPROVAL` open item on the same project.
+  const awaitingCandidates = tx.projectLandingCandidate
+    ? await tx.projectLandingCandidate.findMany({
+        where: {
+          ownerId,
+          state: 'AWAITING_OWNER',
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          projectId: true,
+          upstreamRef: true,
+          sourceTaskIds: true,
+          gateVerdict: true,
+          createdAt: true,
+        },
+      })
+    : [];
+  const projectsWithAwaitingCandidate = new Set(awaitingCandidates.map((c) => c.projectId));
+
   const bySession = new Map<string, OwnerDecisionSignal>();
   for (const row of rows) {
     const kind = ownerItemKind(row);
     const sessionId = row.project.coordinatorSessionId;
     if (kind === null || sessionId == null || settled.has(row.id)) continue;
+    if (kind === 'PROMOTION_APPROVAL' && projectsWithAwaitingCandidate.has(row.projectId)) continue;
     const signal = bySession.get(sessionId) ?? {
       sessionId,
       projectId: row.projectId,
@@ -485,25 +509,6 @@ async function readOwnerItemSignals(
     bySession.set(sessionId, signal);
   }
 
-  // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
-  // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session.
-  const awaitingCandidates = tx.projectLandingCandidate
-    ? await tx.projectLandingCandidate.findMany({
-        where: {
-          ownerId,
-          state: 'AWAITING_OWNER',
-        },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: {
-          id: true,
-          projectId: true,
-          upstreamRef: true,
-          sourceTaskIds: true,
-          gateVerdict: true,
-          createdAt: true,
-        },
-      })
-    : [];
   if (awaitingCandidates.length > 0) {
     const candidateProjectIds = [...new Set(awaitingCandidates.map((c) => c.projectId))];
     const candidateProjects = await tx.project.findMany({
@@ -521,10 +526,7 @@ async function readOwnerItemSignals(
       const sessionId = project?.coordinatorSessionId;
       if (!project || !sessionId) continue;
       const targetBranch = branchName(candidate.upstreamRef);
-      const taskCount = candidate.sourceTaskIds.length;
-      const title = candidate.gateVerdict === 'NEEDS_OWNER'
-        ? `Policy Gate flagged landing into ${targetBranch} for owner review`
-        : `Approve landing into ${targetBranch}${taskCount > 0 ? ` (${taskCount} task${taskCount === 1 ? '' : 's'})` : ''}`;
+      const title = awaitingOwnerCandidateTitle(candidate);
       const signal = bySession.get(sessionId) ?? {
         sessionId,
         projectId: candidate.projectId,
