@@ -37,6 +37,7 @@ import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
+import { buildCoordinatorInstructions, coordinatorOpeningIsCurrent } from '../projects/coordinator-opening';
 import { PROJECT_SPINOFF_JUDGMENT_FORBIDDEN } from '../projects/coordinator-authority';
 import {
   PROJECT_CREATE_APPROVAL_TOOL_NAME,
@@ -286,7 +287,7 @@ test('project_create newCoordinator: true spin-off door and migration invariants
     );
 
   // ── (1), (4), (5): bound OPEN, bound DONE, bound CANCELLED, and unbound sessions ──────────────
-  await t.test('(1)/(4)/(5) bound OPEN, DONE, CANCELLED, and unbound sessions spin off projects with orchestration off', async () => {
+  await t.test('(1)/(4)/(5)/(7) bound and unbound sessions spin off with a current opening and caller receipt', async () => {
     const scenarios = [
       {
         label: 'bound OPEN',
@@ -300,7 +301,7 @@ test('project_create newCoordinator: true spin-off door and migration invariants
         callerId: doneCaller,
         existingProjectId: doneProjectId,
         existingTitle: 'Coordinator of DONE',
-        brief: 'Follow-up after DONE project.',
+        brief: undefined,
       },
       {
         label: 'bound CANCELLED',
@@ -371,6 +372,28 @@ test('project_create newCoordinator: true spin-off door and migration invariants
       assert.equal(coordSession.provider, 'codex', `${s.label}: provider must anchor to caller`);
       assert.equal(coordSession.providerBuiltin, true);
       assert.equal(coordSession.model, 'gpt-5.4', `${s.label}: model must anchor to caller`);
+
+      // (7) The server's opening is still current, with origin and brief after the standing body.
+      // Smart model selection is on for this owner (preferences = {}).
+      const standing = buildCoordinatorInstructions(payload.title, createdProjectUuid, true);
+      assert.equal(coordSession.promptByOrbit, true);
+      assert.ok(coordSession.prompt.startsWith(standing + '\n\n'));
+      assert.equal(coordinatorOpeningIsCurrent(coordSession.prompt, createdProjectUuid, true), true);
+      const appended = coordSession.prompt.slice(standing.length);
+      const originId = uuidToBase62(s.callerId);
+      const originProjectId = s.existingProjectId ? uuidToBase62(s.existingProjectId) : null;
+      const originProject = originProjectId ? ` in [project](orbit-project:${originProjectId}) (id: ${originProjectId})` : '';
+      assert.ok(appended.startsWith(
+        `\n\nSpin-off origin: [session](orbit-session:${originId}) (origin_session_id: ${originId})${originProject}.\n\n`,
+      ));
+      assert.match(appended, /On turn 1, always read project_get for this project and read the origin brief if provided/);
+      assert.match(appended, /File tasks and call project_request_start only if the brief explicitly states a task plan and asks you to file it/);
+      assert.match(appended, /Otherwise report readiness and wait for the owner/);
+      if (s.brief) {
+        assert.ok(appended.endsWith(`<origin_brief>\n${s.brief}\n</origin_brief>`));
+      } else {
+        assert.doesNotMatch(appended, /<origin_brief>/);
+      }
 
       // Calling session was NOT rebound and NOT renamed.
       const callerSessionAfter = await db.session.findUniqueOrThrow({ where: { id: s.callerId } });
@@ -548,5 +571,101 @@ test('project_create newCoordinator: true spin-off door and migration invariants
 
     assert.equal(await db.project.count({ where: { ownerId: alice.id } }), beforeProjects);
     assert.equal(await db.session.count({ where: { ownerId: alice.id } }), beforeSessions);
+  });
+
+  await t.test('human approval survives concurrent and serial retries and resolves the current coordinator', async () => {
+    const payload = { title: 'Replay test', newCoordinator: true };
+    const approvalId = await fileCard(openCaller, machine.token, { ...payload, coordinator: { mode: 'bind' } });
+    const row = await db.approval.findUniqueOrThrow({ where: { id: toUuid(approvalId) } });
+    assert.deepEqual((row.input as Prisma.JsonObject).coordinator, {
+      mode: 'new', currentProject: { id: uuidToBase62(openProjectId), title: 'Existing OPEN', status: 'OPEN' },
+      workspace: { id: uuidToBase62(homeWs), name: `home-${RUN}` }, engine: 'codex',
+    });
+    await decideCard(alice.login, openCaller, approvalId, 'deny');
+    const allowed = await fileCard(openCaller, machine.token, payload);
+    assert.notEqual(allowed, approvalId);
+    await decideCard(alice.login, openCaller, allowed, 'allow');
+    const count = await db.approval.count({ where: { sessionId: openCaller } });
+    assert.equal(await fileCard(openCaller, machine.token, { newCoordinator: true, title: payload.title }), allowed);
+    assert.equal(await db.approval.count({ where: { sessionId: openCaller } }), count);
+
+    const create = () => postProject({ ...payload, approvalId: allowed }, openCaller);
+    const [first, second] = await Promise.all([create(), create()]);
+    const third = await create();
+    for (const result of [first, second, third]) {
+      assert.equal(result.status, 201, result.text);
+      assert.equal(result.json.id, first.json.id);
+      assert.ok(result.json.coordinatorSessionId);
+      assert.equal(result.json.coordinatorSessionId, first.json.coordinatorSessionId);
+    }
+    assert.equal(await db.project.count({ where: { createdByApprovalId: toUuid(allowed) } }), 1);
+    const readDestination = async () => {
+      const result = await call(server!, 'GET', `/api/sessions/${uuidToBase62(openCaller)}/approvals`, await alice.login());
+      assert.equal(result.status, 200, result.text);
+      // Approval create uses the runner's UUID protocol. The session read serves public IDs.
+      const card = result.json.find((entry: { id: string }) => toUuid(entry.id) === toUuid(allowed));
+      assert.ok(card?.createdProject, result.text);
+      const { id, coordinatorSessionId } = card.createdProject;
+      return { id, coordinatorSessionId };
+    };
+    assert.deepEqual(await readDestination(), { id: first.json.id, coordinatorSessionId: first.json.coordinatorSessionId });
+    const replacement = await createSession(alice.id, machine.id, homeWs, { title: 'Replacement coordinator' });
+    await db.project.update({ where: { id: toUuid(first.json.id) }, data: { coordinatorSessionId: replacement } });
+    assert.deepEqual(await readDestination(), { id: first.json.id, coordinatorSessionId: uuidToBase62(replacement) });
+  });
+
+  await t.test('retry heals a stamped insert after coordinator bind fails', async () => {
+    const payload = { title: 'Interrupted spin-off', newCoordinator: true };
+    const approvalId = await fileCard(openCaller, machine.token, payload);
+    await decideCard(alice.login, openCaller, approvalId, 'allow');
+    const requestId = randomUUID();
+    const create = () => call(server!, 'POST', '/api/runner/projects', machine.token, { ...payload, approvalId },
+      { 'x-orbit-session-id': uuidToBase62(openCaller), 'x-orbit-request-id': requestId });
+    await sql.query(`CREATE FUNCTION fail_spinoff_bind() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'simulated coordinator bind failure'; END $$;
+      CREATE TRIGGER fail_spinoff_bind BEFORE UPDATE OF coordinator_session_id ON project
+      FOR EACH ROW WHEN (NEW.created_by_approval_id = '${toUuid(approvalId)}' AND NEW.coordinator_session_id IS NOT NULL)
+      EXECUTE FUNCTION fail_spinoff_bind()`);
+    try {
+      assert.ok((await create()).status >= 400);
+    } finally {
+      await sql.query('DROP TRIGGER fail_spinoff_bind ON project; DROP FUNCTION fail_spinoff_bind()');
+    }
+    const partial = await db.project.findUniqueOrThrow({ where: { createdByApprovalId: toUuid(approvalId) } });
+    assert.equal(partial.coordinatorSessionId, null);
+    const healed = await create();
+    assert.equal(healed.status, 201, healed.text);
+    assert.equal(healed.json.id, uuidToBase62(partial.id));
+    assert.equal(healed.json.requestReceipt.replayed, true);
+    const coordinator = await db.session.findUniqueOrThrow({ where: { id: toUuid(healed.json.coordinatorSessionId) } });
+    assert.equal(coordinator.deletedAt, null);
+  });
+
+  await t.test('capable bound caller reconciles receipts before refusal and legacy caller still gets a card', async () => {
+    const caller = await createSession(alice.id, machine.id, homeWs, { title: 'Receipt origin' });
+    const payload = { title: 'Original create' };
+    const ask = (input: typeof payload, acceptsNewCoordinator?: boolean) =>
+      call(server!, 'POST', `/api/runner/sessions/${uuidToBase62(caller)}/approvals`, machine.token,
+        { toolName: PROJECT_CREATE_APPROVAL_TOOL_NAME, input, acceptsNewCoordinator });
+    const created = await call(server!, 'POST', '/api/runner/projects', machine.token, payload,
+      { 'x-orbit-session-id': uuidToBase62(caller), 'x-orbit-request-id': randomUUID() });
+    assert.equal(created.status, 201, created.text);
+    const other = { title: 'Another project' };
+    const refusal = await ask(other, true);
+    assert.equal(refusal.status, 409, refusal.text);
+    assert.equal(refusal.json.code, 'ALREADY_COORDINATING');
+    assert.match(refusal.json.message, /newCoordinator: true/);
+    assert.equal(refusal.json.recovery.actionCode, 'RETRY_WITH_NEW_COORDINATOR');
+    assert.equal(await db.approval.count({ where: { sessionId: caller } }), 0);
+    const replay = await ask(payload, true);
+    assert.equal(replay.status, 201, replay.text);
+    assert.equal(replay.json.status, 'ALLOWED');
+    assert.equal(replay.json.supportsNewCoordinator, true);
+    const legacy = await ask(other);
+    assert.equal(legacy.status, 201, legacy.text);
+    assert.equal(legacy.json.status, 'PENDING');
+    assert.equal(legacy.json.supportsNewCoordinator, true);
+    const row = await db.approval.findUniqueOrThrow({ where: { id: toUuid(legacy.json.id) } });
+    assert.equal(((row.input as Prisma.JsonObject).coordinator as Prisma.JsonObject).mode, 'bind');
   });
 });
