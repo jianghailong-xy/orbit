@@ -300,7 +300,7 @@ func stageVettedPaths(dir string, res *syncVetResult) error {
 		if end > len(toStage) {
 			end = len(toStage)
 		}
-		args := append([]string{"add", "--"}, toStage[i:end]...)
+		args := append([]string{"--literal-pathspecs", "add", "--"}, toStage[i:end]...)
 		if _, err := git(dir, args...); err != nil {
 			return fmt.Errorf("git add: %w", err)
 		}

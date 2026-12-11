@@ -161,6 +161,15 @@ func networkGit(dir string, timeout time.Duration, args ...string) (string, erro
 	return networkGitWith(dir, timeout, credential, args)
 }
 
+// pushSyncRef changes only the handoff ref, even with push.followTags enabled.
+// An empty expected tip requires the ref to be new. Cleanup compares with the
+// tip the parent fetched so it cannot discard a later write.
+func pushSyncRef(dir, ref, source, expected string) error {
+	_, err := networkGit(dir, networkGitTimeout, "push", "--porcelain", "--no-follow-tags",
+		"--force-with-lease="+ref+":"+expected, "origin", source+":"+ref)
+	return err
+}
+
 // networkGitWith is one network git command, with Orbit's credential for its helper to answer when there is one.
 func networkGitWith(dir string, timeout time.Duration, credential *orbitGitCredential, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

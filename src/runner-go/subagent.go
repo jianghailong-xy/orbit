@@ -231,6 +231,7 @@ func delegateToolDescriptor(obj func(map[string]interface{}, ...string) map[stri
 				"description": "Return at once and be woken with the result when the SubAgent ends (default false, or the type's is_background).",
 			},
 			"resume":    str("The runId of a finished SubAgent of this session to continue: it keeps its own conversation and gets prompt as its next message. To message one still running, use subagent_send instead. A remote one continues on the workspace it ran on, in a new worktree of that workspace's HEAD: what it changed before was discarded. Leave out workspace and needs."),
+			"machine":   str("Run on an attached machine of this workspace, by name or id."),
 			"workspace": str("Run on any workspace of this account, by name (e.g. one on a Mac). Runs on that workspace's own HEAD in its own repository and returns text only. Check it first with provider_list(workspace): it says which providers and models that workspace's runner can run, and why not."),
 			"needs": map[string]interface{}{
 				"type": "array", "items": map[string]interface{}{"type": "string"},
@@ -261,7 +262,7 @@ func (s *mcpServer) callDelegate(args map[string]interface{}, toolUseID string) 
 	// Claude Code says which call this is (_meta "claudecode/toolUseId"); for an engine that does not, the runner
 	// reads the call from the session's own stream (delegateCallLog).
 	forward := map[string]interface{}{"toolUseId": toolUseID}
-	for _, key := range []string{"description", "prompt", "type", "size", "sizeReason", "model", "background", "resume", "workspace", "needs"} {
+	for _, key := range []string{"description", "prompt", "type", "size", "sizeReason", "model", "background", "resume", "machine", "workspace", "needs"} {
 		if v, ok := args[key]; ok {
 			forward[key] = v
 		}
@@ -362,6 +363,7 @@ type subagentReport struct {
 
 // subagentRun is one SubAgent the runner hosts for a session.
 type subagentRun struct {
+	parentSync  *parentSync
 	id          string
 	toolUseID   string
 	description string
@@ -408,8 +410,9 @@ func (r *subagentRun) reportLocked() subagentReport {
 
 // subagentRegistry is one session's SubAgents, kept after they end: resume and the same-file note read them.
 type subagentRegistry struct {
-	mu   sync.Mutex
-	runs map[string]*subagentRun
+	syncMu sync.Mutex // Serialize handoff and pull-back in this session worktree.
+	mu     sync.Mutex
+	runs   map[string]*subagentRun
 }
 
 func (g *subagentRegistry) get(runID string) *subagentRun {
@@ -627,8 +630,11 @@ type subagentCreateResponse struct {
 	Exec     AgentExecConfig `json:"exec"`
 	// Remote is set, and Exec empty, for a run the server placed on another workspace (§10).
 	Remote *struct {
-		WorkspaceID   string `json:"workspaceId"`
-		WorkspaceName string `json:"workspaceName"`
+		WorkspaceID              string `json:"workspaceId"`
+		WorkspaceName            string `json:"workspaceName"`
+		TargetWorkspaceMachineID string `json:"targetWorkspaceMachineId"`
+		SyncRef                  string `json:"syncRef"`
+		SyncBaseSHA              string `json:"syncBaseSha"`
 	} `json:"remote,omitempty"`
 }
 
@@ -845,6 +851,10 @@ func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentRepor
 	if created.RunID == "" {
 		return subagentReport{}, errors.New("the server opened no SubAgent run")
 	}
+	if created.Remote != nil && (created.Remote.TargetWorkspaceMachineID != "" || created.Remote.SyncRef != "") {
+		s.subagents.syncMu.Lock()
+		defer s.subagents.syncMu.Unlock()
+	}
 	if existing := s.subagents.get(created.RunID); existing != nil {
 		// A retried call: the run it opened is already hosted here.
 		s.subagents.mu.Lock()
@@ -866,6 +876,13 @@ func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentRepor
 			workspace:  firstNonEmpty(created.Remote.WorkspaceName, created.Remote.WorkspaceID),
 			model:      remoteSubagentModel(created.Decision),
 			workflowID: workflowID,
+		}
+		if created.Remote.TargetWorkspaceMachineID != "" || created.Remote.SyncRef != "" {
+			if err := s.prepareParentSync(run, created); err != nil {
+				cancel()
+				s.requestRemoteStop(run.id)
+				return subagentReport{}, err
+			}
 		}
 		s.subagents.add(run)
 		s.bg.subagentsLive.Add(1)

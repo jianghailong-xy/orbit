@@ -1412,7 +1412,8 @@ func (r *remoteSubagentRelay) close(wait time.Duration) {
 // remoteSubagentEventsPage is the server's page of a remote run's relayed events (RemoteSubagentEventsPage),
 // already nested under the delegate call.
 type remoteSubagentEventsPage struct {
-	Events []struct {
+	SyncResultSha string `json:"syncResultSha"`
+	Events        []struct {
 		Seq     int                    `json:"seq"`
 		Type    string                 `json:"type"`
 		Payload map[string]interface{} `json:"payload"`
@@ -1461,6 +1462,18 @@ func (s *bgJobService) followRemoteSubagent(ctx context.Context, run *subagentRu
 				status = page.Status
 				if page.ResultSummary != nil {
 					result = *page.ResultSummary
+				}
+				if run.parentSync != nil {
+					s.subagents.syncMu.Lock()
+					note := run.parentSync.finish(s.execDir, page.SyncResultSha)
+					s.subagents.syncMu.Unlock()
+					if note != "" {
+						result = strings.TrimSpace(result + "\n\n" + note)
+					}
+					body := map[string]interface{}{"status": status, "resultSummary": result, "syncFinished": true}
+					if err := s.reportParentSync(run.id, body); err != nil {
+						logln("reporting parent sync completion", run.id, err)
+					}
 				}
 				continue
 			}

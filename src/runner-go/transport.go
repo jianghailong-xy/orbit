@@ -176,6 +176,7 @@ func init() {
 		driveChatCwdCapabilityV1,
 		subagentRemoteResumeCapabilityV1,
 		subagentRemoteInPlaceCapabilityV1,
+		workspaceMachineSyncCapabilityV1,
 		bgOwnerStopCapabilityV1,
 		bgOutputTailCapabilityV1,
 		overCapacityCapabilityV1,
