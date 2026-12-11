@@ -351,7 +351,9 @@ fun DrawerWorkspacesHeading(title: String, trailing: (@Composable () -> Unit)? =
  * offline or asleep runner's state wins, as on Apple. */
 @Composable
 fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, disabled: Boolean, stateLabel: String?, waiting: Int, running: Int, live: Boolean,
-    selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, diskHeld: Boolean = false) {
+    selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, diskHeld: Boolean = false,
+    /** A GitHub workspace's machine count (docs/workspace-machines-design.md §9.2), in the runner's place; amber with its warning. */
+    machines: io.orbitd.android.directory.MachineBadge? = null) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val badged = diskHeld && stateLabel == null
     // How many run is said whether or not the spinner is drawn: the drawer stays composed while closed.
@@ -374,7 +376,12 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
             if (disabled) Text("disabled", Modifier.padding(start = 6.dp)
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), CircleShape).padding(horizontal = 5.dp, vertical = 1.dp),
                 style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            if (!runner.isNullOrEmpty()) Text(" · $runner", Modifier.weight(1f, fill = false), color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (machines != null) {
+                val tone = if (machines.warning != null) LocalOrbitColors.current.needsYou else secondary
+                Text(machines.label, Modifier.padding(start = 6.dp).background(tone.copy(alpha = 0.12f), CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 1.dp).semantics { machines.warning?.let { stateDescription = it } }
+                    .testTag("workspace-machines"), color = tone, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            } else if (!runner.isNullOrEmpty()) Text(" · $runner", Modifier.weight(1f, fill = false), color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
