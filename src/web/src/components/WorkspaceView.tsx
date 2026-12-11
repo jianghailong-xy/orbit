@@ -3370,6 +3370,7 @@ export function WorkspaceView({
   const createdProjectsQ = useQuery({
     queryKey: ['created-project-approvals', selectedId],
     queryFn: () => listApprovals(selectedId!, 'ALLOWED', 'orbit_project_create'),
+    meta: { entities: ['project', 'session'] },
     enabled: !!selectedId,
     refetchInterval: 5000,
   });
