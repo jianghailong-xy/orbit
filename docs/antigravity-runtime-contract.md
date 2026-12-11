@@ -370,17 +370,26 @@ runner 在 `result` 上识别：进程是为续会话启动的、还没有 `init
 
 ## 5. 权限模式映射
 
-### 5.1 结论（第一期，approvalSupport 为 none）
+### 5.1 结论（第一期，approvalSupport 为 none；ACP 路径已更新）
 
-阶段 3 起 Default、Accept Edits 改走 Orbit 的审批 hook（§14）；本节的表对 Plan、Don't Ask、Auto、Bypass 仍然成立。
+阶段 3 起无头路径的 Default、Accept Edits 改走 Orbit 的审批 hook（§14）；在当前的 ACP 路径（`antigravity_acp.go`）下，`auto` 也不再使用 `--dangerously-skip-permissions`，而是映射为 ACP `accept-edits` 并由 Orbit 常规命令审查接管（`antigravityGuardedMode` 将 `auto` 视为受保护模式）。旧无头 `--print` 路径的 `antigravityPermissionArgs` 仍保留历史映射。
 
-| Orbit 模式 | agy 参数 | 说明 |
+| Orbit 模式 | agy 参数 / ACP 模式 | 说明 |
 | --- | --- | --- |
-| `default` | 不加 | 需要审批的操作被软拒绝（§5.2）；Orbit 已存的权限规则翻译成 `permissions.allow` |
+| `default` | 无头不加 / ACP `default` | 需要审批的操作被软拒绝（§5.2）或由 ACP 审批通道上送 Orbit；Orbit 已存的权限规则翻译成 `permissions.allow` |
 | `dontAsk` | 同 `default` | agy 无头默认模式本来就是"不问，直接拒" |
-| `acceptEdits` | `--mode accept-edits` | 工作区内写、改放行；命令、工作区外读写、网页仍被拒 |
-| `plan` | `--mode plan` | 连工作区内写都被拒 |
-| `auto`、`bypassPermissions` | `--dangerously-skip-permissions` | 全部放行；**`permissions.deny` 规则仍然生效**。以 root 运行没有问题（不同于 Claude） |
+| `acceptEdits` | `--mode accept-edits` / ACP `accept-edits` | 工作区内写、改放行（ACP 下也放行会话 uploads 目录写）；命令、工作区外读写、网页仍需审批或被拒 |
+| `plan` | `--mode plan` / ACP `plan` | 连工作区内写都被拒 |
+| `auto` | ACP `accept-edits` + Orbit 常规审查（旧无头路径 `--dangerously-skip-permissions`） | ACP 下由 `agyACPModeID` 设为 `accept-edits`，工作区内常规命令（`cursorAutoAllows`）与 uploads 目录写由 Orbit 直接放行，其余操作弹 Orbit 审批卡片，并受 `guardAntigravityProjectConfig` 保护；旧无头 `--print` 路径 `antigravityPermissionArgs` 仅作兼容保留 |
+| `bypassPermissions` | `--dangerously-skip-permissions` / ACP 不设模式 | 全部放行；**`permissions.deny` 规则仍然生效**。以 root 运行没有问题（不同于 Claude） |
+
+**`agy 1.5.28` 实测探针结论（ACP Auto 设计依据）：**
+
+1. **exebox 合成只读 `/root` tmpfs**：在沙箱内挂载合成的只读 `/root` tmpfs，会隐藏 `/root/orbit` 以及 `.orbit/{bin,caches,uploads}`（因此需要访问这些路径或运行长命令时须使用 Orbit `bg_run`）。
+2. **工作树锁文件只读**：`.git/worktrees/*/index.lock` 在沙箱内表现为只读，git 写操作受限。
+3. **可写根目录不可配置**：`--add-dir`、`additionalDirectories`、`permissions.allow` 与 `allowNonWorkspaceAccess` 均不会给沙箱授予额外的可写根目录。
+4. **`allowAutoWithoutSandbox` 仅限内部使用**：该设置对外部不可用，无法借此绕过沙箱启动 agy 原生 `auto`。
+5. **API-key 模式对 `auto` 返回 `-32602`**：在 API-key 模式下向 ACP 传入 `auto` 会直接返回 JSON-RPC `-32602`（Invalid params），因此 Orbit ACP 驱动将 `auto` 映射为 `accept-edits` 并在 Orbit 侧完成常规命令审查与审批卡片分流。
 
 规则翻译（写进 `<gd>/antigravity-cli/settings.json` 的 `permissions.allow` / `permissions.deny`）：
 `Bash(git:*)` → `command(git)`，`Read(<路径>)` → `read_file(<路径>)`，`Edit`/`Write(<路径>)` → `write_file(<路径>)`，
@@ -748,7 +757,8 @@ runner 上没有真实 Gemini key。owner 把 key 写进 runner 上的 `/root/.c
 | Accept Edits | 同上 | 同上，另外工作区内的写、改直接放行 |
 | Plan | `--mode plan`（不变） | agy 自己拒（§5.2） |
 | Don't Ask | 不加（不变） | agy 自己拒（§5.2） |
-| Auto、Bypass | `--dangerously-skip-permissions`（不变），不装 hook | 全部放行 |
+| Auto | ACP `accept-edits` + Orbit 常规审查（旧无头路径 `--dangerously-skip-permissions`） | ACP 下工作区内写、uploads 目录写及常规命令（`cursorAutoAllows`）直接放行，其余走 Orbit 审批卡片；受 `guardAntigravityProjectConfig` 保护（§5.1 含 `agy 1.5.28` 五项探针结论：exebox 只读 `/root` tmpfs 隐藏 `/root/orbit` 与 `.orbit/{bin,caches,uploads}`、`.git/worktrees/*/index.lock` 只读、可写根目录不可配置、`allowAutoWithoutSandbox` 仅限内部、API-key 模式对 `auto` 返回 `-32602`） |
+| Bypass | `--dangerously-skip-permissions` / ACP 不设模式，不装 hook | 全部放行 |
 
 **hooks.json**：问人的两种模式下，runner 每次起 agy 前写 `<gd>/config/hooks.json`：
 
@@ -761,7 +771,7 @@ runner 上没有真实 Gemini key。owner 把 key 写进 runner 上的 `/root/.c
 }}
 ```
 
-其他模式下删掉这个文件（只删 Orbit 自己的那份）：在 Plan、Don't Ask 里 hook 只会给 agy 本来就拒的调用出卡片，在 Auto、Bypass 里它会去问不该问的人。
+其他模式下删掉这个文件（只删 Orbit 自己的那份）：在 Plan、Don't Ask 里 hook 只会给 agy 本来就拒的调用出卡片，在 Bypass 里它会去问不该问的人；在 ACP Auto 下则由 `antigravity_acp.go` 接管审批与常规命令审查（`agy 1.5.28` 下原生 `auto` 在 API-key 模式会返回 `-32602`，且 `allowAutoWithoutSandbox` 仅限内部使用，故不直接传 `auto` 给 agy）。
 
 **`orbit hook antigravity-approval`**（`src/runner-go/antigravity_approval.go`）从 stdin 读一次工具调用，按会话的策略判断，顺序是：
 
