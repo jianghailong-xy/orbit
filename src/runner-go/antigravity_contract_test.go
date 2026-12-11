@@ -881,6 +881,112 @@ func TestAntigravityContractInjectsOrbitMCP(t *testing.T) {
 	c.homeIsUntouched()
 }
 
+// Probe whether agy honours _meta["antigravity/alwaysLoad"] on task_create_batch by inspecting
+// the exact tool declarations, invoking mcp_orbit_task_create_batch with a 30-item batch in
+// default mode, and verifying all 30 items arrive intact at the control plane.
+func TestAntigravityContractAlwaysLoadTaskCreateBatch(t *testing.T) {
+	c := newAgyContract(t)
+	var batchBody map[string]interface{}
+	c.front = func(w http.ResponseWriter, r *http.Request, body map[string]interface{}) bool {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/runner/tasks/batch-create" {
+			batchBody = body
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"dryRun":     true,
+				"wouldWrite": 30,
+				"refused":    false,
+				"findings":   []interface{}{},
+				"plan":       []interface{}{},
+			})
+			return true
+		}
+		return false
+	}
+	job := c.job("contract-mcp-always-load", "default")
+	session := c.start(job)
+
+	tasks := make([]map[string]interface{}, 30)
+	for i := 0; i < 30; i++ {
+		item := map[string]interface{}{
+			"ref":                 fmt.Sprintf("t%d", i+1),
+			"title":               fmt.Sprintf("Task %d: multi-machine workspace step", i+1),
+			"description":         strings.Repeat("Detailed task instructions for multi-machine rollout. ", 10),
+			"acceptanceCriteria":  fmt.Sprintf("Unit and integration specs for step %d pass with exit 0.", i+1),
+			"completionCriterion": "EVIDENCE_JUDGMENT",
+			"autoRunWhenReady":    false,
+			"labels":              []string{"P1", fmt.Sprintf("step-%d", i+1)},
+		}
+		if i > 0 {
+			item["dependsOnRefs"] = []string{fmt.Sprintf("t%d", i)}
+		}
+		tasks[i] = item
+	}
+	c.send(RunInboxResponse{
+		TurnID: "t1",
+		Kind:   "message",
+		Content: "validate the 30-task plan\n" +
+			agyToolCall("mcp_orbit_task_create_batch", map[string]interface{}{
+				"dryRun":         true,
+				"idempotencyKey": "probe-30-items-v1",
+				"tasks":          tasks,
+			}),
+	})
+	turn := c.completion("t1")
+	if turn.Status != stSucceeded {
+		t.Fatalf("turn = %s/%s (%s); events:\n%s", turn.Status, turn.Subtype, turn.Error, c.describeEvents())
+	}
+	req := c.lastModelRequest()
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(req), &parsed); err != nil {
+		t.Fatalf("unmarshal model request: %v", err)
+	}
+	var declNames []string
+	var batchDecl map[string]interface{}
+	if tools, ok := parsed["tools"].([]interface{}); ok {
+		for _, tool := range tools {
+			tm, _ := tool.(map[string]interface{})
+			decls, _ := tm["functionDeclarations"].([]interface{})
+			for _, d := range decls {
+				dm, _ := d.(map[string]interface{})
+				if n, _ := dm["name"].(string); n != "" {
+					declNames = append(declNames, n)
+					if n == "mcp_orbit_task_create_batch" {
+						batchDecl = dm
+					}
+				}
+			}
+		}
+	}
+	if batchDecl == nil {
+		t.Fatalf("mcp_orbit_task_create_batch was NOT in functionDeclarations: %v", declNames)
+	}
+	if batchBody == nil {
+		t.Fatalf("control plane never received POST /api/runner/tasks/batch-create")
+	}
+	uses := c.eventsOf("t1", evToolUse)
+	if len(uses) != 1 || uses[0]["name"] != "mcp__orbit__task_create_batch" {
+		t.Fatalf("tool_use = %v, want mcp__orbit__task_create_batch", uses)
+	}
+	c.mu.Lock()
+	askedCount := len(c.approvals)
+	c.mu.Unlock()
+	if askedCount != 0 {
+		t.Fatalf("expected 0 tool-approval cards for Orbit eager MCP tool, got %d", askedCount)
+	}
+	gotTasks, _ := batchBody["tasks"].([]interface{})
+	if len(gotTasks) != 30 {
+		t.Fatalf("control plane received %d tasks, want 30", len(gotTasks))
+	}
+	first, _ := gotTasks[0].(map[string]interface{})
+	last, _ := gotTasks[29].(map[string]interface{})
+	if first["ref"] != "t1" || last["ref"] != "t30" {
+		t.Fatalf("first/last task refs = %v / %v, want t1 / t30", first["ref"], last["ref"])
+	}
+	c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
+	session.wait(t)
+	c.homeIsUntouched()
+}
+
 // agy honours timeoutSeconds on Orbit's entry in mcp_config.json rather than keeping its 3-minute
 // default (§10.3): overridden to 2 seconds here, a slow `orbit mcp` call times out at 2s.
 func TestAntigravityContractOrbitMCPTimeoutSeconds(t *testing.T) {

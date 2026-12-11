@@ -297,7 +297,7 @@ var (
 		Engine:             providerAntigravity,
 		MCPInstructions:    mcpInstructionsUnknown,
 		ToolDescriptions:   toolDescriptionsUnknown,
-		AlwaysLoad:         probeUnknown,
+		AlwaysLoad:         probeYes, // _meta["antigravity/alwaysLoad"] promotes a tool to Eager (TestAntigravityContractAlwaysLoadTaskCreateBatch)
 		Carrier:            carrierSystemPrompt, // the global rules file, in agy's system instruction
 		SurvivesCompaction: probeUnknown,
 		// agy reaches an MCP tool through its generic call_mcp_tool rather than by the tool's own name.

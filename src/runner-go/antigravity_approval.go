@@ -316,7 +316,7 @@ func agyOrbitMCPCall(raw string, args map[string]interface{}) bool {
 	case "call_mcp_tool", "list_resources", "read_resource":
 		return firstString(args, "ServerName") == "orbit"
 	}
-	return false
+	return strings.HasPrefix(raw, "mcp_orbit_") && len(raw) > len("mcp_orbit_")
 }
 
 // agyArtifactDir is the conversation's artifact directory agy names in the payload, trusted only
