@@ -74,6 +74,7 @@ const PROJECT_STATUSES = Object.values(ProjectStatus);
  * because a goal that needs four thousand characters is not a goal — it is the project.
  */
 export const MAX_PROJECT_INSTRUCTIONS_CHARS = 10_000;
+export const MAX_PROJECT_BRIEF_CHARS = 10_000;
 export const MAX_PROJECT_GOAL_CHARS = 4_000;
 export const MAX_PROJECT_ACCEPTANCE_CRITERIA_CHARS = 4_000;
 export const MAX_PROJECT_ACCEPTANCE_CRITERIA_ITEMS = 100;
@@ -314,6 +315,19 @@ export class CreateProjectDto {
    */
   @IsSent() @IsBoolean() automatic?: boolean;
   @IsOptional() @IsPublicId() coordinatorAgentId?: string | null;
+
+  /**
+   * Spin off a new project with a fresh coordinator session instead of promoting the calling
+   * session (`project_create` new-coordinator mode). Requires a live acting session on the runner
+   * door and a server-verified, human-decided `orbit_project_create` confirmation card (`approvalId`).
+   */
+  @IsOptional() @IsBoolean() newCoordinator?: boolean;
+  /** Optional context handed to the new coordinator's opening prompt (up to 10,000 chars). Not
+   *  stored on the `project` table. */
+  @IsOptional() @IsString() @MaxLength(MAX_PROJECT_BRIEF_CHARS) brief?: string;
+  /** The human-decided `orbit_project_create` approval card authorising a `newCoordinator: true`
+   *  spin-off. Normalized from public base62 or raw UUID. */
+  @IsOptional() @IsPublicId() approvalId?: string;
 }
 
 export class UpdateProjectDto {
