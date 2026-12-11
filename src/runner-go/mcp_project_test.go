@@ -1585,3 +1585,105 @@ func TestProjectSendToolCarriesTheOwnerActionOfARefusal(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectSpinOffCLIAndMCPSendConfirmedCard(t *testing.T) {
+	props := mcpToolProps(toolDescriptors(false, false), "project_create")
+	if props["newCoordinator"].(map[string]interface{})["type"] != "boolean" || props["brief"].(map[string]interface{})["maxLength"] != 10000 {
+		t.Fatalf("spin-off schema: %v", props)
+	}
+	brief := strings.Repeat("é", 9990) + " File work"
+	for _, surface := range []string{"MCP", "--brief", "--brief-file"} {
+		t.Run(surface, func(t *testing.T) {
+			var calls []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.URL.Path)
+				switch r.URL.Path {
+				case "/api/runner/sessions/sess-1/approvals":
+					var card struct {
+						ToolName              string
+						AcceptsNewCoordinator bool
+						Input                 map[string]interface{}
+					}
+					if err := json.NewDecoder(r.Body).Decode(&card); err != nil || !card.AcceptsNewCoordinator || card.ToolName != projectCreateApprovalToolName || card.Input["newCoordinator"] != true || card.Input["brief"] != brief || card.Input["approvalId"] != nil {
+						t.Error("unexpected project confirmation payload")
+					}
+					fmt.Fprint(w, `{"id":"card1","supportsNewCoordinator":true,"status":"PENDING"}`)
+				case "/api/runner/sessions/sess-1/approvals/card1":
+					fmt.Fprint(w, `{"status":"ALLOWED","decidedById":"owner"}`)
+				case "/api/runner/projects":
+					var project map[string]interface{}
+					if err := json.NewDecoder(r.Body).Decode(&project); err != nil || project["approvalId"] != "card1" || project["brief"] != brief || project["newCoordinator"] != true || project["acceptsNewCoordinator"] != nil {
+						t.Error("create did not spend the approved card on its exact proposal")
+					}
+					fmt.Fprint(w, projectCreatedJSON)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+			if surface == "MCP" {
+				_, receipt := rpcCall(t, contractMCP(srv.URL), "project_create", map[string]interface{}{"title": "Project", "brief": brief, "newCoordinator": true})
+				if !receipt.OK {
+					t.Fatalf("project create: %v", receipt.Error)
+				}
+			} else {
+				configureCLITestRunner(t, srv.URL)
+				t.Setenv("ORBIT_SESSION_ID", "sess-1")
+				value := brief
+				if surface == "--brief-file" {
+					value = "-"
+				}
+				if err := cmdProjectCLI([]string{"create", "--title", "Project", "--new-coordinator", surface, value}, strings.NewReader(brief), io.Discard); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(calls) != 3 {
+				t.Fatalf("requests: %v", calls)
+			}
+		})
+	}
+}
+
+func TestProjectSpinOffRefusesServerWithoutMarker(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || !strings.HasSuffix(r.URL.Path, "/approvals") {
+			t.Errorf("unsupported spin-off continued: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"id":"legacy","status":"ALLOWED"}`)
+	}))
+	defer srv.Close()
+	_, receipt := rpcCall(t, contractMCP(srv.URL), "project_create", map[string]interface{}{"title": "Project", "newCoordinator": true})
+	if receipt.OK || receipt.Error == nil || !strings.Contains(receipt.Error.Message, "did not advertise") {
+		t.Fatalf("expected local refusal: %+v", receipt)
+	}
+}
+
+func TestProjectSpinOffRejectsOversizeBrief(t *testing.T) {
+	brief := strings.Repeat("é", 10001)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Errorf("oversize brief reached %s", r.URL.Path) }))
+	defer srv.Close()
+	_, receipt := rpcCall(t, contractMCP(srv.URL), "project_create", map[string]interface{}{"title": "P", "brief": brief})
+	if receipt.OK {
+		t.Fatal("MCP accepted oversize brief")
+	}
+	if err := cmdProjectCLI([]string{"create", "--title", "P", "--brief-file", "-"}, strings.NewReader(brief), io.Discard); err == nil || !strings.Contains(err.Error(), "10,000") {
+		t.Fatalf("CLI brief limit: %v", err)
+	}
+}
+
+func TestProjectSpinOffPreCardRecovery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var card map[string]interface{}
+		if !strings.HasSuffix(r.URL.Path, "/approvals") || json.NewDecoder(r.Body).Decode(&card) != nil || card["acceptsNewCoordinator"] != true {
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+		w.WriteHeader(409)
+		fmt.Fprint(w, `{"code":"ALREADY_COORDINATING","message":"This session already coordinates a project.","recovery":{"effect":"NONE","retryPolicy":"NEVER","actionCode":"RETRY_WITH_NEW_COORDINATOR","actor":"CALLER","userConfirmation":"REQUIRED","resources":[{"type":"PROJECT","id":"P1"}]}}`)
+	}))
+	defer srv.Close()
+	_, receipt := rpcCall(t, contractMCP(srv.URL), "project_create", map[string]interface{}{"title": "Project"})
+	report := receipt.Recovery
+	if receipt.OK || receipt.Error == nil || strings.Contains(receipt.Error.Message, "could not register approval") || report == nil || report.Error.Code != "ALREADY_COORDINATING" || report.Error.Effect != "NONE" || report.Error.Retry.Policy != "NEVER" || report.Error.UserConfirmation != "REQUIRED" || report.Error.Actor != "CALLER" || len(report.Error.Resources) != 1 || report.Error.Resources[0].ID != "P1" || report.Next.ActionCode == nil || *report.Next.ActionCode != "RETRY_WITH_NEW_COORDINATOR" || report.Next.Type != "ask_user" || !strings.Contains(report.Next.Reason, "newCoordinator: true") {
+		t.Fatalf("pre-card refusal: %+v, recovery: %+v", receipt.Error, report)
+	}
+}
