@@ -40,7 +40,6 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
-import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { considerWikiMaintenance } from './wiki-maintenance-run';
@@ -147,7 +146,6 @@ test('the trigger reads the settled tasks after the cursor by index, answering w
           settings: { reviewMode: 'manual', maintenance: { enabled: true, workspaceId } } as never,
         },
       });
-      await reconcileMachineFromWorkspace(db, workspaceId);
       await db.wikiSpaceWorkspace.create({ data: { spaceId, ownerId, workspaceId } });
 
       // ── the world: one owner's long history ──
