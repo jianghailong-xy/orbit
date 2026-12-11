@@ -551,7 +551,7 @@ export function SessionSettingsDrawer({
   if (variant === 'column') {
     if (!open) return null;
     return (
-      <aside className={`session-col ss-column${overlay ? ' ss-column-over' : ''}`}
+      <aside className={`session-col ss-column${overlay ? ' ss-column-over panel--float' : ' panel'}`}
         style={{ width } as CSSProperties} aria-label="Session settings">
         <div className="ss-column-head">
           <span className="ss-column-title">Session settings</span>

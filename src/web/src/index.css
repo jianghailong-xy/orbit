@@ -143,8 +143,8 @@
 /* Board dark-palette (docs/mocks/dark-palette). The session list sits one step below the
    conversation: sidebar --bg-sunken < list < conversation --bg-base. Its sticky section heads paint the
    list's colour behind them, so they follow it. */
-:root[data-theme='dark'] .app-shell .workspace-split > .session-col:not(.session-project-column, .ss-column),
-:root[data-theme='dark'] .app-shell .workspace-split > .session-col:not(.session-project-column, .ss-column) .session-section-head {
+:root[data-theme='dark'] .app-shell .workspace-main > .session-col,
+:root[data-theme='dark'] .app-shell .workspace-main > .session-col .session-section-head {
   background: #1c1c1f;
 }
 /* The composer's prompt reads in the quietest text colour rather than the field's own grey. */
@@ -3223,6 +3223,15 @@ button.toast--pill:focus-visible {
      child) still stretches the full panel height. A symmetric layout forces the centre seam
      to 2×--pane-gutter — that's inherent, tune the single token to taste. */
   --pane-gutter: 20px;
+}
+/* Session list + conversation share one Plan C panel; clip keeps rounded corners clean without
+   turning the container into a scroll container (see overflow: clip on .app-main). */
+.workspace-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
 }
 .session-col {
   flex: none;
@@ -11167,12 +11176,12 @@ button.chat-jump-start:hover {
   flex: 1;
   min-width: 0;
 }
-.workspace-split.html-expanded > .workspace-view {
-  display: none;
+.workspace-split.html-expanded > .workspace-main {
+  flex: none;
 }
-.app-shell .workspace-split.html-expanded > .session-col:not(.session-project-column, .ss-column) {
-  border-right: 1px solid var(--border-subtle);
-  border-radius: var(--panel-radius);
+.workspace-split.html-expanded .workspace-main > .session-resizer,
+.workspace-split.html-expanded .workspace-main > .workspace-view {
+  display: none;
 }
 .html-panel {
   display: flex;
@@ -33469,42 +33478,14 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell .app-main {
     padding: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
-  /* ...except the session console, whose list + conversation is the panel and whose right column is
-     a second one, so the view itself stays bare. */
-  .app-shell .app-main > .app-view:has(> .workspace-split) {
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
+  .app-shell :is(.session-project-column, .ss-column) {
+    overflow: hidden;
   }
-  .app-shell .workspace-split > .session-col:not(.session-project-column, .ss-column) {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-right: 0;
-    border-radius: var(--panel-radius) 0 0 var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  .app-shell .workspace-split > .workspace-view {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-left: 0;
-    border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
-    box-shadow: var(--panel-shadow);
-  }
-  /* A machine with no workspace shows the conversation pane alone. */
-  .app-shell .workspace-split > .workspace-view:first-child {
-    border-left: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-  }
-  .app-shell :is(.session-project-column, .ss-column),
   .app-shell .app-main + .task-detail-panel {
     background: var(--bg-base);
     border: 1px solid var(--border-subtle);
     border-radius: var(--panel-radius);
     box-shadow: var(--panel-shadow);
-  }
-  .app-shell :is(.session-project-column, .ss-column) {
-    overflow: hidden;
   }
   /* The task detail panel is the shell's own column, beside .app-main rather than inside it; its
      resize handle stays on its left edge (not clipped, so its grab area reaches into the gap). */
@@ -33514,21 +33495,6 @@ td > .routing-report-tier + .model-routing-flag {
   }
   .app-shell .app-main:has(+ .task-detail-panel) {
     padding-right: var(--panel-gap);
-  }
-  /* The divider before a right column is the canvas gap between two panels: still a drag handle, no
-     line until it is hovered or dragged. */
-  .app-shell .session-resizer:has(+ :is(.session-project-column, .ss-column)) {
-    width: var(--panel-gap);
-    background: transparent;
-  }
-  .app-shell .session-resizer:has(+ :is(.session-project-column, .ss-column)):is(:hover, .resizing) {
-    background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
-  }
-  /* In a window too narrow for it beside the conversation the column lies over it: the same panel,
-     floating one level up. */
-  .app-shell :is(.session-project-column-over, .ss-column-over) {
-    border-left: 1px solid var(--border-subtle);
-    box-shadow: var(--panel-float);
   }
 
   /* Settings (and Admin, Help): the same window, its nav on the canvas and its page a panel. */
