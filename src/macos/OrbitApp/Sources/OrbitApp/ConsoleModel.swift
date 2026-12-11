@@ -2363,6 +2363,9 @@ final class ConsoleModel {
     private(set) var recordRequest: ScrollRequest?
     /// The row of the record a link opened, marked for a moment once the transcript has scrolled to it.
     private(set) var highlightedRowID: String?
+    /// True when `highlightedRowID` was triggered by an in-session find jump (warm amber flash)
+    /// rather than a record deep link (brand tint).
+    private(set) var highlightIsFind = false
     private var highlightGeneration = 0
 
     /// Open this console at one record of its session — a link that named it. Held until the stream
@@ -2448,6 +2451,7 @@ final class ConsoleModel {
     private func markRecord(_ anchor: TranscriptAnchor, page: [RunEvent]) {
         let state = reducer.state
         guard let itemID = TranscriptRecordAnchor.itemID(for: anchor, page: page, in: state.items) else { return }
+        highlightIsFind = false
         revealedItemID = itemID
         let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
@@ -2455,6 +2459,43 @@ final class ConsoleModel {
         scrollTick += 1
         recordRequest = ScrollRequest(rowID: TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID,
                                       tick: scrollTick)
+    }
+
+    /// Search this session's entire persisted history on the server (`GET /sessions/:id/events/search`).
+    func searchEvents(query: String) async throws -> EventSearchResponse {
+        guard !sessionID.isEmpty else { return EventSearchResponse(q: query, total: 0, hits: []) }
+        return try await api.searchSessionEvents(sessionID: sessionID, q: query, limit: SessionFindLogic.searchLimit)
+    }
+
+    /// Jump to an event by its durable `seq` (in-session find): pages older (or newer, when detached)
+    /// until `seq` sits inside the loaded window, opens any folded row containing it, scrolls to it,
+    /// and flashes the row. Returns the target row id so the find UI can paint the current highlight.
+    @discardableResult
+    func jumpToSeq(_ seq: Int) async -> String? {
+        guard !sessionID.isEmpty else { return nil }
+        for _ in 0..<SessionFindLogic.maxLoadPages {
+            guard let oldest = reducer.state.oldestSeq, seq < oldest, reducer.state.hasMoreOlder else { break }
+            let before = oldest
+            await loadOlder()
+            if reducer.state.oldestSeq == before { break }
+        }
+        for _ in 0..<SessionFindLogic.maxLoadPages {
+            guard detached, seq > reducer.state.maxSeq else { break }
+            let before = reducer.state.maxSeq
+            await loadNewer()
+            if reducer.state.maxSeq == before { break }
+        }
+        let current = reducer.state
+        guard let itemID = TranscriptRecordAnchor.itemID(forSeq: seq, in: current.items) else { return nil }
+        highlightIsFind = true
+        revealedItemID = itemID
+        let rows = TranscriptRows.build(state: current, statusCards: localStatusCards, canPageOlder: false,
+                                        showWorkingIndicator: false, decisionCards: decisionCards,
+                                        conversationCreatedAt: conversationCreatedAt)
+        let rowID = TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID
+        scrollTick += 1
+        recordRequest = ScrollRequest(rowID: rowID, tick: scrollTick)
+        return rowID
     }
 
     /// Scroll the transcript to an Agent's block, from the session's list of Agents: its own row, or the

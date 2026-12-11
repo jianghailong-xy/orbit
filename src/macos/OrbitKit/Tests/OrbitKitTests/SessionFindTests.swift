@@ -126,4 +126,33 @@ final class SessionFindTests: XCTestCase {
                        "unrendered event seq falls back to the preceding item")
         XCTAssertEqual(TranscriptRecordAnchor.itemID(forSeq: 12, in: items), items[2].id)
     }
+
+    func testConsoleViewAndModelWireInSessionFindAcrossPlatforms() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let consoleView = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift"))
+        let consoleModel = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/ConsoleModel.swift"))
+        let toolCards = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/ToolCards.swift"))
+        let selectable = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift"))
+
+        XCTAssertTrue(consoleView.contains("OrbitMenuAction(SessionFindCopy.menuItem, systemImage: \"magnifyingglass\")"),
+                      "⋯ menu offers Find in session on both iOS and macOS")
+        XCTAssertTrue(consoleView.contains(".keyboardShortcut(\"f\", modifiers: .command)"),
+                      "⌘F opens in-session find")
+        XCTAssertTrue(consoleView.contains("SessionFindOverlay(state: findState, console: console"),
+                      "ConsoleView mounts SessionFindOverlay")
+        XCTAssertTrue(consoleView.contains("findState.close()"),
+                      "switching sessions closes and clears find")
+        XCTAssertTrue(consoleModel.contains("func searchEvents(query: String)"),
+                      "ConsoleModel queries GET /sessions/:id/events/search")
+        XCTAssertTrue(consoleModel.contains("func jumpToSeq(_ seq: Int)"),
+                      "ConsoleModel pages history and jumps to hit seq")
+        XCTAssertTrue(toolCards.contains("@Environment(\\.revealedItemID) private var revealedItemID"),
+                      "StepsRowView expands when revealedItemID lands inside it")
+        XCTAssertTrue(selectable.contains("@Environment(\\.sessionFindHighlight) private var findHighlight"),
+                      "SelectableText highlights matching query terms")
+    }
 }

@@ -76,6 +76,8 @@ struct ConsoleView: View {
     @State private var renameDraft = ""
     @State private var taggingSession: Session?
     @State private var confirmPurge = false
+    /// In-session find (`GET /sessions/:id/events/search`), opened from the ⋯ menu or ⌘F.
+    @State private var findState = SessionFindState()
     /// A phone's stack: the task or project the ⋯ menu opens goes over this console, so the back
     /// swipe returns here (`opensPagesOverConsole`). False on the Mac.
     @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
@@ -163,7 +165,7 @@ struct ConsoleView: View {
     /// itself fold away together, and come back when the keyboard goes. The wide shells keep all of it.
     private func foldsChrome(_ console: ConsoleModel?) -> Bool {
         #if os(iOS)
-        hSize == .compact && console?.composerEditing == true
+        hSize == .compact && (console?.composerEditing == true || findState.isOpen)
         #else
         false
         #endif
@@ -206,47 +208,70 @@ struct ConsoleView: View {
                                   reviewingCard: approvalReview != nil || promotionReview != nil,
                                   questionWidth: navTitleWidth,
                                   readingBack: $readingBack, bandFolded: foldsBand(console),
-                                  bandOpened: $bandOpened, showsStatusBar: showsStatusBar)
+                                  bandOpened: $bandOpened, showsStatusBar: showsStatusBar,
+                                  findQuery: findState.activeHighlightQuery,
+                                  findCurrentRowID: findState.currentRowID)
         #if os(macOS)
         let transcript = base.reportingJumpUp(to: jumpUp)
         #else
         let transcript = base
         #endif
         #if os(iOS)
+        let compactFind = hSize == .compact && findState.isOpen
         if #available(iOS 26.0, *) {
-            VStack(spacing: 0) {
-                if opensTasksOverPage { iPadHeader }
-                transcript
-                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
-                    // the transcript runs on clear behind the band and the folded pill, and only their
-                    // glass softens it. Left to the system, the edge turned hard — a white band the
-                    // screen's width behind the folded pill (beta.116) — and the soft style's
-                    // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
-                    .scrollEdgeEffectHidden(true, for: .bottom)
-                    .safeAreaBar(edge: .bottom, spacing: 0) {
-                        AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
-                    }
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    if opensTasksOverPage { iPadHeader }
+                    transcript
+                        // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                        // the transcript runs on clear behind the band and the folded pill, and only their
+                        // glass softens it. Left to the system, the edge turned hard — a white band the
+                        // screen's width behind the folded pill (beta.116) — and the soft style's
+                        // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
+                        .scrollEdgeEffectHidden(true, for: .bottom)
+                        .safeAreaBar(edge: .bottom, spacing: 0) {
+                            if !compactFind {
+                                AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
+                            }
+                        }
+                }
+                if findState.isOpen {
+                    SessionFindOverlay(state: findState, console: console, compact: hSize == .compact)
+                }
             }
         } else {
-            VStack(spacing: 0) {
-                if opensTasksOverPage { iPadHeader }
-                transcript
-                AnyView(composerBand(console))
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    if opensTasksOverPage { iPadHeader }
+                    transcript
+                    if !compactFind {
+                        AnyView(composerBand(console))
+                    }
+                }
+                if findState.isOpen {
+                    SessionFindOverlay(state: findState, console: console, compact: hSize == .compact)
+                }
             }
         }
         #else
         VStack(spacing: 0) {
-            transcript
-                // The web's wide header has no rule: the conversation scrolls under a frosted glass
-                // title row (`macHeader`'s backdrop) and fades softly out below it, keeping the
-                // fade's room clear at its top (docs/mocks/session-header-compact). Mounting
-                // `macHeader` as a top safe-area inset keeps the transcript's scroll content and
-                // scrollbar inset cleanly below the 44pt header while layering the frosted header
-                // above scrolled rows instead of letting unclipped rows bleed behind the title.
-                .contentMargins(.top, Self.headerFade, for: .scrollContent)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    macHeader
+            ZStack(alignment: .topTrailing) {
+                transcript
+                    // The web's wide header has no rule: the conversation scrolls under a frosted glass
+                    // title row (`macHeader`'s backdrop) and fades softly out below it, keeping the
+                    // fade's room clear at its top (docs/mocks/session-header-compact). Mounting
+                    // `macHeader` as a top safe-area inset keeps the transcript's scroll content and
+                    // scrollbar inset cleanly below the 44pt header while layering the frosted header
+                    // above scrolled rows instead of letting unclipped rows bleed behind the title.
+                    .contentMargins(.top, Self.headerFade, for: .scrollContent)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        macHeader
+                    }
+                if findState.isOpen {
+                    SessionFindOverlay(state: findState, console: console, compact: false)
+                        .padding(.top, 44)
                 }
+            }
             composerBand(console)
         }
         #endif
@@ -840,6 +865,15 @@ struct ConsoleView: View {
             approvalReviewDrafts = ApprovalReviewDrafts()
             readingBack = false
             bandOpened = false
+            findState.close()
+        }
+        .background {
+            // ⌘F opens in-session find on macOS and iPadOS hardware keyboards (web parity).
+            Button("") { findState.open() }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
         #if os(iOS)
         // No needs-you bar in a conversation (the owner, 2026-11-15,
@@ -1220,6 +1254,11 @@ struct ConsoleView: View {
                     }
                 }
                 OrbitMenuSection {
+                    OrbitMenuAction(SessionFindCopy.menuItem, systemImage: "magnifyingglass") {
+                        findState.open()
+                    }
+                }
+                OrbitMenuSection {
                     OrbitMenuAction("Rename…", systemImage: "pencil") {
                         renameDraft = session.title ?? ""
                         renaming = true
@@ -1441,6 +1480,10 @@ struct TranscriptView: View {
     /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off, as does a wiki chat's
     /// panel, whose head is the web's (`WikiChatPanel`).
     var showsStatusBar = true
+    /// Active in-session find query for inline text highlighting (`SelectableText`).
+    var findQuery: String? = nil
+    /// The row id of the current jumped-to find hit (painted in warm amber vs soft yellow).
+    var findCurrentRowID: String? = nil
     #if os(macOS)
     /// Where the jump-up pill's state goes: the console's header draws it, as the web's header row does.
     var jumpUp: MacJumpUp? = nil
@@ -1739,6 +1782,9 @@ struct TranscriptView: View {
                 ZStack(alignment: .leading) {
                     transcriptRow(row, folds: folded.folds)
                 }
+                    .environment(\.sessionFindHighlight, findQuery.map {
+                        SessionFindHighlightContext(query: $0, isCurrentRow: row.id == findCurrentRowID)
+                    })
                     // Row-level preferences must sit OUT here, not inside `transcriptRow`'s
                     // switch (or inside `AnchorRow`'s `if #available`): `listRow*` set inside a
                     // `_ConditionalContent` branch aren't hoisted to the List on iOS — the
@@ -1746,9 +1792,10 @@ struct TranscriptView: View {
                     // reliably (a chat flow, no hairlines).
                     .listRowInsets(rowInsets(row))
                     .listRowSeparator(.hidden)
-                    // The record a link opened (`SessionRecordLink`), marked for a moment.
+                    // The record a link opened (`SessionRecordLink`) or a find jump landed on, marked for a moment.
                     .listRowBackground(row.id == console.highlightedRowID
-                                       ? Color.accentColor.opacity(0.14) : Color.clear)
+                                       ? (console.highlightIsFind ? Color.orange.opacity(0.16) : Color.accentColor.opacity(0.14))
+                                       : Color.clear)
             }
         }
         .listStyle(.plain)
