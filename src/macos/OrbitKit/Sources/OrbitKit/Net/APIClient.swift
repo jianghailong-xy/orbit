@@ -349,6 +349,15 @@ public final class APIClient: @unchecked Sendable {
         ])
     }
 
+    /// Find within one session's entire persisted history (`GET /sessions/:id/events/search`, web
+    /// parity: `sessionEventSearchQuery`). Returns hits newest-first with collapsed snippets.
+    public func searchSessionEvents(sessionID: String, q: String, limit: Int = 200) async throws -> EventSearchResponse {
+        try await get("sessions/\(sessionID)/events/search", query: [
+            URLQueryItem(name: "q", value: q),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
     /// GET /sessions/:id decoded to the worktree-status-bar detail (branch, changedFiles, merge /
     /// commit status, targets). Same endpoint as `session(_:)`, but decodes the richer worktree
     /// fields the list-shaped `Session` drops.
@@ -673,6 +682,10 @@ public final class APIClient: @unchecked Sendable {
     /// Rename a folder; returns it as renamed. A name its workspace already has is a 409.
     public func renameSessionFolder(_ id: String, name: String) async throws -> SessionFolder {
         try await patch("session-folders/\(id)", body: RenameSessionFolderRequest(name: name))
+    }
+    /// Pin or unpin a folder at the top of its workspace's list; returns the updated folder.
+    public func setSessionFolderPinned(_ id: String, pinned: Bool) async throws -> SessionFolder {
+        try await patch("session-folders/\(id)", body: PinSessionFolderRequest(pinned: pinned))
     }
     /// Delete the folder and nothing else: the sessions in it go back to their workspace's list.
     public func deleteSessionFolder(_ id: String) async throws { try await deleteRaw("session-folders/\(id)") }

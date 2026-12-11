@@ -44,7 +44,6 @@ import { RunnerLinkWelcomeController } from './runner-link-welcome.controller';
 import { RunnerLinkEventsController, RunnerLinkGatewayCallGuard } from './runner-link-events.controller';
 import { RunnerLinkModeController } from './runner-link-required.controller';
 import { RunnerLinkRequiredInterceptor } from './runner-link-required';
-import { RunnerReleaseFeed } from './runner-release-feed';
 import { RUNNER_LINK, runnerLinkFrom } from './runner-link-token';
 import { RunnerSessionAuthGuard } from './runner-session-auth.guard';
 import {
@@ -183,12 +182,8 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => runnerLinkFrom(config),
     },
-    // What /dl publishes, for the release the runner link states (runner-release-feed.ts).
-    {
-      provide: RunnerReleaseFeed,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => new RunnerReleaseFeed(config.get<string>('RUNNER_RELEASE_DL_URL')),
-    },
+    // RunnerReleaseFeed is provided and exported by RunnersModule (imported above), so the runner link and
+    // GET /runners share one /dl cache.
     {
       provide: RUNNER_ORCHESTRATION_JWT,
       inject: [ConfigService],

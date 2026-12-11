@@ -103,6 +103,25 @@ test('the session-recap switch writes only when sent, and absent stays absent', 
   assert.equal(preferences.recaps, false);
 });
 
+test('acceptBetaUpdates reads off when absent, and true then false are saved and read back', async (t) => {
+  const patch = await boot(t);
+  const initial = await (await me()).json() as { preferences: Record<string, unknown> };
+  assert.equal(initial.preferences.acceptBetaUpdates === true, false);
+  assert.equal('acceptBetaUpdates' in preferences, false);
+
+  const on = await patch({ acceptBetaUpdates: true });
+  assert.equal(on.status, 200, await on.clone().text());
+  assert.equal(((await (await me()).json()) as { preferences: Record<string, unknown> }).preferences.acceptBetaUpdates, true);
+
+  const off = await patch({ acceptBetaUpdates: false });
+  assert.equal(off.status, 200, await off.clone().text());
+  assert.equal(((await (await me()).json()) as { preferences: Record<string, unknown> }).preferences.acceptBetaUpdates, false);
+
+  const malformed = await patch({ acceptBetaUpdates: 'yes' });
+  assert.equal(malformed.status, 400, await malformed.text());
+  assert.equal(preferences.acceptBetaUpdates, false);
+});
+
 test('cardFreeTaskCreates: a whole number from 0 to 50 persists, absent stays absent, null resets, anything else is refused', async (t) => {
   const patch = await boot(t);
   const unrelated = await patch({ recaps: true });

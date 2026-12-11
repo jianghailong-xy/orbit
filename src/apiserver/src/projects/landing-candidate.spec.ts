@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   STEP_QUIET_THRESHOLD_SECONDS,
+  assertLandTreePreconditions,
   awaitingOwnerCandidateTitle,
   computeCandidateQuiet,
   computeStepQuiet,
@@ -245,5 +246,35 @@ test('awaitingOwnerCandidateTitle formats PASS and NEEDS_OWNER consistently', ()
       gateVerdict: 'NEEDS_OWNER',
     }),
     'Policy Gate flagged landing into main for owner review',
+  );
+});
+
+test('owner approve lands a NEEDS_OWNER candidate; other modes and other red steps still refuse', () => {
+  const tree = 'a'.repeat(40);
+  const base = (gateVerdict: string, stepStatus: string) => ({
+    candidate: { id: 'c1', policyRevision: 1, candidateCommitSha: 'b'.repeat(40), candidateTreeSha: tree, gateVerdict },
+    policy: { confirmedAt: new Date(), policyRevision: 1, authority: 'ASK_OWNER' },
+    plan: { candidateTreeSha: tree, requiresOwnerNote: null },
+    steps: [
+      { id: 's1', name: 'web', status: 'PASSED' },
+      { id: 's2', name: 'macOS/iOS', status: stepStatus },
+    ],
+  });
+  const approve = { kind: 'OWNER_APPROVE' as const, candidateTreeSha: tree, policyRevision: 1 };
+
+  assert.doesNotThrow(() => assertLandTreePreconditions({ ...base('NEEDS_OWNER', 'NEEDS_OWNER'), mode: approve }));
+  assert.throws(
+    () => assertLandTreePreconditions({ ...base('NEEDS_OWNER', 'FAILED'), mode: approve }),
+    (e: any) => e.response?.code === 'CANDIDATE_STEPS_NOT_PASSED',
+  );
+  assert.throws(
+    () => assertLandTreePreconditions({ ...base('FAIL', 'PASSED'), mode: approve }),
+    (e: any) => e.response?.code === 'CANDIDATE_GATE_VERDICT_REQUIRED',
+  );
+  const automatic = base('PASS', 'NEEDS_OWNER');
+  automatic.policy.authority = 'AUTOMATIC';
+  assert.throws(
+    () => assertLandTreePreconditions({ ...automatic, mode: { kind: 'AUTOMATIC' } }),
+    (e: any) => e.response?.code === 'CANDIDATE_STEPS_NOT_PASSED',
   );
 });

@@ -1,10 +1,11 @@
+import { rightSlot } from './rightSlot';
 import { useSyncExternalStore } from 'react';
 
 /**
  * A file a reply's chip opened in the right panel (docs/mocks/html-preview-panel, owner 2026-11-29).
  *
  * The chip is deep in the transcript and the right column is the conversation's (WorkspaceView), so the two
- * meet here, as a docked task and its project column do (lib/taskColumnProject). WorkspaceView says it can
+ * meet here. WorkspaceView says it can
  * draw the panel (`registerHtmlFilePanel`); where nothing does (a phone, the public shared page), the chip
  * opens its dialog instead.
  */
@@ -39,6 +40,7 @@ function set(next: State): void {
 }
 
 export function openHtmlFile(request: HtmlFileRequest): void {
+  rightSlot.resume('html');
   set({ ...state, open: request });
 }
 

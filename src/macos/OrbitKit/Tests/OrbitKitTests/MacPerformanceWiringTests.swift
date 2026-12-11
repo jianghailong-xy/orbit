@@ -339,4 +339,29 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(share.contains("if launching {\n            Task.detached(priority: .utility)"),
                       "noticeSharedItems(launching: true) must run App Group inbox sweep off the main thread")
     }
+
+    func testRound14KeychainCacheLockNeverHeldAcrossIPCAndAppModelGuards() throws {
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private let cacheLock = NSLock()")
+                      && tokenStore.contains("private var tokenGenerations: [String: UInt64]")
+                      && tokenStore.contains("storeTokenLookupResult(key: key, generation: lookup.generation, status: status, value: value)")
+                      && tokenStore.contains("Self.ioQueue.async"),
+                      "KeychainTokenStore must keep cacheLock strictly around in-memory cache/generation state and never hold it across SecItemCopyMatching")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("@ObservationIgnored private var avatarImageKey: String?")
+                      && appModel.contains("if taskOverPageID != id { taskOverPageID = id }")
+                      && appModel.contains("token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) }"),
+                      "AppModel must keep avatarImageKey @ObservationIgnored, guard taskOverPageID writes, and read control-stream tokens via tokenAsync")
+
+        let controlStream = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Realtime/ControlStream.swift")
+        let eventStream = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Realtime/EventStream.swift")
+        XCTAssertTrue(controlStream.contains("if let t = await token()")
+                      && eventStream.contains("if let t = await token()"),
+                      "SSE stream transports must fetch auth tokens asynchronously so cooperative pool threads never block in SecItemCopyMatching")
+
+        let consoleModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertFalse(consoleModel.contains("URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })"),
+                       "ConsoleModel must pass tokenAsync to URLSessionEventStream instead of synchronous token(for:)")
+    }
 }
