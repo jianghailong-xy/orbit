@@ -7,6 +7,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-verifier-isolation.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -197,6 +198,7 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
       enabled: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   const coordinatorSessionId = randomUUID();
   await prisma.session.create({

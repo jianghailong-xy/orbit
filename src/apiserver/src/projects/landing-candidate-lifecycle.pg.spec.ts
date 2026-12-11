@@ -18,6 +18,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-lifecycle.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -184,6 +185,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       enabled: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   const coordinatorSessionId = randomUUID();
   await prisma.session.create({

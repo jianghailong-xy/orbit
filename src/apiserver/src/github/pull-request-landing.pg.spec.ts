@@ -57,7 +57,6 @@
 process.env.PROVIDER_SECRET_KEY = process.env.PROVIDER_SECRET_KEY || `pull-request-landing-pg-${Math.random()}`;
 process.env.PUBLIC_ORIGIN = 'https://orbit.example.test';
 
-import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -346,7 +345,6 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
         ...(options.github ? { source: 'GITHUB' as const, githubRepoId: BigInt(repoId), githubInstallationId: BigInt(installationId), cloneState: 'READY' } : {}),
       },
     });
-    await reconcileMachineFromWorkspace(prisma, workspaceId);
     await prisma.workspaceMachine.create({
       data: { workspaceId, ownerId, runnerId, position: 0, workDir: `/srv/${name}`, cloneState: options.github ? 'READY' : null },
     });

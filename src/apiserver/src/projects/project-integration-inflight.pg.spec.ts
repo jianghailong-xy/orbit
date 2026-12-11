@@ -272,6 +272,7 @@ async function sessionOf(
   await db.session.create({
     data: {
       id, ownerId: f.ownerId, creatorId: f.ownerId, workspaceId,
+      workspaceMachineId: (await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId } })).id,
       taskId: opts.taskId ?? null, title: 'landing fixture', prompt: 'landing fixture',
       provider: 'claude', turnState: turnStateOfWord(opts.finished ? RunStatus.SUCCEEDED : RunStatus.RUNNING),
       startsTaskWork: opts.startsTaskWork ?? false,
