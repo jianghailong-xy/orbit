@@ -42,7 +42,7 @@ function MachineRow({ machine, editable, first, last, busy, progress, change }: 
   const sort = useSortable({ id: machine.id, disabled: busy || !editable || last });
   const caps = runner.capabilities ?? [];
   const chips = caps.filter(cap => !cap.includes('/v') && !cap.endsWith('-v1'));
-  return <article className="wm-card" ref={sort.setNodeRef} aria-label={name}
+  return <article className={sort.isDragging ? 'wm-card wm-dragging' : 'wm-card'} ref={sort.setNodeRef} aria-label={name}
     style={{ transform: CSS.Transform.toString(sort.transform), transition: sort.transition }}>
     {editable && !last && <button type="button" className="wm-handle" ref={sort.setActivatorNodeRef}
       {...sort.attributes} {...sort.listeners} aria-label={`Reorder ${name}`}>⠿</button>}
@@ -119,13 +119,13 @@ export function WorkspaceMachinesPanel({ id, name, machines, runners, editable, 
         <Button variant="primary" disabled={!target || (existing && !folder.trim())} loading={busy}
           onClick={() => target && mutation.mutate({ method: 'POST', path: '', body: { runnerId: target.id, ...(existing && { workDir: folder.trim() }) } })}>Add</Button></>}>
       <div className="wm-stack">
-        <label>Machine <select value={target?.id ?? ''} disabled={busy || !target} onChange={e => select(e.target.value)}>
+        <label className="wm-stack">Machine <select value={target?.id ?? ''} disabled={busy || !target} onChange={e => select(e.target.value)}>
           {!target && <option>No unattached machines</option>}
           {available.map(r => <option key={r.id} value={r.id}>{machineName(r, managed?.status.runnerId)} · {managedRowOf(managed, r.id)?.label ?? (r.online ? 'Online' : 'Offline')}</option>)}
         </select></label>
         <label><input type="radio" name="wm-source" checked={!existing} onChange={() => setExisting(false)} /> Clone automatically</label>
         <label><input type="radio" name="wm-source" checked={existing} onChange={() => setExisting(true)} /> Use existing folder</label>
-        {existing ? <label>Folder<Input value={folder} onChange={e => setFolder(e.target.value)} /><small>Choose a folder under home or the repos root.</small></label>
+        {existing ? <label className="wm-stack">Folder<Input value={folder} onChange={e => setFolder(e.target.value)} /><small>Choose a folder under home or the repos root.</small></label>
           : target && <small>Orbit clones the repository onto {machineName(target, managed?.status.runnerId)}.</small>}
         {error}
       </div>

@@ -23,20 +23,22 @@ export function EmptyMachineWorkspace({ workspace, session }: {
   });
   return <section className="wm-empty-console">
     <div className="wm-empty-history">
-    <SettingsHeader title={session?.title ?? workspace.name} description="Previous conversations are still available." />
-    {session ? <>
-      <Link to={'/workspaces/' + encodeId(workspace.id)}>All conversations</Link>
-      {history.hasNextPage && <Button loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>Load earlier messages</Button>}
-      <Transcript events={history.data?.pages.slice().reverse().flatMap(page => page.events) ?? []} />
-    </> : <SettingsCard>{list.data?.map(row => <SettingsRow key={row.id}
-      title={<Link to={'/sessions/' + encodeId(row.id)}>{row.title || 'Untitled session'}</Link>} />)}</SettingsCard>}
-    {(history.error || list.error) && <p role="alert">{(history.error || list.error)?.message}</p>}
+      <SettingsHeader title={session?.title ?? workspace.name} description="Previous conversations are still available." />
+      {session ? <>
+        <Link to={'/workspaces/' + encodeId(workspace.id)}>All conversations</Link>
+        {history.hasNextPage && <Button loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>Load earlier messages</Button>}
+        <Transcript events={history.data?.pages.slice().reverse().flatMap(page => page.events) ?? []} />
+      </> : <SettingsCard>{list.data?.map(row => <SettingsRow key={row.id}
+        title={<Link to={'/sessions/' + encodeId(row.id)}>{row.title || 'Untitled session'}</Link>} description="Previous session · View transcript" />)}</SettingsCard>}
+      {(history.error || list.error) && <p role="alert">{(history.error || list.error)?.message}</p>}
     </div>
     <div className="wm-empty-composer">
-    <SettingsCard><SettingsRow title="No machines attached." description="Add a machine to start new sessions in this workspace."
-      control={<Link to={'/settings/workspaces/' + encodeId(workspace.id) + '?addMachine=1'}>Add a machine</Link>} /></SettingsCard>
-    <Textarea rows={3} variant="borderless" aria-label="Message" placeholder="Attach a machine to start a session" disabled />
-    <Button variant="primary" disabled>Send</Button>
+      <div className="wm-recover">
+        <p>No machines attached. Add a machine to start new sessions in this workspace.</p>
+        <Link className="orbit-button orbit-button-primary orbit-button-middle" to={'/settings/workspaces/' + encodeId(workspace.id) + '?addMachine=1'}>Add a machine</Link>
+      </div>
+      <Textarea rows={3} variant="borderless" aria-label="Message" placeholder="Attach a machine to start a session" disabled />
+      <Button variant="primary" disabled>Send</Button>
     </div>
   </section>;
 }
