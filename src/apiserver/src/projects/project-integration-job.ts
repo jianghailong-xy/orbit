@@ -2633,6 +2633,7 @@ async function queueLandTask(
     codebaseId: input.codebase.id,
     taskId: input.taskId,
   });
+  const runnerId = await jobRunnerId(tx, input.session.id);
   const jobId = randomUUID();
   const created = await tx.projectIntegrationJob.createManyAndReturn({
     data: [{
@@ -2654,7 +2655,7 @@ async function queueLandTask(
       targetRef: input.codebase.integrationRef,
       upstreamRef: input.codebase.upstreamRef,
       sourceRef: `refs/heads/${input.session.branch}`,
-      runnerId: input.session.runnerId,
+      runnerId,
       idempotencyKey,
       ...(input.notBeforeAt ? { notBeforeAt: input.notBeforeAt } : {}),
       ...(input.retry
@@ -2719,7 +2720,7 @@ async function queueLandTask(
     }),
   });
   if (!input.notBeforeAt || input.notBeforeAt.getTime() <= Date.now()) {
-    await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.session.id));
+    await notifyRunnerWakeOnCommit(tx, runnerId);
   }
   // §2.9: the subject's session id travels with the row it was queued under, so a caller that
   // answers with "which landing did I queue" (the retry doors) needs no second read.
@@ -2842,6 +2843,7 @@ async function queueStageTask(
     codebaseId: input.codebase.id,
     taskId: input.taskId,
   });
+  const runnerId = await jobRunnerId(tx, input.session.id);
   const jobId = randomUUID();
   const created = await tx.projectIntegrationJob.createManyAndReturn({
     data: [{
@@ -2864,7 +2866,7 @@ async function queueStageTask(
       upstreamRef: input.codebase.upstreamRef,
       sourceRef: `refs/heads/${input.session.branch}`,
       ...(sourceSha ? { sourceSha } : {}),
-      runnerId: input.session.runnerId,
+      runnerId,
       idempotencyKey,
       ...(input.retry
         ? {
@@ -2903,7 +2905,7 @@ async function queueStageTask(
       cause,
     }),
   });
-  await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.session.id));
+  await notifyRunnerWakeOnCommit(tx, runnerId);
   return { jobId: created[0].id, landingSessionId: landing.sessionId };
 }
 
