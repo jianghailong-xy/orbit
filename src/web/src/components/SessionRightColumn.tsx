@@ -112,7 +112,7 @@ export function SessionRightColumn({ html, settings, project }: SessionRightColu
             docs/mocks/project-sessions-column board 2): the row of the open conversation is the
             selected one, and ✕ folds the column (the button in the title bar brings it back). */}
         <aside
-          className={`session-col session-project-column${project.onDemand ? ' session-project-column-over panel--float' : ' panel'}`}
+          className={`session-col session-project-column${project.onDemand ? ' session-project-column-over panel--float' : ' panel'}${project.taskColumnShown ? ' is-task-host' : ''}`}
           style={{ width: project.width }}
           aria-label={project.taskColumnShown ? undefined : project.label}
         >
