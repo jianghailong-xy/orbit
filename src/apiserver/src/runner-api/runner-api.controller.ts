@@ -68,7 +68,7 @@ import {
   reportedLandingAuthority,
 } from '../projects/task-checkpoint.service';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { CreatorType, Prisma, TaskStatus, type Runner } from '@prisma/client';
+import { CreatorType, Prisma, TaskStatus, type Approval, type Runner } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PLAN_USAGE_CAS_ATTEMPTS, storeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { latestAgentToolsReport } from './agent-tools-report';
@@ -7243,11 +7243,12 @@ export class RunnerApiController {
       ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
       : null;
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
-    const projectInput = (stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME ? stripNul(dto.input) : null) as Record<string, unknown> | null;
-    const context = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME
+    const projectCard = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME;
+    const projectInput = projectCard ? stripNul(dto.input) as Record<string, unknown> | null : null;
+    const context = projectCard
       ? await this.prisma.session.findUniqueOrThrow({
           where: { id: sessionId },
-          select: { engine: true, workspace: { select: { id: true, name: true } },
+          select: { workspace: { select: { id: true, name: true } },
             coordinatorForProject: { select: { id: true, title: true, status: true } } },
         })
       : null;
@@ -7260,6 +7261,8 @@ export class RunnerApiController {
         if (!replay) throw new ConflictException({
           code: 'ALREADY_COORDINATING', coordinatingProject: { ...current, id: uuidToBase62(current.id) },
           message: 'This session already coordinates a project. Retry with newCoordinator: true to open a separate coordinator.',
+          recovery: { effect: 'NONE', retryPolicy: 'NEVER', actionCode: 'RETRY_WITH_NEW_COORDINATOR',
+            actor: 'CALLER', userConfirmation: 'REQUIRED', resources: [{ type: 'PROJECT', id: uuidToBase62(current.id) }] },
         });
         replayMessage = 'A matching request already created this project.';
       }
@@ -7323,7 +7326,7 @@ export class RunnerApiController {
           mode: projectInput?.newCoordinator === true ? 'new' : 'bind',
           currentProject: context.coordinatorForProject && { ...context.coordinatorForProject, id: uuidToBase62(context.coordinatorForProject.id) },
           workspace: context.workspace && { ...context.workspace, id: uuidToBase62(context.workspace.id) },
-          engine: context.engine,
+          engine: await sessionEngine(this.prisma, session),
         }),
       // Empty is no id at all, as the lookup above reads it. Stored as '', the session's second such
       // card would fail on approval_session_id_tool_use_id_key, and the runner answers a card it
@@ -7343,7 +7346,7 @@ export class RunnerApiController {
     };
     let held = false;
     let fallback: string | null = null;
-    let routed: Awaited<ReturnType<typeof this.prisma.approval.create>> | null = null;
+    let routed: Approval | null = null;
     if (!existing && !allowedMessage && !refused && dto.toolName === 'AskUserQuestion') {
       const recipient = await questionRecipient(this.prisma, sessionId);
       if (recipient) {
