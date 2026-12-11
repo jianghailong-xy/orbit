@@ -85,12 +85,31 @@ struct WorktreeBar: View {
     let console: ConsoleModel
     /// The bar opens one sheet at a time — the session's diff, or the merge recovery's review — so
     /// they share one `.sheet(item:)` host rather than stacking two `.sheet`s on the container.
-    private enum Sheet: String, Identifiable {
-        case diff, recovery
-        var id: String { rawValue }
+    private enum Sheet: Identifiable {
+        case diff(commitSha: String?, startOnAllChanges: Bool)
+        case recovery
+        var id: String {
+            switch self {
+            case .diff(let sha, let all): return "diff:\(sha ?? ""):\(all)"
+            case .recovery: return "recovery"
+            }
+        }
     }
     @State private var sheet: Sheet?
     @State private var copied = false
+    #if os(macOS)
+    /// Whether the inline commit list under the bar is expanded (web parity: `commitsOpen`).
+    /// Reset when switching sessions so the reused macOS bar never carries one session's open list
+    /// onto another.
+    @State private var commitsOpen: Bool
+    @State private var hoveringRow = false
+    @State private var hoveringBranch = false
+
+    init(console: ConsoleModel, initialCommitsOpen: Bool = false) {
+        self.console = console
+        _commitsOpen = State(initialValue: initialCommitsOpen)
+    }
+    #endif
     /// The session whose no-branch notice its ✕ hid (web's `noticeHiddenFor`): there is nothing to
     /// change on the workspace, so closing only hides it here. A session id, not a flag, because a Mac
     /// reuses this bar for whichever session is open.
@@ -139,10 +158,17 @@ struct WorktreeBar: View {
         }
         .sheet(item: $sheet) { which in
             switch which {
-            case .diff: DiffSheet(console: console)
+            case .diff(let sha, let startOnAllChanges):
+                DiffSheet(console: console, initialCommitSha: sha, startOnAllChanges: startOnAllChanges)
             case .recovery: MergeRecoverySheet(console: console)
             }
         }
+        #if os(macOS)
+        .onChange(of: console.sessionID) { _, _ in
+            commitsOpen = false
+            hoveringRow = false
+        }
+        #endif
     }
 
     // MARK: - shared-nogit nudge
@@ -191,8 +217,73 @@ struct WorktreeBar: View {
         // is the one state the card says, so the merge control gives way to it — its second row while
         // it is on its way, a chip at the end of this row once it settled.
         let landing = SessionProjectLandings.sourceSlot(d.sourceLanding, membership: d.projectMembership)
+        #if os(macOS)
+        let canExpandCommits = WorktreeBarLogic.canExpandCommits(commits: d.branchCommits, fileCount: files.count)
+        #endif
 
         return VStack(spacing: 0) {
+            #if os(macOS)
+            HStack(spacing: 8) {
+                if let commits = d.branchCommits {
+                    macCommitBarRow(branch: displayBranch, commits: commits,
+                                    dirty: d.worktreeDirty == true,
+                                    add: add, del: del, count: files.count,
+                                    canExpand: canExpandCommits)
+                } else {
+                    branchSummary(branch: displayBranch, add: add, del: del, count: files.count,
+                                  committed: primary == .merge, commits: d.branchCommits,
+                                  dirty: d.worktreeDirty == true)
+                }
+                // The action button keeps its size (web `flex: none`); the branch/stat truncate first
+                // under narrow width.
+                switch primary {
+                case .commit: WorktreeCommitControl(console: console, detail: d, turnActive: turnActive).layoutPriority(2)
+                case .merge:
+                    if let landing {
+                        if !landing.isRow { landingChip(landing) }
+                    } else {
+                        WorktreeMergeControl(console: console, detail: d, branch: branch).layoutPriority(2)
+                    }
+                case .none:   EmptyView()
+                }
+                if canExpandCommits {
+                    Button { toggleCommits() } label: {
+                        Image(systemName: commitsOpen ? "chevron.down" : "chevron.right")
+                            .font(.orbitMeta.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 14, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(commitsOpen ? "Hide commits" : "Show commits")
+                    .accessibilityLabel(commitsOpen ? "Hide commits" : "Show commits")
+                }
+            }
+            // Pin to the same 30pt collapsed-row height as the background tray below (web parity: both
+            // bars share `min-height: 30`) so the stack above the composer reads as one system — this 24
+            // plus the bar's 3pt insets. On the row, as web has it (`.wt-row`), not the whole bar: a
+            // `minHeight` frame takes any shorter height it's offered, so on the bar it let whatever the
+            // bar holds under the row spill out of it — over the transcript and under the composer.
+            .frame(minHeight: 24)
+            .padding(.horizontal, 10).padding(.vertical, 3)
+            .background(hoveringRow && (canExpandCommits || files.count > 0) ? OrbitTokens.Palette.bgHover : .clear)
+            .onHover { hoveringRow = $0 }
+            if let commitFailure {
+                WorktreeCommitFailureView(console: console, failure: commitFailure, branch: branch)
+                    .id(d.commitError ?? "")
+                    .padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 6)
+            }
+            if commitsOpen, let commits = d.branchCommits, canExpandCommits {
+                WorktreeCommitListPanel(
+                    commits: commits,
+                    dirty: d.worktreeDirty == true,
+                    fileCount: files.count,
+                    baseLabel: WorktreeBarLogic.basedOn(mergeTarget: d.mergeTarget, baseSha: d.baseSha),
+                    onOpenCommit: { sha in sheet = .diff(commitSha: sha, startOnAllChanges: false) },
+                    onOpenAll: { sheet = .diff(commitSha: nil, startOnAllChanges: true) }
+                )
+            }
+            #else
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     // The whole branch + stat summary is the tap target that opens the diff — there's no
@@ -228,6 +319,7 @@ struct WorktreeBar: View {
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 3)
+            #endif
             // A failed merge is its own section under the row, inset from the bar's edges rather than
             // sitting on its bottom border (web `.wt-merge-inset`, board docs/mocks/merge-conflict-strip).
             if d.mergeRecovery == nil, conflict != nil || failure != nil {
@@ -324,6 +416,96 @@ struct WorktreeBar: View {
         .background(fill, in: RoundedRectangle(cornerRadius: 8))
     }
 
+    #if os(macOS)
+    /// The macOS commits-mode row, mirroring web's `SessionOutputs` + `CommitSummary`: the branch
+    /// pill copies on click, while the commit summary, spacer and right-aligned `+/−` toggle the
+    /// inline commit list instead of jumping straight into the review sheet.
+    @ViewBuilder
+    private func macCommitBarRow(branch: String, commits: [BranchCommit], dirty: Bool,
+                                 add: Int, del: Int, count: Int, canExpand: Bool) -> some View {
+        Button { copyBranch(branch) } label: {
+            branchLabel(branch, hovering: hoveringBranch)
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveringBranch = $0 }
+        .help("Copy branch name")
+        .contextMenu { copyBranchButton(branch) }
+        .layoutPriority(1)
+
+        if canExpand {
+            Button { toggleCommits() } label: {
+                macCommitSummaryAndStat(commits: commits, dirty: dirty, add: add, del: del, fileCount: count)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(1)
+            .accessibilityLabel(commitsOpen ? "Hide commits" : "Show commits")
+            .accessibilityHint(commitsOpen ? "Collapses the commit list" : "Expands the commit list")
+            .help(commitsOpen ? "Hide commits" : "Show commits")
+        } else {
+            macCommitSummaryAndStat(commits: commits, dirty: dirty, add: add, del: del, fileCount: count)
+                .layoutPriority(1)
+        }
+    }
+
+    private func macCommitSummaryAndStat(commits: [BranchCommit], dirty: Bool,
+                                         add: Int, del: Int, fileCount: Int) -> some View {
+        HStack(spacing: 6) {
+            if commits.isEmpty {
+                (Text("Uncommitted").fontWeight(.semibold)
+                    + Text(" · \(fileCount) \(fileCount == 1 ? "file" : "files")").foregroundStyle(.secondary))
+                    .font(.orbitLabel)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            } else {
+                let latest = commits[0]
+                let subject = latest.subject.isEmpty ? "(no message)" : latest.subject
+                if commits.count > 1 {
+                    Text(WorktreeBarLogic.commitCountLabel(commits.count))
+                        .font(.orbitLabel.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                }
+                if dirty {
+                    Text("+ uncommitted")
+                        .font(.orbitBadge)
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                }
+                (commits.count > 1
+                    ? Text("· latest: ").foregroundStyle(.secondary) + Text(subject)
+                    : Text(subject))
+                    .font(.orbitLabel)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(subject)
+            }
+            Spacer(minLength: 4)
+            (Text("+\(add)").foregroundStyle(.green) + Text(" −\(del)").foregroundStyle(.red))
+                .font(.orbitMono)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func toggleCommits() {
+        let next = !commitsOpen
+        withAnimation(.easeOut(duration: 0.12)) {
+            commitsOpen = next
+        }
+        if next {
+            Task { await console.worktree.refreshBranchForCommitList() }
+        }
+    }
+    #endif
+
     @ViewBuilder
     private func branchSummary(branch: String, add: Int, del: Int, count: Int, committed: Bool,
                                commits: [BranchCommit]? = nil, dirty: Bool = false) -> some View {
@@ -336,7 +518,7 @@ struct WorktreeBar: View {
             .layoutPriority(1)
             .contextMenu { copyBranchButton(branch) }
         } else {
-            Button { sheet = .diff } label: {
+            Button { sheet = .diff(commitSha: nil, startOnAllChanges: false) } label: {
                 HStack(spacing: 8) {
                     branchLabel(branch)
                     summaryStat(add: add, del: del, count: count, committed: committed, commits: commits, dirty: dirty)
@@ -352,18 +534,24 @@ struct WorktreeBar: View {
         }
     }
 
-    /// The branch pill — now a plain label (a tap opens the diff). On copy its leading glyph flashes
-    /// to a green checkmark for ~1.5s so the otherwise-silent clipboard write is visible on iOS,
-    /// where there is no hover tooltip to lean on.
-    private func branchLabel(_ branch: String) -> some View {
+    /// The branch pill — on iOS a plain label (tap opens the diff, long-press copies); on macOS a
+    /// copy button matching web's `.wt-branch`. On copy its leading glyph flashes to a green
+    /// checkmark for ~1.5s so the clipboard write is immediately visible.
+    private func branchLabel(_ branch: String, hovering: Bool = false) -> some View {
         HStack(spacing: 4) {
             Image(systemName: copied ? "checkmark" : "arrow.triangle.branch")
                 .font(.orbitMeta).foregroundStyle(copied ? Color.green : Color.secondary)
             BranchLabelView(branch: branch).lineLimit(1).truncationMode(.middle)
         }
         .padding(.horizontal, 6).padding(.vertical, 2)
+        #if os(macOS)
+        .background(hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgRaised,
+                    in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(OrbitTokens.Palette.border))
+        #else
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.1)))
+        #endif
     }
 
     private func copyBranchButton(_ branch: String) -> some View {
@@ -472,6 +660,175 @@ struct WorktreeBar: View {
     }
 
 }
+
+#if os(macOS)
+/// The expanded commit list under the macOS worktree bar, mirroring web's `CommitList`
+/// (`SessionCommits.tsx`): optional uncommitted row, commits newest first, and the whole-branch
+/// footer ("All changes · N files   based on main @ sha"). Standalone leaf view so its hover
+/// and scroll state stay out of `WorktreeBar`'s SwiftUI generic metadata.
+private struct WorktreeCommitListPanel: View {
+    let commits: [BranchCommit]
+    let dirty: Bool
+    let fileCount: Int
+    let baseLabel: String?
+    let onOpenCommit: (String) -> Void
+    let onOpenAll: () -> Void
+    @State private var hoveringAllChanges = false
+
+    /// Leaves room for the footer (~32pt) so the whole panel matches web's 260px cap.
+    private static let listCap: CGFloat = 224
+    private static let rowHeight: CGFloat = 40
+
+    var body: some View {
+        let showPending = WorktreeBarLogic.shouldShowPendingRow(commits: commits, worktreeDirty: dirty)
+        let rowCount = commits.count + (showPending ? 1 : 0)
+        let rows = VStack(spacing: 0) {
+            if showPending {
+                WorktreeInlinePendingRow(action: onOpenAll)
+            }
+            ForEach(commits) { commit in
+                WorktreeInlineCommitRow(commit: commit) { onOpenCommit(commit.sha) }
+            }
+        }
+        .padding(.vertical, 4)
+
+        VStack(spacing: 0) {
+            Divider().opacity(0.5)
+            if rowCount > 0 {
+                ViewThatFits(in: .vertical) {
+                    rows.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { rows }
+                        .frame(minHeight: CGFloat(min(rowCount, 2)) * Self.rowHeight, maxHeight: Self.listCap)
+                }
+                .frame(maxHeight: Self.listCap, alignment: .top)
+            }
+            Divider().opacity(0.5)
+            HStack(spacing: 6) {
+                Button(action: onOpenAll) {
+                    Text("All changes")
+                        .font(.orbitLabel)
+                        .foregroundStyle(Color.accentColor)
+                        .underline(hoveringAllChanges)
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveringAllChanges = $0 }
+                Text("· \(fileCount) \(fileCount == 1 ? "file" : "files")")
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if let baseLabel {
+                    Text("based on \(baseLabel)")
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        }
+        .background(OrbitTokens.Palette.bgRaised)
+    }
+}
+
+/// One commit row inside the expanded macOS worktree bar (web parity: `CommitRow`).
+private struct WorktreeInlineCommitRow: View {
+    let commit: BranchCommit
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let saved = WorktreeBarLogic.savedByLabel(commit.savedBy)
+        let stat = WorktreeBarLogic.commitStat(commit)
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Circle()
+                    .strokeBorder(saved == nil ? Color.clear : Color.secondary.opacity(0.6), lineWidth: 1.5)
+                    .background(Circle().fill(saved == nil ? Color.secondary : Color.clear))
+                    .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                        .font(.orbitLabel.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    HStack(spacing: 5) {
+                        Text(WorktreeBarLogic.shortSha(commit.sha))
+                            .font(.orbitMonoFine)
+                            .layoutPriority(1)
+                        Text(meta)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if let saved {
+                            Text(saved)
+                                .font(.orbitBadge)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: 4))
+                                .layoutPriority(1)
+                                .help(WorktreeBarLogic.savedByTitle(commit.savedBy) ?? saved)
+                        }
+                    }
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                (Text("+\(stat.add)").foregroundStyle(.green) + Text(" −\(stat.del)").foregroundStyle(.red))
+                    .font(.orbitMonoFine)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hovering ? OrbitTokens.Palette.bgHover : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(WorktreeBarLogic.commitRowTooltip(commit))
+    }
+
+    private var meta: String {
+        let n = commit.files.count
+        let files = "\(n)\(commit.filesTruncated == true ? "+" : "") \(n == 1 ? "file" : "files")"
+        if let ago = RelativeTime.ago(commit.committedAt) { return "· \(ago) · \(files)" }
+        return "· \(files)"
+    }
+}
+
+/// The leading "Uncommitted changes" row inside the expanded macOS worktree bar (web parity: `PendingRow`).
+private struct WorktreeInlinePendingRow: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Circle()
+                    .strokeBorder(Color.orange, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+                    .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Uncommitted changes")
+                        .font(.orbitLabel.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    Text("Not committed yet · shown under All changes")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hovering ? OrbitTokens.Palette.bgHover : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Changes in the worktree that no commit holds yet")
+    }
+}
+#endif
 
 /// Render an auto-generated `orbit/<slug>-<hash>` branch with the prefix + hash dimmed so the
 /// meaningful slug reads first; falls back to the raw name for any other shape. Mirrors web `BranchLabel`.
@@ -968,12 +1325,16 @@ private struct WTChip: View {
 
 // MARK: - diff sheet
 
-/// The changed-file list + per-file unified diff, opened by tapping the bar (or its chevron). The
-/// file list and its `+/−` stats come from the (already-loaded) `changedFiles`; the diff is lazy.
+/// The changed-file list + per-file unified diff, opened by tapping the bar (or a commit / All
+/// changes in the macOS expanded commit list). The file list and its `+/−` stats come from the
+/// (already-loaded) `changedFiles`; the diff is lazy.
 struct DiffSheet: View {
     let console: ConsoleModel
-    /// Opened from somewhere that names no commit (the main checkout's changed-files link): the whole
-    /// branch, never the commit list (web parity: the drawer opens on All changes).
+    /// Specific commit picked from the expanded macOS worktree bar; nil uses the default opening target.
+    var initialCommitSha: String? = nil
+    /// Opened from somewhere that names no commit (the main checkout's changed-files link, or
+    /// "All changes" / "Uncommitted changes" in the expanded bar): the whole branch, never the
+    /// commit list (web parity: the drawer opens on All changes).
     var startOnAllChanges = false
     @Environment(\.dismiss) private var dismiss
     /// The tab chosen by hand; nil until then, which reads as the opening tab.
@@ -982,7 +1343,7 @@ struct DiffSheet: View {
     var body: some View {
         #if os(macOS)
         // The Mac draws the web's two-pane review drawer; the drill-down list below is the phone's.
-        WorktreeReviewSheet(console: console, startOnAllChanges: startOnAllChanges)
+        WorktreeReviewSheet(console: console, initialCommitSha: initialCommitSha, startOnAllChanges: startOnAllChanges)
         #else
         list
         #endif

@@ -3036,24 +3036,36 @@ final class ConsoleModel {
     private func adoptPermissionMode(_ session: Session) {
         if !permissionModeUpdating, !permissionModeWasEdited,
            (session.updatedAt ?? "") >= (permissionIntentUpdatedAt ?? "") {
-            permissionMode = AgentDefaults.resolvePermissionMode(
+            let resolvedMode = AgentDefaults.resolvePermissionMode(
                 session: session.permissionMode, accountDefault: accountDefaultPermissionMode())
-            permissionIntentUpdatedAt = session.updatedAt
-            if let baseline = syncedConfig {
+            if permissionMode != resolvedMode { permissionMode = resolvedMode }
+            if permissionIntentUpdatedAt != session.updatedAt { permissionIntentUpdatedAt = session.updatedAt }
+            if let baseline = syncedConfig, baseline.permissionMode != permissionMode.rawValue {
                 syncedConfig = (baseline.model, permissionMode.rawValue, baseline.effort, baseline.fastMode)
             }
         }
-        if let source = session.runSource { isScheduleRun = source == "SCHEDULE" }
+        if let source = session.runSource {
+            let schedule = source == "SCHEDULE"
+            if isScheduleRun != schedule { isScheduleRun = schedule }
+        }
         // A list refresh may arrive before the detail refresh, or finish after a newer one.
         guard (session.actualPermissionModeAt ?? "") >= (actualPermissionModeAt ?? "") else { return }
         let changed = session.actualPermissionModeAt != actualPermissionModeAt
-        actualPermissionMode = session.actualPermissionMode
-        actualPermissionModeAt = session.actualPermissionModeAt
+        if actualPermissionMode != session.actualPermissionMode {
+            actualPermissionMode = session.actualPermissionMode
+        }
+        if actualPermissionModeAt != session.actualPermissionModeAt {
+            actualPermissionModeAt = session.actualPermissionModeAt
+        }
         if let changes = session.permissionModeChanges {
             // The detail's (the list carries no changes, and no refusal either).
-            detailModeRefusal = session.permissionModeCorrectionRefusal
+            if detailModeRefusal != session.permissionModeCorrectionRefusal {
+                detailModeRefusal = session.permissionModeCorrectionRefusal
+            }
             modeHistory = modeHistory.adopt(changes, hasMore: session.permissionModeChangesHasMore == true)
-            permissionModeChanges = modeHistory.changes
+            if permissionModeChanges != modeHistory.changes {
+                permissionModeChanges = modeHistory.changes
+            }
             loadOlderPermissionModesIfNeeded()
         } else if changed {
             Task { [weak self] in await self?.refreshPermissionMode() }
@@ -3091,7 +3103,7 @@ final class ConsoleModel {
     func adoptServerSnapshot(_ session: Session?) {
         guard let session, session.id == sessionID else { return }
         adoptPermissionMode(session)
-        conversationCreatedAt = session.createdAt
+        if conversationCreatedAt != session.createdAt { conversationCreatedAt = session.createdAt }
         // A list row carries no flag, so only the detail moves this; it never goes back to false.
         if let agent = session.agent, agent.cloneState != nil {
             cloneWorkspace = agent
@@ -3101,18 +3113,24 @@ final class ConsoleModel {
             madeWorkspace = session.agent
             madeWorkspaceReadAt = Date()
         }
-        serverStatus = session.effectiveRunStatus
-        serverReleased = session.released
-        sessionError = session.error
-        if CursorRuntime.conversationStarted(session) { conversationStarted = true }
-        sessionSourceState = session.sourceState
-        sessionSourceRefusalCode = session.sourceRefusalCode
-        sessionSourceRefusalDetail = session.sourceRefusalDetail
+        if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
+        if serverReleased != session.released { serverReleased = session.released }
+        if sessionError != session.error { sessionError = session.error }
+        if !conversationStarted, CursorRuntime.conversationStarted(session) { conversationStarted = true }
+        if sessionSourceState != session.sourceState { sessionSourceState = session.sourceState }
+        if sessionSourceRefusalCode != session.sourceRefusalCode {
+            sessionSourceRefusalCode = session.sourceRefusalCode
+        }
+        if sessionSourceRefusalDetail != session.sourceRefusalDetail {
+            sessionSourceRefusalDetail = session.sourceRefusalDetail
+        }
         // Only the detail read carries it, and a fork never changes (SR12): a list row's absence
         // is not taken as its end.
-        if let fork = session.forkSource { sessionForkSource = fork }
-        if let keys = session.agent?.antigravityKeyAvailableByRunner { workspaceAntigravityKeys = keys }
-        serverCapabilities = session.capabilities
+        if let fork = session.forkSource, sessionForkSource != fork { sessionForkSource = fork }
+        if let keys = session.agent?.antigravityKeyAvailableByRunner, workspaceAntigravityKeys != keys {
+            workspaceAntigravityKeys = keys
+        }
+        if serverCapabilities != session.capabilities { serverCapabilities = session.capabilities }
         // What this row says it is waiting on the owner for moves before any card here does: a
         // coordinator asking to start its project lands on its row as a count (`waitingKind`
         // START_REQUEST), and the card that asks it is drawn from the read this kicks.
@@ -3123,7 +3141,7 @@ final class ConsoleModel {
         // it back (the owner's iOS report, 2026-11-25). A record without the count keeps what the
         // last row said.
         let carriesWaiting = session.pendingApprovals != nil
-        if carriesWaiting { sessionWaitingKind = session.waitingKind }
+        if carriesWaiting, sessionWaitingKind != session.waitingKind { sessionWaitingKind = session.waitingKind }
         let waiting = carriesWaiting
             ? "\(session.pendingApprovals ?? 0)|\(session.waitingKind?.rawValue ?? "")"
             : waitingSignal ?? "0|"

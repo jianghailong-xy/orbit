@@ -20,9 +20,11 @@ struct SettingsMacSandboxesPage: View {
     @State private var hoveredDay: Int?
     @State private var savingSwitch = false
 
-    init(initialHistoryOpen: Bool = false, initialNow: Date? = nil) {
+    /// `asking` opens on Stop's question for that sandbox: only the shots pass it, to draw the question.
+    init(initialHistoryOpen: Bool = false, initialNow: Date? = nil, asking: AccountSandbox? = nil) {
         _historyOpen = State(initialValue: initialHistoryOpen)
         _now = State(initialValue: initialNow ?? Date())
+        _pendingStop = State(initialValue: asking)
     }
 
     var body: some View {
@@ -42,8 +44,9 @@ struct SettingsMacSandboxesPage: View {
         let hasLoaded = store?.activeLoadState.hasLoaded == true
         let enabled = model.user?.preferences?.sandboxesOn ?? true
         let stopping = AccountSandboxes.stoppedByTurningOff(activeRows)
-        let stoppingAndroid = stopping.filter(\.isAndroid).count
-        let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count, android: stoppingAndroid)
+        let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
+                                                             android: stopping.filter(\.isAndroid).count,
+                                                             windows: stopping.filter(\.isWindows).count)
 
         SettingsMacPageBody {
             VStack(alignment: .leading, spacing: 16) {
@@ -273,7 +276,7 @@ struct SettingsMacSandboxesPage: View {
 
     private func billRow(_ item: AccountSandboxes.ActiveRow, largest: Double, first: Bool) -> some View {
         let row = item.row
-        let android = AccountSandboxes.androidLabel(row)
+        let android = AccountSandboxes.machineLabel(row)
         let live = row.state == "RUNNING"
         let metered = AccountSandboxes.meteredStates.contains(row.state)
         let stateText: String = {
@@ -378,7 +381,7 @@ struct SettingsMacSandboxesPage: View {
             if let memory = res.memory {
                 meterCell(label: "Memory", value: memory)
             }
-            if !row.isAndroid {
+            if !row.isEphemeral {
                 HStack(spacing: 8) {
                     Text("Disk")
                         .font(.orbitNote.weight(.medium))
@@ -457,7 +460,7 @@ struct SettingsMacSandboxesPage: View {
     }
 
     private func historyRow(_ row: AccountSandbox, totalOf: [String: Double], hasUsage: Bool) -> some View {
-        let android = AccountSandboxes.androidLabel(row)
+        let android = AccountSandboxes.machineLabel(row)
         let purpose = AccountSandboxes.purposeLine(row)
         let parts = AccountSandboxes.imageParts(row)
         let gone = row.deleted

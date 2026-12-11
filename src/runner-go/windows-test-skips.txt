@@ -48,6 +48,8 @@ TestGrokModelsACPProbeAndFallback | engines | skips itself on Windows: shell tes
 TestGrokRealCLIAcpSessionCompactionAndCatalog | engines | skips itself on Windows: grok CLI not installed on this machine [grok_acp_real_test.go]
 TestIdleOutputKillResetByOutputUntilHardCeiling | shells/process | flaky on Windows: its 200ms idle-output window is shorter than a tick of the step's bash loop there (STEP_OUTPUT_STALLED in run 48524285774, passed in run 48517840440) [integrate_candidate_test.go]
 TestInstalledOpenCodeModelCatalog | engines | skips itself on Windows: OpenCode is not installed [opencode_models_test.go]
+TestOpenCodeVersionCacheSeededFromManifest | engines | fails on Windows: its fake opencode is a /bin/sh script, which Windows cannot run, so checkEngine finds no engine (installed=false) [tool_versions_test.go]
+TestToolVersionsManifestHitMismatchMissing | engines | fails on Windows: its fake codex is a /bin/sh script, which Windows cannot run, so checkEngine finds no engine (installed=false) [tool_versions_test.go]
 TestCursorKeyCheckWithoutThePinnedCLIIsUnreachable | engines | fails on Windows: the API key was written to disk: [<path> [cursor_key_check_test.go]
 TestFailedTurnUnderTheReleaseProtocolIsReportedThenReleased | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]
 TestFailedTurnWithoutTheOfferIsTodays | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]

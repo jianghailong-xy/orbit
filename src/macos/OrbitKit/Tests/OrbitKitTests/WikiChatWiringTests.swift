@@ -57,6 +57,8 @@ final class WikiChatWiringTests: XCTestCase {
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
         let sheet = try slice(host, from: "if compact {", to: "} else {")
         assertOrder(sheet, [".sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {",
+                            "WikiChatPanel(chat: chat, scope: space.id, compact: true,",
+                            "expanded: detent == .large, onExpand: { detent = .large })",
                             ".presentationDetents([.medium, .large], selection: $detent)",
                             ".presentationBackgroundInteraction(.enabled(upThrough: .medium))",
                             ".presentationDragIndicator(.visible)"], "the phone's sheet")
@@ -141,6 +143,36 @@ final class WikiChatWiringTests: XCTestCase {
                            "Button(WikiChatCopy.moveToTrash, role: .destructive) { trash(row) }"], "a row's actions")
         XCTAssertTrue(list.contains(".contextMenu { actions(row) }"))
         XCTAssertTrue(list.contains("undo: { restore(row) }"))
+    }
+
+    /// On a phone, the collapsed (`.medium`) sheet hides the header bar to give cards and transcript room, leaving a
+    /// tap-to-expand grabber bar; expanding to `.large` reveals the title switcher (with its chevron), a dedicated New
+    /// Session compose button, and Close.
+    func testCompactSheetHidesHeaderWhenCollapsedAndRevealsControlsWhenExpanded() throws {
+        let views = code(try source("Views/WikiChatViews.swift"))
+        let panel = try slice(views, from: "struct WikiChatPanel: View {", to: "struct WikiChatHistoryList: View {")
+        assertOrder(panel, ["private var showsHeader: Bool { !compact || expanded }",
+                            "if showsHeader {", "head", "} else {", "collapsedGrabberBar",
+                            "private var collapsedGrabberBar: some View {", "onExpand?()"],
+                    "header visibility and collapsed grabber bar")
+        let head = try slice(panel, from: "private var head: some View {", to: "private var historyTitle: some View {")
+        let newChatBranch = try slice(head, from: "Spacer(minLength: 8)", to: "if chat.origin != .drive {")
+        assertOrder(newChatBranch, ["if compact {",
+                                    "headButton(\"square.and.pencil\", WikiChatCopy.newChat,",
+                                    "disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {",
+                                    "chat.newChat()",
+                                    "} else {",
+                                    "headButton(\"plus\", WikiChatCopy.newChat) { chat.newChat() }"],
+                    "compact expanded New Session button")
+        let menu = try slice(panel, from: "private var historyMenu: some View {", to: "private func headButton(")
+        XCTAssertTrue(menu.contains("Image(systemName: \"chevron.down\")"), "compact switcher displays its chevron")
+        XCTAssertFalse(menu.contains("if !compact"), "compact switcher chevron is no longer hidden")
+
+        let scheduled = code(try source("Views/ScheduledChatViews.swift"))
+        let scheduledSheet = try slice(scheduled, from: "private struct ScheduledChatSheetHost: ViewModifier {", to: "extension View {")
+        assertOrder(scheduledSheet, ["WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: true,",
+                                     "expanded: detent == .large, onExpand: { detent = .large })"],
+                    "scheduled compact sheet expansion wiring")
     }
 
     // MARK: the round button

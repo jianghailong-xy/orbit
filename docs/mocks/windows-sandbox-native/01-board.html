@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Windows 沙箱 · iOS / macOS / Android 原生客户端（W10）</title>
+<style>
+  body { margin: 0; background: #eef0f3; color: #1f2329; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; }
+  .b-part { padding: 28px 32px 36px; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; width: 1400px; box-sizing: border-box; }
+  .b-part + .b-part { border-top: 1px solid #d5d8de; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 0 0 4px; font-size: 19px; }
+  h3 { margin: 14px 0 6px; font-size: 16px; }
+  .b-lede { margin: 0 0 14px; color: #4b5563; max-width: 1300px; }
+  .b-grid { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 14px 18px; align-items: start; }
+  .b-grid > .b-plat { font-weight: 700; padding-top: 30px; }
+  .b-grid > .b-head { font-weight: 700; color: #6b7280; font-size: 13px; }
+  .b-fig { margin: 0; background: #fff; border: 1px solid #d5d8de; border-radius: 10px; padding: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+  .b-fig img { display: block; border-radius: 6px; border: 1px solid #e5e7eb; }
+  .b-fig img.b-phone { width: 270px; }
+  .b-fig img.b-mac { width: 100%; }
+  .b-fig .b-miss { color: #9ca3af; font-size: 13px; padding: 30px 10px; }
+  .b-notes { margin: 12px 0 0; padding-left: 22px; max-width: 1300px; }
+  .b-notes li { margin: 3px 0; }
+  code { font: 13px "JetBrains Mono", monospace; background: #f3f4f6; padding: 1px 4px; border-radius: 4px; }
+  .b-q { background: #fff; border: 1px solid #d5d8de; border-radius: 10px; padding: 14px 18px; margin: 12px 0; max-width: 1300px; }
+  .b-q h3 { margin: 0 0 6px; }
+  .b-rec { color: #166534; font-weight: 600; }
+  table.b-t { border-collapse: collapse; background: #fff; max-width: 1336px; }
+  table.b-t td, table.b-t th { border: 1px solid #d5d8de; padding: 6px 10px; text-align: left; vertical-align: top; font-size: 14px; }
+  table.b-t td.b-en { font: 13px/1.5 "JetBrains Mono", monospace; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Windows 沙箱 · iOS / macOS / Android 原生客户端（W10）</h1>
+  <p class="b-lede">每一格左边是今天（项目分支上的客户端），右边是提议。全部是<b>真实客户端</b>画出来的截图：iOS 模拟器、macOS 应用（OrbitApp 的 SwiftUI 视图）、Android 模拟器（emulator-5554，API 36）。喂进去的数据就是 Web 用的那份真实 payload <code>src/web/src/test/sandboxWindowsPayloads.json</code>（apiserver 在 PostgreSQL 上写出、经 <code>/api/sandboxes</code>、<code>/account/page</code>、<code>/usage</code> 回答），时间整体平移到“现在”。v1 只有 <b>win11-dev</b>。界面文案全是英文，并且和 Web（W7，已合入项目分支）一字不差；这里的中文只是说明。</p>
+  <table class="b-t">
+    <tr><th>场景</th><th>今天（三个原生端）</th><th>提议（= Web 的写法）</th></tr>
+    <tr><td>机器标签</td><td class="b-en">win11 @cccccccccccc · 0 GB disk</td><td class="b-en">Windows · win11-dev</td></tr>
+    <tr><td>排队</td><td class="b-en">Waiting for room · position 2 · since 02:11</td><td>不变</td></tr>
+    <tr><td>运行中 / 资源</td><td>带 <code>Disk 0 GB</code> 资源条（Settings）</td><td>不变，Windows（和 Android）不画 Disk 条、不写“Disk kept until”</td></tr>
+    <tr><td>重置</td><td class="b-en">Stopping</td><td class="b-en">Resetting　（Android 设备重置也是）</td></tr>
+    <tr><td>会话面板停止确认</td><td class="b-en">…Its disk is kept for 30 days, and it can be woken…</td><td class="b-en">Stopping this Windows sandbox deletes its files and installed programs.</td></tr>
+    <tr><td>Settings 停止确认</td><td class="b-en">It stops adding core-hours. Its disk is kept for 30 days…</td><td class="b-en">It stops adding core-hours. Stopping this Windows sandbox deletes its files and installed programs.</td></tr>
+    <tr><td>已清除</td><td class="b-en">Deleted 45m ago</td><td class="b-en">Stopped: stopped by you · Files deleted 45m ago</td></tr>
+    <tr><td>Transcript 卡片</td><td class="b-en">Sandbox deleted · Status Deleted</td><td class="b-en">Sandbox stopped · win11 · stopped by you · Status Stopped: stopped by you · files deleted</td></tr>
+    <tr><td>关开关时的提问</td><td class="b-en">…Each keeps its disk for 30 days.</td><td>和 Web 的 <code>turnOffQuestion</code> 逐字相同（单测对照）</td></tr>
+    <tr><td>开关说明（四端同一句）</td><td class="b-en">…Linux disks are kept for 30 days. Android devices are discarded.</td><td class="b-en">…Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.</td></tr>
+    <tr><td>没有 kind 的旧 payload</td><td colspan="2">仍按 Linux 画（镜像 + digest + 磁盘 + 30 天 + Wake），单测覆盖</td></tr>
+  </table>
+</section>
+
+<section class="b-part" id="part-2" data-shots="panel-running-queued-folded panel-running-queued">
+  <h2>① 会话沙箱条 · 运行中 + 排队（position 2）+ 两台已清除</h2>
+  <ul class="b-notes">
+    <li>第二行从 <code>win11 @cccccccccccc · 0 GB disk</code> 改成 <code>Windows · win11-dev</code>，和 Android 设备的 <code>Android · api36-phone</code> 同一位置。</li>
+    <li>已清除的行：<code>Stopped: &lt;原因&gt; · Files deleted 45m ago</code>。仍然灰显、没有按钮（Web 同样没有 Delete，见 wiki 35AoONNDhdC0UDOwtHhiE）。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-3" data-shots="panel-resetting-stopping">
+  <h2>② 会话沙箱条 · Resetting 与 Stopping</h2>
+  <ul class="b-notes"><li>上一行在重置（STOPPING、stopReason 为空，之后回到 Running）→ <code>Resetting</code>；下一行是 agent 停的（STOPPING、AGENT）→ <code>Stopping</code>。</li></ul>
+</section>
+
+<section class="b-part" id="part-4" data-shots="panel-stop-confirm">
+  <h2>③ 会话沙箱条 · 停止确认</h2>
+  <ul class="b-notes"><li>今天承诺“磁盘保留 30 天、可唤醒”，对 Windows 是错的。提议用 Web 的那句。</li></ul>
+</section>
+
+<section class="b-part" id="part-5" data-shots="settings-running-queued-top settings-running-queued-running">
+  <h2>④ Settings → Sandboxes · 开关说明 + Running and pending</h2>
+  <ul class="b-notes">
+    <li>开关说明加上 Windows 那句（四端读同一份 <code>settingsIndex.ts</code>，原生端有 parity 测试对比）。</li>
+    <li>运行中的行：<code>Windows · win11-dev · Running · 1h 15m left</code>，只有 CPU 和内存，不画 Disk。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-6" data-shots="settings-resetting-stopping-running">
+  <h2>⑤ Settings → Sandboxes · Resetting 与 Stopping</h2>
+</section>
+
+<section class="b-part" id="part-7" data-shots="settings-stop-confirm">
+  <h2>⑥ Settings → Sandboxes · 停止确认</h2>
+  <ul class="b-notes"><li><code>It stops adding core-hours. Stopping this Windows sandbox deletes its files and installed programs.</code></li></ul>
+</section>
+
+<section class="b-part" id="part-8" data-shots="settings-running-queued-history">
+  <h2>⑦ Settings → Sandboxes · History → All sandboxes（含两台已清除）</h2>
+  <ul class="b-notes">
+    <li>已清除：<code>Stopped: its time ran out · Files deleted on Dec 11, 2026</code>，下一行 <code>Windows · win11-dev</code>（有用途时）；不再写镜像 digest 和 <code>0 GB disk</code>。</li>
+    <li>排队的一行仍是 <code>Queued: waiting for room since …</code>（这里一直不写位置，和 Web 一样）。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-9" data-shots="transcript-card transcript-card-open">
+  <h2>⑧ 会话 transcript 里的沙箱卡片</h2>
+  <ul class="b-notes">
+    <li>重置：<code>Sandbox resetting</code>；已清除：<code>Sandbox stopped · win11 · stopped by you</code>，展开后 <code>Status　Stopped: stopped by you · files deleted</code>。和 Web 的 <code>parseSandboxNotice</code> 运行分支一致。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-10" data-shots="dark">
+  <h2>⑨ 深色模式抽样</h2>
+</section>
+
+<section class="b-part" id="part-11">
+  <h2>待定 · 要你拍板</h2>
+  <p class="b-lede"><b>已拍板（owner，2026-12-10，经协调者转达）：</b>Q1 选 A 长句；Q2 不加选择器，win11-dev 作为固定标签；Q3 照抄 Web；Q4 选 B，手机上已清除行的状态挪到第二行。</p>
+  <div class="b-q">
+    <h3>Q1 Sandboxes 开关的说明（Web + iOS + macOS + Android 同一句）</h3>
+    <p>方案 A：<code>Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.</code></p>
+    <p>方案 B（短）：<code>… Linux disks are kept for 30 days. Android and Windows sandboxes are discarded.</code></p>
+    <p><span class="b-rec">建议 A</span>：和停止确认的说法一致（“files and installed programs”），用户知道丢的是什么。上面截图画的是 A。</p>
+  </div>
+  <div class="b-q">
+    <h3>Q2 Profile 选择器</h3>
+    <p>四个客户端今天都<b>没有</b> profile 选择器：沙箱由 agent 创建，人只看、停。v1 只有 win11-dev，所以只把它当固定标签画在行上（<code>Windows · win11-dev</code>）。方案 A：保持这样，不加选择器。方案 B：以后有第二个 profile 再说。<span class="b-rec">建议 A</span>（两者这次的代码一样：不加选择器）。</p>
+  </div>
+  <div class="b-q">
+    <h3>Q3 排队中就被删掉的沙箱，transcript 卡片怎么写</h3>
+    <p>Web 的“排队”那条卡片（沙箱还在排队就被删）对 Windows 没改，仍写 <code>Sandbox deleted · Left queue · deleted</code>。方案 A：原生端照抄 Web（一字不差）。方案 B：Web 和原生一起改成 <code>Stopped … · files deleted</code>。<span class="b-rec">建议 A</span>：排队的沙箱从没开过机，“deleted”就是事实；四端一致。</p>
+  </div>
+  <div class="b-q">
+    <h3>Q4 手机上已清除的行：状态太长，标题被挤窄</h3>
+    <p>沙箱条把状态放在标题右边同一行。<code>Stopped: stopped by you · Files deleted 45m ago</code> 很长：Android 的标题被截成 <code>Check th…</code>，iPhone 的标题被挤成一字一行的窄列（见 ①）。macOS 够宽，不受影响。方案 A：照现在。方案 B：在 iOS 和 Android 上，已清除行的状态改放到第二行，接在 <code>Windows · win11-dev</code> 后面（文案不变，只换位置；macOS 不动）。<span class="b-rec">建议 B</span>：用户靠标题认出是哪台机器。</p>
+  </div>
+  <h3>同时会改（不单独出图）</h3>
+  <ul class="b-notes">
+    <li>Android 设备的重置也读 <code>Resetting</code>（Web W7 已这样）；iOS Settings 顺带补上 Android 的停止确认和“Device discarded”。</li>
+    <li>macOS 截图里 Enable sandboxes 开关显示为灰色，很可能是测试窗口不在前台（非活动窗口的开关不着色）；今天和提议两边一样，与本次改动无关。</li>
+    <li>没有 <code>kind</code> 的旧 payload 仍按 Linux 显示，单测覆盖；四端开关说明的 parity 测试读 <code>settingsIndex.ts</code>。</li>
+  </ul>
+</section>
+
+<script>
+  // Each part lists its scene names; draw one row per platform with before | after.
+  const PLATS = [
+    { key: 'ios', label: 'iOS', cls: 'b-phone', ext: '-light-ios.png', dark: '-dark-ios.png' },
+    { key: 'macos', label: 'macOS', cls: 'b-mac', ext: '-light-mac.png', dark: '-dark-mac.png' },
+    { key: 'android', label: 'Android', cls: 'b-phone', ext: '-light.png', dark: '-dark.png' },
+  ];
+  // Apple pictures: one per scene (the panel shot holds the folded and the open card; Settings is the whole page).
+  const APPLE = {
+    'panel-running-queued-folded': '',
+    'panel-running-queued': 'panel-running-queued',
+    'panel-resetting-stopping': 'panel-resetting-stopping',
+    'panel-stop-confirm': 'panel-stop-confirm',
+    'settings-running-queued-top': 'settings-running-queued-top',
+    'settings-running-queued-running': '',
+    'settings-resetting-stopping-running': 'settings-resetting-stopping-running',
+    'settings-stop-confirm': 'settings-stop-confirm',
+    'settings-running-queued-history': 'settings-running-queued-history',
+    'transcript-card': 'transcript-card',
+    'transcript-card-open': '',
+  };
+  const DARK = {
+    android: ['panel-running-queued', 'settings-running-queued-running', 'transcript-card-open'],
+    apple: ['panel-running-queued', 'settings-running-queued', 'transcript-card'],
+  };
+  const have = window.BOARD_FILES || null;
+  function img(src, cls) {
+    if (have && !have.includes(src)) return '';
+    return `<img class="${cls}" src="${src}">`;
+  }
+  for (const part of document.querySelectorAll('[data-shots]')) {
+    const scenes = part.dataset.shots.split(' ');
+    const grid = document.createElement('div');
+    grid.className = 'b-grid';
+    grid.innerHTML = '<div></div><div class="b-head">今天</div><div class="b-head">提议</div>';
+    for (const p of PLATS) {
+      const cell = (side) => {
+        let html = '';
+        let note = '';
+        if (scenes[0] === 'dark') {
+          for (const s of DARK[p.key === 'android' ? 'android' : 'apple']) html += img(`${p.key}/${side}/${s}${p.dark}`, p.cls);
+        } else {
+          for (const s of scenes) {
+            const name = p.key === 'android' ? s : APPLE[s];
+            if (name && name.startsWith('※')) { note = name.slice(1).trim(); continue; }
+            if (!name) continue;
+            html += img(`${p.key}/${side}/${name}${p.ext}`, p.cls);
+          }
+        }
+        return `<figure class="b-fig">${html || `<span class="b-miss">${note || '（此端没有这一屏）'}</span>`}</figure>`;
+      };
+      grid.insertAdjacentHTML('beforeend', `<div class="b-plat">${p.label}</div>${cell('before')}${cell('after')}`);
+    }
+    part.querySelector('h2').after(grid);
+  }
+</script>
+</body>
+</html>

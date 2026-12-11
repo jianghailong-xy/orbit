@@ -248,6 +248,29 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertEqual(failedSandbox?.summary, "orbit-sandbox · pod evicted")
     }
 
+    /// A Windows sandbox's running notice read against what the session's list says of it later, as web
+    /// `parseSandboxNotice` reads it (W7): a reset, a stop, and the stop that deleted its files.
+    func testWrittenNoticeReconcilesWindowsSandboxes() {
+        let text = "Sandbox 62IYPZY9VidKktIJZ8pazi is running, registry.example/win11@sha256:cccc (sha256:cccc), until 2026-12-10T19:05:23.839Z."
+        func read(_ state: String, _ reason: String? = nil) -> OrbitWrittenNotice? {
+            OrbitEvent.parseWrittenNotice(text) { _ in
+                SessionSandbox(id: "62IYPZY9VidKktIJZ8pazi", state: state, kind: "WINDOWS", profile: "win11-dev", stopReason: reason)
+            }
+        }
+        XCTAssertEqual(read("RUNNING")?.title, "Sandbox running")
+        XCTAssertEqual(read("STOPPING")?.title, "Sandbox resetting")
+        XCTAssertEqual(read("STOPPING")?.facts.first, OrbitEventFact(label: "Status", value: "Resetting"))
+        XCTAssertEqual(read("STOPPING", "AGENT")?.title, "Sandbox stopping")
+        let purged = read("PURGED", "OWNER")
+        XCTAssertEqual(purged?.title, "Sandbox stopped")
+        XCTAssertEqual(purged?.tone, .neutral)
+        XCTAssertEqual(purged?.summary, "win11 · stopped by you")
+        XCTAssertEqual(purged?.facts.first, OrbitEventFact(label: "Status", value: "Stopped: stopped by you · files deleted"))
+        let purgedNoReason = read("PURGED")
+        XCTAssertEqual(purgedNoReason?.title, "Sandbox stopped")
+        XCTAssertEqual(purgedNoReason?.summary, "win11 · files deleted")
+    }
+
     func testWrittenNoticeReconcilesQueuedSandboxesOnceTheyLeaveQueue() {
         let queuedText = "Sandbox 3gV702ZoFMWO5M1Dh9i5Dx is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees."
 

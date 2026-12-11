@@ -17,12 +17,44 @@ enum LinkDetection {
     private static let trailingAlways: Set<Character> = [".", ",", ";", ":", "!", "?", "'"]
     private static let trailingClosers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 
+    /// Fast, zero-allocation scan for `://` in UTF-8 bytes so prose without any URL scheme skips
+    /// both case-insensitive `String.range(of:)` and regex evaluation.
+    private static func mayContainScheme(_ text: String) -> Bool {
+        var state = 0
+        for byte in text.utf8 {
+            switch state {
+            case 0: state = byte == 0x3A ? 1 : 0       // ':'
+            case 1: state = byte == 0x2F ? 2 : (byte == 0x3A ? 1 : 0) // '/'
+            default:
+                if byte == 0x2F { return true }
+                state = byte == 0x3A ? 1 : 0
+            }
+        }
+        return false
+    }
+
+    /// Fast, zero-allocation scan for `://` over `AttributedString.unicodeScalars` so paragraphs
+    /// without URLs avoid materializing `String(attributed.characters)`.
+    private static func mayContainScheme(_ attributed: AttributedString) -> Bool {
+        var state = 0
+        for scalar in attributed.unicodeScalars {
+            switch state {
+            case 0: state = scalar == ":" ? 1 : 0
+            case 1: state = scalar == "/" ? 2 : (scalar == ":" ? 1 : 0)
+            default:
+                if scalar == "/" { return true }
+                state = scalar == ":" ? 1 : 0
+            }
+        }
+        return false
+    }
+
     /// URL matches in `text` as UTF-16 (`NSString`) ranges. Empty when there are none.
     ///
     /// Restricted to explicit `http(s)://` links: bare `www.` hosts and email addresses are never
     /// auto-linked, matching web's explicit-scheme behavior and avoiding false-positive links.
     static func matches(in text: String) -> [(range: NSRange, url: URL)] {
-        guard let urlRegex, !text.isEmpty,
+        guard let urlRegex, !text.isEmpty, mayContainScheme(text),
               text.range(of: "http://", options: .caseInsensitive) != nil
                 || text.range(of: "https://", options: .caseInsensitive) != nil else { return [] }
         let ns = text as NSString
@@ -68,6 +100,7 @@ enum LinkDetection {
     /// is a URL (`[https://a](https://b)`) must keep pointing at its own href. Text without a bare URL
     /// is returned untouched, so the common case costs one detector pass and no copy.
     static func linkifying(_ attributed: AttributedString) -> AttributedString {
+        guard mayContainScheme(attributed) else { return attributed }
         let plain = String(attributed.characters)
         let hits = matches(in: plain)
         guard !hits.isEmpty else { return attributed }

@@ -46,6 +46,7 @@ final class SandboxesModel {
     }
 
     func load() async {
+        guard !frozenForTests else { return }
         loadState.begin()
         async let rowsTask: [AccountSandbox] = api.accountSandboxes()
         async let usageTask: SandboxUsage = api.sandboxUsage()
@@ -63,6 +64,7 @@ final class SandboxesModel {
     }
 
     func loadList() async {
+        guard !frozenForTests else { return }
         do {
             sandboxes = try await api.accountSandboxes()
             errorText = nil
@@ -243,5 +245,8 @@ final class SandboxesModel {
         historyErrorText = nil
         if !history.isEmpty { historyLoadState.succeed() }
         self.usage = usage
+        // The iPhone page reads the whole list (`GET /sandboxes/account`): the history page holds every row.
+        sandboxes = history.isEmpty ? active : history
+        loadState.succeed()
     }
 }

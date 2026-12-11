@@ -425,11 +425,11 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     }
 
     /// ③ Capacity: Max Concurrent is a meter as Disk is — `3 of 16 running` over a bar — changed from
-    /// Edit in a sheet saved on Save; Keep Free saves as it is picked.
+    /// Edit in a content-fitted hero-stepper sheet that saves automatically; Keep Free saves as it is picked.
     func testCapacitySavesAsItChanges() throws {
         let page = try detail()
         let capacity = try slice(page, from: "private func capacitySection(", to: "private func enginesSection(")
-        for piece in ["Stepper(value: $maxDraft, in: 1...64)", ".sheet(isPresented: $editingMax) { maxConcurrentSheet }",
+        for piece in ["MaxConcurrentSheet(",
                       "RunnerPageCopy.runnerRunningOf(active: $0.active, max: $0.max)",
                       "Button(RunnerPageCopy.RUNNER_EDIT) {",
                       "Picker(RunnerPageCopy.RUNNER_KEEP_FREE, selection: $keepFree)",
@@ -439,9 +439,23 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "RunnerGauge(fraction: slots.fraction, tint: slots.full ? RunnerInk.full : Color.accentColor, height: 7)"] {
             XCTAssertTrue(capacity.contains(piece), "Capacity lost \(piece)")
         }
+        XCTAssertTrue(page.contains(".sheet(isPresented: $editingMax) { maxConcurrentSheet }"),
+                      "Edit presents MaxConcurrentSheet from the outer Form")
         XCTAssertFalse(capacity.contains("RUNNER_DISK"), "Disk left Capacity for Resources")
         let text = code(try runners())
-        XCTAssertTrue(text.contains("saveMaxConcurrent(maxDraft)"), "the sheet's Save sends the limit")
+        let sheetStart = try XCTUnwrap(text.range(of: "private struct MaxConcurrentSheet: View {"),
+                                       "missing MaxConcurrentSheet")
+        let sheet = String(text[sheetStart.lowerBound...])
+        for piece in [".font(.orbitHeroFigure)",
+                      "RunnerPageFormat.maxConcurrentCaption(count: draft, active: activeRunning)",
+                      "RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)",
+                      ".presentationDetents([fitted, .large], selection: $detent)",
+                      ".onDisappear(perform: flushSave)"] {
+            XCTAssertTrue(sheet.contains(piece), "MaxConcurrentSheet lost \(piece)")
+        }
+        XCTAssertFalse(sheet.contains(".presentationDetents([.medium])"),
+                       "MaxConcurrentSheet must fit its content instead of pinning a half-screen .medium detent")
+        XCTAssertTrue(text.contains("saveMaxConcurrent(value)"), "the sheet auto-saves the limit")
         XCTAssertTrue(text.contains("await runners.setMaxConcurrent(id, value)"))
         XCTAssertTrue(text.contains("await runners.setKeepFree(id, value)"))
         XCTAssertTrue(code(try appSource("RunnersModel.swift")).contains("UpdateRunnerRequest(minFreeDiskMb: floor)"))

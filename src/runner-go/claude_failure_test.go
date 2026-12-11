@@ -49,6 +49,11 @@ var claudeFailureSamples = []failureSample{
 		where: "events.ts isAuthErrorText / claude.go isAuthError", said: claudeOAuthExpired,
 		kind: failureCredentialRefused, text: claudeOAuthExpired,
 	},
+	{
+		where: "claude CLI signed-out reply (orbit-ws05 / subagent-fallback.pg.spec.ts)",
+		said:  "Not logged in · Please run /login",
+		kind:  failureCredentialRefused, text: "Not logged in · Please run /login",
+	},
 }
 
 func classifyClaudeSample(s failureSample) engineFailure { return claudeTurnFailureOf(s.said) }

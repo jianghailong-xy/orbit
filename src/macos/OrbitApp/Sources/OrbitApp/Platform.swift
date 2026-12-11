@@ -407,6 +407,15 @@ extension View {
             onStep: onStep
         ))
     }
+
+    /// macOS: remembers and restores the backing `NSScrollView`'s scroll offset across view
+    /// unmounts (such as opening Settings and returning via Esc or "Back to Orbit").
+    func rememberMacScrollPosition(
+        key: String,
+        selectionToken: String? = nil
+    ) -> some View {
+        self.background(MacScrollPositionHook(key: key, selectionToken: selectionToken))
+    }
     #endif
 
     /// Pin a `Menu`'s label to a neutral tint on iOS. Because `borderlessMenuStyle()` is a no-op there
@@ -1466,13 +1475,16 @@ private struct InnerHorizontalScrollProbe: NSViewRepresentable {
         }
 
         func capture() {
+            let tag = NSUserInterfaceItemIdentifier("io.orbitd.horizontalScrollView")
             if let scroll = enclosingScrollView {
+                if scroll.identifier == nil { scroll.identifier = tag }
                 box.inner = scroll
                 return
             }
             var node = superview
             while let current = node {
                 if let scroll = current as? NSScrollView {
+                    if scroll.identifier == nil { scroll.identifier = tag }
                     box.inner = scroll
                     return
                 }
@@ -1901,6 +1913,323 @@ private struct MacComposerHistoryKeyHook: NSViewRepresentable {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
             }
+        }
+    }
+}
+
+/// Pure scroll-offset math for macOS `NSScrollView` position restoration, accounting for flipped vs.
+/// non-flipped document views and dynamic `contentInsets` (e.g. `.safeAreaInset(edge: .top)`).
+@MainActor
+enum MacScrollPositionLogic {
+    /// Distance scrolled below the top edge of `scrollView` (`>= 0`), independent of top insets.
+    static func offsetFromTop(in scrollView: NSScrollView) -> CGFloat {
+        let clip = scrollView.contentView
+        let insets = scrollView.contentInsets
+        if scrollView.documentView?.isFlipped ?? true {
+            return max(0, clip.bounds.origin.y + insets.top)
+        } else {
+            guard let docHeight = scrollView.documentView?.frame.height else { return 0 }
+            let topOriginY = max(-insets.bottom, docHeight + insets.top - clip.bounds.height)
+            return max(0, topOriginY - clip.bounds.origin.y)
+        }
+    }
+
+    /// Applies `offset` (distance below the top edge) to `scrollView`, clamped to its current
+    /// scrollable range. Returns `true` when the document is tall enough to reach `offset` without
+    /// clamping short.
+    @discardableResult
+    static func restoreOffsetFromTop(_ offset: CGFloat, in scrollView: NSScrollView) -> Bool {
+        let requested = max(0, offset)
+        guard let documentView = scrollView.documentView else { return false }
+        let clip = scrollView.contentView
+        let insets = scrollView.contentInsets
+        let docHeight = documentView.frame.height
+        let clipHeight = clip.bounds.height
+        guard docHeight > 0, clipHeight > 0 else { return false }
+
+        let maxScrollable = max(0, docHeight + insets.top + insets.bottom - clipHeight)
+        let applied = min(requested, maxScrollable)
+        let targetY: CGFloat
+        if documentView.isFlipped {
+            targetY = -insets.top + applied
+        } else {
+            let topOriginY = max(-insets.bottom, docHeight + insets.top - clipHeight)
+            targetY = topOriginY - applied
+        }
+        if abs(clip.bounds.origin.y - targetY) > 0.5 {
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY))
+            scrollView.reflectScrolledClipView(clip)
+        }
+        return maxScrollable + 1 >= requested
+    }
+}
+
+/// In-memory scroll offset cache for macOS lists and scroll views that unmount across section
+/// switches (such as opening Settings and returning via Esc or "Back to Orbit").
+@MainActor
+final class MacScrollPositionStore {
+    static let shared = MacScrollPositionStore()
+
+    struct Entry: Equatable {
+        var offsetFromTop: CGFloat
+        var selectionToken: String?
+    }
+
+    private var entries: [String: Entry] = [:]
+
+    func entry(for key: String) -> Entry? { entries[key] }
+
+    func save(offsetFromTop: CGFloat, selectionToken: String?, for key: String) {
+        entries[key] = Entry(offsetFromTop: max(0, offsetFromTop), selectionToken: selectionToken)
+    }
+
+    /// Returns the saved scroll offset to restore for `key`, or `nil` when nothing should be
+    /// applied (at top, unseen, or selection changed externally while unmounted, e.g. via ⌘K).
+    func offsetToRestore(for key: String, currentSelectionToken: String?) -> CGFloat? {
+        guard let entry = entries[key], entry.offsetFromTop > 0.5 else { return nil }
+        if let saved = entry.selectionToken, let current = currentSelectionToken, saved != current {
+            return nil
+        }
+        return entry.offsetFromTop
+    }
+
+    func clear() { entries.removeAll() }
+}
+
+/// Locates the `NSScrollView` backing a SwiftUI `List` or `ScrollView`, records its scroll offset
+/// in `MacScrollPositionStore`, and restores it when the view remounts (yielding immediately to any
+/// user scroll or selection change).
+private struct MacScrollPositionHook: NSViewRepresentable {
+    let key: String
+    let selectionToken: String?
+    var store: MacScrollPositionStore = .shared
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(key: key, selectionToken: selectionToken, store: store)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.update(key: key, selectionToken: selectionToken)
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.teardown()
+    }
+
+    final class HookView: NSView {
+        private var key: String
+        private var selectionToken: String?
+        private let store: MacScrollPositionStore
+
+        private weak var scrollView: NSScrollView?
+        private weak var observedDocumentView: NSView?
+        private var boundsObserver: NSObjectProtocol?
+        private var documentFrameObserver: NSObjectProtocol?
+        private var liveScrollObserver: NSObjectProtocol?
+
+        private var pendingRestoreOffset: CGFloat?
+        private var restoreDeadline: Date?
+        private var isApplyingRestore = false
+
+        init(key: String, selectionToken: String?, store: MacScrollPositionStore) {
+            self.key = key
+            self.selectionToken = selectionToken
+            self.store = store
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            let nc = NotificationCenter.default
+            if let boundsObserver { nc.removeObserver(boundsObserver) }
+            if let documentFrameObserver { nc.removeObserver(documentFrameObserver) }
+            if let liveScrollObserver { nc.removeObserver(liveScrollObserver) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { teardown() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attachIfNeeded()
+            if scrollView == nil, window != nil {
+                DispatchQueue.main.async { [weak self] in self?.attachIfNeeded() }
+            }
+        }
+
+        override func layout() {
+            super.layout()
+            if scrollView == nil {
+                attachIfNeeded()
+            } else if pendingRestoreOffset != nil {
+                attemptRestore()
+            }
+        }
+
+        func update(key newKey: String, selectionToken newSelection: String?) {
+            if newKey != key {
+                saveCurrentOffsetIfSettled()
+                key = newKey
+                selectionToken = newSelection
+                if scrollView != nil {
+                    beginRestoreForCurrentKey()
+                }
+            } else if newSelection != selectionToken {
+                selectionToken = newSelection
+                // Selection changed interactively (click or ↑/↓): cancel any pending mount restore
+                // so `scrollTo` is never pulled back to the previous offset.
+                cancelPendingRestore()
+                saveCurrentOffsetIfSettled()
+            }
+            attachIfNeeded()
+        }
+
+        func teardown() {
+            saveCurrentOffsetIfSettled()
+            removeObservers()
+            scrollView = nil
+            observedDocumentView = nil
+        }
+
+        private func attachIfNeeded() {
+            guard window != nil else { return }
+            if scrollView == nil {
+                guard let found = locateScrollView() else { return }
+                scrollView = found
+                installObservers(on: found)
+                beginRestoreForCurrentKey()
+            } else if let scrollView {
+                syncDocumentObserver(for: scrollView)
+                if pendingRestoreOffset != nil { attemptRestore() }
+            }
+        }
+
+        private func beginRestoreForCurrentKey() {
+            guard let target = store.offsetToRestore(for: key, currentSelectionToken: selectionToken) else {
+                cancelPendingRestore()
+                return
+            }
+            pendingRestoreOffset = target
+            restoreDeadline = Date().addingTimeInterval(0.35)
+            attemptRestore()
+            DispatchQueue.main.async { [weak self] in self?.attemptRestore() }
+        }
+
+        private func cancelPendingRestore() {
+            pendingRestoreOffset = nil
+            restoreDeadline = nil
+        }
+
+        private func isRestoringNow() -> Bool {
+            guard pendingRestoreOffset != nil else { return false }
+            if let deadline = restoreDeadline, Date() >= deadline {
+                cancelPendingRestore()
+                return false
+            }
+            return true
+        }
+
+        private func attemptRestore() {
+            guard let scrollView, let target = pendingRestoreOffset else { return }
+            if let deadline = restoreDeadline, Date() >= deadline {
+                cancelPendingRestore()
+                return
+            }
+            syncDocumentObserver(for: scrollView)
+            isApplyingRestore = true
+            defer { isApplyingRestore = false }
+            MacScrollPositionLogic.restoreOffsetFromTop(target, in: scrollView)
+        }
+
+        private func saveCurrentOffsetIfSettled() {
+            guard let scrollView, !isRestoringNow() else { return }
+            let offset = MacScrollPositionLogic.offsetFromTop(in: scrollView)
+            store.save(offsetFromTop: offset, selectionToken: selectionToken, for: key)
+        }
+
+        private func installObservers(on scrollView: NSScrollView) {
+            removeObservers()
+            let nc = NotificationCenter.default
+            let clip = scrollView.contentView
+            clip.postsBoundsChangedNotifications = true
+            boundsObserver = nc.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: clip,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.handleBoundsChanged() }
+            }
+            liveScrollObserver = nc.addObserver(
+                forName: NSScrollView.willStartLiveScrollNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cancelPendingRestore() }
+            }
+            syncDocumentObserver(for: scrollView)
+        }
+
+        private func syncDocumentObserver(for scrollView: NSScrollView) {
+            let doc = scrollView.documentView
+            guard doc !== observedDocumentView else { return }
+            let nc = NotificationCenter.default
+            if let documentFrameObserver {
+                nc.removeObserver(documentFrameObserver)
+                self.documentFrameObserver = nil
+            }
+            observedDocumentView = doc
+            guard let doc else { return }
+            doc.postsFrameChangedNotifications = true
+            documentFrameObserver = nc.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: doc,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.pendingRestoreOffset != nil else { return }
+                    self.attemptRestore()
+                }
+            }
+        }
+
+        private func handleBoundsChanged() {
+            guard !isApplyingRestore else { return }
+            if isRestoringNow() {
+                attemptRestore()
+                return
+            }
+            saveCurrentOffsetIfSettled()
+        }
+
+        private func removeObservers() {
+            let nc = NotificationCenter.default
+            if let boundsObserver { nc.removeObserver(boundsObserver); self.boundsObserver = nil }
+            if let documentFrameObserver { nc.removeObserver(documentFrameObserver); self.documentFrameObserver = nil }
+            if let liveScrollObserver { nc.removeObserver(liveScrollObserver); self.liveScrollObserver = nil }
+        }
+
+        private func locateScrollView() -> NSScrollView? {
+            if let enclosing = enclosingScrollView { return enclosing }
+            var ancestor = superview
+            while let view = ancestor {
+                if let found = Self.firstScrollView(in: view) { return found }
+                ancestor = view.superview
+            }
+            return nil
+        }
+
+        private static func firstScrollView(in view: NSView) -> NSScrollView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let scrollView = next as? NSScrollView { return scrollView }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
         }
     }
 }

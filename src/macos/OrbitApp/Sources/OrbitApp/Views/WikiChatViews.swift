@@ -229,18 +229,19 @@ struct WikiChatHost: ViewModifier {
     /// `presentationBackgroundInteraction`, design §9), the trailing column beside the page elsewhere.
     @ViewBuilder
     private func presented<Page: View>(_ content: Page, chat: WikiChatModel, space: WikiSpace) -> some View {
-        let panel = WikiChatPanel(chat: chat, scope: space.id, compact: compact)
         #if os(iOS)
         if compact {
             content
                 .sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {
-                    panel
+                    WikiChatPanel(chat: chat, scope: space.id, compact: true,
+                                  expanded: detent == .large, onExpand: { detent = .large })
                         .presentationDetents([.medium, .large], selection: $detent)
                         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                         .presentationContentInteraction(.scrolls)
                         .presentationDragIndicator(.visible)
                 }
         } else {
+            let panel = WikiChatPanel(chat: chat, scope: space.id, compact: false)
             content
                 .inspector(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {
                     panel.inspectorColumnWidth(min: CGFloat(WikiChatLogic.Column.min), ideal: CGFloat(WikiChatLogic.Column.ideal(Double(available))),
@@ -316,18 +317,28 @@ struct WikiChatPanel: View {
     let chat: WikiChatModel
     /// The space whose chats it shows, or Drive's one scope (`DriveChatLogic.scope`).
     let scope: String
-    /// A phone's sheet: the board's head and no line under it.
+    /// A phone's sheet: hides the header while collapsed (`.medium`) and reveals it at `.large`.
     let compact: Bool
+    /// Whether a compact sheet is at its full detent (`.large`); non-compact columns are always expanded.
+    var expanded: Bool = true
+    /// Tapping the collapsed sheet's top grabber clearance expands it one-handed to `.large`.
+    var onExpand: (() -> Void)? = nil
+
+    private var showsHeader: Bool { !compact || expanded }
 
     var body: some View {
         VStack(spacing: 0) {
-            head
-            #if os(macOS)
-            // The web's `.wk-chat-head` border: `--border-subtle`, not the system's darker divider.
-            OrbitTokens.Palette.borderSubtle.frame(height: 1)
-            #else
-            Divider()
-            #endif
+            if showsHeader {
+                head
+                #if os(macOS)
+                // The web's `.wk-chat-head` border: `--border-subtle`, not the system's darker divider.
+                OrbitTokens.Palette.borderSubtle.frame(height: 1)
+                #else
+                Divider()
+                #endif
+            } else {
+                collapsedGrabberBar
+            }
             if chat.history != nil {
                 WikiChatHistoryList(chat: chat)
             } else if let asking = chat.asking {
@@ -343,6 +354,7 @@ struct WikiChatPanel: View {
                     .id(chat.chat)
             }
         }
+        .animation(.snappy(duration: 0.22), value: showsHeader)
         .environment(\.inWikiChatPanel, true)
         #if os(macOS)
         // The web's `.wk-chat-panel` is `--bg-raised` (white in light), not the inspector's grey.
@@ -367,11 +379,31 @@ struct WikiChatPanel: View {
         return [session, row].compactMap { $0 }.first { !$0.isEmpty } ?? WikiChatCopy.newChat
     }
 
+    /// Clearance under the sheet's drag indicator while collapsed; tapping expands the sheet to reveal the header.
+    private var collapsedGrabberBar: some View {
+        Button {
+            onExpand?()
+        } label: {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Expand chat")
+        .accessibilityIdentifier("chat-sheet-expand")
+    }
+
     private var head: some View {
         HStack(spacing: headGap) {
             if compact { historyMenu } else { historyTitle }
             Spacer(minLength: 8)
-            if !compact {
+            if compact {
+                headButton("square.and.pencil", WikiChatCopy.newChat,
+                           disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {
+                    chat.newChat()
+                }
+            } else {
                 headButton("plus", WikiChatCopy.newChat) { chat.newChat() }
             }
             // Drive's panel has no ↗ (board drive-chat 03 ②): its history row's menu opens a chat as a full session.
@@ -473,11 +505,9 @@ struct WikiChatPanel: View {
                         .font(.headline)
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
-                    if !compact {
-                        Image(systemName: "chevron.down")
-                            .font(.orbitMeta.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
+                    Image(systemName: "chevron.down")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
             }
             .menuStyle(.button)

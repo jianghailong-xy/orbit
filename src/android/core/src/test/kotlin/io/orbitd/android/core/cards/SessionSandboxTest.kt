@@ -201,8 +201,68 @@ class SessionSandboxTest {
         assertNull(SessionSandbox.fold(SessionSandbox.ordered(accountList, idleSessionId)))
     }
 
+    // MARK: Windows (sandboxWindowsPayloads.json, which windows-sandbox-wire.pg.spec.ts writes; web W7, owner's W10 board)
+
+    private val windows: JsonObject by lazy { read(WINDOWS_FIXTURE) }
+    private fun windowsRows(scene: String): List<SessionSandbox> = SessionSandbox.ordered(
+        windows[scene]!!.jsonObject["session"]!!.jsonArray.map { SessionSandbox.of(it.jsonObject) },
+        windows["sessionId"]!!.jsonPrimitive.content,
+    )
+    private val windowsNow: Instant
+        get() = Instant.parse(windows["runningAndQueued"]!!.jsonObject["usage"]!!.jsonObject["asOf"]!!.jsonPrimitive.content)
+
+    @Test fun windowsRowsReadAsWeb() {
+        val rows = windowsRows("runningAndQueued")
+        assertEquals(listOf("QUEUED", "RUNNING", "PURGED", "PURGED"), rows.map { it.state })
+        for (row in rows) {
+            assertEquals("Windows · win11-dev", row.machineLine)
+            assertNull("a Windows machine keeps no disk", row.diskLine)
+            assertTrue(row.isEphemeral)
+        }
+        val (queued, running, byYou, ranOut) = rows
+        assertEquals("Queued", queued.stateLine(windowsNow))
+        assertTrue(queued.timeLine(windowsNow)!!.startsWith("Waiting for room · position 2 · since "))
+        assertEquals("Running", running.stateLine(windowsNow))
+        assertEquals("1h 15m left", running.timeLine(windowsNow))
+        assertEquals("Stopping this Windows sandbox deletes its files and installed programs.", running.stopMessage)
+        assertEquals("Stopped: stopped by you · Files deleted 45m ago", byYou.stateLine(windowsNow))
+        assertEquals("Stopped: its time ran out · Files deleted 1h ago", ranOut.stateLine(windowsNow))
+        assertNull("nothing is kept, so nothing says until when", byYou.timeLine(windowsNow))
+
+        val later = windowsRows("resettingAndStopping")
+        assertEquals("Resetting", later.single { it.state == "STOPPING" && it.stopReason == null }.stateLine(windowsNow))
+        assertEquals("Stopping", later.single { it.state == "STOPPING" && it.stopReason != null }.stateLine(windowsNow))
+
+        // An Android device's reset reads the same (web W7); a Linux one stopping is stopping.
+        assertEquals("Resetting", running.copy(state = "STOPPING", kind = "ANDROID", profile = "api36-phone").stateLine(windowsNow))
+        assertEquals("Stopping", running.copy(state = "STOPPING", kind = "LINUX").stateLine(windowsNow))
+        assertEquals("Android · api36-phone", running.copy(kind = "ANDROID", profile = "api36-phone").machineLine)
+        assertEquals("Stopped · Files deleted", byYou.copy(stopReason = null, purgedAt = null).stateLine(windowsNow))
+    }
+
+    /** A payload from before kinds is Linux: image and digest, its disk, the stop body that promises 30 days. The
+     *  capture's rows say LINUX; dropping the field gives what an apiserver from before kinds answered. */
+    @Test fun aKindlessPayloadStillReadsAsLinux() {
+        fun kindless(key: String) = fixture[key]!!.jsonArray.map { SessionSandbox.of(JsonObject(it.jsonObject - "kind")) }
+        val accountList = kindless("accountList")
+        val afterDelete = kindless("listAfterDelete")
+        val stopped = byDisk(kindless("list"), 20)
+        val running = byDisk(kindless("list"), 10)
+        for (row in accountList + afterDelete) {
+            assertNull(row.kind)
+            assertNull(row.machineLabel)
+            assertFalse(row.isEphemeral)
+            assertEquals(row.imageLine, row.machineLine)
+            assertNull("Linux keeps the tray's own stop body", row.stopMessage)
+        }
+        assertEquals("postgres:17 @e711be2c7ff6", stopped.machineLine)
+        assertNotNull(running.diskLine)
+        assertTrue(afterDelete.first { it.deleted }.stateLine(capturedNow).startsWith("Deleted"))
+    }
+
     private companion object {
         const val FIXTURE = "src/web/src/test/sandboxPayloads.json"
         const val QUEUE_FIXTURE = "src/web/src/test/sandboxQueuePayloads.json"
+        const val WINDOWS_FIXTURE = "src/web/src/test/sandboxWindowsPayloads.json"
     }
 }

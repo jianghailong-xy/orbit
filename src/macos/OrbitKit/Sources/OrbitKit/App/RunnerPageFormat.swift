@@ -102,6 +102,29 @@ public enum RunnerPageFormat {
         return Slots(active: runner.activeSessions ?? 0, max: max)
     }
 
+    /// Valid bounds for a runner's Max Concurrent limit in the native editor.
+    public static let maxConcurrentRange: ClosedRange<Int> = 1...64
+
+    /// Unit under the Max Concurrent hero numeral (`session at once` for 1, `sessions at once` for 2+).
+    public static func maxConcurrentUnit(count: Int) -> String {
+        count == 1 ? "session at once" : RunnerPageCopy.RUNNER_MAX_CONCURRENT_UNIT
+    }
+
+    /// Caption beneath the Max Concurrent hero numeral: unit alone while offline, or with live running count while online.
+    public static func maxConcurrentCaption(count: Int, active: Int?) -> String {
+        let unit = maxConcurrentUnit(count: count)
+        guard let active else { return unit }
+        return unit + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerRunningNow(active: active)
+    }
+
+    /// Hint card under the Max Concurrent hero stepper: amber warning when below active sessions, quiet hint otherwise.
+    public static func maxConcurrentNote(limit: Int, active: Int?) -> (text: String, warn: Bool) {
+        if let active, limit < active {
+            return (RunnerPageCopy.runnerMaxBelowRunning(active: active, max: limit), true)
+        }
+        return (RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT, false)
+    }
+
     /// The list line's colour: red only for a machine nothing can run on (no coding CLI signed in),
     /// amber for everything else — a signed-out engine beside one that still runs is not red here
     /// (docs/mocks/machines-list-quiet-attention). The machine's own page keeps each item's tone. Nil when

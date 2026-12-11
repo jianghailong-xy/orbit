@@ -184,4 +184,73 @@ class AccountSandboxesTest {
         val rows = AccountSandboxes.decodeSandboxes(capture()["sandboxes"]!!)
         assertEquals(AccountSandboxes.HomeRowValue("2 running", true), AccountSandboxes.homeRowValue(true, rows))
     }
+
+    /** Windows sandboxes as a real apiserver answered them (sandboxWindowsPayloads.json), read as web `sandboxRows.ts`
+     *  reads them (W7) and as the owner approved for the natives (W10 board). */
+    @Test fun windowsRowsReadAsWeb() {
+        val windows = Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxWindowsPayloads.json").readText()) as JsonObject
+        fun items(scene: String, list: String) =
+            AccountSandboxes.decodeSandboxes(((windows[scene] as JsonObject)[list] as JsonObject)["items"]!!)
+        val all = items("runningAndQueued", "all")
+        assertEquals(4, all.size)
+        for (row in all) {
+            assertTrue(row.isWindows)
+            assertTrue(row.isEphemeral)
+            assertEquals("Windows · win11-dev", AccountSandboxes.machineLabel(row))
+            assertNull(AccountSandboxes.accountDiskLine(row))
+            assertEquals("2 cores · 8 GB", AccountSandboxes.sandboxSizeLine(row))
+        }
+        val running = all.single { it.state == "RUNNING" }
+        assertEquals("Running", AccountSandboxes.stateLine(running))
+        assertEquals("It stops adding core-hours. Stopping this Windows sandbox deletes its files and installed programs.",
+            AccountSandboxes.stopDescription(running))
+        val queued = all.single { it.state == "QUEUED" }
+        assertEquals("Queued · position 2", AccountSandboxes.queuedPlaceLine(queued))
+        assertTrue(AccountSandboxes.queuedLine(queued, ZoneOffset.UTC).startsWith("Queued: waiting for room since "))
+        val purged = all.filter { it.deleted }
+        assertEquals(listOf("Stopped: its time ran out · Files deleted", "Stopped: stopped by you · Files deleted"),
+            purged.map { AccountSandboxes.stateLine(it) }.sorted())
+        for (row in purged) {
+            assertNull("nothing is kept, so nothing says until when", AccountSandboxes.timeLine(row, Instant.now()))
+            val line = AccountSandboxes.deletedLine(row, ZoneOffset.UTC)!!
+            assertTrue(line, line.startsWith(AccountSandboxes.stateLine(row) + " on "))
+        }
+        assertEquals("Stopped · Files deleted", AccountSandboxes.stateLine(running.copy(state = "PURGED", stopReason = null)))
+
+        val later = items("resettingAndStopping", "active")
+        assertEquals("Resetting", AccountSandboxes.stateLine(later.single { it.state == "STOPPING" && it.stopReason == null }))
+        assertEquals("Stopping", AccountSandboxes.stateLine(later.single { it.state == "STOPPING" && it.stopReason != null }))
+        // An Android device's reset reads the same (web W7).
+        assertEquals("Resetting", AccountSandboxes.stateLine(running.copy(state = "STOPPING", kind = "ANDROID")))
+
+        // Turning sandboxes off, word for word with web `turnOffQuestion`.
+        assertEquals("1 sandbox will stop. Windows sandboxes are discarded with their files and installed programs. " +
+            "Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.",
+            AccountSandboxes.turnOffQuestion(running = 1, windows = 1).description)
+        assertEquals("3 sandboxes will stop. Android devices are discarded. Windows sandboxes are discarded with their files " +
+            "and installed programs. Linux disks are kept for 30 days. Agents cannot create a sandbox or wake a Linux " +
+            "sandbox until you turn this on again.",
+            AccountSandboxes.turnOffQuestion(running = 3, android = 1, windows = 1).description)
+
+        // The switch's description: the owner's choice (W10 Q1), the same words as web's settingsIndex.ts.
+        assertEquals("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this " +
+            "off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows " +
+            "sandboxes are discarded with their files and installed programs.", AccountSandboxes.ENABLE_DESCRIPTION)
+    }
+
+    /** A payload from before kinds is Linux: its image, its disk, and the stop that keeps the disk. The capture's rows
+     *  say LINUX; dropping the field gives what an apiserver from before kinds answered. */
+    @Test fun aKindlessPayloadStillReadsAsLinux() {
+        val rows = (capture()["sandboxes"] as kotlinx.serialization.json.JsonArray)
+            .map { AccountSandboxes.decodeSandbox(JsonObject(it as JsonObject - "kind")) }
+        for (row in rows) {
+            assertNull(row.kind)
+            assertFalse(row.isEphemeral)
+            assertNull(AccountSandboxes.machineLabel(row))
+            assertTrue(AccountSandboxes.sandboxSizeLine(row).endsWith("GB disk"))
+        }
+        val running = rows.first { it.state == "RUNNING" }
+        assertTrue(AccountSandboxes.stopDescription(running).startsWith("It stops adding core-hours. Its disk is kept for 30 days"))
+        assertTrue(AccountSandboxes.deletedLine(rows.single { it.deleted }, ZoneOffset.UTC)!!.startsWith("Deleted"))
+    }
 }

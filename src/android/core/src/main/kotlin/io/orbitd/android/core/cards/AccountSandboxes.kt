@@ -50,8 +50,16 @@ data class AccountSandbox(
     val queuePosition: Int? = null,
     val queuedAt: String? = null,
     val queueEndsAt: String? = null,
+    /** `LINUX`, `ANDROID` or `WINDOWS`; null from an apiserver that predates kinds, which is Linux. */
+    val kind: String? = null,
+    /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
+    val profile: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
+    val isAndroid: Boolean get() = kind == "ANDROID"
+    val isWindows: Boolean get() = kind == "WINDOWS"
+    /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
+    val isEphemeral: Boolean get() = isAndroid || isWindows
 }
 
 /** One lifecycle event from `GET /api/sandboxes/:id/history`. */
@@ -119,7 +127,7 @@ object AccountSandboxes {
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     const val ENABLE_TITLE = "Enable sandboxes"
     const val ENABLE_DESCRIPTION =
-        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded."
+        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs."
     const val THIS_MONTH_FALLBACK = "This month"
     const val CORE_HOURS_UNIT = "core-hours"
     const val BY_DAY_TITLE = "By day"
@@ -137,6 +145,8 @@ object AccountSandboxes {
     const val STOP_TITLE = "Stop this sandbox?"
     const val STOP_DESCRIPTION =
         "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
+    const val ANDROID_STOP_COPY = "The Android device and its data are discarded. It cannot be woken."
+    const val WINDOWS_STOP_COPY = "Stopping this Windows sandbox deletes its files and installed programs."
     const val STOP_CONFIRM = "Stop"
     const val TURN_OFF_CONFIRM = "Turn off"
     const val HISTORY_BUTTON = "History"
@@ -244,10 +254,28 @@ object AccountSandboxes {
         return digest?.let { "$image @$it" } ?: image
     }
 
+    /** "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
+     *  (web `machineLabel`). Null for Linux, and for a payload from before kinds, which is Linux. */
+    fun machineLabel(row: AccountSandbox): String? {
+        val name = when (row.kind) {
+            "WINDOWS" -> "Windows"
+            "ANDROID" -> "Android"
+            else -> return null
+        }
+        return row.profile?.takeIf { it.isNotEmpty() }?.let { "$name · $it" } ?: name
+    }
+
+    /** What Stop's question in Settings says it does (web `BillRow`). */
+    fun stopDescription(row: AccountSandbox): String = when (row.kind) {
+        "WINDOWS" -> "It stops adding core-hours. $WINDOWS_STOP_COPY"
+        "ANDROID" -> "It stops adding core-hours. $ANDROID_STOP_COPY"
+        else -> STOP_DESCRIPTION
+    }
+
     fun billName(row: AccountSandbox, zone: ZoneId = ZoneId.systemDefault()): String {
         purposeLine(row)?.let { return it }
         val day = parseInstant(row.createdAt)?.let { MONTH_DAY.format(it.atZone(zone)) }.orEmpty()
-        return "${imageParts(row).first}, made $day"
+        return "${machineLabel(row) ?: imageParts(row).first}, made $day"
     }
 
     fun diskLine(row: AccountSandbox): String {
@@ -262,10 +290,23 @@ object AccountSandboxes {
         return "$size of $total"
     }
 
-    fun accountDiskLine(row: AccountSandbox): String =
-        if (row.deleted) "${row.diskGiB} GB disk" else diskLine(row)
+    /** The disk as Settings says it; null for an Android or Windows machine, which keeps none. */
+    fun accountDiskLine(row: AccountSandbox): String? = when {
+        row.isEphemeral -> null
+        row.deleted -> "${row.diskGiB} GB disk"
+        else -> diskLine(row)
+    }
 
     fun stateLine(row: AccountSandbox): String {
+        if (row.isAndroid && row.state == "PURGED") {
+            return row.stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · Device discarded" } ?: "Device discarded"
+        }
+        if (row.isWindows && row.state == "PURGED") {
+            return row.stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · Files deleted" } ?: "Stopped · Files deleted"
+        }
+        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // (docs/windows-sandbox-design.md §D2).
+        if (row.isEphemeral && row.state == "STOPPING" && row.stopReason == null) return "Resetting"
         val word = STATE_WORDS[row.state] ?: row.state
         if (row.state == "STOPPED" && row.stopReason != null) {
             return "$word: ${STOP_WORDS[row.stopReason] ?: row.stopReason}"
@@ -292,7 +333,7 @@ object AccountSandboxes {
             val m = minutes % 60
             return if (h > 0) "${h}h ${m}m left" else "${m}m left"
         }
-        if (row.state == "STOPPED" && row.purgeAt != null) {
+        if (!row.isEphemeral && row.state == "STOPPED" && row.purgeAt != null) {
             val at = parseInstant(row.purgeAt) ?: return null
             return "Disk kept until ${DAY.format(at.atZone(zone))}"
         }
@@ -310,6 +351,7 @@ object AccountSandboxes {
     fun deletedLine(row: AccountSandbox, zone: ZoneId = ZoneId.systemDefault()): String? {
         if (!row.deleted) return null
         val on = row.purgedAt?.let(::parseInstant)?.let { " on ${DAY.format(it.atZone(zone))}" }.orEmpty()
+        if (row.isEphemeral) return "${stateLine(row)}$on"
         val reason = row.purgeReason?.let { ": ${PURGE_WORDS[it] ?: it}" }.orEmpty()
         return "Deleted$on$reason"
     }
@@ -385,7 +427,8 @@ object AccountSandboxes {
     fun sandboxSizeLine(row: AccountSandbox): String {
         val cores = row.cpuMillis / 1000.0
         val memGB = row.memoryMiB / 1024.0
-        return "${formatOneDecimal(cores)} ${if (cores == 1.0) "core" else "cores"} · ${formatOneDecimal(memGB)} GB · ${row.diskGiB} GB disk"
+        val disk = if (row.isEphemeral) "" else " · ${row.diskGiB} GB disk"
+        return "${formatOneDecimal(cores)} ${if (cores == 1.0) "core" else "cores"} · ${formatOneDecimal(memGB)} GB$disk"
     }
 
     /** Requested CPU/memory and disk reading for a running/seeding sandbox row (web `sandboxResourceStrip`). */
@@ -412,15 +455,24 @@ object AccountSandboxes {
 
     data class ConfirmQuestion(val title: String, val description: String)
 
-    fun turnOffQuestion(running: Int): ConfirmQuestion {
-        val stops = when (running) {
-            0 -> "No sandbox is running."
-            1 -> "1 running sandbox will stop. It keeps its disk for 30 days."
+    /** The question the switch asks before it turns sandboxes off: how many stop, and what is kept (web `turnOffQuestion`). */
+    fun turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0): ConfirmQuestion {
+        val discarded = android + windows
+        val stops = when {
+            discarded > 0 -> listOfNotNull(
+                "${if (running == 1) "1 sandbox" else "$running sandboxes"} will stop.",
+                "Android devices are discarded.".takeIf { android > 0 },
+                "Windows sandboxes are discarded with their files and installed programs.".takeIf { windows > 0 },
+                "Linux disks are kept for 30 days.".takeIf { running > discarded },
+            ).joinToString(" ")
+            running == 0 -> "No sandbox is running."
+            running == 1 -> "1 running sandbox will stop. It keeps its disk for 30 days."
             else -> "$running running sandboxes will stop. Each keeps its disk for 30 days."
         }
+        val actions = if (discarded > 0) "create a sandbox or wake a Linux sandbox" else "create or wake a sandbox"
         return ConfirmQuestion(
             title = "Turn sandboxes off?",
-            description = "$stops Agents cannot create or wake a sandbox until you turn this on again.",
+            description = "$stops Agents cannot $actions until you turn this on again.",
         )
     }
 
@@ -502,6 +554,8 @@ object AccountSandboxes {
         queuePosition = row.int("queuePosition"),
         queuedAt = row.str("queuedAt"),
         queueEndsAt = row.str("queueEndsAt"),
+        kind = row.str("kind"),
+        profile = row.str("profile"),
     )
 
     fun decodeSandboxes(element: JsonElement): List<AccountSandbox> =

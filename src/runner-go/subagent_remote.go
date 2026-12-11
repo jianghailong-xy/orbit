@@ -1059,23 +1059,74 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	stopped := task.stopReason != ""
 	remoteSubagents.mu.Unlock()
 	var res ExecResult
-	if !stopped && ctx.Err() == nil {
-		where := "in a worktree of"
-		if claim.InPlace {
-			where = "read-only in"
-		}
+	limit, limitNote := "", ""
+	isResume := claim.ResumeOf != ""
+	spent := 0.0
+	where := "in a worktree of"
+	if claim.InPlace {
+		where = "read-only in"
+	}
+	for attempt := 1; !stopped && ctx.Err() == nil; attempt++ {
 		logln(fmt.Sprintf("remote SubAgent %s — running %s %s %s", claim.RunID, engine, where, workDir))
 		var conversation string
 		res, conversation, err = runChild(withSubagentApprovals(ctx, claim.RunID), subagentChild{
 			t: t, parent: parent, exec: childExec, def: def, runID: claim.RunID, engineSession: rec.EngineSession,
-			resume: claim.ResumeOf != "", cwd: cwd, scratch: scratch, stateDir: rec.StateDir, prompt: prompt,
+			resume: isResume, cwd: cwd, scratch: scratch, stateDir: rec.StateDir, prompt: prompt,
 			emit: relay.add, spawned: spawned,
 		})
+		spent += res.CostUsd
 		if conversation != "" && conversation != rec.EngineSession {
 			// The conversation the engine opened, which a resume continues.
 			rec.EngineSession = conversation
 			_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
 		}
+		remoteSubagents.mu.Lock()
+		stopping := task.stopReason != ""
+		remoteSubagents.mu.Unlock()
+		if ctx.Err() != nil || stopping {
+			break
+		}
+		var limited bool
+		if limit, limited = subagentLimitFailure(res, err); !limited {
+			break
+		}
+		if (isSubagentLoginFailure(limit) || (res.Failure != nil && res.Failure.Kind == failureCredentialRefused)) &&
+			!hasInjectedCredentials(engine, childExec.Env) {
+			noteEngineSignedOut()
+		}
+		if isResume {
+			break
+		}
+		next, ferr := nextRemoteSubagentCandidate(t, claim.RunID, limit, res, def)
+		if ferr != nil {
+			if !isTransportHTTPStatus(ferr, http.StatusNotFound) {
+				limitNote = "It was not moved to another candidate: " + ferr.Error()
+			}
+			break
+		}
+		nextEngine := subagentEngine(next.Exec, parent)
+		nextRunChild, ok := subagentChildRunners[nextEngine]
+		if !ok {
+			err = fmt.Errorf("SubAgents cannot run on the %s engine on this runner.", nextEngine)
+			limit, limitNote = "", ""
+			break
+		}
+		// Reset scratch before the new engine starts so it never reads state from the failed attempt while
+		// keeping rec.StateDir == scratch for pruneRemoteSubagentDir.
+		_ = removeAllForce(scratch)
+		_ = os.MkdirAll(scratch, 0o700)
+		childExec, engine, runChild = next.Exec, nextEngine, nextRunChild
+		rec.Engine = engine
+		rec.EngineSession = ""
+		rec.StateDir = scratch
+		if engine == providerClaude {
+			if rec.EngineSession, err = randomUUID(); err != nil {
+				limit, limitNote = "", ""
+				break
+			}
+		}
+		_ = writeJSONFile(filepath.Join(dir, "run.json"), rec)
+		isResume, limit = false, ""
 	}
 	var changed []string
 	if !claim.InPlace {
@@ -1097,10 +1148,17 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		if result == "" {
 			result = "The SubAgent was stopped by its parent session."
 		}
+	case limit != "":
+		status = subagentStatusFailed
+		if limitNote != "" {
+			result = strings.TrimSpace(limit + "\n" + limitNote)
+		} else {
+			result = limit
+		}
 	case err != nil:
 		status = subagentStatusFailed
 		result = strings.TrimSpace("The SubAgent failed: " + err.Error() + "\n" + result)
-	case res.Status != stSucceeded || isAPIError(result) || isAuthError(result):
+	case res.Status != stSucceeded || isAPIError(result) || isSubagentLoginFailure(result):
 		status = subagentStatusFailed
 		if result == "" {
 			result = "The SubAgent failed: " + firstNonEmpty(res.ErrorMsg, res.Subtype, "no result")
@@ -1112,9 +1170,9 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	// spawnClaude makes the parent session's uploads dir; on this machine nothing else uses it.
 	_ = os.Remove(uploadsDir(claim.SessionID))
 	if status != subagentStatusFailed {
-		return status, result, res.CostUsd, res.Usage, nil
+		return status, result, spent, res.Usage, nil
 	}
-	return status, result, res.CostUsd, res.Usage, &res
+	return status, result, spent, res.Usage, &res
 }
 
 // addRemoteSubagentTree makes the temporary detached worktree of workDir at its own HEAD, leaving out what the

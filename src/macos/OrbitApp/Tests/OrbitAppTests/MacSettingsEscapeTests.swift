@@ -10,6 +10,14 @@ final class MacSettingsEscapeTests: XCTestCase {
         override var isVisible: Bool { visibleOverride }
     }
 
+    private final class FlippedView: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    private final class NonFlippedView: NSView {
+        override var isFlipped: Bool { false }
+    }
+
     private func makeWindow() -> NSWindow {
         _ = NSApplication.shared
         let window = NSWindow(
@@ -193,5 +201,67 @@ final class MacSettingsEscapeTests: XCTestCase {
         XCTAssertTrue(handled)
         XCTAssertTrue(closed)
         XCTAssertFalse(window.isVisible)
+    }
+
+    func testScrollPositionRoundTripWithTopContentInsetAndClamping() {
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 500))
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 44, left: 0, bottom: 0, right: 0)
+        let doc = FlippedView(frame: NSRect(x: 0, y: 0, width: 320, height: 2000))
+        scrollView.documentView = doc
+
+        // Start at top (origin.y == -44 because of the 44pt top header inset).
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -44))
+        XCTAssertEqual(MacScrollPositionLogic.offsetFromTop(in: scrollView), 0, accuracy: 0.5)
+
+        // Scroll down 620pt below top, read offset, reset to top (simulating remount), and restore.
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -44 + 620))
+        let saved = MacScrollPositionLogic.offsetFromTop(in: scrollView)
+        XCTAssertEqual(saved, 620, accuracy: 0.5)
+
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -44))
+        XCTAssertTrue(MacScrollPositionLogic.restoreOffsetFromTop(saved, in: scrollView))
+        XCTAssertEqual(MacScrollPositionLogic.offsetFromTop(in: scrollView), 620, accuracy: 0.5)
+        XCTAssertEqual(scrollView.contentView.bounds.origin.y, 576, accuracy: 0.5)
+
+        // If the document is shorter than the saved offset, restore clamps cleanly to max scrollable.
+        doc.frame = NSRect(x: 0, y: 0, width: 320, height: 600)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -44))
+        XCTAssertFalse(MacScrollPositionLogic.restoreOffsetFromTop(620, in: scrollView))
+        // maxScrollable = 600 + 44 - 500 = 144 -> origin.y = -44 + 144 = 100.
+        XCTAssertEqual(MacScrollPositionLogic.offsetFromTop(in: scrollView), 144, accuracy: 0.5)
+        XCTAssertEqual(scrollView.contentView.bounds.origin.y, 100, accuracy: 0.5)
+    }
+
+    func testScrollPositionRoundTripForNonFlippedDocumentView() {
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 400))
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 20, left: 0, bottom: 0, right: 0)
+        scrollView.documentView = NonFlippedView(frame: NSRect(x: 0, y: 0, width: 320, height: 1200))
+
+        // Top origin for non-flipped = 1200 + 20 - 400 = 820.
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: 820))
+        XCTAssertEqual(MacScrollPositionLogic.offsetFromTop(in: scrollView), 0, accuracy: 0.5)
+
+        XCTAssertTrue(MacScrollPositionLogic.restoreOffsetFromTop(300, in: scrollView))
+        XCTAssertEqual(scrollView.contentView.bounds.origin.y, 520, accuracy: 0.5)
+        XCTAssertEqual(MacScrollPositionLogic.offsetFromTop(in: scrollView), 300, accuracy: 0.5)
+    }
+
+    func testScrollPositionStoreRestoresUnlessSelectionChangedExternally() {
+        let store = MacScrollPositionStore()
+        let key = "sessions|ws-1|open|"
+
+        // Zero offset at top does not schedule a restore.
+        store.save(offsetFromTop: 0, selectionToken: "s1", for: key)
+        XCTAssertNil(store.offsetToRestore(for: key, currentSelectionToken: "s1"))
+
+        // Non-zero offset restores when returning to the same selection (e.g. Esc from Settings).
+        store.save(offsetFromTop: 480, selectionToken: "s1", for: key)
+        XCTAssertEqual(store.offsetToRestore(for: key, currentSelectionToken: "s1"), 480)
+        XCTAssertEqual(store.offsetToRestore(for: key, currentSelectionToken: nil), 480)
+
+        // External selection change (e.g. jumping to another session via ⌘K) skips stale restore.
+        XCTAssertNil(store.offsetToRestore(for: key, currentSelectionToken: "s99"))
     }
 }

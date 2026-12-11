@@ -332,6 +332,76 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertTrue(AccountSandboxes.stateLine(purgedAndroid).contains("Device discarded"))
     }
 
+    /// Windows sandboxes in Settings as a real apiserver answered them (sandboxWindowsPayloads.json), read as the web's
+    /// `sandboxRows.ts` reads them (W7) and as the owner approved for the natives (W10 board).
+    func testWindowsRowsReadAsWeb() throws {
+        struct Scene: Decodable {
+            struct Page: Decodable { let items: [AccountSandbox] }
+            let active, all: Page
+        }
+        struct Capture: Decodable { let runningAndQueued, resettingAndStopping: Scene }
+        let data = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxWindowsPayloads.json"))
+        let cap = try JSONDecoder().decode(Capture.self, from: data)
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let all = cap.runningAndQueued.all.items
+        XCTAssertEqual(all.count, 4)
+        for row in all {
+            XCTAssertTrue(row.isWindows)
+            XCTAssertTrue(row.isEphemeral)
+            XCTAssertEqual(AccountSandboxes.machineLabel(row), "Windows · win11-dev")
+            XCTAssertNil(AccountSandboxes.accountDiskLine(row))
+            XCTAssertEqual(AccountSandboxes.sandboxSizeLine(row), "2 cores · 8 GB")
+        }
+        let running = try XCTUnwrap(all.first { $0.state == "RUNNING" })
+        XCTAssertEqual(AccountSandboxes.stateLine(running), "Running")
+        XCTAssertEqual(AccountSandboxes.stopDescription(for: running),
+                       "It stops adding core-hours. Stopping this Windows sandbox deletes its files and installed programs.")
+        let queued = try XCTUnwrap(all.first { $0.state == "QUEUED" })
+        XCTAssertEqual(AccountSandboxes.queuedPlaceLine(queued), "Queued · position 2")
+        XCTAssertTrue(AccountSandboxes.queuedLine(queued, timeZone: utc).hasPrefix("Queued: waiting for room since "))
+        let purged = all.filter(\.deleted)
+        XCTAssertEqual(purged.map { AccountSandboxes.stateLine($0) }.sorted(),
+                       ["Stopped: its time ran out · Files deleted", "Stopped: stopped by you · Files deleted"])
+        for row in purged {
+            XCTAssertNil(AccountSandboxes.timeLine(row, now: .now), "nothing is kept, so nothing says until when")
+            let line = try XCTUnwrap(AccountSandboxes.deletedLine(row, timeZone: utc))
+            XCTAssertTrue(line.hasPrefix(AccountSandboxes.stateLine(row) + " on "), line)
+        }
+        XCTAssertEqual(AccountSandboxes.stateLine(AccountSandbox(id: "w", kind: "WINDOWS", state: "PURGED", imageRef: "win11",
+                                                                 cpuMillis: 2000, diskGiB: 0, createdAt: "")),
+                       "Stopped · Files deleted")
+
+        let later = cap.resettingAndStopping.active.items
+        let resetting = try XCTUnwrap(later.first { $0.state == "STOPPING" && $0.stopReason == nil })
+        let stopping = try XCTUnwrap(later.first { $0.state == "STOPPING" && $0.stopReason != nil })
+        XCTAssertEqual(AccountSandboxes.stateLine(resetting), "Resetting")
+        XCTAssertEqual(AccountSandboxes.stateLine(stopping), "Stopping")
+        // An Android device's reset reads the same (web W7).
+        XCTAssertEqual(AccountSandboxes.stateLine(AccountSandbox(id: "a", kind: "ANDROID", state: "STOPPING",
+                                                                 imageRef: "android", cpuMillis: 2000, diskGiB: 0,
+                                                                 createdAt: "")), "Resetting")
+
+        // Turning sandboxes off, word for word with web `turnOffQuestion`.
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 1, windows: 1).description,
+                       "1 sandbox will stop. Windows sandboxes are discarded with their files and installed programs. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 3, android: 1, windows: 1).description,
+                       "3 sandboxes will stop. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs. Linux disks are kept for 30 days. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
+        let rows = try read("src/web/src/lib/sandboxRows.ts")
+        XCTAssertTrue(rows.contains("windows > 0 && 'Windows sandboxes are discarded with their files and installed programs.',"))
+        XCTAssertTrue(rows.contains("export const WINDOWS_STOP_COPY = '\(AccountSandboxes.windowsStopCopy)';"))
+
+        // The switch's description: the owner's choice (W10 Q1), the same words as web's settingsIndex.ts.
+        XCTAssertEqual(AccountSandboxes.enableDescription,
+                       "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")
+
+        // Both Settings pages count Android and Windows apart when they ask.
+        for page in ["SettingsMacSandboxesPage.swift", "SandboxesSettingsView.swift"] {
+            let view = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/" + page)
+            XCTAssertTrue(view.contains("windows: stopping.filter(\\.isWindows).count)"), page)
+            XCTAssertTrue(view.contains("Text(AccountSandboxes.stopDescription(for: row))"), page)
+        }
+    }
+
     func testAPIClientAccountSandboxesPageRoute() async throws {
         let androidData = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxAndroidPayloads.json"))
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: androidData) as? [String: Any])

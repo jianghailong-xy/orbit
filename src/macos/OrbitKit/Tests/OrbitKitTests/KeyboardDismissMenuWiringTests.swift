@@ -76,5 +76,17 @@ final class KeyboardDismissMenuWiringTests: XCTestCase {
 
         let addMenu = try slice(composer, from: "private var addMenu: some View {", to: "\n    }")
         XCTAssertTrue(addMenu.contains(".keepsKeyboardOpen()"))
+        XCTAssertTrue(addMenu.contains(".popover(isPresented: $showAddMenu, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom)"))
+        XCTAssertTrue(addMenu.contains(".presentationCompactAdaptation(.popover)"))
+    }
+
+    func testAddMenuPopoverDefersModalPickersUntilDismissed() throws {
+        let composer = code(try source("Views/ComposerView.swift"))
+        let popover = try slice(composer, from: "private var addMenuPopover: some View {", to: "private func addMenuRowButton")
+        XCTAssertTrue(popover.contains(".onDisappear"))
+        XCTAssertTrue(popover.contains("pendingAddMenuAction"))
+        let trigger = try slice(composer, from: "private func triggerAddMenuAction", to: "#endif")
+        XCTAssertTrue(trigger.contains("case .file, .image, .drive:"))
+        XCTAssertTrue(trigger.contains("pendingAddMenuAction = kind"))
     }
 }
