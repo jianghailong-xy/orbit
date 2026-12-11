@@ -592,11 +592,9 @@ export function cardSide(card: HTMLElement | null): CardSide | null {
   const view = scroller.getBoundingClientRect();
   if (view.height <= 0) return null;
   const box = card.getBoundingClientRect();
-  const topInset = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
-  const viewTop = view.top + topInset;
-  const shown = Math.min(box.bottom, view.bottom) - Math.max(box.top, viewTop);
+  const shown = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
   if (shown >= Math.min(ON_SCREEN_MIN_PX, box.height / 2)) return 'here';
-  return box.top < viewTop ? 'above' : 'below';
+  return box.top < view.top ? 'above' : 'below';
 }
 
 /** `cardSide` of the card `locate` finds, kept current as the reader scrolls and the page moves. */

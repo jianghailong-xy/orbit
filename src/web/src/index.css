@@ -5272,52 +5272,13 @@ button.toast--pill:focus-visible {
   }
 }
 /* docs/mocks/session-header-compact: a wide window's session header is one short row with no rule
-   under it. Where the conversation scroller sits directly under it, the transcript passes behind a
-   frosted glass header (blurred + high-opacity page tint so the title stays crisp) that feathers out
-   over a 20px soft fade below the row; the top padding keeps the opening of the conversation clear
-   of it, and the scrollbar track starts beneath it. A phone keeps its ruled header (the mobile block
-   further down). */
+   under it; the conversation fades out as it scrolls up to it, the way it fades into the composer.
+   The top padding is the fade's room, so at the top of the conversation nothing sits in it. A phone
+   keeps its ruled header (the mobile block further down). */
 @media (min-width: 961px) {
-  .workspace-view {
-    --session-header-glass-h: 50px;
-    --session-header-glass-fade: 20px;
-  }
   .workspace-header {
     padding-bottom: 4px;
     border-bottom: 0;
-  }
-  .workspace-header:has(+ .workspace-scroll-wrap) {
-    position: relative;
-    z-index: 3;
-  }
-  .workspace-header:has(+ .workspace-scroll-wrap)::before {
-    content: '';
-    position: absolute;
-    inset: -16px calc(-1 * var(--pane-gutter)) calc(-1 * var(--session-header-glass-fade));
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--bg-base) 92%, transparent) 0%,
-      color-mix(in srgb, var(--bg-base) 82%, transparent) calc(100% - var(--session-header-glass-fade)),
-      color-mix(in srgb, var(--bg-base) 0%, transparent) 100%
-    );
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
-    backdrop-filter: blur(16px) saturate(160%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--session-header-glass-fade)), transparent);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--session-header-glass-fade)), transparent);
-  }
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .workspace-header:has(+ .workspace-scroll-wrap)::before {
-      background: linear-gradient(
-        to bottom,
-        var(--bg-base) 0%,
-        var(--bg-base) calc(100% - var(--session-header-glass-fade)),
-        transparent 100%
-      );
-      -webkit-mask-image: none;
-      mask-image: none;
-    }
   }
   /* 17px: a heading above the 14px conversation, not its first line (docs/mocks/session-title-size B). */
   .workspace-name {
@@ -5327,45 +5288,12 @@ button.toast--pill:focus-visible {
     padding-top: 16px;
     mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent);
   }
-  .workspace-header + .workspace-scroll-wrap {
-    margin-top: calc(-1 * var(--session-header-glass-h));
-  }
-  .workspace-header + .workspace-scroll-wrap > .workspace-sessions {
-    padding-top: calc(var(--session-header-glass-h) + 16px);
-    scroll-padding-top: var(--session-header-glass-h);
-    mask-image: linear-gradient(
-      to bottom,
-      transparent 0,
-      rgba(0, 0, 0, 0.55) 18px,
-      #000 44px,
-      #000 calc(100% - 20px),
-      transparent
-    );
-  }
-  .workspace-header + .workspace-scroll-wrap > .workspace-sessions::-webkit-scrollbar-track {
-    margin-top: var(--session-header-glass-h);
-  }
-  .workspace-header + .workspace-scroll-wrap > .find-bar {
-    top: calc(var(--session-header-glass-h) + 12px);
-  }
 }
 @media (min-width: 961px) and (hover: hover) and (pointer: fine) {
   @supports selector(::-webkit-scrollbar) {
     .workspace-scroll-wrap > .workspace-sessions {
       mask-image:
         linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent),
-        linear-gradient(#000, #000);
-    }
-    .workspace-header + .workspace-scroll-wrap > .workspace-sessions {
-      mask-image:
-        linear-gradient(
-          to bottom,
-          transparent 0,
-          rgba(0, 0, 0, 0.55) 18px,
-          #000 44px,
-          #000 calc(100% - 20px),
-          transparent
-        ),
         linear-gradient(#000, #000);
     }
   }
@@ -33530,7 +33458,6 @@ td > .routing-report-tier + .model-routing-flag {
     border-left: 0;
     border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
     box-shadow: var(--panel-shadow);
-    overflow: clip;
   }
   /* A machine with no workspace shows the conversation pane alone. */
   .app-shell .workspace-split > .workspace-view:first-child {

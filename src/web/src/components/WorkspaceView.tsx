@@ -6216,8 +6216,7 @@ export function WorkspaceView({
     setOffTop(top > 0);
     // Near the top with older history still on the server → pull in the next page.
     if (top < LOAD_OLDER_AT) loadOlder();
-    const topInset = parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
-    const topY = el.getBoundingClientRect().top + topInset;
+    const topY = el.getBoundingClientRect().top;
     setOpenItemsAbove(
       Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
@@ -7377,10 +7376,7 @@ export function WorkspaceView({
     setWaitingReveal(null);
     atBottomRef.current = false;
     setAtBottom(false);
-    holdLanding(
-      card,
-      (view, box, scroller) => box.top - view.top - (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0) - WAITING_CARD_GAP,
-    );
+    holdLanding(card, (view, box) => box.top - view.top - WAITING_CARD_GAP);
     keepLanding();
   }, [waitingReveal, selectedId, seeding, eventsSessionId, transcriptEvents, transcriptInserts, approvals, holdLanding, keepLanding]);
   // A request to open at a waiting card that never found one lapses rather than standing.
