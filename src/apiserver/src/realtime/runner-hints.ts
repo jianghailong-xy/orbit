@@ -7,6 +7,13 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { readRunnerLink, runnerLinkSettings } from '../runner-api/runner-link-token';
 import { normalizeToolOutputEvent } from '../runner-api/tool-output';
 import { relayPeers, type RelayPeers } from '../runners/relay-peers';
+import {
+  countNatsHintDropped,
+  countNatsHintPublished,
+  countNatsReconnect,
+  enableRunnerHintsMetrics,
+  setNatsConnected,
+} from './runner-hints-metrics';
 
 /**
  * Hints for the runner link (docs/runner-link-design.md §5.5, §6.3). Each of the three wake signals is also
@@ -324,6 +331,7 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     if (!this.url) return;
     this.bus = this.openBus(this.url, this.log);
+    enableRunnerHintsMetrics(this.bus.up);
     this.peers?.connect(this.bus, this.instanceId, (runnerId) => this.commands(runnerId));
     this.dropReport = setInterval(() => this.reportDrops(), DROP_REPORT_MS);
     this.dropReport.unref?.();
@@ -532,6 +540,7 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
     try {
       bus.publish(runnerHintSubject(runnerId), runnerHintMessage(hint), headers);
       this.published += 1;
+      countNatsHintPublished();
     } catch {
       this.drop();
     }
@@ -540,6 +549,7 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
   private drop(): void {
     this.dropped += 1;
     this.droppedSinceReport += 1;
+    countNatsHintDropped();
   }
 
   /** The runner a session is assigned to, remembered for ttlMs (default SESSION_RUNNER_TTL_MS). */
@@ -592,6 +602,7 @@ class NatsHintBus implements HintBus {
   private redial?: ReturnType<typeof setTimeout>;
   private stopped = false;
   private failing = false;
+  private hadConnected = false;
   private readonly subs = new Map<number, SubEntry>();
   private nextSub = 0;
 
@@ -644,6 +655,7 @@ class NatsHintBus implements HintBus {
     const wasUp = this.up;
     this.stopped = true;
     this.up = false;
+    setNatsConnected(false);
     if (this.redial) clearTimeout(this.redial);
     const nc = this.nc;
     this.nc = undefined;
@@ -708,6 +720,9 @@ class NatsHintBus implements HintBus {
     this.nc = nc;
     this.up = true;
     this.failing = false;
+    setNatsConnected(true);
+    if (this.hadConnected) countNatsReconnect();
+    this.hadConnected = true;
     for (const entry of this.subs.values()) this.attach(nc, entry);
     this.log.log(`connected to NATS at ${nc.getServer()}`);
     void this.follow(nc);
@@ -715,6 +730,7 @@ class NatsHintBus implements HintBus {
       if (this.nc !== nc) return;
       this.nc = undefined;
       this.up = false;
+      setNatsConnected(false);
       for (const entry of this.subs.values()) entry.sub = undefined;
       if (this.stopped) return;
       this.log.warn(`the NATS connection closed${error ? ` (${error.message})` : ''}; dialing again`);
@@ -728,9 +744,12 @@ class NatsHintBus implements HintBus {
       if (this.nc !== nc) return;
       if (status.type === 'disconnect') {
         this.up = false;
+        setNatsConnected(false);
         this.log.warn(`disconnected from NATS at ${status.server}; reconnecting, and runner link hints are dropped meanwhile`);
       } else if (status.type === 'reconnect') {
         this.up = true;
+        setNatsConnected(true);
+        countNatsReconnect();
         this.log.log(`reconnected to NATS at ${status.server}`);
       }
     }
