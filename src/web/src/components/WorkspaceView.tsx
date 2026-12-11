@@ -587,7 +587,7 @@ import { machineOs } from '../lib/machineOs';
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
 import { ShareModal } from './ShareModal';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
-import { HtmlFilePanel } from './HtmlFileView';
+import { SessionRightColumn } from './SessionRightColumn';
 import type { Runner } from './TasksSidePanel';
 import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
@@ -12720,7 +12720,8 @@ export function WorkspaceView({
   ) : null;
 
   return (
-    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
+    <div ref={setSplitEl} className={`workspace-split panel-row${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
+      <div className="workspace-main panel">
       {/* A machine's setup / add-workspace page has no sessions to list: it is the card alone. */}
       {!setupCardPage && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
@@ -14383,79 +14384,46 @@ export function WorkspaceView({
         )}
       </div>}
       </div>
-      {htmlColumnShown && htmlFile && (
-        <>
-          {!htmlColumnCrowds && !htmlExpanded && (
-            <PanelResizer
-              {...htmlHandle}
-              aria-label="Resize HTML preview"
-              className={`session-resizer${htmlResizing ? ' resizing' : ''}`}
-            />
-          )}
-          {/* An HTML file a reply linked (docs/mocks/html-preview-panel): the project column's card, in its slot.
-              Over the project page it reads "‹ project", which closes the file and the page comes back; ✕ closes both. */}
-          <aside
-            className={`session-col session-project-column session-html-column${htmlColumnCrowds && !htmlExpanded ? ' session-project-column-over' : ''}${htmlExpanded ? ' is-expanded' : ''}`}
-            style={htmlExpanded ? undefined : { width: htmlWidthShown }}
-            aria-label={htmlFile.name}>
-            <HtmlFilePanel
-              file={htmlFile}
-              back={projectColumnOpen && columnProjectId ? { label: pageProjectTitle, onBack: closeHtmlFile } : null}
-              onClose={() => {
-                closeHtmlFile();
-                if (projectColumnOpen && columnProjectId) foldProjectColumn(true);
-              }}
-              expanded={htmlExpanded}
-              onExpandedChange={setHtmlExpanded}
-            />
-          </aside>
-        </>
-      )}
-      {settingsColumnShown && settingsProps && !htmlColumnShown && (
-        <>
-          {!settingsColumnCrowds && (
-            <PanelResizer
-              {...settingsHandle}
-              aria-label="Resize settings column"
-              className={`session-resizer${settingsResizing ? ' resizing' : ''}`}
-            />
-          )}
-          <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
-        </>
-      )}
-      {projectColumnOpen && columnProjectId && !settingsColumnShown && !htmlColumnShown && (
-        <>
-          {!projectColumnOnDemand && (
-            <PanelResizer
-              {...projectHandle}
-              aria-label="Resize project column"
-              className={`session-resizer${projectResizing ? ' resizing' : ''}`}
-            />
-          )}
-          {/* The project's sessions page, moved beside the conversation as it is (owner 2026-11-11,
-              docs/mocks/project-sessions-column board 2): the row of the open conversation is the
-              selected one, and ✕ folds the column (the button in the title bar brings it back). */}
-          <aside className={`session-col session-project-column${projectColumnOnDemand ? ' session-project-column-over' : ''}`}
-            style={{ width: projectColWidth }}
-            aria-label={taskColumnShown ? undefined : PROJECT_COLUMN_COPY.label}>
-            {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
-                portals into it): the column stays, its width and its divider with it, and its head leads back. */}
-            {taskColumnShown ? <div className="session-project-task-host" ref={setTaskHost} /> : (
-              <>
-                {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
-                <div className="workspace-sessions session-col-list autohide-scrollbar">
-                  {projectPageItems(columnProjectId)}
-                  {loadingProjectSessions && (
-                    <div className="session-list-more">
-                      <Spinner size="small" />
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </aside>
-        </>
-      )}
+      </div>
+      <SessionRightColumn
+        html={{
+          shown: htmlColumnShown,
+          file: htmlFile,
+          crowds: htmlColumnCrowds,
+          expanded: htmlExpanded,
+          onExpandedChange: setHtmlExpanded,
+          width: htmlWidthShown,
+          resizing: htmlResizing,
+          handleProps: htmlHandle,
+          back: projectColumnOpen && columnProjectId ? { label: pageProjectTitle, onBack: closeHtmlFile } : null,
+          onClose: () => {
+            closeHtmlFile();
+            if (projectColumnOpen && columnProjectId) foldProjectColumn(true);
+          },
+        }}
+        settings={{
+          shown: settingsColumnShown,
+          props: settingsProps,
+          width: settingsColWidth,
+          resizing: settingsResizing,
+          handleProps: settingsHandle,
+          crowds: settingsColumnCrowds,
+        }}
+        project={{
+          open: projectColumnOpen,
+          projectId: columnProjectId,
+          onDemand: projectColumnOnDemand,
+          width: projectColWidth,
+          resizing: projectResizing,
+          handleProps: projectHandle,
+          taskColumnShown,
+          setTaskHost,
+          label: PROJECT_COLUMN_COPY.label,
+          renderHead: () => projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
+          renderItems: () => (columnProjectId ? projectPageItems(columnProjectId) : null),
+          loading: loadingProjectSessions,
+        }}
+      />
       {isMobile && (
         <ProjectSessionsSheet open={!!sheetProjectId && sheetProjectId === openProjectId}
           onClose={() => setSheetProjectId(null)} title={pageProjectTitle}>

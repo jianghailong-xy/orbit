@@ -44,6 +44,7 @@ vi.mock('../AppShell', async () => {
     ),
     DocView: ({ children }: { children: ReactNode }) => children,
     FlushView: ({ children }: { children: ReactNode }) => children,
+    BareView: ({ children }: { children: ReactNode }) => children,
   };
 });
 vi.mock('../../pages/TaskRoute', () => ({ TaskRoute: () => <p data-page="tasks">the task list</p> }));

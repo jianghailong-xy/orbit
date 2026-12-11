@@ -157,7 +157,7 @@ function AppFrame() {
   const { resolved } = useThemeMode();
   const toast = useToast();
   return <AppRoot><BrowserRouter>
-    <div className="app-shell"><main className="app-main"><div className="app-view app-view--doc">
+    <div className="app-shell"><main className="app-main"><div className="app-view app-view--doc panel">
       <h1>Orbit overlays in the app frame</h1><output data-testid="theme">{resolved}</output>
       <PageCard name="Card above the overlays" />
       <div className="overlays-fixture-actions">

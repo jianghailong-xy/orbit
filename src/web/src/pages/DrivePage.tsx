@@ -349,7 +349,7 @@ function DetailsPane({
   const detail = useQuery(driveEntryQuery(entry.id));
   const isFile = entry.kind === 'FILE';
   return (
-    <aside className={`files-pane${overlay ? ' is-over' : ''}${inViewer ? ' in-viewer' : ''}`} aria-label={`${entry.name} details`}>
+    <aside className={`files-pane${overlay ? ' is-over' : ''}${inViewer ? ' in-viewer' : ''}${!overlay && !inViewer ? ' panel' : ''}`} aria-label={`${entry.name} details`}>
       {overlay && (
         <button type="button" className="files-pane-close" aria-label="Close details" onClick={onClose}>
           <CloseOutlined />
@@ -1019,9 +1019,10 @@ function DriveBrowser() {
       const overlay = driveDetailsOverlay(chatOpen, windowWidth);
       return (
       <div
-        className={`files-page${overlay ? ' details-over' : ''}`}
+        className={`files-page panel-row${overlay ? ' details-over' : ''}`}
         style={!column.customized ? undefined : ({ '--files-side-w': `${column.width}px` } as CSSProperties)}
       >
+        <div className="files-main panel">
         <header className="files-head">
           <h1 className="files-title">
             {crumbs.length === 0 ? (
@@ -1316,14 +1317,14 @@ function DriveBrowser() {
               </div>
             )}
           </section>
-          {paneEntry && (
+          {paneEntry && overlay && (
             <DetailsPane
               entry={paneEntry}
               link={linkOf(paneEntry)}
               menu={moreButton(paneEntry, 'files-pane-more')}
               onShare={(moveToCurrent) => setDialog({ kind: 'share', entry: paneEntry, moveToCurrent })}
               onOpenFolder={openFolder}
-              overlay={overlay}
+              overlay
               onClose={() => {
                 setPicked([]);
                 select(null);
@@ -1331,6 +1332,21 @@ function DriveBrowser() {
             />
           )}
         </div>
+        </div>
+        {paneEntry && !overlay && (
+          <DetailsPane
+            entry={paneEntry}
+            link={linkOf(paneEntry)}
+            menu={moreButton(paneEntry, 'files-pane-more')}
+            onShare={(moveToCurrent) => setDialog({ kind: 'share', entry: paneEntry, moveToCurrent })}
+            onOpenFolder={openFolder}
+            overlay={false}
+            onClose={() => {
+              setPicked([]);
+              select(null);
+            }}
+          />
+        )}
         {viewed && (
           <DriveViewer
             files={viewables}
