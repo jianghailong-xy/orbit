@@ -299,15 +299,27 @@ func dshAutoRoutineEscalation(ask dshPermissionAsk, workspace string, extraRoots
 	if command == "" || firstString(input, "sandbox_permissions") == "" {
 		return false
 	}
-	cwd := workspace
-	if dir := firstString(input, "workdir"); dir != "" {
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(workspace, dir)
-		}
-		cwd = filepath.Clean(dir)
+	return routineShellCommandAllowed(command, firstString(input, "workdir"), workspace, extraRoots...)
+}
+
+// routineShellCommandAllowed is the shared unsandboxed Auto routine-command classifier used by
+// DSH escalations and non-sandboxed ACP engines (Cursor without sandbox, Grok, Antigravity).
+func routineShellCommandAllowed(command, cwd, workspace string, extraRoots ...string) bool {
+	command = strings.TrimSpace(command)
+	if command == "" || !filepath.IsAbs(workspace) {
+		return false
 	}
+	if cwd == "" {
+		cwd = workspace
+	} else {
+		if !filepath.IsAbs(cwd) {
+			cwd = filepath.Join(workspace, cwd)
+		}
+		cwd = filepath.Clean(cwd)
+	}
+	roots := append([]string{workspace}, nonEmptyStrings(extraRoots...)...)
 	allowed, decided := codexAutoApproval(codexApprovalRequest{}, map[string]interface{}{"command": command, "cwd": cwd},
-		codexAutoApprovalContext{workspaceRoots: append([]string{workspace}, nonEmptyStrings(extraRoots...)...)})
+		codexAutoApprovalContext{workspaceRoots: roots})
 	return allowed && decided && dshToolGateMatch(command) == "" && !dshContainerCommand.MatchString(command) &&
 		dshCommandStaysInWorkspace(command, cwd, workspace, extraRoots...)
 }
@@ -434,11 +446,12 @@ var (
 	dshHeredoc = regexp.MustCompile(`<<-?[ \t]*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
 	// A program that would run a here-document as code rather than read it as text.
 	dshHeredocInterpreter = regexp.MustCompile(`(?:^|[\s;|&(])(?:bash|sh|zsh|dash|ksh|eval|python[0-9.]*|node|perl|ruby|php)(?:\s[^;|&]*)?$`)
-	// cd with no directory, or back to the previous one: neither can be placed.
-	dshUnplacedCd = regexp.MustCompile(`(?:^|[\s;|&(])cd(?:\s+-)?\s*(?:$|[;|&)\n])`)
 	// A message git commit, merge or tag is given with -m, quoted so that nothing in it runs:
 	// single quotes, or double quotes with no $ and no backquote. It is text, such as "A / B".
 	dshGitMessage = regexp.MustCompile(`\bgit\b[^;|&\n]*?\s(?:commit|merge|tag)\b[^;|&\n]*?\s(?:-m|--message)(?:=|\s+)('[^']*'|"(?:[^"\\$` + "`" + `]|\\.)*")`)
+
+	// Overridable in tests so Orbit CLI checks work independently of the test binary's own path.
+	dshOrbitCLIExecutable = orbitCLIExecutable
 )
 
 // dshWritableRoots is what a workspace-write dsh session may write: its workspace, the platform
@@ -461,24 +474,943 @@ func dshWritableRoots(workspace string) []string {
 	return []string{workspace, "/tmp", os.TempDir(), runnerCacheRoot()}
 }
 
-// dshCommandStaysInWorkspace reads every word of a command line that could name a path — commit
-// messages excepted, here-documents fed to a non-interpreter and quoted -m text, as both are data
-// — and requires each to be in dshWritableRoots. It is not a shell parser: a word it cannot place
-// (a HOME path, an unknown variable, a .. that leaves) fails the command, so a misreading can only
-// ever lead to a card.
+// dshCommandStaysInWorkspace parses a shell command line conservatively (tracking subshells, `cd`,
+// command substitutions, redirections, and safe static-quoted prose/regex/commit-message literals)
+// and requires every path-like token to stay inside dshWritableRoots + extraRoots. Unparseable syntax,
+// unmatched quotes/parens, unknown variables, or ambiguous flags fail closed.
 func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...string) bool {
 	text, ok := dshWithoutHeredocBodies(command)
 	if !ok {
 		return false
 	}
-	for _, match := range slices.Backward(dshGitMessage.FindAllStringSubmatchIndex(text, -1)) {
-		text = text[:match[2]] + "''" + text[match[3]:]
-	}
-	if strings.Contains(text, "$HOME") || strings.Contains(text, "${HOME}") || dshUnplacedCd.MatchString(text) {
+	roots := append(dshWritableRoots(workspace), nonEmptyStrings(extraRoots...)...)
+	if !filepath.IsAbs(cwd) || !codexPathWithinRoots(cwd, roots) {
 		return false
 	}
-	text = strings.NewReplacer("${PWD}", cwd, "$PWD", cwd).Replace(text)
-	roots := append(dshWritableRoots(workspace), nonEmptyStrings(extraRoots...)...)
+	return dshCommandStaysInWorkspaceFromCwds(text, []string{filepath.Clean(cwd)}, roots, true)
+}
+
+const dshMaxTrackedCwds = 8
+
+type dshShellFrame struct {
+	active        []string
+	chainEntry    []string
+	compoundDepth int
+	loopDepth     int
+	prevOp        string
+}
+
+func dshCommandStaysInWorkspaceFromCwds(text string, initialCwds, roots []string, topLevel bool) bool {
+	items, ok := dshParseShellItems(text)
+	if !ok {
+		return false
+	}
+	initCopy := append([]string(nil), initialCwds...)
+	stack := []dshShellFrame{{
+		active:     initCopy,
+		chainEntry: append([]string(nil), initCopy...),
+	}}
+	for _, item := range items {
+		switch item.kind {
+		case dshItemParenOpen:
+			top := stack[len(stack)-1]
+			activeCopy := append([]string(nil), top.active...)
+			stack = append(stack, dshShellFrame{
+				active:     activeCopy,
+				chainEntry: append([]string(nil), activeCopy...),
+			})
+		case dshItemParenClose:
+			if len(stack) <= 1 {
+				return false
+			}
+			stack = stack[:len(stack)-1]
+		case dshItemOp:
+			frame := &stack[len(stack)-1]
+			if !dshAdvanceCwds(frame, false, nil, item.opAfter) {
+				return false
+			}
+			frame.prevOp = item.opAfter
+		case dshItemSegment:
+			frame := &stack[len(stack)-1]
+			if !dshProcessSegment(item, frame, roots, topLevel && len(stack) == 1) {
+				return false
+			}
+			frame.prevOp = item.opAfter
+		}
+	}
+	return len(stack) == 1
+}
+
+type dshShellToken struct {
+	raw              string
+	value            string
+	staticQuoted     bool
+	substBodies      []string
+	isRedirect       bool
+	isFileRedirect   bool
+	isRedirectTarget bool
+}
+
+type dshShellItemKind int
+
+const (
+	dshItemSegment dshShellItemKind = iota
+	dshItemParenOpen
+	dshItemParenClose
+	dshItemOp
+)
+
+type dshShellItem struct {
+	kind    dshShellItemKind
+	tokens  []dshShellToken
+	opAfter string
+}
+
+func dshIsLineContinuation(text string, i int) int {
+	if runtime.GOOS == "windows" || i >= len(text) || text[i] != '\\' {
+		return 0
+	}
+	if i+1 < len(text) && text[i+1] == '\n' {
+		return 2
+	}
+	if i+2 < len(text) && text[i+1] == '\r' && text[i+2] == '\n' {
+		return 3
+	}
+	return 0
+}
+
+func dshIsShellDelimiter(b byte) bool {
+	switch b {
+	case ' ', '\t', '\r', '\n', ';', '&', '|', '(', ')', '<', '>':
+		return true
+	}
+	return false
+}
+
+func dshScanBacktick(text string, start int) (int, string, bool) {
+	for i := start + 1; i < len(text); i++ {
+		if text[i] == '\\' {
+			// Backtick backslash escaping rules differ by nesting/quoting; fail closed.
+			return 0, "", false
+		}
+		if text[i] == '`' {
+			return i + 1, text[start+1 : i], true
+		}
+	}
+	return 0, "", false
+}
+
+func dshScanCommandSubst(text string, start int) (int, string, bool) {
+	depth := 1
+	var quote byte
+	for i := start + 2; i < len(text); {
+		if quote != '\'' {
+			if skip := dshIsLineContinuation(text, i); skip > 0 {
+				i += skip
+				continue
+			}
+		}
+		c := text[i]
+		switch quote {
+		case '\'':
+			if c == '\'' {
+				quote = 0
+			}
+			i++
+		case '"':
+			if runtime.GOOS != "windows" && c == '\\' && i+1 < len(text) {
+				i += 2
+				continue
+			}
+			switch c {
+			case '"':
+				quote = 0
+				i++
+			case '$':
+				if i+1 < len(text) && text[i+1] == '(' {
+					end, _, ok := dshScanCommandSubst(text, i)
+					if !ok {
+						return 0, "", false
+					}
+					i = end
+					continue
+				}
+				i++
+			case '`':
+				end, _, ok := dshScanBacktick(text, i)
+				if !ok {
+					return 0, "", false
+				}
+				i = end
+			default:
+				i++
+			}
+		default:
+			if runtime.GOOS != "windows" && c == '\\' {
+				if i+1 >= len(text) {
+					return 0, "", false
+				}
+				i += 2
+				continue
+			}
+			switch c {
+			case '\'', '"':
+				quote = c
+				i++
+			case '$':
+				if i+1 < len(text) && text[i+1] == '(' {
+					end, _, ok := dshScanCommandSubst(text, i)
+					if !ok {
+						return 0, "", false
+					}
+					i = end
+					continue
+				}
+				i++
+			case '`':
+				end, _, ok := dshScanBacktick(text, i)
+				if !ok {
+					return 0, "", false
+				}
+				i = end
+			case '(':
+				depth++
+				i++
+			case ')':
+				depth--
+				if depth == 0 {
+					return i + 1, text[start+2 : i], true
+				}
+				i++
+			default:
+				i++
+			}
+		}
+	}
+	return 0, "", false
+}
+
+func dshParseShellItems(text string) ([]dshShellItem, bool) {
+	items := []dshShellItem{}
+	curTokens := []dshShellToken{}
+	var rawBuf, valBuf strings.Builder
+	var substBodies []string
+	inWord := false
+	hasUnquoted := false
+	hasQuoted := false
+	hasDynamic := false
+	nextIsRedirectTarget := false
+
+	allDigits := func(s string) bool {
+		if s == "" {
+			return false
+		}
+		for i := 0; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	flushWord := func() {
+		if !inWord {
+			return
+		}
+		curTokens = append(curTokens, dshShellToken{
+			raw:              rawBuf.String(),
+			value:            valBuf.String(),
+			staticQuoted:     hasQuoted && !hasUnquoted && !hasDynamic,
+			substBodies:      substBodies,
+			isRedirectTarget: nextIsRedirectTarget,
+		})
+		rawBuf.Reset()
+		valBuf.Reset()
+		substBodies = nil
+		inWord = false
+		hasUnquoted = false
+		hasQuoted = false
+		hasDynamic = false
+		nextIsRedirectTarget = false
+	}
+	emitSegment := func(op string) {
+		if len(curTokens) > 0 {
+			items = append(items, dshShellItem{kind: dshItemSegment, tokens: curTokens, opAfter: op})
+			curTokens = nil
+		} else if op != "" && op != "(" && op != ")" {
+			items = append(items, dshShellItem{kind: dshItemOp, opAfter: op})
+		}
+	}
+
+	n := len(text)
+	for i := 0; i < n; {
+		if skip := dshIsLineContinuation(text, i); skip > 0 {
+			i += skip
+			continue
+		}
+		c := text[i]
+		if c == ' ' || c == '\t' || c == '\r' {
+			flushWord()
+			i++
+			continue
+		}
+		if c == ';' || c == '\n' || c == '|' || (c == '&' && !(i+1 < n && text[i+1] == '>')) {
+			flushWord()
+			if nextIsRedirectTarget {
+				return nil, false
+			}
+			op := string(c)
+			if (c == '|' || c == '&') && i+1 < n && text[i+1] == c {
+				op = text[i : i+2]
+				i += 2
+			} else {
+				i++
+			}
+			emitSegment(op)
+			continue
+		}
+		if c == '(' {
+			flushWord()
+			if nextIsRedirectTarget {
+				return nil, false
+			}
+			emitSegment("(")
+			items = append(items, dshShellItem{kind: dshItemParenOpen})
+			i++
+			continue
+		}
+		if c == ')' {
+			flushWord()
+			if nextIsRedirectTarget {
+				return nil, false
+			}
+			emitSegment(")")
+			items = append(items, dshShellItem{kind: dshItemParenClose})
+			i++
+			continue
+		}
+		if c == '<' || c == '>' || (c == '&' && i+1 < n && text[i+1] == '>') {
+			if nextIsRedirectTarget {
+				return nil, false
+			}
+			fdPrefix := ""
+			if inWord && !hasQuoted && !hasDynamic && allDigits(rawBuf.String()) {
+				fdPrefix = rawBuf.String()
+				rawBuf.Reset()
+				valBuf.Reset()
+				inWord = false
+				hasUnquoted = false
+			} else {
+				flushWord()
+			}
+			start := i
+			fileRedir := true
+			needTarget := true
+			switch {
+			case c == '&' && i+2 < n && text[i+1] == '>' && text[i+2] == '>':
+				i += 3
+			case c == '&':
+				i += 2
+			case c == '<' && i+2 < n && text[i+1] == '<' && (text[i+2] == '-' || text[i+2] == '<'):
+				fileRedir = false
+				i += 3
+			case c == '<' && i+1 < n && (text[i+1] == '<' || text[i+1] == '>'):
+				if text[i+1] == '<' {
+					fileRedir = false
+				}
+				i += 2
+			case c == '<' && i+1 < n && text[i+1] == '&':
+				j := i + 2
+				for j < n && ((text[j] >= '0' && text[j] <= '9') || text[j] == '-') {
+					j++
+				}
+				if j > i+2 && (j == n || dshIsShellDelimiter(text[j])) {
+					fileRedir = false
+					needTarget = false
+					i = j
+				} else {
+					i += 2
+				}
+			case c == '>' && i+1 < n && (text[i+1] == '>' || text[i+1] == '|'):
+				i += 2
+			case c == '>' && i+1 < n && text[i+1] == '&':
+				j := i + 2
+				for j < n && ((text[j] >= '0' && text[j] <= '9') || text[j] == '-') {
+					j++
+				}
+				if j > i+2 && (j == n || dshIsShellDelimiter(text[j])) {
+					fileRedir = false
+					needTarget = false
+					i = j
+				} else {
+					i += 2
+				}
+			default:
+				i++
+			}
+			op := fdPrefix + text[start:i]
+			curTokens = append(curTokens, dshShellToken{
+				raw:            op,
+				value:          op,
+				isRedirect:     true,
+				isFileRedirect: fileRedir,
+			})
+			nextIsRedirectTarget = needTarget
+			continue
+		}
+
+		// Read a shell word token (possibly mixing quoted and unquoted segments).
+		inWord = true
+		for i < n {
+			if skip := dshIsLineContinuation(text, i); skip > 0 {
+				i += skip
+				continue
+			}
+			ch := text[i]
+			if dshIsShellDelimiter(ch) {
+				break
+			}
+			if ch == '\'' {
+				hasQuoted = true
+				rawBuf.WriteByte('\'')
+				i++
+				closed := false
+				for i < n {
+					if text[i] == '\'' {
+						rawBuf.WriteByte('\'')
+						i++
+						closed = true
+						break
+					}
+					rawBuf.WriteByte(text[i])
+					valBuf.WriteByte(text[i])
+					i++
+				}
+				if !closed {
+					return nil, false
+				}
+				continue
+			}
+			if ch == '"' {
+				hasQuoted = true
+				rawBuf.WriteByte('"')
+				i++
+				closed := false
+				for i < n {
+					if skip := dshIsLineContinuation(text, i); skip > 0 {
+						i += skip
+						continue
+					}
+					dc := text[i]
+					if dc == '"' {
+						rawBuf.WriteByte('"')
+						i++
+						closed = true
+						break
+					}
+					if runtime.GOOS != "windows" && dc == '\\' && i+1 < n {
+						next := text[i+1]
+						rawBuf.WriteByte('\\')
+						rawBuf.WriteByte(next)
+						if next == '"' || next == '\\' || next == '$' || next == '`' {
+							valBuf.WriteByte(next)
+						} else {
+							valBuf.WriteByte('\\')
+							valBuf.WriteByte(next)
+						}
+						i += 2
+						continue
+					}
+					if dc == '$' {
+						hasDynamic = true
+						if i+1 < n && text[i+1] == '(' {
+							end, inner, ok := dshScanCommandSubst(text, i)
+							if !ok {
+								return nil, false
+							}
+							rawBuf.WriteString(text[i:end])
+							valBuf.WriteString(text[i:end])
+							substBodies = append(substBodies, inner)
+							i = end
+							continue
+						}
+					}
+					if dc == '`' {
+						hasDynamic = true
+						end, inner, ok := dshScanBacktick(text, i)
+						if !ok {
+							return nil, false
+						}
+						rawBuf.WriteString(text[i:end])
+						valBuf.WriteString(text[i:end])
+						substBodies = append(substBodies, inner)
+						i = end
+						continue
+					}
+					rawBuf.WriteByte(dc)
+					valBuf.WriteByte(dc)
+					i++
+				}
+				if !closed {
+					return nil, false
+				}
+				continue
+			}
+			hasUnquoted = true
+			if runtime.GOOS != "windows" && ch == '\\' {
+				if i+1 >= n {
+					return nil, false
+				}
+				rawBuf.WriteByte('\\')
+				rawBuf.WriteByte(text[i+1])
+				valBuf.WriteByte(text[i+1])
+				i += 2
+				continue
+			}
+			if ch == '$' && i+1 < n && text[i+1] == '(' {
+				hasDynamic = true
+				end, inner, ok := dshScanCommandSubst(text, i)
+				if !ok {
+					return nil, false
+				}
+				rawBuf.WriteString(text[i:end])
+				valBuf.WriteString(text[i:end])
+				substBodies = append(substBodies, inner)
+				i = end
+				continue
+			}
+			if ch == '`' {
+				hasDynamic = true
+				end, inner, ok := dshScanBacktick(text, i)
+				if !ok {
+					return nil, false
+				}
+				rawBuf.WriteString(text[i:end])
+				valBuf.WriteString(text[i:end])
+				substBodies = append(substBodies, inner)
+				i = end
+				continue
+			}
+			rawBuf.WriteByte(ch)
+			valBuf.WriteByte(ch)
+			i++
+		}
+	}
+	flushWord()
+	if nextIsRedirectTarget {
+		return nil, false
+	}
+	emitSegment("")
+	return items, true
+}
+
+func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, topLevel bool) bool {
+	tokens := seg.tokens
+	hasFileRedir := false
+	hasInputRedir := false
+	nonRedir := make([]int, 0, len(tokens))
+	for i, tok := range tokens {
+		if tok.isRedirect {
+			if tok.isFileRedirect {
+				hasFileRedir = true
+			}
+			if strings.Contains(tok.raw, "<") {
+				hasInputRedir = true
+			}
+			continue
+		}
+		if !tok.isRedirectTarget {
+			nonRedir = append(nonRedir, i)
+		}
+	}
+
+	// Track compound control-flow nesting within this frame so untaken conditional
+	// branches never drop pre-branch cwds from active tracking.
+	if len(nonRedir) > 0 {
+		switch tokens[nonRedir[0]].value {
+		case "fi", "esac", "}":
+			if frame.compoundDepth > 0 {
+				frame.compoundDepth--
+			}
+		case "done":
+			if frame.loopDepth > 0 {
+				frame.loopDepth--
+			}
+			if frame.compoundDepth > 0 {
+				frame.compoundDepth--
+			}
+		}
+	}
+
+	pos := 0
+	for pos < len(nonRedir) {
+		w := tokens[nonRedir[pos]].value
+		if codexShellEnvAssignment(w) {
+			pos++
+			continue
+		}
+		switch w {
+		case "if", "case", "{":
+			frame.compoundDepth++
+			pos++
+			continue
+		case "for", "while", "until":
+			frame.compoundDepth++
+			frame.loopDepth++
+			pos++
+			continue
+		case "then", "elif", "else", "do", "!", "nohup":
+			pos++
+			continue
+		case "exec":
+			pos++
+			for pos < len(nonRedir) {
+				ew := tokens[nonRedir[pos]].value
+				if ew == "--" {
+					pos++
+					break
+				}
+				if ew == "-c" || ew == "-l" {
+					pos++
+					continue
+				}
+				if ew == "-a" {
+					if pos+1 >= len(nonRedir) {
+						return false
+					}
+					pos += 2
+					continue
+				}
+				if strings.HasPrefix(ew, "-") && ew != "-" {
+					return false
+				}
+				break
+			}
+			continue
+		case "time", "command":
+			pos++
+			for pos < len(nonRedir) && tokens[nonRedir[pos]].value == "-p" {
+				pos++
+			}
+			if pos < len(nonRedir) && tokens[nonRedir[pos]].value == "--" {
+				pos++
+			}
+			continue
+		case "builtin":
+			pos++
+			if pos < len(nonRedir) && tokens[nonRedir[pos]].value == "--" {
+				pos++
+			}
+			continue
+		case "env":
+			pos++
+			for pos < len(nonRedir) {
+				ew := tokens[nonRedir[pos]].value
+				if ew == "--" {
+					pos++
+					break
+				}
+				if ew == "-i" || ew == "-0" || ew == "--ignore-environment" || ew == "--null" ||
+					ew == "-v" || ew == "--debug" || strings.HasPrefix(ew, "--unset=") {
+					pos++
+					continue
+				}
+				if ew == "-u" || ew == "--unset" {
+					if pos+1 >= len(nonRedir) {
+						return false
+					}
+					pos += 2
+					continue
+				}
+				if strings.HasPrefix(ew, "-") && ew != "-" {
+					return false
+				}
+				break
+			}
+			continue
+		case "timeout":
+			pos++
+			for pos < len(nonRedir) {
+				tw := tokens[nonRedir[pos]].value
+				if tw == "--" {
+					pos++
+					break
+				}
+				if tw == "-k" || tw == "--kill-after" || tw == "-s" || tw == "--signal" {
+					if pos+1 >= len(nonRedir) {
+						return false
+					}
+					pos += 2
+					continue
+				}
+				if tw == "--foreground" || tw == "--preserve-status" || tw == "-v" || tw == "--verbose" ||
+					strings.HasPrefix(tw, "--kill-after=") || strings.HasPrefix(tw, "--signal=") {
+					pos++
+					continue
+				}
+				if strings.HasPrefix(tw, "-") && tw != "-" {
+					return false
+				}
+				break
+			}
+			if pos < len(nonRedir) {
+				// Consume timeout's DURATION operand before resolving the wrapped command.
+				pos++
+			}
+			continue
+		}
+		break
+	}
+
+	cmdTokenIdx := -1
+	prog := ""
+	if pos < len(nonRedir) {
+		cmdTokenIdx = nonRedir[pos]
+		prog = filepath.Base(tokens[cmdTokenIdx].value)
+	}
+
+	if prog == "eval" || prog == "pushd" || prog == "popd" {
+		return false
+	}
+
+	// Determine conservatively safe non-redirect argument indices to skip path scanning for.
+	skipIdx := map[int]bool{}
+	if cmdTokenIdx >= 0 {
+		switch prog {
+		case "git":
+			if !dshMarkGitSkippedTokens(tokens, nonRedir, pos, skipIdx) {
+				return false
+			}
+		case "echo", "printf":
+			if topLevel && frame.compoundDepth == 0 && !hasFileRedir && seg.opAfter != "|" {
+				for _, idx := range nonRedir[pos+1:] {
+					if tokens[idx].staticQuoted {
+						skipIdx[idx] = true
+					}
+				}
+			}
+		case "grep", "egrep", "fgrep", "rg":
+			if !dshMarkGrepSkippedTokens(tokens, nonRedir[pos+1:], prog == "rg", false, skipIdx) {
+				return false
+			}
+		}
+		if dshIsOrbitCLIExecutable(tokens[cmdTokenIdx].value) {
+			argVals := make([]string, 0, len(nonRedir)-pos-1)
+			for _, idx := range nonRedir[pos+1:] {
+				argVals = append(argVals, tokens[idx].value)
+			}
+			if dshIsCataloguedOrbitCLICommand(argVals) {
+				skipIdx[cmdTokenIdx] = true
+			}
+		}
+	}
+
+	for i, tok := range tokens {
+		if tok.isRedirect || skipIdx[i] {
+			continue
+		}
+		for _, body := range tok.substBodies {
+			if !dshCommandStaysInWorkspaceFromCwds(body, frame.active, roots, false) {
+				return false
+			}
+		}
+		if strings.Contains(tok.raw, "$HOME") || strings.Contains(tok.raw, "${HOME}") {
+			return false
+		}
+		for _, c := range frame.active {
+			if !dshTokenStaysInRootsFrom(tok, c, roots) {
+				return false
+			}
+		}
+	}
+
+	// Fail closed on shells reading stdin from a pipe/redirection and recursively validate `-c` scripts.
+	if dshIsPosixShellName(prog) && cmdTokenIdx >= 0 {
+		if frame.prevOp == "|" || hasInputRedir {
+			return false
+		}
+		if !dshValidateNestedShellArgs(tokens, nonRedir[pos+1:], frame.active, roots) {
+			return false
+		}
+	}
+
+	// For git -C<attached>, also verify attached path directly against active cwds.
+	if prog == "git" && cmdTokenIdx >= 0 {
+		if !dshValidateAttachedGitC(tokens, nonRedir[pos+1:], frame.active, roots) {
+			return false
+		}
+	}
+
+	// Update working-directory tracking for `cd` and statement operators.
+	if prog == "cd" && cmdTokenIdx >= 0 {
+		target, ok := dshCdTarget(tokens, nonRedir[pos+1:])
+		if !ok {
+			return false
+		}
+		if frame.loopDepth > 0 && (!filepath.IsAbs(target) || strings.Contains(target, "$PWD") || strings.Contains(target, "${PWD}")) {
+			return false
+		}
+		newCwds := make([]string, 0, len(frame.active))
+		for _, c := range frame.active {
+			expanded := strings.NewReplacer("${PWD}", c, "$PWD", c).Replace(target)
+			resolved, ok := codexResolvePathFrom(expanded, c)
+			if !ok || !codexPathWithinRoots(resolved, roots) {
+				return false
+			}
+			if !slices.Contains(newCwds, resolved) {
+				newCwds = append(newCwds, resolved)
+			}
+		}
+		return dshAdvanceCwds(frame, true, newCwds, seg.opAfter)
+	}
+	return dshAdvanceCwds(frame, false, nil, seg.opAfter)
+}
+
+func dshAdvanceCwds(frame *dshShellFrame, isCd bool, newCwds []string, opAfter string) bool {
+	if isCd {
+		switch opAfter {
+		case "&&":
+			if frame.compoundDepth == 0 {
+				frame.active = newCwds
+			} else {
+				frame.active = dshUnionCwds(frame.active, newCwds)
+			}
+		case "|", ")":
+			// Pipeline stages run in subshells (outer cwd unchanged), and `)` pops immediately.
+		case "||":
+			frame.active = dshUnionCwds(frame.chainEntry, frame.active)
+		default:
+			combined := dshUnionCwds(frame.chainEntry, newCwds)
+			frame.active = combined
+			frame.chainEntry = combined
+		}
+	} else {
+		switch opAfter {
+		case "&&", "|", ")":
+		case "||":
+			frame.active = dshUnionCwds(frame.chainEntry, frame.active)
+		default:
+			combined := dshUnionCwds(frame.chainEntry, frame.active)
+			frame.active = combined
+			frame.chainEntry = combined
+		}
+	}
+	return len(frame.active) > 0 && len(frame.active) <= dshMaxTrackedCwds && len(frame.chainEntry) <= dshMaxTrackedCwds
+}
+
+func dshUnionCwds(a, b []string) []string {
+	out := make([]string, 0, len(a)+len(b))
+	for _, s := range a {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	for _, s := range b {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func dshCdTarget(tokens []dshShellToken, argIndices []int) (string, bool) {
+	var args []string
+	afterDashDash := false
+	for _, idx := range argIndices {
+		w := tokens[idx].value
+		if !afterDashDash {
+			if w == "--" {
+				afterDashDash = true
+				continue
+			}
+			if w == "-L" || w == "-P" || w == "-e" || w == "-@" {
+				continue
+			}
+			if strings.HasPrefix(w, "-") {
+				// Reject `cd -` and unknown flags.
+				return "", false
+			}
+		}
+		args = append(args, w)
+	}
+	if len(args) != 1 {
+		return "", false
+	}
+	return args[0], true
+}
+
+func dshIsPosixShellName(prog string) bool {
+	switch prog {
+	case "bash", "sh", "dash", "zsh", "ksh":
+		return true
+	}
+	return false
+}
+
+func dshValidateNestedShellArgs(tokens []dshShellToken, argIndices []int, cwds, roots []string) bool {
+	for i := 0; i < len(argIndices); i++ {
+		arg := tokens[argIndices[i]].value
+		if arg == "--" {
+			break
+		}
+		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsRune(arg[1:], 'c') {
+			if i+1 >= len(argIndices) {
+				return false
+			}
+			scriptTok := tokens[argIndices[i+1]]
+			if !scriptTok.staticQuoted {
+				return false
+			}
+			return dshCommandStaysInWorkspaceFromCwds(scriptTok.value, cwds, roots, false)
+		}
+	}
+	return true
+}
+
+func dshValidateAttachedGitC(tokens []dshShellToken, argIndices []int, cwds, roots []string) bool {
+	for i := 0; i < len(argIndices); i++ {
+		w := tokens[argIndices[i]].value
+		if w == "--" {
+			break
+		}
+		if _, needsNext, matched := codexGitPathOption(w); matched {
+			if needsNext {
+				i++
+				continue
+			}
+			if strings.HasPrefix(w, "-C") && len(w) > 2 {
+				path := w[2:]
+				for _, c := range cwds {
+					if !codexPathWithinRootsFrom(path, c, roots) {
+						return false
+					}
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(w, "-") {
+			break
+		}
+		if codexGitTakesValueGlobalOption(w) {
+			i++
+		}
+	}
+	return true
+}
+
+func dshTokenStaysInRootsFrom(tok dshShellToken, cwd string, roots []string) bool {
+	replacer := strings.NewReplacer("${PWD}", cwd, "$PWD", cwd)
+	if !dshSubwordsStayInRoots(replacer.Replace(tok.raw), cwd, roots) {
+		return false
+	}
+	if runtime.GOOS != "windows" && tok.value != tok.raw {
+		if !dshSubwordsStayInRoots(replacer.Replace(tok.value), cwd, roots) {
+			return false
+		}
+	}
+	return true
+}
+
+func dshSubwordsStayInRoots(text, cwd string, roots []string) bool {
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n;|&<>()'\"`=", r) }) {
 		switch {
 		case strings.Contains(word, "://"):
@@ -509,13 +1441,304 @@ func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...st
 	return true
 }
 
+func dshMarkGitSkippedTokens(tokens []dshShellToken, nonRedir []int, pos int, skipIdx map[int]bool) bool {
+	sub := ""
+	subPos := -1
+	for i := pos + 1; i < len(nonRedir); i++ {
+		w := tokens[nonRedir[i]].value
+		if w == "--" {
+			return true
+		}
+		if _, needsNext, matched := codexGitPathOption(w); matched {
+			if needsNext {
+				i++
+			}
+			continue
+		}
+		if !strings.HasPrefix(w, "-") {
+			sub = w
+			subPos = i
+			break
+		}
+		switch {
+		case codexGitTakesValueGlobalOption(w):
+			i++
+		case (strings.HasPrefix(w, "-c") && len(w) > 2) || strings.Contains(w, "=") || codexGitBooleanGlobalOption(w):
+		default:
+			return true
+		}
+	}
+	if subPos < 0 {
+		return true
+	}
+	switch sub {
+	case "commit", "merge", "tag":
+		for i := subPos + 1; i < len(nonRedir); i++ {
+			idx := nonRedir[i]
+			w := tokens[idx].value
+			if w == "--" {
+				break
+			}
+			if (w == "-m" || w == "--message" || dshIsGitShortMessageFlag(w)) && i+1 < len(nonRedir) {
+				nextIdx := nonRedir[i+1]
+				if tokens[nextIdx].staticQuoted {
+					skipIdx[nextIdx] = true
+				}
+				i++
+				continue
+			}
+			if dshIsGitInlineMessageToken(tokens[idx].raw) {
+				skipIdx[idx] = true
+			}
+		}
+	case "grep":
+		return dshMarkGrepSkippedTokens(tokens, nonRedir[subPos+1:], false, true, skipIdx)
+	}
+	return true
+}
+
+func dshIsGitShortMessageFlag(w string) bool {
+	if len(w) < 2 || w[0] != '-' || w[1] == '-' || w[len(w)-1] != 'm' {
+		return false
+	}
+	for i := 1; i < len(w)-1; i++ {
+		switch w[i] {
+		case 'a', 'q', 's', 'v', 'n', 'e', 'S':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func dshIsGitInlineMessageToken(raw string) bool {
+	var rest string
+	switch {
+	case strings.HasPrefix(raw, "--message="):
+		rest = strings.TrimPrefix(raw, "--message=")
+	case len(raw) >= 3 && raw[0] == '-' && raw[1] != '-':
+		if eq := strings.IndexByte(raw, '='); eq > 0 {
+			if !dshIsGitShortMessageFlag(raw[:eq]) {
+				return false
+			}
+			rest = raw[eq+1:]
+		} else if strings.HasPrefix(raw, "-m") {
+			rest = raw[2:]
+		} else {
+			return false
+		}
+	default:
+		return false
+	}
+	return dshIsStaticQuotedLiteral(rest)
+}
+
+func dshIsStaticQuotedLiteral(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	quote := s[0]
+	if (quote != '\'' && quote != '"') || s[len(s)-1] != quote {
+		return false
+	}
+	inner := s[1 : len(s)-1]
+	if quote == '\'' {
+		return !strings.ContainsRune(inner, '\'')
+	}
+	for i := 0; i < len(inner); i++ {
+		if inner[i] == '\\' {
+			if i+1 >= len(inner) {
+				return false
+			}
+			i++
+			continue
+		}
+		if inner[i] == '"' || inner[i] == '$' || inner[i] == '`' {
+			return false
+		}
+	}
+	return true
+}
+
+func dshMarkGrepSkippedTokens(tokens []dshShellToken, argIndices []int, isRG, isGitGrep bool, skipIdx map[int]bool) bool {
+	sawPattern := false
+	unknownFlag := false
+	for i := 0; i < len(argIndices); i++ {
+		idx := argIndices[i]
+		w := tokens[idx].value
+		if w == "--" {
+			break
+		}
+		if isRG && (w == "--pre" || w == "--pre-glob" || strings.HasPrefix(w, "--pre=") || strings.HasPrefix(w, "--pre-glob=")) {
+			return false
+		}
+		if isGitGrep && (w == "-O" || w == "--open-files-in-pager" || strings.HasPrefix(w, "--open-files-in-pager=") || (strings.HasPrefix(w, "-O") && len(w) > 2)) {
+			return false
+		}
+		if w == "-e" || w == "--regexp" {
+			if i+1 < len(argIndices) {
+				nextIdx := argIndices[i+1]
+				if tokens[nextIdx].staticQuoted {
+					skipIdx[nextIdx] = true
+				}
+				sawPattern = true
+				i++
+				continue
+			}
+			return true
+		}
+		if w == "-f" || w == "--file" {
+			sawPattern = true
+			i++
+			continue
+		}
+		if dshGrepTakesValueFlag(w, isRG, isGitGrep) {
+			i++
+			continue
+		}
+		if strings.HasPrefix(w, "-") && w != "-" {
+			if strings.Contains(w, "=") || dshGrepBooleanFlag(w, isRG, isGitGrep) {
+				continue
+			}
+			unknownFlag = true
+			continue
+		}
+		if !sawPattern && !unknownFlag {
+			if tokens[idx].staticQuoted {
+				skipIdx[idx] = true
+			}
+			sawPattern = true
+		}
+	}
+	return true
+}
+
+func dshGrepTakesValueFlag(w string, isRG, isGitGrep bool) bool {
+	switch w {
+	case "-A", "-B", "-C", "-m", "--max-count", "--context", "--after-context", "--before-context",
+		"-d", "--directories", "-D", "--devices", "--include", "--exclude", "--exclude-dir",
+		"--label", "--color", "--colour", "--binary-files", "--exclude-from", "--max-depth",
+		"-j", "--threads":
+		return true
+	}
+	if isRG {
+		switch w {
+		case "-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "--ignore-file",
+			"--type-add", "--type-clear", "-M", "--max-columns", "-r", "--replace", "-E", "--encoding",
+			"--engine", "--sort", "--sortr", "--path-separator", "--field-context-separator":
+			return true
+		}
+	}
+	if isGitGrep {
+		switch w {
+		case "--parent-basename":
+			return true
+		}
+	}
+	return false
+}
+
+func dshGrepBooleanFlag(w string, isRG, isGitGrep bool) bool {
+	switch w {
+	case "--extended-regexp", "--fixed-strings", "--basic-regexp", "--perl-regexp",
+		"--ignore-case", "--no-ignore-case", "--invert-match", "--word-regexp", "--line-regexp",
+		"--count", "--files-with-matches", "--files-without-match", "--line-number", "--only-matching",
+		"--quiet", "--silent", "--no-messages", "--recursive", "--dereference-recursive",
+		"--with-filename", "--no-filename", "--text", "--null", "--null-data", "--initial-tab",
+		"--byte-offset", "--line-buffered", "--color", "--colour":
+		return true
+	}
+	if isRG {
+		switch w {
+		case "--heading", "--no-heading", "--break", "--vimgrep", "--json", "--smart-case",
+			"--case-sensitive", "--hidden", "--no-ignore", "--no-ignore-vcs", "--no-ignore-dot",
+			"--unrestricted", "--multiline", "--multiline-dotall", "--pcre2", "--no-line-number",
+			"--files", "--stats", "--trace", "--follow", "--trim", "--passthru", "--crlf",
+			"--one-file-system", "--search-zip":
+			return true
+		}
+	}
+	if isGitGrep {
+		switch w {
+		case "--cached", "--untracked", "--no-index", "--exclude-standard", "--recurse-submodules",
+			"--full-name", "--function-context", "--show-function", "--break", "--heading",
+			"--column", "--and", "--or", "--not", "--all-match", "--quiet":
+			return true
+		}
+	}
+	if len(w) >= 2 && w[0] == '-' && w[1] != '-' {
+		for i := 1; i < len(w); i++ {
+			if isRG && (w[i] == 'r' || w[i] == 'E') {
+				return false
+			}
+			switch w[i] {
+			case 'E', 'F', 'G', 'P', 'I', 'H', 'h', 'i', 'v', 'w', 'x', 'c', 'l', 'L',
+				'n', 'o', 'q', 's', 'r', 'R', 'a', 'z', '0', 'Z', 'b', 'u', 'S', 'p', 'W', 'k':
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func dshIsOrbitCLIExecutable(word string) bool {
+	if !filepath.IsAbs(word) {
+		return false
+	}
+	cleaned := filepath.Clean(word)
+	if exe := dshOrbitCLIExecutable(); exe != "" && filepath.IsAbs(exe) && cleaned == filepath.Clean(exe) {
+		return true
+	}
+	if home := machineHome(); home != "" {
+		orbitBin := filepath.Join(home, "bin", "orbit")
+		if runtime.GOOS == "windows" {
+			orbitBin += ".exe"
+		}
+		if filepath.IsAbs(orbitBin) && cleaned == filepath.Clean(orbitBin) {
+			return true
+		}
+	}
+	return false
+}
+
+func dshIsCataloguedOrbitCLICommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "capabilities" {
+		return true
+	}
+	for _, cli := range orbitCLICommands() {
+		parts := strings.Fields(cli.words)
+		if len(parts) == 0 || len(args) < len(parts) {
+			continue
+		}
+		match := true
+		for i, p := range parts {
+			if args[i] != p {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 // dshWindowsPathWord reports a word that names a path the Windows way from outside the working directory: a drive
-// (C:\x, C:/x, C:x), a share (\\server\x) or the current drive's root (\x).
+// (C:\x, C:/x, C:x), a share (\\server\x) or, on Windows, the current drive's root (\x).
 func dshWindowsPathWord(word string) bool {
 	if len(word) >= 2 && word[1] == ':' && (word[0] >= 'A' && word[0] <= 'Z' || word[0] >= 'a' && word[0] <= 'z') {
 		return true
 	}
-	return strings.HasPrefix(word, `\`)
+	if runtime.GOOS == "windows" {
+		return strings.HasPrefix(word, `\`)
+	}
+	return strings.HasPrefix(word, `\\`)
 }
 
 // dshWithoutHeredocBodies drops each here-document's body, so a commit message that mentions a
