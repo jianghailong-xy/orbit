@@ -55,6 +55,7 @@ export const PROJECT_CREATE_CARD_ONLY_FIELDS: ReadonlySet<string> = new Set([
   'workspace',
   'engine',
   'coordinatorMode',
+  'coordinator',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -82,14 +83,18 @@ export function resolveProjectCreateIds(value: unknown, field?: string): unknown
   return out;
 }
 
-/** Canonical comparable string for a `project_create` payload (either card input or request DTO). */
-export function projectCreateCanonicalKey(body: unknown): string {
+/** Project write fields in their server spelling, without card-only metadata. */
+export function projectCreatePayload(body: unknown): unknown {
   const fields: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(isRecord(body) ? body : {})) {
     if (PROJECT_CREATE_CARD_ONLY_FIELDS.has(key) || value === undefined) continue;
     fields[key] = value;
   }
-  return canonicalJson(resolveProjectCreateIds(fields));
+  return resolveProjectCreateIds(fields);
+}
+
+export function projectCreateCanonicalKey(body: unknown): string {
+  return canonicalJson(projectCreatePayload(body));
 }
 
 /** Whether a stored `orbit_project_create` card's input matches the given create payload. */
