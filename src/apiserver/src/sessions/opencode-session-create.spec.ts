@@ -23,6 +23,8 @@ test('creating an OpenCode session does not preseed a Claude runtime id', async 
     modelProvider: { findFirst: async () => null },
     // Nor does any account pool of the owner's.
     providerPool: { findFirst: async () => null },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         createdData = data;

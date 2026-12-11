@@ -36,6 +36,8 @@ function makeService(opts: { claimed?: Set<string>; imported?: string[] } = {}) 
   };
   const tx = {
     $executeRaw: async () => undefined,
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       // Asked with the transcript's own id and the fork's (import-fork.ts): either one claims it.
       findFirst: async ({ where }: { where: { runtimeSessionId: { in: string[] } } }) =>

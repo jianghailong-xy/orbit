@@ -72,6 +72,8 @@ function makeService(
   const tx = {
     // The import-claim serializer's advisory lock — a template tag on the real client.
     $executeRaw: async () => undefined,
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       findFirst: async ({ where }: { where: { runtimeSessionId?: { in?: string[] } } }) => {
         if (!opts.claimedFor) return opts.claimed ?? null;
