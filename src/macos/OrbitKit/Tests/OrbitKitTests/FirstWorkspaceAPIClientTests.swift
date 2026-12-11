@@ -87,6 +87,35 @@ final class FirstWorkspaceAPIClientTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
     }
 
+    func testWorkspaceMachineMutationsAddressAttachmentsAndPreservePriority() async throws {
+        let seen = SeenRequests()
+        FirstWorkspaceURLProtocol.handler = { request in
+            seen.record(request)
+            return (200, Data("{}".utf8))
+        }
+        let api = client()
+        try await api.changeMachine(in: "w", .attach(runnerID: "r2", workDir: nil))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines")
+        XCTAssertEqual(seen.last?.httpMethod, "POST")
+        XCTAssertEqual(try json(seen.lastBody) as? [String: String], ["runnerId": "r2"])
+        try await api.changeMachine(in: "w", .attach(runnerID: "r3", workDir: "/home/orbit/app"))
+        XCTAssertEqual(try json(seen.lastBody)["workDir"] as? String, "/home/orbit/app")
+        try await api.changeMachine(in: "w", .reorder(machineIDs: ["m3", "m1", "m2"]))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/reorder")
+        XCTAssertEqual(try json(seen.lastBody)["machineIds"] as? [String], ["m3", "m1", "m2"])
+        for automatic in [false, true] {
+            try await api.changeMachine(in: "w", .scheduling(machineID: "m3", automatic: automatic))
+            XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/m3")
+            XCTAssertEqual(seen.last?.httpMethod, "PATCH")
+            XCTAssertEqual(try json(seen.lastBody)["schedulingMode"] as? String, automatic ? "AUTO" : "MANUAL")
+        }
+        try await api.changeMachine(in: "w", .retryClone(machineID: "m2"))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/m2/clone/retry")
+        try await api.changeMachine(in: "w", .detach(machineID: "m2"))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/m2")
+        XCTAssertEqual(seen.last?.httpMethod, "DELETE")
+    }
+
     func testAskingPostsThePathAsTyped() async throws {
         let seen = SeenRequests()
         FirstWorkspaceURLProtocol.handler = { request in
