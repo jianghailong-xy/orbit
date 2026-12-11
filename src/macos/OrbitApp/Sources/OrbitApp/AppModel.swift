@@ -65,7 +65,9 @@ final class AppModel {
     /// letter stands in.
     private(set) var avatarImage: PlatformImage?
     /// Whose photo, at which version, `avatarImage` is — so a new `user` refetches only on a change.
-    private var avatarImageKey: String?
+    /// Key of the profile photo currently loaded or being fetched (`<userId>|<avatarUpdatedAt>`),
+    /// kept `@ObservationIgnored` so in-flight avatar fetches don't trigger view invalidations.
+    @ObservationIgnored private var avatarImageKey: String?
     var sessions: [Session] = [] {
         didSet {
             if let single = pendingSingleRowReplacement {
@@ -5476,7 +5478,7 @@ final class AppModel {
            session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
-        taskOverPageID = id
+        if taskOverPageID != id { taskOverPageID = id }
         tasks?.setSelectedDetailID(id)
     }
 
