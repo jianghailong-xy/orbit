@@ -4,7 +4,11 @@ import FoundationNetworking
 #endif
 import XCTest
 import OrbitKit
+#if os(iOS)
+@testable import Orbit
+#else
 @testable import OrbitApp
+#endif
 
 /// POST /sessions, scripted: each create takes the next step — an answer, or no answer at all. Records
 /// every create's body.

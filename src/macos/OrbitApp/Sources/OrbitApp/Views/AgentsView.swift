@@ -102,22 +102,31 @@ struct WorkspaceNavigationRow: View {
     /// This workspace's managed runner, when it runs on it: the shared short state (Asleep, Waking
     /// up…, Ready…) in place of the heartbeat's Offline (D4).
     private var managed: ManagedRunnerRow? {
-        ManagedRunnerLogic.row(runnerID: agent.runnerId, status: app.managedRunner?.status)
+        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status)
     }
 
     var body: some View {
         let managedRow = managed
+        let warning = agent.machineRoutingWarning(wakeableRunnerID: app.managedRunner?.status?.runnerId)
         // The heartbeat's offline reading is not said of a managed runner: its shared state is.
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
             waiting: waiting, running: running, runnerOffline: offlineNow)
         HStack(spacing: 12) {
             WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
-                                cloud: RunnerPageFormat.isManaged(agent.runnerId, managedRunnerID: app.managedRunner?.status?.runnerId),
+                                cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
                                 managed: managedRow)
             HStack(spacing: 0) {
                 workspaceName
                 disabledBadge
+                if let warning {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.orange)
+                        .padding(.leading, 4)
+                        .accessibilityLabel(warning)
+                        .help(warning)
+                }
                 if let count = agent.machineCountLabel {
                     Text(" · \(count)")
                         .font(.orbitMeta)
@@ -2523,8 +2532,7 @@ struct NewSessionView: View {
                         text: SessionProviderChoices.engineSwitchNote(engineLabel: label, agentName: agent.name))
                 }
             },
-            // The draft's own runnerID is only set for a live session, so take the agent's — it is
-            // the machine this draft would run on, and the one whose engine page fixes a row.
+            // Open the engine page on the machine whose catalog this draft is showing.
             onFixRunner: draft.runnerID.map { rid in { engine in
                 if let url = draft.webFixURL(engine: engine) { openURL(url) }
                 else { app.openRunnerEngine(rid, engine: engine) }
@@ -3485,7 +3493,7 @@ struct AgentFormContent: View {
     /// Agents no longer store a model default. Resolve the model this Runtime will provide, which
     /// is what the effort vocabulary above is drawn from.
     private var effectiveModel: String {
-        agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.runnerId)
+        agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.recommendedRunnerID)
     }
 
     var body: some View {

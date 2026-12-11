@@ -42,6 +42,16 @@ extension Agent {
         return machines.isEmpty ? "No machines attached" : "\(machines.count) machines"
     }
 
+    public func machineRoutingWarning(wakeableRunnerID: String?) -> String? {
+        guard source == "GITHUB", let machines else { return nil }
+        guard !machines.isEmpty else { return "No machines attached" }
+        let available = machines.contains {
+            $0.schedulingMode != "MANUAL" && $0.cloneState != "FAILED"
+                && ($0.runner?.online != false || $0.runnerId == wakeableRunnerID)
+        }
+        return available && recommendedMachineId != nil ? nil : "No machine available for Auto routing"
+    }
+
     public var deleteMessage: String {
         let keep = "Its sessions and tasks are kept and stay linked to it."
         guard source == "GITHUB", let count = machines?.count, count > 0 else {

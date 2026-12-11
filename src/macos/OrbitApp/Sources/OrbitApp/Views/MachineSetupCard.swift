@@ -171,10 +171,7 @@ private struct MachineDraftContent: View {
     }
 }
 
-/// The card (docs/mocks/new-folder-in-home/workspace-card-with-name): the machine's first workspace, made
-/// from one folder name in the machine's home (its Repos Folder on an older runner), which the machine checks
-/// as it is typed, and a name that follows the folder's until it is edited. Signing in a coding CLI is not
-/// asked here: the new workspace's sessions ask for it where they need it.
+/// Creates a workspace from a GitHub repository or a folder checked on the selected machine.
 private struct MachineSetupCard: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
@@ -186,8 +183,8 @@ private struct MachineSetupCard: View {
     /// hint says a full path is taken too, and on iOS, whose title bar names the machine, the card draws no head.
     var addsWorkspace = false
 
-    /// What the machine said about where the folder would go, for the path it was asked.
     @State private var addingRunner = false
+    /// The selected machine's answer for the path it was asked to check.
     @State private var answer: Answer?
     /// Check again: the same path asked once more.
     @State private var attempt = 0
@@ -243,7 +240,7 @@ private struct MachineSetupCard: View {
     /// The folder field holds a whole path: no home prefix before it.
     private var fullPath: Bool { setup.existingFolder || MachineSetup.isFolderPath(folder) }
 
-    /// The card's own head: not on iOS's New workspace page, whose title bar names the machine.
+    /// The iOS workspace page already has a navigation title.
     private var headless: Bool {
         #if os(iOS)
         addsWorkspace
