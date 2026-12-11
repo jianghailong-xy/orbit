@@ -67,7 +67,7 @@ import type {
   SlashCommandInfo,
   ManagedRunnerRow,
 } from '@orbit/shared';
-import { SCHEDULE_COPY } from '@orbit/shared';
+import { managedSetupState, SCHEDULE_COPY } from '@orbit/shared';
 import { api, clearToken, logoutSession } from '../api';
 import { DISK_LOW_TITLE } from '../lib/runnerSlots';
 import { waitingMarkHint } from '../lib/queuedCapacity';
@@ -92,7 +92,8 @@ import {
 } from '../lib/queries';
 import { listPollMs, streamDown, streamPoll } from '../lib/listBudget';
 import { workspaceListPath } from '../lib/workspaceListFolder';
-import { orderWorkspaces, reorderedWorkspaceIds, workspaceRunnerId } from '../lib/workspaceOrder';
+import { Badge } from './ui/Badge';
+import { workspaceIsOpenable, orderWorkspaces, reorderedWorkspaceIds, workspaceRunnerId } from '../lib/workspaceOrder';
 import { machineDraftPath, machineName, machinesToSetUp } from '../lib/machineSetup';
 import {
   NEW_WORKSPACE,
@@ -345,6 +346,9 @@ export interface Runner {
 }
 
 interface Workspace {
+  source?: string;
+  recommendedMachineId?: string | null;
+  machines?: { runnerId: string; runner?: { online?: boolean }; schedulingMode?: string; cloneState?: string | null }[];
   id: string;
   name: string;
   // ISO-8601 creation timestamp; the sidebar falls back to it (oldest-first) for
@@ -357,6 +361,16 @@ interface Workspace {
   // displayName so the sidebar can paint the inline runner metadata before its second query lands.
   runnerId?: string | null;
   runner?: { id: string; name?: string; displayName?: string | null } | null;
+}
+
+function machineBadge(workspace: Workspace, wakeableRunnerId?: string | null) {
+  if (workspace.source !== 'GITHUB' || !workspace.machines) return null;
+  const count = workspace.machines.length;
+  const viable = workspace.machines.some(m => m.schedulingMode !== 'MANUAL' && m.cloneState !== 'FAILED' &&
+    (m.runner?.online !== false || m.runnerId === wakeableRunnerId));
+  const warning = !count ? 'No machines attached' : !viable || workspace.recommendedMachineId === null
+    ? 'No machine available for Auto routing' : undefined;
+  return { label: `${count} ${count === 1 ? 'machine' : 'machines'}`, warning };
 }
 
 export function workspaceCountsPollInterval(
@@ -602,6 +616,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const { managed: accountManaged } = useManagedRunner();
   // Which runner is Orbit Cloud: its row's `managed`, else the status's runnerId (an older server).
   const managedRunnerId = useManagedRunnerId();
+  const wakeableRunnerId = managedSetupState(managedRunnerId, accountManaged?.status) ? managedRunnerId : null;
   const runnerOnlineById = useMemo(
     () => new Map((runners.data ?? []).map((runner) => [runner.id, runner.online])),
     [runners.data],
@@ -677,9 +692,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // still coordinates) is shown in the dialog, which stays open.
   const [confirm, confirmation] = useConfirm();
   const workspaceMenu = (a: Workspace): MenuItem[] => {
-    const runnerId = workspaceRunnerId(a);
     return [
-      ...(runnerId
+      ...(workspaceIsOpenable(a)
         ? [
             {
               key: 'configure',
@@ -807,7 +821,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const openWorkspace = useCallback(
     (a: Workspace) => {
       onNavigate?.();
-      if (!(a.runner?.id ?? a.runnerId) || a.id === litWorkspaceId) return;
+      if (!workspaceIsOpenable(a) || a.id === litWorkspaceId) return;
       navigate(workspaceListPath(a.id));
     },
     [navigate, onNavigate, litWorkspaceId],
@@ -862,8 +876,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       e.preventDefault();
       const from = orderedWorkspaces.findIndex((a) => a.id === activeWorkspaceId);
       const next = from === -1 ? undefined : orderedWorkspaces[from + dir];
-      // A row with no runner has no console, so openWorkspace ignores it; such rows sort last (the
-      // Shared group), so landing on one is the end of the list.
+      // Config-only rows follow all workspaces whose console can open.
       if (next) openWorkspace(next);
     };
     window.addEventListener('keydown', onKey);
@@ -903,7 +916,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       setConversationProjectPage({ project: key, completed: false });
       return;
     }
-    const over = activeWorkspaceId ?? orderedWorkspaces.find((a) => a.runner?.id ?? a.runnerId)?.id;
+    const over = activeWorkspaceId ?? orderedWorkspaces.find(workspaceIsOpenable)?.id;
     if (narrow && over) {
       setConversationProjectPage({ project: key, completed: false, drawer: true });
       navigate(`/workspaces/${encodeId(over)}?project=${key}`, { state: { projectDrawer: true } });
@@ -996,12 +1009,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
         {orderedWorkspaces.map((a, i) => {
           const runnerId = workspaceRunnerId(a);
           const shortcutLabel = workspaceShortcutLabel(i);
+          const badge = machineBadge(a, wakeableRunnerId);
           const runnerLabel =
             (runnerId ? runnerLabels.get(runnerId) : null) ??
             (a.runner ? machineName(a.runner, managedRunnerId) || null : null) ??
             'Shared';
           return (
-            <Tooltip key={a.id} content={`${a.name} · ${runnerLabel}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
+            <Tooltip key={a.id} content={`${a.name} · ${badge?.label ?? runnerLabel}${badge?.warning ? ' · ' + badge.warning : ''}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
               <div
                 className={`tp-rail-item ${a.id === litWorkspaceId ? 'active' : ''}`}
                 onClick={() => openWorkspace(a)}
@@ -1093,7 +1107,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               onDragCancel={() => setDragPreviewIds(null)}
             >
               <SortableContext
-                items={orderedWorkspaces.filter((a) => workspaceRunnerId(a)).map((a) => a.id)}
+                items={orderedWorkspaces.filter(workspaceIsOpenable).map((a) => a.id)}
                 strategy={verticalListSortingStrategy}
               >
                 {workspacesOpen &&
@@ -1110,6 +1124,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                       <WorkspaceRow
                         key={a.id}
                         workspace={a}
+                        wakeableRunnerId={wakeableRunnerId}
                         runnerLabel={runnerLabel}
                         cloud={onCloud}
                         active={a.id === litWorkspaceId}
@@ -1127,7 +1142,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         menu={workspaceMenu(a)}
                       />
                     );
-                    return runnerId ? (
+                    return workspaceIsOpenable(a) ? (
                       <SortableWorkspaceRow
                         key={a.id}
                         workspace={a}
@@ -1688,6 +1703,7 @@ export function ManagedRunnerMark({ row, className }: { row: ManagedRunnerRow; c
 // label alignment. Runner is descriptive metadata on the same line, not a disclosure parent the user has to remember.
 export function WorkspaceRow({
   workspace,
+  wakeableRunnerId,
   runnerLabel,
   cloud = false,
   active,
@@ -1702,6 +1718,7 @@ export function WorkspaceRow({
   menu = [],
 }: {
   workspace: Workspace;
+  wakeableRunnerId?: string | null;
   runnerLabel: string;
   /** On Orbit Cloud: its cloud stands in the folder's place. */
   cloud?: boolean;
@@ -1720,17 +1737,20 @@ export function WorkspaceRow({
   /** The row's ⋯ menu, also opened by a right-click on the row. */
   menu?: MenuItem[];
 }) {
+  const badge = machineBadge(workspace, wakeableRunnerId);
   const label = (
     <span className="tp-label tp-workspace-label">
       <span className="tp-workspace-name">{workspace.name}</span>
       <span className="tp-workspace-separator" aria-hidden="true">
         ·
       </span>
-      <Tooltip content={runnerLabel} truncatedOnly>
+      {badge ? <Badge tone={badge.warning ? 'warning' : 'default'} title={badge.warning}>
+        {badge.label}
+      </Badge> : <Tooltip content={runnerLabel} truncatedOnly>
         <span className="tp-workspace-runner">
           {runnerLabel}
         </span>
-      </Tooltip>
+      </Tooltip>}
     </span>
   );
   const [menuOpen, setMenuOpen] = useState(false);

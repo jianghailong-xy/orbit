@@ -58,7 +58,7 @@ export function machinesToSetUp<R extends { id: string; online?: boolean }>(
   workspaces: readonly OrderableWorkspace[],
   managedStatus?: ManagedRunnerStatus | null,
 ): R[] {
-  const taken = new Set(workspaces.map(workspaceRunnerId));
+  const taken = new Set(workspaces.flatMap(w => w.machines?.map(m => m.runnerId) ?? [workspaceRunnerId(w)]));
   return runners.filter((runner) => (runner.online || managedSetupState(runner.id, managedStatus) !== null) && !taken.has(runner.id));
 }
 

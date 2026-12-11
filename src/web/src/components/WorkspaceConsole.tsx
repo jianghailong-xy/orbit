@@ -12,6 +12,7 @@ import { BareView, FlushView } from './AppShell';
 import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 import { Spinner } from './ui/Spinner';
+import { EmptyMachineWorkspace } from './EmptyMachineWorkspace';
 import { WorkspaceView } from './WorkspaceView';
 
 // The workspace console, mounted as the layout route shared by /workspaces/:id(/new), a machine's own
@@ -171,6 +172,11 @@ export function WorkspaceConsole() {
         />
       </FlushView>
     );
+  }
+  const currentWorkspace = openWorkspace ?? (selectedSessionId &&
+    workspaces.data?.find(w => w.id === sessionQ.data?.workspace?.id));
+  if (currentWorkspace?.source === 'GITHUB' && currentWorkspace.machines?.length === 0) {
+    return <FlushView><EmptyMachineWorkspace workspace={currentWorkspace} session={selectedSessionId ? sessionQ.data : null} /></FlushView>;
   }
   if (viewRunner) {
     return (

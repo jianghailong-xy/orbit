@@ -209,6 +209,19 @@ describe('TasksSidePanel workspace navigation', () => {
     expect(source).not.toContain('controlLive ? false');
   });
 
+  it('warns when Auto has no usable machine and treats a wakeable machine as available', () => {
+    const w = { ...workspace, source: 'GITHUB', machines: [
+      { runnerId: 'cloud', schedulingMode: 'AUTO', runner: { online: false } },
+      { runnerId: 'gpu', schedulingMode: 'MANUAL', runner: { online: true } },
+    ] };
+    const badge = (wakeableRunnerId?: string) => renderToStaticMarkup(<WorkspaceRow workspace={w}
+      wakeableRunnerId={wakeableRunnerId} runnerLabel="Cloud" active={false} offline={false} running={false}
+      needsYou={0} onOpen={() => undefined} />);
+    expect(badge()).toContain('No machine available for Auto routing');
+    expect(badge('cloud')).toContain('2 machines');
+    expect(badge('cloud')).not.toContain('No machine available for Auto routing');
+  });
+
   it('only calls a Runner offline after an explicit resolved false', () => {
     expect(workspaceRunnerIsOffline('runner-1', false)).toBe(true);
     expect(workspaceRunnerIsOffline('runner-1', true)).toBe(false);
@@ -656,9 +669,9 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     );
   });
 
-  it('makes every runner-backed row draggable by default and saves drops through the reorder endpoint', () => {
+  it('makes every openable row draggable by default and saves drops through the reorder endpoint', () => {
     expect(source).not.toContain('editingWorkspaces');
-    expect(source).toContain('return runnerId ? (');
+    expect(source).toContain('return workspaceIsOpenable(a) ? (');
     expect(source).toContain("api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } })");
     expect(source).toContain(`message.error("Couldn't reorder the workspaces", e.message)`);
   });
