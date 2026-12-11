@@ -1,4 +1,5 @@
 import type {
+  ApprovalInfo as SharedApprovalInfo,
   ApprovalTranslation,
   GuestPromptOptimizationRequest,
   GuestSessionLimits,
@@ -1139,9 +1140,8 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject'> {
   id: string;
-  createdProject?: { id: string; coordinatorSessionId: string | null };
   sessionId: string;
   toolName: string;
   input: unknown;
@@ -1163,8 +1163,8 @@ export interface ApprovalInfo {
 }
 
 /** Pending (default) tool-permission approvals awaiting a human allow/deny. */
-export const listApprovals = (sessionId: string, status = 'PENDING') =>
-  api<ApprovalInfo[]>(`/sessions/${sessionId}/approvals?status=${status}`);
+export const listApprovals = (sessionId: string, status = 'PENDING', toolName?: string) =>
+  api<ApprovalInfo[]>(`/sessions/${sessionId}/approvals?status=${status}${toolName ? `&toolName=${encodeURIComponent(toolName)}` : ''}`);
 
 /** Every AskUserQuestion card of the session, decided or not: an answered question's record shows
  *  the questions as its card did, in the owner's language (`translation`). */
