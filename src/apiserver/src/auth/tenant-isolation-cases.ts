@@ -1788,6 +1788,18 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'GET /workspaces/:id/main-checkout query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
+  'POST /workspaces/:id/main-checkout/actions query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:594)',
+  'POST /workspaces/:id/main-checkout/actions/:requestId/cancel query machineId':
+    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
+  'GET /agents/:id/main-checkout query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
+  'POST /agents/:id/main-checkout/actions query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:594)',
+  'POST /agents/:id/main-checkout/actions/:requestId/cancel query machineId':
+    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
   'PUT /admin/model-tiers/order body ids[]':
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /schedules query workspaceId':

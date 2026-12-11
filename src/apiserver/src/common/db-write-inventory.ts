@@ -5682,7 +5682,10 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"watch","trigger":"watch_open_list_epoch_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"0641_open_list_epoch_session_waits","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
   {"table":"workspace","trigger":"workspace_open_list_epoch_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
   {"table":"workspace","trigger":"workspace_open_list_epoch_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
-  {"table":"workspace","trigger":"workspace_open_list_epoch_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
+  {"table":"workspace","trigger":"workspace_open_list_epoch_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"2277_open_list_machine_gates","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
+  {"table":"workspace_machine","trigger":"workspace_machine_open_list_epoch_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"2277_open_list_machine_gates","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
+  {"table":"workspace_machine","trigger":"workspace_machine_open_list_epoch_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"2277_open_list_machine_gates","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
+  {"table":"workspace_machine","trigger":"workspace_machine_open_list_epoch_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"2277_open_list_machine_gates","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
 ];
 
 export interface ExcludedSource {

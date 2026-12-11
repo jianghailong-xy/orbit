@@ -28,6 +28,7 @@ type Kind = 'READ' | 'RAW' | 'RELATION';
 const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   // The runner's own reads of the workspaces it serves: it runs its Drive chats in the hidden one.
   'runner-api/runner-api.controller.ts#me READ': { sites: 1, why: 'runner-facing: the agents a runner is told it serves, the Drive-chat workspace among them' },
+  'runner-api/runner-api.controller.ts#reclaim READ': { sites: 1, why: 'runner-facing: older reclaimable sessions use only the active pair on the calling runner, including Drive chats' },
   'runner-api/runner-api.controller.ts#reconcileHeartbeat READ': { sites: 1, why: 'runner-facing: the agent directories a runner probes; it skips the drive itself (S7d)' },
   'github/github-workspace.service.ts#cloneRequestsFor READ': { sites: 1, why: 'runner-facing: clones a runner owes; the Drive-chat workspace is no GitHub clone' },
   'github/github-workspace.service.ts#applyCloneReports READ': { sites: 1, why: 'runner-facing: a runner reporting on its own clones' },
