@@ -148,7 +148,6 @@ struct SettingsMacSidebar: View {
                 let updateAvailable = managedRow != nil && ManagedRunnerUpdateLogic.showsDot(managedStatus)
                 row(icon: "cloud", iconColor: OrbitTokens.Palette.brand,
                     title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID),
-                    boldTitle: true,
                     selected: model.selectedSection == .runners && model.selectedRunnerID == cloud.id,
                     trailing: AnyView(cloudRowTrailing(cloud, managedRow: managedRow, updateAvailable: updateAvailable))) {
                     model.selectedRunnerID = cloud.id
@@ -270,7 +269,7 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
     }
 
-    private func row(icon: String, iconColor: Color? = nil, title: String, boldTitle: Bool = false,
+    private func row(icon: String, iconColor: Color? = nil, title: String,
                      selected: Bool, trailing: AnyView? = nil,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -280,7 +279,7 @@ struct SettingsMacSidebar: View {
                     .foregroundStyle(iconColor ?? (selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1))
                     .frame(width: 18)
                 Text(title)
-                    .font(boldTitle ? .orbitSidebarLabel.weight(.semibold) : .orbitSidebarLabel)
+                    .font(.orbitSidebarLabel)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let trailing { trailing }

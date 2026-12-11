@@ -542,7 +542,7 @@ final class SettingsStackWiringTests: XCTestCase {
     }
 
     /// Orbit Cloud leads macOS Settings' Machines group — above This Mac and every other machine —
-    /// with its brand-coloured cloud icon, semibold title and managed state, matching Web and iOS.
+    /// with its brand-coloured cloud icon, regular weight title and managed state, matching Web and iOS.
     func testMacSettingsSidebarPinsOrbitCloudFirstUnderMachines() throws {
         let shell = code(try appSource("Views/SettingsMacShell.swift"))
         let machines = try slice(shell, from: "@ViewBuilder private var machinesGroup: some View {",
@@ -552,9 +552,10 @@ final class SettingsStackWiringTests: XCTestCase {
             "RunnerPageFormat.isManaged($0, managedRunnerID: managedID)",
             "if let cloud {",
             "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",
-            "boldTitle: true,",
             "if thisMacMatches {",
             "ForEach(own, id: \\.id) {",
         ])
+        XCTAssertFalse(machines.contains("boldTitle") || machines.contains(".semibold"),
+                       "Orbit Cloud uses the same weight as other machine rows")
     }
 }
