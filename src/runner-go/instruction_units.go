@@ -332,6 +332,17 @@ var (
 		OrbitTools:         "the tools of the `orbit` MCP server",
 		ToolSearchNotes:    false,
 	}
+	piProfile = EngineProfile{
+		Engine:             providerPi,
+		MCPInstructions:    mcpInstructionsUnknown,
+		ToolDescriptions:   toolDescriptionsUnknown,
+		AlwaysLoad:         probeUnknown,
+		Carrier:            carrierSystemPrompt, // --append-system-prompt (pi_launch.go)
+		SurvivesCompaction: probeUnknown,
+		// PI reaches Orbit's server through codemode, whose scripts call mcp__orbit.<tool>(...) (pi_mcp.go).
+		OrbitTools:      "the tools of the `orbit` MCP server (called from the codemode tool)",
+		ToolSearchNotes: false,
+	}
 	// unknownEngineProfile is for a reader that cannot tell which engine it serves: `orbit mcp`.
 	unknownEngineProfile = EngineProfile{
 		Engine:             "",
@@ -346,7 +357,7 @@ var (
 )
 
 // engineProfiles is every engine's profile, one per engine carrier.
-var engineProfiles = []EngineProfile{claudeCodeProfile, codexProfile, kimiProfile, cursorProfile, antigravityProfile, dshProfile, openCodeProfile, grokProfile}
+var engineProfiles = []EngineProfile{claudeCodeProfile, codexProfile, kimiProfile, cursorProfile, antigravityProfile, dshProfile, openCodeProfile, grokProfile, piProfile}
 
 // orbitSession is every shape but a help-center Ask's, which is served the help reads and nothing else.
 func orbitSession(s SessionShape) bool { return s.Role != roleHelpAsk }

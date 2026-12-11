@@ -23,7 +23,7 @@ import (
 // engineNames are the engines a session or a task can name (docs/provider-engine-contract.md §0):
 // the CLI on the runner that runs it, beside the provider its credential comes from. One list, so the
 // CLI flags, the MCP schemas and the help all name the same seven.
-var engineNames = []string{providerClaude, providerCodex, providerKimi, providerAntigravity, providerOpenCode, providerDsh, providerCursor, providerGrok}
+var engineNames = []string{providerClaude, providerCodex, providerKimi, providerAntigravity, providerOpenCode, providerDsh, providerCursor, providerGrok, providerPi}
 
 // engineArgument is how capabilities spell an --engine value: claude|codex|kimi|antigravity|opencode|dsh|cursor.
 func engineArgument() string { return "--engine <" + strings.Join(engineNames, "|") + ">" }
