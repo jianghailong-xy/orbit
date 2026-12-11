@@ -1553,7 +1553,7 @@ private struct AgentComposePage: View {
                            configuredProvidersLoaded: agents.configuredProvidersLoaded,
                            providerPools: agents.providerPools,
                            sharedPools: agents.sharedPools,
-                           modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                           modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
                            defaultEffort: model.user?.preferences?.defaultEffort,
                            folderID: folderID) { session in
                 model.openCreatedAgentSession(session)

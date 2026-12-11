@@ -51,3 +51,15 @@ extension Agent {
         return "The workspace leaves your list and \(attachments). Files stay on each machine. " + keep
     }
 }
+
+/// The dry-run placement response. A refusal can still explain each machine in the picker.
+public struct WorkspaceMachinePreview: Decodable, Equatable, Sendable {
+    public struct Candidate: Decodable, Equatable, Sendable {
+        public let machineId: String
+        public let reason: String
+    }
+
+    public let machineId: String?
+    public let machines: [Candidate]?
+    public let message: String?
+}

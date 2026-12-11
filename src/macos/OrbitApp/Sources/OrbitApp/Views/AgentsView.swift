@@ -1955,7 +1955,7 @@ struct AgentSettingsSheet: View {
 func newSessionDraftIdentity(_ agent: Agent, folderID: String? = nil) -> String {
     [
         agent.id, agent.defaultProvider,
-        agent.effort ?? "", agent.runnerId ?? "host",
+        agent.effort ?? "",
         // The folder whose page the draft was opened from is part of the draft's identity: the same
         // workspace's ✎ outside a folder and ✎ inside one are two different drafts, and the one
         // that creates a session files it in its folder (§3.3).
@@ -2093,7 +2093,7 @@ struct AgentConsoleDetail: View {
                            configuredProvidersLoaded: agents.configuredProvidersLoaded,
                            providerPools: agents.providerPools,
                            sharedPools: agents.sharedPools,
-                           modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                           modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
                            defaultEffort: app.user?.preferences?.defaultEffort,
                            // ✎ on a folder's page: the draft's frame names the folder, and the
                            // session it creates lands in it (§3.3).
@@ -2295,7 +2295,7 @@ struct NewSessionView: View {
                         if draft.draftFallback != nil, let from = draft.rememberedDraftEngine,
                            let line = SessionProviderChoices.fallbackLine(from: from, to: currentEngine, machine: machineName) {
                             Button {
-                                if let rid = agent.runnerId, let engine = from.provider?.fixEngine {
+                                if let rid = draft.runnerID, let engine = from.provider?.fixEngine {
                                     if let url = draft.webFixURL(engine: engine) { openURL(url) }
                                     else { app.openRunnerEngine(rid, engine: engine) }
                                 }
@@ -2305,14 +2305,14 @@ struct NewSessionView: View {
                                     .multilineTextAlignment(.center)
                             }
                             .buttonStyle(.plain)
-                            .disabled(agent.runnerId == nil || from.provider?.fixEngine == nil)
+                            .disabled(draft.runnerID == nil || from.provider?.fixEngine == nil)
                         // The pick is sticky, so it can point at an engine this machine can no
                         // longer run — and the session would only fail minutes later, at the runner.
                         // Say so here, and make the line the route to the fix (web parity).
                         } else if let blocker = currentProviderChoice.unavailable,
                            currentProviderChoice.fixEngine != nil {
                             Button {
-                                if let rid = agent.runnerId {
+                                if let rid = draft.runnerID {
                                     let engine = currentProviderChoice.fixEngine ?? ""
                                     if let url = draft.webFixURL(engine: engine) { openURL(url) }
                                     else { app.openRunnerEngine(rid, engine: engine) }
@@ -2325,7 +2325,7 @@ struct NewSessionView: View {
                                     .multilineTextAlignment(.center)
                             }
                             .buttonStyle(.plain)
-                            .disabled(agent.runnerId == nil)
+                            .disabled(draft.runnerID == nil)
                         } else if let blocker = currentProviderChoice.unavailable {
                             // An account pool the server says cannot run at all: no runner fixes
                             // that, so the line only says why — in the picker row's own words.
@@ -2406,6 +2406,9 @@ struct NewSessionView: View {
                 #if os(macOS)
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
+                if let agents = app.agents {
+                    WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
+                }
                 ComposerView(console: draft, autoFocus: focusesComposer)
             }
         }
@@ -2522,7 +2525,7 @@ struct NewSessionView: View {
             },
             // The draft's own runnerID is only set for a live session, so take the agent's — it is
             // the machine this draft would run on, and the one whose engine page fixes a row.
-            onFixRunner: agent.runnerId.map { rid in { engine in
+            onFixRunner: draft.runnerID.map { rid in { engine in
                 if let url = draft.webFixURL(engine: engine) { openURL(url) }
                 else { app.openRunnerEngine(rid, engine: engine) }
             } },
@@ -2665,7 +2668,7 @@ struct NewSessionView: View {
     private var sources: ChoiceSources {
         var sources = draft.choiceSources
         sources.antigravityKeyAvailable =
-            agent.antigravityKeyAvailableByRunner?[draft.runnerID ?? agent.runnerId ?? ""] == true
+            agent.antigravityKeyAvailableByRunner?[draft.runnerID ?? ""] == true
         return sources
     }
 
@@ -2687,7 +2690,7 @@ struct NewSessionView: View {
 
     /// The machine this draft would run on, by the name its page gives it.
     private var machineName: String? {
-        agent.runnerId.flatMap { app.agents?.runnerLabel($0) }
+        draft.runnerID.flatMap { app.agents?.runnerLabel($0) }
     }
 
     private var currentProviderChoice: ProviderChoice {
@@ -3470,7 +3473,7 @@ struct AgentFormContent: View {
     private var effortOptions: [Effort] {
         // `model` / `modelCatalog` were dropped when agents stopped storing a model default; the
         // Runtime-resolved `effectiveModel` and the runner's own catalog replace them.
-        let catalog = agents.modelCatalog(for: agent.runnerId)
+        let catalog = agents.modelCatalog(for: agent.recommendedRunnerID)
         let options = AgentDefaults.efforts(for: engine, provider: provider, model: effectiveModel,
                                             catalog: catalog, configured: agents.configuredProviders)
         let current = AgentDefaults.normalizedEffort(
