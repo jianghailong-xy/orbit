@@ -218,6 +218,7 @@ private struct MacFolderRowHighlight: ViewModifier {
     @State private var hovering = false
     @State private var hoveringMore = false
     @State private var menuOpen = false
+    @State private var hoverID = UUID()
 
     func body(content: Content) -> some View {
         content
@@ -260,6 +261,11 @@ private struct MacFolderRowHighlight: ViewModifier {
             .onHover { inside in
                 hovering = inside
                 if !inside { hoveringMore = false }
+                let hovering = $hovering, hoveringMore = $hoveringMore
+                OrbitExclusiveRowHover.set(hoverID, hovering: inside) {
+                    hovering.wrappedValue = false
+                    hoveringMore.wrappedValue = false
+                }
             }
             .orbitListRow(selected: false, hovered: hovering || menuOpen)
             .environment(\.orbitListRowHorizontalInset, 0)
