@@ -198,6 +198,7 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
             "dsh" -> "DeepSeek"
             "cursor" -> "Cursor"
             "grok" -> "Grok"
+            "pi" -> "PI"
             else -> engine.replaceFirstChar { it.uppercase() }
         }
     }
