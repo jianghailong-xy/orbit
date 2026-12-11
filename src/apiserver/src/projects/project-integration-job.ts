@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, TaskStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { INTEGRATION_CLAIM_STALE_MS, type IntegrationGithubCheck } from '@orbit/shared';
@@ -2908,17 +2909,15 @@ async function queueStageTask(
 
 /**
  * The runner whose heartbeat carries a queued job: the one the job's session checkout lives on.
- * integration-job-relay.ts#claimOne joins exactly this path — `project_integration_job.session_id`
- * → `session.workspace_id` → `workspace.runner_id` — so a wake for anybody else would nudge a
- * machine that cannot claim the job, and the job would wait out its tick regardless.
  */
 async function jobRunnerId(tx: Prisma.TransactionClient, sessionId: string | null): Promise<string | null> {
   if (!sessionId) return null;
-  const row = await tx.session.findUnique({
-    where: { id: sessionId },
-    select: { workspace: { select: { runnerId: true } } },
-  });
-  return row?.workspace?.runnerId ?? null;
+  const [machine] = await tx.$queryRaw<Array<{ runnerId: string }>>`
+    SELECT wm."runner_id" AS "runnerId"
+      FROM "session" s
+      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
+     WHERE s."id" = ${sessionId}::uuid`;
+  return machine?.runnerId ?? null;
 }
 
 /**

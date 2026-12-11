@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, type ManagedRunner } from '@prisma/client';
 
 import { primaryAutoMachineSql } from '../workspaces/workspace-machine';
@@ -84,16 +85,16 @@ function workSql(runner: Prisma.Sql) {
     // run on the project's coordinator workspace or codebase authority runner (Agent-First Landing §12).
     INTEGRATION_JOB: Prisma.sql`EXISTS (SELECT 1 FROM "project_integration_job" j
       WHERE (j."state" = 'RUNNING' AND j."runner_id" = ${runner})
-         OR (j."state" = 'QUEUED' AND EXISTS (SELECT 1 FROM "session" s JOIN "workspace" w ON w."id" = s."workspace_id"
-              WHERE s."id" = j."session_id" AND w."runner_id" = ${runner}))
+         OR (j."state" = 'QUEUED' AND EXISTS (SELECT 1 FROM "session" s JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
+              WHERE s."id" = j."session_id" AND wm."runner_id" = ${runner}))
          OR (j."state" = 'QUEUED' AND j."session_id" IS NULL AND (
-              EXISTS (SELECT 1 FROM "project" p JOIN "workspace" w ON w."id" = p."coordinator_workspace_id"
-                WHERE p."id" = j."project_id" AND w."runner_id" = ${runner})
+              EXISTS (SELECT 1 FROM "project" p JOIN LATERAL (${primaryAutoMachineSql(Prisma.sql`p."coordinator_workspace_id"`)}) wm ON true
+                WHERE p."id" = j."project_id" AND wm."runner_id" = ${runner})
               OR EXISTS (SELECT 1 FROM "project_codebase" cb
                 WHERE cb."id" = j."codebase_id" AND cb."authority_runner_id" = ${runner}))))`,
     REPOSITORY_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "wiki_repo_op" o
       WHERE (o."state" = 'running' AND o."runner_id" = ${runner})
-         OR (o."state" = 'queued' AND EXISTS (SELECT 1 FROM "workspace" w WHERE w."id" = o."workspace_id" AND w."runner_id" = ${runner})))`,
+         OR (o."state" = 'queued' AND EXISTS (SELECT 1 FROM (${primaryAutoMachineSql(Prisma.sql`o."workspace_id"`)}) wm WHERE wm."runner_id" = ${runner})))`,
     RESET_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "codex_rate_limit_reset_operation" c WHERE c."runner_id" = ${runner}
       AND (c."consume_state" IN ('PENDING', 'CLAIMED') OR (c."consume_state" = 'CONFIRMED' AND c."refresh_state" = 'PENDING')))`,
     // The runner's one-slot relays: a sign-in, an install, a checkout clean-up, an account removal, a
