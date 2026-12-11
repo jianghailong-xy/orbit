@@ -695,6 +695,40 @@ A running Prometheus and Grafana keep the scrape jobs and alert rules they start
 release with this job, run `docker compose up -d --wait --no-deps --force-recreate prometheus grafana` where
 `monitoring` is on.
 
+###### Hosted runner pins
+
+The [registry prune CronJob](../deploy/registry/prune.yaml) reads the hosted runners' live profile before
+pruning `orbit-cloud-runner`. It keeps the manifests reachable from `runner.image`, `runner.previousImage`
+and `runner.stableImage`, including their tags. If the profile cannot be read, it skips that repository
+and still prunes the others.
+
+To enable that read, give a dedicated `orbit-registry-prune` SSH account on the production host (10.66.0.4)
+read access to the live `profile.json` under `ORBIT_MANAGED_RUNNERS_DIR`. Keep that access across the
+deploy's atomic profile replacement. Use a dedicated key and restrict its `authorized_keys` entry to a
+forced command, with no interactive shell or forwarding. For example, use
+`restrict,command="/usr/local/bin/orbit-registry-runner-pins" ssh-ed25519 <public-key>`.
+Install the following script at that path, owned by root and not writable by the reader. Replace the example
+profile path with the absolute path on the production host.
+
+```sh
+#!/bin/sh
+exec jq -ce 'select(.backend == "kubernetes") | .runner | [.image, .previousImage, .stableImage]' \
+  /absolute/path/to/profile.json
+```
+
+On the registry cluster, create the read-only credential mount from the dedicated private key and a
+`known_hosts` file containing the independently verified SSH host key for 10.66.0.4.
+
+```bash
+kubectl -n orbit-registry create secret generic registry-prune-profile-reader \
+  --from-file=id_ed25519=/path/to/dedicated/private-key \
+  --from-file=known_hosts=/path/to/verified/known_hosts
+```
+
+The CronJob installs the Alpine SSH client when the key is mounted, so allow access to its signed package
+repository. Use the dry run in `prune.yaml` before relying on pruning, and check that it does not report
+skipping `orbit-cloud-runner`. No credential or profile content belongs in Git.
+
 #### The backup metrics
 
 `pgbackup` writes `./data/pg-archive/metrics/pgbackup.prom` on every poll, which is at least every 15 minutes, and

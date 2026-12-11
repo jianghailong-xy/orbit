@@ -295,6 +295,12 @@ export function managedBuildNamed(name: string): string {
 export function managedUpdateAvailableTitle(build: string): string {
   return `${build} is available`;
 }
+/** A runner the account's Beta updates holds back from a newer beta (`betaHeld`, docs/runner-beta-updates-design.md): the line
+ *  in its Update card's place, and the button that opens the Beta updates row. */
+export function runnerBetaHeldTitle(latest: string): string {
+  return `Beta ${latest} available${RUNNER_LINE_SEPARATOR}Beta updates are off`;
+}
+export const RUNNER_BETA_HELD_ACTION = 'Beta updates…';
 /** Orbit Cloud's machine row while a newer build waits: the update dot's word and its tooltip. */
 export const MANAGED_UPDATE_ROW_LABEL = 'Update';
 export const MANAGED_UPDATE_ROW_TITLE = 'A new build is available';
