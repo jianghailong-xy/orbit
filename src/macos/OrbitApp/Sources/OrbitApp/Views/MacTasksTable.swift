@@ -511,6 +511,9 @@ struct MacTasksTable<Banners: View>: View {
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
             .padding(.bottom, 16)
+            // Beside an open task the rows are wider than the list; a ScrollView would centre them, so pin them
+            // to the leading edge and let the right edge cut them, as the web's is.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
     }
 
