@@ -22,6 +22,8 @@ struct BoardShotsApp: App {
     @State private var model: AppModel
     @State private var look = Board.look
     @StateObject private var updater = UpdaterModel()
+    /// Settings → General's Launch at login reads it, as OrbitApp.swift injects it (main 682c16f240).
+    @State private var launchAtLogin = LaunchAtLoginModel()
 
     init() {
         WindowUnclamp.install()
@@ -34,6 +36,7 @@ struct BoardShotsApp: App {
             BoardRoot()
                 .environment(model)
                 .environmentObject(updater)
+                .environment(launchAtLogin)
                 // Light, but for a page marked dark (../pages.mjs `dark`), which the walk switches to.
                 .preferredColorScheme(look.dark ? .dark : .light)
                 .frame(minWidth: 820, minHeight: 520)
