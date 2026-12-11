@@ -11,10 +11,12 @@ import {
   type ProjectLandingPlanStepDto,
   type ProjectLandingPolicyDto,
   type ProjectLandingsResponse,
+  type ProjectListActiveCandidate,
   type SubmitLandingCandidateResponse,
   type UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
 import { api } from '../api';
+import { elapsedLabel } from './projectAttention';
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from './projectStart';
 
 /**
@@ -182,6 +184,72 @@ const TERMINAL_CANDIDATE_STATES: ReadonlySet<string> = new Set(PROJECT_LANDING_C
 
 export function isCandidateTerminal(state: ProjectLandingCandidateState): boolean {
   return TERMINAL_CANDIDATE_STATES.has(state);
+}
+
+/** True when a candidate is actively progressing through a pipeline stage (not terminal and not awaiting owner). */
+export function isCandidateMoving(state: ProjectLandingCandidateState): boolean {
+  return !TERMINAL_CANDIDATE_STATES.has(state) && state !== 'AWAITING_OWNER';
+}
+
+/**
+ * Compact stage summary for `ProjectIntegrationLine` when an Agent-First candidate is in a moving state
+ * (e.g. "Landing candidate · Verifying (1/2) · 3m" or "Landing candidate · No progress for 16m").
+ */
+export function activeCandidateStageSummary(
+  candidate: ProjectListActiveCandidate,
+  now: number,
+  prNumber?: number | null,
+): { text: string; quiet: boolean } | null {
+  if (!isCandidateMoving(candidate.state)) return null;
+  if (candidate.quiet) {
+    const minutes = candidate.quietSeconds != null && Number.isFinite(candidate.quietSeconds)
+      ? Math.max(1, Math.floor(candidate.quietSeconds / 60))
+      : Math.max(1, Math.floor((now - Date.parse(candidate.startedAt)) / 60_000) || 1);
+    return { text: `Landing candidate · No progress for ${minutes}m`, quiet: true };
+  }
+  const elapsed = elapsedLabel(candidate.startedAt, now);
+  let stage: string;
+  switch (candidate.state) {
+    case 'PREPARING':
+      stage = 'Preparing';
+      break;
+    case 'PLANNING':
+      stage = 'Planning';
+      break;
+    case 'VERIFYING':
+      stage = candidate.stepProgress && candidate.stepProgress.total > 0
+        ? `Verifying (${candidate.stepProgress.completed}/${candidate.stepProgress.total})`
+        : 'Verifying';
+      break;
+    case 'JUDGING':
+      stage = 'Reviewing results';
+      break;
+    case 'LANDING':
+      stage = 'Landing';
+      break;
+    case 'PULL_REQUEST':
+      stage = prNumber != null ? `Awaiting PR #${prNumber}` : 'Awaiting PR';
+      break;
+    default:
+      return null;
+  }
+  return {
+    text: ['Landing candidate', stage, elapsed].filter(Boolean).join(' · '),
+    quiet: false,
+  };
+}
+
+/**
+ * Resolves the candidate an inline card anchored on `candidateId` should display:
+ * follows Smart Catch-Up `latestInLineage` when C1 is superseded by a catch-up descendant C2
+ * instead of freezing on `SUPERSEDED`.
+ */
+export function resolveLineageCandidate(
+  data: ProjectLandingsResponse | null | undefined,
+): ProjectLandingCandidateDto | null {
+  if (!data) return null;
+  if (data.latestInLineage) return data.latestInLineage;
+  return data.candidates?.[0] ?? null;
 }
 
 /** True when a project has an Agent-First landing policy row (sealed or drafted). */
@@ -429,10 +497,12 @@ function tryParseJsonObject(raw: unknown): Record<string, unknown> | null {
   return null;
 }
 
-/** Extracts candidate metadata from a `landing_submit_candidate` tool_use input + tool_result content. */
+/** Extracts candidate metadata from a `landing_submit_candidate` tool_use input + tool_result content.
+ *  Prefers `projectId` from `SubmitLandingCandidateResponse` so clipped tool inputs still poll cleanly. */
 export function parseLandingSubmitCandidateCall(
   input: unknown,
   resultContent: unknown,
+  fallbackProjectId?: string | null,
 ): ParsedLandingSubmitCall {
   const inp = (input && typeof input === 'object' && !Array.isArray(input)
     ? input
@@ -444,8 +514,9 @@ export function parseLandingSubmitCandidateCall(
   const data = res?.candidateId ? res : (res?.entity?.candidateId ? res.entity : res);
 
   const projectId =
-    (typeof inp.projectId === 'string' && inp.projectId.trim()) ||
     (typeof data?.projectId === 'string' && data.projectId.trim()) ||
+    (typeof inp.projectId === 'string' && inp.projectId.trim()) ||
+    (typeof fallbackProjectId === 'string' && fallbackProjectId.trim()) ||
     null;
   const candidateId = typeof data?.candidateId === 'string' && data.candidateId.trim() ? data.candidateId.trim() : null;
   const landingId = typeof data?.landingId === 'string' && data.landingId.trim() ? data.landingId.trim() : null;
@@ -468,6 +539,65 @@ export function parseLandingSubmitCandidateCall(
     upstreamRef,
     taskCount,
   };
+}
+
+/**
+ * Extracts candidate IDs claimed by mounted `landing_submit_candidate` tool calls
+ * in the currently loaded transcript events so Coordinator chat avoids rendering
+ * a duplicate live tail card when the candidate (or its Smart Catch-Up ancestor)
+ * is already mounted inline.
+ */
+export function mountedLandingCandidateIds(
+  events: ReadonlyArray<{ type: string; payload?: unknown }>,
+): Set<string> {
+  interface TrackedSubmitCall {
+    input: unknown;
+    resolved: boolean;
+  }
+  const claimed = new Set<string>();
+  const callsById = new Map<string, TrackedSubmitCall>();
+  let lastOpenCall: TrackedSubmitCall | null = null;
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (ev.type === 'tool_use') {
+      const p = ev.payload as { id?: unknown; name?: unknown; input?: unknown } | undefined;
+      if (typeof p?.name === 'string' && isLandingSubmitCandidateTool(p.name)) {
+        const entry: TrackedSubmitCall = { input: p.input, resolved: false };
+        const id = typeof p.id === 'string' && p.id ? p.id : '';
+        if (id) callsById.set(id, entry);
+        lastOpenCall = entry;
+      }
+    } else if (ev.type === 'tool_result') {
+      const p = ev.payload as { toolUseId?: unknown; content?: unknown; isError?: unknown } | undefined;
+      const toolUseId = typeof p?.toolUseId === 'string' ? p.toolUseId : '';
+      const call: TrackedSubmitCall | undefined = toolUseId
+        ? callsById.get(toolUseId)
+        : (lastOpenCall && !lastOpenCall.resolved ? lastOpenCall : undefined);
+      if (!call) continue;
+      call.resolved = true;
+      if (call === lastOpenCall) lastOpenCall = null;
+      if (p?.isError) continue;
+      const parsed = parseLandingSubmitCandidateCall(call.input, p?.content);
+      if (parsed.candidateId) claimed.add(parsed.candidateId);
+    }
+  }
+  return claimed;
+}
+
+/**
+ * True when an active candidate is already represented by a mounted inline
+ * `landing_submit_candidate` card (direct ID match, `catchUpFromId` ancestor match,
+ * or multi-hop lineage resolution tracked in `resolvedLineageIds`).
+ */
+export function isActiveCandidateClaimed(
+  candidate: Pick<ProjectLandingCandidateDto, 'id' | 'catchUpFromId'>,
+  claimedIds: ReadonlySet<string>,
+  resolvedLineageIds?: ReadonlySet<string>,
+): boolean {
+  if (claimedIds.has(candidate.id)) return true;
+  if (candidate.catchUpFromId && claimedIds.has(candidate.catchUpFromId)) return true;
+  if (resolvedLineageIds?.has(candidate.id)) return true;
+  return false;
 }
 
 /** Safely parses a `LANDING_POLICY_CHANGE` owner request payload. */
@@ -519,6 +649,33 @@ export function projectLandingsQuery(projectId: string, candidateId?: string | n
     queryFn: () => api<ProjectLandingsResponse>(`/projects/${encodeURIComponent(projectId)}/landings${qs}`),
     retry: false,
   };
+}
+
+export function projectActiveLandingsQuery(projectId: string) {
+  return {
+    queryKey: ['project-landings', projectId, 'active'] as const,
+    meta: { entities: ['project'] as const },
+    queryFn: () => api<ProjectLandingsResponse>(`/projects/${encodeURIComponent(projectId)}/landings?state=active`),
+    retry: false,
+  };
+}
+
+/** 4s polling interval ONLY while integration jobs or an active landing candidate exist; event-driven otherwise. */
+export function activeLandingsPollInterval(
+  integration: {
+    activeJobCount?: number | null;
+    integratingCount?: number | null;
+    queuedCount?: number | null;
+    activeCandidate?: { state: ProjectLandingCandidateState } | null;
+  } | null | undefined,
+  data: ProjectLandingsResponse | null | undefined,
+): number | false {
+  const integrationActive =
+    (integration?.activeJobCount ?? 0) > 0
+    || (integration?.integratingCount ?? 0) + (integration?.queuedCount ?? 0) > 0
+    || integration?.activeCandidate != null;
+  const hasLiveCandidate = (data?.candidates ?? []).some((c) => !isCandidateTerminal(c.state));
+  return integrationActive || hasLiveCandidate ? 4_000 : false;
 }
 
 export function approveLandingCandidate(

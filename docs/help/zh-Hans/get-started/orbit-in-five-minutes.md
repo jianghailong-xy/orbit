@@ -23,7 +23,7 @@ Orbit 给编码 Agent 一台电脑和一个任务，并把对话及其结果保�
 ## 需要你的东西出现在哪里
 
 - 问题、确认和审批卡片出现在提出它们的会话里。会话列表中对应那一行会出现琥珀色圆点并说明它要什么，例如 **Decision for you**。
-- 要求登录的终端会在 **Settings → Machines** 下它所属机器的页面等待；需要你处理的定时运行会在 **Scheduled** 页面等待。
+- 需要你处理的定时运行会在 **Scheduled** 页面等待。
 - [找到需要你处理的事](orbit:/help/projects-and-tasks/find-what-needs-you) 列出了所有类型。
 - 手机可以通知你；参见通知那篇文章。
 

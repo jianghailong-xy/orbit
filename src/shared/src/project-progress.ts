@@ -199,6 +199,22 @@ export interface ProjectIntegrationView<Instant = string> extends ProjectIntegra
    * then the last landing. Absent on servers that predate it.
    */
   landTasks?: ProjectLandTask<Instant>[];
+  /** Live Agent-First Landing candidate on this project (`LIVE_CANDIDATE_STATES`, including
+   *  `AWAITING_OWNER`), or null when settled. Absent on servers that predate it. */
+  activeCandidate?: ProjectListActiveCandidate<Instant> | null;
+}
+
+/** Compact live-candidate summary carried on `ProjectListIntegration` and `ProjectIntegrationView`. */
+export interface ProjectListActiveCandidate<Instant = string> {
+  candidateId: string;
+  state: import('./enums').ProjectLandingCandidateState;
+  /** Short upstream branch name (no `refs/heads/`). */
+  upstreamRef: string;
+  taskCount: number;
+  startedAt: Instant;
+  stepProgress?: { completed: number; total: number } | null;
+  quiet: boolean;
+  quietSeconds: number | null;
 }
 
 /** One task's current `LAND_TASK` on the project's integration view (§2.7a). */
@@ -1372,6 +1388,8 @@ export interface ProjectOpenItemRow<Instant = string> {
     pushReported: boolean;
   } | null;
   promotionId: string | null;
+  /** Live `AWAITING_OWNER` landing candidate synthesized as a read-only `PROMOTION_APPROVAL` row; null/absent for legacy rows. */
+  landingCandidateId?: string | null;
   fuseEpisodeId: string | null;
   delivery: { state: OpenItemDeliveryState; sessionId: string | null; at: Instant | null };
   actions: OpenItemAction[];
@@ -1593,6 +1611,8 @@ export interface ProjectOpenItemsView<Instant = string> {
   signIns?: ProjectSignInWait[];
   /** The held-tasks Needs you row (`ProjectAccountWait`), or null when no task is held so. Absent from a server that predates it. */
   accountWait?: ProjectAccountWait<Instant> | null;
+  /** Full DTO of the project's live `AWAITING_OWNER` landing candidate (Agent-First Landing visibility Phase 1), or null. */
+  awaitingLandingCandidate?: import('./dto').ProjectLandingCandidateDto | null;
 }
 
 /**
@@ -2098,6 +2118,8 @@ export interface ProjectListIntegration<Instant = string> {
   /** The job the project page's landing line would describe, chosen by the same rule; absent when
    *  nothing is in flight and on older servers. The session list's project row states it. */
   inFlight?: ProjectIntegrationInFlight<Instant>;
+  /** Live Agent-First Landing candidate (`LIVE_CANDIDATE_STATES`, including `AWAITING_OWNER`), or null when settled. */
+  activeCandidate?: ProjectListActiveCandidate<Instant> | null;
 }
 
 /**

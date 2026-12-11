@@ -295,7 +295,15 @@ func TestMountDaemonProcessAndStatus(t *testing.T) {
 	exe, _ := os.Executable()
 	cmd := exec.Command(exe, "__mount-launch", testMountID)
 	cmd.Env = append(os.Environ(), "ORBIT_MOUNT_MEMORY_LIMIT=2147483648", "ORBIT_TEST_MOUNT_PROBE="+tmp)
-	cmd.ExtraFiles = []*os.File{child, f, notify}
+	// A production launch (mount_system.go) always fills fds 6 and 7 with the lost-record and
+	// ledger files. Left empty, the child's runtime can reuse those numbers for its own fds,
+	// which the daemon's NewFile(6)/NewFile(7) wrappers then close when they are collected.
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	cmd.ExtraFiles = []*os.File{child, f, notify, null, null}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic

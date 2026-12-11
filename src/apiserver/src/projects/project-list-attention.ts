@@ -268,6 +268,15 @@ async function readOpenItems(
        -- could take it.
        AND NOT ${openItemInWorkSessionHands('item')}
        AND (item.kind <> 'DONE_REQUEST' OR proj."status" = 'OPEN')
+       AND NOT (
+         item.kind = 'PROMOTION_APPROVAL'
+         AND EXISTS (
+           SELECT 1
+             FROM project_landing_candidate plc
+            WHERE plc.project_id = item.project_id
+              AND plc.state = 'AWAITING_OWNER'
+         )
+       )
      GROUP BY item.project_id, item.kind, item.assignee, item.assignee_reason
     UNION ALL
     -- Agent-First Landing §7.2, §12 Phase 1: candidates awaiting owner merge approval surface in

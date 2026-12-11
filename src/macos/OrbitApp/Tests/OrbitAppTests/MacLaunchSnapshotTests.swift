@@ -66,6 +66,10 @@ final class MacLaunchSnapshotTests: XCTestCase {
         LaunchSnapshotStore(file: tempDir.appendingPathComponent("Launch/orbit.test.json"))
     }
 
+    private var transcriptStore: FileTranscriptStore {
+        FileTranscriptStore(directory: tempDir.appendingPathComponent("Transcripts", isDirectory: true))
+    }
+
     private func makeAPI(agentsJSON: String, runnersJSON: String, sessionsJSON: String) -> APIClient {
         LaunchSnapshotURLProtocol.handler = { request in
             switch request.url?.path {
@@ -147,12 +151,24 @@ final class MacLaunchSnapshotTests: XCTestCase {
     func testWillTerminatePersistsSnapshotAndColdLaunchRestoresAllThreePanes() async throws {
         try await writeSnapshotViaRunOne()
 
-        // Cold launch with no live network calls completed yet.
+        // Seed a persisted transcript on disk for s2, mirroring `ConsoleRegistry.persistAll()`.
+        var reducer = TranscriptReducer()
+        let cachedEvent = try JSONDecoder().decode(RunEvent.self, from: Data(#"""
+        {"seq":1,"type":"user","turnId":"t-1","ts":"2026-12-09T06:00:00Z","payload":{"text":"Show me the cached chat immediately"}}
+        """#.utf8))
+        reducer.apply(cachedEvent)
+        transcriptStore.save(sessionID: "s2", reducer: reducer)
+
+        // Cold launch with no live network calls completed yet: restore runs off-main, pre-decodes s2's
+        // transcript off-main, and consumes it into ConsoleRegistry before selecting s2 so ConsoleView
+        // renders the warm transcript on its very first frame without flashing ProgressView().
         let offlineAPI = makeAPI(agentsJSON: twoAgentsJSON, runnersJSON: twoRunnersJSON, sessionsJSON: sampleSessionsJSON)
         let coldLaunch = AppModel()
-        coldLaunch.seedLaunchSnapshotForTesting(api: offlineAPI, store: store)
+        coldLaunch.seedLaunchSnapshotForTesting(api: offlineAPI, store: store, transcriptStore: transcriptStore)
         await coldLaunch.restoreLaunchSnapshotForTesting()
 
+        XCTAssertFalse(coldLaunch.launchSnapshotRestoring)
+        XCTAssertFalse(coldLaunch.provisionalSessionPreloading)
         XCTAssertEqual(coldLaunch.user?.email, "ada@example.com")
         XCTAssertEqual(coldLaunch.agents?.items.map(\.id), ["a1", "a2"])
         XCTAssertEqual(coldLaunch.agents?.loadState.hasLoaded, false,
@@ -161,6 +177,12 @@ final class MacLaunchSnapshotTests: XCTestCase {
         XCTAssertEqual(coldLaunch.selectedAgentID, "a2")
         XCTAssertEqual(coldLaunch.selectedAgentSessionID, "s2",
                        "macOS cold launch should provisionally open the landed workspace's newest Open session")
+        let warmConsole = try XCTUnwrap(
+            coldLaunch.consoleRegistry?.peek("s2"),
+            "macOS cold launch must hydrate ConsoleRegistry from the preloaded reducer before landing so ConsoleView is warm on frame 1"
+        )
+        XCTAssertEqual(warmConsole.state.items.count, 1,
+                       "pre-hydrated console should already carry its persisted transcript on frame 1")
     }
 
     func testLiveWorkspaceLoadKeepsProvisionalSessionWhenWorkspaceStillExists() async throws {
@@ -168,7 +190,7 @@ final class MacLaunchSnapshotTests: XCTestCase {
 
         let api = makeAPI(agentsJSON: twoAgentsJSON, runnersJSON: twoRunnersJSON, sessionsJSON: sampleSessionsJSON)
         let coldLaunch = AppModel()
-        coldLaunch.seedLaunchSnapshotForTesting(api: api, store: store)
+        coldLaunch.seedLaunchSnapshotForTesting(api: api, store: store, transcriptStore: transcriptStore)
         await coldLaunch.restoreLaunchSnapshotForTesting()
         XCTAssertEqual(coldLaunch.selectedAgentID, "a2")
         XCTAssertEqual(coldLaunch.selectedAgentSessionID, "s2")
@@ -186,7 +208,7 @@ final class MacLaunchSnapshotTests: XCTestCase {
         // Server now lists only a1 (a2 was deleted while away).
         let api = makeAPI(agentsJSON: oneAgentJSON, runnersJSON: twoRunnersJSON, sessionsJSON: sampleSessionsJSON)
         let coldLaunch = AppModel()
-        coldLaunch.seedLaunchSnapshotForTesting(api: api, store: store)
+        coldLaunch.seedLaunchSnapshotForTesting(api: api, store: store, transcriptStore: transcriptStore)
         await coldLaunch.restoreLaunchSnapshotForTesting()
         XCTAssertEqual(coldLaunch.selectedAgentID, "a2")
         XCTAssertEqual(coldLaunch.selectedAgentSessionID, "s2")
@@ -205,7 +227,7 @@ final class MacLaunchSnapshotTests: XCTestCase {
 
         let api = makeAPI(agentsJSON: twoAgentsJSON, runnersJSON: twoRunnersJSON, sessionsJSON: sampleSessionsJSON)
         let coldLaunch = AppModel()
-        coldLaunch.seedLaunchSnapshotForTesting(api: api, store: store)
+        coldLaunch.seedLaunchSnapshotForTesting(api: api, store: store, transcriptStore: transcriptStore)
         await coldLaunch.restoreLaunchSnapshotForTesting()
         XCTAssertEqual(coldLaunch.selectedAgentSessionID, "s2")
 

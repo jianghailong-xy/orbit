@@ -154,8 +154,7 @@ export class RunnerSandboxController {
 
 /**
  * The same routes at the owner's web login (JwtAuthGuard): the owner's own hand, so no session is named and none is
- * read. A personal access token is refused (RUNNER_CONTROL, as for every runner write) and a terminal credential 403s
- * (terminal-refused-routes.ts); another account's sandbox is 404.
+ * read. A personal access token is refused (RUNNER_CONTROL, as for every runner write); another account's sandbox is 404.
  *
  * Settings → Sandboxes reads three more (docs/sandbox-design.md §9):
  *

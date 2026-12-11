@@ -24,10 +24,13 @@ export interface HtmlFileRequest {
 
 interface State {
   open: HtmlFileRequest | null;
+  /** Page-owned right panels (e.g. WorkspaceView's right column); take precedence over the shell fallback. */
   panels: number;
+  /** Shell-level fallback right panel (AppShell), used on document pages such as ProjectDetailPage. */
+  shellPanels: number;
 }
 
-let state: State = { open: null, panels: 0 };
+let state: State = { open: null, panels: 0, shellPanels: 0 };
 const listeners = new Set<() => void>();
 
 function set(next: State): void {
@@ -46,7 +49,16 @@ export function closeHtmlFile(): void {
 /** WorkspaceView draws the panel while this is held; the release closes any file it was showing. */
 export function registerHtmlFilePanel(): () => void {
   set({ ...state, panels: state.panels + 1 });
-  return () => set({ open: null, panels: state.panels - 1 });
+  return () => set({ ...state, open: null, panels: Math.max(0, state.panels - 1) });
+}
+
+/** AppShell holds the fallback panel while mounted on desktop; yields whenever a page-owned panel is active. */
+export function registerShellHtmlFilePanel(): () => void {
+  set({ ...state, shellPanels: state.shellPanels + 1 });
+  return () => {
+    const shellPanels = Math.max(0, state.shellPanels - 1);
+    set({ ...state, open: state.panels === 0 && shellPanels === 0 ? null : state.open, shellPanels });
+  };
 }
 
 function subscribe(listener: () => void): () => void {
@@ -59,4 +71,13 @@ const read = (): State => state;
 export const useOpenHtmlFile = (): HtmlFileRequest | null => useSyncExternalStore(subscribe, read, read).open;
 
 /** Whether a right panel is there to open a file in. */
-export const useHtmlFilePanelAvailable = (): boolean => useSyncExternalStore(subscribe, read, read).panels > 0;
+export const useHtmlFilePanelAvailable = (): boolean => {
+  const s = useSyncExternalStore(subscribe, read, read);
+  return s.panels + s.shellPanels > 0;
+};
+
+/** Whether the shell-level fallback panel should render (no page-owned panel has taken the slot). */
+export const useShellHtmlFilePanelActive = (): boolean => {
+  const s = useSyncExternalStore(subscribe, read, read);
+  return s.panels === 0 && s.shellPanels > 0;
+};

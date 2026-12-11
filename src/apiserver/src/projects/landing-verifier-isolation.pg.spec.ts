@@ -626,6 +626,15 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
     // Both Stage 0 steps settled (1 PASSED, 1 INCONCLUSIVE) -> candidate advanced to JUDGING!
     const candAfterStage = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: cand.candidateId } });
     assert.equal(candAfterStage.state, 'JUDGING');
+
+    // Settle before next subtest on the same (projectId, serialKey).
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: cand.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup after subtest 3',
+    });
   });
 
   // ── (4) Cancellation / Supersession (J-T8, M-T6, M-T10) teardown + post-PUSH refusal ──────────────

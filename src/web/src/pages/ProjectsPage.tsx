@@ -25,7 +25,7 @@ import { TaskSignInHoldNote } from '../components/TaskSignInHold';
 import { TaskAccountHoldLine } from '../components/TaskAccountHold';
 import type { TaskAccountHold } from '../lib/accountHealth';
 import { LazyBoundary } from '../components/ErrorBoundary';
-import { ProjectPromotion } from '../components/ProjectPromotionCard';
+import { ProjectPromotionSlot } from '../components/ProjectMergeStrip';
 import { ProjectReadyToRun } from '../components/ProjectReadyToRun';
 import { ProjectChainProgress } from '../components/ProjectChainProgress';
 import {
@@ -1264,7 +1264,7 @@ export function ProjectDetailPage() {
               in, and the card is where it is decided. It draws nothing while no candidate is
               asking or telling anything. */}
           <ProjectPageBlock name="promotion">
-            <ProjectPromotion projectId={id} />
+            <ProjectPromotionSlot projectId={id} />
           </ProjectPageBlock>
 
           {/* The questions among those items, as the cards that answer them (mock 5). The rows

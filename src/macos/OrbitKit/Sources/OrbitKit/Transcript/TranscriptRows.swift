@@ -647,14 +647,25 @@ public enum TranscriptRows {
             var clocks: ReceiptAnchor.Clocks? = known
             // A question's record that a turn of this conversation draws itself — the turn handing the
             // owner's answer to the coordinator is that question's card, where the coordinator was told
-            // (`OwnerAnswer.handedOver`) — is not drawn a second time at the moment it was answered. The
-            // turns are read once, and only when there is a question's record to drop.
+            // (`OwnerAnswer.handedOver`) — is not drawn a second time at the moment it was answered.
+            // Likewise, a project-start confirmation receipt (`startedWith != nil`) is folded into the
+            // conversation's `ProjectStartedCard` turn when one is present (`ProjectStarted.hasConfirmationStart`).
             var handedOver: Set<String>?
+            var startHandedOver: Bool?
             cards = decisionCards.filter { card in
-                guard case .coordinatorQuestionRecord(let record) = card.kind else { return true }
-                let keys = handedOver ?? OwnerAnswer.handedOver(state)
-                handedOver = keys
-                return !keys.contains(OwnerAnswer.itemKey(record.itemId))
+                switch card.kind {
+                case .coordinatorQuestionRecord(let record):
+                    let keys = handedOver ?? OwnerAnswer.handedOver(state)
+                    handedOver = keys
+                    return !keys.contains(OwnerAnswer.itemKey(record.itemId))
+                case .acceptanceConfirmationReceipt(let confirmed):
+                    guard confirmed.startedWith != nil else { return true }
+                    let started = startHandedOver ?? ProjectStarted.hasConfirmationStart(state)
+                    startHandedOver = started
+                    return !started
+                default:
+                    return true
+                }
             }
             for card in cards {
                 switch card.placement {

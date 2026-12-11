@@ -99,6 +99,17 @@ export function restoreVerbatim(translated: string, spans: readonly string[]): s
   return restored;
 }
 
+/**
+ * The reply without the `**` bold markers the translator added to a text that had none. A short label is
+ * sometimes handed back bolded: 2026-12-10, the question-card option "Bold option labels" came back as
+ * `**加粗选项标签**`, and an option title is drawn as plain text, so the stars showed on the card. Text that
+ * was bold in the source keeps its markers (the prompt asks for emphasis to be kept); code spans are masked
+ * before this runs, so a `**` inside one is never touched.
+ */
+export function dropAddedBold(source: string, reply: string): string {
+  return source.includes('**') ? reply : reply.replace(/\*\*/g, '');
+}
+
 function systemPrompt(from: LanguageCode, to: LanguageCode): string {
   return (
     `You are a translator. Translate the user's message from ${languageName(from)} into ${languageName(to)}. ` +
@@ -309,7 +320,7 @@ export async function translate(
     if (leftTargetLanguage(masked, content, to)) {
       throw new TranslationFailed('MANGLED', 'The translation came back in the wrong language.');
     }
-    return restoreVerbatim(content, spans);
+    return restoreVerbatim(dropAddedBold(masked, content), spans);
   };
   // Transient failures are tried again after a short pause, all inside the one timeout below.
   const request = (async (): Promise<string> => {

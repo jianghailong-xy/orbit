@@ -6,7 +6,9 @@ import {
   type ProjectLandingCandidateState,
   type ProjectLandingCandidateTerminalState,
 } from '@orbit/shared';
+import { isReleased } from '../common/session-release';
 import type { LandingSettledAs } from './landing-session';
+import { branchName } from './project-criterion-landing';
 
 /**
  * Closed candidate state machine helpers (docs/design/agent-first-landing.md §7.2, §10.1–10.2).
@@ -220,26 +222,143 @@ export function refuseLandingCandidateActingSession(actingSessionId: string | un
   }
 }
 
-/** Read-derived QUIET threshold (§7.3): 15 minutes with no `outputMovedAt` progress. */
+/** Read-derived QUIET threshold (§7.3): 15 minutes with no `outputMovedAt` or session/job progress. */
 export const STEP_QUIET_THRESHOLD_SECONDS = 15 * 60;
 
 /**
- * Read-derived step liveness (§7.3): when a step is `RUNNING` and `outputMovedAt` is strictly
- * more than 15 minutes old, returns `{ quiet: true, quietSeconds }`; zero DB writes, zero LLM wakes.
+ * Read-derived step liveness (§7.3): when a step is `RUNNING` and `anchor = outputMovedAt ?? fallbackAt`
+ * is strictly more than 15 minutes old, returns `{ quiet: true, quietSeconds }`; zero DB writes, zero LLM wakes.
  */
 export function computeStepQuiet(
   status: string,
   outputMovedAt: Date | null | undefined,
   now: Date = new Date(),
+  fallbackAt?: Date | null,
 ): { quiet: boolean; quietSeconds: number | null } {
-  if (status !== 'RUNNING' || !outputMovedAt) {
+  const anchor = outputMovedAt ?? fallbackAt ?? null;
+  if (status !== 'RUNNING' || !anchor) {
     return { quiet: false, quietSeconds: null };
   }
-  const idleMs = now.getTime() - outputMovedAt.getTime();
+  const idleMs = now.getTime() - anchor.getTime();
   const idleSeconds = Math.max(0, Math.floor(idleMs / 1000));
   if (idleMs > STEP_QUIET_THRESHOLD_SECONDS * 1000) {
     return { quiet: true, quietSeconds: idleSeconds };
   }
+  return { quiet: false, quietSeconds: null };
+}
+
+/** True when a POLICY_GATE (or verifier) Session row has been released, completed, or deleted. */
+export function isPolicySessionEnded(session: {
+  finishedAt: Date | null;
+  completedAt: Date | null;
+  deletedAt: Date | null;
+}): boolean {
+  return isReleased(session) || session.completedAt !== null || session.deletedAt !== null;
+}
+
+export interface CandidateQuietInput {
+  state: string;
+  createdAt: Date;
+  planCreatedAt?: Date | null;
+  policySessionId?: string | null;
+  policySession?: {
+    exists: boolean;
+    ended: boolean;
+    lastTurnAt?: Date | null;
+    updatedAt?: Date | null;
+    endedAt?: Date | null;
+  } | null;
+  activeJob?: {
+    heartbeatAt?: Date | null;
+    claimedAt?: Date | null;
+    createdAt?: Date | null;
+  } | null;
+  steps?: ReadonlyArray<{
+    status: string;
+    outputMovedAt: Date | null;
+    startedAt: Date | null;
+  }>;
+}
+
+function idlePastThreshold(
+  anchor: Date,
+  now: Date,
+): { quiet: boolean; quietSeconds: number | null } {
+  const idleMs = now.getTime() - anchor.getTime();
+  const idleSeconds = Math.max(0, Math.floor(idleMs / 1000));
+  if (idleMs > STEP_QUIET_THRESHOLD_SECONDS * 1000) {
+    return { quiet: true, quietSeconds: idleSeconds };
+  }
+  return { quiet: false, quietSeconds: null };
+}
+
+/**
+ * Full-lifecycle read-derived quiet predicate for a `ProjectLandingCandidate`:
+ * - `VERIFYING`: checks `RUNNING` steps via `outputMovedAt ?? startedAt ?? planCreatedAt ?? createdAt`;
+ *   if no step is `RUNNING`, checks active job or plan/candidate creation anchor.
+ * - `PLANNING` / `JUDGING`: immediately `quiet: true` when `policySessionId` points to a missing or
+ *   released/ended session; otherwise measures against `lastTurnAt ?? updatedAt ?? createdAt`.
+ * - `PREPARING` / `LANDING`: measures against active job `heartbeatAt ?? claimedAt ?? createdAt ?? candidate.createdAt`.
+ * - `AWAITING_OWNER`, `PULL_REQUEST`, and terminal states never report quiet.
+ */
+export function computeCandidateQuiet(
+  input: CandidateQuietInput,
+  now: Date = new Date(),
+): { quiet: boolean; quietSeconds: number | null } {
+  if (input.state === 'VERIFYING') {
+    const runningSteps = (input.steps ?? []).filter((s) => s.status === 'RUNNING');
+    if (runningSteps.length > 0) {
+      let maxQuietSeconds: number | null = null;
+      for (const step of runningSteps) {
+        const { quiet, quietSeconds } = computeStepQuiet(
+          step.status,
+          step.outputMovedAt,
+          now,
+          step.startedAt ?? input.planCreatedAt ?? input.createdAt,
+        );
+        if (quiet && quietSeconds !== null && (maxQuietSeconds === null || quietSeconds > maxQuietSeconds)) {
+          maxQuietSeconds = quietSeconds;
+        }
+      }
+      return maxQuietSeconds !== null
+        ? { quiet: true, quietSeconds: maxQuietSeconds }
+        : { quiet: false, quietSeconds: null };
+    }
+    const anchor =
+      input.activeJob?.heartbeatAt
+      ?? input.activeJob?.claimedAt
+      ?? input.activeJob?.createdAt
+      ?? input.planCreatedAt
+      ?? input.createdAt;
+    return idlePastThreshold(anchor, now);
+  }
+
+  if (input.state === 'PLANNING' || input.state === 'JUDGING') {
+    if (input.policySessionId && input.policySession && (!input.policySession.exists || input.policySession.ended)) {
+      const anchor =
+        input.policySession.endedAt
+        ?? input.policySession.lastTurnAt
+        ?? input.policySession.updatedAt
+        ?? input.createdAt;
+      const idleSeconds = Math.max(0, Math.floor((now.getTime() - anchor.getTime()) / 1000));
+      return { quiet: true, quietSeconds: idleSeconds };
+    }
+    const anchor =
+      input.policySession?.lastTurnAt
+      ?? input.policySession?.updatedAt
+      ?? input.createdAt;
+    return idlePastThreshold(anchor, now);
+  }
+
+  if (input.state === 'PREPARING' || input.state === 'LANDING') {
+    const anchor =
+      input.activeJob?.heartbeatAt
+      ?? input.activeJob?.claimedAt
+      ?? input.activeJob?.createdAt
+      ?? input.createdAt;
+    return idlePastThreshold(anchor, now);
+  }
+
   return { quiet: false, quietSeconds: null };
 }
 
@@ -386,19 +505,97 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
   }
 }
 
+interface UniqueConstraintInspection {
+  isUnique: boolean;
+  haystack: string;
+  fields: Set<string>;
+}
+
+function inspectUniqueConstraint(error: unknown): UniqueConstraintInspection | null {
+  if (!error || typeof error !== 'object') return null;
+  const err = error as {
+    code?: unknown;
+    message?: unknown;
+    meta?: {
+      target?: unknown;
+      constraint?: unknown;
+      driverAdapterError?: {
+        cause?: {
+          originalCode?: unknown;
+          originalMessage?: unknown;
+          constraint?: { fields?: unknown } | unknown;
+        };
+      };
+    };
+  };
+  const driverCause = err.meta?.driverAdapterError?.cause;
+  const isUnique =
+    err.code === 'P2002'
+    || err.code === '23505'
+    || driverCause?.originalCode === '23505';
+  if (!isUnique) return null;
+
+  const parts: string[] = [];
+  if (typeof err.message === 'string') parts.push(err.message);
+  if (Array.isArray(err.meta?.target)) parts.push(err.meta!.target.map(String).join(','));
+  else if (err.meta?.target != null) parts.push(String(err.meta.target));
+  if (err.meta?.constraint != null) {
+    parts.push(typeof err.meta.constraint === 'string' ? err.meta.constraint : JSON.stringify(err.meta.constraint));
+  }
+  if (typeof driverCause?.originalMessage === 'string') parts.push(driverCause.originalMessage);
+  if (driverCause?.constraint != null) {
+    parts.push(
+      typeof driverCause.constraint === 'string'
+        ? driverCause.constraint
+        : JSON.stringify(driverCause.constraint),
+    );
+  }
+
+  const fields = new Set<string>();
+  const collectFields = (raw: unknown): void => {
+    if (!Array.isArray(raw)) return;
+    for (const item of raw) {
+      if (typeof item === 'string') fields.add(item.trim().toLowerCase());
+    }
+  };
+  collectFields(err.meta?.target);
+  if (driverCause?.constraint && typeof driverCause.constraint === 'object') {
+    collectFields((driverCause.constraint as { fields?: unknown }).fields);
+  }
+
+  return { isUnique: true, haystack: parts.join(' '), fields };
+}
+
 /** Detects a J1 unique violation on `project_landing_candidate_landing_serial_key`. */
 export function isLandingJ1Conflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const err = error as { code?: unknown; message?: unknown; meta?: { target?: unknown; constraint?: unknown } };
-  const msg = typeof err.message === 'string' ? err.message : '';
-  const target = Array.isArray(err.meta?.target) ? err.meta!.target.join(',') : String(err.meta?.target ?? '');
-  const constraint = String(err.meta?.constraint ?? '');
-  if (
-    msg.includes('project_landing_candidate_landing_serial_key')
-    || target.includes('project_landing_candidate_landing_serial_key')
-    || constraint.includes('project_landing_candidate_landing_serial_key')
-  ) {
-    return true;
-  }
-  return err.code === 'P2002' && msg.includes('serial_key');
+  const info = inspectUniqueConstraint(error);
+  if (!info) return false;
+  if (info.haystack.includes('project_landing_candidate_landing_serial_key')) return true;
+  if (info.haystack.includes('project_landing_candidate_active_serial_key')) return false;
+  const hasSerialKey = info.fields.has('serial_key') || info.fields.has('serialkey');
+  const hasProjectId = info.fields.has('project_id') || info.fields.has('projectid');
+  return hasSerialKey && !hasProjectId;
+}
+
+/** Detects a single-active-candidate unique violation on `project_landing_candidate_active_serial_key`. */
+export function isActiveCandidateSerialKeyConflict(error: unknown): boolean {
+  const info = inspectUniqueConstraint(error);
+  if (!info) return false;
+  if (info.haystack.includes('project_landing_candidate_active_serial_key')) return true;
+  const hasSerialKey = info.fields.has('serial_key') || info.fields.has('serialkey');
+  const hasProjectId = info.fields.has('project_id') || info.fields.has('projectid');
+  return hasSerialKey && hasProjectId;
+}
+
+/** Shared owner-facing approval title for an `AWAITING_OWNER` landing candidate (used by signals and open-items). */
+export function awaitingOwnerCandidateTitle(candidate: {
+  upstreamRef: string;
+  sourceTaskIds: readonly string[];
+  gateVerdict: string | null;
+}): string {
+  const targetBranch = branchName(candidate.upstreamRef);
+  const taskCount = candidate.sourceTaskIds.length;
+  return candidate.gateVerdict === 'NEEDS_OWNER'
+    ? `Policy Gate flagged landing into ${targetBranch} for owner review`
+    : `Approve landing into ${targetBranch}${taskCount > 0 ? ` (${taskCount} task${taskCount === 1 ? '' : 's'})` : ''}`;
 }
