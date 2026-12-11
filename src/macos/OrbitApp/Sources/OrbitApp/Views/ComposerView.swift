@@ -1005,6 +1005,11 @@ struct ComposerView: View {
             console.resetComposerHistoryNavigation()
             pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
         }
+        #else
+        .onChange(of: console.sessionID) { _, _ in
+            mentionDismissed = nil
+            mentionComposingIME = false
+        }
         #endif
     }
 

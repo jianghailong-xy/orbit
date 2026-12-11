@@ -134,6 +134,7 @@ final class ComposerReferencesTests: XCTestCase {
 
     func testMentionRowsOrderGroupsCapsAndExclusions() throws {
         let now = Date(timeIntervalSince1970: 1_750_000_000)
+        let freshISO = ISO8601DateFormatter().string(from: now.addingTimeInterval(-10))
         let recentISO = ISO8601DateFormatter().string(from: now.addingTimeInterval(-120))
 
         let workspaces: [Agent] = try [
@@ -144,7 +145,7 @@ final class ComposerReferencesTests: XCTestCase {
         ]
         let runners: [Runner] = try [
             decodeJSON(Runner.self, """
-            {"id":"r1","name":"orb-mac-mini","online":true,"maxConcurrent":4,"activeSessions":2,"capabilities":["os:darwin"],"lastHeartbeatAt":"\(recentISO)"}
+            {"id":"r1","name":"orb-mac-mini","online":true,"maxConcurrent":4,"activeSessions":2,"capabilities":["os:darwin"],"lastHeartbeatAt":"\(freshISO)"}
             """),
             decodeJSON(Runner.self, """
             {"id":"r2","name":"orb-hpc","online":false,"lastHeartbeatAt":"\(recentISO)"}
@@ -208,10 +209,14 @@ final class ComposerReferencesTests: XCTestCase {
         XCTAssertEqual(typedRows[0].title, "orbit-ws01")
         XCTAssertEqual(typedRows[0].state, "4 running")
         XCTAssertEqual(typedRows[0].stateTone, .run)
-        XCTAssertEqual(typedRows[3].title, "orb-mac-mini")
-        XCTAssertEqual(typedRows[3].state, "Online")
-        XCTAssertEqual(typedRows[3].time, "2 of 4 slots")
-        XCTAssertEqual(typedRows[3].subtitle, "Runs orbit-ws01 and 1 more · macOS")
+        XCTAssertEqual(typedRows[3].title, "orb-hpc")
+        XCTAssertEqual(typedRows[3].state, "Offline")
+        XCTAssertEqual(typedRows[3].time, "2m")
+        XCTAssertEqual(typedRows[3].subtitle, "Runs orbit-ws03 and 1 more")
+        XCTAssertEqual(typedRows[4].title, "orb-mac-mini")
+        XCTAssertEqual(typedRows[4].state, "Online")
+        XCTAssertEqual(typedRows[4].time, "2 of 4 slots")
+        XCTAssertEqual(typedRows[4].subtitle, "Runs orbit-ws01 and 1 more · macOS")
         XCTAssertEqual(ComposerReferences.mentionHeading(query: "orb", rows: typedRows), "Matching \u{201C}orb\u{201D}")
     }
 
