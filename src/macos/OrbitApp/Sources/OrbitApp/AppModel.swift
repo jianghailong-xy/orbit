@@ -1065,7 +1065,23 @@ final class AppModel {
         // Never another server's Google button, not even while this one is asked.
         if url != signInMethodsServer { signInMethods = .passwordOnly }
         signInMethodsServer = url
-        let methods = (try? await APIClient(baseURL: url, tokenStore: tokenStore).signInMethods()) ?? .passwordOnly
+        // A network failure is asked again until it answers: a fresh install's first request often
+        // fails (iOS's network permission prompt, a radio still waking), and asking only once left
+        // the page without Apple and Google for good. The page's `.task` cancels this when it goes.
+        let client = APIClient(baseURL: url, tokenStore: tokenStore)
+        var delay = 1.0
+        var methods = SignInMethods.passwordOnly
+        while true {
+            do {
+                methods = try await client.signInMethods()
+            } catch is URLError {
+                try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled { return }
+                delay = min(delay * 2, 30)
+                continue
+            } catch {}
+            break
+        }
         // The server changed while this one was asked: the answer isn't the page's any more.
         guard ServerURL.normalize(instanceField) == url else { return }
         signInMethods = methods
