@@ -251,6 +251,7 @@ import {
   withTransactionRetry,
 } from '../common/transaction-retry';
 import { TransactionSurface } from '../common/prisma-transaction-surface';
+import { reconcileMachineDrift } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { settleSteerWithdrawal, STEER_WITHDRAW_DELIVERY_WINDOW_MS } from '../sessions/steer-withdraw';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -549,6 +550,7 @@ import {
   reconcileHashOf,
   recordLinkReconcile,
   RUNNER_ROW_FACTS,
+  writeDirectoryProbes,
   writeLinkBeatReports,
   type HeartbeatFactKind,
   type LinkBeatDigests,
@@ -1533,20 +1535,6 @@ function parseRunningTurnId(value: string): string | null {
   }
 }
 
-/**
- * A disk figure from a heartbeat, as a value the BigInt column accepts — or null when the
- * runner reported none.
- *
- * Rejecting rather than coercing anything malformed is deliberate: this is advisory telemetry
- * that a gate then acts on, so a negative or non-finite reading has to become "unknown" (gate
- * off) instead of a number that could hold a whole fleet. Fractions are floored because a
- * filesystem cannot have a fraction of a byte free, and BigInt() would throw on one.
- */
-function toDiskBytes(value: number | undefined): bigint | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
-  return BigInt(Math.floor(value));
-}
-
 function parseSupervisedSessionId(value: string): string {
   if (!SESSION_ID_RE.test(value)) {
     throw new BadRequestException('supervised session IDs must be UUIDs');
@@ -2292,6 +2280,8 @@ export class RunnerApiController {
           storedPlanUsage: row.planUsage,
           now: new Date(),
         });
+        // A probed workspace an N-1 replica wrote around its machine row (docs/workspace-machines-design.md §3.3).
+        if (written.machineDrift.length > 0) await reconcileMachineDrift(this.prisma, written.machineDrift);
         // The plan usage it overwrote was read with the beat (planUsageRead): a plan that changed makes trials due.
         if (written.planUsageStored && row.planUsageRead && verdict.reports.includes('planUsage')) {
           await this.makePlanChangeTrialsDue(runnerId, admission.ownerId, row.planUsage, dto?.planUsage);
@@ -2942,42 +2932,11 @@ export class RunnerApiController {
     // never holds a chat (runner-disk-gate.ts).
     if (dto?.agentDirProbes?.length) {
       try {
-        await Promise.all(
-          dto.agentDirProbes.slice(0, 200).map(async (p) => {
-            await this.prisma.workspace.updateMany({
-              where: { id: p.agentId, runnerId: runner.id, deletedAt: null, systemPurpose: null },
-              data: {
-                workDirExists: p.exists,
-                // Only meaningful when the directory is there; a missing path reports neither.
-                workDirIsGit: p.exists ? p.isGitRepo : null,
-                // Written straight through, including back to null when the runner reports no
-                // figure (missing path, platform without an answer, or a binary too old to
-                // measure). Keeping the last known number would be worse than having none: the
-                // disk gate would then hold or release work on a reading nobody stands behind.
-                workDirFreeBytes: toDiskBytes(p.freeBytes),
-                workDirTotalBytes: toDiskBytes(p.totalBytes),
-                workDirProbedAt: new Date(),
-              },
-            });
-            // Existing workspaces learn their repository without a manual URL entry. The
-            // directory must still be the one probed, and a concurrent explicit edit wins:
-            // never replace a recorded remote or accept an old runner's unscoped report.
-            const repoUrl = typeof p.repoUrl === 'string' ? p.repoUrl.trim() : '';
-            if (p.exists && p.isGitRepo && typeof p.workDir === 'string' && p.workDir && repoUrl) {
-              await this.prisma.workspace.updateMany({
-                where: {
-                  id: p.agentId,
-                  runnerId: runner.id,
-                  workDir: p.workDir,
-                  deletedAt: null,
-                  systemPurpose: null,
-                  OR: [{ repoUrl: null }, { repoUrl: '' }],
-                },
-                data: { repoUrl },
-              });
-            }
-          }),
-        );
+        // With this runner's machine row of each workspace, in the same statement
+        // (docs/workspace-machines-design.md §3.3), as a link beat writes them (writeDirectoryProbes); a probed
+        // workspace an N-1 replica wrote around its machine row is folded together after it.
+        const drift = await writeDirectoryProbes(this.prisma, runner.id, dto.agentDirProbes);
+        await reconcileMachineDrift(this.prisma, drift);
       } catch {
         // Advisory telemetry — never fail the heartbeat (that would read as offline).
         unwritten.add('agentDirProbes');

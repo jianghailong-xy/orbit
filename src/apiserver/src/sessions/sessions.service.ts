@@ -203,6 +203,7 @@ import {
   type SessionOpenedBy,
 } from '../workspaces/workspace-provider';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
+import { machineIdFor, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -2081,7 +2082,7 @@ export class SessionsService {
     const runtimeSessionId = randomUUID();
     // The session INSERT, written by itself (writeFenced) or, for a session that makes its workspace, inside that
     // transaction with the workspace it made (createInNewWorkspace).
-    const insertSessionRow = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => client.session.create({
+    const insertSessionRow = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId: string | undefined, workspaceMachineId: string | null) => client.session.create({
       data: {
         ...(opts?.id ? { id: opts.id } : {}),
         ...(dto.clientRequestId ? { clientRequestId: dto.clientRequestId } : {}),
@@ -2140,6 +2141,8 @@ export class SessionsService {
         // Made with its workspace: what a client draws "Created workspace …" from (docs/first-workspace-contract.md §3.3).
         createdWorkspace: madeWorkspaceId !== undefined,
         assignedRunnerId,
+        // The machine it runs on (docs/workspace-machines-design.md §3.1 item 2), from this statement.
+        workspaceMachineId,
         taskId: dto.taskId,
         folderId,
         // §13.8: what this session is ABOUT, when it is not executing it. Mutually exclusive with
@@ -2190,7 +2193,10 @@ export class SessionsService {
           data: { freeModelTrialConsentedAt: new Date() },
         });
       }
-      return insertSessionRow(client, madeWorkspaceId);
+      // Its workspace's active machine row on the runner it is assigned to — never the legacy mirror, which a reorder
+      // moves. Read in the INSERT's own transaction, after a workspace made with it has its row (createInNewWorkspace).
+      const workspaceMachineId = await machineIdFor(client, madeWorkspaceId ?? dto.workspaceId, assignedRunnerId);
+      return insertSessionRow(client, madeWorkspaceId, workspaceMachineId);
     };
     // The run this one replaces, released in the insert's own transaction (`releasesLostRun`): only a task's run, on a
     // write that is that task's.
@@ -2540,6 +2546,8 @@ export class SessionsService {
         },
         select: { id: true, name: true },
       });
+      // Its first machine row, which the legacy runner/workDir/clone columns just written mirror (§3.3).
+      await reconcileMachineFromWorkspace(tx, workspace.id);
       const created = await insertSession(tx, workspace.id);
       if (opening.attachmentIds.length > 0) {
         await tx.attachment.updateMany({
@@ -2756,6 +2764,8 @@ export class SessionsService {
             effort: normalizeEffortForProvider(AgentProvider.CLAUDE, accountEffort),
             workspaceId: workspace.id,
             assignedRunnerId,
+            // The machine it runs on (docs/workspace-machines-design.md §3.1 item 2), from this statement.
+            workspaceMachineId: await machineIdFor(tx, workspace.id, assignedRunnerId),
             creatorId: ownerId,
             ownerId,
           },

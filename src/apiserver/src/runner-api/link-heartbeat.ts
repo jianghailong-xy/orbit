@@ -16,6 +16,7 @@ import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
 import { stripNul } from './strip-nul';
 import { RUNNER_JOB_STATES_SQL } from '../projects/in-flight-job-states';
+import { machineDriftSql } from '../workspaces/workspace-machine';
 
 /**
  * A heartbeat the runner link's gateway forwarded, answered from runner_presence (docs/runner-link-design.md §5.7,
@@ -704,7 +705,7 @@ const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export async function writeLinkBeatReports(
   prisma: Pick<PrismaService, '$queryRaw'>,
   input: LinkReportInput,
-): Promise<{ planUsageStored: boolean }> {
+): Promise<{ planUsageStored: boolean; machineDrift: string[] }> {
   const { dto } = input;
   const has = (kind: HeartbeatFactKind) => input.reports.includes(kind);
   const sets: Prisma.Sql[] = [];
@@ -760,9 +761,16 @@ export async function writeLinkBeatReports(
   const ctes: Prisma.Sql[] = [];
   let previous: string | null = null;
   const after = () => (previous ? Prisma.sql`(SELECT count(*) FROM ${Prisma.raw(previous)}) >= 0` : Prisma.sql`true`);
+  // The workspaces whose legacy columns and machine row disagree (an N-1 replica's write), read with the probes that
+  // name them; the caller folds them together (reconcileMachineDrift).
+  let machineDrift: Prisma.Sql = Prisma.sql`ARRAY[]::uuid[]`;
   if (has('agentDirProbes') && Array.isArray(dto.agentDirProbes) && dto.agentDirProbes.length > 0) {
-    ctes.push(Prisma.sql`probes AS (${directoryProbesSql(input.runnerId, dto.agentDirProbes, after())}), `);
+    const probes = directoryProbesSql(input.runnerId, dto.agentDirProbes);
+    ctes.push(Prisma.sql`probes AS (${probes.workspaces(after())}), `);
     previous = 'probes';
+    ctes.push(Prisma.sql`machine_probes AS (${probes.machines(after())}), `);
+    previous = 'machine_probes';
+    machineDrift = machineDriftSql(probes.ids);
   }
   if (has('sessions') && Array.isArray(dto.sessions) && dto.sessions.length > 0) {
     ctes.push(Prisma.sql`snapshots AS (${worktreeSnapshotsSql(input.runnerId, input.leaseOwner, dto.sessions, after())}), `);
@@ -786,18 +794,19 @@ export async function writeLinkBeatReports(
   else kept.planUsage = input.storedFacts.planUsage;
   // A report the beat no longer carries writes nothing (an absent member keeps what the server holds): its digest
   // leaves the record, and that is the whole statement.
-  const rows = await prisma.$queryRaw<Array<{ planUsageStored: boolean }>>`
+  const rows = await prisma.$queryRaw<Array<{ planUsageStored: boolean; machineDrift: string[] }>>`
     WITH ${ctes.length > 0 ? Prisma.join(ctes, '') : Prisma.empty}facts AS (
       UPDATE "runner_presence" p
          SET "facts_hash" = CASE WHEN ${planUsageStored} THEN ${factsHashOf(input.digests.facts)}::text ELSE ${factsHashOf(kept)}::text END
        WHERE p."runner_id" = ${input.runnerId}::uuid AND ${after()}
       RETURNING 1
     )
-    SELECT ${planUsageStored} AS "planUsageStored", (SELECT count(*) FROM facts)::int AS "recorded"
+    SELECT ${planUsageStored} AS "planUsageStored", (SELECT count(*) FROM facts)::int AS "recorded",
+           ${machineDrift} AS "machineDrift"
   `;
   const written = rows[0]?.planUsageStored === true;
   if (planUsage && written) for (const order of planUsage.orders) countCodexResetSnapshotWrite('heartbeat', order);
-  return { planUsageStored: written };
+  return { planUsageStored: written, machineDrift: rows[0]?.machineDrift ?? [] };
 }
 
 /** A value the column takes, or a refusal: Prisma would refuse it, and the full reconcile answers that as HTTPS does. */
@@ -891,11 +900,18 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
 const MAX_DIRECTORY_PROBES = 200;
 
 /**
- * The directory probes (the heartbeat route's `dto.agentDirProbes` write), as one UPDATE of this runner's live
- * workspaces: what the runner found at each working directory, and the repository address a git checkout there names,
- * kept only where the workspace still has that directory and no address of its own.
+ * The directory probes (the heartbeat route's `dto.agentDirProbes` write): what the runner found at each working
+ * directory, and the repository address a git checkout there names, kept only where the workspace still has that
+ * directory and no address of its own. Two UPDATEs of the same readings, chained in lock order: this runner's live
+ * workspaces (rank 15), then this runner's active machine rows of those workspaces (rank 18,
+ * docs/workspace-machines-design.md §3.3), so the legacy columns and the machine row they mirror agree after the
+ * statement. `ids` is the probed workspace ids, for the drift check the statement carries.
  */
-function directoryProbesSql(runnerId: string, probes: readonly unknown[], after: Prisma.Sql): Prisma.Sql {
+function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
+  workspaces: (after: Prisma.Sql) => Prisma.Sql;
+  machines: (after: Prisma.Sql) => Prisma.Sql;
+  ids: Prisma.Sql;
+} {
   const byId = new Map<string, Record<string, unknown>>();
   for (const entry of probes.slice(0, MAX_DIRECTORY_PROBES)) {
     const p = (entry ?? {}) as Record<string, unknown>;
@@ -915,7 +931,12 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[], after:
       repoUrl: repoUrl || null,
     });
   }
-  return Prisma.sql`
+  const rows = JSON.stringify([...byId.values()].sort(byKey('agentId')));
+  const recordset = Prisma.sql`jsonb_to_recordset(${rows}::jsonb) AS v(
+             "agentId" uuid, "exists" boolean, "isGitGiven" boolean, "isGit" boolean, "freeBytes" bigint, "totalBytes" bigint,
+             "learnRepoUrl" boolean, "workDir" text, "repoUrl" text)`;
+  return {
+    workspaces: (after) => Prisma.sql`
     UPDATE "workspace" w
        SET "work_dir_exists" = v."exists",
            "work_dir_is_git" = CASE WHEN v."isGitGiven" THEN v."isGit" ELSE w."work_dir_is_git" END,
@@ -926,15 +947,42 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[], after:
              WHEN v."learnRepoUrl" AND w."work_dir" = v."workDir" AND (w."repo_url" IS NULL OR w."repo_url" = '') THEN v."repoUrl"
              ELSE w."repo_url"
            END
-      FROM jsonb_to_recordset(${JSON.stringify([...byId.values()].sort(byKey('agentId')))}::jsonb) AS v(
-             "agentId" uuid, "exists" boolean, "isGitGiven" boolean, "isGit" boolean, "freeBytes" bigint, "totalBytes" bigint,
-             "learnRepoUrl" boolean, "workDir" text, "repoUrl" text)
+      FROM ${recordset}
      WHERE w."id" = v."agentId" AND w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL
        -- Never the owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d), as the heartbeat route
        -- writes it: its directory is the mounted drive, whose top-level .git is no repository of the workspace's and
        -- whose quota is no free disk, so whatever a runner not yet updated reports of it is not written.
        AND w."system_purpose" IS NULL AND ${after}
-    RETURNING 1`;
+    RETURNING 1`,
+    // The same readings on this runner's machine row of each workspace, under the same workspace conditions.
+    machines: (after) => Prisma.sql`
+    UPDATE "workspace_machine" wm
+       SET "work_dir_exists" = v."exists",
+           "work_dir_is_git" = CASE WHEN v."isGitGiven" THEN v."isGit" ELSE wm."work_dir_is_git" END,
+           "work_dir_free_bytes" = v."freeBytes",
+           "work_dir_total_bytes" = v."totalBytes",
+           "work_dir_probed_at" = (now() AT TIME ZONE 'UTC')
+      FROM ${recordset}, "workspace" w
+     WHERE wm."workspace_id" = v."agentId" AND wm."runner_id" = ${runnerId}::uuid AND wm."deleted_at" IS NULL
+       AND w."id" = wm."workspace_id" AND w."deleted_at" IS NULL AND w."system_purpose" IS NULL AND ${after}
+    RETURNING 1`,
+    ids: Prisma.sql`${[...byId.keys()].sort()}::uuid[]`,
+  };
+}
+
+/**
+ * The directory probes on their own, as the HTTPS heartbeat's full reconcile writes them: the same two UPDATEs as a
+ * link beat's (directoryProbesSql), in one statement, answering the probed workspaces whose legacy columns and machine
+ * row an N-1 replica left disagreeing. A probe it cannot write throws LinkReportUnwritable before anything is written.
+ */
+export async function writeDirectoryProbes(prisma: Pick<PrismaService, '$queryRaw'>, runnerId: string, probes: readonly unknown[]): Promise<string[]> {
+  if (probes.length === 0) return [];
+  const sql = directoryProbesSql(runnerId, probes);
+  const rows = await prisma.$queryRaw<Array<{ machineDrift: string[] }>>`
+    WITH probes AS (${sql.workspaces(Prisma.sql`true`)}),
+         machine_probes AS (${sql.machines(Prisma.sql`(SELECT count(*) FROM probes) >= 0`)})
+    SELECT ${machineDriftSql(sql.ids)} AS "machineDrift", (SELECT count(*) FROM machine_probes)::int AS "machines"`;
+  return rows[0]?.machineDrift ?? [];
 }
 
 /** Rows of one relation by id, the order two writers of several of them must agree on (common/lock-order.ts). */
@@ -942,7 +990,10 @@ function byKey(key: string): (a: Record<string, unknown>, b: Record<string, unkn
   return (a, b) => String(a[key]).localeCompare(String(b[key]));
 }
 
-/** A disk figure as the workspace's BigInt column takes it (the heartbeat route's toDiskBytes), as text; null for none. */
+/**
+ * A disk figure as the workspace's BigInt column takes it, as text; null for none. A negative or non-finite reading
+ * becomes "unknown" (gate off) rather than a number that could hold a whole fleet, and a fraction is floored.
+ */
 function diskBytes(value: unknown): string | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
   return BigInt(Math.floor(value)).toString();

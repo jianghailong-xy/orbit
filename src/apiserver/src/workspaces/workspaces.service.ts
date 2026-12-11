@@ -16,6 +16,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
 import { VISIBLE_WORKSPACE } from './visible-workspace';
 import { lastActiveByWorkspace, workspaceSessionCount } from './workspace-usage';
+import { reconcileMachineFromWorkspace } from './workspace-machine';
 import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readiness';
 import { usedRunnerEngines } from '../common/runner-engines';
 import {
@@ -127,54 +128,60 @@ export class WorkspacesService {
     await this.assertOwnedRunner(ownerId, dto.runnerId);
     const cloned = dto.github === undefined ? undefined : await this.githubOn(ownerId, dto);
     const workDir = cloned ? cloned.workDir : dto.newFolder === undefined ? dto.workDir : await this.newFolderOn(ownerId, dto);
-    const workspace = await this.prisma.workspace.create({
-      data: {
-        ownerId,
-        name: dto.name,
-        description: dto.description,
-        // Runtime defaults are reported through the bound Runner. Keep the nullable column only for
-        // old-client reads of workspaces created before migration 0079; never seed it from dto.model.
-        model: null,
-        appendSystemPrompt: dto.appendSystemPrompt,
-        systemPrompt: dto.systemPrompt,
-        disallowedTools: (dto.disallowedTools ?? []) as Prisma.InputJsonValue,
-        providerFallbacks: (dto.providerFallbacks ?? []) as unknown as Prisma.InputJsonValue,
-        canCreateTasks: dto.canCreateTasks ?? false,
-        canDelegate: dto.canDelegate ?? false,
-        maxConcurrentTasks: dto.maxConcurrentTasks,
-        effort: dto.effort,
-        targetRunnerId: dto.targetRunnerId,
-        targetLabels: dto.targetLabels ?? [],
-        runnerId: dto.runnerId,
-        workDir,
-        autoCreateWorkDir: dto.newFolder !== undefined,
-        // Stored exactly as stated. The one reader — `project-integration-line.ts` — normalizes it
-        // itself (canonicalRepoUrl), so nothing here has to agree with that function's shape.
-        repoUrl: dto.repoUrl,
-        env: (dto.env ?? Prisma.JsonNull) as Prisma.InputJsonValue,
-        // Stored as stated, `default` included: NULL is Automatic — a new session starts on the runner's
-        // account whose quota resets soonest (automaticAccount) — and `default` pins its sessions to Default.
-        codexAccount: dto.codexAccount ?? null,
-        claudeAccount: dto.claudeAccount ?? null,
-        antigravityAccount: dto.antigravityAccount ?? null,
-        kimiAccount: dto.kimiAccount ?? null,
-        cursorAccount: dto.cursorAccount ?? null,
-        enabled: dto.enabled ?? true,
-        autoInitGit: dto.autoInitGit ?? false,
-        // A clone from GitHub runs each session on its own branch, which landing back to the repository needs, as
-        // POST /sessions makes one.
-        enableWorktree: cloned ? true : (dto.enableWorktree ?? false),
-        defaultMergeTarget: dto.defaultMergeTarget,
-        modelRouting: dto.modelRouting ?? false,
-        modelRoutingOptimizeFor: dto.modelRoutingOptimizeFor ?? 'cost',
-        modelRoutingProviders: modelRoutingEngines(dto.modelRoutingProviders) ?? [],
-        subagentsEnabled: dto.subagentsEnabled ?? true,
-        workflowsEnabled: dto.workflowsEnabled ?? true,
-        // A clone (§5.3): its repository and PENDING, which the runner's next reconcile asks it to clone, and which
-        // holds the workspace's sessions until it is READY.
-        ...(cloned?.clone ? { ...cloned.clone, source: 'GITHUB' as const, cloneState: 'PENDING' as const } : {}),
-      },
-    });
+    // The workspace and its first machine row, which the legacy runner/workDir/clone columns mirror (§3.3), in one
+    // transaction.
+    const workspace = await withTransactionRetry(this.prisma, async (tx) => {
+      const made = await tx.workspace.create({
+        data: {
+          ownerId,
+          name: dto.name,
+          description: dto.description,
+          // Runtime defaults are reported through the bound Runner. Keep the nullable column only for
+          // old-client reads of workspaces created before migration 0079; never seed it from dto.model.
+          model: null,
+          appendSystemPrompt: dto.appendSystemPrompt,
+          systemPrompt: dto.systemPrompt,
+          disallowedTools: (dto.disallowedTools ?? []) as Prisma.InputJsonValue,
+          providerFallbacks: (dto.providerFallbacks ?? []) as unknown as Prisma.InputJsonValue,
+          canCreateTasks: dto.canCreateTasks ?? false,
+          canDelegate: dto.canDelegate ?? false,
+          maxConcurrentTasks: dto.maxConcurrentTasks,
+          effort: dto.effort,
+          targetRunnerId: dto.targetRunnerId,
+          targetLabels: dto.targetLabels ?? [],
+          runnerId: dto.runnerId,
+          workDir,
+          autoCreateWorkDir: dto.newFolder !== undefined,
+          // Stored exactly as stated. The one reader — `project-integration-line.ts` — normalizes it
+          // itself (canonicalRepoUrl), so nothing here has to agree with that function's shape.
+          repoUrl: dto.repoUrl,
+          env: (dto.env ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+          // Stored as stated, `default` included: NULL is Automatic — a new session starts on the runner's
+          // account whose quota resets soonest (automaticAccount) — and `default` pins its sessions to Default.
+          codexAccount: dto.codexAccount ?? null,
+          claudeAccount: dto.claudeAccount ?? null,
+          antigravityAccount: dto.antigravityAccount ?? null,
+          kimiAccount: dto.kimiAccount ?? null,
+          cursorAccount: dto.cursorAccount ?? null,
+          enabled: dto.enabled ?? true,
+          autoInitGit: dto.autoInitGit ?? false,
+          // A clone from GitHub runs each session on its own branch, which landing back to the repository needs, as
+          // POST /sessions makes one.
+          enableWorktree: cloned ? true : (dto.enableWorktree ?? false),
+          defaultMergeTarget: dto.defaultMergeTarget,
+          modelRouting: dto.modelRouting ?? false,
+          modelRoutingOptimizeFor: dto.modelRoutingOptimizeFor ?? 'cost',
+          modelRoutingProviders: modelRoutingEngines(dto.modelRoutingProviders) ?? [],
+          subagentsEnabled: dto.subagentsEnabled ?? true,
+          workflowsEnabled: dto.workflowsEnabled ?? true,
+          // A clone (§5.3): its repository and PENDING, which the runner's next reconcile asks it to clone, and which
+          // holds the workspace's sessions until it is READY.
+          ...(cloned?.clone ? { ...cloned.clone, source: 'GITHUB' as const, cloneState: 'PENDING' as const } : {}),
+        },
+      });
+      await reconcileMachineFromWorkspace(tx, made.id);
+      return made;
+    }, loggedRetry(this.logger, 'workspaces.create'));
     if (workspace.workDir && workspace.runnerId) this.realtime?.markRunnerChanged(workspace.runnerId);
     // Brand-new: no sessions yet, so the seed is the floor. Shaped like every other read.
     return (await this.withAntigravityKeys(ownerId, withProviderSeed([workspace], new Map())))[0];
@@ -477,7 +484,12 @@ export class WorkspacesService {
     if (dto.runnerId !== undefined) {
       data.runner = dto.runnerId ? { connect: { id: dto.runnerId } } : { disconnect: true };
     }
-    const workspace = await this.prisma.workspace.update({ where: { id }, data });
+    // A change of runner, directory or git-init moves the mirror machine row with it (§3.3), in the same transaction.
+    const workspace = await withTransactionRetry(this.prisma, async (tx) => {
+      const written = await tx.workspace.update({ where: { id }, data });
+      await reconcileMachineFromWorkspace(tx, id);
+      return written;
+    }, loggedRetry(this.logger, 'workspaces.update'));
     // The runner whose heartbeat lists this directory, before and after: both lists changed.
     if (workspace.workDir !== current.workDir || workspace.runnerId !== current.runnerId) {
       this.realtime?.markRunnerChanged([current.runnerId, workspace.runnerId].filter((runner): runner is string => !!runner));

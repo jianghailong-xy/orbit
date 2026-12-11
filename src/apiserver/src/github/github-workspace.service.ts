@@ -11,6 +11,8 @@ import { redactSecrets } from '../common/secret-redaction';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { turnStateFilter } from '../sessions/session-turn-state';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { mirrorMachine, mirrorOntoWorkspace, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { GithubCallError, GithubClient } from './github-api.client';
 import { GithubAppConfigService } from './github-app-config.service';
 import { GithubConnectionService } from './github-connection.service';
@@ -209,28 +211,38 @@ export class GithubWorkspaceService {
         : null;
       const now = new Date();
       const where = { id: report.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, githubRepoId: { not: null } };
-      let count = 0;
-      if (report.state === 'CLONING') {
-        count = (await this.prisma.workspace.updateMany({
-          where: { ...where, cloneState: 'PENDING' },
-          data: { cloneState: 'CLONING', cloneStartedAt: now, cloneError: null },
-        })).count;
-      } else if (report.state === 'READY') {
-        count = (await this.prisma.workspace.updateMany({
-          where: { ...where, cloneState: { in: ['PENDING', 'CLONING'] } },
-          data: {
-            cloneState: 'READY', cloneFinishedAt: now, cloneError: null,
-            // Which credential it used (§6 step 4), for Settings → GitHub; a report that names none leaves it unknown.
-            ...(report.credential === 'machine' || report.credential === 'github-app' ? { cloneCredential: report.credential } : {}),
-          },
-        })).count;
-      } else {
-        const said = typeof report.error === 'string' && report.error.trim() !== '' ? report.error.trim() : 'The clone failed.';
-        count = (await this.prisma.workspace.updateMany({
-          where: { ...where, cloneState: { in: ['PENDING', 'CLONING'] } },
-          data: { cloneState: 'FAILED', cloneFinishedAt: now, cloneError: redactSecrets(said).text.slice(0, CLONE_ERROR_MAX) },
-        })).count;
-      }
+      // The clone state is the machine row's (docs/workspace-machines-design.md §3.3): written there, with the legacy
+      // columns folded in first (an N-1 replica's write) and the mirror copied back onto the workspace, in one
+      // transaction.
+      const count = await withTransactionRetry(this.prisma, async (tx) => {
+        if ((await tx.workspace.count({ where })) === 0) return 0;
+        await reconcileMachineFromWorkspace(tx, report.workspaceId!);
+        const machine = { workspaceId: report.workspaceId!, runnerId: runner.id, deletedAt: null };
+        let written: number;
+        if (report.state === 'CLONING') {
+          written = (await tx.workspaceMachine.updateMany({
+            where: { ...machine, cloneState: 'PENDING' },
+            data: { cloneState: 'CLONING', cloneStartedAt: now, cloneError: null },
+          })).count;
+        } else if (report.state === 'READY') {
+          written = (await tx.workspaceMachine.updateMany({
+            where: { ...machine, cloneState: { in: ['PENDING', 'CLONING'] } },
+            data: {
+              cloneState: 'READY', cloneFinishedAt: now, cloneError: null,
+              // Which credential it used (§6 step 4), for Settings → GitHub; a report that names none leaves it unknown.
+              ...(report.credential === 'machine' || report.credential === 'github-app' ? { cloneCredential: report.credential } : {}),
+            },
+          })).count;
+        } else {
+          const said = typeof report.error === 'string' && report.error.trim() !== '' ? report.error.trim() : 'The clone failed.';
+          written = (await tx.workspaceMachine.updateMany({
+            where: { ...machine, cloneState: { in: ['PENDING', 'CLONING'] } },
+            data: { cloneState: 'FAILED', cloneFinishedAt: now, cloneError: redactSecrets(said).text.slice(0, CLONE_ERROR_MAX) },
+          })).count;
+        }
+        if (written > 0) await mirrorOntoWorkspace(tx, report.workspaceId!);
+        return written;
+      }, loggedRetry(this.log, 'githubWorkspace.applyCloneReports'));
       moved += count;
       if (count > 0) {
         await this.announce(runner.ownerId, report.workspaceId, report.state as WorkspaceCloneState, progress);
@@ -254,10 +266,19 @@ export class GithubWorkspaceService {
       select: { id: true, runnerId: true, cloneState: true },
     });
     if (!workspace) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of yours by that id.' });
-    const { count } = await this.prisma.workspace.updateMany({
-      where: { id: workspace.id, ownerId, deletedAt: null, cloneState: 'FAILED' },
-      data: { cloneState: 'PENDING', cloneError: null, cloneStartedAt: null, cloneFinishedAt: null },
-    });
+    const retried = { cloneState: 'PENDING', cloneError: null, cloneStartedAt: null, cloneFinishedAt: null };
+    // On the mirror machine's row, mirrored back onto the workspace (§3.3); a workspace with no machine left keeps its
+    // legacy columns only.
+    const count = await withTransactionRetry(this.prisma, async (tx) => {
+      await reconcileMachineFromWorkspace(tx, workspace.id);
+      const machine = await mirrorMachine(tx, workspace.id);
+      if (!machine) {
+        return (await tx.workspace.updateMany({ where: { id: workspace.id, ownerId, deletedAt: null, cloneState: 'FAILED' }, data: retried })).count;
+      }
+      const written = (await tx.workspaceMachine.updateMany({ where: { id: machine.id, cloneState: 'FAILED' }, data: retried })).count;
+      if (written > 0) await mirrorOntoWorkspace(tx, workspace.id);
+      return written;
+    }, loggedRetry(this.log, 'githubWorkspace.retryClone'));
     if (count === 0) {
       throw new ConflictException({ code: 'CLONE_NOT_FAILED', message: 'Only a clone that failed can be retried.' });
     }

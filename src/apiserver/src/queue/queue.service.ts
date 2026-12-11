@@ -571,6 +571,14 @@ export class QueueService {
           -- request id an earlier claim of this session recorded can never answer for this one.
           "claim_request_id" = ${runner.claimRequestId ?? null},
           "engine_phase_since" = NULL,
+          -- The machine it runs on (docs/workspace-machines-design.md §3.1 item 2). A row an N-1 replica inserted without
+          -- one is stamped here, from its workspace's active machine row on the runner claiming it — never from the legacy
+          -- workspace columns, which a reorder moves. At most one row matches (workspace_machine_active_pair_key).
+          "workspace_machine_id" = COALESCE("session"."workspace_machine_id", (
+            SELECT wm."id" FROM "workspace_machine" wm
+             WHERE wm."workspace_id" = "session"."workspace_id"
+               AND wm."runner_id" = "session"."assigned_runner_id"
+               AND wm."deleted_at" IS NULL)),
           "updated_at" = now()
         WHERE id = (
           SELECT s.id FROM "session" s
