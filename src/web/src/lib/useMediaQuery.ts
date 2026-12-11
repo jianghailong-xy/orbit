@@ -1,3 +1,4 @@
+import { PANEL_BREAKPOINT } from './panelLayout';
 import { useEffect, useState } from 'react';
 
 // Tracks a CSS media query from JS so the few layout decisions that can't live in the
@@ -5,14 +6,14 @@ import { useEffect, useState } from 'react';
 // lockstep with index.css. Keep MOBILE_QUERY identical to the @media breakpoint there.
 // 960px ≈ where the 3-column desktop layout (nav 340 + list 264 + a usable conversation)
 // stops fitting, so portrait tablets and narrow windows get the stacked layout too.
-export const MOBILE_QUERY = '(max-width: 960px)';
+export const MOBILE_QUERY = `(max-width: ${PANEL_BREAKPOINT.desktop - 1}px)`;
 // A phone, narrower than that: the width index.css already treats as one (its
 // `@media (max-width: 600px)` rules, where a card's actions stack full-width). Keep them identical.
 export const PHONE_QUERY = '(max-width: 600px)';
 // Wide enough for a task to sit beside its conversation as a column (docs/mocks/session-task-column):
 // nav 280 + session list 320 + a 560px conversation + the 420px column and the gaps between them.
 // Narrower, the task lies over the page as before. TaskOverPagePanel reads it and sets .is-docked.
-export const TASK_COLUMN_QUERY = '(min-width: 1640px)';
+export const TASK_COLUMN_QUERY = `(min-width: ${PANEL_BREAKPOINT.taskDock}px)`;
 
 export function useMediaQuery(query: string): boolean {
   // Guarded rather than read straight: this also runs under `renderToStaticMarkup`, where there

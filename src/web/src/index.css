@@ -33680,3 +33680,19 @@ td > .routing-report-tier + .model-routing-flag {
   background: transparent;
   color: var(--text-2);
 }
+
+.side-panel--over.panel--float {
+  position: var(--side-panel-position, absolute);
+  inset: var(--side-panel-inset, 0 0 0 auto);
+  z-index: var(--side-panel-z, 20);
+  max-width: 100%;
+  overflow: auto;
+}
+.side-panel-resizer {
+  position: relative;
+  flex: none;
+  width: var(--panel-gap, 8px);
+  margin-inline: calc(-1 * var(--panel-gap, 0px));
+  z-index: 2;
+  cursor: col-resize;
+}
