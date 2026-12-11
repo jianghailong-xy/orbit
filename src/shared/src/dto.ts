@@ -3571,6 +3571,7 @@ export interface RemoteSubagentEventBatch {
  * into its own stream, which it numbers. `status` is the run's, so a reader knows when no more will come.
  */
 export interface RemoteSubagentEventsPage {
+  syncResultSha?: string;
   events: RemoteSubagentEvent[];
   status: SubagentRunStatus;
   resultSummary: string | null;
@@ -3917,6 +3918,9 @@ export interface ProviderModelTierUpdate {
  * that does not end it: the foreground call waiting for it stopped waiting, so its end is to wake the parent (§2).
  */
 export interface SubagentRunUpdateRequest {
+  syncBaseSha?: string;
+  syncResultSha?: string;
+  syncFinished?: boolean;
   status: SubagentRunStatus;
   /** The parent is owed a wake when the run ends; the server files it (`<orbit-subagent-finished>`). */
   wake?: boolean;

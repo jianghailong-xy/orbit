@@ -1015,7 +1015,7 @@ export class RunnerSubagentsController {
     await this.assertParentOfRunner(sessionId, runner);
     const run = await this.prisma.subagentRun.findFirst({
       where: { id: runId, sessionId },
-      select: { id: true, status: true, resultSummary: true, targetRunnerId: true },
+      select: { id: true, status: true, resultSummary: true, targetRunnerId: true, syncResultSha: true },
     });
     if (!run) throw new NotFoundException('SubAgent run not found');
     if (!run.targetRunnerId) {
@@ -1032,6 +1032,7 @@ export class RunnerSubagentsController {
       events: events.map((event) => ({ seq: event.seq, type: event.type, payload: event.payload as Record<string, unknown> })),
       status: run.status as SubagentRunStatus,
       resultSummary: run.resultSummary,
+      ...(run.syncResultSha ? { syncResultSha: run.syncResultSha } : {}),
     };
   }
 
@@ -1297,6 +1298,9 @@ export class RunnerSubagentsController {
   ): Promise<SubagentRunUpdateResponse> {
     const run = await runOfTarget(this.prisma, runId, runner);
     if (dto.status === 'RUNNING') throw new BadRequestException('report the run\'s end: DONE, FAILED, INTERRUPTED or STOPPED');
+    if (dto.syncResultSha && (!run.syncWriteLock || !run.syncBaseSha || dto.status !== 'DONE')) {
+      throw new BadRequestException('Only a completed write run may report a sync result.');
+    }
     return this.endRun(run.sessionId, run.id, dto);
   }
 
@@ -1582,6 +1586,25 @@ export class RunnerSubagentsController {
     @Body() dto: SubagentRunUpdateDto,
   ): Promise<SubagentRunUpdateResponse> {
     await this.assertParentOfRunner(sessionId, runner);
+    if (dto.syncResultSha) throw new BadRequestException('Only the target runner may report a sync result.');
+    if (dto.syncBaseSha && dto.status === 'RUNNING') {
+      const published = await this.prisma.subagentRun.updateMany({
+        where: { id: runId, sessionId, status: 'RUNNING', syncRef: { not: null }, stopRequestedAt: null,
+          OR: [{ syncBaseSha: null }, { syncBaseSha: dto.syncBaseSha }] },
+        data: { syncBaseSha: dto.syncBaseSha },
+      });
+      if (!published.count) throw new ConflictException('The run cannot accept this checkpoint.');
+      return { runId, status: 'RUNNING', applied: true };
+    }
+    if (dto.syncFinished && dto.status !== 'RUNNING') {
+      const finished = await this.prisma.subagentRun.updateMany({
+        where: { id: runId, sessionId, status: dto.status, targetWorkspaceMachineId: { not: null } },
+        data: { syncRef: null, resultSummary: truncateResultSummary(dto.resultSummary) },
+      });
+      if (!finished.count) throw new ConflictException('The sync run has not reached this status.');
+      await this.fileWake(runId);
+      return { runId, status: dto.status, applied: true };
+    }
     if (dto.status === 'RUNNING') {
       if (dto.wake !== true && dto.started !== true) {
         throw new BadRequestException('a RUNNING report must set wake: true or started: true');
@@ -1640,6 +1663,7 @@ export class RunnerSubagentsController {
         data: {
           status: dto.status,
           ...(last ? { attempts: attempts as unknown as Prisma.InputJsonValue } : {}),
+          ...(dto.syncResultSha ? { syncResultSha: dto.syncResultSha } : {}),
           resultSummary: truncateResultSummary(dto.resultSummary),
           ...(dto.changedFiles ? { changedFiles: stripNul(dto.changedFiles) } : {}),
           costUsd,

@@ -28,6 +28,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
   MinLength,
@@ -150,6 +151,18 @@ export class SubagentRunCreateDto implements SubagentRunCreateRequest {
 }
 
 export class SubagentRunUpdateDto implements SubagentRunUpdateRequest {
+  @IsOptional()
+  @Matches(/^[0-9a-f]{40}$/)
+  syncBaseSha?: string;
+
+  @IsOptional()
+  @Matches(/^[0-9a-f]{40}$/)
+  syncResultSha?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  syncFinished?: boolean;
+
   /** `RUNNING` only with `wake: true` (the controller refuses it otherwise): the call stopped waiting. */
   @IsIn([...SUBAGENT_RUN_STATUSES])
   status!: SubagentRunUpdateRequest['status'];

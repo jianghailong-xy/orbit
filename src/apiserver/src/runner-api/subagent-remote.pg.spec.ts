@@ -256,8 +256,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
         assert.equal(stored.syncWriteLock, false);
         assert.ok(!(await remoteSubagentHeartbeat(prisma, first.id)).remoteSubagentRuns.includes(run.runId));
         await assert.rejects(subagents.claimRemoteSubagentRun(first, run.runId), refusedWith('CROSS_MACHINE_SYNC_PENDING'));
-        // Simulate the checkpoint report from the downstream parent sync protocol.
-        await prisma.subagentRun.update({ where: { id: run.runId }, data: { syncBaseSha: 'a'.repeat(40) } });
+        await subagents.updateSubagentRun(e.host, e.sessionId, run.runId, { status: 'RUNNING', syncBaseSha: 'a'.repeat(40) });
         const claimed = await subagents.claimRemoteSubagentRun(first, run.runId);
         assert.equal(claimed.workDir, firstAttachment.workDir);
         assert.equal(claimed.syncBaseSha, 'a'.repeat(40));
