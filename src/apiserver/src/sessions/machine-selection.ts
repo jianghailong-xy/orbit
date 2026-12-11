@@ -1,0 +1,124 @@
+import { ConflictException, type HttpException } from '@nestjs/common';
+
+import { diskBelowFloor } from '../common/runner-disk-gate';
+import { forkRefusalBody } from '../tasks/task-fork';
+
+interface Machine {
+  id: string;
+  runnerId: string;
+  position: number;
+  createdAt: Date;
+  schedulingMode: 'AUTO' | 'MANUAL';
+  runner: { name: string; displayName: string | null };
+}
+
+export interface MachinePlacement {
+  machineId?: string;
+  assignedRunnerId?: string;
+  forkRunnerId?: string;
+  taskId?: string;
+  /** Only an explicit pick at the owner's create door can use a manual machine. */
+  ownerPick: boolean;
+}
+
+export function runnerNotAttached() {
+  return new ConflictException({ code: 'RUNNER_NOT_ATTACHED', message: 'That machine is not attached to this workspace.' });
+}
+
+export function machineManualOnly(name: string) {
+  return new ConflictException({ code: 'MACHINE_MANUAL_ONLY', message: `${name} is set to manual-only and cannot be scheduled by an agent.` });
+}
+
+function priority(a: Machine, b: Machine): number {
+  return a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id, 'en');
+}
+
+/** Constrain the active rows of one owned workspace before reading any machine-specific seed, route or account. */
+export function workspaceMachineCandidates<M extends Machine>(active: readonly M[], placement: MachinePlacement): M[] {
+  const { machineId, assignedRunnerId, forkRunnerId } = placement;
+  const explicit = machineId || assignedRunnerId;
+  const target = explicit && active.find(m => (!machineId || m.id === machineId) && (!assignedRunnerId || m.runnerId === assignedRunnerId));
+  if (explicit && !target) throw runnerNotAttached();
+  if (forkRunnerId && !active.some(m => m.runnerId === forkRunnerId)) {
+    throw new ConflictException({ code: 'FORK_RUNNER_NOT_ATTACHED', message: 'The machine holding this fork is no longer attached to the workspace.' });
+  }
+  if (target) {
+    if (forkRunnerId && target.runnerId !== forkRunnerId) {
+      throw new ConflictException(forkRefusalBody(
+        'FORK_SOURCE_NOT_REACHABLE',
+        "this task starts from a session's snapshot, which exists only on the machine that session ran on, and this "
+          + 'run would be placed on another machine. Assign the task to a workspace on that machine.',
+        { taskId: placement.taskId ?? null, forkRunnerId, runnerId: target.runnerId },
+      ));
+    }
+    if (target.schedulingMode === 'MANUAL' && !placement.ownerPick) {
+      throw machineManualOnly(target.runner.displayName || target.runner.name);
+    }
+    return [target];
+  }
+  const candidates = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId));
+  if (!candidates.length) {
+    throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no machine available for automatic selection.' });
+  }
+  return candidates.sort(priority);
+}
+
+export interface MachineReadiness {
+  online: boolean;
+  wakeable: boolean;
+  cloneState: string | null;
+  workDirFreeBytes: bigint | null;
+  minFreeDiskMb: number | null;
+  accountDeferred: boolean;
+  modelMissing: boolean;
+}
+
+/** Cloning takes precedence over other queued work only when it is the sole hold. */
+export function machineSelectionPass(facts: MachineReadiness): 1 | 2 | 3 {
+  if ((!facts.online && !facts.wakeable) || facts.cloneState === 'FAILED' ||
+      diskBelowFloor(facts.workDirFreeBytes, facts.minFreeDiskMb) || facts.accountDeferred || facts.modelMissing) return 3;
+  return facts.cloneState === 'PENDING' || facts.cloneState === 'CLONING' ? 2 : 1;
+}
+
+export type MachineAssessment<T> =
+  | { machine: Machine; pass: 1 | 2 | 3; start: T }
+  | { machine: Machine; refusal: HttpException };
+
+function refusalDetail({ machine, refusal }: { machine: Machine; refusal: HttpException }) {
+  const response = refusal.getResponse();
+  const body = (typeof response === 'object' ? response : {}) as Record<string, unknown>;
+  const action = body.action ?? body.signIn ?? body.requiredAction;
+  const reason = body.message ?? refusal.message;
+  // Older runner gates put their repair code at the beginning of the message (e.g. DSH_NOT_INSTALLED).
+  const legacyCode = typeof reason === 'string' ? /^([A-Z][A-Z_0-9]+):/.exec(reason)?.[1] : undefined;
+  return {
+    machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
+    code: body.code ?? legacyCode ?? 'MACHINE_UNAVAILABLE', reason,
+    ...(action === undefined ? {} : { action }),
+  };
+}
+
+/** Choose among resolved machines by pass, then by the workspace's stable priority. */
+export function selectWorkspaceMachine<T>(assessed: readonly MachineAssessment<T>[], excludedManual: readonly Machine[] = []): T {
+  let queued: { pass: 2 | 3; start: T } | undefined;
+  const hard = [];
+  for (const entry of [...assessed].sort((a, b) => priority(a.machine, b.machine))) {
+    if ('refusal' in entry) hard.push(entry);
+    else if (entry.pass === 1) return entry.start;
+    else if (!queued || entry.pass < queued.pass) queued = { pass: entry.pass, start: entry.start };
+  }
+  if (queued) return queued.start;
+  if (hard.length === 1 && !excludedManual.length) throw hard[0].refusal;
+  if (!hard.length) throw new Error('machine selection requires an assessed candidate');
+  const first = hard[0].refusal.getResponse();
+  const primary = refusalDetail(hard[0]);
+  const machines = hard.concat(excludedManual.map(machine => ({
+    machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name),
+  }))).sort((a, b) => priority(a.machine, b.machine)).map(refusalDetail);
+  throw new ConflictException({
+    ...(typeof first === 'object' ? first : { message: first }),
+    statusCode: 409, error: 'NO_MATCHING_MACHINE', code: primary.code,
+    ...(primary.action === undefined ? {} : { action: primary.action }),
+    machines,
+  });
+}

@@ -60,6 +60,9 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
+import { resolveWorkspaceMachineStart } from '../sessions/session-machine-start';
+import { multiMachineReads } from '../workspaces/workspace-machine';
+import type { SeedMachine } from '../workspaces/workspace-provider';
 import { modelRoutingEnabled, modelRoutingEnabledSql, optimizeForOf } from '../common/model-routing-switch';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import type { AuthCredential } from '../common/current-user.decorator';
@@ -844,7 +847,7 @@ function staleCreatePlan(
   // A single run's target, or a bulk Run's item with its plan read off it (the same frozen fields).
   target: Pick<
     TaskRunExecuteTarget,
-    'plan' | 'taskId' | 'title' | 'engine' | 'provider' | 'model' | 'effort' | 'route' | 'workspaceId' | 'runnerId' | 'fromVersion'
+    'plan' | 'taskId' | 'title' | 'engine' | 'provider' | 'model' | 'effort' | 'route' | 'workspaceId' | 'runnerId' | 'workspaceMachineId' | 'fromVersion'
   >,
   current: {
     engine: string | null;
@@ -865,7 +868,8 @@ function staleCreatePlan(
   compare('provider', bound.provider, current.provider);
   compare('model', bound.model, current.model);
   compare('workspace', target.workspaceId, current.workspaceId);
-  compare('runner', target.runnerId, current.runnerId);
+  // A machine-bound plan follows its attachment across changes to the legacy mirror. Create rechecks the attachment.
+  if (!target.workspaceMachineId) compare('runner', target.runnerId, current.runnerId);
   return changed.length > 0 ? changed.join(', ') : null;
 }
 
@@ -882,7 +886,7 @@ const batchRunTaskSelect = (ownerId: string) => ({
   acceptanceCriteria: true,
   acceptanceCommand: true,
   acceptanceExpectedExitCode: true,
-  projectId: true,
+  projectId: true, forkRunnerId: true,
   engine: true,
   provider: true,
   model: true,
@@ -16218,7 +16222,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async applyWorkspaceRun(
     ownerId: string,
     task: TaskRunTarget,
-    workspace: { id: string; runnerId: string | null },
+    workspace: { id: string; runnerId: string | null; machineId?: string },
     prompt: string,
     newSessionTitle: string,
     batch: { id: string; maxConcurrent: number } | undefined,
@@ -16290,6 +16294,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       {
         prompt,
         workspaceId: workspace.id,
+        ...(workspace.machineId ? { machineId: workspace.machineId } : {}),
         taskId: task.id,
         title: newSessionTitle.slice(0, 80),
         permissionMode: PermissionMode.AUTO,
@@ -16604,7 +16609,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         acceptanceCriteria: true,
         acceptanceCommand: true,
         acceptanceExpectedExitCode: true,
-        projectId: true,
+        projectId: true, forkRunnerId: true,
         engine: true,
         provider: true,
         model: true,
@@ -16855,6 +16860,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       { id: task.assignee!.id, runnerId: task.assignee!.runnerId! },
       runRequestToken,
     );
+    const routeReads = taskRouteReads(this.prisma, ownerId, this.now());
+    const machine = plannedRun.kind === 'CREATE' && multiMachineReads()
+      ? await this.machineForFreshRun(routeReads, task, task.assignee.id, prompt)
+      : undefined;
+    const runWorkspace = { id: task.assignee.id, runnerId: machine?.runnerId ?? task.assignee.runnerId, machine: machine?.seedMachine };
+    const runRunner = autoRunnerFrom(machine ? await routeReads.runner(machine.runnerId) : task.assignee.runner);
     // Owner rulings R1, R2: a task runs only on a model that has Auto. The run this start would create,
     // or the paused run it would move onto the task's model pin, is refused before any session exists
     // when its model has none: a pin made before the rule, or a runner where no model has Auto. An
@@ -16866,7 +16877,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         engine: task.engine,
         provider: task.provider,
         model: task.model,
-      }, 'start', { taskId: id }, autoRunnerFrom(task.assignee!.runner));
+      }, 'start', { taskId: id }, runRunner);
       if (noAuto) {
         if (auto) {
           await this.recordNoAutoStart(task.id, noAuto);
@@ -16891,9 +16902,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // all (planTaskRunRoute), and the run is planned as before routing existed.
     const plannedRoute = planned.kind === 'CREATE'
       ? await this.routeFreshRun(
-        taskRouteReads(this.prisma, ownerId, this.now()),
-        task,
-        { id: task.assignee!.id, runnerId: task.assignee!.runnerId! },
+        routeReads, task, runWorkspace,
         prompt,
         { ownerId, sessionId: planned.sessionId },
       )
@@ -16937,7 +16946,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // Owner rulings R1, R2: a fresh run that names no model is not left to a runner default without Auto.
     const autoModel = planned.kind === 'CREATE'
       ? await this.autoModelFor(
-        ownerId, task.id, task.assignee!.id, taskRunDispatch(task, route), autoRunnerFrom(task.assignee!.runner),
+        ownerId, task.id, task.assignee!.id, taskRunDispatch(task, route), runRunner,
       )
       : null;
     const frozen: TaskRunExecuteTarget = {
@@ -16948,7 +16957,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       title: `Task: ${task.title}`,
       prompt,
       workspaceId: task.assignee!.id,
-      runnerId: task.assignee!.runnerId!,
+      runnerId: runWorkspace.runnerId,
+      ...(machine?.machineId && { workspaceMachineId: machine.machineId }),
       ...taskRunDispatch(task, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17019,7 +17029,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       sessionId = await this.runTaskWorkTranslatingFences(() => this.applyWorkspaceRun(
         ownerId,
         task,
-        { id: target.workspaceId, runnerId: target.runnerId },
+        { id: target.workspaceId, runnerId: target.runnerId, machineId: target.workspaceMachineId },
         target.prompt,
         target.title,
         target.batch ?? undefined,
@@ -17201,6 +17211,21 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return held;
   }
 
+  /** Choose placement before freezing a route. Only the winning machine can spend a trial claim or a batch allowance. */
+  private async machineForFreshRun(
+    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId: string | null }, workspaceId: string, prompt: string,
+  ) {
+    const workspace = await reads.workspace(workspaceId);
+    if (!workspace) throw new NotFoundException('workspace not found');
+    return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
+      ownerId: reads.ownerId, workspace, freeTrial: null, worktree: task.forkRunnerId ? 'fork' : undefined,
+      dto: { workspaceId, prompt, engine: task.engine ?? undefined, provider: task.provider ?? undefined,
+        model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
+      anchor: () => taskRunAnchor(this.prisma, task.id),
+      taskRoute: machine => this.routeFreshRun(reads, task, { id: workspaceId, runnerId: machine.runnerId, machine }, prompt, undefined, true),
+    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, ownerPick: false });
+  }
+
   /**
    * The route for one fresh run, or null when it could not be worked out — or when the account has
    * smart model selection off, which routes nothing. Routing never refuses (contract §7.2 P7): a
@@ -17209,9 +17234,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async routeFreshRun(
     reads: TaskRouteReads,
     task: TaskRouteSubject,
-    workspace: { id: string; runnerId: string },
+    workspace: { id: string; runnerId: string; machine?: SeedMachine },
     prompt: string,
     run?: { ownerId: string; sessionId: string },
+    preview = false,
   ): Promise<PlannedTaskRunRoute | null> {
     try {
       let health = await reads.health();
@@ -17219,7 +17245,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // Session, and a dispatch that loses the claim routes again with that account read as being tried. Bounded:
       // each round excludes one more account.
       for (let round = 0; ; round += 1) {
-        const route = await planTaskRunRoute(reads, task, workspace, prompt, health);
+        const route = await planTaskRunRoute(reads, task, workspace, prompt, health, preview);
         if (!route?.trial || !run || round >= TRIAL_CLAIM_ROUNDS) return route;
         const claim = await claimTrialByKey(this.prisma, run.ownerId, route.trial.subject, route.trial.scopeModel, run.sessionId, reads.now);
         if (claim !== 'HELD') return route;
@@ -17463,12 +17489,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const itemPlan = await this.planWorkspaceRun(
       ownerId, t, workspace, TASK_RUN_TRIGGER.batch(pressToken, t.id),
     );
+    const machine = itemPlan.kind === 'CREATE' && multiMachineReads()
+      ? await this.machineForFreshRun(routeReads, t, workspace.id, prompt)
+      : undefined;
+    const runWorkspace = { ...workspace, runnerId: machine?.runnerId ?? workspace.runnerId, machine: machine?.seedMachine };
+    const runRunner = autoRunnerFrom(machine ? await routeReads.runner(machine.runnerId) : t.assignee!.runner);
     // Owner rulings R1, R2, where the single Run asks it: a run whose model would have no Auto is not started, and is
     // skipped with the refusal's own sentence, before any session exists and before a route claims an account for it.
     const noAuto = itemPlan.kind === 'CREATE' || (itemPlan.kind === 'RESUME' && t.model != null)
       ? await this.taskModelAutoRefusal(ownerId, {
         id: t.id, assigneeId: t.assignee!.id, engine: t.engine, provider: t.provider, model: t.model,
-      }, 'start', { taskId: t.id }, autoRunnerFrom(t.assignee!.runner))
+      }, 'start', { taskId: t.id }, runRunner)
       : null;
     if (noAuto) return { held: String(noAuto.message) };
     // Routed per item, exactly as the single Run does it: a fresh run only, and dispatched with
@@ -17476,20 +17507,21 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // item's Session, and an item nothing can run is not started (docs/routing-account-health-design.md §6.5, §7.5):
     // it is skipped with the hold's sentence, where a single press is refused with it.
     const planned = itemPlan.kind === 'CREATE'
-      ? await this.routeFreshRun(routeReads, t, workspace, prompt, { ownerId, sessionId: itemPlan.sessionId })
+      ? await this.routeFreshRun(routeReads, t, runWorkspace, prompt, { ownerId, sessionId: itemPlan.sessionId })
       : null;
     if (planned?.hold) return { held: planned.hold.reason };
     const route = routeOfPlan(planned);
     // As the single Run decides it: a fresh run naming no model is not left to a default without Auto.
     const autoModel = itemPlan.kind === 'CREATE'
-      ? await this.autoModelFor(ownerId, t.id, workspace.id, taskRunDispatch(t, route), autoRunnerFrom(t.assignee!.runner))
+      ? await this.autoModelFor(ownerId, t.id, workspace.id, taskRunDispatch(t, route), runRunner)
       : null;
     return {
       taskId: t.id,
       title: `Task: ${t.title}`,
       prompt,
       workspaceId: workspace.id,
-      runnerId: workspace.runnerId,
+      runnerId: runWorkspace.runnerId,
+      ...(machine?.machineId && { workspaceMachineId: machine.machineId }),
       ...taskRunDispatch(t, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17804,7 +17836,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const sessionId = await this.runTaskWorkTranslatingFences(() => this.applyWorkspaceRun(
           ownerId,
           task,
-          { id: item.workspaceId, runnerId: item.runnerId },
+          { id: item.workspaceId, runnerId: item.runnerId, machineId: item.workspaceMachineId },
           item.prompt,
           item.title,
           plan.batchId != null && plan.maxConcurrent != null

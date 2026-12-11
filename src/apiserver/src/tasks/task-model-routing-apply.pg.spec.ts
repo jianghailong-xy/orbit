@@ -155,6 +155,38 @@ async function fixture(
 const desiredIdFor = (taskId: string, requestToken: string) =>
   taskRunDesiredSessionId(taskRunRequestKey({ taskId, requestToken }));
 
+test('a fresh run freezes the ready machine and a model from that runner across a replay', { skip }, async t => {
+  assertCoordinatorPgUrlIsIsolated(URL!);
+  const services = connect();
+  const { db } = services;
+  const old = process.env.ORBIT_MULTI_MACHINE_READS;
+  process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+  t.after(async () => {
+    if (old === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+    else process.env.ORBIT_MULTI_MACHINE_READS = old;
+    await db.$disconnect();
+  });
+  const target = await fixture(services, 'two-runners');
+  const first = await db.runner.findUniqueOrThrow({ where: { id: target.runnerId } });
+  const second = await db.runner.create({ data: { ownerId: target.ownerId, name: 'Second', status: 'ONLINE',
+    tokenHash: randomUUID(), lastHeartbeatAt: new Date(), runtimeDefaultModels: { claude: OPUS },
+    modelCatalog: { claude: [{ value: OPUS, label: 'Opus', permissionModes: ['default', 'auto'] }] },
+  } });
+  for (const [position, runnerId] of [first.id, second.id].entries()) {
+    await db.workspaceMachine.create({ data: { workspaceId: target.agentId, ownerId: target.ownerId, runnerId, position, workDir: '/repo' } });
+  }
+  const machine = await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId: target.agentId, runnerId: second.id } });
+  const press = randomUUID();
+  const [taskId] = target.taskIds;
+  const id = await runNow(services, target, taskId, press);
+  const row = await db.session.findUniqueOrThrow({ where: { id } });
+  assert.deepEqual([row.workspaceMachineId, row.assignedRunnerId, row.model], [machine.id, second.id, OPUS]);
+  const bound = await receipt(db, target.ownerId, TASK_RUN_ACTION.execute, press);
+  assert.deepEqual([bound.target.workspaceMachineId, bound.target.runnerId, bound.target.model], [machine.id, second.id, OPUS]);
+  await db.runner.update({ where: { id: first.id }, data: { lastHeartbeatAt: new Date() } });
+  assert.equal(await runNow(services, target, taskId, press), id);
+});
+
 async function runNow(services: Services, target: Fixture, taskId: string, press: string) {
   const result = await services.tasks.execute(target.ownerId, taskId, undefined, press);
   assert.ok(result.sessionId, `Run Now must answer with a Session, got ${JSON.stringify(result)}`);
