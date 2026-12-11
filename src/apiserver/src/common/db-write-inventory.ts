@@ -3132,22 +3132,22 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'github/github-workspace.service.ts#applyCloneReports',
     shape: 'TX_RETRIED',
-    locks: "One transaction per report, run by runnerApi.heartbeat after the runner row is written: an unlocked count of the workspace by its key AND the calling runner, its owner, not deleted, a GitHub workspace (a report about another runner's or account's workspace stops here, with nothing written); then reconcileMachineFromWorkspace (the workspace FOR UPDATE, rank 15, then its active workspace_machine rows FOR UPDATE in id order, rank 18); then at most one UPDATE of this runner's active machine row predicated on the clone state the move starts from (PENDING for CLONING; PENDING or CLONING for READY and FAILED); then, when it moved, mirrorOntoWorkspace's UPDATE of the held workspace row. Ranks only rise.",
+    locks: "One transaction per report after the heartbeat writes the runner: take the workspace FOR UPDATE (rank 15) scoped to the owner, then update only this runner's active attachment (rank 18) on a live GitHub workspace, predicated on PENDING for CLONING and PENDING or CLONING for READY and FAILED. A successful write to the primary mirrors onto the held workspace row.",
     identity: 'The report, read outside the closure. A move is a compare-and-set on the machine row: a report sent again, or re-run after its move committed, matches nothing.',
     isolation: '',
     attempts: 4,
     replay: 'The clone state is re-read under the row locks on every attempt, so a re-run decides against what committed meanwhile.',
-    effects: 'None inside. After the commit, the clone change is announced to the owner and the sessions it holds re-read their queued reason; progress on a CLONING clone is relayed, never stored.',
+    effects: 'None inside. After the commit, queued sessions re-read their reason. The owner’s legacy workspace stream only receives state and progress for the primary clone.',
     answer: 'Typed 503 from the global boundary; the runner reports the clone state again on its next full reconcile.',
   },
   {
     at: 'github/github-workspace.service.ts#retryClone',
     shape: 'TX_RETRIED',
-    locks: "POST /workspaces/:id/clone/retry (§5.3), after the workspace is read by (id, the caller, not deleted): reconcileMachineFromWorkspace (the workspace FOR UPDATE, rank 15, then its active workspace_machine rows FOR UPDATE in id order, rank 18), then one UPDATE of the mirror machine row predicated on clone_state = 'FAILED' that moves it to PENDING and clears clone_error and both clone times, then mirrorOntoWorkspace's UPDATE of the held workspace row. A workspace with no machine left has the same compare-and-set on its own row instead.",
-    identity: 'The workspace id. Two Retries at once move it once: the second matches no FAILED row.',
+    locks: "POST /workspaces/:id/clone/retry (§5.3) takes the owner's workspace FOR UPDATE (rank 15), then updates the first active FAILED machine (rank 18) to PENDING and clears its error and clone times. A primary write mirrors onto the held workspace row.",
+    identity: 'The workspace id and owner. Each request selects the first remaining FAILED machine under the workspace lock.',
     isolation: '',
     attempts: 4,
-    replay: 'The clone state is re-read under the locks on every attempt; a retry already made is a 409 CLONE_NOT_FAILED with nothing written.',
+    replay: 'The clone state is re-read under the locks on every attempt; if no failed machine remains, 409 CLONE_NOT_FAILED with nothing written.',
     effects: 'None inside. After the commit, the runner is marked changed and the move is announced.',
     answer: 'Typed 503 from the global boundary.',
   },
@@ -4177,7 +4177,7 @@ export interface TransactionParticipant {
  * silently.
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
-  { at: 'workspaces/workspace-machine.ts#reconcileMachineFromWorkspace', under: "workspaces.create, workspaces.update, sessions.createInNewWorkspace, driveChat.cloudWorkspace, githubWorkspace.applyCloneReports and retryClone, and workspaceMachine.reconcileMachineDrift (docs/workspace-machines-design.md §3.3): the workspace row FOR UPDATE (rank 15), its active workspace_machine rows FOR UPDATE in id order (rank 18), then at most an UPDATE of the mirror row's differing columns, a soft delete of a mirror on another runner, and an UPDATE or INSERT of the row on the workspace's runner at the mirror's position (its composite foreign keys take the workspace and the runner FOR KEY SHARE)" },
+  { at: 'workspaces/workspace-machine.ts#reconcileMachineFromWorkspace', under: "workspaces.create, workspaces.update, sessions.createInNewWorkspace, driveChat.cloudWorkspace, and workspaceMachine.reconcileMachineDrift (docs/workspace-machines-design.md §3.3): the workspace row FOR UPDATE (rank 15), its active workspace_machine rows FOR UPDATE in id order (rank 18), then at most an UPDATE of the mirror row's differing columns, a soft delete of a mirror on another runner, and an UPDATE or INSERT of the row on the workspace's runner at the mirror's position (its composite foreign keys take the workspace and the runner FOR KEY SHARE)" },
   { at: 'workspaces/workspace-machine.ts#mirrorOntoWorkspace', under: "githubWorkspace.applyCloneReports and retryClone, and workspaceMachine.reconcileMachineDrift, after the machine row is written and with the workspace row already held FOR UPDATE: a read of the mirror machine and one UPDATE of the workspace's differing legacy columns, or nothing" },
   { at: 'projects/landing-session.ts#openCandidateLanding', under: 'projects/landing-candidate.service.ts#createCandidate: one project_landing INSERT (rank 60) with subject CANDIDATE and pre-generated container sessionId' },
   { at: 'projects/policy-gate.service.ts#launchStageInTx', under: 'projects/policy-gate.service.ts#submitPlan and #advanceAfterStepFinished under the candidate FOR UPDATE lock (rank 60): inserts LANDING_STEP_SHELL project_integration_job rows and updates project_landing_plan_step rows to RUNNING with integrationJobId or pre-allocated deterministic verifierSessionId' },

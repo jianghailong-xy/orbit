@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
-import { mirrorMachine, mirrorOntoWorkspace, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
+import { mirrorMachine, mirrorOntoWorkspace } from '../workspaces/workspace-machine';
 import { GithubCallError, GithubClient } from './github-api.client';
 import { GithubAppConfigService } from './github-app-config.service';
 import { GithubConnectionService } from './github-connection.service';
@@ -39,6 +39,8 @@ export function githubRepoUrl(fullName: string): string {
 export function githubRepoPath(path: string): string {
   return path.trim().replace(/^\/+/, '').replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
 }
+
+const liveGithubWorkspace = { deletedAt: null, source: 'GITHUB', githubRepoId: { not: null } } as const;
 
 const workspaceNotFound = () => new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of this runner by that id.' });
 const credentialRefused = (message: string) => new ForbiddenException({ code: 'GIT_CREDENTIAL_REFUSED', message });
@@ -95,12 +97,13 @@ export class GithubWorkspaceService {
    * Then an installation token for that repository alone.
    */
   async gitCredential(runner: { id: string; ownerId: string }, input: { workspaceId: string; host: string; path: string }): Promise<RunnerGitCredentialAnswer> {
-    const workspace = await this.prisma.workspace.findFirst({
-      where: { id: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null },
-      select: { id: true, ownerId: true, githubRepoId: true },
+    const attachment = await this.prisma.workspaceMachine.findFirst({
+      where: { workspaceId: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: { deletedAt: null } },
+      select: { workspace: { select: { ownerId: true, source: true, githubRepoId: true } } },
     });
+    const workspace = attachment?.workspace;
     if (!workspace) throw workspaceNotFound();
-    if (!workspace.githubRepoId) {
+    if (workspace.source !== 'GITHUB' || !workspace.githubRepoId) {
       throw new ConflictException({ code: 'WORKSPACE_NOT_FROM_GITHUB', message: 'This workspace was not cloned from GitHub: Orbit holds no credential for it.' });
     }
     if (input.host.trim().toLowerCase() !== GITHUB_GIT_HOST) throw credentialRefused(`Orbit answers git credentials for ${GITHUB_GIT_HOST} only.`);
@@ -176,19 +179,20 @@ export class GithubWorkspaceService {
    * clone-workdir/v1. Read on every full reconcile, so the list is the whole truth each time.
    */
   async cloneRequestsFor(runnerId: string): Promise<CloneRequest[]> {
-    const rows = await this.prisma.workspace.findMany({
-      where: { runnerId, deletedAt: null, githubRepoId: { not: null }, cloneState: { in: ['PENDING', 'CLONING'] }, workDir: { not: null } },
-      select: { id: true, workDir: true, repoUrl: true, cloneRef: true, cloneState: true },
+    const rows = await this.prisma.workspaceMachine.findMany({
+      where: { runnerId, deletedAt: null, cloneState: { in: ['PENDING', 'CLONING'] }, workDir: { not: '' }, workspace: liveGithubWorkspace },
+      select: { id: true, workspaceId: true, workDir: true, cloneState: true, workspace: { select: { repoUrl: true, cloneRef: true } } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: CLONE_REQUESTS_MAX,
     });
     return rows
-      .filter((row) => !!row.repoUrl && !!row.workDir)
+      .filter((row) => !!row.workspace.repoUrl)
       .map((row) => ({
-        workspaceId: row.id,
-        workDir: row.workDir as string,
-        url: row.repoUrl as string,
-        ref: row.cloneRef,
+        workspaceId: row.workspaceId,
+        workspaceMachineId: row.id,
+        workDir: row.workDir,
+        url: row.workspace.repoUrl as string,
+        ref: row.workspace.cloneRef,
         state: row.cloneState as 'PENDING' | 'CLONING',
       }));
   }
@@ -205,19 +209,16 @@ export class GithubWorkspaceService {
     for (const report of reports.slice(0, CLONE_REQUESTS_MAX) as Array<Partial<CloneReport>>) {
       if (!report || typeof report !== 'object' || typeof report.workspaceId !== 'string') continue;
       if (typeof report.state !== 'string' || !CLONE_REPORT_STATES.has(report.state)) continue;
-      if (!/^[0-9a-f-]{36}$/i.test(report.workspaceId)) continue;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(report.workspaceId)) continue;
       const progress = typeof report.progress === 'number' && Number.isFinite(report.progress)
         ? Math.max(0, Math.min(100, Math.round(report.progress)))
         : null;
       const now = new Date();
-      const where = { id: report.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, githubRepoId: { not: null } };
-      // The clone state is the machine row's (docs/workspace-machines-design.md §3.3): written there, with the legacy
-      // columns folded in first (an N-1 replica's write) and the mirror copied back onto the workspace, in one
-      // transaction.
-      const count = await withTransactionRetry(this.prisma, async (tx) => {
-        if ((await tx.workspace.count({ where })) === 0) return 0;
-        await reconcileMachineFromWorkspace(tx, report.workspaceId!);
-        const machine = { workspaceId: report.workspaceId!, runnerId: runner.id, deletedAt: null };
+      const workspaceId = report.workspaceId;
+      const machine = { workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: liveGithubWorkspace };
+      const { written, primary } = await withTransactionRetry(this.prisma, async (tx) => {
+        // Serialize with attachment changes before taking any machine row locks.
+        await tx.$queryRaw`SELECT id FROM "workspace" WHERE id = ${workspaceId}::uuid AND owner_id = ${runner.ownerId}::uuid FOR UPDATE`;
         let written: number;
         if (report.state === 'CLONING') {
           written = (await tx.workspaceMachine.updateMany({
@@ -240,15 +241,17 @@ export class GithubWorkspaceService {
             data: { cloneState: 'FAILED', cloneFinishedAt: now, cloneError: redactSecrets(said).text.slice(0, CLONE_ERROR_MAX) },
           })).count;
         }
-        if (written > 0) await mirrorOntoWorkspace(tx, report.workspaceId!);
-        return written;
+        const primary = (written > 0 || (report.state === 'CLONING' && progress !== null))
+          && (await mirrorMachine(tx, workspaceId))?.runnerId === runner.id;
+        if (written > 0 && primary) await mirrorOntoWorkspace(tx, workspaceId);
+        return { written, primary };
       }, loggedRetry(this.log, 'githubWorkspace.applyCloneReports'));
-      moved += count;
-      if (count > 0) {
-        await this.announce(runner.ownerId, report.workspaceId, report.state as WorkspaceCloneState, progress);
-      } else if (report.state === 'CLONING' && progress !== null) {
+      moved += written;
+      if (written > 0) {
+        await this.announce(runner.ownerId, workspaceId, report.state as WorkspaceCloneState, progress, primary);
+      } else if (primary && report.state === 'CLONING' && progress !== null) {
         // Progress on a clone already CLONING: relayed, never stored. Only for this runner's own CLONING workspace.
-        const own = await this.prisma.workspace.count({ where: { ...where, cloneState: 'CLONING' } });
+        const own = await this.prisma.workspaceMachine.count({ where: { ...machine, cloneState: 'CLONING' } });
         if (own > 0) this.realtime.publishWorkspaceCloneChanged(runner.ownerId, report.workspaceId, { state: 'CLONING', progress });
       }
     }
@@ -261,35 +264,38 @@ export class GithubWorkspaceService {
    * GitHub included — is 409 CLONE_NOT_FAILED, with nothing written.
    */
   async retryClone(ownerId: string, workspaceId: string): Promise<{ id: string; cloneState: WorkspaceCloneState }> {
-    const workspace = await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, ownerId, deletedAt: null },
-      select: { id: true, runnerId: true, cloneState: true },
-    });
-    if (!workspace) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of yours by that id.' });
-    const retried = { cloneState: 'PENDING', cloneError: null, cloneStartedAt: null, cloneFinishedAt: null };
-    // On the mirror machine's row, mirrored back onto the workspace (§3.3); a workspace with no machine left keeps its
-    // legacy columns only.
-    const count = await withTransactionRetry(this.prisma, async (tx) => {
-      await reconcileMachineFromWorkspace(tx, workspace.id);
-      const machine = await mirrorMachine(tx, workspace.id);
+    const { runnerId, primary } = await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "workspace" WHERE id = ${workspaceId}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
+      const workspace = await tx.workspace.findFirst({
+        where: { id: workspaceId, ownerId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!workspace) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of yours by that id.' });
+      const machine = await tx.workspaceMachine.findFirst({
+        where: { workspaceId, ownerId, deletedAt: null, cloneState: 'FAILED', workspace: liveGithubWorkspace },
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, runnerId: true },
+      });
       if (!machine) {
-        return (await tx.workspace.updateMany({ where: { id: workspace.id, ownerId, deletedAt: null, cloneState: 'FAILED' }, data: retried })).count;
+        throw new ConflictException({ code: 'CLONE_NOT_FAILED', message: 'Only a clone that failed can be retried.' });
       }
-      const written = (await tx.workspaceMachine.updateMany({ where: { id: machine.id, cloneState: 'FAILED' }, data: retried })).count;
-      if (written > 0) await mirrorOntoWorkspace(tx, workspace.id);
-      return written;
+      await tx.workspaceMachine.update({
+        where: { id: machine.id },
+        data: { cloneState: 'PENDING', cloneError: null, cloneStartedAt: null, cloneFinishedAt: null },
+      });
+      const primary = (await mirrorMachine(tx, workspace.id))?.id === machine.id;
+      if (primary) await mirrorOntoWorkspace(tx, workspace.id);
+      return { runnerId: machine.runnerId, primary };
     }, loggedRetry(this.log, 'githubWorkspace.retryClone'));
-    if (count === 0) {
-      throw new ConflictException({ code: 'CLONE_NOT_FAILED', message: 'Only a clone that failed can be retried.' });
-    }
-    if (workspace.runnerId) this.realtime.markRunnerChanged(workspace.runnerId);
-    await this.announce(ownerId, workspace.id, 'PENDING', null);
-    return { id: workspace.id, cloneState: 'PENDING' };
+    this.realtime.markRunnerChanged(runnerId);
+    await this.announce(ownerId, workspaceId, 'PENDING', null, primary);
+    return { id: workspaceId, cloneState: 'PENDING' };
   }
 
   /** A clone state moved: the owner's clients hear it, and the sessions it holds read their new queued reason. */
-  private async announce(ownerId: string, workspaceId: string, state: WorkspaceCloneState, progress: number | null): Promise<void> {
-    this.realtime.publishWorkspaceCloneChanged(ownerId, workspaceId, { state, progress });
+  private async announce(ownerId: string, workspaceId: string, state: WorkspaceCloneState, progress: number | null, primary = true): Promise<void> {
+    // Existing clients key clone events by workspaceId and can only represent the primary clone.
+    if (primary) this.realtime.publishWorkspaceCloneChanged(ownerId, workspaceId, { state, progress });
     const held = await this.prisma.session.findMany({
       where: { workspaceId, ownerId, deletedAt: null, ...turnStateFilter(['QUEUED']) },
       select: { id: true },

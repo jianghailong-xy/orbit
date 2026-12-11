@@ -450,6 +450,84 @@ test('GitHub P1 on PostgreSQL: create from GitHub, the clone reconcile, the disp
   });
 
   // ── 6. never kept ─────────────────────────────────────────────────────────────────────────────────────────────
+  await t.test('T8. Attached runners clone and probe independently, retry targets the failed attachment, and detach revokes credentials', async () => {
+    const secondaryDir = '/srv/second/app';
+    // Exercise the stored attachment directly: the machine management doors are T7.
+    const secondaryId = randomUUID();
+    await sql.query(
+      `INSERT INTO workspace_machine (id, workspace_id, runner_id, owner_id, position, work_dir, clone_state)
+       VALUES ($1, $2, $3, $4, 1, $5, 'PENDING')`,
+      [secondaryId, appWorkspace, second.runnerId, owner.id, secondaryDir],
+    );
+    await sql.query(
+      `UPDATE workspace_machine SET clone_state = 'PENDING' WHERE workspace_id = $1 AND runner_id = $2`,
+      [appWorkspace, cloner.runnerId],
+    );
+    await sql.query(`UPDATE workspace SET clone_state = 'PENDING' WHERE id = $1`, [appWorkspace]);
+    const primary = (await rows(`SELECT id FROM workspace_machine WHERE workspace_id = $1 AND runner_id = $2`, [appWorkspace, cloner.runnerId]))[0];
+    const offer = (answer: { cloneRequests?: Array<{ workspaceId: string; workspaceMachineId: string; workDir: string; state: string }> }) =>
+      answer.cloneRequests?.find((request) => toUuid(request.workspaceId) === appWorkspace);
+    const primaryOffer = offer(await beat(cloner, CLONE));
+    const secondaryBeat = await beat(second, CLONE);
+    const secondaryOffer = offer(secondaryBeat);
+    assert.equal(toUuid(primaryOffer!.workspaceMachineId), primary.id);
+    assert.equal(toUuid(secondaryOffer!.workspaceMachineId), secondaryId);
+    assert.equal(primaryOffer!.workDir, `${ROOT}/app`);
+    assert.equal(secondaryOffer!.workDir, secondaryDir);
+    assert.ok(secondaryBeat.agentDirs.some((dir: { agentId: string; workDir: string }) =>
+      toUuid(dir.agentId) === appWorkspace && dir.workDir === secondaryDir));
+
+    // A v1 runner reports by workspaceId only.
+    const failed = await beat(second, CLONE, {
+      cloneReports: [{ workspaceId: appWorkspace, state: 'FAILED', error: 'Network unavailable' }],
+      agentDirProbes: [{ agentId: appWorkspace, workDir: secondaryDir, exists: false, freeBytes: 1234 }],
+    });
+    assert.equal(offer(failed), undefined);
+    assert.deepEqual((await rows(
+      `SELECT clone_state, work_dir_exists, work_dir_free_bytes::int AS free FROM workspace_machine WHERE id = $1`, [secondaryId],
+    ))[0], { clone_state: 'FAILED', work_dir_exists: false, free: 1234 });
+    assert.equal((await rows(`SELECT work_dir_free_bytes FROM workspace WHERE id = $1`, [appWorkspace]))[0].work_dir_free_bytes, null);
+    assert.equal((await workspaceRow(appWorkspace)).cloneState, 'PENDING');
+    await report(cloner, [{ workspaceId: appWorkspace, state: 'READY' }]);
+    assert.equal((await workspaceRow(appWorkspace)).cloneState, 'READY');
+
+    const retry = await api('POST', `/api/workspaces/${uuidToBase62(appWorkspace)}/clone/retry`, ownerToken);
+    assert.ok(retry.status >= 200 && retry.status < 300, retry.text);
+    assert.equal(offer(await beat(second, CLONE))?.state, 'PENDING');
+    assert.equal(offer(await beat(cloner, CLONE)), undefined);
+    const request = { workspaceId: appWorkspace, host: 'github.com', path: `octo-${RUN}/app.git` };
+    assert.equal((await credential(second, request)).status, 200, 'an attached non-primary runner can get the credential');
+    await sql.query(`UPDATE workspace_machine SET deleted_at = now() WHERE id = $1`, [secondaryId]);
+    const refused = await credential(second, request);
+    assert.equal(refused.status, 404);
+    assert.deepEqual(refused.json, { code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of this runner by that id.' });
+    const ownerTokenRefusal = await credential(second, { ...request, purpose: 'PUSH_AS_ME', jobId: randomUUID(), leaseOwner: randomUUID() });
+    assert.equal(ownerTokenRefusal.status, 404);
+    assert.equal(ownerTokenRefusal.text, refused.text, 'detach also closes the owner-token path');
+    const detached = await beat(second, CLONE, { cloneReports: [{ workspaceId: appWorkspace, state: 'READY' }] });
+    assert.equal(offer(detached), undefined);
+    assert.ok(!detached.agentDirs.some((dir: { agentId: string }) => toUuid(dir.agentId) === appWorkspace));
+    assert.equal((await rows(`SELECT clone_state FROM workspace_machine WHERE id = $1`, [secondaryId]))[0].clone_state, 'PENDING');
+    assert.equal((await credential(cloner, request)).status, 200, 'the remaining runner keeps its access');
+  });
+
+  await t.test('T8. A provisioning managed runner accepts a GitHub workspace before its first heartbeat', async () => {
+    const cloud = await register(ownerToken, `provisioning-${RUN}`);
+    await sql.query(
+      `INSERT INTO managed_runner (id, owner_id, runner_id, management_state, cluster_key, namespace, pvc_name, updated_at)
+       VALUES ($1, $2, $3, 'PROVISIONING', 'test', 'orbit', $4, now())`,
+      [randomUUID(), owner.id, cloud.runnerId, `test-${RUN}`],
+    );
+    const created = await api('POST', '/api/workspaces', ownerToken, {
+      name: 'Provisioning clone', runnerId: uuidToBase62(cloud.runnerId), github: { repoId: APP_REPO, folder: 'cloud-app' },
+    });
+    assert.equal(created.status, 201, created.text);
+    const id = toUuid(created.json.id);
+    assert.equal((await workspaceRow(id)).workDir, '/home/orbit/cloud-app');
+    const [machine] = await rows(`SELECT runner_id, work_dir, clone_state FROM workspace_machine WHERE workspace_id = $1 AND deleted_at IS NULL`, [id]);
+    assert.deepEqual(machine, { runner_id: cloud.runnerId, work_dir: '/home/orbit/cloud-app', clone_state: 'PENDING' });
+  });
+
   await t.test('6. no installation token is in any table, nor in the apiserver\'s log', async () => {
     assert.ok(github.installationTokens.length >= 3, 'tokens were minted');
     const tables = await rows(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'`);

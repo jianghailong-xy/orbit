@@ -118,7 +118,7 @@ export class WorkspacesService {
     const ask = readGithub(dto.github, 'github');
     const runner = await this.prisma.runner.findFirstOrThrow({
       where: { id: dto.runnerId, ownerId },
-      select: { id: true, reposRoot: true, capabilities: true, capabilitiesReportedAt: true },
+      select: { id: true, reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } }, status: true, ...RUNNER_BEATS },
     });
     return this.sessions.githubWorkspaceFor(ownerId, runner, ask);
   }
