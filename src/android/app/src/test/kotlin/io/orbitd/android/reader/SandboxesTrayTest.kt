@@ -288,6 +288,54 @@ class SandboxesTrayTest {
         assertEquals("one Sandboxes row", sandboxes, reader.lastIndexOf("SandboxesTray("))
     }
 
+    // MARK: Windows, as a real apiserver answered it (windows-sandbox-wire.pg.spec.ts); web W7, the owner's W10 board
+
+    private val windows: JsonObject by lazy {
+        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, WINDOWS_FIXTURE) }.first { it.isFile }
+        Wire.json.parseToJsonElement(file.readText()).jsonObject
+    }
+    private fun windowsSession(scene: String) = windows[scene]!!.jsonObject["session"]!!.jsonArray.map { it.jsonObject }
+    private val windowsSessionId get() = windows["sessionId"]!!.jsonPrimitive.content
+    private val windowsNow: Instant
+        get() = Instant.parse(windows["runningAndQueued"]!!.jsonObject["usage"]!!.jsonObject["asOf"]!!.jsonPrimitive.content)
+
+    @Test fun windowsRowsSayTheMachineAndADiscardedOnesStateGoesOnItsSecondLine() {
+        val session = windowsSession("runningAndQueued")
+        setTray(FakeDoor(session), openId = windowsSessionId, clock = { windowsNow })
+        row().performClick(); settle()
+        compose.onNodeWithText("Windows · win11-dev · Waiting for room · position 2 · since", substring = true).assertExists()
+        compose.onNodeWithText("Windows · win11-dev · 1h 15m left").assertExists()
+        compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("@cccccccccccc", substring = true).assertCountEquals(0)
+        // A discarded one says why and when after the machine, under its head, not beside it (owner, W10 Q4).
+        compose.onNodeWithText("Windows · win11-dev · Stopped: stopped by you · Files deleted 45m ago").assertExists()
+        compose.onNodeWithText("Windows · win11-dev · Stopped: its time ran out · Files deleted 1h ago").assertExists()
+        compose.onNodeWithText("Stopped: stopped by you · Files deleted 45m ago").assertDoesNotExist()
+        compose.onNodeWithText("Check the Edge WebView2 login page").assertExists()
+        // Live rows keep their state beside the head.
+        compose.onNodeWithText("Running").assertExists()
+        compose.onNodeWithText("Queued").assertExists()
+
+        val running = session.single { it["state"]!!.jsonPrimitive.content == "RUNNING" }
+        compose.onNodeWithTag("sandbox-row:${running.id()}:stop").performClick(); settle()
+        compose.onNodeWithText("Stopping this Windows sandbox deletes its files and installed programs.").assertExists()
+        compose.onNodeWithText("Its disk is kept for 30 days", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun aWindowsResetReadsResettingAndAStopStopping() {
+        setTray(FakeDoor(windowsSession("resettingAndStopping")), openId = windowsSessionId, clock = { windowsNow })
+        row().performClick(); settle()
+        compose.onNodeWithText("Resetting").assertExists()
+        compose.onNodeWithText("Stopping").assertExists()
+    }
+
+    @Test fun theWindowsAssetCopyTheDeviceShotsReadIsTheSharedFixtureByteForByte() {
+        val root = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .first { File(it, WINDOWS_FIXTURE).isFile }
+        assertArrayEquals(File(root, WINDOWS_FIXTURE).readBytes(), File(root, WINDOWS_ASSET).readBytes())
+    }
+
     private fun JsonObject.id() = this["id"]!!.jsonPrimitive.content
 
     /** The captured purge date as the row says it, in whatever zone the tests run. */
@@ -298,5 +346,7 @@ class SandboxesTrayTest {
         const val FIXTURE = "src/web/src/test/sandboxPayloads.json"
         const val QUEUE_FIXTURE = "src/web/src/test/sandboxQueuePayloads.json"
         const val ASSET = "src/android/app/src/androidTest/assets/sandboxPayloads.json"
+        const val WINDOWS_FIXTURE = "src/web/src/test/sandboxWindowsPayloads.json"
+        const val WINDOWS_ASSET = "src/android/app/src/androidTest/assets/sandboxWindowsPayloads.json"
     }
 }
