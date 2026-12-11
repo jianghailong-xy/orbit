@@ -3,6 +3,7 @@ import {
   type ProjectStartSettings,
   type ProjectStartedCard,
 } from '@orbit/shared';
+import { routeId } from './idCodec';
 
 /**
  * The message telling a coordinator its project was started, as the control plane recorded it
@@ -86,4 +87,34 @@ function taskOf(value: unknown): ProjectStartedCard['held'] {
   const task = value as Record<string, unknown>;
   if (typeof task.id !== 'string' || task.id === '' || typeof task.title !== 'string') return [];
   return [{ id: task.id, title: task.title }];
+}
+
+/** A project's id in one canonical spelling, so a start turn and the conversation's confirmation
+ *  read match whichever spelling each was served with (mirrors `answeredItemKey`). */
+export function startConfirmationProjectKey(projectId: string): string {
+  return routeId(projectId) ?? projectId;
+}
+
+/**
+ * Whether this conversation already carries a `CONFIRMATION` project-start turn — echoed or still
+ * on the queue — for `projectId` (or any project if omitted). When it does, that turn's
+ * `ProjectStartedCard` folds in the confirmed criteria itself, so `WorkspaceView` does not insert
+ * a second `Decision recorded` start receipt beside it.
+ */
+export function startConfirmationHandedOver(
+  events: ReadonlyArray<{ type: string; payload?: unknown }>,
+  queued: ReadonlyArray<{ projectStarted?: ProjectStartedCard }>,
+  projectId?: string | null,
+): boolean {
+  const target = projectId ? startConfirmationProjectKey(projectId) : null;
+  const matches = (card: ProjectStartedCard | null | undefined): boolean =>
+    card?.by === 'CONFIRMATION'
+    && (target === null || startConfirmationProjectKey(card.projectId) === target);
+  for (const event of events) {
+    if (event.type === 'user' && matches(parseProjectStarted(event.payload))) return true;
+  }
+  for (const turn of queued) {
+    if (matches(turn.projectStarted)) return true;
+  }
+  return false;
 }

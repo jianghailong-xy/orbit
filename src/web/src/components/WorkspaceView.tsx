@@ -484,6 +484,8 @@ import {
 import { taskMoveSignal, useCrossingDecisionCards } from './CrossingDecisionCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
 import { answeredItemKey, answersHandedOver } from '../lib/ownerAnswer';
+import { StartConfirmationCtx } from './ProjectStartedCard';
+import { startConfirmationHandedOver } from '../lib/projectStarted';
 import {
   ItemAsCard,
   exceptionCardRows,
@@ -6790,6 +6792,28 @@ export function WorkspaceView({
   // §4), so a new coordinator starts clean rather than with the project's whole history at its head.
   // Open items take no part in this — an open question asked before it still needs an answer.
   const conversationCreatedAt = selectedSession?.createdAt ?? null;
+  // When a `CONFIRMATION` project-start turn is present in this conversation (echoed or queued),
+  // its `ProjectStartedCard` folds in the confirmed criteria itself, so we don't draw a second
+  // `Decision recorded` start receipt beside it. Later re-confirmations (`startedWith == null`)
+  // and conversations without that start turn still draw `AcceptanceConfirmationReceipt`.
+  const startHandedOver = useMemo(
+    () =>
+      coordinatedProjectId
+        ? startConfirmationHandedOver(
+            transcriptEvents,
+            selectedTrashed ? [] : queuedTailEvents.map(({ turn }) => turn),
+            coordinatedProjectId,
+          )
+        : false,
+    [coordinatedProjectId, transcriptEvents, queuedTailEvents, selectedTrashed],
+  );
+  const startConfirmation = useMemo(() => {
+    const confirmation = acceptanceConfirmation.data?.confirmation;
+    return coordinatedProjectId && confirmation?.startedWith
+      ? { projectId: coordinatedProjectId, confirmation }
+      : null;
+  }, [coordinatedProjectId, acceptanceConfirmation.data]);
+
   // The decisions this conversation has recorded, drawn into the transcript at the moment each was
   // made (`EvidenceDecisionReceipt`, `CriteriaDecisionReceipt`, `OwnerDecisionReceipt`,
   // `AcceptanceConfirmationReceipt`). Memoized because `Transcript` is: a fresh array on every
@@ -6859,6 +6883,7 @@ export function WorkspaceView({
       // the window rather than at the bottom of it.
       ...[acceptanceConfirmation.data?.confirmation].flatMap((confirmation) => {
         if (!confirmation) return [];
+        if (confirmation.startedWith && startHandedOver) return [];
         const anchor = decisionReceiptAnchor(transcriptEvents, confirmation.confirmedAt, conversationCreatedAt);
         return anchor === null
           ? []
@@ -6902,6 +6927,7 @@ export function WorkspaceView({
       pendingDecisions.data,
       ownerConfirmation.data,
       selectedId,
+      startHandedOver,
       transcriptEvents,
     ],
   );
@@ -13521,6 +13547,7 @@ export function WorkspaceView({
                 linkStateWord={orbitLinkStateWord}
                 linkRefreshKey={sessionDetailQ.dataUpdatedAt}
                 answeredQuestions={answeredQuestions}
+                startConfirmation={startConfirmation}
                 wikiChat={wikiChatCards}
                 subagentWaiting={subagentWaiting}
                 subagentRuns={subagentRuns}
@@ -13781,6 +13808,7 @@ export function WorkspaceView({
                 </div>
               ))}
               <AnsweredQuestionsCtx.Provider value={answeredQuestions}>
+              <StartConfirmationCtx.Provider value={startConfirmation}>
               {!selectedTrashed && queuedTailEvents.map(({ turn: q, event }) => {
                 // Each row is drawn from the event its echo will be, by the transcript's own dispatch
                 // (QueuedUserTurn): the card the transcript draws once a runner takes it, or the bubble
@@ -13817,6 +13845,7 @@ export function WorkspaceView({
                   />
                 );
               })}
+              </StartConfirmationCtx.Provider>
               </AnsweredQuestionsCtx.Provider>
               {placeholder === 'waiting' && <div className="chat-note">Waiting for the workspace…</div>}
               {selected &&

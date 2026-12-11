@@ -1763,6 +1763,9 @@ struct TranscriptView: View {
         // The ended questions this conversation holds: a turn handing one's answer to the coordinator
         // is that question's card — in the transcript and on the queue alike (`OwnerAnswerLineView`).
         .environment(\.answeredQuestions, console.answeredQuestions)
+        // The project's start confirmation: folded into `ProjectStartedCardView` instead of drawing
+        // a duplicate `Decision recorded` start receipt beside it.
+        .environment(\.startConfirmation, console.startConfirmation)
         // The item a record link or a search hit asked for: a long message from another session opens to it.
         .environment(\.revealedItemID, console.revealedItemID)
         // A SubAgent's end turns, joined to their cards by run id: what the agent read, and a queued one's

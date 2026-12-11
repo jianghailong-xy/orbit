@@ -4,8 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectStartedCard as Started } from '@orbit/shared';
+import type { RecordedStandardSetConfirmation } from '../lib/acceptanceConfirmation';
 import { acceptedUserTurnEvent } from '../lib/acceptedUserTurn';
+import { encodeId } from '../lib/idCodec';
 import { RUN_SETTING_DIFFERS } from '../lib/projectStart';
+import { startConfirmationHandedOver } from '../lib/projectStarted';
+import { StartConfirmationCtx } from './ProjectStartedCard';
 import { Transcript, type RunEvent } from './Transcript';
 import { queuedTurnFromActiveSnapshot } from './WorkspaceView';
 
@@ -79,11 +83,16 @@ function told(card?: unknown, text = TOLD): RunEvent {
   };
 }
 
-async function mount(events: RunEvent[]) {
+async function mount(
+  events: RunEvent[],
+  startConfirmation: { projectId: string; confirmation: RecordedStandardSetConfirmation } | null = null,
+) {
   await act(async () => {
     root.render(
       <MemoryRouter>
-        <Transcript events={events} />
+        <StartConfirmationCtx.Provider value={startConfirmation}>
+          <Transcript events={events} />
+        </StartConfirmationCtx.Provider>
       </MemoryRouter>,
     );
   });
@@ -263,5 +272,65 @@ describe('a project start told to the coordinator', () => {
       projectStarted: CARD,
     } as Parameters<typeof queuedTurnFromActiveSnapshot>[0]);
     expect(queued?.projectStarted).toEqual(CARD);
+  });
+
+  it('folds What this confirmed into a CONFIRMATION start card when start confirmation matches', async () => {
+    const confirmation: RecordedStandardSetConfirmation = {
+      criteriaDigest: '7219d1bad212'.padEnd(64, '0'),
+      criteriaMaterial: [
+        { key: 'c1', text: 'First criterion holds', verificationMethod: 'Unit tests' },
+        { key: 'c2', text: 'Second criterion holds', verificationMethod: 'Screenshot' },
+      ],
+      confirmedAt: '2026-09-23T05:06:07.000Z',
+      confirmedById: 'owner-1',
+      startedWith: {
+        settings: {
+          line: 'PROJECT_BRANCH',
+          projectBranchName: 'refs/heads/project/34Tcl0kralZrY8opuLJU4',
+          automatic: true,
+          maxConcurrentTasks: 2,
+          mergeCheckCommand: null,
+        },
+        differsFromRequest: [],
+      },
+      criteria: [
+        { key: 'c1', ordinal: 1, text: 'First criterion holds', verificationMethod: 'Unit tests', since: 'UNCHANGED' },
+        { key: 'c2', ordinal: 2, text: 'Second criterion holds', verificationMethod: 'Screenshot', since: 'UNCHANGED' },
+      ],
+      wordingRecorded: true,
+    };
+
+    // Works across uuid / base62 project id spellings.
+    await mount([told(CARD)], { projectId: encodeId(CARD.projectId), confirmation });
+    const fold = card()!.querySelector('details.settlement-receipt-fold');
+    expect(fold).not.toBeNull();
+    expect(fold?.querySelector('.settlement-receipt-when-closed')?.textContent)
+      .toBe('What this confirmed · 2 criteria');
+    expect(fold?.textContent).toContain('First criterion holds');
+    expect(fold?.textContent).toContain('Seal 7219d1bad212');
+
+    // Never attaches for a legacy SWITCH start turn.
+    await mount([told({ ...CARD, by: 'SWITCH', criteriaCount: null })], { projectId: CARD.projectId, confirmation });
+    expect(card()!.querySelector('details.settlement-receipt-fold')).toBeNull();
+
+    // Never attaches for a later re-confirmation (`startedWith == null`).
+    await mount([told(CARD)], { projectId: CARD.projectId, confirmation: { ...confirmation, startedWith: null } });
+    expect(card()!.querySelector('details.settlement-receipt-fold')).toBeNull();
+
+    // Never attaches for a different project.
+    await mount([told(CARD)], {
+      projectId: '01a0cca0-aeaa-7618-bd5a-caccc089108d',
+      confirmation,
+    });
+    expect(card()!.querySelector('details.settlement-receipt-fold')).toBeNull();
+  });
+
+  it('detects confirmation start turns across echoed and queued turns', () => {
+    const publicId = encodeId(CARD.projectId);
+    expect(startConfirmationHandedOver([told(CARD)], [], publicId)).toBe(true);
+    expect(startConfirmationHandedOver([], [{ projectStarted: CARD }], publicId)).toBe(true);
+    expect(startConfirmationHandedOver([told({ ...CARD, by: 'SWITCH', criteriaCount: null })], [], publicId)).toBe(false);
+    expect(startConfirmationHandedOver([told(CARD)], [], '01a0cca0-aeaa-7618-bd5a-caccc089108d')).toBe(false);
+    expect(startConfirmationHandedOver([], [], publicId)).toBe(false);
   });
 });

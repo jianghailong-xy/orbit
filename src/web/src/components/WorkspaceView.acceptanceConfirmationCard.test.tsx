@@ -706,6 +706,138 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     expect(receipt.querySelector('.settlement-receipt-settings')?.textContent).not.toContain('Automatic');
     expect(receipt.querySelector('.run-settings-changed')?.textContent).toContain('5 tasks at a time');
   });
+
+  it('suppresses the duplicate Decision recorded start receipt when the ProjectStartedCard turn is present and folds What this confirmed into it', async () => {
+    const at = '2026-09-11T03:10:30.000Z';
+    projectStartedAt = at;
+    startRow = null;
+    proposalsHeld = false;
+    confirmationStanding = {
+      state: 'CONFIRMED',
+      confirmed: true,
+      currentVersion: STANDING.currentVersion,
+      confirmation: {
+        criteriaDigest: SEAL,
+        criteriaMaterial: STANDING.currentVersion.material,
+        confirmedAt: at,
+        confirmedById: 'user-1',
+        startedWith: {
+          settings: {
+            line: 'PROJECT_BRANCH',
+            projectBranchName: `refs/heads/project/${PROJECT_PUBLIC}`,
+            maxConcurrentTasks: 2,
+            mergeCheckCommand: null,
+          },
+          differsFromRequest: [],
+        },
+        criteria: [
+          { key: 'k1', ordinal: 1, text: 'condition 1 holds', verificationMethod: 'EXECUTABLE', since: 'UNCHANGED' },
+          { key: 'k2', ordinal: 2, text: 'condition 2 holds', verificationMethod: 'EXECUTABLE', since: 'UNCHANGED' },
+        ],
+        wordingRecorded: true,
+      },
+      changesSinceConfirmed: null,
+      changesSinceConfirmedAbsentReason: 'CONFIRMED',
+    };
+    vi.mocked(getSessionEventPage).mockImplementation(async (id: string) => ({
+      events: [
+        { seq: 1, type: 'assistant', payload: { text: `${NOTE[id]}, opening` }, turnId: 'turn-1', ts: '2026-09-11T03:10:00Z' },
+        {
+          seq: 2,
+          type: 'user',
+          turnId: 'turn-started',
+          ts: '2026-09-11T03:10:31Z',
+          payload: {
+            text: 'From Orbit · project started',
+            projectStarted: {
+              by: 'CONFIRMATION',
+              projectId: '0195c0de-0000-7000-8000-000000000054',
+              projectTitle: 'Alpha',
+              criteriaCount: 2,
+              held: [],
+              heldCount: 0,
+              settings: {
+                line: 'PROJECT_BRANCH',
+                projectBranchName: `refs/heads/project/${PROJECT_PUBLIC}`,
+                maxConcurrentTasks: 2,
+                mergeCheckCommand: null,
+              },
+              differsFromRequest: [],
+            },
+          },
+        },
+      ],
+      hasMore: false,
+    }));
+
+    await mount(`/sessions/${COORDINATOR_PUBLIC}`);
+    await waitForUi(() => {
+      expect(count('.psc')).toBe(1);
+      expect(mounted().querySelector('.psc details.settlement-receipt-fold')).not.toBeNull();
+    });
+    expect(count('.settlement-receipt')).toBe(0);
+    expect(mounted().querySelector('.psc .settlement-receipt-when-closed')?.textContent)
+      .toBe('What this confirmed · 2 criteria');
+    expect(mounted().querySelector('.psc details.settlement-receipt-fold')?.textContent)
+      .toContain('condition 1 holds');
+  });
+
+  it('keeps the Decision recorded receipt for a later re-confirmation even when an earlier ProjectStartedCard turn is present', async () => {
+    projectStartedAt = '2026-09-11T03:10:30.000Z';
+    startRow = null;
+    proposalsHeld = false;
+    confirmationStanding = {
+      state: 'CONFIRMED',
+      confirmed: true,
+      currentVersion: STANDING.currentVersion,
+      confirmation: {
+        criteriaDigest: SEAL,
+        criteriaMaterial: STANDING.currentVersion.material,
+        confirmedAt: '2026-09-11T03:20:00.000Z',
+        confirmedById: 'user-1',
+        startedWith: null,
+        criteria: [
+          { key: 'k1', ordinal: 1, text: 'condition 1 holds', verificationMethod: 'EXECUTABLE', since: 'UNCHANGED' },
+          { key: 'k2', ordinal: 2, text: 'condition 2 holds', verificationMethod: 'EXECUTABLE', since: 'UNCHANGED' },
+        ],
+        wordingRecorded: true,
+      },
+      changesSinceConfirmed: null,
+      changesSinceConfirmedAbsentReason: 'CONFIRMED',
+    };
+    vi.mocked(getSessionEventPage).mockImplementation(async (id: string) => ({
+      events: [
+        { seq: 1, type: 'assistant', payload: { text: `${NOTE[id]}, opening` }, turnId: 'turn-1', ts: '2026-09-11T03:10:00Z' },
+        {
+          seq: 2,
+          type: 'user',
+          turnId: 'turn-started',
+          ts: '2026-09-11T03:10:31Z',
+          payload: {
+            text: 'From Orbit · project started',
+            projectStarted: {
+              by: 'CONFIRMATION',
+              projectId: '0195c0de-0000-7000-8000-000000000054',
+              projectTitle: 'Alpha',
+              criteriaCount: 2,
+              held: [],
+              heldCount: 0,
+            },
+          },
+        },
+      ],
+      hasMore: false,
+    }));
+
+    await mount(`/sessions/${COORDINATOR_PUBLIC}`);
+    await waitForUi(() => {
+      expect(count('.psc')).toBe(1);
+      expect(count('.settlement-receipt')).toBe(1);
+    });
+    expect(mounted().querySelector('.psc details.settlement-receipt-fold')).toBeNull();
+    expect(mounted().querySelector('.settlement-receipt .settlement-receipt-line')?.textContent)
+      .toBe('You confirmed 2 criteria');
+  });
 });
 
 /**

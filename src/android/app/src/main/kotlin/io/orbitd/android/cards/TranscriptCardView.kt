@@ -139,6 +139,35 @@ internal class AnsweredQuestions(records: List<InteractionCard>, turns: List<Run
 internal val LocalAnsweredQuestions = compositionLocalOf<AnsweredQuestions?> { null }
 
 /**
+ * The project start confirmation (`startedWith != null`) paired with any `CONFIRMATION` project-start turn in this
+ * conversation (`ProjectStarted.confirmationProject`), matched by canonical project id ([key]; web
+ * `StartConfirmationCtx` / `startConfirmationHandedOver`, OrbitKit `StartConfirmationContext`). When such a turn is
+ * present, `ProjectStartedCardView` folds `What this confirmed · N criteria` inline and the rail omits the duplicate
+ * `Decision recorded` start receipt ([leftToItsTurn]). Later re-confirmations (`startedWith == null`) and conversations
+ * without a start turn keep the receipt as usual.
+ */
+internal class StartConfirmations(cards: List<InteractionCard>, turns: List<RunEvent>) {
+    private val receipts = cards
+        .filter { it.key.startsWith("receipt:") && it.family == CardFamily.ACCEPTANCE && StartReceipt.isStart(it.source) }
+        .associateBy { key(it.objectId) }
+    private val startedProjects = turns.mapNotNull { ProjectStarted.confirmationProject(it)?.let(::key) }.toSet()
+
+    /** The start confirmation record to fold into [started], or null when [started] is not a CONFIRMATION start or none matches. */
+    fun confirmationFor(started: ProjectStarted): JsonObject? =
+        if (started.by == "CONFIRMATION") receipts[key(started.projectId)]?.source else null
+
+    /** Whether a `CONFIRMATION` start turn in this conversation folds [card]'s confirmed criteria itself. */
+    fun leftToItsTurn(card: InteractionCard): Boolean =
+        card.key.startsWith("receipt:") && card.family == CardFamily.ACCEPTANCE &&
+            StartReceipt.isStart(card.source) && key(card.objectId).let { it in startedProjects && it in receipts }
+
+    private companion object { fun key(projectId: String) = ObjectId.canonical(projectId) ?: projectId }
+}
+
+/** The conversation's [StartConfirmations]; none outside a conversation. */
+internal val LocalStartConfirmations = compositionLocalOf<StartConfirmations?> { null }
+
+/**
  * The owner's answer handed to the coordinator (`OwnerAnswerLine`). Where the conversation holds the question it answers, the turn is that
  * question's own card, Answered, and nothing else (docs/mocks/owner-answer-sent-card/merged.html): the owner reads Answered as "the agent
  * has my answer", so a line under it said so twice. Drawn here, where the coordinator was handed the answer, the card is dashed and says so

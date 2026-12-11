@@ -388,13 +388,14 @@ internal fun SessionCards(
     env: SessionCardsEnv? = null,
 ) {
     val answered = LocalAnsweredQuestions.current
+    val startConfirmations = LocalStartConfirmations.current
     val resolvedEnv = env ?: run {
         val (_, session) = cardSession() ?: return
-        val all = cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true }
+        val all = cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true || startConfirmations?.leftToItsTurn(it) == true }
         rememberSessionCardsEnv(cards, all)
     } ?: return
     val session = resolvedEnv.session
-    val drawn = tailCards ?: cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true }
+    val drawn = tailCards ?: cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true || startConfirmations?.leftToItsTurn(it) == true }
     Column(Modifier.fillMaxWidth().testTag("interaction-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         drawn.forEach { card ->
             key(cards.handle, card.key, card.binding) {
