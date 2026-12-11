@@ -1610,17 +1610,24 @@ func escapeMultipartFilename(name string) string {
 // createApproval registers a pending tool-permission request (from the orbit MCP
 // permission-prompt tool) and returns its id. Idempotent server-side on toolUseId.
 func (t *Transport) createApproval(ctx context.Context, sessionID string, body interface{}) (string, error) {
-	var r struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
-	}
+	r, err := t.registerApproval(ctx, sessionID, body)
+	return r.ID, err
+}
+
+type approvalRegistration struct {
+	ID                     string `json:"id"`
+	SupportsNewCoordinator bool   `json:"supportsNewCoordinator"`
+}
+
+func (t *Transport) registerApproval(ctx context.Context, sessionID string, body interface{}) (approvalRegistration, error) {
+	var r approvalRegistration
 	// A SubAgent's engine asks under its parent's session, and its card names the run (subagentApprovalBody).
 	body = subagentApprovalBody(ctx, body)
 	if err := t.do(ctx, "POST", "/runner/sessions/"+sessionID+"/approvals", body, &r, 20*time.Second); err != nil {
-		return "", err
+		return approvalRegistration{}, err
 	}
 	t.observe(transportEvent{Kind: transportEventApprovalFiled, ApprovalID: r.ID, ToolName: approvalToolName(body)})
-	return r.ID, nil
+	return r, nil
 }
 
 // pollApproval reads one approval; a "PENDING" status means it is still undecided and the caller should
