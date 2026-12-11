@@ -24,6 +24,7 @@ import {
   type ManagedRunnerStatus,
 } from '@orbit/shared';
 
+import { heldBetaVersion } from './managed-runner-beta';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { heldFilter } from '../common/session-release';
 import { turnStateFilter } from '../sessions/session-turn-state';
@@ -134,7 +135,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const available = !!this.runtime?.available;
     // Off, management is frozen and nothing more is read than the mapping and its runner.
     const ownerDisabled = this.gate.enabled ? await ownerAccountDisabled(this.prisma, ownerId) : false;
-    return managedRunnerStatus({
+    const status = managedRunnerStatus({
       enabled: this.gate.enabled,
       available,
       // Only what could still be offered is asked: an account with a mapping has had its answer.
@@ -154,6 +155,15 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       heartbeatFreshMs: this.runtime?.available ? this.runtime.profile.lifecycle.heartbeatFreshSeconds * 1000 : DEFAULT_HEARTBEAT_FRESH_MS,
       stopsInstances: mapping && this.runtime?.available ? !!this.managerOf(this.runtime, mapping).backend.stopInstance : undefined,
     });
+    // A previous image can have a target release label without the commit needed for an update offer.
+    const versionOnly = !ownerDisabled && mapping?.managementState === 'READY' && !mapping.currentImageSha
+      && mapping.currentImageVersion !== runner?.version ? mapping.currentImageVersion : undefined;
+    const latest = await heldBetaVersion(this.prisma, ownerId, status.update?.current.version ?? versionOnly);
+    if (latest) {
+      delete status.update;
+      status.betaHeld = { latest };
+    }
+    return status;
   }
 
   /**
@@ -373,7 +383,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     const mapping = await this.owned(ownerId);
-    if (ownerUpdatePending(mapping)) return this.status(ownerId);
+    if (ownerUpdatePending(mapping)) {
+      const status = await this.status(ownerId);
+      if (!status.betaHeld) return status;
+      throw new ConflictException({ code: MANAGED_RUNNER_CURRENT, message: 'This managed runner already runs the current version.' });
+    }
     if (mapping.managementState !== 'READY' || mapping.desiredState !== 'RUNNING') {
       throw new ConflictException({ code: MANAGED_RUNNER_TRANSITION_REFUSED, message: `A ${mapping.managementState} managed runner is not updated.` });
     }

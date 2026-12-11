@@ -1182,6 +1182,11 @@ Recorded 2026-10-17 for the second phase's task D6. The managed runner image car
 it never updates itself (`ORBIT_NO_SELFUPDATE=1`), so until now a new deployment's managed runners kept the runner
 of the image they were installed with. The operator's side is [self-hosting](self-hosting.md#what-an-upgrade-does).
 
+When the target image has a prerelease version, only accounts with Beta updates enabled roll to it
+while idle or receive an Update Now offer. For other accounts the status reports `betaHeld.latest`
+with the target version and Update Now returns HTTP 409 (`MANAGED_RUNNER_CURRENT`). Until a stable
+image is available, wakes, crash restarts and new Pods still use the profile's `runner.image`.
+
 | Area | As implemented |
 | --- | --- |
 | `/upgrade`, profile on | Both copies of the script share one section, byte for byte (`new_deployment_test.py` compares them). Where `docker compose config --services` lists `docker-channel`, the script finds the managed runners' directory as Compose binds it into the channel (the bind's source at `/var/lib/orbit-cloud-runners`, so the script names no variable of `.env`), and stops before building if `channel.json` or `profile.json` is missing or names the image other than once. It builds `docker-channel` with the other images, then the managed runner image from this checkout as `orbit-cloud-runner:local` (`--build-arg ORBIT_SOURCE_SHA` the deployed commit, `--provenance=false`, never pushed). When the ID is new in either file it writes it into both, each through a copy with the original's mode and owner, then a rename. It recreates the other services as before, then the apiserver if that did not recreate it, then `docker-channel`, last (`--no-deps --force-recreate` for both, since each reads its file only as it starts). |

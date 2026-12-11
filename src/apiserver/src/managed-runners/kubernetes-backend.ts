@@ -213,7 +213,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
     removing: !!pod.metadata.deletionTimestamp && !(terminated && podHeldForStopReport(pod)),
     exit: exitOf(pod),
     ...(previous
-      ? { previousImage: previous, ...(revision ? { currentImageRevision: revision, ...(version ? { currentImageVersion: version } : {}) } : {}) }
+      ? { previousImage: previous, ...(revision ? { currentImageRevision: revision } : {}), ...(version ? { currentImageVersion: version } : {}) }
       : {}),
     ...(omittedVolumeInit ? { omittedVolumeInit: true } : {}),
     pod,

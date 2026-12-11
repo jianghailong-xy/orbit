@@ -46,6 +46,7 @@ import { ownerAccountDisabled } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
+import { heldBetaVersion } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
 import { readVolumeMeasurement, type VolumeMeasurement } from './managed-runner-storage';
 import { managedKeySupply, managedRuntimeSupply, managedTrialSupply, type ManagedSupplyRunner } from './managed-runner-supply';
@@ -988,10 +989,15 @@ export class ManagedRunnerManager {
     // A stale heartbeat makes READY unusable (the status says so); it is not proof the instance died,
     // and on its own it authorizes nothing. Of a previous image, on a link-only server, it is asked to stop.
     return (await this.stopSilentPrevious(mapping, instance))
-      ?? (await this.ownerUpdate(mapping, instance))
-      ?? (await this.rollPreviousImage(mapping, instance))
+      ?? (await this.rollAllowedImage(mapping, instance))
       ?? (await this.beginDrain(mapping))
       ?? { done: 'READY' };
+  }
+
+  private async rollAllowedImage(mapping: ManagedRunner, instance: ManagedInstance): Promise<Step | null> {
+    // A1 holds voluntary image rolls only. Wakes, crash restarts and new Pods still use runner.image.
+    if (instance.previousImage && await heldBetaVersion(this.prisma, mapping.ownerId, instance.currentImageVersion)) return null;
+    return (await this.ownerUpdate(mapping, instance)) ?? this.rollPreviousImage(mapping, instance);
   }
 
   /**
@@ -1004,7 +1010,7 @@ export class ManagedRunnerManager {
    */
   private async recordImageOutdated(mapping: ManagedRunner, instance: ManagedInstance): Promise<void> {
     const sha = instance.previousImage ? (instance.currentImageRevision ?? null) : null;
-    const version = sha === null ? null : (instance.currentImageVersion ?? null);
+    const version = !instance.previousImage ? null : (instance.currentImageVersion ?? null);
     if (sha === mapping.currentImageSha && version === mapping.currentImageVersion && (sha === null) === (mapping.imageOutdatedSince === null)) return;
     await this.prisma.managedRunner.updateMany({
       where: { id: mapping.id, leaseHolder: this.holder },
