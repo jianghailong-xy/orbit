@@ -1837,7 +1837,21 @@ export class PolicyGateService {
         },
       }),
     ]);
-    if (!project?.coordinatorWorkspaceId || !codebase) return;
+    if (!project?.coordinatorWorkspaceId || !codebase) {
+      const reason = !project?.coordinatorWorkspaceId
+        ? 'project coordinator workspace is not configured'
+        : `project codebase ${input.codebaseId} was not found`;
+      this.logger.warn(
+        `failing ${input.launches.length} planned LANDING_VERIFIER step(s) for candidate ${input.candidateId}: ${reason}`,
+      );
+      await this.failVerifierStepOnSpawnError(
+        input.ownerId,
+        input.candidateId,
+        input.launches.map((l) => l.stepId),
+        reason,
+      );
+      return;
+    }
     const cbInput: SourceCodebaseInput = {
       id: codebase.id,
       canonicalRepoUrl: codebase.canonicalRepoUrl,
@@ -1867,10 +1881,60 @@ export class PolicyGateService {
       try {
         await this.verifiers.spawnVerifierSession(spawnInput);
       } catch (error) {
+        const message = (error as Error)?.message ?? String(error);
         this.logger.warn(
-          `failed to spawn LANDING_VERIFIER session ${launch.plannedSessionId} for step ${launch.stepId}: ${(error as Error)?.message ?? error}`,
+          `failed to spawn LANDING_VERIFIER session ${launch.plannedSessionId} for step ${launch.stepId}: ${message}`,
+        );
+        await this.failVerifierStepOnSpawnError(
+          input.ownerId,
+          input.candidateId,
+          [launch.stepId],
+          message,
         );
       }
+    }
+  }
+
+  private async failVerifierStepOnSpawnError(
+    ownerId: string,
+    candidateId: string,
+    stepIds: readonly string[],
+    reason: string,
+  ): Promise<void> {
+    if (stepIds.length === 0) return;
+    const summary = `Failed to spawn verifier session: ${reason}`.slice(0, 500);
+    const committedStageIndices = await withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{ id: string; state: string }>>`
+        SELECT "id", "state"
+          FROM "project_landing_candidate"
+         WHERE "id" = ${candidateId}::uuid
+           AND "owner_id" = ${ownerId}::uuid
+           FOR UPDATE`;
+      if (!candidate || candidate.state !== 'VERIFYING') return [] as number[];
+
+      const lockedSteps = await tx.$queryRaw<Array<{ id: string; stageIndex: number; status: string; finishedAt: Date | null }>>`
+        SELECT "id", "stage_index" AS "stageIndex", "status", "finished_at" AS "finishedAt"
+          FROM "project_landing_plan_step"
+         WHERE "candidate_id" = ${candidateId}::uuid
+           AND "owner_id" = ${ownerId}::uuid
+           AND "id" = ANY(${[...stepIds]}::uuid[])
+         ORDER BY "stage_index" ASC, "id" ASC
+           FOR UPDATE`;
+      const targetSteps = lockedSteps.filter(
+        (s) => s.status === 'RUNNING' || (s.status === 'INCONCLUSIVE' && s.finishedAt === null),
+      );
+      if (targetSteps.length === 0) return [] as number[];
+
+      const now = new Date();
+      await tx.projectLandingPlanStep.updateMany({
+        where: { id: { in: targetSteps.map((s) => s.id) } },
+        data: { status: 'FAILED', summary, finishedAt: now },
+      });
+      return [...new Set(targetSteps.map((s) => s.stageIndex))];
+    }, loggedRetry(this.logger, 'policyGate.failVerifierStepOnSpawnError'));
+
+    for (const stageIndex of committedStageIndices) {
+      await this.advanceAfterStepFinished(ownerId, candidateId, stageIndex);
     }
   }
 

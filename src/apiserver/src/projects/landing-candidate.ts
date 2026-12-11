@@ -6,6 +6,7 @@ import {
   type ProjectLandingCandidateState,
   type ProjectLandingCandidateTerminalState,
 } from '@orbit/shared';
+import { isReleased } from '../common/session-release';
 import type { LandingSettledAs } from './landing-session';
 import { branchName } from './project-criterion-landing';
 
@@ -221,26 +222,143 @@ export function refuseLandingCandidateActingSession(actingSessionId: string | un
   }
 }
 
-/** Read-derived QUIET threshold (§7.3): 15 minutes with no `outputMovedAt` progress. */
+/** Read-derived QUIET threshold (§7.3): 15 minutes with no `outputMovedAt` or session/job progress. */
 export const STEP_QUIET_THRESHOLD_SECONDS = 15 * 60;
 
 /**
- * Read-derived step liveness (§7.3): when a step is `RUNNING` and `outputMovedAt` is strictly
- * more than 15 minutes old, returns `{ quiet: true, quietSeconds }`; zero DB writes, zero LLM wakes.
+ * Read-derived step liveness (§7.3): when a step is `RUNNING` and `anchor = outputMovedAt ?? fallbackAt`
+ * is strictly more than 15 minutes old, returns `{ quiet: true, quietSeconds }`; zero DB writes, zero LLM wakes.
  */
 export function computeStepQuiet(
   status: string,
   outputMovedAt: Date | null | undefined,
   now: Date = new Date(),
+  fallbackAt?: Date | null,
 ): { quiet: boolean; quietSeconds: number | null } {
-  if (status !== 'RUNNING' || !outputMovedAt) {
+  const anchor = outputMovedAt ?? fallbackAt ?? null;
+  if (status !== 'RUNNING' || !anchor) {
     return { quiet: false, quietSeconds: null };
   }
-  const idleMs = now.getTime() - outputMovedAt.getTime();
+  const idleMs = now.getTime() - anchor.getTime();
   const idleSeconds = Math.max(0, Math.floor(idleMs / 1000));
   if (idleMs > STEP_QUIET_THRESHOLD_SECONDS * 1000) {
     return { quiet: true, quietSeconds: idleSeconds };
   }
+  return { quiet: false, quietSeconds: null };
+}
+
+/** True when a POLICY_GATE (or verifier) Session row has been released, completed, or deleted. */
+export function isPolicySessionEnded(session: {
+  finishedAt: Date | null;
+  completedAt: Date | null;
+  deletedAt: Date | null;
+}): boolean {
+  return isReleased(session) || session.completedAt !== null || session.deletedAt !== null;
+}
+
+export interface CandidateQuietInput {
+  state: string;
+  createdAt: Date;
+  planCreatedAt?: Date | null;
+  policySessionId?: string | null;
+  policySession?: {
+    exists: boolean;
+    ended: boolean;
+    lastTurnAt?: Date | null;
+    updatedAt?: Date | null;
+    endedAt?: Date | null;
+  } | null;
+  activeJob?: {
+    heartbeatAt?: Date | null;
+    claimedAt?: Date | null;
+    createdAt?: Date | null;
+  } | null;
+  steps?: ReadonlyArray<{
+    status: string;
+    outputMovedAt: Date | null;
+    startedAt: Date | null;
+  }>;
+}
+
+function idlePastThreshold(
+  anchor: Date,
+  now: Date,
+): { quiet: boolean; quietSeconds: number | null } {
+  const idleMs = now.getTime() - anchor.getTime();
+  const idleSeconds = Math.max(0, Math.floor(idleMs / 1000));
+  if (idleMs > STEP_QUIET_THRESHOLD_SECONDS * 1000) {
+    return { quiet: true, quietSeconds: idleSeconds };
+  }
+  return { quiet: false, quietSeconds: null };
+}
+
+/**
+ * Full-lifecycle read-derived quiet predicate for a `ProjectLandingCandidate`:
+ * - `VERIFYING`: checks `RUNNING` steps via `outputMovedAt ?? startedAt ?? planCreatedAt ?? createdAt`;
+ *   if no step is `RUNNING`, checks active job or plan/candidate creation anchor.
+ * - `PLANNING` / `JUDGING`: immediately `quiet: true` when `policySessionId` points to a missing or
+ *   released/ended session; otherwise measures against `lastTurnAt ?? updatedAt ?? createdAt`.
+ * - `PREPARING` / `LANDING`: measures against active job `heartbeatAt ?? claimedAt ?? createdAt ?? candidate.createdAt`.
+ * - `AWAITING_OWNER`, `PULL_REQUEST`, and terminal states never report quiet.
+ */
+export function computeCandidateQuiet(
+  input: CandidateQuietInput,
+  now: Date = new Date(),
+): { quiet: boolean; quietSeconds: number | null } {
+  if (input.state === 'VERIFYING') {
+    const runningSteps = (input.steps ?? []).filter((s) => s.status === 'RUNNING');
+    if (runningSteps.length > 0) {
+      let maxQuietSeconds: number | null = null;
+      for (const step of runningSteps) {
+        const { quiet, quietSeconds } = computeStepQuiet(
+          step.status,
+          step.outputMovedAt,
+          now,
+          step.startedAt ?? input.planCreatedAt ?? input.createdAt,
+        );
+        if (quiet && quietSeconds !== null && (maxQuietSeconds === null || quietSeconds > maxQuietSeconds)) {
+          maxQuietSeconds = quietSeconds;
+        }
+      }
+      return maxQuietSeconds !== null
+        ? { quiet: true, quietSeconds: maxQuietSeconds }
+        : { quiet: false, quietSeconds: null };
+    }
+    const anchor =
+      input.activeJob?.heartbeatAt
+      ?? input.activeJob?.claimedAt
+      ?? input.activeJob?.createdAt
+      ?? input.planCreatedAt
+      ?? input.createdAt;
+    return idlePastThreshold(anchor, now);
+  }
+
+  if (input.state === 'PLANNING' || input.state === 'JUDGING') {
+    if (input.policySessionId && input.policySession && (!input.policySession.exists || input.policySession.ended)) {
+      const anchor =
+        input.policySession.endedAt
+        ?? input.policySession.lastTurnAt
+        ?? input.policySession.updatedAt
+        ?? input.createdAt;
+      const idleSeconds = Math.max(0, Math.floor((now.getTime() - anchor.getTime()) / 1000));
+      return { quiet: true, quietSeconds: idleSeconds };
+    }
+    const anchor =
+      input.policySession?.lastTurnAt
+      ?? input.policySession?.updatedAt
+      ?? input.createdAt;
+    return idlePastThreshold(anchor, now);
+  }
+
+  if (input.state === 'PREPARING' || input.state === 'LANDING') {
+    const anchor =
+      input.activeJob?.heartbeatAt
+      ?? input.activeJob?.claimedAt
+      ?? input.activeJob?.createdAt
+      ?? input.createdAt;
+    return idlePastThreshold(anchor, now);
+  }
+
   return { quiet: false, quietSeconds: null };
 }
 

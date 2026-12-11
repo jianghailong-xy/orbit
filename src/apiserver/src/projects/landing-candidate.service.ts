@@ -7,23 +7,20 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { Prisma, TaskStatus } from '@prisma/client';
 import {
   toUuid,
-  type GateVerdict,
-  type LandingPlanRiskLevel,
-  type LandingPlanStepKind,
-  type LandingPlanStepStatus,
   type ProjectLandingCandidateDto,
   type ProjectLandingCandidateState,
-  type ProjectLandingPlanDto,
-  type ProjectLandingPlanStepDto,
   type ProjectLandingsResponse,
   type SubmitLandingCandidateCommitInput,
   type SubmitLandingCandidateResponse,
 } from '@orbit/shared';
+import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -36,7 +33,6 @@ import {
   assertValidCandidateTransition,
   candidateHoldingRef,
   candidatePrepareSerialKey,
-  computeStepQuiet,
   deterministicLandingSessionId,
   isActiveCandidateSerialKeyConflict,
   isLandingJ1Conflict,
@@ -44,6 +40,7 @@ import {
   refuseLandingCandidateActingSession,
   type CandidateFailureCode,
 } from './landing-candidate';
+import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
 import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
@@ -63,7 +60,6 @@ import { branchName } from './project-criterion-landing';
 import { isTaskHoldingRef, shortBranchName } from './project-integration-job';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
-import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
 /**
  * Injectable holding-ref teardown callback for `refs/heads/orbit/candidate/<candidateId>`
@@ -160,9 +156,15 @@ export interface CandidateJobSettledEvent {
  *     holding-ref cleanup, and `settleCandidateLanding` (`session(30) -> project_landing(60)`)
  *     executes strictly on the **post-commit edge**.
  */
+export const POLICY_GATE_ORPHAN_REAPER_TICK_MS = 60_000;
+export const POLICY_GATE_MISSING_SESSION_GRACE_MS = 60_000;
+export const POLICY_GATE_ENDED_SESSION_GRACE_MS = 30_000;
+
 @Injectable()
-export class LandingCandidateService {
+export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LandingCandidateService.name);
+  private reaperTimer?: ReturnType<typeof setInterval>;
+  private reapingOrphans = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -176,6 +178,31 @@ export class LandingCandidateService {
     @Optional() private readonly mergedProducer?: ProjectMergedProducer,
     @Optional() private readonly fuse?: ProjectFuseService,
   ) {}
+
+  onModuleInit(): void {
+    if (process.env.ORBIT_DISABLE_LANDING_REAPER === '1') return;
+    this.reaperTimer = setInterval(() => {
+      if (this.reapingOrphans) return;
+      this.reapingOrphans = true;
+      void this.reapOrphanedPolicyGateCandidates()
+        .catch((error) => {
+          this.logger.warn(
+            `orphaned Policy Gate candidate reaper failed: ${(error as Error)?.message ?? error}`,
+          );
+        })
+        .finally(() => {
+          this.reapingOrphans = false;
+        });
+    }, POLICY_GATE_ORPHAN_REAPER_TICK_MS);
+    this.reaperTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.reaperTimer) {
+      clearInterval(this.reaperTimer);
+      this.reaperTimer = undefined;
+    }
+  }
 
   /**
    * `landing_submit_candidate` (`POST /runner/projects/:id/landings/candidates` and
@@ -1504,140 +1531,7 @@ export class LandingCandidateService {
       return { projectId: input.projectId, landingPolicy, candidates: [] };
     }
 
-    const candidateIds = candidates.map((c) => c.id);
-    const landingIds = [...new Set(candidates.map((c) => c.landingId))];
-    const prIds = [...new Set(candidates.map((c) => c.pullRequestId).filter((id): id is string => Boolean(id)))];
-
-    const [plans, steps, landings, prs] = await Promise.all([
-      this.prisma.projectLandingPlan.findMany({
-        where: { candidateId: { in: candidateIds }, ownerId: input.ownerId },
-      }),
-      this.prisma.projectLandingPlanStep.findMany({
-        where: { candidateId: { in: candidateIds }, ownerId: input.ownerId },
-        orderBy: [{ stageIndex: 'asc' }, { id: 'asc' }],
-      }),
-      this.prisma.projectLanding.findMany({
-        where: { id: { in: landingIds }, ownerId: input.ownerId },
-        select: { id: true, sessionId: true },
-      }),
-      prIds.length > 0
-        ? this.prisma.githubPullRequest.findMany({
-            where: { id: { in: prIds }, ownerId: input.ownerId },
-            select: { id: true, ...PULL_REQUEST_VIEW_SELECT },
-          })
-        : Promise.resolve([]),
-    ]);
-
-    const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
-    const stepsByPlan = new Map<string, typeof steps>();
-    for (const step of steps) {
-      const list = stepsByPlan.get(step.planId) ?? [];
-      list.push(step);
-      stepsByPlan.set(step.planId, list);
-    }
-    const landingSessionById = new Map(landings.map((l) => [l.id, l.sessionId]));
-    const prById = new Map(prs.map((p) => [p.id, pullRequestViewOf(p)]));
-
-    const dtos: ProjectLandingCandidateDto[] = candidates.map((c) => {
-      const planRow = planByCandidate.get(c.id);
-      let candidateQuiet = false;
-      let candidateQuietSeconds: number | null = null;
-      let planDto: ProjectLandingPlanDto | null = null;
-
-      if (planRow) {
-        const planSteps = (stepsByPlan.get(planRow.id) ?? []).map((s): ProjectLandingPlanStepDto => {
-          const { quiet, quietSeconds } = computeStepQuiet(s.status, s.outputMovedAt, now);
-          if (quiet) {
-            candidateQuiet = true;
-            if (quietSeconds !== null && (candidateQuietSeconds === null || quietSeconds > candidateQuietSeconds)) {
-              candidateQuietSeconds = quietSeconds;
-            }
-          }
-          return {
-            id: s.id,
-            planId: s.planId,
-            candidateId: s.candidateId,
-            stageIndex: s.stageIndex,
-            kind: s.kind as LandingPlanStepKind,
-            name: s.name,
-            why: s.why,
-            spec: s.spec as unknown as ProjectLandingPlanStepDto['spec'],
-            fromHardGuardrail: s.fromHardGuardrail,
-            status: s.status as LandingPlanStepStatus,
-            integrationJobId: s.integrationJobId,
-            verifierSessionId: s.verifierSessionId,
-            verifierRetryCount: s.verifierRetryCount,
-            reusedStepId: s.reusedStepId,
-            originalReceiptBaseSha: s.originalReceiptBaseSha,
-            exitCode: s.exitCode,
-            summary: s.summary,
-            evidenceFileIds: Array.isArray(s.evidenceFileIds)
-              ? s.evidenceFileIds.filter((id): id is string => typeof id === 'string')
-              : [],
-            outputMovedAt: s.outputMovedAt?.toISOString() ?? null,
-            quiet,
-            quietSeconds,
-            startedAt: s.startedAt?.toISOString() ?? null,
-            finishedAt: s.finishedAt?.toISOString() ?? null,
-          };
-        });
-        planDto = {
-          id: planRow.id,
-          candidateId: planRow.candidateId,
-          candidateCommitSha: planRow.candidateCommitSha,
-          candidateTreeSha: planRow.candidateTreeSha,
-          riskLevel: planRow.riskLevel as LandingPlanRiskLevel,
-          rationale: planRow.rationale,
-          staticDiffFindings: Array.isArray(planRow.staticDiffFindings)
-            ? planRow.staticDiffFindings.filter((item): item is string => typeof item === 'string')
-            : [],
-          wikiSourcesUsed: Array.isArray(planRow.wikiSourcesUsed)
-            ? (planRow.wikiSourcesUsed as unknown as ProjectLandingPlanDto['wikiSourcesUsed'])
-            : [],
-          explicitlySkipped: Array.isArray(planRow.explicitlySkipped)
-            ? (planRow.explicitlySkipped as unknown as ProjectLandingPlanDto['explicitlySkipped'])
-            : [],
-          requiresOwnerNote: planRow.requiresOwnerNote,
-          createdAt: planRow.createdAt.toISOString(),
-          steps: planSteps,
-        };
-      }
-
-      return {
-        id: c.id,
-        projectId: c.projectId,
-        codebaseId: c.codebaseId,
-        landingId: c.landingId,
-        landingSessionId: landingSessionById.get(c.landingId) ?? null,
-        serialKey: c.serialKey,
-        policyRevision: c.policyRevision,
-        upstreamRef: c.upstreamRef,
-        sourceTaskIds: c.sourceTaskIds,
-        sourceCommits: Array.isArray(c.sourceCommits)
-          ? (c.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])
-          : [],
-        baseSha: c.baseSha,
-        candidateCommitSha: c.candidateCommitSha,
-        candidateTreeSha: c.candidateTreeSha,
-        candidateRef: c.candidateRef,
-        state: c.state as ProjectLandingCandidateState,
-        failureCode: c.failureCode,
-        catchUpFromId: c.catchUpFromId,
-        catchUpAttempt: c.catchUpAttempt,
-        policySessionId: c.policySessionId,
-        policyRetryCount: c.policyRetryCount,
-        gateVerdict: (c.gateVerdict as GateVerdict | null) ?? null,
-        gateSummary: c.gateSummary,
-        pullRequestId: c.pullRequestId,
-        pullRequest: c.pullRequestId ? (prById.get(c.pullRequestId) ?? null) : null,
-        landedSha: c.landedSha,
-        quiet: candidateQuiet,
-        quietSeconds: candidateQuietSeconds,
-        createdAt: c.createdAt.toISOString(),
-        settledAt: c.settledAt?.toISOString() ?? null,
-        plan: planDto,
-      };
-    });
+    const dtos = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, candidates, { now });
 
     return { projectId: input.projectId, landingPolicy, candidates: dtos };
   }
@@ -2545,6 +2439,191 @@ export class LandingCandidateService {
     if (!committed) return;
     await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `failed:${input.failureCode}`);
     await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+  }
+
+  /**
+   * Periodic watchdog reaper: fails any `PLANNING` or `JUDGING` candidate whose `policySessionId`
+   * does not exist or has terminally ended without submitting a plan/verdict past the configured
+   * grace window, settling its `ProjectLanding` container, cleaning its holding ref, and delivering
+   * an `INTEGRATION_ERROR` (`GATE_SESSION_FAILED`) open item to the project Coordinator.
+   */
+  async reapOrphanedPolicyGateCandidates(options: {
+    now?: Date;
+    missingSessionGraceMs?: number;
+    endedSessionGraceMs?: number;
+  } = {}): Promise<{ reapedCandidateIds: string[]; openItemIds: string[] }> {
+    const now = options.now ?? new Date();
+    const missingSessionGraceMs = options.missingSessionGraceMs ?? POLICY_GATE_MISSING_SESSION_GRACE_MS;
+    const endedSessionGraceMs = options.endedSessionGraceMs ?? POLICY_GATE_ENDED_SESSION_GRACE_MS;
+
+    const candidates = await this.prisma.projectLandingCandidate.findMany({
+      where: { state: { in: ['PLANNING', 'JUDGING'] } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+      select: {
+        id: true,
+        projectId: true,
+        ownerId: true,
+        landingId: true,
+        state: true,
+        policySessionId: true,
+        createdAt: true,
+      },
+    });
+    if (candidates.length === 0) {
+      return { reapedCandidateIds: [], openItemIds: [] };
+    }
+
+    const sessionIds = [
+      ...new Set(candidates.map((c) => c.policySessionId).filter((id): id is string => id !== null)),
+    ];
+    const landingIds = [...new Set(candidates.map((c) => c.landingId))];
+    const candidateIds = candidates.map((c) => c.id);
+
+    const [sessions, prepareJobs, plans, finishedSteps] = await Promise.all([
+      sessionIds.length > 0
+        ? this.prisma.session.findMany({
+            where: { id: { in: sessionIds } },
+            select: {
+              id: true,
+              finishedAt: true,
+              completedAt: true,
+              deletedAt: true,
+              retryAt: true,
+              updatedAt: true,
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.projectIntegrationJob.findMany({
+        where: { landingId: { in: landingIds }, kind: 'PREPARE_CANDIDATE', finishedAt: { not: null } },
+        select: { landingId: true, finishedAt: true },
+      }),
+      this.prisma.projectLandingPlan.findMany({
+        where: { candidateId: { in: candidateIds } },
+        select: { candidateId: true, createdAt: true },
+      }),
+      this.prisma.projectLandingPlanStep.findMany({
+        where: { candidateId: { in: candidateIds }, finishedAt: { not: null } },
+        select: { candidateId: true, finishedAt: true },
+      }),
+    ]);
+
+    const sessionById = new Map(sessions.map((s) => [s.id, s]));
+    const prepareFinishedByLanding = new Map<string, Date>();
+    for (const job of prepareJobs) {
+      if (!job.landingId || !job.finishedAt) continue;
+      const prev = prepareFinishedByLanding.get(job.landingId);
+      if (!prev || job.finishedAt > prev) prepareFinishedByLanding.set(job.landingId, job.finishedAt);
+    }
+    const planCreatedByCandidate = new Map(plans.map((p) => [p.candidateId, p.createdAt]));
+    const maxStepFinishedByCandidate = new Map<string, Date>();
+    for (const step of finishedSteps) {
+      if (!step.finishedAt) continue;
+      const prev = maxStepFinishedByCandidate.get(step.candidateId);
+      if (!prev || step.finishedAt > prev) maxStepFinishedByCandidate.set(step.candidateId, step.finishedAt);
+    }
+
+    const reapedCandidateIds: string[] = [];
+    const openItemIds: string[] = [];
+
+    for (const c of candidates) {
+      let enteredStageAt = c.createdAt;
+      if (c.state === 'PLANNING') {
+        const preparedAt = prepareFinishedByLanding.get(c.landingId);
+        if (preparedAt && preparedAt > enteredStageAt) enteredStageAt = preparedAt;
+      } else {
+        const planAt = planCreatedByCandidate.get(c.id);
+        const stepAt = maxStepFinishedByCandidate.get(c.id);
+        if (planAt && planAt > enteredStageAt) enteredStageAt = planAt;
+        if (stepAt && stepAt > enteredStageAt) enteredStageAt = stepAt;
+      }
+
+      let orphanReason: string | null = null;
+      const ps = c.policySessionId ? sessionById.get(c.policySessionId) : undefined;
+      if (!c.policySessionId || !ps) {
+        if (now.getTime() - enteredStageAt.getTime() >= missingSessionGraceMs) {
+          orphanReason = c.policySessionId
+            ? `POLICY_GATE session ${c.policySessionId} no longer exists`
+            : 'no POLICY_GATE session was allocated';
+        }
+      } else if (ps.deletedAt !== null || ps.completedAt !== null || (isReleased(ps) && ps.retryAt === null)) {
+        const endedAt = ps.deletedAt ?? ps.completedAt ?? ps.finishedAt ?? ps.updatedAt;
+        const graceAnchorMs = Math.max(enteredStageAt.getTime(), endedAt.getTime());
+        if (now.getTime() - graceAnchorMs >= endedSessionGraceMs) {
+          orphanReason = ps.deletedAt !== null
+            ? `POLICY_GATE session ${ps.id} was deleted without submitting`
+            : ps.completedAt !== null
+              ? `POLICY_GATE session ${ps.id} completed without submitting`
+              : `POLICY_GATE session ${ps.id} ended without submitting`;
+        }
+      }
+      if (!orphanReason) continue;
+
+      const committed = await withTransactionRetry(this.prisma, async (tx) => {
+        const [locked] = await tx.$queryRaw<Array<{
+          id: string;
+          ownerId: string;
+          projectId: string;
+          codebaseId: string;
+          landingId: string;
+          candidateRef: string | null;
+          state: string;
+          policySessionId: string | null;
+        }>>`
+          SELECT "id", "owner_id" AS "ownerId", "project_id" AS "projectId", "codebase_id" AS "codebaseId",
+                 "landing_id" AS "landingId", "candidate_ref" AS "candidateRef",
+                 "state", "policy_session_id" AS "policySessionId"
+            FROM "project_landing_candidate"
+           WHERE "id" = ${c.id}::uuid
+             FOR UPDATE`;
+        if (!locked) return null;
+        if (locked.state !== 'PLANNING' && locked.state !== 'JUDGING') return null;
+        if (locked.state !== c.state || locked.policySessionId !== c.policySessionId) return null;
+
+        assertValidCandidateTransition(locked.state, 'FAILED');
+        await tx.projectLandingCandidate.update({
+          where: { id: locked.id },
+          data: { state: 'FAILED', failureCode: 'GATE_SESSION_FAILED', settledAt: now },
+          select: { id: true },
+        });
+        await tx.projectLandingPlanStep.updateMany({
+          where: {
+            candidateId: locked.id,
+            status: { in: ['PENDING', 'RUNNING', 'INCONCLUSIVE'] },
+          },
+          data: {
+            status: 'CANCELLED',
+            summary: `FAILED (GATE_SESSION_FAILED): ${orphanReason}`,
+            finishedAt: now,
+          },
+        });
+        await tx.projectIntegrationJob.updateMany({
+          where: { landingId: locked.landingId, state: 'QUEUED' },
+          data: { state: 'CANCELLED', finishedAt: now, updatedAt: now },
+        });
+        const opened = await openCandidateFailureItemInTx(tx, {
+          ownerId: locked.ownerId,
+          projectId: locked.projectId,
+          candidateId: locked.id,
+          kind: 'INTEGRATION_ERROR',
+          failureCode: 'GATE_SESSION_FAILED',
+          title: `Policy Gate orphaned during ${locked.state}`,
+          detail: `Policy Gate failed during ${locked.state}: ${orphanReason}.`,
+          now,
+        });
+        return { candidate: locked, openItemId: opened.itemId };
+      }, loggedRetry(this.logger, 'landingCandidate.reapOrphanedPolicyGateCandidates'));
+
+      if (!committed) continue;
+      reapedCandidateIds.push(committed.candidate.id);
+      if (committed.openItemId) openItemIds.push(committed.openItemId);
+      await this.settleAndCleanHoldingRefPostCommit(committed.candidate, 'failed:GATE_SESSION_FAILED');
+      if (committed.openItemId) {
+        await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+      }
+    }
+
+    return { reapedCandidateIds, openItemIds };
   }
 
   private async teardownLandingSessionPostCommit(ownerId: string, sessionId: string): Promise<boolean> {
