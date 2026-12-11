@@ -716,11 +716,14 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(titles()).toContain(LOOSE.title);
     expect(projectRows()).toHaveLength(1);
     expect(projectRow().classList.contains('active')).toBe(true);
-    // Order across the split: list | conversation | column.
+    // Order across the split: list | conversation (inside the main panel) | column.
     const split = mounted().querySelector('.workspace-split')!;
-    const panes = [...split.children].filter((el) => !el.classList.contains('session-resizer'));
-    expect(panes.indexOf(listCol)).toBeLessThan(panes.indexOf(split.querySelector('.workspace-view')!));
-    expect(panes.indexOf(split.querySelector('.workspace-view')!)).toBeLessThan(panes.indexOf(column()!));
+    const main = split.querySelector('.workspace-main')!;
+    const view = main.querySelector('.workspace-view')!;
+    const mainPanes = [...main.children].filter((el) => !el.classList.contains('session-resizer'));
+    const splitPanes = [...split.children].filter((el) => !el.classList.contains('session-resizer'));
+    expect(mainPanes.indexOf(listCol)).toBeLessThan(mainPanes.indexOf(view));
+    expect(splitPanes.indexOf(main)).toBeLessThan(splitPanes.indexOf(column()!));
     // Today's page, moved: its header, the progress card, the Coordinator section with its row selected.
     expect(column()!.querySelector('.session-project-page-header')?.textContent).toContain('Project Alpha');
     expect(column()!.querySelector('.session-project-page-progress')?.textContent).toBe('2/5 done · 1 running');

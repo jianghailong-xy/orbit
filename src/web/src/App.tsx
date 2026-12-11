@@ -10,7 +10,7 @@ import { resyncWebPush } from './lib/webPush';
 import { meQuery, workspacesQuery, runnersQuery } from './lib/queries';
 import { machineDraftPath } from './lib/machineSetup';
 import { firstOpenableWorkspace } from './lib/workspaceOrder';
-import { AppShell, DocView, FlushView } from './components/AppShell';
+import { AppShell, BareView, DocView, FlushView } from './components/AppShell';
 import { HelpDrawerProvider } from './lib/helpDrawer';
 import { AdminLayout } from './components/settings/AdminLayout';
 import { SettingsLayout } from './components/settings';
@@ -124,7 +124,7 @@ function DriveGate({ children, notFound }: { children: ReactNode; notFound: Reac
   if (!drive.settled) {
     return (
       <main className="app-main">
-        <div className="app-view app-view--doc" style={{ padding: 48, textAlign: 'center' }}>
+        <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
       </main>
@@ -196,7 +196,7 @@ function InfrastructureRoute() {
   if (runners.isPending) {
     return (
       <main className="app-main">
-        <div className="app-view app-view--doc" style={{ padding: 48, textAlign: 'center' }}>
+        <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
       </main>
@@ -238,7 +238,7 @@ function DefaultLanding() {
   if (!listed || (!first && !managed.settled)) {
     return (
       <main className="app-main">
-        <div className="app-view app-view--doc" style={{ padding: 48, textAlign: 'center' }}>
+        <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
       </main>
@@ -453,9 +453,9 @@ export function App() {
               path="drive"
               element={
                 <DriveGate notFound={notFound}>
-                  <FlushView>
+                  <BareView>
                     <DrivePage />
-                  </FlushView>
+                  </BareView>
                 </DriveGate>
               }
             />
@@ -465,9 +465,9 @@ export function App() {
               path="drive/trash"
               element={
                 <DriveGate notFound={notFound}>
-                  <FlushView>
+                  <BareView>
                     <DrivePage view="trash" />
-                  </FlushView>
+                  </BareView>
                 </DriveGate>
               }
             />
