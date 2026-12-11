@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { usePanelWidth } from '../../lib/usePanelWidth';
+import { useWikiDirectoryWidth } from '../../lib/wikiDirectoryWidth';
 import { PanelResizer } from './PanelResizer';
 
 function Panel({ storageKey, edge }: { storageKey: string; edge: 'left' | 'right' }) {
@@ -72,4 +73,18 @@ it.each([
   const handle = render(key, 'right');
   expect(handle.getAttribute('aria-valuenow')).toBe(String(expected));
   expect(localStorage.getItem(key)).toBe(stored);
+});
+
+it('adjusts the Wiki grid track without adding the directory overhang to each keyboard step', () => {
+  function Directory() {
+    const panel = useWikiDirectoryWidth();
+    return <div style={{ marginLeft: -32 }}><PanelResizer {...panel.handleProps} /></div>;
+  }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  root = createRoot(container);
+  act(() => root.render(<Directory />));
+  const column = container.firstElementChild!;
+  vi.spyOn(column, 'getBoundingClientRect').mockReturnValue({ width: 280 } as DOMRect);
+  act(() => column.firstElementChild!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+  expect(localStorage.getItem('orbit:wiki-directory-width')).toBe('256');
 });

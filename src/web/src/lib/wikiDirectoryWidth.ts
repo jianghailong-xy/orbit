@@ -16,7 +16,14 @@ export function wikiDirectoryMax(start: number, mainWidth: number): number {
 }
 
 export function useColumnWidth(key: string, page: string, main: string) {
-  const measure = (handle: HTMLDivElement | null) => handle?.parentElement?.getBoundingClientRect().width;
+  const measure = (handle: HTMLDivElement | null) => {
+    const column = handle?.parentElement;
+    if (!column) return undefined;
+    // The Wiki directory extends into the page padding with a negative margin.
+    // Its grid track, which the saved width controls, occupies the margin box.
+    const style = getComputedStyle(column);
+    return column.getBoundingClientRect().width + (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
+  };
   return usePanelWidth({
     key, ...WIKI_DIRECTORY_WIDTH, edge: 'right', measure,
     keepBeside: handle => {
