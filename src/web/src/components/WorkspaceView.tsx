@@ -232,7 +232,6 @@ import {
   listShowsProjects,
   projectSessionsButtonActive,
   sessionProjectListing,
-  sourceLandingLabel,
   type ProjectRowPause,
   type ProjectStateAction,
   type SessionProjectRow,
@@ -505,9 +504,7 @@ import {
 } from './ProjectPromotionCard';
 import { ProjectMergeStrip } from './ProjectMergeStrip';
 import { isLandingSessionDetail } from '../lib/landingSession';
-import { Glyph } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
-import { LandingFixAgainLine } from './LandingFixCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
@@ -631,7 +628,6 @@ import {
 } from '../lib/sessionPermissionMode';
 import { usePermissionModeChangeHistory } from '../lib/permissionModeChangeHistory';
 import type {
-  SessionSourceLanding,
   SessionTurnIntent,
   SessionTurnPlacement,
   WatchView,
@@ -12124,15 +12120,6 @@ export function WorkspaceView({
     : handingOver
       ? COORDINATOR_HANDOFF_COPY.badgeHandingOver
       : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName);
-  // The landing this conversation's work fed (§2.9 LS1's derived field), for the label at the
-  // session's bottom, and the label itself — one read of one helper, so the words and the ink are
-  // not decided twice.
-  const selectedSourceLanding = (selectedSession as { sourceLanding?: SessionSourceLanding | null } | null)
-    ?.sourceLanding ?? null;
-  const sourceLandingLabelView = sourceLandingLabel(selectedSourceLanding);
-  const sourceLanding = sourceLandingLabelView && selectedSourceLanding
-    ? { ...sourceLandingLabelView, id: selectedSourceLanding.landingSessionId }
-    : null;
   // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
   const selectedAgentToolsStatus = agentToolsMenuStatus(
     detailForSelected?.agentTools,
@@ -13692,25 +13679,6 @@ export function WorkspaceView({
                   waitingKind={selectedSession?.waitingKind ?? null}
                 />
               )}
-              {selected && !selectedTrashed && sourceLanding ? (() => {
-                const chip = (
-                  <div className="session-source-landing">
-                    <span className={`session-source-landing-chip is-${sourceLanding.tone}`}>
-                      {/* The ring the board draws on the pill (06 e): work in hand, the same mark the
-                          landing rows carry — and the words beside it say the same thing without it. */}
-                      {sourceLanding.tone === 'run'
-                        ? <Glyph shape="spinner" color="currentColor" size={11} />
-                        : null}
-                      {sourceLanding.text}
-                    </span>
-                  </div>
-                );
-                // A fix this session made to its own failed landing, landing again (revision 42, web a ③): the
-                // landing's own record says which commit; only while that attempt is in hand.
-                return sourceLanding.tone === 'run'
-                  ? <LandingFixAgainLine landingSessionId={sourceLanding.id} sessionId={selected.id} fallback={chip} />
-                  : chip;
-              })() : null}
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
