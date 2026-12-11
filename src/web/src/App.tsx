@@ -433,9 +433,9 @@ export function App() {
             <Route
               path="scheduled"
               element={
-                <FlushView>
+                <BareView>
                   <ScheduledPage />
-                </FlushView>
+                </BareView>
               }
             />
             {/* A schedule's Change… (§8.2): Orbit's opening until the person's first words open the conversation. */}

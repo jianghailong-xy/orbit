@@ -33480,13 +33480,14 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell .panel {
     border: 1px solid var(--border-subtle);
   }
-  .panel-row > .session-resizer {
+  .panel-row > :is(.session-resizer, .sched-resizer) {
     width: var(--panel-gap);
     margin: 0 calc(-1 * var(--panel-gap));
     background: transparent;
     z-index: 2;
   }
-  .panel-row > .session-resizer:is(:hover, .resizing) {
+  .panel-row > :is(.session-resizer, .sched-resizer):is(:hover, .resizing),
+  .sched-page.is-resizing > .sched-resizer {
     background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
   }
   .app-shell .app-nav {
@@ -33665,14 +33666,8 @@ td > .routing-report-tier + .model-routing-flag {
     background: none;
   }
 
-  /* Scheduled: the list is one panel and the inspector beside it another; with the chat docked, the chat a third
-     (board scheduled-chat 01 parts 1–2). The chat's host steps aside so the list is the panel. */
-  .app-shell .app-main > .app-view:has(> .wk-chat-frame > .wk-chat-host > .sched-page > .sched-inspector) {
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
+  /* Scheduled with its chat docked: Scheduled renders its own .panel children inside BareView,
+     so the chat's host stays bare until ChatHost migrates off Wiki's host surface rule. */
   .app-shell .wk-chat-frame.is-sched.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) > .wk-chat-host {
     padding: 0;
     overflow: hidden;
@@ -33680,23 +33675,6 @@ td > .routing-report-tier + .model-routing-flag {
     border: 0;
     border-radius: 0;
     box-shadow: none;
-  }
-  .app-shell .wk-chat-frame.is-sched.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) .sched-page > .sched-list,
-  .app-shell .sched-page:has(> .sched-inspector) > .sched-list,
-  .app-shell .sched-page > .sched-inspector {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  .app-shell .sched-page > .sched-resizer {
-    width: var(--panel-gap);
-    margin-right: 0;
-    background: transparent;
-  }
-  .app-shell .sched-page > .sched-resizer:hover,
-  .app-shell .sched-page.is-resizing > .sched-resizer {
-    background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
   }
 
   /* Drive with its chat docked (board drive-chat 01 ②): Drive renders its own .panel children inside
