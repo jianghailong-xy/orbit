@@ -2,6 +2,7 @@ package io.orbitd.android.composer
 
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -453,9 +454,7 @@ object MachineSetup {
                 id = id,
                 name = RunnerPage.displayName(runner, managedId),
                 online = !RunnerPage.isOffline(runner, nowMs),
-                workspaces = workspaces.count {
-                    (it["deletedAt"] == null || it["deletedAt"] is JsonNull) && ObjectId.same(it.text("runnerId"), id)
-                },
+                workspaces = workspaces.count { holds(it, id) },
             )
         }
     }
@@ -552,6 +551,12 @@ object MachineSetup {
         return null
     }
 
+    /** Whether a live workspace row is on [runnerId]: its primary runner, or any machine attached to it, primary or not (web
+     * `workspaceUsesRunner`, docs/workspace-machines-design.md §2). */
+    private fun holds(workspace: JsonObject, runnerId: String) =
+        (workspace["deletedAt"] == null || workspace["deletedAt"] is JsonNull) && (ObjectId.same(workspace.text("runnerId"), runnerId) ||
+            (workspace["machines"] as? JsonArray).orEmpty().any { m -> ObjectId.same((m as? JsonObject)?.text("runnerId"), runnerId) })
+
     /**
      * Rule 9: the machines that get a Set up row in the drawer, managed first and the rest in the runner list's order. Online, with no
      * workspace of this account on them: an offline one is already what Machines & models says needs you.
@@ -567,10 +572,7 @@ object MachineSetup {
         return RunnerPage.managedRunnerFirst(runners, managedId).mapNotNull { runner ->
             val id = runner.text("id") ?: return@mapNotNull null
             if (RunnerPage.isOffline(runner, nowMs) && ManagedRunner.managedSetupState(id, managedStatus) == null) return@mapNotNull null
-            if (workspaces.any {
-                    (it["deletedAt"] == null || it["deletedAt"] is JsonNull) && ObjectId.same(it.text("runnerId"), id)
-                }
-            ) return@mapNotNull null
+            if (workspaces.any { holds(it, id) }) return@mapNotNull null
             MachineToSetUp(id = id, name = RunnerPage.displayName(runner, managedId), managed = RunnerPage.isManaged(runner, managedId))
         }
     }

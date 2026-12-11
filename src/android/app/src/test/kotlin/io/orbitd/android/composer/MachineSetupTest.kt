@@ -122,6 +122,15 @@ class MachineSetupTest {
         )
     }
 
+    /** docs/workspace-machines-design.md §2: a machine attached to a GitHub workspace, primary or not, has a workspace to open. */
+    @Test fun aMachineAttachedToAMultiMachineWorkspaceIsNotOneToSetUp() {
+        val austin = json("""{"id":"r-austin","name":"orbit@austin","online":true}""")
+        val mac = json("""{"id":"r-mac","name":"mac-studio","online":true}""")
+        val github = json("""{"id":"w-gh","name":"orbit-web","runnerId":"r-mac","source":"GITHUB",
+            "machines":[{"id":"m1","runnerId":"r-mac"},{"id":"m2","runnerId":"r-austin"}]}""")
+        assertEquals(emptyList<MachineToSetUp>(), MachineSetup.machinesToSetUp(listOf(austin, mac), listOf(github), nowMs = nowMs))
+    }
+
     @Test fun firstOnlineRunnerIdFindsTheFirstOnlineMachineOrNullWhenAllAreOffline() {
         val offline = json("""{"id":"r-off","name":"spare-box","online":false}""")
         val austin = json("""{"id":"r-austin","name":"orbit@austin","online":true}""")
