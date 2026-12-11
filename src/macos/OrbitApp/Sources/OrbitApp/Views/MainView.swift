@@ -560,6 +560,9 @@ struct SectionSidebar: View {
         let shortcutIndex = model.agentShortcutIndex   // agentID → ⌘N slot, computed once per render
         // The Wiki group (the web's rail): the spaces, each with what waits on you in it.
         let spaces: [WikiSpace] = model.wiki?.shown == true ? (model.wiki?.spaces ?? []) : []
+        // The wiki on screen lights its row in the Wiki group rather than the Wiki entry (the web's rule,
+        // TasksSidePanel): the entry is lit only while no group row is — the group folded, or no space shown.
+        let wikiSpaceLit = wikiExpanded && spaces.contains { isWikiSpaceSelected($0) }
         // The web's rail (board docs/mocks/macos-web-alignment, Shared foundation: sidebar rows and group heads): the
         // brand row, the fixed rows, a line, then the groups, on the window's canvas. Drawn rather than a source list,
         // so a row is 36 tall and a selected one wears the brand tint; each area is still one ForEach over its rows.
@@ -576,7 +579,7 @@ struct SectionSidebar: View {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(spacing: 0) {
                         ForEach(sections) { row in
-                            sectionRow(row)
+                            sectionRow(row, lit: row.section == .wiki && wikiSpaceLit ? false : nil)
                         }
                         ForEach(drivePlaces, id: \.self) { place in
                             drivePlaceRow(place)
@@ -727,10 +730,12 @@ struct SectionSidebar: View {
 
     /// Projects, Tasks or the Wiki, with the drawer's amber count of what waits on you there. One
     /// view per row from the snapshot; a count of 0 is drawn hidden, not removed.
-    private func sectionRow(_ row: SidebarSectionRow) -> some View {
+    /// `lit` overrides whether the row is drawn selected (the Wiki entry while a wiki space row is lit).
+    private func sectionRow(_ row: SidebarSectionRow, lit: Bool? = nil) -> some View {
         let tag = SidebarSelection.section(row.section)
+        let selected = lit ?? (selection == tag)
         return HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
-            SidebarIcon(systemImage: row.section.systemImage, selected: selection == tag)
+            SidebarIcon(systemImage: row.section.systemImage, selected: selected)
             Text(row.section.title).lineLimit(1)
             Spacer(minLength: 6)
             Text("\(row.waiting)")
@@ -741,7 +746,7 @@ struct SectionSidebar: View {
                 .accessibilityHidden(row.waiting == 0)
                 .accessibilityLabel("\(row.waiting) waiting on you")
         }
-        .sidebarRow(tag, selection: $selection)
+        .sidebarRow(tag, selection: $selection, lit: selected)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
     }
 
@@ -760,7 +765,7 @@ struct SectionSidebar: View {
 
     /// A wiki space under the Wiki group (the web's rail): its name and what waits on you in it. Opens the Wiki on it.
     private func wikiSpaceRow(_ space: WikiSpace) -> some View {
-        let selected = model.selectedSection == .wiki && model.wiki?.currentSpace?.slug == space.slug
+        let selected = isWikiSpaceSelected(space)
         let waiting = WikiSpaceLogic.waitingIn(space)
         return HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
             SidebarIcon(systemImage: AppSection.wiki.systemImage, selected: selected)
@@ -779,6 +784,10 @@ struct SectionSidebar: View {
             model.wiki?.selectedSlug = space.slug
         })
         .accessibilityIdentifier("sidebar-wiki-\(space.slug)")
+    }
+
+    private func isWikiSpaceSelected(_ space: WikiSpace) -> Bool {
+        model.selectedSection == .wiki && model.wiki?.currentSpace?.slug == space.slug
     }
 
     /// ↑ or ↓ on the rail: the row before or after the selected one becomes the selection (and `onChange(of: selection)`
@@ -1343,8 +1352,8 @@ private struct SidebarRowChrome: ViewModifier {
 
 private extension View {
     /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view.
-    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>) -> some View {
-        modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
+    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>, lit: Bool? = nil) -> some View {
+        modifier(SidebarRowChrome(selected: lit ?? (selection.wrappedValue == tag)) { selection.wrappedValue = tag })
             .id(tag)
     }
 }
