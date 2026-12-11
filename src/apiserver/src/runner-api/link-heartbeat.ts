@@ -16,7 +16,8 @@ import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
 import { stripNul } from './strip-nul';
 import { RUNNER_JOB_STATES_SQL } from '../projects/in-flight-job-states';
-import { machineDriftSql } from '../workspaces/workspace-machine';
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
+import { machineDriftSql, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 
 /**
  * A heartbeat the runner link's gateway forwarded, answered from runner_presence (docs/runner-link-design.md §5.7,
@@ -1030,8 +1031,8 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
       OR EXISTS (
         SELECT 1 FROM "project_integration_job" j
           JOIN "session" s ON s."id" = j."session_id"
-          JOIN "workspace" w ON w."id" = s."workspace_id"
-         WHERE w."runner_id" = ${runnerId}::uuid AND j."state" IN ${RUNNER_JOB_STATES_SQL}
+          JOIN "workspace_machine" m ON m."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
+         WHERE m."runner_id" = ${runnerId}::uuid AND j."state" IN ${RUNNER_JOB_STATES_SQL}
       )
       OR EXISTS (
         SELECT 1 FROM "owner_request_secret" g
@@ -1052,13 +1053,16 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
          WHERE m."runner_id" = ${runnerId}::uuid AND m."state" = 'pending'
       )
       OR EXISTS (
-        SELECT 1 FROM "workspace" w
-         WHERE w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL AND w."clone_state" IN ('PENDING', 'CLONING')
+        SELECT 1 FROM "workspace_machine" m
+          JOIN "workspace" w ON w."id" = m."workspace_id"
+         WHERE m."runner_id" = ${runnerId}::uuid AND m."deleted_at" IS NULL
+           AND w."deleted_at" IS NULL AND m."clone_state" IN ('PENDING', 'CLONING')
       )
       OR EXISTS (
         SELECT 1 FROM "wiki_repo_op" o
           JOIN "workspace" w ON w."id" = o."workspace_id"
-         WHERE w."runner_id" = ${runnerId}::uuid AND o."state" IN ('queued', 'running')
+          JOIN LATERAL (${primaryAutoMachineSql(Prisma.sql`w."id"`)}) m ON true
+         WHERE m."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL AND o."state" IN ('queued', 'running')
       )
       OR EXISTS (
         SELECT 1 FROM "runner" r

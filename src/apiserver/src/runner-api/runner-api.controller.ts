@@ -251,8 +251,8 @@ import {
   withTransactionRetry,
 } from '../common/transaction-retry';
 import { TransactionSurface } from '../common/prisma-transaction-surface';
-import { claimMachineSelect, workspaceMachineEnv } from '../common/session-workspace-machine';
-import { reconcileMachineDrift } from '../workspaces/workspace-machine';
+import { claimMachineSelect, sessionMachineCheckout, workspaceMachineEnv } from '../common/session-workspace-machine';
+import { multiMachineReads, reconcileMachineDrift } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { settleSteerWithdrawal, STEER_WITHDRAW_DELIVERY_WINDOW_MS } from '../sessions/steer-withdraw';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -12558,13 +12558,18 @@ export class RunnerApiController {
     // A conversation whose engine was never recorded, on a credential that is gone: no CLI can be
     // named for it without guessing, and a guess reattaches the id to a conversation it is not.
     if (!engine) throw new ConflictException({ code: 'SESSION_ENGINE_UNKNOWN', message: SESSION_ENGINE_UNKNOWN_MESSAGE });
-    const workspace = session.workspaceId ? await this.prisma.workspace.findUnique({ where: { id: session.workspaceId } }) : null;
+    const legacyWorkspace = !multiMachineReads() && session.workspaceId
+      ? await this.prisma.workspace.findUnique({ where: { id: session.workspaceId }, select: { workDir: true } })
+      : null;
+    const workDir = multiMachineReads()
+      ? (await sessionMachineCheckout(this.prisma, session.id))?.workDir
+      : legacyWorkspace?.workDir;
     return {
       engine,
       provider: engine,
       sessionUuid: runtimeSessionId,
       runtimeSessionId,
-      workDir: workspace?.workDir ?? null,
+      workDir: workDir ?? null,
       title: session.title,
     };
   }

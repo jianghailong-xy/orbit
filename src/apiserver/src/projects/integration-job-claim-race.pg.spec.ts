@@ -1,3 +1,5 @@
+import { readLinkReconcilePending } from '../runner-api/link-heartbeat';
+import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -145,6 +147,9 @@ test('a claim narrowed to the job row neither waits for nor skips a concurrently
       await tx.workspaceMachine.update({ where: { id: w.machine.id }, data: { position: 2 } });
       await mirrorOntoWorkspace(tx, w.workspaceId);
     });
+    assert.equal((await sessionMachineCheckout(db, session.id))?.runnerId, w.runnerId);
+    assert.equal(await readLinkReconcilePending(db, w.runnerId), true);
+    assert.equal(await readLinkReconcilePending(db, w.other.id), false);
     const otherClaims = await jobs.dispatch({
       runnerId: w.other.id, leaseOwner: 'other', draining: false, capabilities: [INTEGRATION_JOB_CLAIM],
     });

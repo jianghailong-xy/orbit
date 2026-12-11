@@ -23,7 +23,7 @@ import type { AccountWorkspace } from '../providers/plan-usage-accounts';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from './visible-workspace';
 import { lastActiveByWorkspace, workspaceSessionCount } from './workspace-usage';
-import { legacyGithubMachine, mirrorOntoWorkspace, multiMachineReads, reconcileMachineFromWorkspace } from './workspace-machine';
+import { legacyGithubMachine, mirrorOntoWorkspace, multiMachineReads, primaryAutoMachine, reconcileMachineFromWorkspace } from './workspace-machine';
 import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readiness';
 import { usedRunnerEngines } from '../common/runner-engines';
 import {
@@ -499,17 +499,24 @@ export class WorkspacesService {
    */
   async requestRepoCleanup(ownerId: string, id: string) {
     const workspace = await this.editable(ownerId, id);
-    const health = workspace.repoHealth;
+    const machine = multiMachineReads() ? await primaryAutoMachine(this.prisma, id) : null;
+    const runnerId = multiMachineReads() ? machine?.runnerId : workspace.runnerId;
+    const health = multiMachineReads()
+      ? repoHealthForWorkspace(readRunnerRepoHealth((runnerId ? await this.prisma.runner.findFirst({
+        where: { id: runnerId, ownerId },
+        select: { repoHealth: true },
+      }) : null)?.repoHealth), id)
+      : workspace.repoHealth;
     if (!health) throw new BadRequestException('this workspace has no reported checkout');
     if (!isBlockingRepoState(health.state)) {
       throw new BadRequestException(`${health.root} is not stuck (${health.state}) — nothing to clean up`);
     }
-    if (!workspace.runnerId) throw new BadRequestException('this workspace is not bound to a runner');
+    if (!runnerId) throw new BadRequestException('this workspace is not bound to a runner');
     await this.prisma.runner.updateMany({
       // Owner-scoped even though `get` already proved the workspace is ours: the runner is a separate
       // row, and a write keyed only by id would be a cross-tenant write if the two ever disagreed.
       where: {
-        id: workspace.runnerId,
+        id: runnerId,
         ownerId,
         // Null-safe on purpose. `NOT (status = 'pending')` evaluates to NULL — not true — for a
         // runner that has never been asked, which is every runner's initial state, so the plain
@@ -525,7 +532,7 @@ export class WorkspacesService {
         repoCleanupAt: new Date(),
       },
     });
-    this.realtime?.markRunnerChanged(workspace.runnerId);
+    this.realtime?.markRunnerChanged(runnerId);
     return this.get(ownerId, id);
   }
 

@@ -965,7 +965,9 @@ export class RunnerSubagentsController {
         });
         substitutionLine = subagentSubstitutionLine(run.sessionId, run.id, built);
       }
-      const workspace = await tx.workspace.findUnique({ where: { id: run.workspaceId! }, select: { workDir: true } });
+      const workspace = !run.targetWorkspaceMachineId && built.workDir == null
+        ? await tx.workspace.findUnique({ where: { id: run.workspaceId! }, select: { workDir: true } })
+        : null;
       const claim: RemoteSubagentClaim = {
         runId: run.id,
         sessionId: run.sessionId,

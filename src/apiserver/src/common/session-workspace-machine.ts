@@ -10,6 +10,17 @@ export function sessionWorkspaceMachineIdSql(session: Prisma.Sql): Prisma.Sql {
   ))`;
 }
 
+// Wake and directory reads use the same machine as the claim, not the workspace mirror.
+export async function sessionMachineCheckout(db: Pick<Prisma.TransactionClient, '$queryRaw'>, sessionId?: string | null): Promise<{ runnerId: string; workDir: string | null } | null> {
+  if (!sessionId) return null;
+  const [row] = await db.$queryRaw<{ runnerId: string; workDir: string | null }[]>`
+    SELECT wm."runner_id" AS "runnerId", wm."work_dir" AS "workDir" FROM "session" s
+    JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
+    WHERE s."id" = ${sessionId}::uuid
+  `;
+  return row ?? null;
+}
+
 export const claimMachineSelect = { workDir: true, autoCreateWorkDir: true, autoInitGit: true, env: true } as const;
 
 export function workspaceMachineEnv(workspaceEnv: Prisma.JsonValue | undefined, machineEnv: Prisma.JsonValue | undefined) {
