@@ -3406,7 +3406,7 @@ private struct AcceptanceConfirmationReceiptCard: View {
 /// the change card's own rows; the set, numbered, in the words that were confirmed, with a tag on
 /// what has moved since; a note when some of it has moved or its words were never kept; and the
 /// seal.
-private struct AcceptanceReceiptFold: View {
+struct AcceptanceReceiptFold: View {
     let confirmed: RecordedStandardSetConfirmation
     @State private var open = false
 

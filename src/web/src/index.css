@@ -28094,6 +28094,22 @@ a.smc-from:hover {
   margin-top: 4px;
   font-size: 12px;
 }
+.psc .settlement-receipt-fold {
+  margin-top: 8px;
+}
+.psc .settlement-card-criteria {
+  margin-top: 6px;
+  margin-bottom: 0;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--bg-hover-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+.psc .settlement-receipt-seal {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
 .psc-meta {
   margin-top: 8px;
   padding-top: 6px;
