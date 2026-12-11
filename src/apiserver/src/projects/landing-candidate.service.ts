@@ -38,6 +38,7 @@ import {
   candidatePrepareSerialKey,
   computeStepQuiet,
   deterministicLandingSessionId,
+  isActiveCandidateSerialKeyConflict,
   isLandingJ1Conflict,
   isTerminalCandidateState,
   refuseLandingCandidateActingSession,
@@ -55,9 +56,10 @@ import type { PolicyGateDiffMetadata } from './policy-gate';
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
 import { readProjectLandingPolicySummary } from './project-landing-policy';
-import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
+import { branchName } from './project-criterion-landing';
 import { isTaskHoldingRef, shortBranchName } from './project-integration-job';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -607,14 +609,73 @@ export class LandingCandidateService {
       tasks,
     );
 
-    const created = await this.createCandidate({
-      ownerId: input.ownerId,
-      projectId: input.projectId,
-      codebaseId: codebase.id,
-      sourceTaskIds,
-      sourceCommits: resolvedSourceCommits,
-      hostSessionId,
-    });
+    const serialKey = `${codebase.canonicalRepoUrl}#${codebase.upstreamRef}`;
+    let created: Awaited<ReturnType<LandingCandidateService['createCandidate']>> | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const existingActive = await this.prisma.projectLandingCandidate.findMany({
+        where: {
+          projectId: input.projectId,
+          ownerId: input.ownerId,
+          serialKey,
+          state: { in: [...LIVE_CANDIDATE_STATES] },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, state: true },
+      });
+
+      const landingInFlight = existingActive.find(
+        (c) => c.state === 'LANDING' || c.state === 'PULL_REQUEST',
+      );
+      if (landingInFlight) {
+        throw new ConflictException({
+          code: 'CANDIDATE_LANDING_IN_PROGRESS',
+          message:
+            `Cannot submit new landing candidate: candidate ${landingInFlight.id} is already in ${landingInFlight.state} `
+            + `on ${branchName(codebase.upstreamRef)}.`,
+          candidateId: landingInFlight.id,
+          state: landingInFlight.state,
+        });
+      }
+
+      for (const prior of existingActive) {
+        await this.cancelOrSupersedeCandidate({
+          ownerId: input.ownerId,
+          projectId: input.projectId,
+          candidateId: prior.id,
+          targetState: 'SUPERSEDED',
+          reason: 'Superseded by newer candidate submission',
+          refuseIfLanding: true,
+        });
+      }
+
+      try {
+        created = await this.createCandidate({
+          ownerId: input.ownerId,
+          projectId: input.projectId,
+          codebaseId: codebase.id,
+          sourceTaskIds,
+          sourceCommits: resolvedSourceCommits,
+          hostSessionId,
+        });
+        break;
+      } catch (error) {
+        if (!isActiveCandidateSerialKeyConflict(error) || attempt === 1) {
+          if (isActiveCandidateSerialKeyConflict(error)) {
+            throw new ConflictException({
+              code: 'CANDIDATE_LANDING_IN_PROGRESS',
+              message: `Another active landing candidate is already in progress on ${branchName(codebase.upstreamRef)}.`,
+            });
+          }
+          throw error;
+        }
+      }
+    }
+    if (!created) {
+      throw new ConflictException({
+        code: 'CANDIDATE_LANDING_IN_PROGRESS',
+        message: `Another active landing candidate is already in progress on ${branchName(codebase.upstreamRef)}.`,
+      });
+    }
 
     // F1 spend fuse metering (§9.4): evaluate spend immediately on Coordinator submissions.
     if (actingCoordinatorSessionId) {
@@ -622,6 +683,7 @@ export class LandingCandidateService {
     }
 
     return {
+      projectId: input.projectId,
       candidateId: created.candidateId,
       landingId: created.landingId,
       landingSessionId: created.landingSessionId,
@@ -1766,6 +1828,7 @@ export class LandingCandidateService {
     candidateId: string;
     targetState: 'CANCELLED' | 'SUPERSEDED';
     reason: string;
+    refuseIfLanding?: boolean;
   }): Promise<CancelCandidateOutcome> {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
@@ -1798,6 +1861,15 @@ export class LandingCandidateService {
           cancelledQueuedJobIds: [] as string[],
           cancelRequestedRunningJobIds: [] as string[],
         };
+      }
+
+      if (input.refuseIfLanding && (candidate.state === 'LANDING' || candidate.state === 'PULL_REQUEST')) {
+        throw new ConflictException({
+          code: 'CANDIDATE_LANDING_IN_PROGRESS',
+          message: `Cannot supersede candidate ${candidate.id} while it is in ${candidate.state}.`,
+          candidateId: candidate.id,
+          state: candidate.state,
+        });
       }
 
       assertValidCandidateTransition(candidate.state, input.targetState);

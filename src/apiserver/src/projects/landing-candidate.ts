@@ -7,6 +7,7 @@ import {
   type ProjectLandingCandidateTerminalState,
 } from '@orbit/shared';
 import type { LandingSettledAs } from './landing-session';
+import { branchName } from './project-criterion-landing';
 
 /**
  * Closed candidate state machine helpers (docs/design/agent-first-landing.md §7.2, §10.1–10.2).
@@ -386,19 +387,97 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
   }
 }
 
+interface UniqueConstraintInspection {
+  isUnique: boolean;
+  haystack: string;
+  fields: Set<string>;
+}
+
+function inspectUniqueConstraint(error: unknown): UniqueConstraintInspection | null {
+  if (!error || typeof error !== 'object') return null;
+  const err = error as {
+    code?: unknown;
+    message?: unknown;
+    meta?: {
+      target?: unknown;
+      constraint?: unknown;
+      driverAdapterError?: {
+        cause?: {
+          originalCode?: unknown;
+          originalMessage?: unknown;
+          constraint?: { fields?: unknown } | unknown;
+        };
+      };
+    };
+  };
+  const driverCause = err.meta?.driverAdapterError?.cause;
+  const isUnique =
+    err.code === 'P2002'
+    || err.code === '23505'
+    || driverCause?.originalCode === '23505';
+  if (!isUnique) return null;
+
+  const parts: string[] = [];
+  if (typeof err.message === 'string') parts.push(err.message);
+  if (Array.isArray(err.meta?.target)) parts.push(err.meta!.target.map(String).join(','));
+  else if (err.meta?.target != null) parts.push(String(err.meta.target));
+  if (err.meta?.constraint != null) {
+    parts.push(typeof err.meta.constraint === 'string' ? err.meta.constraint : JSON.stringify(err.meta.constraint));
+  }
+  if (typeof driverCause?.originalMessage === 'string') parts.push(driverCause.originalMessage);
+  if (driverCause?.constraint != null) {
+    parts.push(
+      typeof driverCause.constraint === 'string'
+        ? driverCause.constraint
+        : JSON.stringify(driverCause.constraint),
+    );
+  }
+
+  const fields = new Set<string>();
+  const collectFields = (raw: unknown): void => {
+    if (!Array.isArray(raw)) return;
+    for (const item of raw) {
+      if (typeof item === 'string') fields.add(item.trim().toLowerCase());
+    }
+  };
+  collectFields(err.meta?.target);
+  if (driverCause?.constraint && typeof driverCause.constraint === 'object') {
+    collectFields((driverCause.constraint as { fields?: unknown }).fields);
+  }
+
+  return { isUnique: true, haystack: parts.join(' '), fields };
+}
+
 /** Detects a J1 unique violation on `project_landing_candidate_landing_serial_key`. */
 export function isLandingJ1Conflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const err = error as { code?: unknown; message?: unknown; meta?: { target?: unknown; constraint?: unknown } };
-  const msg = typeof err.message === 'string' ? err.message : '';
-  const target = Array.isArray(err.meta?.target) ? err.meta!.target.join(',') : String(err.meta?.target ?? '');
-  const constraint = String(err.meta?.constraint ?? '');
-  if (
-    msg.includes('project_landing_candidate_landing_serial_key')
-    || target.includes('project_landing_candidate_landing_serial_key')
-    || constraint.includes('project_landing_candidate_landing_serial_key')
-  ) {
-    return true;
-  }
-  return err.code === 'P2002' && msg.includes('serial_key');
+  const info = inspectUniqueConstraint(error);
+  if (!info) return false;
+  if (info.haystack.includes('project_landing_candidate_landing_serial_key')) return true;
+  if (info.haystack.includes('project_landing_candidate_active_serial_key')) return false;
+  const hasSerialKey = info.fields.has('serial_key') || info.fields.has('serialkey');
+  const hasProjectId = info.fields.has('project_id') || info.fields.has('projectid');
+  return hasSerialKey && !hasProjectId;
+}
+
+/** Detects a single-active-candidate unique violation on `project_landing_candidate_active_serial_key`. */
+export function isActiveCandidateSerialKeyConflict(error: unknown): boolean {
+  const info = inspectUniqueConstraint(error);
+  if (!info) return false;
+  if (info.haystack.includes('project_landing_candidate_active_serial_key')) return true;
+  const hasSerialKey = info.fields.has('serial_key') || info.fields.has('serialkey');
+  const hasProjectId = info.fields.has('project_id') || info.fields.has('projectid');
+  return hasSerialKey && hasProjectId;
+}
+
+/** Shared owner-facing approval title for an `AWAITING_OWNER` landing candidate (used by signals and open-items). */
+export function awaitingOwnerCandidateTitle(candidate: {
+  upstreamRef: string;
+  sourceTaskIds: readonly string[];
+  gateVerdict: string | null;
+}): string {
+  const targetBranch = branchName(candidate.upstreamRef);
+  const taskCount = candidate.sourceTaskIds.length;
+  return candidate.gateVerdict === 'NEEDS_OWNER'
+    ? `Policy Gate flagged landing into ${targetBranch} for owner review`
+    : `Approve landing into ${targetBranch}${taskCount > 0 ? ` (${taskCount} task${taskCount === 1 ? '' : 's'})` : ''}`;
 }
