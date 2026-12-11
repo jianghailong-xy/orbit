@@ -466,11 +466,13 @@ final class WikiChatLogicTests: XCTestCase {
 
         var fast = first
         fast.fastMode = true
+        fast.assignedRunnerId = "manual-runner"
         fast.attachmentIds = []
         fast.model = nil
         let fastBody = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(
             XCTUnwrap(WikiChatLogic.createRequest(fast, workspaceId: "W1", context: nil, clientTurnId: "u-2")))) as? [String: Any])
         XCTAssertEqual(fastBody["fastMode"] as? Bool, true)
+        XCTAssertEqual(fastBody["assignedRunnerId"] as? String, "manual-runner")
         XCTAssertNil(fastBody["attachmentIds"], "no files, no list")
         XCTAssertNil(fastBody["model"], "a model not resolved yet is the workspace's to pick")
         XCTAssertNil(fastBody["wikiContext"])

@@ -265,12 +265,23 @@ final class ControlEventCodableTests: XCTestCase {
         XCTAssertEqual(ev.payload(ControlListChanged.self)?.version, "v9")
     }
 
-    /// The stream declares the hint on connect; without `hints=list_changed` the server never sends it.
+    /// `owner_requests.changed` (realtime.ts `OWNER_REQUESTS_CHANGED`) decodes as itself, with its
+    /// version — user-scoped, so `sessionId` is empty.
+    func testTheOwnerRequestsChangedHintIsKnown() throws {
+        let ev = try decode("""
+        {"type":"owner_requests.changed","sessionId":"","agentId":null,"ts":"t","data":{"version":"1:1797000000000"}}
+        """)
+        XCTAssertEqual(ev.type, .ownerRequestsChanged)
+        XCTAssertEqual(ev.sessionId, "")
+        XCTAssertEqual(ev.payload(ControlListChanged.self)?.version, "1:1797000000000")
+    }
+
+    /// The stream declares its hints on connect; without `list_changed` / `owner_requests` the server never sends them.
     func testTheStreamDeclaresTheListHint() {
         let url = ControlStreamURL.events(URL(string: "https://orbit.example.com")!)
-        XCTAssertEqual(url.absoluteString, "https://orbit.example.com/api/events?hints=list_changed")
+        XCTAssertEqual(url.absoluteString, "https://orbit.example.com/api/events?hints=list_changed,owner_requests")
         let mounted = ControlStreamURL.events(URL(string: "https://example.com/orbit/")!)
-        XCTAssertEqual(mounted.absoluteString, "https://example.com/orbit/api/events?hints=list_changed")
+        XCTAssertEqual(mounted.absoluteString, "https://example.com/orbit/api/events?hints=list_changed,owner_requests")
     }
 
     func testSSEDecodingDiscardsThePingKeepalive() {

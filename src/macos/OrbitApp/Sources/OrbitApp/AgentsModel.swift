@@ -174,7 +174,7 @@ final class AgentsModel {
     func effectiveDefaultModel(for agent: Agent) -> String {
         let configured = configuredProviders + ProviderPools.asProviders(allPools)
         return effectiveDefaultModel(engine: agent.defaultEngine(configured: configured),
-                                     provider: agent.defaultProvider, runnerId: agent.runnerId)
+                                     provider: agent.defaultProvider, runnerId: agent.recommendedRunnerID)
     }
 
     /// The same resolver for an in-progress Agent edit, whose engine may differ from the saved
@@ -193,7 +193,7 @@ final class AgentsModel {
     func runnerRow(_ id: String) -> Runner? { runnerRows.first { $0.id == id } }
     /// The first workspace on a machine, in the rail's order: where a page for the machine goes once it
     /// has one.
-    func firstWorkspace(onRunner id: String) -> Agent? { orderedItems.first { $0.runnerId == id } }
+    func firstWorkspace(onRunner id: String) -> Agent? { orderedItems.first { $0.attachedRunnerIDs.contains(id) } }
 
     // MARK: a DeepSeek key's account balance
 
@@ -465,7 +465,11 @@ final class AgentsModel {
     /// and pool libraries `load()` brings with them: what a reconnect reconciles once the library has
     /// loaded (docs/list-freshness-design.md §4 R4). A failed read keeps what is shown.
     func reloadWorkspaces() async {
-        guard let read = try? await api.agents() else { return }
+        try? await readWorkspaces()
+    }
+
+    private func readWorkspaces() async throws {
+        let read = try await api.agents()
         if read != items { items = read }
         workspacesAnswered = true
         await refreshRunnerSnapshot()
@@ -516,6 +520,17 @@ final class AgentsModel {
         if offered != newWorkspaceMachines { newWorkspaceMachines = offered }
         let first = runnerRows.first { AgentListLogic.isOnline($0) || ManagedRunnerLogic.managedSetupState(runnerID: $0.id, status: managedStatus) != nil }?.id
         if first != firstOnlineMachine { firstOnlineMachine = first }
+    }
+
+    func changeMachine(in workspaceID: String, _ change: WorkspaceMachineChange) async throws {
+        do {
+            try await api.changeMachine(in: workspaceID, change)
+        } catch {
+            // A concurrent detach or reorder can make the displayed pool stale.
+            await reloadWorkspaces()
+            throw error
+        }
+        try await readWorkspaces()
     }
 
     func save(_ id: String, _ req: UpdateAgentRequest) async {

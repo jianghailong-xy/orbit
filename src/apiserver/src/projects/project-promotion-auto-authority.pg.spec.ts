@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -279,6 +280,7 @@ async function world(
       workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId,

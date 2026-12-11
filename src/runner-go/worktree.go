@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,6 +20,9 @@ import (
 	"sync"
 	"time"
 )
+
+const workspaceFreshBaseCapabilityV1 = "workspace-fresh-base/v1"
+const workspaceFreshBaseTimeout = 30 * time.Second
 
 // Isolation outcomes reported back on /complete (Session.isolationStatus): the session
 // ran in its own git worktree, or fell back to the shared workDir because it wasn't a
@@ -1165,7 +1169,7 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		return execDir
 	}
 
-	// Fork from the workDir's HEAD — deliberately NOT the session's merge target. mergeToMain
+	// The default base is the workDir's HEAD, not the session's merge target. mergeToMain
 	// writes defaultMergeTarget back on every explicit "Merge to…" pick, so basing the checkout
 	// on it would let one one-off merge silently re-base every later session of that agent.
 	// Sessions follow the shared checkout; move it with `git checkout` to move them.
@@ -1205,6 +1209,11 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		}
 		_, _ = git(repoRoot, "update-ref", "-d", absentRefName(job.SessionID))
 	} else {
+		if job.WorkspaceFreshBase {
+			ctx, cancel := context.WithTimeout(context.Background(), workspaceFreshBaseTimeout)
+			base, job.FreshBaseNotice = freshWorkspaceBase(ctx, repoRoot, job.MergeTarget, base)
+			cancel()
+		}
 		_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
 		cloned, err = addSessionCheckout(job.SessionID, repoRoot, wtPath, base, "-b", job.Branch, wtPath, base)
 	}
@@ -1220,6 +1229,52 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 	job.CheckoutCreation = checkoutCreation(cloned)
 	logln(fmt.Sprintf("session %s — isolated in worktree %s (branch %s @ %s)", job.SessionID, wtPath, job.Branch, shortSha(base)))
 	return execDir
+}
+
+// freshWorkspaceBase captures this fetch's FETCH_HEAD in a private ref. Another session
+// or the user can fetch concurrently and overwrite the shared FETCH_HEAD. An empty refmap
+// also stops origin's configured mappings from updating any local branch.
+func freshWorkspaceBase(ctx context.Context, repo, target, localHead string) (base, notice string) {
+	if target == "" {
+		target = "main"
+		if !branchExists(repo, target) && branchExists(repo, "master") {
+			target = "master"
+		}
+	}
+	localRef := "refs/heads/" + target
+	if _, err := gitCtx(ctx, repo, "check-ref-format", localRef); err != nil {
+		return localHead, freshWorkspaceBaseFailure(target, localHead)
+	}
+	fetchedRef := "refs/orbit/fresh-base/" + rand.Text()
+	defer func() { _, _ = git(repo, "update-ref", "-d", fetchedRef) }()
+	if err := fetchWorkspaceBase(ctx, repo, localRef, fetchedRef); err != nil {
+		return localHead, freshWorkspaceBaseFailure(target, localHead)
+	}
+	fetched, err := gitCtx(ctx, repo, "rev-parse", "--verify", fetchedRef+"^{commit}")
+	if err != nil {
+		return localHead, freshWorkspaceBaseFailure(target, localHead)
+	}
+	if _, err := gitCtx(ctx, repo, "merge-base", "--is-ancestor", localRef, fetched); err != nil {
+		return localHead, ""
+	}
+	return fetched, ""
+}
+
+func freshWorkspaceBaseFailure(target, base string) string {
+	return fmt.Sprintf("Could not fetch latest %s from GitHub; branched from local checkout %s.", target, shortSha(base))
+}
+
+func fetchWorkspaceBase(ctx context.Context, repo, localRef, fetchedRef string) error {
+	args := []string{"fetch", "--no-tags", "--refmap=", "origin", localRef + ":" + fetchedRef}
+	_, err := networkGitWithContext(ctx, repo, nil, args)
+	if !errors.Is(err, errGitAuthFailed) || ctx.Err() != nil {
+		return err
+	}
+	// The machine's GitHub App credential retry shares the fetch's original deadline.
+	if credential, _ := orbitGitCredentialForContext(ctx, repo); credential != nil {
+		_, err = networkGitWithContext(ctx, repo, credential, args)
+	}
+	return err
 }
 
 // parkCheckpointTrailer marks a finalize commit as a *park checkpoint*: the snapshot taken when

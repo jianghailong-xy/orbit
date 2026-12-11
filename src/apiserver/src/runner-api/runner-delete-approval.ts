@@ -53,8 +53,10 @@ export interface RunnerDeleteFacts {
   displayName: string | null;
   online: boolean;
   lastHeartbeatAt: string | null;
-  /** The account's workspaces bound to it, which are deleted with it. */
+  /** Local-folder workspaces removed with the runner, including ones already in Trash. */
   workspaces: Array<{ id: string; name: string; workDir: string | null }>;
+  detachedGitHubWorkspaces: Array<{ id: string; name: string }>;
+  workspaceImpact: string;
 }
 
 /** A workspace as its delete card shows it, and as the delete answers with it. */
@@ -86,12 +88,6 @@ export async function runnerToDelete(
       displayName: true,
       status: true,
       ...RUNNER_BEATS,
-      workspaces: {
-        // What the owner sees the delete take with it: not the Drive-chat workspace (visible-workspace.ts).
-        where: { ownerId: caller.ownerId, ...VISIBLE_WORKSPACE },
-        select: { id: true, name: true, workDir: true },
-        orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
-      },
     },
   });
   if (!runner) throw new NotFoundException('runner not found');
@@ -103,13 +99,34 @@ export async function runnerToDelete(
     });
   }
   await refuseManagedRunnerDeletion(prisma, runner.id);
+  const affected = await prisma.workspace.findMany({
+    where: {
+      ownerId: caller.ownerId,
+      systemPurpose: null,
+      OR: [
+        { source: 'MACHINE', runnerId },
+        { source: 'GITHUB', OR: [
+          { runnerId }, { machines: { some: { runnerId, deletedAt: null } } },
+        ] },
+      ],
+    },
+    select: { id: true, name: true, workDir: true, source: true },
+    orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const workspaces = affected.filter((w) => w.source === 'MACHINE').map(({ id, name, workDir }) => ({ id, name, workDir }));
+  const detachedGitHubWorkspaces = affected.filter((w) => w.source === 'GITHUB').map(({ id, name }) => ({ id, name }));
+  const github = detachedGitHubWorkspaces.length;
+  const local = workspaces.length;
   return {
     runnerId: runner.id,
     name: runner.name,
     displayName: runner.displayName,
     online: runnerIsOnline(runner, Date.now()),
     lastHeartbeatAt: runnerPresentAt(runner)?.toISOString() ?? null,
-    workspaces: runner.workspaces,
+    workspaces,
+    detachedGitHubWorkspaces,
+    workspaceImpact: `This detaches the runner from ${github} GitHub workspace${github === 1 ? '' : 's'} `
+      + `and removes ${local} local-folder workspace${local === 1 ? '' : 's'} from your account.`,
   };
 }
 

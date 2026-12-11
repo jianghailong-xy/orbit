@@ -1220,7 +1220,7 @@ struct SettingsMacWorkspacePage: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.")
+                Text(workspace.deleteMessage)
             }
         } else {
             Text("This workspace doesn't exist, or isn't yours.")
@@ -1267,6 +1267,14 @@ struct SettingsMacWorkspacePage: View {
         }
         return SettingsMacPageBody(head: AnyView(head)) {
             location(workspace, agents, machine: machine)
+            if workspace.machines != nil {
+                SettingsMacSection(title: "Machines") {
+                    SettingsMacCard {
+                        WorkspaceMachinesSection(agents: agents, workspace: workspace)
+                            .padding(.vertical, 12)
+                    }
+                }
+            }
             if let landing = detail?.landing {
                 landingSection(workspace, landing)
             }
@@ -1285,27 +1293,29 @@ struct SettingsMacWorkspacePage: View {
                     field("Name", text: $name)
                         .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
                 }
-                SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
-                    if let machine {
-                        Button {
-                            model.selectedRunnerID = machine.id
-                            model.selectedSection = .runners
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
-                                Image(systemName: "chevron.right").font(.orbitChevronFine)
+                if workspace.machines == nil {
+                    SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
+                        if let machine {
+                            Button {
+                                model.selectedRunnerID = machine.id
+                                model.selectedSection = .runners
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
+                                    Image(systemName: "chevron.right").font(.orbitChevronFine)
+                                }
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .contentShape(Rectangle())
                             }
-                            .foregroundStyle(OrbitTokens.Palette.text2)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                        } else {
+                            Text("—").foregroundStyle(OrbitTokens.Palette.text2)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        Text("—").foregroundStyle(OrbitTokens.Palette.text2)
                     }
-                }
-                SettingsMacRow(title: "Working directory") {
-                    field("/path/to/project on the runner", text: $workDir, mono: true)
-                        .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
+                    SettingsMacRow(title: "Working directory") {
+                        field("/path/to/project on the runner", text: $workDir, mono: true)
+                            .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
+                    }
                 }
                 SettingsMacRow(title: "Repository URL", description: "Used for project integration. Detected from origin when empty.") {
                     // "" clears it, so the runner detects origin again on its next scan.
@@ -1550,7 +1560,7 @@ struct SettingsMacWorkspacePage: View {
         let count = detail?.sessionCount
         let lastActive = detail?.lastActiveAt ?? workspace.lastActiveAt
         return [
-            machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine",
+            workspace.machineCountLabel ?? machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine",
             count.map { $0 == 1 ? "1 session" : "\($0) sessions" },
             lastActive.flatMap { iso in RelativeTime.parse(iso).map { "last used \(ago($0, now: now))" } },
         ].compactMap { $0 }.joined(separator: " · ")

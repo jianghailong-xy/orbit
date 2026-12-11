@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 )
 
@@ -19,6 +21,7 @@ Usage:
   orbit agent create --name NAME [options]
   orbit agent update AGENT_ID [options]
   orbit agent delete AGENT_ID [--json]
+  orbit agent machine-{list,attach,update,detach,reorder} AGENT_ID [options]
 
 An agent is a machine plus a project directory. It has no provider of its own — pass
 --provider to 'orbit session create' when a session needs a specific one. Session
@@ -80,9 +83,15 @@ Options:
   --json
 
 Existing env values are secret and never returned by 'orbit agent list', so pass the
-complete desired map whenever --env is used at all.
+complete desired map whenever --env is used at all. For GitHub workspaces with multiple
+machines, use the machine commands instead of --runner-id or --work-dir.
 
 ` + agentCardHelp,
+	"machine-list":    "orbit agent machine-list AGENT_ID [--json] — list attached machines without env values.\n",
+	"machine-attach":  "orbit agent machine-attach AGENT_ID --runner-id ID [--folder NAME | --work-dir PATH] [--env KEY=VALUE ...] [--json] — requires owner approval.\n",
+	"machine-update":  "orbit agent machine-update AGENT_ID --machine-id ID [--work-dir PATH] [--env KEY=VALUE ...] [--json] — replaces the machine env when provided and requires owner approval. Scheduling mode is owner-only.\n",
+	"machine-detach":  "orbit agent machine-detach AGENT_ID --machine-id ID [--json] — requires owner approval.\n",
+	"machine-reorder": "orbit agent machine-reorder AGENT_ID --machine-id ID ... [--json] — list every active machine in the new order. No approval card.\n",
 	"delete": `orbit agent delete — delete an agent
 
 Usage:
@@ -190,6 +199,8 @@ func cmdAgentCLI(args []string, out io.Writer) error {
 		return cliAgentUpdate(args[1:], out, ctx)
 	case "delete":
 		return cliAgentDelete(args[1:], out, ctx)
+	case "machine-list", "machine-attach", "machine-update", "machine-detach", "machine-reorder":
+		return cliAgentMachine(strings.TrimPrefix(action, "machine-"), args[1:], out, ctx)
 	default:
 		panic("unreachable agent command")
 	}
@@ -420,4 +431,113 @@ func resolveAgentCLIId(leading string, trailing []string) (string, error) {
 		return "", fmt.Errorf("agent %w", err)
 	}
 	return leading, nil
+}
+
+func cliAgentMachine(action string, args []string, out io.Writer, ctx cliOrchestrationContext) error {
+	id, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit agent machine-" + action)
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	fields := map[string]*string{}
+	if action == "attach" {
+		fields["runnerId"] = fs.String("runner-id", "", "runner id")
+		fields["folder"] = fs.String("folder", "", "clone folder")
+	}
+	if action == "update" || action == "detach" {
+		fields["machineId"] = fs.String("machine-id", "", "machine id")
+	}
+	var ids repeatableFlag
+	if action == "reorder" {
+		fs.Var(&ids, "machine-id", "machine id (repeat in the desired order)")
+	}
+	var env envFlag
+	if action == "attach" || action == "update" {
+		fields["workDir"] = fs.String("work-dir", "", "working directory")
+		fs.Var(&env, "env", "environment variable KEY=VALUE (repeatable; replaces the whole map)")
+	}
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	id, err := resolveAgentCLIId(id, fs.Args())
+	if err != nil {
+		return err
+	}
+	input := map[string]interface{}{"agentId": id}
+	for name, value := range fields {
+		if *value != "" {
+			input[name] = *value
+		}
+	}
+	if env != nil {
+		input["env"] = map[string]string(env)
+	}
+	if len(ids) != 0 {
+		input["machineIds"] = []string(ids)
+	}
+	t, err := cliSessionTransport(ctx)
+	if err != nil {
+		return err
+	}
+	raw, declined, err := agentMachine(t, ctx.sessionID, ctx.token, action, input)
+	if err != nil {
+		return err
+	}
+	if declined != "" {
+		return fmt.Errorf("%s", declinedText("the human rejected this write, and nothing was written", declined))
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// Both runner clients send the exact same machine proposal and mutation.
+func agentMachine(t *Transport, sessionID, token, action string, input map[string]interface{}) (raw json.RawMessage, declined string, err error) {
+	id := getString(input, "agentId")
+	if err = validatePathSegmentID(id); err != nil {
+		return
+	}
+	if _, ok := input["schedulingMode"]; ok {
+		err = fmt.Errorf("HUMAN_ONLY_WORKSPACE_FIELD: schedulingMode can only be set by the owner")
+		return
+	}
+	path := "/runner/workspaces/" + url.PathEscape(id) + "/machines"
+	method := "GET"
+	var body map[string]interface{}
+	switch action {
+	case "list":
+	case "attach":
+		if getString(input, "runnerId") == "" {
+			return nil, "", fmt.Errorf("runnerId is required")
+		}
+		method, body = "POST", map[string]interface{}{}
+		copyIfPresent(body, input, "runnerId", "folder", "workDir", "env")
+	case "update", "detach":
+		machineID := getString(input, "machineId")
+		if err = validatePathSegmentID(machineID); err != nil {
+			return
+		}
+		path += "/" + url.PathEscape(machineID)
+		method = "DELETE"
+		if action == "update" {
+			method, body = "PATCH", map[string]interface{}{}
+			copyIfPresent(body, input, "workDir", "env")
+		}
+	case "reorder":
+		method, path, body = "POST", path+"/reorder", map[string]interface{}{"machineIds": input["machineIds"]}
+	default:
+		return nil, "", fmt.Errorf("unknown machine action %q", action)
+	}
+	if action == "attach" || action == "update" || action == "detach" {
+		card := map[string]interface{}{"agentId": id, "machineAction": action}
+		copyIfPresent(card, input, "machineId")
+		for key, value := range body {
+			card[key] = value
+		}
+		if declined, err = askBeforeCreate(t, sessionID, agentUpdateApprovalToolName, card); declined != "" || err != nil {
+			return
+		}
+	}
+	if body == nil {
+		err = t.doOrchestration(method, path, nil, &raw, sessionID, token)
+	} else {
+		err = t.doOrchestration(method, path, body, &raw, sessionID, token)
+	}
+	return
 }

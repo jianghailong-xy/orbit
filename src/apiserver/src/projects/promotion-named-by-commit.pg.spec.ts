@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -190,6 +191,7 @@ async function world(
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-workspace`, enabled: true, repoUrl, workDir },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
@@ -233,12 +235,13 @@ async function runner(stack: Stack, ownerId: string, id: string, name: string, c
 async function anotherRunner(stack: Stack, w: World, label: string): Promise<string> {
   const id = randomUUID();
   await runner(stack, w.ownerId, id, `${label}-runner`, CURRENT);
-  await stack.db.workspace.create({
+  const checkout = await stack.db.workspace.create({
     data: {
       id: randomUUID(), ownerId: w.ownerId, runnerId: id, name: `${label}-workspace`, enabled: true,
       repoUrl: w.repoUrl, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(stack.db, checkout.id);
   return id;
 }
 

@@ -55,6 +55,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/promotion-candidate-freeze.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -147,6 +148,7 @@ test('a candidate is not frozen before the work it offers has stopped moving', {
       workDir: '/srv/promotion-candidate-freeze',
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   /** A code task that reached DONE. The DONE's own fence is not what this file is about. */
   async function doneTask(title: string) {

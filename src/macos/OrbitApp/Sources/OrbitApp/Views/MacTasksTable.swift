@@ -246,9 +246,10 @@ struct MacTasksTable<Banners: View>: View {
             (Text(words.lead + " ")
                 + Text(words.count).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text2)
                 + Text(" " + words.tail))
-                // Every line it needs, as the web's; never measured under 100pt wide, where a word a line once made
-                // the page taller than the window.
-                .frame(minWidth: 100, alignment: .leading)
+                // Every line it needs, as the web's; never measured under 72pt wide, where a word a line once made
+                // the page taller than the window. 72, not more: beside an open task at 1100 the web's note is ~75
+                // wide, and a wider floor pushes the whole header past the list's edge instead of wrapping.
+                .frame(minWidth: 72, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
             Button(TaskListCopy.projectsLink) {
@@ -545,6 +546,8 @@ struct MacTasksTable<Banners: View>: View {
     }
 
     private func row(_ task: TaskItem) -> some View {
+        // Beside an open task a row is wider than the list; the LazyVStack would centre it, so it keeps to the
+        // leading edge and the list's right edge cuts it, as the web's is.
         decorate(AnyView(MacTaskRow(
             task: task,
             checked: picked.contains(task.id),
@@ -554,6 +557,7 @@ struct MacTasksTable<Banners: View>: View {
             toggle: { if !picked.insert(task.id).inserted { picked.remove(task.id) } },
             open: { model.selectedTaskID = task.id },
             run: { Task { _ = await tasks.execute(task.id) } })), task)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: batch questions, in the web's words

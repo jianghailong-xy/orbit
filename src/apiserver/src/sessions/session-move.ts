@@ -171,6 +171,19 @@ export interface MoveTargetFacts {
   runner: { name: string; displayName: string | null; capabilities: string[]; engines: unknown } | null;
 }
 
+export function moveTargetOf<R extends NonNullable<MoveTargetFacts['runner']>>(
+  workspace: { enabled: boolean; machines: { id: string; runnerId: string; workDir: string; runner: R }[] },
+) {
+  const machine = workspace.machines[0];
+  return {
+    enabled: workspace.enabled,
+    machineId: machine?.id ?? null,
+    runnerId: machine?.runnerId ?? null,
+    workDir: machine?.workDir ?? null,
+    runner: machine?.runner ?? null,
+  };
+}
+
 /** A runner as the panel names it. */
 export function runnerLabel(runner: { name: string; displayName: string | null }): string {
   return runner.displayName?.trim() || runner.name;

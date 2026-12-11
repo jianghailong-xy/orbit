@@ -1,0 +1,187 @@
+package io.orbitd.android.composer
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.orbitd.android.R
+import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.directory.DirectoryWorkspace
+import io.orbitd.android.directory.WorkspaceMachine
+import io.orbitd.android.directory.WorkspaceMachinesCopy as Copy
+import io.orbitd.android.management.Ink
+import io.orbitd.android.management.RunnerPage
+import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.ui.OrbitDropdownMenu
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Which machine a workspace's new session reads its engines, models and accounts from, and where it runs (docs/workspace-machines-design.md
+ * §9.4, web `composerMachine.ts`). Auto is a policy, not a pin: the composer reads the server's `recommendedMachineId` (the primary machine
+ * when it names none) and the first message goes out with no `assignedRunnerId`, so the server places it in priority order. Only the
+ * owner's explicit pick, kept in the draft's config as [PICK], pins the session to a machine.
+ */
+internal object ComposerMachine {
+    /** The draft's override: the runner its first message pins, sent as `POST /sessions` `assignedRunnerId`. */
+    const val PICK = "assignedRunnerId"
+
+    /** The workspace a draft's detail is, or null for any other detail (a session, a machine's setup draft). */
+    /** Only the machine fields are read, so a detail missing others (a draft's own) still yields its machines. */
+    fun workspace(detail: JsonObject): DirectoryWorkspace = DirectoryWorkspace(detail.text("id").orEmpty(), detail.text("name").orEmpty(),
+        runnerId = detail.text("runnerId"), source = detail.text("source"), recommendedMachineId = detail.text("recommendedMachineId"),
+        machines = (detail["machines"] as? JsonArray)?.let { rows ->
+            runCatching { Wire.json.decodeFromJsonElement(ListSerializer(WorkspaceMachine.serializer()), rows) }.getOrNull() })
+
+    fun machines(detail: JsonObject): List<WorkspaceMachine> = workspace(detail).machines.orEmpty()
+
+    /** A GitHub workspace left with no machine: nothing new can start, so the composer is not drawn (and its catalog is never read). */
+    fun hasNoMachine(detail: JsonObject): Boolean = workspace(detail).hasNoMachine
+
+    fun recommended(detail: JsonObject, machineId: String? = workspace(detail).recommendedMachineId): WorkspaceMachine? =
+        machines(detail).firstOrNull { ObjectId.same(it.id, machineId) }
+
+    /** The runner the composer reads: the session's own, else the draft's pick, else the recommended machine's, the primary machine's,
+     * and the legacy single runner last. Null with none of them, which a workspace with no machine is. */
+    fun runnerId(detail: JsonObject): String? = detail.text(PICK)
+        ?: (recommended(detail) ?: machines(detail).firstOrNull())?.runnerId
+        ?: detail.text("runnerId") ?: (detail["agent"] as? JsonObject)?.text("runnerId")
+
+    /** The machine the owner picked for this draft: only among two or more, and only while it is still attached. */
+    fun override(config: JsonObject, machines: List<WorkspaceMachine>): WorkspaceMachine? =
+        machines.takeIf { it.size > 1 }?.firstOrNull { ObjectId.same(it.runnerId, config.text(PICK)) }
+
+    /** What the catalog is read against: the draft's detail with its pick, which wins over Auto. */
+    fun withPick(detail: JsonObject, config: JsonObject): JsonObject =
+        config.text(PICK)?.let { pick -> JsonObject(detail + (PICK to config[PICK]!!)) } ?: detail
+
+    fun name(machine: WorkspaceMachine): String =
+        RunnerPage.nameOf(machine.runnerId, machine.runner?.name, machine.runner?.displayName)
+
+    /** Online, Offline, or Orbit Cloud's own lifecycle word (Asleep, Starting…), as the web's picker says it. */
+    fun presence(machine: WorkspaceMachine, managed: ManagedRunner.Status?): String =
+        ManagedRunner.row(machine.runnerId, managed)?.label ?: if (machine.runner?.online == true) Copy.ONLINE else Copy.OFFLINE
+
+    /** A machine row's second line in the pill's menu: presence, clone, then Manual only or the placement's reason for it. */
+    fun detailLine(machine: WorkspaceMachine, managed: ManagedRunner.Status?, reason: String?): String = listOfNotNull(
+        presence(machine, managed),
+        when (machine.cloneState) { "FAILED" -> Copy.CLONE_FAILED; "CLONING" -> Copy.CLONING; else -> null },
+        if (machine.manual) Copy.MANUAL_ONLY else reason,
+    ).joinToString(" · ")
+
+    /** `POST /workspaces/:id/resolve-machine`'s answer (or its 400/409 refusal's body): the Auto pick and each machine's reason. */
+    data class Preview(val machineId: String?, val reasons: Map<String, String>, val refusal: String? = null) {
+        companion object {
+            fun of(body: JsonObject, refusal: String? = null) = Preview(
+                machineId = if (refusal != null) null else body.text("machineId"),
+                reasons = body.objects("machines").mapNotNull { row ->
+                    row.text("machineId")?.let { id -> row.text("reason")?.let { id to it } }
+                }.toMap(),
+                refusal = refusal,
+            )
+        }
+    }
+}
+
+/**
+ * The composer's machine pill, under the place pill (board `auto` / `override` frames): `Auto · <recommended>` or the machine picked,
+ * shown only when the workspace has two or more machines. Its menu lists Auto (priority order) with the recommendation, then every
+ * attached machine — Manual-only ones included — with its live availability.
+ */
+@Composable
+internal fun MachinePill(
+    machines: List<WorkspaceMachine>,
+    recommended: WorkspaceMachine?,
+    picked: WorkspaceMachine?,
+    preview: ComposerMachine.Preview?,
+    managed: ManagedRunner.Status?,
+    enabled: Boolean,
+    onPick: (WorkspaceMachine?) -> Unit,
+) {
+    if (machines.size < 2) return
+    var open by remember { mutableStateOf(false) }
+    val label = picked?.let(ComposerMachine::name) ?: recommended?.let { Copy.autoOn(ComposerMachine.name(it)) } ?: Copy.AUTO
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Box {
+        Row(
+            Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .clickable(enabled = enabled, role = Role.Button) { open = true }
+                .semantics(mergeDescendants = true) { contentDescription = Copy.pill(label) }
+                .testTag("new-session-machine")
+                .heightIn(min = 32.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_runner), null, Modifier.size(15.dp), tint = muted)
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 200.dp))
+            Spacer(Modifier.width(6.dp))
+            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
+        }
+        OrbitDropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.testTag("new-session-machine-menu").widthIn(min = 260.dp)) {
+            MachineOption(Copy.AUTO_PRIORITY, preview?.refusal ?: recommended?.let { Copy.recommended(ComposerMachine.name(it)) },
+                on = picked == null) { open = false; onPick(null) }
+            machines.forEach { machine ->
+                MachineOption(ComposerMachine.name(machine), ComposerMachine.detailLine(machine, managed, preview?.reasons?.get(machine.id)),
+                    on = picked?.id == machine.id) { open = false; onPick(machine) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MachineOption(title: String, detail: String?, on: Boolean, pick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.SemiBold else null)
+                detail?.takeIf { it.isNotEmpty() }?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        onClick = pick,
+        trailingIcon = if (on) { { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) } } else null,
+    )
+}
+
+/**
+ * A GitHub workspace with no machine (board `empty` frame, web `EmptyMachineComposer`): what was said before stays readable, Send is
+ * off, and the way back is one press — Add a machine, which opens the workspace's Machines with its Add dialog up.
+ */
+@Composable
+internal fun EmptyMachineComposer(onAddMachine: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("empty-machine-composer"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .border(1.dp, Ink.amber.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(Copy.NO_MACHINES, style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onAddMachine, shape = CircleShape, modifier = Modifier.testTag("empty-machine-add")) { Text(Copy.ADD_A_MACHINE) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = "", onValueChange = {}, enabled = false, placeholder = { Text(Copy.ATTACH_TO_START) },
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Message" })
+            Button(onClick = {}, enabled = false, shape = CircleShape) { Text(Copy.SEND) }
+        }
+    }
+}

@@ -706,7 +706,13 @@ test('an entry under the text floor is in no topic, one above joins as before, a
   // and an entry anchored under it, is read as the repository-relative path, so a topic's pattern
   // files it where no pattern would have claimed the absolute form.
   const owner = await account(h, 'owner of the acme space');
-  const ws = await workspace(h, owner.id, '/home/dev/acme-repo');
+  const ws = await workspace(h, owner.id, '/home/dev/manual');
+  const manual = await runner(h, owner.id);
+  const primary = await runner(h, owner.id);
+  await h.prisma.workspaceMachine.createMany({ data: [
+    { workspaceId: ws, ownerId: owner.id, runnerId: manual.id, workDir: '/home/dev/manual', position: 0, schedulingMode: 'MANUAL' },
+    { workspaceId: ws, ownerId: owner.id, runnerId: primary.id, workDir: '/home/dev/acme-repo', position: 1 },
+  ] });
   const spaceId = await space(h, owner, ws, 'Acme');
   const writer = wikiArticlesJobPrincipal(owner.id);
   await h.prisma.wikiTopic.create({ data: {

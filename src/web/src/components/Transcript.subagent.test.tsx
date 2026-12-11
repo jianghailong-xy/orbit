@@ -142,6 +142,18 @@ const card = (seq: number) => container.querySelector(`.chat-tool-card[data-seq=
 const text = (el: Element | null) => el?.textContent ?? null;
 
 describe('the SubAgent block', () => {
+  it('shows the target and published checkpoint on the card, then the returned commit when present', () => {
+    const synced = { ...FG, targetMachineName: 'Lab Mac', syncBaseSha: '8f3a1c2'.padEnd(40, '0') };
+    render([synced, BG_RUNNING]);
+    expect(text(card(1).querySelector('.chat-subagent-sync'))).toBe('Lab Mac · synced 8f3a1c2');
+    expect(card(5).querySelector('.chat-subagent-sync')).toBeNull();
+    const syncResultSha = '9d0e4b1'.padEnd(40, '1');
+    render([{ ...synced, syncResultSha }]);
+    expect(text(card(1).querySelector('[title="' + syncResultSha + '"]'))).toBe('returned 9d0e4b1');
+    act(() => (card(1).querySelector('.chat-tool-row') as HTMLElement).click());
+    expect(text(card(1).querySelector('.chat-subagent-sync'))).toContain('returned 9d0e4b1');
+  });
+
   it('folds to one row: Agent, type · description, and grey tier · model', () => {
     render([FG, BG_RUNNING]);
     const bg = card(5);
