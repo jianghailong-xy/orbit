@@ -719,7 +719,7 @@ struct SettingsMacGithubPage: View {
     private var notSetUpAlert: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 14))
+                .font(.orbitListTitle)
                 .foregroundStyle(SettingsMacNoticeInk.alertIcon)
                 .frame(width: 14, height: 14)
             Text(GithubCopy.GITHUB_NOT_SET_UP)
