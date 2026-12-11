@@ -2663,18 +2663,28 @@ export class ProjectsService {
       approvalId: dto.approvalId,
       dto,
     });
-    const principal = { type: 'RUNNER', id: runnerId } as const;
-    const project = await this.create(
-      ownerId,
-      dto,
-      undefined,
-      principal,
-      undefined,
-      { createdByApprovalId: verified.approvalId, originSessionId: seed.sessionId },
-    );
-    await this.coordinator(ownerId, project.id, seed.workspaceId, 'open', undefined, {
-      anchor: () => sessionAnchor(this.prisma, ownerId, seed.sessionId, ANCHOR_ROLE.origin, true),
+    const createdByApprovalId = verified.approvalId;
+    const findStampedProject = () => this.prisma.project.findUnique({
+      where: { createdByApprovalId },
+      select: { id: true, coordinatorSessionId: true },
     });
+    let project = await findStampedProject();
+    if (!project) {
+      try {
+        project = await this.create(ownerId, dto, undefined, { type: 'RUNNER', id: runnerId }, undefined,
+          { createdByApprovalId, originSessionId: seed.sessionId });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+        project = await findStampedProject();
+        if (!project) throw error;
+      }
+    }
+    if (!project.coordinatorSessionId) {
+      await this.coordinator(ownerId, project.id, seed.workspaceId, 'open', undefined, {
+        anchor: () => sessionAnchor(this.prisma, ownerId, seed.sessionId, ANCHOR_ROLE.origin, true),
+        brief: dto.brief,
+      });
+    }
     return this.get(ownerId, project.id);
   }
 
@@ -4939,7 +4949,7 @@ export class ProjectsService {
      * the one the handoff started from. Only with `replace`.
      */
     handoff?: CoordinatorHandoffBinding,
-    options?: { anchor?: () => Promise<AnchorSeed | null> },
+    options?: { anchor?: () => Promise<AnchorSeed | null>; brief?: string },
   ): Promise<{
     sessionId: string;
     created: boolean;
@@ -4955,6 +4965,7 @@ export class ProjectsService {
         // Whether the opening asks for a tier: the owner's smart model selection, the switch
         // delivery reads (`coordinator-opening.ts`).
         owner: { select: { preferences: true } },
+        originSessionId: true,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
         // Both halves of the fold `deriveSessionLifecycleState` takes, rather than a second reading
@@ -5040,6 +5051,15 @@ export class ProjectsService {
     const openingHandoff = handoff || project.coordinatorSessionId
       ? { note: handoff?.note ?? null, digest: await readStateDigest(this.prisma, ownerId, project.id) }
       : null;
+    const originSessionId = !openingHandoff ? project.originSessionId : null;
+    const origin = originSessionId ? await this.prisma.session.findFirst({
+      where: { id: originSessionId, ownerId },
+      select: {
+        coordinatorForProject: { select: { id: true } },
+        task: { select: { projectId: true } },
+        contextTask: { select: { projectId: true } },
+      },
+    }) : null;
     let session: { id: string };
     try {
       session = await this.sessions.create(
@@ -5057,6 +5077,11 @@ export class ProjectsService {
             project.id,
             modelRoutingEnabled(project.owner),
             openingHandoff,
+            originSessionId ? {
+              sessionId: originSessionId,
+              projectId: origin?.coordinatorForProject?.id ?? origin?.task?.projectId ?? origin?.contextTask?.projectId,
+              brief: options?.brief,
+            } : null,
           ),
         },
         // The opening is the platform's own words, not the owner's (0493, design §3.5).
