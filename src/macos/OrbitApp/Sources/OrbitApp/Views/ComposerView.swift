@@ -1087,6 +1087,11 @@ struct ComposerView: View {
                                            ? CursorRuntime.contextUnavailable : nil,
                                        modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
                                        actions: contextActions, plan: plan)
+                #if os(macOS)
+                // The Mac gauge carries the web's own 6pt chip padding, so the toolbar's 8pt
+                // spacing would leave it 4pt further from Send than the web's 4px gap.
+                .padding(.trailing, -4)
+                #endif
             }
             // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
             if showsOptimize {
