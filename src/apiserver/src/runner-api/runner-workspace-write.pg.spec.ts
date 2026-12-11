@@ -63,7 +63,7 @@ test('a session writes what decides a workspace\'s next session only on the owne
     await sql.end().catch(() => undefined);
   });
   await verifyCoordinatorPgIdentity(sql);
-  server = await startApiserver(url, jwtSecret);
+  server = await startApiserver(url, jwtSecret, { ORBIT_MULTI_MACHINE_ATTACH: 'true' });
 
   async function owner(name: string) {
     const id = randomUUID();
@@ -148,6 +148,126 @@ test('a session writes what decides a workspace\'s next session only on the owne
     ['runnerId', other.id],
     ['enableWorktree', true],
   ];
+
+  await t.test('machine pool writes use exact single-use cards, except reorder', async () => {
+    const root = `/srv/${RUN}`;
+    await db.runner.updateMany({ where: { id: { in: [machine.id, other.id] } }, data: {
+      reposRoot: root, capabilities: ['clone-workdir/v1'], capabilitiesReportedAt: new Date(),
+    } });
+    const target = await workspace(alice.id, machine.id, 'pool', {
+      source: 'GITHUB', githubRepoId: 777n, workDir: `${root}/first`, repoUrl: 'https://github.com/example/repo.git',
+    });
+    const first = await db.workspaceMachine.create({ data: {
+      ownerId: alice.id, workspaceId: target, runnerId: machine.id, workDir: `${root}/first`,
+    } });
+    const base = `/api/runner/workspaces/${uuidToBase62(target)}/machines`;
+    const send = (method: string, suffix = '', body?: object, who = asker) =>
+      call(server!, method, base + suffix, who.token, body, who.headers);
+    const ask = (input: Record<string, unknown>, who = asker) =>
+      card('orbit_agent_update', { agentId: uuidToBase62(target), ...input }, who);
+    const approve = async (input: Record<string, unknown>) => {
+      const filed = await ask(input);
+      assert.equal(filed.status, 201, filed.text);
+      await answer(filed.json.id, 'allow');
+      return filed.json.id as string;
+    };
+    const noCard = async (reply: ReturnType<typeof send>) => {
+      const denied = await reply;
+      assert.equal(denied.status, 403, denied.text);
+      assert.equal(denied.json.code, REFUSED);
+    };
+    const moved = { runnerId: uuidToBase62(other.id), workDir: `${root}/moved` };
+    await noCard(patch(target, moved));
+    await approve(moved);
+    assert.equal((await patch(target, moved)).status, 200);
+    await noCard(patch(target, moved));
+    const legacy = await db.workspaceMachine.findUniqueOrThrow({ where: { id: first.id } });
+    assert.equal(legacy.runnerId, other.id, 'legacy move updates the existing machine row');
+    assert.equal(legacy.workDir, moved.workDir);
+    assert.equal((await row(target)).runnerId, other.id, 'legacy columns mirror that machine');
+
+    const attach = { runnerId: uuidToBase62(machine.id), workDir: `${root}/attached`, env: { OLD: SECRET } };
+    const attachCard = { machineAction: 'attach', ...attach };
+    const legacyCard = await approve({ workDir: `${root}/legacy-later` });
+    await noCard(send('POST', '', attach));
+    assert.equal((await send('POST', '', attach, stranger)).status, 404);
+    assert.equal((await ask({ ...attachCard, runnerId: bobMachine.id })).status, 404);
+    for (const response of [
+      await send('POST', '', { ...attach, schedulingMode: 'MANUAL' }),
+      await ask({ ...attachCard, schedulingMode: 'MANUAL' }),
+      await patch(target, { schedulingMode: 'MANUAL' }),
+    ]) {
+      assert.equal(response.status, 400, response.text);
+      assert.equal(response.json.code, 'HUMAN_ONLY_WORKSPACE_FIELD');
+      assert.deepEqual(response.json.fields, ['schedulingMode']);
+    }
+    const attachedCard = await approve(attachCard);
+    assert.ok(!JSON.stringify((await stored(attachedCard)).input).includes(SECRET));
+    await noCard(send('POST', '', { ...attach, workDir: `${root}/different` }));
+    const attached = await send('POST', '', attach);
+    assert.equal(attached.status, 201, attached.text);
+    assert.equal(attached.json.env, undefined);
+    assert.equal(attached.json.schedulingMode, 'AUTO');
+    await noCard(send('POST', '', attach));
+
+    const firstId = uuidToBase62(first.id);
+    const secondId = attached.json.id as string;
+    const second = '/' + secondId;
+    for (const response of [await patch(target, { workDir: `${root}/legacy-later` }), await ask(moved)]) {
+      assert.equal(response.status, 409, response.text);
+      assert.equal(response.json.code, 'USE_WORKSPACE_MACHINES_API');
+    }
+    assert.equal(((await stored(legacyCard)).input as { usedAt?: string }).usedAt, undefined);
+
+    const foreign = await db.workspaceMachine.create({ data: {
+      ownerId: bob.id, workspaceId: bobHome, runnerId: bobMachine.id, workDir: `${root}/bob`,
+    } });
+    const foreignId = uuidToBase62(foreign.id);
+    for (const [method, suffix, body] of [
+      ['GET', '', undefined],
+      ['POST', '', attach],
+      ['PATCH', second, { env: {} }],
+      ['DELETE', second, undefined],
+      ['POST', '/reorder', { machineIds: [firstId, secondId] }],
+    ] as const) {
+      assert.equal((await send(method, suffix, body, stranger)).status, 404);
+      assert.equal((await send(method, suffix, body, { ...asker, headers: stranger.headers })).status, 403);
+    }
+    assert.equal((await ask({ machineAction: 'update', machineId: foreignId, env: {} })).status, 404);
+    assert.equal((await ask({ machineAction: 'detach', machineId: foreignId })).status, 404);
+    for (const id of [foreignId, randomUUID(), ' ']) {
+      assert.equal((await send('POST', '/reorder', { machineIds: [firstId, id] })).status, 400);
+    }
+    const reordered = await send('POST', '/reorder', { machineIds: [secondId, firstId] });
+    assert.equal(reordered.status, 201, reordered.text);
+    assert.equal((await row(target)).runnerId, machine.id);
+    const read = await send('GET');
+    assert.equal(read.status, 200, read.text);
+    assert.ok(!read.text.includes(SECRET));
+    assert.deepEqual((read.json as { id: string }[]).map(({ id }) => id), [secondId, firstId]);
+
+    const change = { workDir: `${root}/changed`, env: { NEW: SECRET } };
+    await noCard(send('PATCH', second, { workDir: change.workDir }));
+    await noCard(send('PATCH', second, { env: change.env }));
+    const humanOnly = await send('PATCH', second, { ...change, schedulingMode: null });
+    assert.equal(humanOnly.status, 400, humanOnly.text);
+    assert.equal(humanOnly.json.code, 'HUMAN_ONLY_WORKSPACE_FIELD');
+    const updateCard = await approve({ machineAction: 'update', machineId: secondId, ...change });
+    await noCard(send('PATCH', '/' + firstId, change));
+    const updates = await Promise.all([send('PATCH', second, change), send('PATCH', second, change)]);
+    assert.deepEqual(updates.map(r => r.status).sort(), [200, 403]);
+    assert.deepEqual((await db.workspaceMachine.findUniqueOrThrow({ where: { id: toUuid(secondId) } })).env, change.env);
+    assert.equal((await row(target)).workDir, change.workDir);
+    assert.ok(!JSON.stringify((await stored(updateCard)).input).includes(SECRET));
+
+    await noCard(send('DELETE', second));
+    await approve({ machineAction: 'detach', machineId: secondId });
+    assert.equal((await send('DELETE', second)).status, 200);
+    await noCard(send('DELETE', second));
+    assert.ok((await db.workspaceMachine.findUniqueOrThrow({ where: { id: toUuid(secondId) } })).deletedAt);
+    assert.equal((await row(target)).runnerId, other.id);
+    assert.equal(await db.workspaceMachine.count({ where: { workspaceId: target, deletedAt: null } }), 1);
+  });
 
   await t.test('(1) with no card nothing is written, in every mode, field by field, at both doors and both names', async () => {
     const target = await fresh('no-card');

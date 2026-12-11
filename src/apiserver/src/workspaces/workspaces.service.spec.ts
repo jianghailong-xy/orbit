@@ -8,7 +8,10 @@ import { renderRawQuery } from '../test-support/prisma-transaction-double';
 
 /** Records what reached the database; `$queryRaw` stands in for the derived-provider lookup. */
 function prismaStub(writes: Record<string, unknown>[]) {
-  return {
+  const stub: Record<string, unknown> = {
+    // Create and update write the workspace and its machine row in one transaction (workspace-machine.ts); the
+    // machine row's reconcile reads nothing here (`$queryRaw` answers no row), so the stub is its own client.
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(stub),
     runner: { findMany: async () => [] },
     workspace: {
       create: async (args: { data: Record<string, unknown> }) => {
@@ -22,7 +25,8 @@ function prismaStub(writes: Record<string, unknown>[]) {
       },
     },
     $queryRaw: async () => [],
-  } as unknown as PrismaService;
+  };
+  return stub as unknown as PrismaService;
 }
 
 test('a provider named on workspace create is accepted but never stored', async () => {
@@ -453,6 +457,7 @@ test('github makes a worktree workspace under reposRoot whose clone is PENDING, 
   assert.equal(writes[0].workDir, '/Users/austin/orbit-repos/web');
   assert.equal(writes[0].autoCreateWorkDir, false);
   assert.equal(writes[0].enableWorktree, true);
+  assert.equal(writes[0].source, 'GITHUB');
   assert.equal(writes[0].cloneState, 'PENDING');
   assert.equal(writes[0].cloneRef, 'release/2');
   assert.equal(writes[0].githubRepoId, 4242n);

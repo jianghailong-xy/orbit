@@ -591,10 +591,12 @@ public enum WikiChatLogic {
         public var model: String?
         public var permissionMode: String?
         public var effort: String?
+        public var assignedRunnerId: String?
         public var fastMode: Bool
 
         public init(words: String, attachmentIds: [String] = [], model: String? = nil, permissionMode: String? = nil,
-                    effort: String? = nil, fastMode: Bool = false) {
+                    effort: String? = nil, fastMode: Bool = false, assignedRunnerId: String? = nil) {
+            self.assignedRunnerId = assignedRunnerId
             self.words = words
             self.attachmentIds = attachmentIds
             self.model = model
@@ -616,7 +618,7 @@ public enum WikiChatLogic {
             workspaceId: workspaceId, content: words, clientTurnId: clientTurnId, wikiContext: context,
             attachmentIds: first.attachmentIds.isEmpty ? nil : first.attachmentIds,
             model: first.model, permissionMode: first.permissionMode, effort: first.effort,
-            fastMode: first.fastMode ? true : nil)
+            fastMode: first.fastMode ? true : nil, assignedRunnerId: first.assignedRunnerId)
     }
 
     // MARK: the composer's attachments (design §4.2)

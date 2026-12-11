@@ -29,6 +29,7 @@ import { PermissionMode, scheduleRepeatText, type ConditionSampleReport } from '
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { ConditionsService } from '../conditions/conditions.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -117,6 +118,7 @@ async function world(label: string): Promise<World> {
       engine: 'claude', providerBuiltin: true, dispatchOrigin: SessionDispatchOrigin.USER, permissionMode: PermissionMode.DEFAULT,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { ownerId, runnerId, workspaceId, owner: { kind: 'OWNER', ownerId }, agent: { kind: 'SESSION', ownerId, sessionId } };
 }
 

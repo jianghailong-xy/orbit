@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma } from '@prisma/client';
 import type {
   IntegrationJobBlockingReason,
@@ -620,8 +621,8 @@ export async function readTaskIntegrationViews(
                runner."name" AS "name"
           FROM (SELECT 1) queued
           LEFT JOIN "session" source_session ON source_session."id" = newest_job."session_id"
-          LEFT JOIN "workspace" source_workspace ON source_workspace."id" = source_session."workspace_id"
-          LEFT JOIN "runner" runner ON runner."id" = source_workspace."runner_id"
+          LEFT JOIN "workspace_machine" source_machine ON source_machine."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`source_session`)}
+          LEFT JOIN "runner" runner ON runner."id" = source_machine."runner_id"
          WHERE newest_job."state" = 'QUEUED'
       ) runner_wait ON true
       -- M2: an OPEN item about another task's failed absorb of upstream into the same target holds

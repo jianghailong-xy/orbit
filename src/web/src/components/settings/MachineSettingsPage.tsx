@@ -163,7 +163,7 @@ const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by se
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
 const DELETE_MACHINE = 'Delete machine';
 const DELETE_MACHINE_NOTE =
-  'This removes the runner and its workspaces from your account. Re-register the machine to add it back.';
+  'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.';
 
 const fmtTime = (d?: string | null): string =>
   d

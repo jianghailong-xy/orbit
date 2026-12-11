@@ -1,3 +1,4 @@
+import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -1408,7 +1409,6 @@ export class PolicyGateService {
         where: { id: candidate.projectId, ownerId: candidate.ownerId },
         select: {
           coordinatorSessionId: true,
-          coordinatorWorkspace: { select: { runnerId: true } },
         },
       });
       const landJobId = randomUUID();
@@ -1465,7 +1465,7 @@ export class PolicyGateService {
         openItemId: null,
         landJobId,
         inheritedOwnerApproval,
-        wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
+        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'policyGate.recordVerdict'));
 
@@ -1812,11 +1812,10 @@ export class PolicyGateService {
       select: {
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
-        coordinatorWorkspace: { select: { runnerId: true } },
       },
     });
     const hostSessionId = project?.coordinatorSessionId ?? null;
-    wakeRunnerId = project?.coordinatorWorkspace?.runnerId ?? null;
+    wakeRunnerId = (await sessionMachineCheckout(tx, hostSessionId))?.runnerId ?? null;
 
     for (const step of input.steps) {
       if (step.kind === 'SHELL') {

@@ -24,6 +24,8 @@ public struct CreateAgentRequest: Encodable, Sendable {
     public let maxBudgetUsd: Double?
     public let targetRunnerId: String?
     public let targetLabels: [String]?
+    public let source: String?
+    public let runnerIds: [String]?
     public let runnerId: String?
     public let workDir: String?
     public let env: [String: String]?
@@ -45,7 +47,9 @@ public struct CreateAgentRequest: Encodable, Sendable {
                 targetRunnerId: String? = nil, targetLabels: [String]? = nil,
                 runnerId: String? = nil, workDir: String? = nil, env: [String: String]? = nil,
                 enabled: Bool? = nil, autoInitGit: Bool? = nil, newFolder: String? = nil,
-                github: NewWorkspaceRequest.GithubClone? = nil) {
+                github: NewWorkspaceRequest.GithubClone? = nil, source: String? = nil, runnerIds: [String]? = nil) {
+        self.source = source
+        self.runnerIds = runnerIds
         self.name = name
         self.description = description
         self.model = model

@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -244,6 +245,7 @@ async function world(
       workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
@@ -640,6 +642,7 @@ test('(3) §10.9 3, O-R2 at the DONE (§12.15 P-M1): an empty branch with no wor
           repoUrl: 'https://git.invalid/orbit/another-repository.git', workDir: '/srv/another',
         },
       });
+      await reconcileMachineFromWorkspace(stack.db, otherWorkspace);
       const foreign = await finishedTask(stack, w, 'work in another repository', {
         branch: 'orbit/foreign', branchSha: sha('3'), baseSha: sha('4'), workspaceId: otherWorkspace,
       });
@@ -851,12 +854,13 @@ test('(7) only a runner that declares integration-observe/v1 is handed an observ
       // A second runner of the owner's with a checkout of the same repository, spelled another way.
       const second = randomUUID();
       await runner(stack, w.ownerId, second, 'claim-second', CAPABLE);
-      await stack.db.workspace.create({
+      const checkout = await stack.db.workspace.create({
         data: {
           id: randomUUID(), ownerId: w.ownerId, runnerId: second, name: 'second checkout', enabled: true,
           repoUrl: w.repoUrl.replace(/\.git$/, '/'), workDir: '/srv/second',
         },
       });
+      await reconcileMachineFromWorkspace(stack.db, checkout.id);
       assert.equal(await claimObservation(stack, second, 'second-runner'), undefined,
         'the source runner would take it now, and only it holds the delivered commits');
       // The source runner stops observing (an older process): any runner that can reach the repository.
@@ -870,12 +874,13 @@ test('(7) only a runner that declares integration-observe/v1 is handed an observ
       await finishedTask(stack, local, 'local work', { branch: 'orbit/local', branchSha: sha('c'), baseSha: sha('b') });
       const outsider = randomUUID();
       await runner(stack, local.ownerId, outsider, 'local-outsider', CAPABLE);
-      await stack.db.workspace.create({
+      const outsiderCheckout = await stack.db.workspace.create({
         data: {
           id: randomUUID(), ownerId: local.ownerId, runnerId: outsider, name: 'outsider checkout', enabled: true,
           repoUrl: local.repoUrl, workDir: '/srv/outsider',
         },
       });
+      await reconcileMachineFromWorkspace(stack.db, outsiderCheckout.id);
       await stack.db.runner.update({ where: { id: local.runnerId }, data: { status: RunnerStatus.OFFLINE } });
       assert.equal(await claimObservation(stack, outsider, 'outsider'), undefined, 'not the authority');
       assert.ok(await claimObservation(stack, local.runnerId, 'authority'), 'the authority runner is handed it');

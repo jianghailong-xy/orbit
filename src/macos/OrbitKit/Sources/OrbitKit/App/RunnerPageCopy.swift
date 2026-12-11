@@ -309,7 +309,8 @@ public enum RunnerPageCopy {
         + "~/.orbit/config.json and it restarts."
     public static let RUNNER_REMOVE = "Remove Runner"
     public static let RUNNER_REMOVE_FOOTER =
-        "Removes it and its workspaces from your account. Register the machine again to add it back."
+        "Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. "
+        + "If it was the last machine, attach another to start new sessions."
 
     /// The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and
     /// Copy prompt are `WelcomeCopy`'s.

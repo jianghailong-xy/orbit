@@ -693,6 +693,9 @@ test('a project’s integration line is recorded, defaulted, locked, read for la
       const f = await project(stack, 'discovered-remote', null);
       const workDir = '~/orbit-checkout';
       await stack.db.workspace.update({ where: { id: f.workspaceId }, data: { workDir } });
+      await stack.db.workspaceMachine.create({
+        data: { workspaceId: f.workspaceId, ownerId: f.ownerId, runnerId: f.runnerId, position: 0, workDir },
+      });
       const otherRunner = await stack.db.runner.create({
         data: {
           ownerId: f.ownerId,

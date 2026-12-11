@@ -87,6 +87,8 @@ struct AgentIdentityLine: View {
             }
             if block.readonly { AgentFact(symbol: "lock.fill", text: "Read-only") }
             if let workspace = block.workspace { AgentFact(symbol: "desktopcomputer", text: workspace) }
+            if let synced = block.synced { AgentFact(symbol: "arrow.up.circle", text: synced) }
+            if let returned = block.returned { AgentFact(symbol: "arrow.down.circle", text: returned) }
             if let trailing {
                 Text(trailing).font(.orbitLabel).foregroundStyle(.secondary).monospacedDigit()
             }

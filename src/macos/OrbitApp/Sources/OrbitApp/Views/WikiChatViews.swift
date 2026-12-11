@@ -1184,6 +1184,7 @@ struct WikiChatConversation: View {
 /// The page and the selection lead its attachment row, each with its cross: what they show is what the message sends,
 /// beside the words (`ConsoleModel.wikiChat`), and they go once the server took it.
 struct WikiChatComposer: View {
+    @Environment(AppModel.self) private var model
     let chat: WikiChatModel
     let console: ConsoleModel
     /// A new chat's: the space and the workspace its first message makes the chat in (contract `chat.create`).
@@ -1204,6 +1205,10 @@ struct WikiChatComposer: View {
             // Drive's composer is the session page's, with no chips: what a message carries is one grey line under the
             // box (board drive-chat 03 ② ④, the web's `quiet`).
             let drive = chat.origin == .drive
+            if chat.origin == .wiki, let id = creates?.workspaceID, let agents = model.agents,
+               let workspace = agents.agent(id) {
+                WorkspaceMachinePicker(console: console, workspace: workspace, agents: agents)
+            }
             ComposerView(console: console,
                          emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
                          leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
@@ -1284,7 +1289,7 @@ struct WikiChatNewComposer: View {
                     configuredProviders: agents.configuredProviders,
                     configuredProvidersLoaded: agents.configuredProvidersLoaded,
                     providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                    modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                    modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
                     accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
             }
             made.composerText = chat.draftText

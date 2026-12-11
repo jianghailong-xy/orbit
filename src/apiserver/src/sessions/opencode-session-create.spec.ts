@@ -7,7 +7,7 @@ test('creating an OpenCode session does not preseed a Claude runtime id', async 
   const previousNamingKey = process.env.DEEPSEEK_API_KEY;
   delete process.env.DEEPSEEK_API_KEY;
   let createdData: Record<string, unknown> | undefined;
-  const workspace = { id: 'workspace-1', enableWorktree: false, permissionMode: 'acceptEdits' };
+  const workspace = { id: 'workspace-1', runnerId: 'runner-1', enableWorktree: false, permissionMode: 'acceptEdits' };
   const prisma = {
     workspace: { findFirst: async () => workspace },
     // create() reads the owner's account-level permission default when the caller names none.
@@ -23,6 +23,8 @@ test('creating an OpenCode session does not preseed a Claude runtime id', async 
     modelProvider: { findFirst: async () => null },
     // Nor does any account pool of the owner's.
     providerPool: { findFirst: async () => null },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         createdData = data;
