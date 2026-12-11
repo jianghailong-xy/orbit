@@ -70,12 +70,14 @@ import {
   questionOutcome,
   questionReplyLine,
   ownerChatWords,
+  parseToolReceiptError,
   workflowLaunchReceipt,
   workflowTitle,
   type AskedQuestion,
   type QuestionOutcome,
   type SubagentRunView,
   type TaskProgress,
+  type ToolReceiptError,
   FREE_MODEL_UNAVAILABLE,
   openCodeFreeModelFallback,
 } from '@orbit/shared';
@@ -6715,6 +6717,7 @@ function ToolResult({
   markdown?: boolean;
 }) {
   const text = resultText(content);
+  const receiptError = useMemo(() => parseToolReceiptError(text), [text]);
   const images = resultImages(content);
   // An oversized image reaches the preview as a block with no `data` (see MAX_IMAGE_PAYLOAD), so
   // `images` is empty for a card that has a picture coming. That counts as output: the card is
@@ -6743,6 +6746,8 @@ function ToolResult({
       {!text ? (
         // Image-only success shows just the image above; only a no-output error needs text here.
         isError && <div className="chat-result-empty">✖ error</div>
+      ) : receiptError ? (
+        <ReceiptErrorBody receiptError={receiptError} rawText={text} compact={compact} isError={isError} />
       ) : markdown && !isError ? (
         <MD>{text}</MD>
       ) : (
@@ -6752,6 +6757,39 @@ function ToolResult({
         </>
       )}
     </div>
+  );
+}
+
+/** A failed Orbit receipt's failure reason, with the raw JSON receipt tucked behind a toggle. */
+function ReceiptErrorBody({
+  receiptError,
+  rawText,
+  compact,
+  isError,
+}: {
+  receiptError: ToolReceiptError;
+  rawText: string;
+  compact?: boolean;
+  isError?: boolean;
+}) {
+  const exp = useContext(ExportCtx);
+  const [showRaw, setShowRaw] = useState(!!exp);
+  return (
+    <>
+      {compact ? (
+        <div className="chat-result-head">
+          <span className="chat-result-label">{isError ? 'error' : 'output'}</span>
+          {receiptError.code && <span className="chat-result-code">{receiptError.code}</span>}
+        </div>
+      ) : (
+        receiptError.code && <div className="chat-result-code">{receiptError.code}</div>
+      )}
+      <div className="chat-result-reason">{receiptError.message}</div>
+      <button type="button" className="chat-more" onClick={() => setShowRaw((o) => !o)}>
+        {showRaw ? 'Hide raw receipt' : 'Show raw receipt'}
+      </button>
+      {showRaw && <Pre text={rawText} threshold={12} muted />}
+    </>
   );
 }
 

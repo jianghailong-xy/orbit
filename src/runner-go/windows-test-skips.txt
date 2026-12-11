@@ -429,6 +429,8 @@ TestPushesAsOwnerOnlyForPushAsMe | shells/process | Unix-only file: push as the 
 TestRecipeFailureCarriesNoSecrets | shells/process | Unix-only file: landing check runs a /bin/sh command [integrate_check_tail_secrets_test.go]
 TestRemoteSubagentInPlaceRunsReadOnlyInTheWorkDir | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
 TestRemoteSubagentInterruptedOnRunnerStopAndRestart | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentMovesToNextCandidateAfterNotLoggedIn | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentNotLoggedInWithSuccessStatusStillFails | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
 TestRemoteSubagentParentFollowsTheRelayedEvents | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
 TestRemoteSubagentParentStopAsksTheServer | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
 TestRemoteSubagentRefusesAWorkDirThatIsNotGit | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]

@@ -701,6 +701,12 @@ private struct ToolCardDetailView: View {
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
+            // A failed call is opened to find out why, so the error sits first (web parity).
+            if card.status == .error, let result = displayResult, !result.isEmpty,
+               !(isLaunchReceipt && (taskProgress != nil || card.name != "Workflow")),
+               endedRun?.status != "INTERRUPTED", questionOutcome == nil {
+                ToolResultPanelView(text: result, isError: true)
+            }
             // A workflow opens to its progress; a sub-agent's totals close its transcript instead.
             if card.name == "Workflow", let taskProgress {
                 TaskProgressView(progress: taskProgress, fullPayload: fullPayload)
@@ -749,23 +755,10 @@ private struct ToolCardDetailView: View {
             // question's result, once read, is only the replay above said again. A SubAgent's own
             // receipt is a receipt too; `displayResult` already resolved it to the run's result.
             // An interrupted run's result is only the runner saying it was interrupted: its end says that, once.
-            if let result = displayResult, !result.isEmpty,
+            if card.status != .error, let result = displayResult, !result.isEmpty,
                !(isLaunchReceipt && (taskProgress != nil || card.name != "Workflow")),
                endedRun?.status != "INTERRUPTED", questionOutcome == nil {
-                let isErr = card.status == .error
-                // Mirrors web `.chat-result`: a tinted panel (red on error, neutral otherwise) with a
-                // small uppercase label. The output text itself stays muted even on error (only the
-                // panel + label carry the error colour) — matching web's muted `<Pre>`.
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(isErr ? "ERROR" : "OUTPUT")
-                        .font(.orbitSectionLabel.weight(.semibold)).tracking(0.4)
-                        .foregroundStyle(isErr ? Color.red : Color.secondary)
-                    CollapsibleMono(text: result)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 9).padding(.vertical, 6)
-                .background(isErr ? Color.red.opacity(0.10) : Color.secondary.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: 6))
+                ToolResultPanelView(text: result, isError: false)
             }
             // A background SubAgent's end closes the opened card: how it ended, the files it left, what
             // the agent read, the run.
@@ -777,6 +770,59 @@ private struct ToolCardDetailView: View {
         // block, so the pager exists exactly while the open card's thumbnails are on screen, and its
         // pages are this result's images.
         .imagePreview($previewTarget, images: previews, ns: previewNS)
+    }
+}
+
+/// Mirrors web `.chat-result`: a tinted panel (red on error, neutral otherwise) with a small
+/// uppercase label. For a failed Orbit tool receipt (`receiptVersion` + `ok: false`), surfaces the
+/// failure reason directly instead of truncating 16 lines of JSON metadata ahead of `"error"`, and
+/// tucks the raw JSON receipt behind a toggle.
+private struct ToolResultPanelView: View {
+    let text: String
+    let isError: Bool
+    @State private var showRawReceipt = false
+
+    var body: some View {
+        let receiptError = ToolReceiptError.parse(text)
+        VStack(alignment: .leading, spacing: receiptError == nil ? 3 : 4) {
+            if let receiptError {
+                HStack(spacing: 6) {
+                    Text(isError ? "ERROR" : "OUTPUT")
+                        .font(.orbitSectionLabel.weight(.semibold)).tracking(0.4)
+                        .foregroundStyle(isError ? Color.red : Color.secondary)
+                    if let code = receiptError.code {
+                        Text(code)
+                            .font(.orbitMonoFine)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                }
+                Text(receiptError.message)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(showRawReceipt ? "Hide raw receipt" : "Show raw receipt") {
+                    showRawReceipt.toggle()
+                }
+                .buttonStyle(.plain)
+                .font(.orbitLabel)
+                .foregroundStyle(.blue)
+                if showRawReceipt {
+                    CollapsibleMono(text: text, viewerTitle: isError ? "Error output" : "Tool output")
+                }
+            } else {
+                Text(isError ? "ERROR" : "OUTPUT")
+                    .font(.orbitSectionLabel.weight(.semibold)).tracking(0.4)
+                    .foregroundStyle(isError ? Color.red : Color.secondary)
+                CollapsibleMono(text: text, viewerTitle: isError ? "Error output" : "Tool output")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 9).padding(.vertical, 6)
+        .background(isError ? Color.red.opacity(0.10) : Color.secondary.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 6))
     }
 }
 

@@ -16021,6 +16021,15 @@ button.chat-jump-start:hover {
 .chat-result.is-error {
   background: var(--error-bg);
 }
+.chat-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.chat-result-head .chat-result-label {
+  margin-bottom: 0;
+}
 .chat-result-label {
   font-size: 10.5px;
   text-transform: uppercase;
@@ -16030,6 +16039,18 @@ button.chat-jump-start:hover {
 }
 .chat-result.is-error .chat-result-label {
   color: var(--error-border);
+}
+.chat-result-code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+.chat-result-reason {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .chat-result-empty {
   font-size: 12.5px;
