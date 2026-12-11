@@ -173,6 +173,43 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         mutable.update { it.copy(targetSeq = seq, targetOffset = 0, targetTick = it.targetTick + 1, highlightSeq = mark) }
         scheduleHighlightClear(mark)
     }
+    /** Search this session's entire persisted history (`GET /sessions/:id/events/search`). */
+    suspend fun searchEvents(q: String, limit: Int = io.orbitd.android.text.SessionFindLogic.SEARCH_LIMIT): EventSearchResponse =
+        read { api.searchEvents(q, limit) }
+    /** Jump to a matching event by [seq], loading older (or newer, when detached) pages until [seq]
+     * sits in the reading window, then unpinning, scrolling to it, and flashing it. */
+    fun jumpToSeq(seq: Long, onDone: () -> Unit = {}) {
+        val currentWindow = mutable.value.window
+        val first = currentWindow.events.firstOrNull()?.seq
+        val last = currentWindow.events.lastOrNull()?.seq
+        if (first != null && last != null && seq in first..last) {
+            show(seq, highlight = true)
+            onDone()
+            return
+        }
+        following = false
+        page(replace = true, onFinish = onDone) { old ->
+            var window = old.window
+            for (step in 0 until io.orbitd.android.text.SessionFindLogic.MAX_LOAD_PAGES) {
+                val oldest = window.events.firstOrNull()?.seq ?: break
+                if (seq >= oldest || !window.hasOlder) break
+                val loaded = read { api.page("before" to "$oldest") }
+                val next = window.older(loaded)
+                if (next.events.firstOrNull()?.seq == oldest) break
+                window = next
+            }
+            for (step in 0 until io.orbitd.android.text.SessionFindLogic.MAX_LOAD_PAGES) {
+                val newest = window.events.lastOrNull()?.seq ?: break
+                val after = window.newerAfter ?: break
+                if (seq <= newest) break
+                val loaded = read { api.page("after" to "$after") }
+                val next = window.newer(loaded)
+                if (next.newerAfter == after && next.events.lastOrNull()?.seq == newest) break
+                window = next
+            }
+            old.copy(window = window, targetSeq = seq, targetOffset = 0, targetTick = old.targetTick + 1, highlightSeq = seq)
+        }
+    }
     private fun scheduleHighlightClear(seq: Long?) {
         highlightJob?.cancel()
         if (seq == null) return
@@ -217,8 +254,8 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         if (!state.window.seeded && state.targetSeq != null) restore(state.targetSeq, state.targetOffset)
         else if (!state.window.seeded) latest() else mutable.update { it.copy(error = null) }
     }
-    private fun page(replace: Boolean = false, load: suspend (ReadingState) -> ReadingState) {
-        if (mutable.value.denied || pageJob?.isActive == true && !replace) return
+    private fun page(replace: Boolean = false, onFinish: (() -> Unit)? = null, load: suspend (ReadingState) -> ReadingState) {
+        if (mutable.value.denied || pageJob?.isActive == true && !replace) { onFinish?.invoke(); return }
         if (replace) { generation++; pageJob?.cancel() }
         val version = generation
         pageJob = owner.launch {
@@ -239,6 +276,8 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
                 if (version == generation) mutable.update { it.copy(loading = false, error = directoryError(error)) }
+            } finally {
+                onFinish?.invoke()
             }
         }
     }
