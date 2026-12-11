@@ -5054,6 +5054,30 @@ final class AppModel {
         }
     }
 
+    /// Pin or unpin a folder at the top of its workspace's list. Updates the local list immediately
+    /// and reconciles with the server's response (or restores the prior copy on failure).
+    func setSessionFolderPinned(_ folder: SessionFolder, pinned: Bool) {
+        guard let api else { return }
+        let prior = sessionFolders.first { $0.id == folder.id } ?? folder
+        let optimistic = SessionFolder(id: folder.id, workspaceId: folder.workspaceId, name: folder.name,
+                                       pinnedAt: pinned ? ISO8601DateFormatter().string(from: Date()) : nil)
+        if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+            sessionFolders[index] = optimistic
+        }
+        Task { @MainActor in
+            do {
+                let updated = try await api.setSessionFolderPinned(folder.id, pinned: pinned)
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = updated
+                }
+            } catch {
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = prior
+                }
+            }
+        }
+    }
+
     /// Delete Folder… (§3.4): the folder goes, the sessions in it stay — the server clears their
     /// `folder_id` (the column's `ON DELETE SET NULL`), and the list draws them loose again the
     /// moment the folder leaves the library (`SessionFolderGrouping.listing`). Nil once it is gone;

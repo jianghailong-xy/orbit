@@ -13,8 +13,8 @@ final class SessionFolderGroupingTests: XCTestCase {
     }
     private let now = ISO8601DateFormatter().date(from: "2026-10-02T12:00:00Z")!
 
-    private func folder(_ id: String, _ name: String) -> SessionFolder {
-        SessionFolder(id: id, workspaceId: "w1", name: name)
+    private func folder(_ id: String, _ name: String, pinnedAt: String? = nil) -> SessionFolder {
+        SessionFolder(id: id, workspaceId: "w1", name: name, pinnedAt: pinnedAt)
     }
 
     private func session(_ id: String, folder: String? = nil, state: SessionRunState = .awaitingInput,
@@ -120,6 +120,18 @@ final class SessionFolderGroupingTests: XCTestCase {
         // The order the folders arrive in decides nothing.
         XCTAssertEqual(listing([], folders: folders.reversed()).folders.map(\.folder.name),
                        ["Alpha", "beta", "Gamma", "Sprint 2", "Sprint 10"])
+    }
+
+    /// Pinned folders float above unpinned folders, with each group sorted by name as Finder does.
+    func testPinnedFoldersLeadUnpinnedFolders() {
+        let folders = [
+            folder("f1", "Alpha"),
+            folder("f2", "Wiki", pinnedAt: "2026-10-02T10:00:00Z"),
+            folder("f3", "Beta"),
+            folder("f4", "iOS", pinnedAt: "2026-10-01T10:00:00Z"),
+        ]
+        XCTAssertEqual(listing([], folders: folders).folders.map(\.folder.name),
+                       ["iOS", "Wiki", "Alpha", "Beta"])
     }
 
     /// A session whose folder isn't among the workspace's folders — deleted since the list was

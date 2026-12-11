@@ -683,6 +683,10 @@ public final class APIClient: @unchecked Sendable {
     public func renameSessionFolder(_ id: String, name: String) async throws -> SessionFolder {
         try await patch("session-folders/\(id)", body: RenameSessionFolderRequest(name: name))
     }
+    /// Pin or unpin a folder at the top of its workspace's list; returns the updated folder.
+    public func setSessionFolderPinned(_ id: String, pinned: Bool) async throws -> SessionFolder {
+        try await patch("session-folders/\(id)", body: PinSessionFolderRequest(pinned: pinned))
+    }
     /// Delete the folder and nothing else: the sessions in it go back to their workspace's list.
     public func deleteSessionFolder(_ id: String) async throws { try await deleteRaw("session-folders/\(id)") }
     /// File a session in one of its workspace's folders, or in none (`folderID` nil). Allowed for
