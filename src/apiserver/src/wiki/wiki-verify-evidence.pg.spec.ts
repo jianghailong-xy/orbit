@@ -586,27 +586,32 @@ test('evidence · a verdict about records nobody could read leaves its op no mor
     assert.equal((await opRow(h, again.opId!)).verificationEvidence, 'unreadable');
   });
 
-  await t.test('none of it counts toward the fallback: only what could be read can send the space back to Tiered', async () => {
+  await t.test('none of it counts toward the fallback: only readable maintenance ops can enter extraction cooldown', async () => {
     const fresh = await modeSpace(h, owner, 'automatic');
-    const system = importer(owner.id);
+    const jobId = randomUUID();
+    await h.prisma.wikiJob.create({
+      data: { id: jobId, ownerId: owner.id, spaceId: fresh, kind: 'maintain', state: 'queued', input: {} },
+    });
+    const maint: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null, jobId, authorKind: 'system' };
     const adds = (count: number, prefix: string, sources: unknown[]) => Array.from({ length: count }, (_unused, n) => ({
       op: 'add', entry: { ...pitfall(`${prefix} ${n + 1} ${randomUUID().slice(0, 8)}`), kind: 'concept', fields: { definition: 'A thing the records name.', boundaries: 'Only this one.' } }, sources,
     }));
-    const blind = await h.service.submitChangeset(system, fresh, { rationale: 'nothing readable', ops: adds(20, 'Blind', nothing), idempotencyKey: `blind-${randomUUID()}` });
-    const seen = await h.service.submitChangeset(system, fresh, { rationale: 'readable', ops: adds(16, 'Seen', [{ kind: 'event', ref: readable }]), idempotencyKey: `seen-${randomUUID()}` });
+    const blind = await h.service.submitChangeset(maint, fresh, { rationale: 'nothing readable', ops: adds(25, 'Blind', nothing), idempotencyKey: `blind-${randomUUID()}` });
+    const seen = await h.service.submitChangeset(maint, fresh, { rationale: 'readable', ops: adds(21, 'Seen', [{ kind: 'event', ref: readable }]), idempotencyKey: `seen-${randomUUID()}` });
     const blindOps = (blind.ops as Outcome[]).map((op) => op.opId!);
     const seenOps = (seen.ops as Outcome[]).map((op) => op.opId!);
-    const record = (opId: string) => h.service.recordVerifications(system, fresh, [verdict(opId, 'unsupported')]);
-    const modeOf = async () => ((await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: fresh } })).settings as { reviewMode: string }).reviewMode;
+    const record = (opId: string) => h.service.recordVerifications(maint, fresh, [verdict(opId, 'unsupported')]);
+    const settingsOf = async () => (await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: fresh } })).settings as Record<string, unknown>;
     const notified = h.fellBack.length;
     for (const opId of blindOps) assert.equal((await record(opId)).outcomes[0].status, 'applied', 'unsupported about nothing readable is not a rejection');
-    assert.equal(await modeOf(), 'automatic', 'twenty unsupported verdicts about nothing readable send nothing back');
-    for (const opId of seenOps.slice(0, 15)) assert.equal((await record(opId)).outcomes[0].status, 'rejected');
-    assert.equal(await modeOf(), 'automatic', 'fifteen readable ones of fifty are not over 30%');
+    assert.equal((await settingsOf()).extractionCooldownUntil ?? null, null, 'twenty-five unsupported verdicts about nothing readable enter no cooldown');
+    for (const opId of seenOps.slice(0, 20)) assert.equal((await record(opId)).outcomes[0].status, 'rejected');
+    assert.equal((await settingsOf()).extractionCooldownUntil ?? null, null, 'twenty readable ones of fifty are not over 40%');
     assert.equal(h.fellBack.length, notified);
-    const tripped = await record(seenOps[15]);
-    assert.equal(tripped.mode, 'tiered', 'the sixteenth readable one is');
-    assert.deepEqual(h.fellBack.slice(notified), [{ ownerId: owner.id, spaceId: fresh, unsupported: 16, window: WIKI_REVIEW_RULES.verificationWindow }]);
+    const tripped = await record(seenOps[20]);
+    assert.equal(tripped.mode, 'automatic', 'stays Automatic while entering cooldown');
+    assert.equal(typeof (await settingsOf()).extractionCooldownUntil, 'string', 'the twenty-first readable one enters extraction cooldown');
+    assert.deepEqual(h.fellBack.slice(notified), [{ ownerId: owner.id, spaceId: fresh, unsupported: 21, window: WIKI_REVIEW_RULES.verificationWindow }]);
   });
 });
 
@@ -1165,21 +1170,26 @@ test('evidence · class by class, only a note is capped: its supported is no mor
     assert.equal((await entryRow(h, target)).trust, 'unreviewed');
   });
 
-  await t.test('every class counts toward the fallback: the sixteenth unsupported of each sends its space back to Tiered', async () => {
-    const system = importer(owner.id);
+  await t.test('every class counts toward the maintenance extraction cooldown: the twenty-first unsupported of each enters cooldown while staying Automatic', async () => {
     for (const row of classes) {
       const fresh = await modeSpace(h, owner, 'automatic');
+      const jobId = randomUUID();
+      await h.prisma.wikiJob.create({
+        data: { id: jobId, ownerId: owner.id, spaceId: fresh, kind: 'maintain', state: 'queued', input: {} },
+      });
+      const maint: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null, jobId, authorKind: 'system' };
       const source = row.source.kind === 'note' ? { kind: 'note', ref: await note(h, owner.id, fresh, `A note for ${row.name}.\n`) } : row.source;
-      const made = await h.service.submitChangeset(system, fresh, { rationale: row.name, ops: conceptAdds(16, row.name, [source]), idempotencyKey: `count-${randomUUID()}` });
+      const made = await h.service.submitChangeset(maint, fresh, { rationale: row.name, ops: conceptAdds(21, row.name, [source]), idempotencyKey: `count-${randomUUID()}` });
       const ops = (made.ops as Outcome[]).map((op) => op.opId!);
-      const record = (opId: string) => h.service.recordVerifications(system, fresh, [verdict(opId, 'unsupported')]);
+      const record = (opId: string) => h.service.recordVerifications(maint, fresh, [verdict(opId, 'unsupported')]);
       const notified = h.fellBack.length;
-      for (const opId of ops.slice(0, 15)) assert.equal((await record(opId)).outcomes[0].status, 'rejected', row.name);
-      assert.equal(((await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: fresh } })).settings as { reviewMode: string }).reviewMode, 'automatic', `${row.name}: fifteen of fifty are not over 30%`);
+      for (const opId of ops.slice(0, 20)) assert.equal((await record(opId)).outcomes[0].status, 'rejected', row.name);
+      assert.equal(((await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: fresh } })).settings as Record<string, unknown>).extractionCooldownUntil ?? null, null, `${row.name}: twenty of fifty are not over 40%`);
       assert.equal(h.fellBack.length, notified, row.name);
-      const tripped = await record(ops[15]);
-      assert.equal(tripped.mode, 'tiered', `${row.name}: the sixteenth is`);
-      assert.deepEqual(h.fellBack.slice(notified), [{ ownerId: owner.id, spaceId: fresh, unsupported: 16, window: WIKI_REVIEW_RULES.verificationWindow }], row.name);
+      const tripped = await record(ops[20]);
+      assert.equal(tripped.mode, 'automatic', `${row.name}: stays Automatic`);
+      assert.equal(typeof ((await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: fresh } })).settings as Record<string, unknown>).extractionCooldownUntil, 'string', `${row.name}: the twenty-first enters cooldown`);
+      assert.deepEqual(h.fellBack.slice(notified), [{ ownerId: owner.id, spaceId: fresh, unsupported: 21, window: WIKI_REVIEW_RULES.verificationWindow }], row.name);
       const stored = await h.prisma.wikiChangesetOp.findMany({ where: { id: { in: ops.map(toUuid) } }, select: { verificationEvidence: true } });
       assert.deepEqual([...new Set(stored.map((op) => op.verificationEvidence))], [row.mark], row.name);
     }
@@ -1187,16 +1197,19 @@ test('evidence · class by class, only a note is capped: its supported is no mor
 
   await t.test('a supported verdict about a note takes its place in the window, as any verdict that read something', async () => {
     const fresh = await modeSpace(h, owner, 'automatic');
-    const system = importer(owner.id);
+    const jobId = randomUUID();
+    await h.prisma.wikiJob.create({
+      data: { id: jobId, ownerId: owner.id, spaceId: fresh, kind: 'maintain', state: 'queued', input: {} },
+    });
+    const maint: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null, jobId, authorKind: 'system' };
     const said = { kind: 'note', ref: await note(h, owner.id, fresh, 'A note the whole window reads.\n') };
-    const record = (opId: string, value: string) => h.service.recordVerifications(system, fresh, [verdict(opId, value)]);
+    const record = (opId: string, value: string) => h.service.recordVerifications(maint, fresh, [verdict(opId, value)]);
     const made = async (count: number, prefix: string) =>
-      ((await h.service.submitChangeset(system, fresh, { rationale: prefix, ops: conceptAdds(count, prefix, [said]), idempotencyKey: `window-${randomUUID()}` })).ops as Outcome[]).map((op) => op.opId!);
-    for (const opId of await made(15, 'Older')) await record(opId, 'unsupported');
-    const later = [...(await made(20, 'Later')), ...(await made(15, 'Latest'))];
+      ((await h.service.submitChangeset(maint, fresh, { rationale: prefix, ops: conceptAdds(count, prefix, [said]), idempotencyKey: `window-${randomUUID()}` })).ops as Outcome[]).map((op) => op.opId!);
+    for (const opId of await made(20, 'Older')) await record(opId, 'unsupported');
+    const later = [...(await made(15, 'Later')), ...(await made(15, 'Latest'))];
     for (const opId of later) assert.equal(((await record(opId, 'supported')).outcomes[0] as { trust?: string }).trust, 'unreviewed');
-    // Fifteen, then thirty-five, then one more: of the latest fifty, fifteen are unsupported. Were the
-    // thirty-five out of the window, this one would be the sixteenth.
+    // Twenty, then thirty, then one more: of the latest fifty, twenty are unsupported (not over 40%).
     const [last] = await made(1, 'Last');
     const notified = h.fellBack.length;
     const answer = await record(last, 'unsupported');

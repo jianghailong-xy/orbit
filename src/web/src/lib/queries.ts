@@ -1758,14 +1758,45 @@ export const wikiSearchQuery = (q: string) =>
  * stays a key of its own — Review's own page asks across every space, which is not the same question
  * as asking about the one whose page happens to be open.
  */
+export const WIKI_REVIEW_PAGE_SIZE = 100;
+
+/**
+ * Fetch every pending changeset in Review, following `cursor` pagination until the queue ends so
+ * badge counts (`pendingOps`) and Review items always match without silent 100-changeset truncation.
+ */
+export async function fetchWikiReview(
+  spaceId?: string | null,
+  pageSize = WIKI_REVIEW_PAGE_SIZE,
+): Promise<WikiChangeset[]> {
+  const items: WikiChangeset[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const params = new URLSearchParams();
+    if (spaceId) params.set('space', spaceId);
+    if (pageSize !== WIKI_REVIEW_PAGE_SIZE) params.set('limit', String(pageSize));
+    if (cursor) params.set('cursor', cursor);
+    const qs = params.toString();
+    const page = await api<WikiChangeset[]>(qs ? `/wiki/review?${qs}` : '/wiki/review');
+    let added = 0;
+    for (const row of page) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id);
+        items.push(row);
+        added += 1;
+      }
+    }
+    if (page.length < pageSize || added === 0) break;
+    cursor = page[page.length - 1]!.id;
+  }
+  return items;
+}
+
 export const wikiReviewQuery = (spaceId?: string | null) =>
   queryOptions({
     queryKey: ['wiki', 'review', spaceId ?? null] as const,
     meta: { entities: ['wiki'] },
-    queryFn: () =>
-      api<WikiChangeset[]>(
-        spaceId ? `/wiki/review?space=${encodeURIComponent(spaceId)}` : '/wiki/review',
-      ),
+    queryFn: () => fetchWikiReview(spaceId),
   });
 
 /**

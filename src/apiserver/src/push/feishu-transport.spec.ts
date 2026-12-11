@@ -296,7 +296,7 @@ test('every other kind reaches Feishu as its kind in words and its title', async
     ['Nightly', 'Wakeup loop missed'],
     ['Nightly', 'Scheduled wakeup dropped'],
     ['Wiki switched to Manual', 'Wiki switched to Manual'],
-    ['Wiki switched to Tiered', 'Wiki switched to Tiered'],
+    ['Wiki extraction paused for cooldown', 'Wiki extraction paused for cooldown'],
     ['Wiki maintenance saw no memory writes in 4 runs', 'Wiki maintenance needs attention'],
     ['Wiki maintenance failed 3 times', 'Wiki maintenance needs attention'],
   ]);
