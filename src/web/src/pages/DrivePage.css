@@ -1563,18 +1563,6 @@ span.files-title-parent {
 .files-page.details-over .files-body {
   position: relative;
 }
-.files-page.details-over .files-pane.is-over {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  width: 336px;
-  max-width: 100%;
-  border-left: 1px solid var(--border-subtle);
-  background: var(--bg-base);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
-}
 .files-pane-close {
   position: absolute;
   top: 10px;

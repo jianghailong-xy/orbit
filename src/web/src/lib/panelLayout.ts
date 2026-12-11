@@ -14,11 +14,15 @@ export const PANEL_BREAKPOINT = {
 type Row = RefObject<HTMLElement | null> | HTMLElement | null;
 export type SideFit = 'docked' | 'over';
 
+/** Several mutually exclusive slots can share one observed row width. */
 export function useRowWidth(row: Row) {
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
     const el = row && 'current' in row ? row.current : row;
-    if (!el) return;
+    if (!el) {
+      setWidth(null);
+      return;
+    }
     const measure = () => setWidth(el.clientWidth || null);
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -29,13 +33,14 @@ export function useRowWidth(row: Row) {
   return width;
 }
 
-export function sideFit(available: number | null, width: number, keepMain: number): SideFit {
+function sideFit(available: number | null, width: number, keepMain: number): SideFit {
   return available !== null && available < width + keepMain ? 'over' : 'docked';
 }
 
 /** dockAt is a viewport floor. A narrower containing row can still force the panel over. */
-export function useSideFit(row: Row, { width, keepMain, dockAt }: { width: number; keepMain: number; dockAt?: number }): SideFit {
-  const available = useRowWidth(row);
+export function useSideFit(row: Row | number, { width, keepMain, dockAt }: { width: number; keepMain: number; dockAt?: number }): SideFit {
+  const measured = useRowWidth(typeof row === 'number' ? null : row);
+  const available = typeof row === 'number' ? row : measured;
   const read = () => dockAt !== undefined && typeof window !== 'undefined' && window.innerWidth < dockAt;
   const [below, setBelow] = useState(read);
   useLayoutEffect(() => {

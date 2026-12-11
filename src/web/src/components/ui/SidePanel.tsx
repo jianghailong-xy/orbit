@@ -19,7 +19,8 @@ export function SidePanel({ mode, width, resize, phone = 'page', label, onClose,
   useEffect(() => {
     if (mode !== 'over' || !onClose) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector('[aria-modal="true"], [role="menu"], [role="listbox"]')) return;
       event.preventDefault();
       onClose();
     };
@@ -27,8 +28,18 @@ export function SidePanel({ mode, width, resize, phone = 'page', label, onClose,
     return () => window.removeEventListener('keydown', escape);
   }, [mode, onClose]);
   const surface = mode === 'phone' ? `side-panel--${phone}` : mode === 'over' ? 'side-panel--over panel--float' : 'panel';
-  return <>
-    {mode === 'docked' && resize && <PanelResizer {...resize.handleProps} className={`side-panel-resizer ${resize.handleProps.className ?? ''}`} />}
-    <aside {...props} aria-label={label} className={`${className} ${surface}`.trim()} style={{ width, ...style }}>{children}</aside>
-  </>;
+  return (
+    <>
+      {mode === 'docked' && resize && (
+        <PanelResizer
+          aria-label={label ? `Resize ${label}` : undefined}
+          {...resize.handleProps}
+          className={`side-panel-resizer ${resize.handleProps.className ?? ''}`.trim()}
+        />
+      )}
+      <aside {...props} aria-label={label} className={`${className} ${surface}`.trim()} style={{ width, ...style }}>
+        {children}
+      </aside>
+    </>
+  );
 }

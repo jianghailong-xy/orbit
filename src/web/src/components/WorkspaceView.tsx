@@ -1,3 +1,4 @@
+import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterLimit } from '../lib/quotaWindow';
@@ -144,7 +145,7 @@ import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-route
 import { copyText } from '../lib/clipboard';
 import { REPO_CLEANUP_QUEUED, repoCleanupConfirm } from '../lib/repoCleanup';
 import { routeId, encodeId } from '../lib/idCodec';
-import { TASK_COLUMN_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
+import { useTaskColumnFit, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
 import { rememberTaskRunSidebar, taskRunSidebarClosed } from '../lib/taskRunSidebar';
 import {
   dragOffset,
@@ -3317,7 +3318,8 @@ export function WorkspaceView({
   const closeTaskOverPage = useCloseTaskOverPage();
   const showTaskOverPage = useShowTaskOverPage();
   // Wide enough for the task to sit beside the conversation as a column (TaskOverPagePanel docks it then).
-  const taskColumnRoomy = useMediaQuery(TASK_COLUMN_QUERY);
+  const [splitEl, setSplitEl] = useState<HTMLDivElement | null>(null);
+  const taskColumnRoomy = useTaskColumnFit(splitEl?.closest<HTMLElement>('.app-shell') ?? null);
   const [searchParams, setSearchParams] = useSearchParams();
   // How this console names its machine: Orbit Cloud for the account's managed runner (machineName).
   const managedRunnerId = useManagedRunnerId() ?? managed?.status.runnerId ?? null;
@@ -3972,27 +3974,19 @@ export function WorkspaceView({
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
   // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
   // (no layout yet), the window counts as wide enough.
-  const [splitEl, setSplitEl] = useState<HTMLDivElement | null>(null);
-  const [splitWidth, setSplitWidth] = useState<number | null>(null);
-  useEffect(() => {
-    if (!splitEl) return;
-    // A split with no box yet (hidden, or not laid out) measures 0, which is no width at all.
-    const measure = (): void => setSplitWidth(splitEl.clientWidth || null);
-    const ro = new ResizeObserver(measure);
-    ro.observe(splitEl);
-    measure();
-    return () => ro.disconnect();
-  }, [splitEl]);
-  // List, its divider, the conversation, the column's divider and the column side by side.
-  const projectColumnCrowds = splitWidth !== null &&
-    splitWidth - colWidth - projectColWidth - 2 < PROJECT_COLUMN_MIN_CONVERSATION;
-  // The settings column, without room beside the conversation, lies over its right edge instead.
-  const settingsColumnCrowds = splitWidth !== null &&
-    splitWidth - colWidth - settingsColWidth - 2 < SETTINGS_MIN_CONVERSATION;
+  const splitWidth = useRowWidth(splitEl);
+  const projectColumnCrowds = useSideFit(splitWidth, {
+    width: projectColWidth, keepMain: colWidth + 2 + PROJECT_COLUMN_MIN_CONVERSATION,
+  }) === 'over';
+  const settingsColumnCrowds = useSideFit(splitWidth, {
+    width: settingsColWidth, keepMain: colWidth + 2 + SETTINGS_MIN_CONVERSATION,
+  }) === 'over';
   // The widest an HTML file's column may be dragged while the conversation keeps its 360px beside it.
   const htmlColMax = splitWidth === null ? Infinity : splitWidth - colWidth - HTML_MIN_CONVERSATION - 2;
-  const htmlColumnCrowds = splitWidth !== null && htmlColMax < HTML_COL_MIN;
-  const htmlMax = htmlColumnCrowds ? Math.max(HTML_COL_MIN, splitWidth - colWidth) : htmlColMax;
+  const htmlColumnCrowds = useSideFit(splitWidth, {
+    width: HTML_COL_MIN, keepMain: colWidth + 2 + HTML_MIN_CONVERSATION,
+  }) === 'over';
+  const htmlMax = htmlColumnCrowds ? Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth) : htmlColMax;
   const { width: htmlWidthShown, resizing: htmlResizing, handleProps: htmlHandle } = usePanelWidth({
     key: HTML_COL_KEY, initial: HTML_COL_DEFAULT, min: HTML_COL_MIN, max: Number.isFinite(htmlMax) ? htmlMax : window.innerWidth, edge: 'left',
   });
@@ -14330,6 +14324,7 @@ export function WorkspaceView({
           open: projectColumnOpen,
           projectId: columnProjectId,
           onDemand: projectColumnOnDemand,
+          onClose: () => foldProjectColumn(true),
           width: projectColWidth,
           resizing: projectResizing,
           handleProps: projectHandle,

@@ -3239,18 +3239,6 @@ button.toast--pill:focus-visible {
   min-height: 0;
   padding: 24px var(--pane-gutter);
 }
-/* The project column unfolded on demand in a window too narrow for it beside the conversation:
-   it lies over the conversation's right edge rather than squeezing it under 480px. */
-.session-project-column-over {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 20;
-  background: var(--bg-raised);
-  border-left: 1px solid var(--border-subtle);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08);
-}
 /* At phone width the project's sessions page comes up as a bottom sheet over the conversation
    (owner 2026-11-11, board 5): the shared bottom drawer, rounded on top, its title kept for the
    reader only (the page head inside draws it), and a grabber that drags it between medium and full. */
@@ -17279,13 +17267,7 @@ button.chat-jump-start:hover {
 }
 /* Drag handle on the panel's left edge — a 1px line (over the border) with a wider hit area. */
 .tdp-resizer {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1px;
-  height: 100%;
-  cursor: col-resize;
-  z-index: 2;
+  align-self: stretch;
 }
 .tdp-resizer::before {
   content: '';
@@ -24668,11 +24650,9 @@ button.chat-jump-start:hover {
    (the panel's own rule). */
 @media (min-width: 961px) {
   .project-task-panel > .task-detail-panel {
-    position: fixed;
-    top: 0;
-    right: 0;
-    z-index: 40;
-    box-shadow: -12px 0 32px rgba(31, 35, 41, 0.1);
+    --side-panel-position: fixed;
+    --side-panel-inset: var(--panel-gap, 0px) var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
+    --side-panel-z: 40;
   }
 }
 /* Preserve the reading order but stop fixed metadata from squeezing the identity down to a few
@@ -31772,16 +31752,16 @@ button.agent-progress-agent:hover {
 .wk-chat-fab-badge.amb { background: var(--warning-solid); }
 .wk-chat-fab-badge.ok { background: var(--success-solid); font-size: 9px; padding: 0; }
 
-.wk-chat-panel { position: fixed; right: 0; bottom: 0; z-index: 6; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
+.wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
+                 --side-panel-z: 6; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
                  background: var(--bg-raised); border-left: 1px solid var(--border); border-top: 1px solid var(--border-subtle);
                  border-top-left-radius: 10px; font-size: 13.5px; line-height: 1.6; color: var(--text-1); }
-.wk-chat-panel.is-over { right: var(--panel-gap, 0px); bottom: var(--panel-gap, 0px); overflow: hidden; }
-.wk-chat-panel.is-sheet { left: 0; top: auto; height: 50%; border-left: 0; border-radius: 14px 14px 0 0;
+.wk-chat-panel.is-sheet { position: fixed; right: 0; bottom: 0; z-index: 6; left: 0; top: auto; height: 50%; border-left: 0; border-radius: 14px 14px 0 0;
                           box-shadow: 0 -4px 22px rgba(0, 0, 0, .16); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .wk-chat-panel.is-sheet.is-full { height: calc(var(--app-vh, 100vh) - 48px); }
 .wk-chat-grab { flex: none; display: flex; justify-content: center; padding: 7px 0 3px; border: 0; background: none; cursor: pointer; }
 .wk-chat-grab > span { width: 36px; height: 5px; border-radius: 3px; background: var(--border); }
-.wk-chat-resizer { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 1; cursor: col-resize; touch-action: none; }
+
 .wk-chat-resizer:hover { background: linear-gradient(to right, transparent 3px, var(--brand-border) 3px, var(--brand-border) 5px, transparent 5px); }
 .wk-chat-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--border-subtle); }
 .wk-chat-title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; border: 0; background: none;
@@ -33479,22 +33459,21 @@ td > .routing-report-tier + .model-routing-flag {
   }
   .panel,
   .app-shell .panel,
-  .app-shell .app-main + .task-detail-panel,
+  .app-shell > .task-detail-panel.panel,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
-  .app-shell > .app-html-column {
+  .app-shell > .app-html-column.panel {
     background: var(--bg-base);
     border: 1px solid var(--border-subtle);
     border-radius: var(--panel-radius);
     box-shadow: var(--panel-shadow);
   }
-  .panel-row > :is(.session-resizer, .sched-resizer) {
+  .panel-row > :is(.session-resizer, .side-panel-resizer) {
     width: var(--panel-gap);
     margin: 0 calc(-1 * var(--panel-gap));
     background: transparent;
     z-index: 2;
   }
-  .panel-row > :is(.session-resizer, .sched-resizer):is(:hover, .resizing),
+  .panel-row > :is(.session-resizer, .side-panel-resizer):is(:hover, .resizing),
   .sched-page.is-resizing > .sched-resizer {
     background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
   }
@@ -33512,15 +33491,14 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell :is(.session-project-column, .ss-column) {
     overflow: hidden;
   }
-  /* Shell-level columns beside .app-main (or .settings-main) sit directly on the canvas. The task
-     detail panel keeps overflow visible so its left-edge resize handle reaches into the gap. */
-  .app-shell .app-main + .task-detail-panel,
+  /* Shell-level columns beside the main view sit directly on the canvas. */
+  .app-shell > .task-detail-panel.panel,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
   :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
-  .app-shell .app-main + .task-detail-panel,
+  .app-shell > .task-detail-panel.panel,
   :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
   .app-shell > .app-html-column {
     height: auto;
@@ -33538,9 +33516,8 @@ td > .routing-report-tier + .model-routing-flag {
     height: calc(var(--app-vh, 100vh) - 2 * var(--panel-gap) - 2px);
     max-height: none;
   }
-  /* The entry drawer and a task open over its project's page float as panels inside the window. */
-  .app-shell .wk-drawer,
-  .app-shell .project-task-panel > .task-detail-panel {
+  /* The entry drawer floats inside the window. */
+  .app-shell .wk-drawer {
     top: var(--panel-gap);
     right: var(--panel-gap);
     border: 1px solid var(--border-subtle);
@@ -33558,7 +33535,6 @@ td > .routing-report-tier + .model-routing-flag {
   }
   .app-shell .project-task-panel > .task-detail-panel {
     height: calc(var(--app-vh) - 2 * var(--panel-gap));
-    background: var(--bg-base);
   }
   /* Beside a conversation on a wide window it is a column in the shell's row instead, narrowing the
      page as Help does (docs/mocks/session-task-column, A: 420px). TaskOverPagePanel sets .is-docked. */
@@ -33692,7 +33668,6 @@ td > .routing-report-tier + .model-routing-flag {
   position: relative;
   flex: none;
   width: var(--panel-gap, 8px);
-  margin-inline: calc(-1 * var(--panel-gap, 0px));
   z-index: 2;
   cursor: col-resize;
 }

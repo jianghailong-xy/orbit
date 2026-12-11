@@ -1,4 +1,4 @@
-import { PANEL_BREAKPOINT } from './panelLayout';
+import { PANEL_BREAKPOINT, useSideFit } from './panelLayout';
 import { useEffect, useState } from 'react';
 
 // Tracks a CSS media query from JS so the few layout decisions that can't live in the
@@ -35,3 +35,10 @@ export function useMediaQuery(query: string): boolean {
 }
 
 export const useIsMobile = (): boolean => useMediaQuery(MOBILE_QUERY);
+
+/** Both the conversation's portal host and its task must agree on whether to reserve the column. */
+export function useTaskColumnFit(shell: HTMLElement | null): boolean {
+  const roomy = useMediaQuery(TASK_COLUMN_QUERY);
+  const fit = useSideFit(shell, { width: 420, keepMain: 560 });
+  return roomy && fit === 'docked';
+}
