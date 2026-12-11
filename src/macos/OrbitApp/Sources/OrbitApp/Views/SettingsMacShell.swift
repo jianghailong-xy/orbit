@@ -271,20 +271,25 @@ struct SettingsMacContent: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
     }
 
-    /// The pages of their own; the rest are sections of the one Settings form, as before.
+    /// Every Settings page draws its own web-aligned view.
     @ViewBuilder private var page: some View {
         switch nav.page {
+        case .general: SettingsMacGeneralPage()
         case .notifications: SettingsMacNotificationsPage()
         case .appearance: SettingsMacAppearancePage()
+        case .storage: SettingsMacStoragePage()
+        case .sandboxes: SettingsMacSandboxesPage()
+        case .profile: SettingsMacProfilePage()
         case .sharedLinks: SettingsMacSharedLinksPage()
+        case .accessTokens: SettingsMacAccessTokensPage()
         case .secrets: SettingsMacSecretsPage()
+        case .updates: SettingsMacUpdatesPage()
+        case .github: SettingsMacGithubPage()
         case .apiKeys: SettingsMacKeysPage()
         case .pools: SettingsMacPoolsPage()
         case .routing: ModelRoutingPage(showsDescription: false)
-        case .storage: SettingsMacStoragePage()
-        case .sandboxes: SettingsMacSandboxesPage()
         case .thisMac: SettingsMacThisMacPage()
-        default: SettingsView(macPage: nav.page)
+        case .machines: EmptyView()
         }
     }
 

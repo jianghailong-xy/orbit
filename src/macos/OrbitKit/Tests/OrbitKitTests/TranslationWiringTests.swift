@@ -167,29 +167,30 @@ final class TranslationWiringTests: XCTestCase {
                       "the footer names the agent language")
         XCTAssertTrue(ios.contains("Text(TranslationCopy.unavailable)"))
         XCTAssertTrue(ios.contains(".disabled(unavailable)"))
-        let mac = try source(app + "Views/SettingsAdminView.swift")
-        XCTAssertTrue(mac.contains("Section(TranslationCopy.title) {"))
-        XCTAssertTrue(mac.contains("Toggle(TranslationCopy.translateConversations, isOn: $translation)"))
+        let mac = try source(app + "Views/SettingsMacCorePages.swift")
+        XCTAssertTrue(mac.contains("SettingsMacSection(title: TranslationCopy.title) {"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)"))
         XCTAssertTrue(mac.contains("Picker(TranslationCopy.yourLanguage, selection: $translationLanguage)"))
         XCTAssertTrue(mac.contains("Picker(TranslationCopy.agentsWorkIn, selection: $translationAgentLanguage)"))
         XCTAssertEqual(mac.components(separatedBy: "ForEach(TranslationLanguage.allCases, id: \\.self) { Text($0.name).tag($0) }").count - 1, 2,
                        "both pickers over the full list")
         XCTAssertTrue(mac.contains("UpdatePreferencesRequest(translationAgentLanguage: translationAgentLanguage.rawValue)"))
-        XCTAssertTrue(mac.contains("Text(TranslationCopy.translateConversationsHint(translationAgentLanguage))"))
+        XCTAssertTrue(mac.contains("TranslationCopy.translateConversationsHint(translationAgentLanguage)"))
         XCTAssertTrue(mac.contains("translationAgentLanguage = SessionTranslation.agentLanguage(p)"))
         XCTAssertFalse(mac.contains("TranslationCopy.english") || ios.contains("TranslationCopy.english"),
                        "no fixed English")
         XCTAssertTrue(mac.contains(".disabled(SessionTranslation.unavailable(model.user))"))
-        // A Mac Form's switch has no label of its own: UI tests find these two by identifier.
+        // UI tests find these controls by accessibility identifier.
         XCTAssertTrue(mac.contains(".accessibilityIdentifier(TranslationCopy.toggleIdentifier)"))
         XCTAssertTrue(mac.contains(".accessibilityIdentifier(TranslationCopy.languageIdentifier)"))
         XCTAssertTrue(mac.contains(".accessibilityIdentifier(TranslationCopy.agentLanguageIdentifier)"))
         XCTAssertTrue(ios.contains(".accessibilityIdentifier(TranslationCopy.toggleIdentifier)"))
         // Show both languages: only while translation is on, written the moment it flips, and the
         // footer's sentence on both.
+        XCTAssertTrue(ios.contains("Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.showBothLanguages, isOn: $bilingual)"))
         for src in [ios, mac] {
             XCTAssertTrue(src.contains("if translation {"))
-            XCTAssertTrue(src.contains("Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)"))
             XCTAssertTrue(src.contains(".accessibilityIdentifier(TranslationCopy.bilingualIdentifier)"))
             XCTAssertTrue(src.contains("UpdatePreferencesRequest(translationBilingual:"))
             XCTAssertTrue(src.contains("TranslationCopy.bilingualFootnote"))
