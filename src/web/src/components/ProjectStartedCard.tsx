@@ -1,7 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { PlayCircleFilled } from '@ant-design/icons';
 import type { ProjectStartedCard as Started } from '@orbit/shared';
+import type { RecordedStandardSetConfirmation } from '../lib/acceptanceConfirmation';
 import { routeId } from '../lib/idCodec';
+import { startConfirmationProjectKey } from '../lib/projectStarted';
+import { AcceptanceReceiptFold } from './AcceptanceConfirmationCard';
 import { AppLink } from './AppLink';
 import { RunSettingsSummary } from './RunSettingsSummary';
 import { relTime } from './Transcript';
@@ -74,6 +77,16 @@ export function projectStartedMoreInProject(count: number): string {
   return `${count} more in the project ↗`;
 }
 
+/**
+ * The project's start confirmation (`confirmation.startedWith != null`), handed down by the
+ * conversation (`WorkspaceView`) so `ProjectStartedCard` folds `What this confirmed · N criteria`
+ * inline instead of drawing a second `Decision recorded` receipt card beside it.
+ */
+export const StartConfirmationCtx = createContext<{
+  projectId: string;
+  confirmation: RecordedStandardSetConfirmation;
+} | null>(null);
+
 export function ProjectStartedCard({
   card,
   text,
@@ -81,6 +94,7 @@ export function ProjectStartedCard({
   ts,
   undelivered = false,
   queued,
+  confirmation: givenConfirmation,
 }: {
   card: Started;
   /** The words the agent was handed, verbatim — the record this card is drawn from. */
@@ -90,8 +104,25 @@ export function ProjectStartedCard({
   undelivered?: boolean;
   /** The queue's own line, while the turn still waits behind a running one. */
   queued?: ReactNode;
+  /** Optional start confirmation record (defaults to `StartConfirmationCtx`). */
+  confirmation?: RecordedStandardSetConfirmation | null;
 }) {
   const [allTasks, setAllTasks] = useState(false);
+  const startCtx = useContext(StartConfirmationCtx);
+  const confirmed = (() => {
+    if (card.by !== 'CONFIRMATION') return null;
+    if (givenConfirmation !== undefined) {
+      return givenConfirmation?.startedWith ? givenConfirmation : null;
+    }
+    if (
+      startCtx
+      && startCtx.confirmation.startedWith
+      && startConfirmationProjectKey(startCtx.projectId) === startConfirmationProjectKey(card.projectId)
+    ) {
+      return startCtx.confirmation;
+    }
+    return null;
+  })();
   const label = projectStartedLabel(card.by);
   const tasks = allTasks ? card.held : card.held.slice(0, PROJECT_STARTED_TASKS_SHOWN);
   const folded = card.held.length - PROJECT_STARTED_TASKS_SHOWN;
@@ -153,6 +184,7 @@ export function ProjectStartedCard({
             )}
           </>
         )}
+        {confirmed ? <AcceptanceReceiptFold confirmation={confirmed} /> : null}
         <div className="psc-meta">
           {projectStartedBy(card)} · {PROJECT_STARTED_NOTIFICATION}
           {ts ? ` · ${relTime(ts)}` : ''}

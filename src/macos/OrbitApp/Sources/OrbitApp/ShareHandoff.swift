@@ -69,11 +69,24 @@ extension AppModel {
     // MARK: claiming
 
     /// The app came to the front (a launch included): sweep entries older than a day on launch,
-    /// and route to the newest one if it is younger than ten minutes.
+    /// and route to the newest one if it is younger than ten minutes. Runs the App Group directory
+    /// sweep and inbox scan off the main thread on launch so startup doesn't stall before first frame.
     func noticeSharedItems(launching: Bool) {
         guard let root = shareContainer else { return }
         let inbox = ShareInbox(root: root)
-        if launching { inbox.sweep() }
+        if launching {
+            Task.detached(priority: .utility) { [weak self] in
+                inbox.sweep()
+                let hasPending = inbox.entryForOpen() != nil
+                guard hasPending else { return }
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    if self.pendingShareClaim == nil { self.pendingShareClaim = .newest }
+                    self.drainShareClaim()
+                }
+            }
+            return
+        }
         guard inbox.entryForOpen() != nil else { return }
         if pendingShareClaim == nil { pendingShareClaim = .newest }
         drainShareClaim()

@@ -352,7 +352,8 @@ private struct ScheduledChatSheetHost: ViewModifier {
         if let chat = app.scheduledChat {
             content
                 .sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {
-                    WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: true)
+                    WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: true,
+                                  expanded: detent == .large, onExpand: { detent = .large })
                         .presentationDetents([.medium, .large], selection: $detent)
                         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                         .presentationContentInteraction(.scrolls)

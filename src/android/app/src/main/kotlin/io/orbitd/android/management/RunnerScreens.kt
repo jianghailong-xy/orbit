@@ -468,7 +468,7 @@ private fun RunnerGone(title: String) {
     }
 }
 
-/** RunnerDetailContent: Needs Attention, Capacity, Engines, Workspaces, its approved terminals, About, then rotate and remove. */
+/** RunnerDetailContent: Needs Attention, Capacity, Engines, Workspaces, About, then rotate and remove. */
 @Composable
 private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit, openWorkspace: (String) -> Unit) {
     val model = remember(api) { RunnersModel(api) }

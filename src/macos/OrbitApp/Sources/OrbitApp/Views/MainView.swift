@@ -634,6 +634,7 @@ struct SectionSidebar: View {
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.never)
+            .rememberMacScrollPosition(key: "sidebar")
             // The source list's keyboard (owner ruling 4, the Mac's conventions): a click on a row gives the rail the
             // keyboard, and ↑/↓ move the selection through the rows in order, opening each row's page.
             .focusable()
@@ -888,7 +889,6 @@ struct SectionSidebar: View {
         return VStack(alignment: .leading, spacing: 4) {
             Label {
                 Text(MachineSetupCopy.setupTitle(machine: machine.name))
-                    .fontWeight(machine.isManaged ? .semibold : nil)
                     .foregroundStyle(ink)
             } icon: {
                 Image(systemName: machine.isManaged ? "cloud" : "folder.badge.plus")
@@ -1840,11 +1840,11 @@ struct MacPagePanel: View {
             ? model.macProjectColumnAddress : nil
         let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
-        let filePreviewBack: FilePreviewBackTarget? = (openFilePreview != nil && model.macProjectColumnAddress != nil)
+        let filePreviewBack: FilePreviewBackTarget? = (showsProjectColumnHost && openFilePreview != nil && model.macProjectColumnAddress != nil)
             ? FilePreviewBackTarget(label: model.macProjectColumnTitle, onBack: { model.closeMacFilePreview() })
             : nil
         let filePreviewOnClose: () -> Void = {
-            if model.macProjectColumnAddress != nil {
+            if showsProjectColumnHost && model.macProjectColumnAddress != nil {
                 model.closeMacFilePreviewAndProjectColumn()
             } else {
                 model.closeMacFilePreview()
@@ -2085,6 +2085,7 @@ struct MacPagePanel: View {
             }
         }
         .onChange(of: model.selectedAgentSessionID) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.selectedProjectID) { _, _ in model.closeMacFilePreview() }
         .onChange(of: model.selectedSection) { _, _ in model.closeMacFilePreview() }
         .onChange(of: model.composingAgentSession) { _, composing in if composing { model.closeMacFilePreview() } }
         .onChange(of: model.guestSessionID) { _, _ in model.closeMacFilePreview() }

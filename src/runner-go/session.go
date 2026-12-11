@@ -3394,15 +3394,21 @@ scanLoop:
 			if turnStatus == stSucceeded &&
 				(isAPIError(r.Result) || isAPIError(lastAssistantText) ||
 					isAuthError(r.Result) || isAuthError(lastAssistantText) ||
-					isConnectionFailure(r.Result) || isConnectionFailure(lastAssistantText)) {
+					isConnectionFailure(r.Result) || isConnectionFailure(lastAssistantText) ||
+					claudeTurnFailureOf(r.Result, lastAssistantText).Kind == failureCredentialRefused) {
 				turnStatus = stFailed
 			}
 			// What a failed turn failed with, and whether the engine put anything out first (§5.2, §5.3).
 			var turnFailure engineFailure
 			var turnAdmitted *bool
+			var turnError string
 			if turnStatus == stFailed {
 				turnFailure = claudeTurnFailureOf(r.Result, lastAssistantText)
 				turnAdmitted = turnOutput.admission(r, firstNonEmpty(turnFailure.Said, strings.TrimSpace(r.Result), strings.TrimSpace(lastAssistantText)))
+				if turnFailure.Text != "" && turnFailure.Text != turnFailure.Said {
+					turnError = turnFailure.Text
+					emit(evError, map[string]interface{}{"message": turnError})
+				}
 			}
 			turnOutput = claudeTurnOutput{}
 			lastAssistantText = ""
@@ -3426,6 +3432,7 @@ scanLoop:
 					TurnID:           turnID,
 					Status:           turnStatus,
 					Result:           r.Result,
+					Error:            turnError,
 					Subtype:          r.Subtype,
 					NumTurns:         r.NumTurns,
 					CostUsd:          r.CostUsd,

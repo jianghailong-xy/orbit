@@ -62,8 +62,6 @@ import kotlin.math.roundToInt
  * `docs/mocks/needs-you-capsule/12-once`): each wait not seen at the last look becomes one notice. The first look — after sign-in,
  * or back in the foreground ([retake]) — only takes stock. A notice whose conversation stopped waiting goes. It replaced a resident
  * needs-you bar ("2 sessions need you") and the approval push's bottom snackbar: "if it is a toast, it is a notice that happened once".
- * A terminal asking to be approved is noticed the same way (the owner, 2026-11-16, in place of the bar's line of board
- * waiting-on-you-removal 02 ③): once per request id, never again for that id, and gone when the request is answered or expires.
  */
 internal class NeedsYouNotices(
     /** The conversations already announced, oldest first (the owner, 2026-12-03): each is noticed once, ever, on this device. */

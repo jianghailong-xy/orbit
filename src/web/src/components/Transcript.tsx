@@ -70,25 +70,27 @@ import {
   questionOutcome,
   questionReplyLine,
   ownerChatWords,
+  parseToolReceiptError,
   workflowLaunchReceipt,
   workflowTitle,
   type AskedQuestion,
   type QuestionOutcome,
   type SubagentRunView,
   type TaskProgress,
+  type ToolReceiptError,
   FREE_MODEL_UNAVAILABLE,
   openCodeFreeModelFallback,
 } from '@orbit/shared';
 import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentIsQueued, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
-import { fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
+import { contentDispositionFileName, fetchAttachment, fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
 import {
   EVIDENCE_FILE_EXPIRED,
   ExpiredAttachmentError,
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { isRasterImage, saveUserFile } from '../lib/userFile';
+import { isRasterImage, saveUserFile, userFileUrl } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -226,7 +228,7 @@ import { SessionReplyCards } from './SessionReplyCard';
 // How a surface fetches an attachment's bytes (as an object URL), defined in its own module so the
 // cards that draw attachments need not import the transcript. Re-exported here because the pages
 // and tests import it with the transcript's other contexts.
-import { AttachmentFolderContext, AttachmentResolverContext } from '../lib/attachmentResolver';
+import { AttachmentFolderContext, AttachmentResolverContext, defaultAttachmentResolver } from '../lib/attachmentResolver';
 export { AttachmentFolderContext, AttachmentResolverContext };
 
 export const ArtifactResolverContext =
@@ -316,6 +318,14 @@ export interface TurnImage {
 // provides a navigator; the shared/public page and static export leave it null so the card
 // renders non-clickable there (a logged-out or offline viewer can't open another session).
 export const SessionNavCtx = createContext<((rawId: string) => void) | null>(null);
+
+// Session's bound project id, used as fallback for `landing_submit_candidate` inline cards when
+// the tool input was clipped and an older response did not carry `projectId`.
+export const SessionProjectIdCtx = createContext<string | null>(null);
+
+// Notifies Coordinator chat when a mounted inline landing card follows Smart Catch-Up lineage
+// to a descendant candidate id so the unanchored tail fallback never duplicates it.
+export const LandingCandidateClaimCtx = createContext<((candidateId: string) => void) | null>(null);
 
 // Refetch one event's untrimmed payload by seq. WorkspaceView provides it, and so does the shared
 // page, over the share's own route (its pages are clipped the same way).
@@ -2588,14 +2598,17 @@ function orbitTurnOf(
   return null;
 }
 
-/** A turn that asks the reader something, or went wrong, stays in view whatever opened it. */
-function turnNeedsReader(items: NodeListItem[]): boolean {
+/** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
+export function turnNeedsReader(items: NodeListItem[]): boolean {
   return items.some((item) =>
     (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
         node.kind === 'error'
         || node.kind === 'authError'
-        || (node.kind === 'tool' && /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)),
+        || (node.kind === 'tool' && (
+          /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)
+          || isLandingSubmitCandidateTool(node.name)
+        )),
     ),
   );
 }
@@ -4418,21 +4431,54 @@ function ResolvedAttachmentImage({
   return <ChatImage src={url} className={className} alt={alt} />;
 }
 
-// A non-image file the user sent: a chip that downloads the blob on click (the download
-// endpoint is bearer-guarded, so a plain <a href> would 401 — fetch with the token, then
-// trigger a download from the object URL). The bytes are fetched only when clicked. Sent with a
+const GENERIC_ATTACHMENT_NAMES = new Set(['attached file', 'file', 'untitled file', 'attachment', 'download']);
+
+function hasFileExtension(name: string | undefined): boolean {
+  if (!name) return false;
+  const clean = (name.split(/[?#]/)[0] ?? name).split(/[\\/]/).pop() ?? '';
+  const dot = clean.lastIndexOf('.');
+  return dot > 0 && /^[a-z0-9]{1,8}$/i.test(clean.slice(dot + 1));
+}
+
+function resolveAttachmentName(label: string, headerFileName: string | null): string {
+  const cleanHeader = headerFileName?.trim() || null;
+  if (!cleanHeader || GENERIC_ATTACHMENT_NAMES.has(cleanHeader.toLowerCase())) return label;
+  if (GENERIC_ATTACHMENT_NAMES.has(label.toLowerCase()) || hasFileExtension(cleanHeader)) return cleanHeader;
+  return label;
+}
+
+// A non-image file the user sent: a chip that previews previewable files in the right panel (or
+// dialog when no panel is available) and downloads everything else (the download endpoint is
+// bearer-guarded, so a plain <a href> would 401 — fetch with the token, then trigger a download
+// from the object URL). The bytes are fetched only when clicked. When neither the link's label
+// nor MIME type names a file kind (for example, bare `orbit-attachment:<id>` links rendered as
+// "Attached file" in coordinator questions), clicking probes the response headers once and opens
+// previewable files in the right panel rather than downloading an extensionless blob. Sent with a
 // message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
 // kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
 // text keeps the inline chip.
 export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
+  const panel = useHtmlFilePanelAvailable();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{ at: string | null } | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const label = name || (card ? UNTITLED_FILE : 'file');
-  const kind = card ? fileKind(name, mime) : null;
+  const [resolved, setResolved] = useState<{
+    id: string;
+    name: string;
+    label: string;
+    mime?: string;
+    previewKind: FilePreviewKind | null;
+    load: () => Promise<string>;
+  } | null>(null);
+  const hit = resolved?.id === id ? resolved : null;
+  const baseLabel = name || (card ? UNTITLED_FILE : 'file');
+  const label = hit ? hit.label : baseLabel;
+  const effectiveName = hit ? hit.name : baseLabel;
+  const effectiveMime = hit ? hit.mime : mime;
+  const kind = card ? fileKind(effectiveName, effectiveMime) : null;
   // The card's face: its badge, then the name over `line` (the kind, or what is happening to it).
   const cardFace = (line: ReactNode): ReactNode => kind && (
     <>
@@ -4469,36 +4515,83 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       </Tooltip>
     );
   }
-  const previewKind = previewFileKind(label, mime);
+  const handleError = (error: unknown): void => {
+    if (!(error instanceof ExpiredAttachmentError)) return;
+    setPreviewing(false);
+    closeHtmlFile();
+    setExpired({ at: error.expiredAt });
+  };
+  const previewKind = previewFileKind(baseLabel, mime) ?? hit?.previewKind ?? null;
   if (previewKind) {
     return (
       <PreviewFileChip
         fileKey={`attachment:${id}`}
-        name={label}
+        name={effectiveName}
         label={label}
         path={null}
-        mime={mime}
+        mime={effectiveMime}
         previewKind={previewKind}
         face={kind ? cardFace(kind.kind) : undefined}
         cardClass={cardClass}
         open={previewing}
         onOpenChange={setPreviewing}
-        load={() => resolveFileObjectUrl(resolve, id)}
-        onError={(error) => {
-          if (!(error instanceof ExpiredAttachmentError)) return;
-          setPreviewing(false);
-          closeHtmlFile();
-          setExpired({ at: error.expiredAt });
-        }}
+        load={hit ? hit.load : () => resolveFileObjectUrl(resolve, id)}
+        onError={handleError}
       />
     );
   }
+  const unknownKind = !hit && !mime && !hasFileExtension(name);
   const download = async (): Promise<void> => {
     if (busy) return;
     setFailed(false);
     setBusy(true);
     try {
-      saveUserFile(await resolveFileObjectUrl(resolve, id), label);
+      if (unknownKind) {
+        let blob: Blob;
+        let serverMime = '';
+        let headerFileName: string | null = null;
+        if (resolve === defaultAttachmentResolver) {
+          const fetched = await fetchAttachment(id);
+          blob = fetched.blob;
+          serverMime = fetched.mime;
+          headerFileName = fetched.fileName;
+        } else {
+          const url = await resolveFileObjectUrl(resolve, id);
+          try {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`attachment ${id}: ${res.status}`);
+            serverMime = (res.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+            headerFileName = contentDispositionFileName(res.headers.get('content-disposition'));
+            blob = await res.blob();
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+        const resolvedName = resolveAttachmentName(baseLabel, headerFileName);
+        const resolvedLabel = GENERIC_ATTACHMENT_NAMES.has(baseLabel.toLowerCase()) ? resolvedName : baseLabel;
+        const resolvedMime = serverMime || blob.type.split(';', 1)[0].trim().toLowerCase() || undefined;
+        const detected = previewFileKind(resolvedName, resolvedMime);
+        const load = (): Promise<string> => userFileUrl(blob);
+        setResolved({ id, name: resolvedName, label: resolvedLabel, mime: resolvedMime, previewKind: detected, load });
+        if (detected) {
+          if (panel) {
+            openHtmlFile({
+              key: `attachment:${id}`,
+              name: resolvedName,
+              path: null,
+              mime: resolvedMime,
+              load,
+              onError: handleError,
+            });
+          } else {
+            setPreviewing(true);
+          }
+          return;
+        }
+        saveUserFile(await userFileUrl(blob), resolvedName);
+        return;
+      }
+      saveUserFile(await resolveFileObjectUrl(resolve, id), effectiveName);
     } catch (error) {
       if (error instanceof ExpiredAttachmentError) {
         setExpired({ at: error.expiredAt });
@@ -4511,13 +4604,16 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       setBusy(false);
     }
   };
+  const actionLabel = unknownKind
+    ? (failed ? `Retry opening ${label}` : `Open ${label}`)
+    : (failed ? `Retry download ${label}` : `Download ${label}`);
   return (
-    <Tooltip content={failed ? `Retry download ${label}` : `Download ${label}`}>
+    <Tooltip content={actionLabel}>
       <button
         type="button"
         className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
         onClick={download}
-        aria-label={failed ? `Retry download ${label}` : `Download ${label}`}
+        aria-label={actionLabel}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
       >
         {kind ? cardFace(
@@ -5813,9 +5909,12 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     const syncId = driveSyncIdOf(resultText(resultContent));
     if (syncId) return <DriveSyncCard syncId={syncId} />;
   }
+  const sessionProjectId = useContext(SessionProjectIdCtx);
+  const onOpenSessionNav = useContext(SessionNavCtx);
+  const onClaimLandingCandidate = useContext(LandingCandidateClaimCtx);
   if (landingSubmitCall && !node.result?.isError) {
     if (node.result?.truncated && !fullResult) return null;
-    const parsed = parseLandingSubmitCandidateCall(input, resultContent);
+    const parsed = parseLandingSubmitCandidateCall(input, resultContent, sessionProjectId);
     if (!node.result || (parsed.candidateId && parsed.projectId)) {
       return (
         <InlineLandingCard
@@ -5823,6 +5922,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
           candidateId={parsed.candidateId}
           initialTaskCount={parsed.taskCount}
           initialUpstreamRef={parsed.upstreamRef}
+          onOpenSession={onOpenSessionNav ?? undefined}
+          onResolvedCandidate={onClaimLandingCandidate ?? undefined}
         />
       );
     }
@@ -6632,6 +6733,7 @@ function ToolResult({
   markdown?: boolean;
 }) {
   const text = resultText(content);
+  const receiptError = useMemo(() => parseToolReceiptError(text), [text]);
   const images = resultImages(content);
   // An oversized image reaches the preview as a block with no `data` (see MAX_IMAGE_PAYLOAD), so
   // `images` is empty for a card that has a picture coming. That counts as output: the card is
@@ -6660,6 +6762,8 @@ function ToolResult({
       {!text ? (
         // Image-only success shows just the image above; only a no-output error needs text here.
         isError && <div className="chat-result-empty">✖ error</div>
+      ) : receiptError ? (
+        <ReceiptErrorBody receiptError={receiptError} rawText={text} compact={compact} isError={isError} />
       ) : markdown && !isError ? (
         <MD>{text}</MD>
       ) : (
@@ -6669,6 +6773,39 @@ function ToolResult({
         </>
       )}
     </div>
+  );
+}
+
+/** A failed Orbit receipt's failure reason, with the raw JSON receipt tucked behind a toggle. */
+function ReceiptErrorBody({
+  receiptError,
+  rawText,
+  compact,
+  isError,
+}: {
+  receiptError: ToolReceiptError;
+  rawText: string;
+  compact?: boolean;
+  isError?: boolean;
+}) {
+  const exp = useContext(ExportCtx);
+  const [showRaw, setShowRaw] = useState(!!exp);
+  return (
+    <>
+      {compact ? (
+        <div className="chat-result-head">
+          <span className="chat-result-label">{isError ? 'error' : 'output'}</span>
+          {receiptError.code && <span className="chat-result-code">{receiptError.code}</span>}
+        </div>
+      ) : (
+        receiptError.code && <div className="chat-result-code">{receiptError.code}</div>
+      )}
+      <div className="chat-result-reason">{receiptError.message}</div>
+      <button type="button" className="chat-more" onClick={() => setShowRaw((o) => !o)}>
+        {showRaw ? 'Hide raw receipt' : 'Show raw receipt'}
+      </button>
+      {showRaw && <Pre text={rawText} threshold={12} muted />}
+    </>
   );
 }
 

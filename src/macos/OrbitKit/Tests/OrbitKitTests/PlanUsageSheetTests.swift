@@ -135,9 +135,11 @@ final class PlanUsageSheetTests: XCTestCase {
         let composer = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
         XCTAssertTrue(composer.contains(".contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))"),
                       "macOS PlanUsageIndicator must expose the full pill as a clickable hit shape")
+        XCTAssertTrue(composer.contains(".orbitHoverPopover(id: popoverID, isPresented: $isPresented, side: .top, align: .end)"),
+                      "macOS Plan usage and Context gauges open their popover directly on hover and click")
         XCTAssertTrue(composer.contains("PlanUsageOtherAccountsSection("),
                       "macOS Plan usage popover lists other accounts like web")
-        XCTAssertTrue(composer.contains("if let resetConsole, hasResetCard {\n                    CodexResetCreditCard(console: resetConsole)"),
+        XCTAssertTrue(composer.contains("CodexResetCreditCard(console: resetConsole, onRequestReset:"),
                       "macOS Plan usage popover renders CodexResetCreditCard when available")
     }
 }

@@ -2890,3 +2890,56 @@ public struct SessionSearchResponse: Codable, Equatable, Sendable {
     /// it is its own total either way.
     public var effectiveTotal: Int { total ?? hits.count }
 }
+
+/// One matching event from `GET /sessions/:id/events/search` — a place in the open transcript,
+/// which the client reaches by loading back to `seq` (web parity: `EventSearchHit`).
+public struct EventSearchHit: Codable, Equatable, Sendable, Identifiable {
+    public let seq: Int
+    /// The `run_event` type (`user`, `assistant`, `thinking`, `tool_use`, `tool_result`, …).
+    public let type: String
+    /// The tool's name for a `tool_use`/`tool_result` hit, nil otherwise.
+    public let toolName: String?
+    public let ts: String
+    /// Whitespace-collapsed window around the match.
+    public let snippet: String
+
+    public var id: Int { seq }
+
+    public init(seq: Int, type: String, toolName: String? = nil, ts: String = "", snippet: String) {
+        self.seq = seq
+        self.type = type
+        self.toolName = toolName
+        self.ts = ts
+        self.snippet = snippet
+    }
+
+    enum CodingKeys: String, CodingKey { case seq, type, toolName, ts, snippet }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        seq = try c.decode(Int.self, forKey: .seq)
+        type = (try? c.decodeIfPresent(String.self, forKey: .type)) ?? ""
+        toolName = try? c.decodeIfPresent(String.self, forKey: .toolName)
+        ts = (try? c.decodeIfPresent(String.self, forKey: .ts)) ?? ""
+        snippet = (try? c.decodeIfPresent(String.self, forKey: .snippet)) ?? ""
+    }
+}
+
+/// `GET /sessions/:id/events/search` — find within one session, over its whole history rather than
+/// the tail the client happens to have loaded (web parity: `EventSearchResponse`).
+public struct EventSearchResponse: Codable, Equatable, Sendable {
+    public let q: String
+    public let total: Int
+    /// Set when counting stopped at the server's ceiling rather than reaching the end; display
+    /// `total` with a trailing "+" when true.
+    public let totalCapped: Bool?
+    /// Newest first: the matches nearest what the user is reading come first.
+    public let hits: [EventSearchHit]
+
+    public init(q: String, total: Int, totalCapped: Bool? = nil, hits: [EventSearchHit]) {
+        self.q = q
+        self.total = total
+        self.totalCapped = totalCapped
+        self.hits = hits
+    }
+}

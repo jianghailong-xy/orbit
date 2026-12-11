@@ -183,8 +183,9 @@ struct ScheduledMacPage: View {
     }
 
     /// The chat's button at the tools row's far right, as the web's (board scheduled-chat 01 ①, 4): it opens the third
-    /// column beside the panel. In the page, not the window's toolbar: main's unified-titlebar hook owns that toolbar,
-    /// and a SwiftUI toolbar item beside it traps the app.
+    /// column beside the panel. In the page, not the window's toolbar, because the web draws it there. (A toolbar item
+    /// once trapped the app beside the unified-titlebar hook's own NSToolbar; main 973c69d913 lets SwiftUI own the
+    /// toolbar, so that trap is gone either way.)
     private var chatButton: some View {
         ScheduledChatButton()
             .buttonStyle(.plain)

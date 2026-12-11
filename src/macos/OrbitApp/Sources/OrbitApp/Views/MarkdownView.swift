@@ -137,6 +137,7 @@ private struct OrbitRenderCacheKey: Hashable {
 }
 
 @MainActor private var orbitRenderBlockCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
+@MainActor private var orbitRenderBlockPreviousCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
 
 /// A message's blocks, with every Orbit link that stands for itself replaced by the card drawn in
 /// its place (`OrbitLinkPlacement`), and source-file links replaced by a file card. Shared by the two
@@ -145,7 +146,18 @@ private struct OrbitRenderCacheKey: Hashable {
 @MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?) -> [MarkdownRenderBlock] {
     let key = OrbitRenderCacheKey(source: source, host: cards?.host)
     if let hit = orbitRenderBlockCache[key] { return hit }
-    if orbitRenderBlockCache.count >= 512 { orbitRenderBlockCache.removeAll(keepingCapacity: true) }
+    if let hit = orbitRenderBlockPreviousCache[key] {
+        if orbitRenderBlockCache.count >= 512 {
+            orbitRenderBlockPreviousCache = orbitRenderBlockCache
+            orbitRenderBlockCache.removeAll(keepingCapacity: true)
+        }
+        orbitRenderBlockCache[key] = hit
+        return hit
+    }
+    if orbitRenderBlockCache.count >= 512 {
+        orbitRenderBlockPreviousCache = orbitRenderBlockCache
+        orbitRenderBlockCache.removeAll(keepingCapacity: true)
+    }
     let blocks = cachedMarkdownBlocks(source)
     let placed: [OrbitRenderBlock]
     if let cards {
@@ -420,14 +432,26 @@ private func listMarkerSymbol(_ item: MarkdownListItem) -> String? {
     return checked ? "checkmark.square.fill" : "square"
 }
 
-/// Parse cache backing `MarkdownView` (main-actor only, like the view bodies that call it).
-/// Bounded as a leak backstop: past the cap it resets wholesale — visible rows repopulate it
-/// lazily on their next body pass, so a reset costs one parse per on-screen Markdown row.
+/// Two-generation parse cache backing `MarkdownView` (main-actor only, like the view bodies that
+/// call it). Rotating `current` into `previous` instead of wiping on overflow keeps active
+/// on-screen rows warm without a full-viewport re-parse spike.
 @MainActor private var markdownBlockCache: [String: [MarkdownBlock]] = [:]
+@MainActor private var markdownBlockPreviousCache: [String: [MarkdownBlock]] = [:]
 
 @MainActor private func cachedMarkdownBlocks(_ source: String) -> [MarkdownBlock] {
     if let hit = markdownBlockCache[source] { return hit }
-    if markdownBlockCache.count >= 512 { markdownBlockCache.removeAll(keepingCapacity: true) }
+    if let hit = markdownBlockPreviousCache[source] {
+        if markdownBlockCache.count >= 512 {
+            markdownBlockPreviousCache = markdownBlockCache
+            markdownBlockCache.removeAll(keepingCapacity: true)
+        }
+        markdownBlockCache[source] = hit
+        return hit
+    }
+    if markdownBlockCache.count >= 512 {
+        markdownBlockPreviousCache = markdownBlockCache
+        markdownBlockCache.removeAll(keepingCapacity: true)
+    }
     let blocks = parseMarkdownBlocks(source)
     markdownBlockCache[source] = blocks
     return blocks
@@ -670,9 +694,9 @@ private struct CodeBlockView: View {
 
     var body: some View {
         HorizontalScrollView(showsIndicators: false) {
-            // iOS: a read-only UITextView so a snippet can still be selected + copied by hand in
-            // addition to the always-visible whole-block copy button. It doesn't wrap — the natural
-            // width scrolls here, web parity. macOS keeps `Text` plus its hover copy button.
+            // Both platforms use `SelectableText` (read-only TextKit 1 text view) unwrapped inside
+            // `HorizontalScrollView` so wide code scrolls horizontally (web parity) while on macOS
+            // participating seamlessly in cross-view drag selection across prose → code → prose.
             #if os(iOS)
             SelectableText(text: code, role: .code, ink: .primary)
                 // Add scrollable tail room so the last characters of a long line can move fully out
@@ -681,16 +705,9 @@ private struct CodeBlockView: View {
                 .padding(.vertical, 10)
                 .padding(.trailing, 54)
             #else
-            // `.fixedSize()`: the block's full height and width, every line of it. Without it the
-            // horizontal scroller could hand the text a shorter height than it needs, and SwiftUI cut
-            // the block after its first lines with an ellipsis.
-            // Web's `.md` line-height 1.6: 12.5pt mono lines 20pt apart, the half-leading above the first line and
-            // below the last folded into the vertical padding.
-            Text(code)
-                .font(.orbitCodeBlock)
-                .lineSpacing(5)
-                .textSelection(.enabled)
-                .fixedSize()
+            // Web's `.md` line-height 1.6: 12.5pt mono lines 20pt apart, the half-leading above
+            // the first line and below the last folded into the vertical padding.
+            SelectableText(text: code, role: .code, ink: .primary, fillWidth: false)
                 .padding(.vertical, 12.5)
                 .padding(.horizontal, 12)
             #endif
@@ -1008,6 +1025,7 @@ private struct MarkdownFileLinkView: View {
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
     @State private var previewData: Data?
+    @State private var resolvedAttachment: ResolvedAttachment?
     #if os(macOS)
     @State private var macFallbackPreview: FilePreviewRequest?
     #endif
@@ -1015,7 +1033,19 @@ private struct MarkdownFileLinkView: View {
     /// file, and wherever the route cannot be read — the chip below in every one of those, as on web.
     @State private var folder: AttachmentFolder?
 
+    private struct ResolvedAttachment {
+        let id: String
+        let name: String
+        let label: String
+        let mime: String?
+        let kind: FilePreviewKind?
+    }
+
     private var attachmentID: String? { AttachmentLink.attachmentID(source: ref.href) }
+    private var resolvedHit: ResolvedAttachment? {
+        guard let id = attachmentID, let hit = resolvedAttachment, hit.id == id else { return nil }
+        return hit
+    }
     private var artifactPath: String? {
         guard let sessionID = sessionPreview?.sessionID else { return nil }
         if let url = URL(string: ref.href),
@@ -1027,9 +1057,10 @@ private struct MarkdownFileLinkView: View {
     #if os(macOS)
     private var previewRequest: FilePreviewRequest? {
         guard !ref.isImage, expired == nil,
-              let kind = FilePreviewLogic.previewKind(name: fileName) else { return nil }
+              let kind = FilePreviewLogic.previewKind(name: fileName, mime: resolvedHit?.mime) ?? resolvedHit?.kind else { return nil }
         if let id = attachmentID {
             return FilePreviewRequest(key: "attachment:\(id)", name: fileName, path: nil,
+                                      mime: resolvedHit?.mime,
                                       source: .attachment(id: id), kind: kind)
         }
         if let path = artifactPath, let sessionID = sessionPreview?.sessionID {
@@ -1043,8 +1074,12 @@ private struct MarkdownFileLinkView: View {
         previewRequest.map { app?.isMacFilePreviewOpen(key: $0.key) == true } ?? false
     }
     #endif
-    private var fileName: String { ref.fileName }
-    private var label: String { ref.label.isEmpty ? fileName : ref.label }
+    private var baseFileName: String { ref.fileName }
+    private var fileName: String { resolvedHit?.name ?? baseFileName }
+    private var label: String {
+        if let hit = resolvedHit { return hit.label }
+        return ref.label.isEmpty ? baseFileName : ref.label
+    }
     private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store?.image(for: $0) } }
     private var previewKey: String {
         ownerID.map { SessionPreviewImages.markdownKey(itemID: $0, source: ref.href) } ?? ref.href
@@ -1268,10 +1303,50 @@ private struct MarkdownFileLinkView: View {
         let id = attachmentID
         let path = artifactPath
         let sessionID = sessionPreview?.sessionID
+        let currentBaseName = baseFileName
+        let currentBaseLabel = ref.label.isEmpty ? baseFileName : ref.label
+        let shouldProbeMetadata = id != nil && resolvedHit == nil && !FilePreviewLogic.hasFileExtension(currentBaseName)
         Task {
             defer { fetching = false }
             let data: Data?
-            if let id {
+            var resolvedName = fileName
+            var resolvedMime = resolvedHit?.mime
+            if let id, shouldProbeMetadata {
+                if let fetched = await store.attachment(for: id) {
+                    data = fetched.data
+                    resolvedName = FilePreviewLogic.resolveAttachmentName(label: currentBaseName, headerFileName: fetched.fileName)
+                    let resolvedLabel = FilePreviewLogic.isGenericAttachmentName(currentBaseLabel) ? resolvedName : currentBaseLabel
+                    resolvedMime = fetched.mime
+                    let detectedKind = FilePreviewLogic.previewKind(name: resolvedName, mime: fetched.mime)
+                    resolvedAttachment = ResolvedAttachment(
+                        id: id,
+                        name: resolvedName,
+                        label: resolvedLabel,
+                        mime: fetched.mime,
+                        kind: detectedKind
+                    )
+                    #if os(macOS)
+                    if let kind = detectedKind {
+                        let request = FilePreviewRequest(
+                            key: "attachment:\(id)",
+                            name: resolvedName,
+                            path: nil,
+                            mime: fetched.mime,
+                            source: .attachment(id: id),
+                            kind: kind
+                        )
+                        if app?.macFilePreviewPanelAvailable == true {
+                            app?.openMacFilePreview(request)
+                        } else {
+                            macFallbackPreview = request
+                        }
+                        return
+                    }
+                    #endif
+                } else {
+                    data = nil
+                }
+            } else if let id {
                 data = await store.data(for: id)
             } else if let path, let sessionID {
                 data = await store.artifactData(sessionID: sessionID, path: path)
@@ -1281,7 +1356,7 @@ private struct MarkdownFileLinkView: View {
             guard let data else {
                 // Told its bytes went, the card says so; anything else may come back.
                 if expired == nil {
-                    app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
+                    app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
                 }
                 return
             }
@@ -1293,11 +1368,11 @@ private struct MarkdownFileLinkView: View {
                 openImage(image)
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: fileName) {
+            if let preview = TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime) {
                 previewData = data
                 textPreview = preview
-            } else if !FileHandoff.deliver(data, named: fileName, app: app) {
-                app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
+            } else if !FileHandoff.deliver(data, named: resolvedName, app: app) {
+                app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
             }
         }
     }
@@ -1470,6 +1545,7 @@ private struct InlineMarkdownCacheKey: Hashable {
 }
 
 @MainActor private var inlineMarkdownCache: [InlineMarkdownCacheKey: (text: Text, hasChips: Bool)] = [:]
+@MainActor private var inlineMarkdownPreviousCache: [InlineMarkdownCacheKey: (text: Text, hasChips: Bool)] = [:]
 
 /// Cached inline-Markdown render for `MarkdownBlockView` and bilingual originals: avoids re-parsing
 /// CommonMark, re-running `LinkDetection` and re-building `ProseChips` on repeated SwiftUI passes,
@@ -1482,7 +1558,18 @@ private struct InlineMarkdownCacheKey: Hashable {
 ) -> (text: Text, hasChips: Bool) {
     let key = InlineMarkdownCacheKey(source: s, codeBackground: codeBackground, style: style)
     if let hit = inlineMarkdownCache[key] { return hit }
-    if inlineMarkdownCache.count >= 1024 { inlineMarkdownCache.removeAll(keepingCapacity: true) }
+    if let hit = inlineMarkdownPreviousCache[key] {
+        if inlineMarkdownCache.count >= 1024 {
+            inlineMarkdownPreviousCache = inlineMarkdownCache
+            inlineMarkdownCache.removeAll(keepingCapacity: true)
+        }
+        inlineMarkdownCache[key] = hit
+        return hit
+    }
+    if inlineMarkdownCache.count >= 1024 {
+        inlineMarkdownPreviousCache = inlineMarkdownCache
+        inlineMarkdownCache.removeAll(keepingCapacity: true)
+    }
     guard var attributed = try? AttributedString(
         markdown: s,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -1595,16 +1682,55 @@ private struct InlineMarkdownCacheKey: Hashable {
     inlineMarkdownRendered(s, codeBackground: codeBackground).text
 }
 
-/// The same inline-Markdown parse as `inlineMarkdown`, but returning the raw `AttributedString` so the
-/// iOS `SelectableText` can restyle it into a read-only `UITextView` (bold/italic/code/links become
-/// concrete `UIFont`s + attributes there; the inline-code tint is applied per run at that point, not
-/// baked here). Falls back to the plain string on a parse failure.
+/// Thread-safe two-generation cache for parsed + linkified inline `AttributedString` values shared
+/// by both macOS and iOS `SelectableText` builders (`AttributedString` is a pure value type).
+private final class InlineMarkdownAttributedCache: @unchecked Sendable {
+    static let shared = InlineMarkdownAttributedCache()
+    private static let cap = 512
+
+    private let lock = NSLock()
+    private var current: [String: AttributedString] = [:]
+    private var previous: [String: AttributedString] = [:]
+
+    func get(_ source: String) -> AttributedString? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = current[source] { return hit }
+        if let hit = previous[source] {
+            if current.count >= Self.cap {
+                previous = current
+                current.removeAll(keepingCapacity: true)
+            }
+            current[source] = hit
+            return hit
+        }
+        return nil
+    }
+
+    func set(_ value: AttributedString, for source: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if current.count >= Self.cap {
+            previous = current
+            current.removeAll(keepingCapacity: true)
+        }
+        current[source] = value
+    }
+}
+
+/// The same inline-Markdown parse as `inlineMarkdown`, but returning the raw `AttributedString` so
+/// `SelectableText` (macOS and iOS) can restyle it into a read-only text view. Cached in a bounded
+/// two-generation store so scrolling, hover tail toggles, and session revisits skip CommonMark
+/// re-parsing and `LinkDetection`. Falls back to the plain string on a parse failure.
 func inlineMarkdownAttributed(_ s: String) -> AttributedString {
+    if let cached = InlineMarkdownAttributedCache.shared.get(s) { return cached }
     let parsed = (try? AttributedString(
         markdown: s,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     )) ?? AttributedString(s)
-    return LinkDetection.linkifying(parsed)
+    let linked = LinkDetection.linkifying(parsed)
+    InlineMarkdownAttributedCache.shared.set(linked, for: s)
+    return linked
 }
 
 /// Words a `MarkdownView` draws at the end of its last line: a translated reply's

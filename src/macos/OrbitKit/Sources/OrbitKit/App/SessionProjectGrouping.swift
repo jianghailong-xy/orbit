@@ -255,9 +255,13 @@ public enum SessionProjectGrouping {
             groups[id, default: []].append(session)
         }
         // Folder rows hold all local members under the coordinator's folder, ignoring member moves.
-        let assigned = sessions.map { session -> Session in
+        // Skip copying `Session` structs when no project holds sessions here or the member already
+        // carries its coordinator's folder id (the common nil == nil case).
+        let assigned: [Session] = projectIDs.isEmpty ? sessions : sessions.map { session in
             guard let id = heldBy(session) else { return session }
-            return session.settingFolder(coordinatorByProject[id]?.folderId)
+            let targetFolder = coordinatorByProject[id]?.folderId
+            guard session.folderId != targetFolder else { return session }
+            return session.settingFolder(targetFolder)
         }
         let grouped = SessionFolderGrouping.listing(assigned, folders: folders, view: view,
                                                     byTag: byTag, runnerOffline: runnerOffline,
@@ -280,10 +284,11 @@ public enum SessionProjectGrouping {
             return !knownFolders.contains(id)
         }
         let loose = sessions.filter { heldBy($0) == nil && inScope($0.folderId) }
+        let summaryByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var marks: [String: SessionProjectMark] = [:]
         for session in loose {
             guard let membership = session.projectMembership else { continue }
-            let summary = projects.first { $0.id == membership.projectId }
+            let summary = summaryByID[membership.projectId]
             marks[session.id] = SessionProjectMark(
                 projectId: membership.projectId, title: summary?.title ?? membership.projectTitle,
                 status: summary?.status ?? membership.projectStatus, taskCounts: summary?.taskCounts,
@@ -306,7 +311,7 @@ public enum SessionProjectGrouping {
             let coordinator = coordinatorByProject[projectID]
             let folderID = coordinator?.folderId
             guard inScope(folderID) else { continue }
-            let summary = projects.first { $0.id == projectID }
+            let summary = summaryByID[projectID]
             let membership = members[0].projectMembership!
             var content = members
             if let contentByProject {

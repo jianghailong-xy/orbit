@@ -145,18 +145,22 @@ class SandboxesSettingsTest {
         assertEquals("Sandboxes", settingsTitle("sandboxes"))
     }
 
-    @Test fun settingsHomeShowsSandboxesBetweenStorageAndProfileOnlyWhenAvailable() {
+    @Test fun settingsHomeShowsSandboxesAfterStorageInResourcesOnlyWhenAvailable() {
         val cap = capture()
         val api = StubApi(cap, available = true)
         open(api, page = null, driveStorage = "4.2 GiB")
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText("2 running").fetchSemanticsNodes().isNotEmpty()
         }
+        val profileY = compose.onNodeWithText(SETTINGS_PROFILE).fetchSemanticsNode().positionInRoot.y
+        val resourcesY = compose.onNodeWithText(SETTINGS_RESOURCES).fetchSemanticsNode().positionInRoot.y
         val storageY = compose.onNodeWithText(SETTINGS_STORAGE).fetchSemanticsNode().positionInRoot.y
         val sandboxesY = compose.onNodeWithText(AccountSandboxes.TITLE).fetchSemanticsNode().positionInRoot.y
-        val profileY = compose.onNodeWithText(SETTINGS_PROFILE).fetchSemanticsNode().positionInRoot.y
+        val machinesY = compose.onNodeWithText(MachinesAndModels.MACHINES).fetchSemanticsNode().positionInRoot.y
+        assertTrue("Resources should sit after Personal", profileY < resourcesY)
+        assertTrue("Storage should sit under Resources", resourcesY < storageY)
         assertTrue("Sandboxes should sit after Storage", storageY < sandboxesY)
-        assertTrue("Sandboxes should sit before Profile", sandboxesY < profileY)
+        assertTrue("Sandboxes should sit before Machines", sandboxesY < machinesY)
     }
 
     @Test fun settingsHomeHidesSandboxesWhenUnavailable() {
@@ -166,6 +170,7 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText(SETTINGS_PROFILE).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodesWithText(AccountSandboxes.TITLE).assertCountEquals(0)
+        compose.onAllNodesWithText(SETTINGS_RESOURCES).assertCountEquals(0)
     }
 
     @Test fun sandboxesPageRendersHeroActiveRowsHistoryAndConfirmations() {

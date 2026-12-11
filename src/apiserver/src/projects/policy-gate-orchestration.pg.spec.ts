@@ -53,6 +53,8 @@ function makeSessionsDouble(prisma: PrismaClient, ownerId: string, runnerId: str
   const createdSessions: Array<{ id: string; openedBy?: string; title?: string; prompt: string; provider?: string; model?: string; permissionMode?: string; candidateCommitSha?: string }> = [];
   const turnsCreated: Array<{ sessionId: string; content: string; clientTurnId: string }> = [];
   const interrupted: string[] = [];
+  /** While set, `create` fails with this message, as `SessionsService.create` does for a refused prompt. */
+  const failCreate: { message: string | null } = { message: null };
 
   const sessions = {
     async create(
@@ -64,6 +66,7 @@ function makeSessionsDouble(prisma: PrismaClient, ownerId: string, runnerId: str
         candidateCommit?: { candidateId: string; candidateCommitSha: string; codebase: { id: string; canonicalRepoUrl: string; rootCommitSha: string | null; configRevision: bigint; refAuthority: string } };
       },
     ) {
+      if (failCreate.message) throw new Error(failCreate.message);
       const id = opts?.id ?? randomUUID();
       const row = await prisma.session.create({
         data: {
@@ -128,7 +131,7 @@ function makeSessionsDouble(prisma: PrismaClient, ownerId: string, runnerId: str
     },
   } as unknown as SessionsService;
 
-  return { sessions, createdSessions, turnsCreated, interrupted, ownerId };
+  return { sessions, createdSessions, turnsCreated, interrupted, failCreate, ownerId };
 }
 
 test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & Verified Wiki fence', {
@@ -966,6 +969,14 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
 
     const verifierSpawn = double.createdSessions.find((s) => s.id === stage1Running.verifierSessionId);
     assert.equal(verifierSpawn?.permissionMode, PermissionMode.AUTO, 'LANDING_VERIFIER must spawn with permissionMode AUTO');
+
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: c4.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup after subtest 6',
+    });
   });
 
   // ── (7) PREPARE_CANDIDATE diff/changedPaths plumbing -> Turn 1 + Wiki matching + Retry + Fallback ──
@@ -1032,6 +1043,14 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     assert.match(retryTurn1.prompt, /changedPaths \(2\): math\.mjs, src\/apiserver\/src\/auth\/guard\.ts/);
     assert.match(retryTurn1.prompt, /\+export const add = \(a, b\) => a \+ b;/);
     assert.match(retryTurn1.prompt, /Auth route tenant census/, 'retry Turn 1 must keep verified Repo Wiki matching');
+
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: c5.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup before fallback subcase',
+    });
 
     // Older-runner fallback: PREPARE_CANDIDATE READY without changedPaths falls back to source task session changedFiles.
     const fallbackTaskId = randomUUID();
@@ -1109,5 +1128,209 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     assert.ok(legacyTurn1, 'legacy-runner PREPARE_CANDIDATE must spawn Policy Gate Turn 1');
     assert.match(legacyTurn1.prompt, /changedPaths \(2\): src\/apiserver\/prisma\/migrations\/2230\.sql, test\.mjs/);
     assert.match(legacyTurn1.prompt, /Migration trigger blast radius/, 'fallback changedPaths must trigger verified Repo Wiki match');
+
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: c6.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup before subtest 8',
+    });
+  });
+
+  // ── (8) Fail-closed spawnPlannedVerifiersPostCommit when verifier spawn throws ────────────
+  await t.test('(8) spawnPlannedVerifiersPostCommit fails AGENT_CHECK step cleanly instead of stranding in VERIFYING', async () => {
+    const failingVerifiers = {
+      spawnVerifierSession: async () => {
+        throw new Error('runner offline during verifier spawn');
+      },
+    } as unknown as LandingVerifierService;
+    const failClosedGate = new PolicyGateService(db, failingVerifiers, double.sessions);
+    const cFailSpawn = await candidates.createCandidate({
+      ownerId,
+      projectId,
+      codebaseId,
+      sourceTaskIds: [taskId],
+    });
+    const prep = await candidates.onPrepareCompleted({
+      ownerId,
+      candidateId: cFailSpawn.candidateId,
+      outcome: 'READY',
+      baseSha: SHA('a'),
+      candidateCommitSha: SHA('8'),
+      candidateTreeSha: SHA('9'),
+    });
+
+    const submitted = await failClosedGate.submitPlan({
+      ownerId,
+      projectId,
+      candidateId: cFailSpawn.candidateId,
+      actingSessionId: prep.policySessionId!,
+      rawPlan: {
+        riskLevel: 'HIGH',
+        rationale: 'Verify fail-closed verifier session spawn error handling.',
+        staticDiffFindings: [],
+        wikiSourcesUsed: [],
+        explicitlySkipped: [],
+        stages: [
+          {
+            stageIndex: 0,
+            steps: [
+              {
+                kind: 'AGENT_CHECK',
+                id: 'diff-review',
+                name: 'Semantic diff review',
+                mode: 'CUSTOM',
+                instructions: 'Review changes.',
+                expectedEvidence: 'Review verdict',
+                why: 'Stage 0 semantic review',
+              },
+            ],
+          },
+          {
+            stageIndex: 1,
+            steps: [
+              {
+                kind: 'SHELL',
+                id: 'fast-gate-guardrail',
+                name: 'Fast gate floor',
+                command: 'npm run fast-gate',
+                why: 'Hard guardrail blocked by failed Stage 0 spawn',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    assert.equal(submitted.verifierSessionsPlanned.length, 1);
+
+    const candAfterSpawnFail = await prisma.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: cFailSpawn.candidateId },
+    });
+    assert.equal(candAfterSpawnFail.state, 'JUDGING', 'failed verifier spawn must advance candidate to JUDGING instead of stranding');
+
+    const steps = await prisma.projectLandingPlanStep.findMany({
+      where: { candidateId: cFailSpawn.candidateId },
+      orderBy: { stageIndex: 'asc' },
+    });
+    assert.equal(steps[0]!.status, 'FAILED');
+    assert.match(steps[0]!.summary ?? '', /Failed to spawn verifier session: runner offline during verifier spawn/);
+    assert.ok(steps[0]!.finishedAt !== null);
+    assert.equal(steps[1]!.status, 'SKIPPED_UPSTREAM_FAIL');
+
+    // Still JUDGING, it holds the codebase's one active serial key: release it for the cases after this one.
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: cFailSpawn.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup before the POLICY_GATE spawn failure cases',
+    });
+  });
+
+  // ── (9) A POLICY_GATE session that cannot be started fails the candidate instead of stranding it ──
+  await t.test('(9) POLICY_GATE spawn failure in PLANNING, a PLANNING retry, or JUDGING moves the candidate to FAILED (GATE_SESSION_FAILED) with a Coordinator exception item carrying the error', async () => {
+    const refusal = 'prompt is too long: 586069 characters (max 50000)';
+    async function assertFailedWithItem(candidateId: string, landingId: string, state: 'PLANNING' | 'JUDGING') {
+      const cand = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: candidateId } });
+      assert.equal(cand.state, 'FAILED', `candidate must not stay in ${state}`);
+      assert.equal(cand.failureCode, 'GATE_SESSION_FAILED');
+      assert.ok(cand.settledAt !== null);
+      const items = await prisma.projectOpenItem.findMany({
+        where: { projectId, state: 'OPEN', payload: { path: ['candidateId'], equals: candidateId } },
+      });
+      assert.equal(items.length, 1, 'exactly one exception item for the failed candidate');
+      assert.equal(items[0].kind, 'INTEGRATION_ERROR');
+      assert.equal(items[0].assignee, 'COORDINATOR');
+      assert.equal(items[0].title, `Policy Gate could not start its ${state} session`);
+      const payload = items[0].payload as { failureCode?: string; detail?: string };
+      assert.equal(payload.failureCode, 'GATE_SESSION_FAILED');
+      assert.equal(payload.detail, `The POLICY_GATE ${state} session could not be started: ${refusal}`);
+      const landing = await prisma.projectLanding.findUniqueOrThrow({ where: { id: landingId } });
+      assert.equal(landing.settledAs, 'CANCELLED');
+      return items[0].id;
+    }
+
+    try {
+      // (9a) Turn 1 spawn refused right after prepare_candidate READY.
+      const c8 = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
+      double.failCreate.message = refusal;
+      const prepared = await candidates.onPrepareCompleted({
+        ownerId,
+        candidateId: c8.candidateId,
+        outcome: 'READY',
+        baseSha: SHA('a'),
+        candidateCommitSha: SHA('f'),
+        candidateTreeSha: SHA('e'),
+      });
+      assert.equal(prepared.state, 'FAILED');
+      const itemId = await assertFailedWithItem(c8.candidateId, c8.landingId, 'PLANNING');
+      assert.equal(prepared.openItemId, itemId);
+      assert.ok(cleanedRefs.includes(`refs/heads/orbit/candidate/${c8.candidateId}`), 'holding ref is cleaned');
+      assert.ok(!double.createdSessions.some((s) => s.id === prepared.policySessionId), 'no POLICY_GATE session exists');
+      double.failCreate.message = null;
+
+      // (9b) The single PLANNING retry is refused too.
+      const c9 = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
+      const prep9 = await candidates.onPrepareCompleted({
+        ownerId,
+        candidateId: c9.candidateId,
+        outcome: 'READY',
+        baseSha: SHA('a'),
+        candidateCommitSha: SHA('f'),
+        candidateTreeSha: SHA('d'),
+      });
+      assert.equal(prep9.state, 'PLANNING');
+      double.failCreate.message = refusal;
+      const retried = await policyGate.handlePolicyGateSessionEnded(prep9.policySessionId!, 'NO_TOOL_CALL');
+      assert.equal(retried.action, 'GATE_SESSION_FAILED');
+      assert.equal(retried.candidateState, 'FAILED');
+      assert.equal(retried.openItemId, await assertFailedWithItem(c9.candidateId, c9.landingId, 'PLANNING'));
+      double.failCreate.message = null;
+
+      // (9c) Turn 2: the runner is offline, so JUDGING needs a fresh session, and that spawn is refused.
+      const c10 = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
+      const prep10 = await candidates.onPrepareCompleted({
+        ownerId,
+        candidateId: c10.candidateId,
+        outcome: 'READY',
+        baseSha: SHA('a'),
+        candidateCommitSha: SHA('f'),
+        candidateTreeSha: SHA('c'),
+      });
+      assert.equal(prep10.state, 'PLANNING');
+      const plan10 = await policyGate.submitPlan({
+        ownerId,
+        projectId,
+        candidateId: c10.candidateId,
+        actingSessionId: prep10.policySessionId!,
+        rawPlan: {
+          riskLevel: 'LOW',
+          rationale: 'Run the guardrail only.',
+          staticDiffFindings: [],
+          wikiSourcesUsed: [],
+          stages: [{
+            stageIndex: 0,
+            steps: [{ kind: 'SHELL', id: 'guard', name: 'Fast gate floor', command: 'npm run fast-gate', why: 'guardrail' }],
+          }],
+          explicitlySkipped: [],
+        },
+      });
+      assert.equal(plan10.candidateState, 'VERIFYING');
+      const step10 = await prisma.projectLandingPlanStep.findFirstOrThrow({ where: { candidateId: c10.candidateId } });
+      await prisma.runner.update({ where: { id: runner.id }, data: { status: RunnerStatus.OFFLINE } });
+      double.failCreate.message = refusal;
+      await candidates.onShellStepCompleted({
+        ownerId,
+        integrationJobId: step10.integrationJobId!,
+        jobState: 'READY',
+        exitCode: 0,
+        summary: '12 tests passed',
+      });
+      await assertFailedWithItem(c10.candidateId, c10.landingId, 'JUDGING');
+    } finally {
+      double.failCreate.message = null;
+      await prisma.runner.update({ where: { id: runner.id }, data: { status: RunnerStatus.ONLINE } });
+    }
   });
 });

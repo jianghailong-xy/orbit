@@ -3,6 +3,7 @@ package io.orbitd.android.cards
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
@@ -242,5 +243,41 @@ class CoordinatorStartCardsTest {
         // A conversation opened after the start draws no receipt older than itself (`CoordinatorCleanStart`).
         assertFalse(CoordinatorCleanStart.drawsCard("2026-11-17T00:00:00Z", receipt))
         assertTrue(CoordinatorCleanStart.drawsCard("2026-11-16T00:00:00Z", receipt))
+    }
+
+    @Test fun projectStartedFoldsStartConfirmationAndSuppressesDuplicateStartReceipt() {
+        val startCase = start.objects("startReceipts").first()
+        val reconfirmCase = start.objects("startReceipts")[1]
+        val startedCase = start.objects("projectStarted").first()
+        val switchCase = start.objects("projectStarted")[2]
+        val projectId = startedCase.obj("payload")!!.obj("projectStarted")!!.text("projectId")!!
+        val startConfirmation = startCase.obj("confirmation")!!
+        val reconfirmation = reconfirmCase.obj("confirmation")!!
+
+        val startReceiptCard = InteractionCard("receipt:ACCEPTANCE:$projectId:${startConfirmation.text("confirmedAt")}",
+            CardFamily.ACCEPTANCE, StartReceipt.heading, startConfirmation, "s", objectId = projectId, binding = "", status = "Recorded")
+        val reconfirmReceiptCard = InteractionCard("receipt:ACCEPTANCE:$projectId:${reconfirmation.text("confirmedAt")}",
+            CardFamily.ACCEPTANCE, StartReceipt.heading, reconfirmation, "s", objectId = projectId, binding = "", status = "Recorded")
+
+        val startEvent = startedEvent(startedCase.obj("payload")!!, 41)
+        val switchEvent = startedEvent(switchCase.obj("payload")!!, 42)
+        val startTurnCard = transcriptCards(startEvent).single { it.key.endsWith(":projectStarted") }
+
+        val merged = StartConfirmations(listOf(startReceiptCard), listOf(startEvent))
+        assertTrue("start receipt is left to the CONFIRMATION start turn", merged.leftToItsTurn(startReceiptCard))
+        assertFalse("later re-confirmation is never left to a start turn", StartConfirmations(listOf(reconfirmReceiptCard), listOf(startEvent)).leftToItsTurn(reconfirmReceiptCard))
+        assertFalse("legacy SWITCH start turn does not suppress the start receipt", StartConfirmations(listOf(startReceiptCard), listOf(switchEvent)).leftToItsTurn(startReceiptCard))
+        assertFalse("without a start turn, the start receipt renders as fallback", StartConfirmations(listOf(startReceiptCard), emptyList()).leftToItsTurn(startReceiptCard))
+
+        show {
+            CompositionLocalProvider(LocalStartConfirmations provides merged) {
+                TranscriptCardView(startTurnCard, {}, startEvent)
+            }
+        }
+        assertTrue(shows("turn-project-started", startCase.obj("expected")!!.text("foldLabel")!!))
+        compose.onNodeWithTag("turn-project-started:receipt-toggle", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertTrue(shows("turn-project-started:receipt-fold", "1. The iOS criteria receipt is orange"))
+        assertTrue(shows("turn-project-started:receipt-fold", startCase.obj("expected")!!.text("seal")!!))
     }
 }

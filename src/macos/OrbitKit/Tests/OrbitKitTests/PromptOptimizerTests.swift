@@ -437,13 +437,13 @@ final class PromptOptimizerWiringTests: XCTestCase {
         XCTAssertTrue(sheet.contains("case .promptOptimizer:\n                    promptOptimizerSection"))
         XCTAssertTrue(sheet.contains("UpdatePreferencesRequest(promptOptimizer: value)"))
         // On by default (owner, 2026-11-16): both pages seed absent as on and start the toggle on.
-        for page in [sheet, try source(app + "Views/SettingsAdminView.swift")] {
+        let mac = try source(app + "Views/SettingsMacCorePages.swift")
+        for page in [sheet, mac] {
             XCTAssertTrue(page.contains("@State private var promptOptimizer = true"))
             XCTAssertTrue(page.contains("promptOptimizer = !PromptOptimizer.unavailable(model.user) && PromptOptimizer.switchedOn(p)"))
             XCTAssertTrue(page.contains("guard !PromptOptimizer.unavailable(model.user),\n"))
         }
-        let mac = try source(app + "Views/SettingsAdminView.swift")
-        XCTAssertTrue(mac.contains("Toggle(PromptOptimizerCopy.title, isOn: $promptOptimizer)"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: PromptOptimizerCopy.title, isOn: $promptOptimizer)"))
         XCTAssertTrue(mac.contains(".disabled(PromptOptimizer.unavailable(model.user))"))
     }
 }

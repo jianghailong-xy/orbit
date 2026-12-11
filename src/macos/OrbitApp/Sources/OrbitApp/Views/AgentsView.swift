@@ -342,7 +342,11 @@ struct AgentContentColumn: View {
         } else {
             switch app.agents?.listPresentation {
             case .loading?:
-                ProgressView()
+                if app.launchSnapshotRestoring {
+                    Color.clear
+                } else {
+                    ProgressView()
+                }
             case .failed?:
                 // Offline the sidebar has nothing to pick and the launch landing is still waiting
                 // on a list that answers, so say the fetch failed rather than "Select a workspace".
@@ -540,6 +544,12 @@ struct AgentPanes: View {
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
         .sessionDragScrollHost(drag)
+        #if os(macOS)
+        .rememberMacScrollPosition(
+            key: "sessions|\(agent.id)|\(view.rawValue)|\(folder?.folderID ?? "")",
+            selectionToken: selectedSessionID
+        )
+        #endif
         // Plain style on both platforms so sections read as light headers over full-width rows
         // (no macOS inset section dividers, no iOS inset-grouped cards).
         .listStyle(.plain)
@@ -2005,6 +2015,11 @@ struct AgentConsoleDetail: View {
             // A machine's own new session page, whose Set up row put it here (board rule 1).
             MachineDraftPage(runnerID: runnerID)
                 .id(runnerID)
+        } else if app.selectedAgentSessionID == nil,
+                  app.launchSnapshotRestoring || app.provisionalSessionPreloading {
+            // Local snapshot / provisional transcript decode is finishing off-main (~5–15 ms):
+            // hold a clean canvas instead of flashing the empty draft or "Select a session".
+            Color.clear
         } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
                   let id = draftAgentID, let agent = agents.agent(id) {
             // Draft compose state: the same ComposerView a live console uses, but its send creates a

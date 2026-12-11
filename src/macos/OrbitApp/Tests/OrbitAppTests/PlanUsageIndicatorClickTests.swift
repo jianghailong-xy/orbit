@@ -4,11 +4,19 @@ import XCTest
 import OrbitKit
 @testable import OrbitApp
 
-/// Verifies the macOS composer's `PlanUsageIndicator` has a full clickable pill target (not just the
-/// 4pt progress bar pixels) and opens its anchored `NSPopover` on click, including when clicking
-/// directly over the bar or the padding around it.
+/// Verifies the macOS composer's `PlanUsageIndicator` and `ContextWindowIndicator`:
+/// - full clickable pill target (`>= 24pt` tall, including padding around the 4pt progress bar),
+/// - opens `OrbitHoverPopover` directly on hover (with no redundant `OrbitTooltip`),
+/// - pins on click when open from hover, toggles closed on a second click, and dismisses cleanly,
+/// - renders crisp Light and Dark floating callout popovers above the composer footer.
 @MainActor
 final class PlanUsageIndicatorClickTests: XCTestCase {
+
+    override func tearDown() {
+        OrbitHoverPopoverController.shared.dismiss()
+        OrbitTooltipController.shared.hide()
+        super.tearDown()
+    }
 
     private var evidenceDir: URL {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -26,36 +34,56 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
     private func sampleUsage() throws -> PlanUsageSnapshot {
         let json = """
         {"provider": "antigravity", "buckets": [
-          {"id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.57, "resetTime": "2026-12-16T01:45:00Z"},
-          {"id": "gemini-5h", "window": "5h", "remainingFraction": 0.88, "resetTime": "2026-12-10T06:45:00Z"}]}
+          {"id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.33, "resetTime": "2026-12-16T01:45:00Z"},
+          {"id": "gemini-5h", "window": "5h", "remainingFraction": 0.88, "resetTime": "2026-12-12T06:45:00Z"},
+          {"id": "3p-weekly", "window": "weekly", "remainingFraction": 0.72, "resetTime": "2026-12-16T01:45:00Z"}]}
         """
         return try JSONDecoder().decode(PlanUsageSnapshot.self, from: Data(json.utf8))
     }
 
-    private func multiAccountUsage() throws -> (PlanUsageSnapshot, PlanUsageSnapshot, PlanUsageSnapshot) {
-        let primary = try JSONDecoder().decode(PlanUsageSnapshot.self, from: Data("""
-        {"provider": "antigravity", "buckets": [
-          {"id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.57, "resetTime": "2026-12-16T01:45:00Z"},
-          {"id": "gemini-5h", "window": "5h", "remainingFraction": 0.88, "resetTime": "2026-12-10T06:45:00Z"},
-          {"id": "3p-weekly", "window": "weekly", "remainingFraction": 0.72, "resetTime": "2026-12-16T01:45:00Z"}]}
-        """.utf8))
-        let backup = try JSONDecoder().decode(PlanUsageSnapshot.self, from: Data("""
-        {"provider": "antigravity", "buckets": [
-          {"id": "gemini-5h", "window": "5h", "remainingFraction": 0.82, "resetTime": "2026-12-10T18:30:00Z"}]}
-        """.utf8))
-        let spent = try JSONDecoder().decode(PlanUsageSnapshot.self, from: Data("""
-        {"provider": "antigravity", "buckets": [
-          {"id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.0, "resetTime": "2026-12-14T09:00:00Z"}]}
-        """.utf8))
-        return (primary, backup, spent)
+    private func sendClick(in window: NSWindow, at windowPoint: NSPoint) throws {
+        let down = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: windowPoint,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1.0
+        ))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: windowPoint,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime + 0.02,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 2,
+            clickCount: 1,
+            pressure: 0.0
+        ))
+        window.sendEvent(down)
+        window.sendEvent(up)
     }
 
-    private func compositePopoverShot(
+    private func findAnchorViews(in view: NSView) -> [OrbitHoverPopoverAnchorView] {
+        var found: [OrbitHoverPopoverAnchorView] = []
+        if let anchor = view as? OrbitHoverPopoverAnchorView {
+            found.append(anchor)
+        }
+        for subview in view.subviews {
+            found.append(contentsOf: findAnchorViews(in: subview))
+        }
+        return found
+    }
+
+    private func compositeHoverPopoverShot(
         window: NSWindow,
         host: NSView,
-        popoverWindow: NSWindow,
+        panel: NSPanel,
         winSize: CGSize,
-        dark: Bool,
         filename: String
     ) throws {
         let wf = window.frame
@@ -65,38 +93,40 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: baseRep)
             baseRep.draw(in: NSRect(origin: .zero, size: winSize))
         }
-        if let popContent = popoverWindow.contentView {
-            popoverWindow.appearance = window.appearance
-            popContent.appearance = window.appearance
-            popContent.needsDisplay = true
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            if let popRep = popContent.bitmapImageRepForCachingDisplay(in: popContent.bounds) {
-                popContent.cacheDisplay(in: popContent.bounds, to: popRep)
+        if let panelContent = panel.contentView {
+            let bounds = panelContent.bounds
+            let scale: CGFloat = 2
+            if let panelRep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: max(1, Int(ceil(bounds.width * scale))),
+                pixelsHigh: max(1, Int(ceil(bounds.height * scale))),
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .calibratedRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) {
+                panelRep.size = bounds.size
+                NSGraphicsContext.saveGraphicsState()
+                if let ctx = NSGraphicsContext(bitmapImageRep: panelRep) {
+                    NSGraphicsContext.current = ctx
+                    NSColor.clear.setFill()
+                    bounds.fill()
+                    panelContent.displayIgnoringOpacity(bounds, in: ctx)
+                }
+                NSGraphicsContext.restoreGraphicsState()
                 let contentOrigin = window.contentRect(forFrameRect: wf).origin
-                let popScreenOrigin = popoverWindow.convertToScreen(popContent.convert(popContent.bounds, to: nil)).origin
+                let panelScreenOrigin = panel.convertToScreen(panelContent.convert(bounds, to: nil)).origin
                 let dest = NSRect(
-                    x: popScreenOrigin.x - contentOrigin.x,
-                    y: popScreenOrigin.y - contentOrigin.y,
-                    width: popContent.bounds.width,
-                    height: popContent.bounds.height
+                    x: panelScreenOrigin.x - contentOrigin.x,
+                    y: panelScreenOrigin.y - contentOrigin.y,
+                    width: bounds.width,
+                    height: bounds.height
                 )
-                NSGraphicsContext.saveGraphicsState()
-                let path = NSBezierPath(roundedRect: dest, xRadius: 12, yRadius: 12)
-                let shadow = NSShadow()
-                shadow.shadowColor = NSColor.black.withAlphaComponent(dark ? 0.45 : 0.16)
-                shadow.shadowBlurRadius = 18
-                shadow.shadowOffset = NSSize(width: 0, height: -6)
-                shadow.set()
-                (dark ? NSColor(srgbRed: 0.169, green: 0.169, blue: 0.180, alpha: 1) : NSColor.white).setFill()
-                path.fill()
-                NSGraphicsContext.restoreGraphicsState()
-                NSGraphicsContext.saveGraphicsState()
-                path.addClip()
-                popRep.draw(in: dest)
-                NSGraphicsContext.restoreGraphicsState()
-                (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.12)).setStroke()
-                path.lineWidth = 0.75
-                path.stroke()
+                panelRep.draw(in: dest, from: .zero, operation: .sourceOver, fraction: 1.0,
+                              respectFlipped: false, hints: nil)
             }
         }
         canvas.unlockFocus()
@@ -104,40 +134,98 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
            let rep = NSBitmapImageRep(data: tiff),
            let png = rep.representation(using: .png, properties: [:]) {
             try png.write(to: evidenceDir.appendingPathComponent(filename))
+            XCTAssertGreaterThan(png.count, 1_000, "\(filename) looks empty")
         }
     }
 
-    private func captureCard<V: View>(_ view: V, dark: Bool, filename: String) throws {
-        let host = NSHostingView(rootView: view)
-        let fitting = host.fittingSize
-        let size = CGSize(width: ceil(fitting.width), height: ceil(fitting.height))
-        host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.contentView = host
-        defer { window.orderOut(nil) }
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-        try png.write(to: evidenceDir.appendingPathComponent(filename))
-        XCTAssertGreaterThan(png.count, 1_000)
-    }
-
-    func testVisualEvidenceShots() throws {
+    func testClickingProgressBarAreaOpensAndTogglesHoverPopoverWithoutTooltip() throws {
         _ = NSApplication.shared
-        let (usage, backup, spent) = try multiAccountUsage()
+        let usage = try sampleUsage()
         let plan = FooterPlanUsage(
             usage: usage,
             model: "gemini-4-neon",
-            account: PlanUsageAccount(label: "work@example.com", note: "Automatic — moves to another account when this one hits its limit"),
+            account: PlanUsageAccount(label: "work@example.com", note: nil),
+            resetConsole: nil
+        )
+        let host = NSHostingView(rootView: PlanUsageIndicator(plan: plan))
+        let fitting = host.fittingSize
+        XCTAssertGreaterThanOrEqual(fitting.height, 24,
+                                    "macOS PlanUsageIndicator pill should be at least 24pt tall (got \(fitting.height))")
+        XCTAssertGreaterThanOrEqual(fitting.width, 50,
+                                    "macOS PlanUsageIndicator pill should include bar, reading, and horizontal padding")
+
+        let winSize = CGSize(width: 420, height: 480)
+        let root = VStack {
+            Spacer()
+            HStack {
+                Spacer()
+                PlanUsageIndicator(plan: plan)
+                Spacer()
+            }
+            .padding(.bottom, 20)
+        }
+        .frame(width: winSize.width, height: winSize.height)
+
+        let windowHost = NSHostingView(rootView: root)
+        windowHost.frame = NSRect(origin: .zero, size: winSize)
+        let window = NSWindow(
+            contentRect: NSRect(x: 200, y: 200, width: winSize.width, height: winSize.height),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = windowHost
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            OrbitHoverPopoverController.shared.dismiss()
+            window.orderOut(nil)
+        }
+        windowHost.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        // Hover-open directly via the anchor ID, verifying no OrbitTooltip is shown and panel is non-activating.
+        let anchors = findAnchorViews(in: windowHost)
+        XCTAssertEqual(anchors.count, 1, "PlanUsageIndicator should register one OrbitHoverPopoverAnchorView")
+        let planAnchor = try XCTUnwrap(anchors.first)
+
+        let placement = OrbitHoverPopoverController.shared.showImmediately(id: planAnchor.popoverID, pinned: false, animated: false)
+        XCTAssertNotNil(placement)
+        XCTAssertNotNil(OrbitHoverPopoverController.shared.activePanel, "Hovering opens the floating popover panel")
+        XCTAssertFalse(OrbitHoverPopoverController.shared.pinned, "Hover-opened popover starts unpinned")
+        XCTAssertNil(OrbitTooltipController.shared.activePanel, "No redundant OrbitTooltip should appear")
+
+        // Clicking on the vertical padding below the 4pt bar while open from hover pins it instead of closing it.
+        let barOffsetPoint = NSPoint(x: winSize.width / 2 - 14, y: 24)
+        try sendClick(in: window, at: barOffsetPoint)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        XCTAssertNotNil(OrbitHoverPopoverController.shared.activePanel, "Clicking a hover-opened popover pins it open")
+        XCTAssertTrue(OrbitHoverPopoverController.shared.pinned)
+
+        // Clicking a second time toggles the pinned popover closed.
+        try sendClick(in: window, at: barOffsetPoint)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        XCTAssertNil(OrbitHoverPopoverController.shared.activePanel, "Clicking a pinned popover closes it")
+
+        // Clicking from closed opens it pinned immediately.
+        try sendClick(in: window, at: barOffsetPoint)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        XCTAssertNotNil(OrbitHoverPopoverController.shared.activePanel, "Clicking the bar area from closed opens the popover")
+        XCTAssertTrue(OrbitHoverPopoverController.shared.pinned)
+    }
+
+    func testVisualHoverPopoverShotsLightAndDark() throws {
+        _ = NSApplication.shared
+        let usage = try sampleUsage()
+        let plan = FooterPlanUsage(
+            usage: usage,
+            model: "gemini-4-neon",
+            account: PlanUsageAccount(label: "work@example.com",
+                                      note: "Automatic — moves to another account when this one hits its limit"),
             resetConsole: nil
         )
         let winSize = CGSize(width: 560, height: 500)
 
-        // 1. Live composer footer + clicked Plan usage popover (Light & Dark)
         for dark in [false, true] {
             let scene = VStack(spacing: 0) {
                 Spacer()
@@ -162,21 +250,14 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
                             .font(.orbitListSubtitle)
                             .lineLimit(1)
                         PlanUsageIndicator(plan: plan)
-                        HStack(spacing: 5) {
-                            Circle()
-                                .stroke(OrbitTokens.Palette.borderSubtle, lineWidth: 2.5)
-                                .overlay(
-                                    Circle()
-                                        .trim(from: 0, to: 0.12)
-                                        .stroke(OrbitTokens.Palette.brand, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                                        .rotationEffect(.degrees(-90))
-                                )
-                                .frame(width: 14, height: 14)
-                            Text("12%")
-                                .font(.orbitMeta)
-                                .monospacedDigit()
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                        }
+                        ContextWindowIndicator(
+                            tokens: 312_000,
+                            reportedWindow: 1_000_000,
+                            model: "gemini-4-neon",
+                            provider: "antigravity",
+                            modelCatalog: nil,
+                            configured: []
+                        )
                         Image(systemName: "arrow.up")
                             .font(.orbitSendGlyph)
                             .foregroundStyle(.white)
@@ -209,143 +290,45 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
-            defer { window.orderOut(nil) }
+            defer {
+                OrbitHoverPopoverController.shared.dismiss()
+                window.orderOut(nil)
+            }
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
-            // Click the Plan usage progress bar pill (x ≈ 402, y ≈ 44 in the bottom toolbar)
-            try sendClick(in: window, at: NSPoint(x: 396, y: 44))
-            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
-            let popWindow = try XCTUnwrap(window.childWindows?.first(where: { $0.isVisible }),
-                                          "Clicking the Plan usage bar in the composer footer should open the popover")
-            try compositePopoverShot(
+            let anchors = findAnchorViews(in: host).sorted {
+                $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX
+            }
+            XCTAssertEqual(anchors.count, 2, "Expected both PlanUsageIndicator and ContextWindowIndicator hover anchors")
+
+            // 1. Hover-open Plan usage popover
+            OrbitHoverPopoverController.shared.showImmediately(id: anchors[0].popoverID, pinned: false, animated: false)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            let planPanel = try XCTUnwrap(OrbitHoverPopoverController.shared.activePanel)
+            try compositeHoverPopoverShot(
                 window: window,
                 host: host,
-                popoverWindow: popWindow,
+                panel: planPanel,
                 winSize: winSize,
-                dark: dark,
-                filename: dark ? "plan-usage-live-dark.png" : "plan-usage-live-light.png"
+                filename: dark ? "plan-usage-hover-dark.png" : "plan-usage-hover-light.png"
             )
-        }
 
-        // 2. Multi-account Plan usage popover body (Light & Dark)
-        for dark in [false, true] {
-            let popCard = VStack(alignment: .leading, spacing: 14) {
-                Text("Plan usage")
-                    .font(.orbitListTitle.weight(.semibold))
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                PlanUsageAccountRow(
-                    account: PlanUsageAccount(label: "work@example.com",
-                                              note: "Automatic — moves to another account when this one hits its limit"),
-                    compact: true
-                )
-                PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider, compact: true)
-                PlanUsageOtherAccountsSection(
-                    accounts: [
-                        PlanUsageOtherAccount(id: "backup", label: "backup@example.com", usage: backup, signedOut: false),
-                        PlanUsageOtherAccount(id: "team", label: "team@example.com", usage: spent, signedOut: false),
-                        PlanUsageOtherAccount(id: "old", label: "personal@example.com", usage: nil, signedOut: true),
-                    ],
-                    canSwitch: true,
-                    switchingID: nil,
-                    onSwitch: { _ in },
-                    onSignIn: {}
+            // 2. Hover-open Context window popover (in Dark mode, matching the user's screenshot)
+            if dark {
+                OrbitHoverPopoverController.shared.showImmediately(id: anchors[1].popoverID, pinned: false, animated: false)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                let ctxPanel = try XCTUnwrap(OrbitHoverPopoverController.shared.activePanel)
+                try compositeHoverPopoverShot(
+                    window: window,
+                    host: host,
+                    panel: ctxPanel,
+                    winSize: winSize,
+                    filename: "context-hover-dark.png"
                 )
             }
-            .padding(14)
-            .frame(width: 320)
-            .background(OrbitTokens.Palette.bgRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 0.75))
-            .shadow(color: .black.opacity(dark ? 0.45 : 0.14), radius: 16, y: 8)
-            .padding(24)
-            .background(OrbitTokens.Palette.canvas)
-
-            try captureCard(popCard, dark: dark,
-                            filename: dark ? "plan-usage-multi-dark.png" : "plan-usage-multi-light.png")
+            OrbitHoverPopoverController.shared.dismiss()
         }
-    }
-
-    private func sendClick(in window: NSWindow, at windowPoint: NSPoint) throws {
-        let down = try XCTUnwrap(NSEvent.mouseEvent(
-            with: .leftMouseDown,
-            location: windowPoint,
-            modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber,
-            context: nil,
-            eventNumber: 1,
-            clickCount: 1,
-            pressure: 1.0
-        ))
-        let up = try XCTUnwrap(NSEvent.mouseEvent(
-            with: .leftMouseUp,
-            location: windowPoint,
-            modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime + 0.02,
-            windowNumber: window.windowNumber,
-            context: nil,
-            eventNumber: 2,
-            clickCount: 1,
-            pressure: 0.0
-        ))
-        window.sendEvent(down)
-        window.sendEvent(up)
-    }
-
-    func testClickingProgressBarAreaOpensPlanUsagePopover() throws {
-        _ = NSApplication.shared
-        let usage = try sampleUsage()
-        let plan = FooterPlanUsage(
-            usage: usage,
-            model: "gemini-4-neon",
-            account: PlanUsageAccount(label: "work@example.com", note: nil),
-            resetConsole: nil
-        )
-        let host = NSHostingView(rootView: PlanUsageIndicator(plan: plan))
-        let fitting = host.fittingSize
-        XCTAssertGreaterThanOrEqual(fitting.height, 24,
-                                    "macOS PlanUsageIndicator pill should be at least 24pt tall (got \(fitting.height))")
-        XCTAssertGreaterThanOrEqual(fitting.width, 50,
-                                    "macOS PlanUsageIndicator pill should include bar, reading, and horizontal padding")
-
-        let winSize = CGSize(width: 420, height: 340)
-        let root = VStack {
-            Spacer()
-            HStack {
-                Spacer()
-                PlanUsageIndicator(plan: plan)
-                Spacer()
-            }
-            .padding(.bottom, 20)
-        }
-        .frame(width: winSize.width, height: winSize.height)
-
-        let windowHost = NSHostingView(rootView: root)
-        windowHost.frame = NSRect(origin: .zero, size: winSize)
-        let window = NSWindow(
-            contentRect: NSRect(x: 200, y: 200, width: winSize.width, height: winSize.height),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.contentView = windowHost
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil) }
-        windowHost.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-
-        // Locate the pill's center-bottom near y = 20 + 12 = 32pt in AppKit window coordinates
-        // (left side of the pill is over the 4pt progress bar, and y = 24 is in the empty area
-        // below the 4pt bar where clicks previously dropped without .contentShape).
-        let barOffsetPoint = NSPoint(x: winSize.width / 2 - 14, y: 24)
-        try sendClick(in: window, at: barOffsetPoint)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-
-        let popoverWindow = window.childWindows?.first(where: { $0.isVisible })
-        XCTAssertNotNil(popoverWindow,
-                        "Clicking the progress bar area (including vertical pill padding) should open the Plan usage popover")
     }
 
     func testOtherAccountsSectionMeasuresCompactly() throws {

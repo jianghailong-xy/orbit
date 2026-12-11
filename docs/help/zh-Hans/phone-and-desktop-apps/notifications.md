@@ -32,6 +32,6 @@ Agent 常常在你不在时完成，或者卡在一个问题上。通知会告�
 
 - 检查手机的专注模式或勿扰设置，以及系统设置中是否允许 Orbit 的通知。
 - 检查上面的两个开关。两个都关闭时，只有总是发送的那些类型会到达。
-- 到请求等待的地方看看：会话列表中会话那一行显示琥珀色圆点和它要什么；要批准的终端在 **Settings → Machines** 下对应机器的页面中；需要你的定时运行在 [Scheduled](orbit:/scheduled) 页面。
+- 到请求等待的地方看看：会话列表中会话那一行显示琥珀色圆点和它要什么；需要你的定时运行在 [Scheduled](orbit:/scheduled) 页面。
 
 完整指南：[找到需要你处理的事](orbit:/help/projects-and-tasks/find-what-needs-you)。

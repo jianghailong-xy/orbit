@@ -299,15 +299,15 @@ func isAuthError(s string) bool {
 }
 
 // claudeFailureRules is Claude Code's table (§5.3), first match wins; each row's recorded sample is in
-// claude_failure_test.go. Claude Code says all of these itself, as the turn's whole reply, so the Text is the
-// reply as it is.
+// claude_failure_test.go. Most rows keep the reply as it is; "Not logged in" prefixes "Failed to authenticate: "
+// so older servers and clients still read it as a sign-in failure.
 //   - a spent window opens with "You've hit your … limit" (USAGE_LIMIT_ERROR_MARKERS);
 //   - "Failed to authenticate" wraps a refused credential, and also a failure of the connection — Cloudflare's
 //     block page, a dropped socket — which says nothing of the account (isConnectionFailure): those two come
 //     first, and claudeTurnFailureOf keeps the carve-out whatever the table says.
 //
 // Not mapped: an overloaded API error (no sample of Claude Code's own words for one is recorded here; the
-// shapes in the repository are a fake model's), "Not logged in · Please run /login" (no recorded turn).
+// shapes in the repository are a fake model's).
 var claudeFailureRules = []failureRule{
 	{Prefix: "You've hit your session limit", Kind: failureUsageLimit},
 	{Prefix: "You've hit your 5-hour limit", Kind: failureUsageLimit},
@@ -320,6 +320,12 @@ var claudeFailureRules = []failureRule{
 	{Prefix: "Failed to authenticate", AndContains: "ECONNRESET", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", AndContains: "Attention Required! | Cloudflare", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", Kind: failureCredentialRefused},
+	// Claude Code's signed-out reply ("Not logged in · Please run /login"): classified directly so account health
+	// blocks the signed-out login without relying on legacy text fallback, and worded with the "Failed to
+	// authenticate" prefix so older servers and clients still show the sign-in prompt.
+	{Prefix: "Not logged in", Kind: failureCredentialRefused, Text: func(said string) string {
+		return "Failed to authenticate: " + said
+	}},
 }
 
 // claudeTurnFailureOf is what a failed Claude turn failed with: the first of texts (its result, its last reply)

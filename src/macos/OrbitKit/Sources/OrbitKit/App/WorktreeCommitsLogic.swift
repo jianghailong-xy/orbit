@@ -23,6 +23,42 @@ public extension WorktreeBarLogic {
         }
     }
 
+    /// Hover explanation for a runner-made commit tag; nil for the agent's own commit. Web parity:
+    /// `savedByLabel(savedBy).title`.
+    static func savedByTitle(_ savedBy: String?) -> String? {
+        switch savedBy {
+        case nil, "": return nil
+        case "commit-button":
+            return "Orbit committed this when Commit was pressed; the message is generated from the diff."
+        case "checkpoint":
+            return "A checkpoint Orbit saved while the session was parked; it is undone when the session resumes."
+        default:
+            return "Work left uncommitted when the session ended, saved by Orbit; the message is generated from the diff."
+        }
+    }
+
+    /// Hover tooltip for a commit row in the expanded commit list: subject, then body when present
+    /// (web parity: `CommitRow` tooltip).
+    static func commitRowTooltip(_ commit: BranchCommit) -> String {
+        let subject = commit.subject.isEmpty ? "(no message)" : commit.subject
+        let body = commit.body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return body.isEmpty ? subject : "\(subject)\n\n\(body)"
+    }
+
+    /// Whether the macOS worktree bar expands inline to its commit list instead of jumping straight
+    /// to the review sheet: true whenever the runner reports `branchCommits` (non-nil) and there is
+    /// either a commit or a changed file to inspect (web parity: `SessionOutputs` `commits` check).
+    static func canExpandCommits(commits: [BranchCommit]?, fileCount: Int) -> Bool {
+        guard let commits else { return false }
+        return !commits.isEmpty || fileCount > 0
+    }
+
+    /// Whether the expanded commit list shows the leading "Uncommitted changes" row (web parity:
+    /// `CommitList` `dirty || commits.length === 0`).
+    static func shouldShowPendingRow(commits: [BranchCommit], worktreeDirty: Bool) -> Bool {
+        worktreeDirty || commits.isEmpty
+    }
+
     enum DiffTab: String, Hashable, Sendable { case commits, allChanges }
 
     /// Which tab the sheet opens on from the bar, or nil when it has no tabs: a runner too old to report

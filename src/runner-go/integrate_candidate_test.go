@@ -389,11 +389,13 @@ func TestIdleOutputKillResetByOutputUntilHardCeiling(t *testing.T) {
 			PlanStepID:         "step-chatty-ok",
 			ShellStep: &IntegrationShellStepSpec{
 				Name:    "periodic output",
-				Command: "for i in 1 2 3 4 5; do echo tick-$i; sleep 0.08; done",
+				Command: "for i in $(seq 1 15); do echo tick-$i; sleep 0.2; done",
 			},
-			scratchRoot:       t.TempDir(),
-			idleOutputTimeout: 200 * time.Millisecond,
-			hardWallCeiling:   5 * time.Second,
+			scratchRoot: t.TempDir(),
+			// The idle window starts before `bash -l` does, and a loaded CI machine can take a few
+			// hundred milliseconds to reach the first echo; ~3 s of ticks still outlasts the window.
+			idleOutputTimeout: time.Second,
+			hardWallCeiling:   15 * time.Second,
 		}
 		res := runIntegrationJob(cmd, silent)
 		if res.State != "READY" {

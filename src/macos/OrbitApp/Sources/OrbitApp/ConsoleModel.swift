@@ -1494,7 +1494,7 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
         if var reducer {
             reducer.reopenUnsettledOlderEdge()
             self.reducer = reducer
@@ -1537,7 +1537,7 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
         self.agentName = agent?.name
         // What this workspace last ran on: the engine as well as the credential — a DeepSeek key it ran
         // on DeepSeek Harness opens on Harness, not on the key's own Claude Code.
@@ -2363,6 +2363,9 @@ final class ConsoleModel {
     private(set) var recordRequest: ScrollRequest?
     /// The row of the record a link opened, marked for a moment once the transcript has scrolled to it.
     private(set) var highlightedRowID: String?
+    /// True when `highlightedRowID` was triggered by an in-session find jump (warm amber flash)
+    /// rather than a record deep link (brand tint).
+    private(set) var highlightIsFind = false
     private var highlightGeneration = 0
 
     /// Open this console at one record of its session — a link that named it. Held until the stream
@@ -2448,6 +2451,7 @@ final class ConsoleModel {
     private func markRecord(_ anchor: TranscriptAnchor, page: [RunEvent]) {
         let state = reducer.state
         guard let itemID = TranscriptRecordAnchor.itemID(for: anchor, page: page, in: state.items) else { return }
+        highlightIsFind = false
         revealedItemID = itemID
         let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
@@ -2455,6 +2459,43 @@ final class ConsoleModel {
         scrollTick += 1
         recordRequest = ScrollRequest(rowID: TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID,
                                       tick: scrollTick)
+    }
+
+    /// Search this session's entire persisted history on the server (`GET /sessions/:id/events/search`).
+    func searchEvents(query: String) async throws -> EventSearchResponse {
+        guard !sessionID.isEmpty else { return EventSearchResponse(q: query, total: 0, hits: []) }
+        return try await api.searchSessionEvents(sessionID: sessionID, q: query, limit: SessionFindLogic.searchLimit)
+    }
+
+    /// Jump to an event by its durable `seq` (in-session find): pages older (or newer, when detached)
+    /// until `seq` sits inside the loaded window, opens any folded row containing it, scrolls to it,
+    /// and flashes the row. Returns the target row id so the find UI can paint the current highlight.
+    @discardableResult
+    func jumpToSeq(_ seq: Int) async -> String? {
+        guard !sessionID.isEmpty else { return nil }
+        for _ in 0..<SessionFindLogic.maxLoadPages {
+            guard let oldest = reducer.state.oldestSeq, seq < oldest, reducer.state.hasMoreOlder else { break }
+            let before = oldest
+            await loadOlder()
+            if reducer.state.oldestSeq == before { break }
+        }
+        for _ in 0..<SessionFindLogic.maxLoadPages {
+            guard detached, seq > reducer.state.maxSeq else { break }
+            let before = reducer.state.maxSeq
+            await loadNewer()
+            if reducer.state.maxSeq == before { break }
+        }
+        let current = reducer.state
+        guard let itemID = TranscriptRecordAnchor.itemID(forSeq: seq, in: current.items) else { return nil }
+        highlightIsFind = true
+        revealedItemID = itemID
+        let rows = TranscriptRows.build(state: current, statusCards: localStatusCards, canPageOlder: false,
+                                        showWorkingIndicator: false, decisionCards: decisionCards,
+                                        conversationCreatedAt: conversationCreatedAt)
+        let rowID = TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID
+        scrollTick += 1
+        recordRequest = ScrollRequest(rowID: rowID, tick: scrollTick)
+        return rowID
     }
 
     /// Scroll the transcript to an Agent's block, from the session's list of Agents: its own row, or the
@@ -3036,24 +3077,36 @@ final class ConsoleModel {
     private func adoptPermissionMode(_ session: Session) {
         if !permissionModeUpdating, !permissionModeWasEdited,
            (session.updatedAt ?? "") >= (permissionIntentUpdatedAt ?? "") {
-            permissionMode = AgentDefaults.resolvePermissionMode(
+            let resolvedMode = AgentDefaults.resolvePermissionMode(
                 session: session.permissionMode, accountDefault: accountDefaultPermissionMode())
-            permissionIntentUpdatedAt = session.updatedAt
-            if let baseline = syncedConfig {
+            if permissionMode != resolvedMode { permissionMode = resolvedMode }
+            if permissionIntentUpdatedAt != session.updatedAt { permissionIntentUpdatedAt = session.updatedAt }
+            if let baseline = syncedConfig, baseline.permissionMode != permissionMode.rawValue {
                 syncedConfig = (baseline.model, permissionMode.rawValue, baseline.effort, baseline.fastMode)
             }
         }
-        if let source = session.runSource { isScheduleRun = source == "SCHEDULE" }
+        if let source = session.runSource {
+            let schedule = source == "SCHEDULE"
+            if isScheduleRun != schedule { isScheduleRun = schedule }
+        }
         // A list refresh may arrive before the detail refresh, or finish after a newer one.
         guard (session.actualPermissionModeAt ?? "") >= (actualPermissionModeAt ?? "") else { return }
         let changed = session.actualPermissionModeAt != actualPermissionModeAt
-        actualPermissionMode = session.actualPermissionMode
-        actualPermissionModeAt = session.actualPermissionModeAt
+        if actualPermissionMode != session.actualPermissionMode {
+            actualPermissionMode = session.actualPermissionMode
+        }
+        if actualPermissionModeAt != session.actualPermissionModeAt {
+            actualPermissionModeAt = session.actualPermissionModeAt
+        }
         if let changes = session.permissionModeChanges {
             // The detail's (the list carries no changes, and no refusal either).
-            detailModeRefusal = session.permissionModeCorrectionRefusal
+            if detailModeRefusal != session.permissionModeCorrectionRefusal {
+                detailModeRefusal = session.permissionModeCorrectionRefusal
+            }
             modeHistory = modeHistory.adopt(changes, hasMore: session.permissionModeChangesHasMore == true)
-            permissionModeChanges = modeHistory.changes
+            if permissionModeChanges != modeHistory.changes {
+                permissionModeChanges = modeHistory.changes
+            }
             loadOlderPermissionModesIfNeeded()
         } else if changed {
             Task { [weak self] in await self?.refreshPermissionMode() }
@@ -3091,7 +3144,7 @@ final class ConsoleModel {
     func adoptServerSnapshot(_ session: Session?) {
         guard let session, session.id == sessionID else { return }
         adoptPermissionMode(session)
-        conversationCreatedAt = session.createdAt
+        if conversationCreatedAt != session.createdAt { conversationCreatedAt = session.createdAt }
         // A list row carries no flag, so only the detail moves this; it never goes back to false.
         if let agent = session.agent, agent.cloneState != nil {
             cloneWorkspace = agent
@@ -3101,18 +3154,24 @@ final class ConsoleModel {
             madeWorkspace = session.agent
             madeWorkspaceReadAt = Date()
         }
-        serverStatus = session.effectiveRunStatus
-        serverReleased = session.released
-        sessionError = session.error
-        if CursorRuntime.conversationStarted(session) { conversationStarted = true }
-        sessionSourceState = session.sourceState
-        sessionSourceRefusalCode = session.sourceRefusalCode
-        sessionSourceRefusalDetail = session.sourceRefusalDetail
+        if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
+        if serverReleased != session.released { serverReleased = session.released }
+        if sessionError != session.error { sessionError = session.error }
+        if !conversationStarted, CursorRuntime.conversationStarted(session) { conversationStarted = true }
+        if sessionSourceState != session.sourceState { sessionSourceState = session.sourceState }
+        if sessionSourceRefusalCode != session.sourceRefusalCode {
+            sessionSourceRefusalCode = session.sourceRefusalCode
+        }
+        if sessionSourceRefusalDetail != session.sourceRefusalDetail {
+            sessionSourceRefusalDetail = session.sourceRefusalDetail
+        }
         // Only the detail read carries it, and a fork never changes (SR12): a list row's absence
         // is not taken as its end.
-        if let fork = session.forkSource { sessionForkSource = fork }
-        if let keys = session.agent?.antigravityKeyAvailableByRunner { workspaceAntigravityKeys = keys }
-        serverCapabilities = session.capabilities
+        if let fork = session.forkSource, sessionForkSource != fork { sessionForkSource = fork }
+        if let keys = session.agent?.antigravityKeyAvailableByRunner, workspaceAntigravityKeys != keys {
+            workspaceAntigravityKeys = keys
+        }
+        if serverCapabilities != session.capabilities { serverCapabilities = session.capabilities }
         // What this row says it is waiting on the owner for moves before any card here does: a
         // coordinator asking to start its project lands on its row as a count (`waitingKind`
         // START_REQUEST), and the card that asks it is drawn from the read this kicks.
@@ -3123,7 +3182,7 @@ final class ConsoleModel {
         // it back (the owner's iOS report, 2026-11-25). A record without the count keeps what the
         // last row said.
         let carriesWaiting = session.pendingApprovals != nil
-        if carriesWaiting { sessionWaitingKind = session.waitingKind }
+        if carriesWaiting, sessionWaitingKind != session.waitingKind { sessionWaitingKind = session.waitingKind }
         let waiting = carriesWaiting
             ? "\(session.pendingApprovals ?? 0)|\(session.waitingKind?.rawValue ?? "")"
             : waitingSignal ?? "0|"
@@ -6803,6 +6862,15 @@ final class ConsoleModel {
     /// (`OwnerAnswerLineView`), instead of its line.
     var answeredQuestions: [String: ProjectClosedQuestion] {
         CoordinatorQuestions.held(drawn: decisionCards, read: openItems)
+    }
+
+    /// The project's recorded start confirmation (`startedWith != nil`), handed down to
+    /// `ProjectStartedCardView` so the start turn folds `What this confirmed · N criteria` inline.
+    var startConfirmation: StartConfirmationContext? {
+        guard let projectID,
+              let confirmed = acceptanceConfirmation?.confirmation,
+              confirmed.startedWith != nil else { return nil }
+        return StartConfirmationContext(projectId: projectID, confirmation: confirmed)
     }
 
     /// The words the turn of this conversation that handed one question's answer to its coordinator

@@ -416,6 +416,9 @@ struct ProjectDetailView: View {
     @State private var confirmingStatus: ProjectStatus?
     @State private var confirmingDelete = false
     @State private var confirmingReplace = false
+    #if os(iOS)
+    @State private var showingCoordinatorMenu = false
+    #endif
     /// Change workspace's pick, while its confirmation is up: the row, and the `move-targets` answer
     /// it was read from (nil when there is no conversation to bring).
     @State private var changingTo: CoordinatorChangePick?
@@ -936,6 +939,69 @@ struct ProjectDetailView: View {
             .disabled(store.busy || changeMoving)
             .accessibilityIdentifier("coordinator-workspace-row")
         }
+    }
+
+    /// The iOS coordinator options popover: system `Menu` caps its width to ~220pt on iPhone, which
+    /// wraps "Change workspace…" and truncates the consequence note under "Start a new coordinator".
+    /// A 296pt `.popover` with `.presentationCompactAdaptation(.popover)` (the same pattern
+    /// `ComposerView.modeMenuPopover` uses) keeps native iOS glass chrome with single-line titles
+    /// and the full note.
+    private func iosCoordinatorMenuPopover(_ store: ProjectDetailModel, finished: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                showingCoordinatorMenu = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    pageSheet = .coordinatorChange
+                }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 11) {
+                    Image(systemName: "folder")
+                        .frame(width: 20)
+                    Text(CoordinatorChangeCopy.button)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Divider().padding(.leading, 16)
+
+            Button {
+                showingCoordinatorMenu = false
+                if finished {
+                    replaceCoordinator(store)
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        confirmingReplace = true
+                    }
+                }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 11) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(ProjectPage.startNewCoordinator)
+                            .lineLimit(1)
+                        Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
+                            .font(.orbitLabel)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(width: 296)
+        .fixedSize(horizontal: false, vertical: true)
     }
     #endif
 
@@ -1740,26 +1806,18 @@ struct ProjectDetailView: View {
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
 
-                            Menu {
-                                Button {
-                                    pageSheet = .coordinatorChange
-                                } label: {
-                                    Label(CoordinatorChangeCopy.button, systemImage: "folder")
-                                }
-                                Button {
-                                    if finished { replaceCoordinator(store) } else { confirmingReplace = true }
-                                } label: {
-                                    Text(ProjectPage.startNewCoordinator)
-                                    Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
-                                    Image(systemName: "arrow.triangle.2.circlepath")
-                                }
+                            Button {
+                                showingCoordinatorMenu = true
                             } label: {
                                 Image(systemName: "ellipsis")
                                     .frame(minWidth: 22, minHeight: 22)
                             }
-                            .menuStyle(.button)
                             .buttonStyle(.bordered)
                             .controlSize(.large)
+                            .popover(isPresented: $showingCoordinatorMenu, arrowEdge: .bottom) {
+                                iosCoordinatorMenuPopover(store, finished: finished)
+                                    .presentationCompactAdaptation(.popover)
+                            }
                             .accessibilityLabel("Coordinator options")
                             .accessibilityIdentifier("coordinator-options-menu")
                         }

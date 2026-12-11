@@ -42,6 +42,9 @@ import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.LandingCandidateCopy
+import io.orbitd.android.core.landing.ProjectLandingCandidate
+import io.orbitd.android.core.landing.ProjectOpenItemLandings
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.directory.ProjectMergeCard
 import io.orbitd.android.text.LocalReaderResources
@@ -386,19 +389,38 @@ internal fun SessionCards(
     includeDone: Boolean = true,
     includeMerges: Boolean = false,
     env: SessionCardsEnv? = null,
+    awaitingLandingCandidate: ProjectLandingCandidate? = null,
+    showLandingApprovalReveal: Boolean = true,
+    onRevealLandingCandidate: ((String) -> Unit)? = null,
 ) {
     val answered = LocalAnsweredQuestions.current
+    val startConfirmations = LocalStartConfirmations.current
     val resolvedEnv = env ?: run {
         val (_, session) = cardSession() ?: return
-        val all = cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true }
+        val all = cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true || startConfirmations?.leftToItsTurn(it) == true }
         rememberSessionCardsEnv(cards, all)
     } ?: return
     val session = resolvedEnv.session
-    val drawn = tailCards ?: cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true }
+    val drawn = tailCards ?: cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true || startConfirmations?.leftToItsTurn(it) == true }
+    val awaitingCandidate = (awaitingLandingCandidate
+        ?: ProjectOpenItemLandings.awaitingLandingCandidate(session.snapshot?.standing?.get("openItems") as? JsonObject))
+        ?.takeIf { it.isAwaitingOwner }
     Column(Modifier.fillMaxWidth().testTag("interaction-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         drawn.forEach { card ->
             key(cards.handle, card.key, card.binding) {
                 SessionCardItem(card, cards, resolvedEnv, open, discuss)
+            }
+        }
+        if (showLandingApprovalReveal && awaitingCandidate != null) {
+            key("landing-approval:${awaitingCandidate.id}") {
+                LandingApprovalRevealCard(
+                    candidate = awaitingCandidate,
+                    modifier = Modifier.conversationCard(),
+                    onReveal = {
+                        onRevealLandingCandidate?.invoke(awaitingCandidate.id)
+                            ?: CardFocus.request(session.id, CardFocus.landing(awaitingCandidate.id))
+                    },
+                )
             }
         }
         if (includeDone) SessionDoneCardItem(cards, resolvedEnv, open)
@@ -408,6 +430,67 @@ internal fun SessionCards(
         }
         // A08-6: what this conversation created is the Tasks card above the composer (`SessionTasksCard`), with what its watches wait on,
         // and its background work is the Background row above the composer (`BackgroundTray`) — never dumped into the transcript as iOS doesn't.
+    }
+}
+
+/**
+ * Compact approval reveal surface in [SessionCards] for an `AWAITING_OWNER` Agent-First Landing
+ * candidate (Phase 2): tapping Review scrolls to or reveals the candidate card in the transcript.
+ */
+@Composable
+internal fun LandingApprovalRevealCard(
+    candidate: ProjectLandingCandidate,
+    onReveal: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tone = LocalOrbitColors.current.needsYou
+    val tag = "landing-approval:${candidate.id}"
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(tone.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .border(1.5.dp, tone, RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClick = onReveal)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = tone)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount),
+                Modifier.testTag("$tag:title"),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = listOfNotNull(
+                LandingCandidateCopy.awaitingYourApproval,
+                candidate.shortTreeSha?.let { LandingCandidateCopy.verifiedTree(it) },
+            ).joinToString(" · ")
+            Text(
+                subtitle,
+                Modifier.testTag("$tag:subtitle"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            "Review ›",
+            Modifier.testTag("$tag:review"),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = tone,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

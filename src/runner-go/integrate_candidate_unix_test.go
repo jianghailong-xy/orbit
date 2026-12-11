@@ -43,8 +43,9 @@ func TestIdleOutputKillStalledProcessGroup(t *testing.T) {
 				shellQuote(pidFile),
 			),
 		},
-		scratchRoot:       t.TempDir(),
-		idleOutputTimeout: 250 * time.Millisecond,
+		scratchRoot: t.TempDir(),
+		// Room for `bash -l` to reach its first echo on a loaded CI machine before the window closes.
+		idleOutputTimeout: 1500 * time.Millisecond,
 		hardWallCeiling:   10 * time.Second,
 	}
 
@@ -62,7 +63,7 @@ func TestIdleOutputKillStalledProcessGroup(t *testing.T) {
 		t.Fatalf("output tail missing pre-stall output: %q", res.Checks[0].OutputTail)
 	}
 	if elapsed > 5*time.Second {
-		t.Fatalf("idle kill took %s, expected ~250ms", elapsed)
+		t.Fatalf("idle kill took %s, expected ~1.5s", elapsed)
 	}
 
 	// Verify the spawned child process in the process group was killed (reaped ESRCH or zombie Z

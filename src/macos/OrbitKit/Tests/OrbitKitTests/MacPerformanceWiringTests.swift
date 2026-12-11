@@ -293,4 +293,75 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertFalse(menuBar.contains(".task { await control.refresh() }"),
                        "MenuBarContent must not trigger full log/server refresh on popover open")
     }
+
+    func testRound13NoBlockingHostNameGuardedSnapshotsAndTextCaches() throws {
+        let runnerControl = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/RunnerControl.swift")
+        XCTAssertFalse(runnerControl.contains("ProcessInfo.processInfo.hostName"),
+                       "RunnerControl.init must never call ProcessInfo.processInfo.hostName (triggers blocking NSHost reverse-DNS/mDNS hang on launch)")
+        XCTAssertFalse(runnerControl.contains("Host.current()"),
+                       "RunnerControl.init must avoid Host.current() on launch")
+        XCTAssertTrue(runnerControl.contains("gethostname(")
+                      && runnerControl.contains("SCDynamicStoreCopyComputerName("),
+                      "RunnerControl.init must read BSD hostname via gethostname(2) and computer name via SystemConfiguration")
+
+        let consoleModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertTrue(consoleModel.contains("if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }")
+                      && consoleModel.contains("if serverCapabilities != session.capabilities { serverCapabilities = session.capabilities }")
+                      && consoleModel.contains("if permissionMode != resolvedMode { permissionMode = resolvedMode }"),
+                      "ConsoleModel.adoptServerSnapshot and adoptPermissionMode must guard @Observable writes with != checks")
+
+        let link = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/LinkDetection.swift")
+        XCTAssertTrue(link.contains("guard mayContainScheme(attributed) else { return attributed }"),
+                      "LinkDetection.linkifying must short-circuit without String(attributed.characters) when no :// scheme exists")
+
+        let markdown = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
+        XCTAssertTrue(markdown.contains("orbitRenderBlockPreviousCache")
+                      && markdown.contains("markdownBlockPreviousCache")
+                      && markdown.contains("inlineMarkdownPreviousCache")
+                      && markdown.contains("InlineMarkdownAttributedCache"),
+                      "MarkdownView caches must use two-generation rotation and cache inlineMarkdownAttributed")
+
+        let selectable = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
+        XCTAssertTrue(selectable.contains("let attributed = seg.markdown ? inlineMarkdownAttributed(seg.text) : AttributedString(seg.text)"),
+                      "macOS SelectableText.append must reuse the cached inlineMarkdownAttributed parser")
+
+        let grouping = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/SessionProjectGrouping.swift")
+        XCTAssertTrue(grouping.contains("guard session.folderId != targetFolder else { return session }")
+                      && grouping.contains("let summaryByID = Dictionary("),
+                      "SessionProjectGrouping must skip no-op settingFolder copies and look up project summaries in O(1)")
+
+        let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        XCTAssertTrue(row.contains("let sessionStorageKey: String")
+                      && row.contains("let projectStorageKey: String?"),
+                      "MacSessionRowHighlight must pre-resolve PublicID storage keys at init")
+
+        let share = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ShareHandoff.swift")
+        XCTAssertTrue(share.contains("if launching {\n            Task.detached(priority: .utility)"),
+                      "noticeSharedItems(launching: true) must run App Group inbox sweep off the main thread")
+    }
+
+    func testRound14KeychainCacheLockNeverHeldAcrossIPCAndAppModelGuards() throws {
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private let cacheLock = NSLock()")
+                      && tokenStore.contains("private var tokenGenerations: [String: UInt64]")
+                      && tokenStore.contains("storeTokenLookupResult(key: key, generation: lookup.generation, status: status, value: value)")
+                      && tokenStore.contains("Self.ioQueue.async"),
+                      "KeychainTokenStore must keep cacheLock strictly around in-memory cache/generation state and never hold it across SecItemCopyMatching")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("@ObservationIgnored private var avatarImageKey: String?")
+                      && appModel.contains("if taskOverPageID != id { taskOverPageID = id }")
+                      && appModel.contains("token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) }"),
+                      "AppModel must keep avatarImageKey @ObservationIgnored, guard taskOverPageID writes, and read control-stream tokens via tokenAsync")
+
+        let controlStream = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Realtime/ControlStream.swift")
+        let eventStream = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Realtime/EventStream.swift")
+        XCTAssertTrue(controlStream.contains("if let t = await token()")
+                      && eventStream.contains("if let t = await token()"),
+                      "SSE stream transports must fetch auth tokens asynchronously so cooperative pool threads never block in SecItemCopyMatching")
+
+        let consoleModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertFalse(consoleModel.contains("URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })"),
+                       "ConsoleModel must pass tokenAsync to URLSessionEventStream instead of synchronous token(for:)")
+    }
 }

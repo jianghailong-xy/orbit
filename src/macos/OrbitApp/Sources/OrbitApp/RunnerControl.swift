@@ -1,5 +1,6 @@
 import Foundation
 import CFNetwork
+import SystemConfiguration
 import OrbitKit
 
 /// Manages this Mac's background Orbit connection — the native-only half. Reads ~/.orbit/config.json
@@ -56,8 +57,8 @@ final class RunnerControl {
         self.paths = RunnerEnvironment.paths(environment: ProcessInfo.processInfo.environment,
                                              userHome: NSHomeDirectory())
         self.uid = Int(getuid())
-        self.defaultRunnerName = LocalRunnerName.defaultName(localizedHostName: Host.current().localizedName)
-        let rawHost = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.defaultRunnerName = LocalRunnerName.defaultName(localizedHostName: Self.localComputerName())
+        let rawHost = Self.localHostName()
         self.hostName = rawHost.isEmpty ? self.defaultRunnerName : rawHost
         self.processorCount = max(1, ProcessInfo.processInfo.processorCount)
         // Read the local config up front (a tiny file read) so `hasLocalRunner` is correct on the
@@ -71,6 +72,23 @@ final class RunnerControl {
             from: installedPlist,
             serverURL: initialConfig?.serverUrl ?? baseURL.absoluteString
         )
+    }
+
+    /// Reads the user-visible Computer Name from SystemConfiguration without instantiating
+    /// `NSHost.currentHost` (which can trigger blocking reverse DNS / mDNS lookups on launch).
+    private static func localComputerName() -> String? {
+        SCDynamicStoreCopyComputerName(nil, nil) as String?
+    }
+
+    /// Reads the kernel's BSD hostname via `gethostname(2)` without DNS or mDNS.
+    /// Avoids Foundation's `NSHost`-backed hostname lookup, which invokes
+    /// `-[NSHost blockingResolveUntil:]` and can stall the main thread for ~38s on startup.
+    private static func localHostName() -> String {
+        var buffer = [CChar](repeating: 0, count: 256)
+        guard gethostname(&buffer, buffer.count - 1) == 0 else { return "" }
+        buffer[buffer.count - 1] = 0
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var hasLocalRunner: Bool { config != nil }

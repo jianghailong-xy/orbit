@@ -68,7 +68,7 @@ private struct WorkflowStateGlyph: View {
     let state: WorkflowBlock.State
     var body: some View {
         switch state {
-        case .running: ProgressView().controlSize(.small)
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .done: Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
         case .failed: Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
         case .stopped: Image(systemName: "stop.fill").font(.orbitMeta).foregroundStyle(.red)
@@ -184,7 +184,7 @@ private struct WorkflowCallRow: View {
             Spacer(minLength: 4)
             switch call.state {
             case .queued: Text("Queued").font(.orbitMeta).foregroundStyle(.secondary)
-            case .running: ProgressView().controlSize(.small)
+            case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
             case .done: Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
             case .failed: Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
             }
