@@ -590,6 +590,8 @@ services:
     container_name: orbit-link-gateway
     restart: unless-stopped
     logging: *logging
+    # Bounds memory on zero-swap hosts and lets link-gateway's memlimit.go derive GOMEMLIMIT (90% of cgroup allowance).
+    mem_limit: 512m
     # /dev/null, an empty file, leaves its environment as below. Set, deploy/runner-link/behind-web-gateway.env.
     env_file: ["${RUNNER_LINK_ENV_FILE:-/dev/null}"]
     # Room to drain before Docker stops it: runners are told to reconnect within LINK_DRAIN_RECONNECT_MAX (30s) and given
@@ -651,6 +653,8 @@ services:
     container_name: orbit-nats
     restart: unless-stopped
     logging: *logging
+    # Bounds memory on zero-swap hosts (steady state is ~26 MiB) and lets NATS 2.15 size its soft GC limit from cgroup.
+    mem_limit: 256m
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
