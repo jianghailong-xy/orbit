@@ -103,7 +103,6 @@ async function patchMachine(tx: Prisma.TransactionClient, pool: Pool, machineId:
 }
 
 async function reorderMachines(tx: Prisma.TransactionClient, pool: Pool, ids: string[]) {
-  requireMultiMachine();
   const requested = new Set(ids);
   if (requested.size !== ids.length || ids.length !== pool.machines.length || pool.machines.some(m => !requested.has(m.id))) {
     throw new BadRequestException('List every active machine exactly once');
@@ -174,7 +173,10 @@ export class WorkspaceMachinesService {
   }
 
   async reorder(ownerId: string, id: string, ids: string[]) {
-    const machines = await this.mutate(ownerId, id, (tx, pool) => reorderMachines(tx, pool, ids));
+    const machines = await this.mutate(ownerId, id, (tx, pool) => {
+      requireMultiMachine();
+      return reorderMachines(tx, pool, ids);
+    });
     return machines.map(machineView);
   }
 
