@@ -3493,12 +3493,14 @@ export interface SubagentRunCreateRequest {
   description?: string;
   /** A workspace to run on, by name (§10.1 row 1): any workspace of the owner's account, in its own repository. */
   workspace?: string;
+  /** An attached machine's name or id. Not with workspace or needs. */
+  machine?: string;
   /** Runner capabilities the work needs, e.g. `os:darwin` (§10.1 row 2): the call's and its definition's. */
   needs?: string[];
   /** The brief. Sent for a call that may run remotely: the target runner needs it, the parent's machine has it. */
   prompt?: string;
   /** A finished remote run of this session to continue (§10.2): the new run goes to the workspace and runner that
-   *  ran it, whose runner continues its conversation. Not with `workspace` or `needs`. */
+   *  ran it, whose runner continues its conversation. Not with `machine`, `workspace` or `needs`. */
   resumeOf?: string;
 }
 
@@ -3511,7 +3513,7 @@ export interface SubagentRunCreateResponse {
 }
 
 /**
- * The answer for a delegate call that runs on another workspace (§10): no `exec`, because the parent's machine
+ * The answer for a delegate call that runs on another machine: no `exec`, because the parent's machine
  * runs nothing and the target's credential never reaches it. The parent reads the run's events from
  * `GET /runner/sessions/:id/subagents/:runId/events` and its end from the run.
  */
@@ -3519,7 +3521,7 @@ export interface SubagentRemoteRunCreateResponse {
   runId: string;
   status: SubagentRunStatus;
   decision: SubagentDecision;
-  remote: { workspaceId: string; workspaceName: string };
+  remote: { workspaceId: string; workspaceName: string; targetWorkspaceMachineId?: string; syncRef?: string };
 }
 
 /** A remote SubAgent run as its target runner claims it (§10.2): what to run, where, and how. */
@@ -3530,6 +3532,9 @@ export interface RemoteSubagentClaim {
   /** The delegate call: the parent's events nest under it. */
   toolUseId: string;
   workspaceId: string;
+  targetWorkspaceMachineId?: string;
+  syncRef?: string;
+  syncBaseSha?: string;
   /** The target workspace's work dir, which the runner makes a temporary detached worktree of, or runs in with `inPlace`. */
   workDir: string | null;
   /** A read-only run in a work dir that is not a git repository: the child runs in the work dir itself, read-only, with

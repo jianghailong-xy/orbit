@@ -3601,6 +3601,13 @@ model SubagentRun {
   /// The runner a remote run was handed to: the only one that may claim it, relay its events, ask its cards and
   /// report its end (§10.3). No foreign key, so a deleted runner leaves the run remote, for the offline sweep to end.
   targetRunnerId   String?   @map("target_runner_id") @db.Uuid
+  /// Keep the original attachment id even if it is detached, so a resume cannot use a replacement.
+  targetWorkspaceMachineId String? @map("target_workspace_machine_id") @db.Uuid
+  syncRef          String?   @map("sync_ref")
+  syncBaseSha      String?   @map("sync_base_sha")
+  syncResultSha    String?   @map("sync_result_sha")
+  /// The partial unique index allows only one RUNNING sync writer per parent session.
+  syncWriteLock    Boolean   @default(false) @map("sync_write_lock")
   /// What the target runner needs that the parent's machine had locally: prompt, readonly, permissionMode, needs.
   remote           Json?
   /// When the target runner claimed it.

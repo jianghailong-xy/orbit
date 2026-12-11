@@ -106,6 +106,12 @@ export class SubagentRunCreateDto implements SubagentRunCreateRequest {
   @MaxLength(200)
   workspace?: string;
 
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  machine?: string;
+
   /** Runner capabilities the work needs, e.g. `os:darwin` (§10.1). */
   @IsOptional()
   @IsString({ each: true })
