@@ -74,4 +74,32 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(iosSpec.contains("\"LaunchAtLoginModel.swift\""),
                       "macOS-only SMAppService model must be excluded from the iOS target")
     }
+
+    func testCardFreeTaskCreatesPreferencesDecodeDefaultAndEncode() throws {
+        let absent = try JSONDecoder().decode(UserPreferences.self, from: Data("{}".utf8))
+        XCTAssertNil(absent.cardFreeTaskCreates)
+        XCTAssertEqual(absent.cardFreeTaskAllowance, 8)
+
+        let zero = try JSONDecoder().decode(UserPreferences.self, from: Data(#"{"cardFreeTaskCreates":0}"#.utf8))
+        XCTAssertEqual(zero.cardFreeTaskCreates, 0)
+        XCTAssertEqual(zero.cardFreeTaskAllowance, 0)
+
+        let custom = try JSONDecoder().decode(UserPreferences.self, from: Data(#"{"cardFreeTaskCreates":12}"#.utf8))
+        XCTAssertEqual(custom.cardFreeTaskAllowance, 12)
+
+        let outOfRange = try JSONDecoder().decode(UserPreferences.self, from: Data(#"{"cardFreeTaskCreates":99}"#.utf8))
+        XCTAssertEqual(outOfRange.cardFreeTaskAllowance, 8)
+
+        let badType = try JSONDecoder().decode(UserPreferences.self, from: Data(#"{"cardFreeTaskCreates":"5"}"#.utf8))
+        XCTAssertNil(badType.cardFreeTaskCreates)
+        XCTAssertEqual(badType.cardFreeTaskAllowance, 8)
+
+        let encoded = try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(UpdatePreferencesRequest(cardFreeTaskCreates: 0))
+        ) as? [String: Any]
+        XCTAssertEqual(encoded?["cardFreeTaskCreates"] as? Int, 0)
+
+        let general = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacCorePages.swift")
+        XCTAssertTrue(general.contains("settingRowBlock(\"cardFreeTaskCreates\")"))
+    }
 }

@@ -32,6 +32,8 @@ struct SettingsMacGeneralPage: View {
     @State private var translationAgentLanguage: TranslationLanguage = .agentDefault
     /// "Show both languages" (02-bilingual.png, mark A). Absent = off.
     @State private var bilingual = false
+    /// Settings › Orchestration (`cardFreeTaskCreates`, 0–50; absent = 8).
+    @State private var cardFreeTaskCreates = 8
     @State private var loaded = false
 
     var body: some View {
@@ -56,6 +58,9 @@ struct SettingsMacGeneralPage: View {
         .onChange(of: model.user?.preferences?.translationBilingual) {
             bilingual = model.user?.preferences?.translationBilingual == true
         }
+        .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
+            cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+        }
     }
 
     /// The controls, read once from the account's preferences when General first appears.
@@ -75,6 +80,7 @@ struct SettingsMacGeneralPage: View {
         translationLanguage = SessionTranslation.language(p)
         translationAgentLanguage = SessionTranslation.agentLanguage(p)
         bilingual = p?.translationBilingual == true
+        cardFreeTaskCreates = p?.cardFreeTaskAllowance ?? 8
     }
 
     @ViewBuilder
@@ -238,6 +244,22 @@ struct SettingsMacGeneralPage: View {
                         SettingsMacSwitch(label: SettingsCopy.letSessionsOrchestrate, isOn: $orchestration)
                     }
                 }
+
+                settingRowBlock("cardFreeTaskCreates") {
+                    SettingsMacRow(title: SettingsCopy.cardFreeTaskCreatesTitle,
+                                   description: SettingsCopy.cardFreeTaskCreatesShortHint) {
+                        SettingsMacNumberStepper(
+                            label: SettingsCopy.cardFreeTaskCreatesTitle,
+                            value: cardFreeTaskCreates,
+                            range: 0...50
+                        ) { next in
+                            guard next != cardFreeTaskCreates else { return }
+                            cardFreeTaskCreates = next
+                            saveCardFreeTaskCreates(next)
+                        }
+                    }
+                    .help(SettingsCopy.cardFreeTaskCreatesFullHint)
+                }
             }
         }
     }
@@ -301,6 +323,67 @@ struct SettingsMacGeneralPage: View {
     private func saveTranslationAgentLanguage() {
         guard SessionTranslation.agentLanguage(model.user?.preferences) != translationAgentLanguage else { return }
         Task { await model.savePreferences(UpdatePreferencesRequest(translationAgentLanguage: translationAgentLanguage.rawValue)) }
+    }
+
+    private func saveCardFreeTaskCreates(_ value: Int) {
+        guard (model.user?.preferences?.cardFreeTaskAllowance ?? 8) != value else { return }
+        Task { await model.savePreferences(UpdatePreferencesRequest(cardFreeTaskCreates: value)) }
+    }
+}
+
+/// Web's compact bordered `<NumberInput>` (0–50) with decrement/increment buttons.
+private struct SettingsMacNumberStepper: View {
+    let label: String
+    let value: Int
+    let range: ClosedRange<Int>
+    let onChange: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                let next = max(range.lowerBound, value - 1)
+                if next != value { onChange(next) }
+            } label: {
+                Image(systemName: "minus")
+                    .font(.orbitBadge.weight(.medium))
+                    .frame(width: 28, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(value <= range.lowerBound ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
+            .disabled(value <= range.lowerBound)
+
+            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 18)
+
+            Text("\(value)")
+                .font(.orbitTableCell.monospacedDigit())
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .frame(width: 40, height: 30)
+
+            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 18)
+
+            Button {
+                let next = min(range.upperBound, value + 1)
+                if next != value { onChange(next) }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.orbitBadge.weight(.medium))
+                    .frame(width: 28, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(value >= range.upperBound ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
+            .disabled(value >= range.upperBound)
+        }
+        .frame(height: 32)
+        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(value)")
     }
 }
 
