@@ -385,7 +385,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
               managedId={managedRunnerId}
               stateOf={stateOf}
               managedRowOf={managedRowFor}
-              cloudUpdate={managed?.status.update?.phase === 'available'}
+              cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
             />
           )}
         </NavGroup>
