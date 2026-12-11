@@ -54,9 +54,14 @@ const ALLOWED: Readonly<Record<string, [count: number, reason: string]>> = {
   "workspaces/workspaces.service.ts: const runnerId = multiMachineReads() ? machine?.runnerId : workspace.runnerId;": [1, "Flag-off repository cleanup uses the matching legacy runner and health snapshot."],
   "workspaces/workspaces.service.ts: if (workspace.workDir !== current.workDir || workspace.runnerId !== current.runnerId) {": [2, "Workspace creation or mirror mutation invalidates the old and new runner views."],
   "workspaces/workspaces.service.ts: this.realtime?.markRunnerChanged([current.runnerId, workspace.runnerId].filter((runner): runner is string => !!runner));": [1, "Workspace creation or mirror mutation invalidates the old and new runner views."],
+  "sessions/sessions.service.ts: ? (await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId }, select: { runnerId: true } }))?.runnerId ?? null": [1, "When the caller has no selected machine, the legacy seed reads the old single-runner binding."],
+  "workspaces/trial-default.ts: const runner = machine ? Prisma.sql`${machine.runnerId}::uuid` : Prisma.sql`w.runner_id`;": [1, "When the caller has no selected machine, the legacy seed reads the old single-runner binding."],
+  "workspaces/workspace-provider.ts: const runner = machine ? Prisma.sql`${machine.runnerId}::uuid` : Prisma.sql`w.runner_id`;": [1, "When the caller has no selected machine, the legacy seed reads the old single-runner binding."],
 };
 
 const PROPERTY = /\b(?:\w*workspace|ws)!?\s*(?:(?:\?\.|\.)\s*(?:runnerId|workDir)\b|(?:\?\.)?\s*\[\s*['"](?:runnerId|workDir)['"]\s*\])/gi;
+const INLINE_QUERY = /\bworkspace\.find(?:Unique|First)(?:OrThrow)?\([^\n]*?\)\)?\s*(?:\?\.|\.)\s*(?:runnerId|workDir)\b/g;
+const MIRROR_SQL_FRAGMENT = /\bPrisma\.sql`w\.(?:runner_id|work_dir)`/g;
 const DESTRUCTURED = /\b(?:const|let)\s*\{[^{}]*\b(?:runnerId|workDir)\b[^{}]*\}\s*=\s*(?:[\w?.]+\.)?(?:\w*workspace|ws)\b/gi;
 
 function* sources(dir: string): Generator<string> {
@@ -72,13 +77,13 @@ function* sources(dir: string): Generator<string> {
 
 function reads(source: string): string[] {
   const code = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/[^\n]*/gm, '');
-  const sites = [...code.matchAll(PROPERTY), ...code.matchAll(DESTRUCTURED)]
+  const sites = [PROPERTY, DESTRUCTURED, INLINE_QUERY, MIRROR_SQL_FRAGMENT].flatMap(pattern => [...code.matchAll(pattern)])
     .map(match => code.slice(code.lastIndexOf('\n', match.index - 1) + 1,
       code.indexOf('\n', match.index + match[0].length) < 0 ? code.length : code.indexOf('\n', match.index + match[0].length))
       .trim().replace(/\s+/g, ' '));
   // Qualified SQL reads where the alias is declared against the legacy table in that template.
   for (const [sql] of code.matchAll(/`(?:\$\{[^}]*\}|[^`])*`/g)) {
-    const aliases = new Set([...sql.matchAll(/\b(?:FROM|JOIN)\s+"?workspace"?(?![\w"])(?:\s+(?:AS\s+)?("?[a-z_]\w*"?))?/gi)]
+    const aliases = new Set([...sql.matchAll(/\b(?:FROM|JOIN|UPDATE)\s+"?workspace"?(?![\w"])(?:\s+(?:AS\s+)?("?[a-z_]\w*"?))?/gi)]
       .map(match => match[1]?.replace(/"/g, '') ?? 'workspace'));
     for (const alias of aliases) {
       const columns = new RegExp(`\\b${alias}"?\\s*\\.\\s*"?(runner_id|work_dir)\\b"?`, 'gi');
@@ -87,6 +92,22 @@ function reads(source: string): string[] {
   }
   return sites;
 }
+
+test('the census finds direct, bracket, destructured and qualified SQL reads', () => {
+  assert.deepEqual(reads([
+    'const runner = session.workspace?.runnerId;',
+    'const root = workspace["workDir"];',
+    'const { runnerId: target } = workspace;',
+    'const run = await db.$queryRaw`SELECT "w"."runner_id" FROM "workspace" AS "w"`;',
+    'const machineDir = workspace.machines[0]?.workDir;',
+    '// workspace.workDir is not a read in a comment.',
+  ].join('\n')), [
+    'const runner = session.workspace?.runnerId;',
+    'const root = workspace["workDir"];',
+    'const { runnerId: target } = workspace;',
+    'SQL w.runner_id',
+  ]);
+});
 
 test('legacy workspace runner and work directory reads match the documented census', () => {
   const actual: Record<string, number> = {};
