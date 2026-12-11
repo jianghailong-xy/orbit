@@ -57,11 +57,14 @@ class SettingsCopyParityTest {
      * (SettingsHome, SessionSettings), and iOS is held to the web's own Settings nav and page by `SettingsCopyParityTests` (OrbitKit). */
     @Test fun theListAndTheGeneralPageSayWhatIosSays() {
         val source = swift("SettingsHome.swift")
-        assertTrue("iOS heads Personal", source.contains("case .personal:  return \"$SETTINGS_PERSONAL\""))
-        assertTrue("iOS heads Machines, not Providers", source.contains("case .machines:  return MachinesAndModels.machines") && source.contains("case .providers: return nil"))
-        assertTrue("iOS lists the machines themselves in the Machines group", source.contains("case .machines:  return []"))
+        val compact = source.replace(Regex(" +"), " ")
+        assertTrue("iOS heads Personal", compact.contains("case .personal: return \"$SETTINGS_PERSONAL\""))
+        assertTrue("iOS heads Resources", compact.contains("case .resources: return \"$SETTINGS_RESOURCES\""))
+        assertTrue("iOS heads Machines, not Providers", compact.contains("case .machines: return MachinesAndModels.machines") && compact.contains("case .providers: return nil"))
+        assertTrue("iOS lists the machines themselves in the Machines group", compact.contains("case .machines: return []"))
         // No Terminals row: each machine's page lists its own terminals (docs/mocks/terminals-on-machine-page).
-        assertTrue("iOS's Personal rows", source.contains("case .personal:  return [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks, .accessTokens]"))
+        assertTrue("iOS's Personal rows", compact.contains("case .personal: return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]"))
+        assertTrue("iOS's Resources rows", compact.contains("case .resources: return [.storage, .sandboxes]"))
         listOf(GENERAL, SETTINGS_PROFILE, SETTINGS_PROVIDERS, "1 needs you", DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT,
             SUGGESTED_REPLIES, SUGGESTED_REPLIES_HINT).forEach {
             assertTrue("\"$it\" is not in SettingsHome.swift", source.contains("\"$it\""))
