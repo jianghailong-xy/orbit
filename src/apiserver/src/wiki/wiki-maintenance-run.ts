@@ -11,6 +11,7 @@ import {
   WIKI_MAINTENANCE_RULES,
   isRetryableApiErrorText,
   wikiMaintenanceBehind,
+  wikiMaintenanceInfraProbeDelayMs,
   wikiMaintenanceRunSessions,
   wikiMaintenanceSettings,
   wikiSpaceSettings,
@@ -226,7 +227,9 @@ export async function considerWikiMaintenance(
 
   // The day's runs, and — Manual — the review queue's room. The run's endpoint is the System model's, whose
   // locality the worker records on the run row when it starts it, so the day is counted as it stands now.
-  if ((await wikiMaintenanceRunsToday(prisma, ownerId, spaceId, now)).remaining <= 0) {
+  // An exponential-backoff recovery probe after an infra-induced catch-up pause is allowed once its backoff
+  // elapses so transient runner/network outages cannot stall catch-up behind an exhausted daily limit.
+  if (!catchUp.infraProbe && (await wikiMaintenanceRunsToday(prisma, ownerId, spaceId, now)).remaining <= 0) {
     await hold(prisma, cursor.id, cursor.heldReason, 'daily_limit_reached', now);
     return no('daily_limit_reached');
   }
@@ -259,7 +262,9 @@ export async function considerWikiMaintenance(
     expect,
     catchUp: catchUp.state,
   };
-  const made = await new MaintenanceJobWriter(prisma).makeJob({ ownerId, spaceId, cursorId: cursor.id, now, run, endingJobId: hint.runEnd });
+  const made = await new MaintenanceJobWriter(prisma).makeJob({
+    ownerId, spaceId, cursorId: cursor.id, now, run, endingJobId: hint.runEnd, infraProbe: catchUp.infraProbe === true,
+  });
   if ('why' in made) return no(made.why);
   return {
     made: true,
@@ -302,6 +307,8 @@ class MaintenanceJobWriter {
     endingJobId?: string;
     /** `Use this folder` (design §7.3): this run's folder snapshot is kept whatever it shares with the last one. */
     acceptFolder?: boolean;
+    /** Recovery probe after an infra-induced catch-up pause whose exponential backoff has elapsed. */
+    infraProbe?: boolean;
   }): Promise<{ jobId: string; runId: string } | { why: 'off' | 'unfinished' | 'daily_limit_reached' }> {
     const { ownerId, spaceId, now } = input;
     return withTransactionRetry(
@@ -312,7 +319,7 @@ class MaintenanceJobWriter {
            WHERE "id" = ${spaceId}::uuid AND "owner_id" = ${ownerId}::uuid AND "deleted_at" IS NULL FOR NO KEY UPDATE`;
         if (!space) return { why: 'off' } as const;
         if (await unfinishedMaintainJob(tx, ownerId, spaceId, input.endingJobId)) return { why: 'unfinished' } as const;
-        if ((await wikiMaintenanceRunsToday(tx, ownerId, spaceId, now)).remaining <= 0) return { why: 'daily_limit_reached' } as const;
+        if (!input.infraProbe && (await wikiMaintenanceRunsToday(tx, ownerId, spaceId, now)).remaining <= 0) return { why: 'daily_limit_reached' } as const;
         // Both ids are the application's: the row must name its maker from the moment it exists (the
         // maker CHECK holds every run row), and the job's input names the run it executes.
         const runId = randomUUID();
@@ -636,16 +643,24 @@ export async function wikiMaintenanceRunsToday(
 export interface WikiMaintenanceCatchUpRead {
   /** The oldest fact after the cursor is older than `catchUp.rules.behindHours`. */
   behind: boolean;
-  /** How many of the space's latest runs that ended failed in a row, counted as far as the pause. */
+  /** How many of the space's latest runs that ended failed in a row. */
   failures: number;
-  /** null — not behind; `active` — behind and catching up; `paused` — behind, and its last runs all failed. */
+  /** null — not behind; `active` — behind and catching up (or probing recovery after an infra pause); `paused` — behind, and its last runs all failed. */
   state: WikiMaintenanceCatchUp | null;
+  /** True when an infra-induced catch-up pause's exponential backoff has elapsed and a recovery probe is due. */
+  infraProbe?: boolean;
+  /** When the next recovery probe becomes due for an infra-induced pause (null otherwise). */
+  nextProbeAt?: Date | null;
 }
 
 /**
  * Whether a space whose oldest fact after the cursor is `oldestPendingAt` is catching up at `now` (contract
  * `maintenance.job.catchUp`): behind is read off the facts, never waited for; paused, off the ends of its latest
  * runs, so a streak the cursor's own count never saw pauses it all the same.
+ *
+ * When every failure in the consecutive streak is an infra failure (`failureKind === 'infra'`), recovery is
+ * auto-probed with exponential backoff (`wikiMaintenanceInfraProbeDelayMs`) once that delay has elapsed since
+ * the latest failed run, so transient runner or network outages never leave catch-up permanently paused.
  */
 export async function wikiMaintenanceCatchUpOf(
   db: Pick<Prisma.TransactionClient, 'wikiMaintenanceRun'>,
@@ -655,15 +670,29 @@ export async function wikiMaintenanceCatchUpOf(
   now: Date,
 ): Promise<WikiMaintenanceCatchUpRead> {
   if (!wikiMaintenanceBehind(oldestPendingAt, now)) return { behind: false, failures: 0, state: null };
+  const probeTake = WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures + 8;
   const ended = await db.wikiMaintenanceRun.findMany({
     where: { ownerId, spaceId, outcome: { not: null }, ...WIKI_RUNS_OF_FACTS },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures,
-    select: { outcome: true },
+    take: probeTake,
+    select: { outcome: true, failureKind: true, endedAt: true, createdAt: true },
   });
   const succeeded = ended.findIndex((run) => run.outcome === 'succeeded');
-  const failures = succeeded < 0 ? ended.length : succeeded;
-  return { behind: true, failures, state: failures >= WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures ? 'paused' : 'active' };
+  const streak = succeeded < 0 ? ended : ended.slice(0, succeeded);
+  const failures = streak.length;
+  if (failures < WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures) {
+    return { behind: true, failures, state: 'active' };
+  }
+  const infraOnly = streak.every((run) => run.failureKind === 'infra');
+  if (infraOnly) {
+    const lastAt = streak[0]!.endedAt ?? streak[0]!.createdAt;
+    const delayMs = wikiMaintenanceInfraProbeDelayMs(failures);
+    if (now.getTime() - lastAt.getTime() >= delayMs) {
+      return { behind: true, failures, state: 'active', infraProbe: true, nextProbeAt: null };
+    }
+    return { behind: true, failures, state: 'paused', infraProbe: false, nextProbeAt: new Date(lastAt.getTime() + delayMs) };
+  }
+  return { behind: true, failures, state: 'paused' };
 }
 
 // ── Whose failure a run's end was ──────────────────────────────────────────────────────────────

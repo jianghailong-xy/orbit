@@ -1,4 +1,4 @@
-import type { WikiChallengeResearch } from '../wiki-worker/wiki-challenge-research';
+import type { WikiChallengeResearch, WikiStalenessResearch } from '../wiki-worker/wiki-challenge-research';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -578,12 +578,13 @@ interface ReviewModeTrip {
   window: number;
 }
 
-/** What an unsupported verdict did to an Automatic space's mode, for the one notification it earns. */
+/** What an unsupported maintenance verdict did to an Automatic space's extraction cooldown, for the one notification it earns. */
 interface VerificationTrip {
   spaceId: string;
   title: string;
   unsupported: number;
   window: number;
+  cooldownUntil: string;
 }
 
 /** One verdict as the service reads it, from the server's verify and maintain jobs or the import's own call. */
@@ -1390,6 +1391,11 @@ export class WikiService {
       settings.reviewMode = input.reviewMode;
       settings.reviewModeChangedAt = new Date().toISOString();
       settings.reviewModeChangedBy = 'owner' satisfies WikiSpaceSettings['reviewModeChangedBy'];
+      settings.extractionCooldownUntil = null;
+      settings.extractionCooldownClearedAt = settings.reviewModeChangedAt;
+    } else if (input.reviewMode === 'automatic' && current.settings.extractionCooldownUntil) {
+      settings.extractionCooldownUntil = null;
+      settings.extractionCooldownClearedAt = new Date().toISOString();
     }
     await this.prisma.$executeRaw`
       UPDATE "wiki_space"
@@ -3525,7 +3531,7 @@ export class WikiService {
         verificationVerdict: true,
         verificationDuplicateOf: true,
         verifiedAt: true,
-        changeset: { select: { sessionId: true, jobId: true } },
+        changeset: { select: { sessionId: true, jobId: true, origin: true } },
       },
     });
     if (adopt && adoptsAsJob(principal)) {
@@ -3774,9 +3780,13 @@ export class WikiService {
       throw new VerdictRefusal(409, 'another verdict for this op landed at the same moment: read the list again');
     }
     await this.settleChangeset(tx, ownerId, op.changesetId);
-    // Only a rejection the verifier could read its way to counts toward the fallback: an unsupported
-    // verdict about records it could not read rejected nothing.
-    const trip = status === 'rejected' && counted ? await this.tripIfUnsupported(tx, ownerId, spaceId) : null;
+    // Scope the unsupported window strictly to origin='maintenance' add/amend ops (isolating agent
+    // negative-op rejections and other origins). Only a verdict the verifier could read its way to counts:
+    // an unsupported verdict about unreadable sources rejected nothing.
+    const inExtractionWindow = op.changeset.origin === 'maintenance' && (op.op === 'add' || op.op === 'amend');
+    const trip = inExtractionWindow && counted
+      ? await this.tripIfUnsupported(tx, ownerId, spaceId, op.changesetId, status === 'rejected', now)
+      : null;
     return {
       outcome: {
         opId: op.id,
@@ -3792,31 +3802,111 @@ export class WikiService {
   }
 
   /**
-   * Send an Automatic space back to Tiered when its verification says what it takes in is not to be
-   * trusted (contract `reviewModes.verification.fallback`), and say whether THIS call did it.
+   * Pause Automatic maintenance extraction for a timed cooldown when maintenance add/amend verification
+   * exceeds the unsupported threshold (contract `reviewModes.verification.fallback`), and auto-probe
+   * recovery on the next clean maintenance batch once the cooldown elapses — staying in Automatic
+   * throughout so verification and challenge triage remain active.
    *
-   * The rate is read over the latest verdicts recorded since the mode last changed, so a space the
-   * owner has just made Automatic again starts from a clean window. The switch is a compare-and-set
-   * on the mode inside the caller's transaction, merged into the settings in SQL: of two verdicts
-   * racing over the line, the second finds the space already Tiered and reports nothing, which is
-   * what makes the owner's notification a once-only one.
+   * Scoped strictly to `origin = 'maintenance'` `add`/`amend` ops so agent negative-op rejections and
+   * non-maintenance origins never trip the guardrail. The cooldown write is a compare-and-set on the
+   * space's settings in SQL: of two verdicts racing over the line, only the one that enters cooldown
+   * returns a trip and notifies the owner once after commit.
    */
-  private async tripIfUnsupported(tx: Tx, ownerId: string, spaceId: string): Promise<VerificationTrip | null> {
+  private async tripIfUnsupported(
+    tx: Tx,
+    ownerId: string,
+    spaceId: string,
+    changesetId: string,
+    wasRejected: boolean,
+    now: Date = new Date(),
+  ): Promise<VerificationTrip | null> {
     const space = await tx.wikiSpace.findFirst({ where: { id: spaceId, ownerId }, select: { title: true, settings: true } });
     if (!space) return null;
     const settings = wikiSpaceSettings(space.settings);
     if (settings.reviewMode !== 'automatic') return null;
-    const since = settings.reviewModeChangedAt ? new Date(settings.reviewModeChangedAt) : new Date(0);
+
+    const cooldownUntil = settings.extractionCooldownUntil ? new Date(settings.extractionCooldownUntil) : null;
+    const cooldownActive = cooldownUntil !== null && !Number.isNaN(cooldownUntil.getTime()) && now < cooldownUntil;
+    const probing = cooldownUntil !== null && !Number.isNaN(cooldownUntil.getTime()) && now >= cooldownUntil;
+    if (cooldownActive) return null;
+
+    const enterCooldown = async (unsupported: number, window: number): Promise<VerificationTrip | null> => {
+      const nextUntil = new Date(now.getTime() + WIKI_REVIEW_RULES.extractionCooldownHours * 3_600_000).toISOString();
+      const change = JSON.stringify({
+        extractionCooldownUntil: nextUntil,
+        extractionCooldownStartedAt: now.toISOString(),
+      } satisfies Partial<WikiSpaceSettings>);
+      const switched = await tx.$executeRaw`
+        UPDATE "wiki_space"
+           SET "settings" = "settings" || ${change}::jsonb, "updated_at" = now()
+         WHERE "id" = ${spaceId}::uuid
+           AND "owner_id" = ${ownerId}::uuid
+           AND "settings"->>'reviewMode' = 'automatic'
+           AND (
+             "settings"->>'extractionCooldownUntil' IS NULL
+             OR ("settings"->>'extractionCooldownUntil')::timestamptz <= ${now}
+           )`;
+      return switched === 1 ? { spaceId, title: space.title, unsupported, window, cooldownUntil: nextUntil } : null;
+    };
+
+    if (probing) {
+      // Auto-probe recovery: once every maintenance add/amend op in this probe batch is verified,
+      // clear cooldown on a clean batch (<= maxUnsupportedPercent) or re-enter cooldown otherwise.
+      const remaining = await tx.wikiChangesetOp.count({
+        where: { ownerId, changesetId, op: { in: ['add', 'amend'] }, decision: 'verifying' },
+      });
+      if (remaining === 0) {
+        const batch = await tx.wikiChangesetOp.findMany({
+          where: {
+            ownerId,
+            changesetId,
+            op: { in: ['add', 'amend'] },
+            verificationVerdict: { not: null },
+            OR: [{ verificationEvidence: null }, { verificationEvidence: { in: ['readable', 'second_hand'] } }],
+          },
+          select: { verificationVerdict: true },
+        });
+        const batchUnsupported = batch.filter((row) => row.verificationVerdict === 'unsupported').length;
+        if (batch.length > 0 && batchUnsupported * 100 > batch.length * WIKI_REVIEW_RULES.verificationMaxUnsupportedPercent) {
+          return enterCooldown(batchUnsupported, batch.length);
+        }
+        if (batch.length > 0) {
+          const clear = JSON.stringify({
+            extractionCooldownUntil: null,
+            extractionCooldownClearedAt: now.toISOString(),
+          } satisfies Partial<WikiSpaceSettings>);
+          await tx.$executeRaw`
+            UPDATE "wiki_space"
+               SET "settings" = "settings" || ${clear}::jsonb, "updated_at" = now()
+             WHERE "id" = ${spaceId}::uuid
+               AND "owner_id" = ${ownerId}::uuid
+               AND "settings"->>'reviewMode' = 'automatic'
+               AND "settings"->>'extractionCooldownUntil' IS NOT NULL
+               AND ("settings"->>'extractionCooldownUntil')::timestamptz <= ${now}`;
+        }
+        return null;
+      }
+    }
+
+    if (!wasRejected) return null;
+
+    const floorMs = Math.max(
+      0,
+      settings.reviewModeChangedAt ? new Date(settings.reviewModeChangedAt).getTime() || 0 : 0,
+      settings.extractionCooldownStartedAt ? new Date(settings.extractionCooldownStartedAt).getTime() || 0 : 0,
+      settings.extractionCooldownClearedAt ? new Date(settings.extractionCooldownClearedAt).getTime() || 0 : 0,
+      probing && cooldownUntil ? cooldownUntil.getTime() : 0,
+    );
+    const since = new Date(floorMs);
     const window = WIKI_REVIEW_RULES.verificationWindow;
-    // A verdict given when none of its op's sources could be read is out of the window altogether
-    // (`verification.evidence`); one that read only a note did read text, so it is in, and so is one
-    // recorded before the server kept the mark, as it was.
+    // Scoped strictly to origin='maintenance' add/amend ops; unreadable verdicts stay out of the window.
     const latest = await tx.wikiChangesetOp.findMany({
       where: {
         ownerId,
+        op: { in: ['add', 'amend'] },
         verificationVerdict: { not: null },
         verifiedAt: { gte: since },
-        changeset: { spaceId },
+        changeset: { spaceId, origin: 'maintenance' },
         OR: [{ verificationEvidence: null }, { verificationEvidence: { in: ['readable', 'second_hand'] } }],
       },
       orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
@@ -3825,18 +3915,7 @@ export class WikiService {
     });
     const unsupported = latest.filter((row) => row.verificationVerdict === 'unsupported').length;
     if (unsupported * 100 <= window * WIKI_REVIEW_RULES.verificationMaxUnsupportedPercent) return null;
-    const change = JSON.stringify({
-      reviewMode: 'tiered',
-      reviewModeChangedAt: new Date().toISOString(),
-      reviewModeChangedBy: 'verification',
-    } satisfies Partial<WikiSpaceSettings>);
-    const switched = await tx.$executeRaw`
-      UPDATE "wiki_space"
-         SET "settings" = "settings" || ${change}::jsonb, "updated_at" = now()
-       WHERE "id" = ${spaceId}::uuid
-         AND "owner_id" = ${ownerId}::uuid
-         AND "settings"->>'reviewMode' = 'automatic'`;
-    return switched === 1 ? { spaceId, title: space.title, unsupported, window } : null;
+    return enterCooldown(unsupported, window);
   }
 
   /** Commit one researched batch atomically. Owner actions between research and apply take precedence. */
@@ -3907,6 +3986,148 @@ export class WikiService {
         seq++;
       }
     }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
+  }
+
+  /**
+   * Commit one bounded proactive staleness sweep batch atomically (contract `maintenance.job.stalenessSweep`).
+   * Strictly enforces Machine-Tier floors (never touches principles, confirmed/owner entries, or owner-revised
+   * entries) and the 10% run circuit breaker. Automated retires and amends are recorded on a maintenance
+   * changeset with `appliedByMode = 'automatic'` so Revert run undoes them cleanly; `keep` advances
+   * `anchorCheckedRef` to the verified snapshot sha so the entry is not re-swept until modified again.
+   */
+  async applyStalenessResearch(
+    ownerId: string,
+    spaceId: string,
+    jobId: string,
+    research: WikiStalenessResearch[],
+  ): Promise<{ checked: number; kept: number; amended: number; retired: number; escalated: number }> {
+    const counts = { checked: research.length, kept: 0, amended: 0, retired: 0, escalated: 0 };
+    if (!research.length) return counts;
+    let changedAny = false;
+    await withTransactionRetry(this.prisma, async (tx) => {
+      counts.kept = 0;
+      counts.amended = 0;
+      counts.retired = 0;
+      counts.escalated = 0;
+      changedAny = false;
+      const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId } });
+      if (wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return;
+      const key = `staleness-sweep:${jobId}`;
+      if (await tx.wikiChangeset.findFirst({ where: { ownerId, idempotencyKey: key } })) return;
+      const run = await wikiMaintenanceRunChanges(tx, ownerId, spaceId, { jobId, sessionId: null });
+      const active = await tx.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }) - run.activeDelta;
+      const limit = active < WIKI_REVIEW_RULES.breakerMinActiveEntries ? Infinity
+        : Math.floor(active * WIKI_REVIEW_RULES.breakerMaxChangedPercent / 100);
+      const changed = new Set(run.changed);
+      const principal: WikiPrincipal = { ownerId, origin: 'maintenance', authorKind: 'system', sessionId: null, userId: null, jobId };
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const refreshVerifiedAnchors = (raw: unknown, ref: string): Prisma.InputJsonValue =>
+        storedAnchors(raw).map((anchor) => {
+          if ((anchor.type === 'path' || anchor.type === 'symbol') && anchor.check?.state === 'verified') {
+            return { ...anchor, check: { ...anchor.check, ref, at: nowIso } };
+          }
+          return anchor;
+        }) as unknown as Prisma.InputJsonValue;
+      let changesetId: string | undefined;
+      let seq = 0;
+      for (const result of research) {
+        const entry = await tx.wikiEntry.findFirst({
+          where: { id: result.entryId, ownerId, spaceId, status: 'active' },
+        });
+        if (!entry || entry.currentRevision !== result.revision || entry.challenged
+          || JSON.stringify(entry.anchors) !== result.anchorFingerprint) continue;
+        const trust = await this.reviewTarget(tx, ownerId, entry);
+        const machine = trust.machineWritten && !trust.ownerVouched && entry.kind !== 'principle';
+        if (!machine) continue;
+        if (result.verdict === 'keep') {
+          await tx.wikiEntry.updateMany({
+            where: { id: entry.id, ownerId, status: 'active', currentRevision: entry.currentRevision },
+            data: {
+              anchors: refreshVerifiedAnchors(entry.anchors, result.ref),
+              anchorCheckedRef: result.ref,
+              anchorCheckedAt: now,
+            },
+          });
+          counts.kept += 1;
+          changedAny = true;
+          continue;
+        }
+        if (result.verdict !== 'amend' && result.verdict !== 'retire') {
+          counts.escalated += 1;
+          continue;
+        }
+        if (seq >= WIKI_LIMITS.opsPerChangeset) continue;
+        if (result.verdict === 'amend') {
+          if (!KIND_SPECS[entry.kind as WikiKind].amendable
+            || !result.summary
+            || validateWikiEntryChanges({ summary: result.summary }, entry.kind as WikiKind, 'changes').length) {
+            counts.escalated += 1;
+            continue;
+          }
+        }
+        if (!changed.has(entry.id) && changed.size >= limit) continue;
+        if (!changesetId) {
+          const row = await tx.wikiChangeset.create({
+            data: {
+              ownerId,
+              spaceId,
+              jobId,
+              origin: 'maintenance',
+              rationale: 'Verify Machine-Tier entries whose anchored files changed on origin/main.',
+              status: 'settled',
+              decidedAt: now,
+              idempotencyKey: key,
+              requestSha256: sha256(key),
+            },
+          });
+          changesetId = row.id;
+        }
+        const op = result.verdict;
+        const changes: WikiEntryChanges | null = op === 'amend' ? { summary: result.summary! } : null;
+        await this.recordOp(tx, principal, spaceId, changesetId, seq, {
+          seq,
+          op,
+          entryId: entry.id,
+          baseRevision: entry.currentRevision,
+          applied: true,
+          verifying: false,
+          spotCheck: false,
+          waitsForOwner: false,
+          byMode: { mode: 'automatic', trust: null },
+          draft: null,
+          changes,
+          similar: [],
+          tainted: false,
+          answersChallenge: null,
+          sources: await this.liveSourcesOf(tx, ownerId, entry),
+          payload: {
+            op,
+            entryId: entry.id,
+            baseRevision: entry.currentRevision,
+            ...(op === 'amend' ? { changes } : { reason: result.rationale }),
+          },
+        }, false);
+        if (op === 'amend') {
+          await tx.wikiEntry.updateMany({
+            where: { id: entry.id, ownerId, status: 'active' },
+            data: {
+              anchors: refreshVerifiedAnchors(entry.anchors, result.ref),
+              anchorCheckedRef: result.ref,
+              anchorCheckedAt: now,
+            },
+          });
+          counts.amended += 1;
+        } else {
+          counts.retired += 1;
+        }
+        changed.add(entry.id);
+        seq += 1;
+        changedAny = true;
+      }
+    }, loggedRetry(this.logger, 'wiki.applyStalenessResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
+    if (changedAny) this.realtime?.publishWikiChanged(ownerId, spaceId);
+    return counts;
   }
 
   /** Record the operator's topic-only amends inside the restructure transaction. */

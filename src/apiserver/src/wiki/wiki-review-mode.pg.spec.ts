@@ -71,6 +71,8 @@ interface Harness {
   bearers: Map<string, string>;
   /** Every notification the owner was sent that a space went back to Manual, in order. */
   notified: Array<{ ownerId: string; spaceId: string; rejected: number; window: number }>;
+  /** Every notification the owner was sent that maintenance extraction entered cooldown, in order. */
+  cooldownNotified: Array<{ ownerId: string; spaceId: string; unsupported: number; window: number; cooldownUntil?: string }>;
 }
 
 let harness: Promise<Harness> | undefined;
@@ -84,10 +86,20 @@ function boot(): Promise<Harness> {
     const prisma = prismaClientFor(URL);
     const bearers = new Map<string, string>();
     const notified: Harness['notified'] = [];
+    const cooldownNotified: Harness['cooldownNotified'] = [];
     const hub = { publishWikiChanged: () => undefined } as unknown as RealtimeService;
     const push = {
       notifyWikiReviewModeTripped: async (input: Harness['notified'][number]) => {
         notified.push({ ownerId: input.ownerId, spaceId: input.spaceId, rejected: input.rejected, window: input.window });
+      },
+      notifyWikiVerificationTripped: async (input: Harness['cooldownNotified'][number]) => {
+        cooldownNotified.push({
+          ownerId: input.ownerId,
+          spaceId: input.spaceId,
+          unsupported: input.unsupported,
+          window: input.window,
+          cooldownUntil: input.cooldownUntil,
+        });
       },
     } as unknown as PushService;
     const service = new WikiService(prisma as unknown as PrismaService, hub, push);
@@ -121,7 +133,7 @@ function boot(): Promise<Harness> {
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }));
     app.useGlobalInterceptors(new PublicIdInterceptor());
     await app.listen(0, '127.0.0.1');
-    return { base: await app.getUrl(), sql, prisma, app, service, bearers, notified };
+    return { base: await app.getUrl(), sql, prisma, app, service, bearers, notified, cooldownNotified };
   })();
   return harness;
 }
@@ -1745,5 +1757,174 @@ test('phase 3 · Automatic retire/supersede routing, 15/session cap, wikiNegativ
     assert.equal(browserOp.tainted, true, 'mcp__playwright__browser_navigate taints session');
     assert.equal(fetchOp.tainted, true, 'mcp__fetch__fetch taints session');
     assert.equal(safeOp.tainted, false, 'mcp__orbit__file_fetch does NOT taint session');
+  });
+});
+
+test('phase 4 · tripIfUnsupported is scoped to maintenance add/amend, enters timed extraction cooldown while staying Automatic, and auto-probes recovery', { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await boot();
+  const owner = await account(h, 'phase-4-cooldown');
+  const machine = await runner(h, owner.id);
+  const ws = await workspace(h, owner.id);
+  const records = await session(h, owner.id, ws, machine);
+  const cited = await toolCall(h, records, 'Bash', 'phase 4 verified tool output for cooldown test');
+  const cite = [{ kind: 'tool_call', ref: cited, quote: 'phase 4 verified tool output' }];
+  const space = await modeSpace(h, owner, 'automatic', ws);
+
+  const maintJobId = randomUUID();
+  await h.prisma.wikiJob.create({
+    data: { id: maintJobId, ownerId: owner.id, spaceId: space, kind: 'maintain', state: 'queued', input: {} },
+  });
+  const maintPrincipal: WikiPrincipal = {
+    origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null, jobId: maintJobId, authorKind: 'system',
+  };
+
+  await t.test('1 · agent negative-op rejections and non-maintenance origins do NOT trigger extraction cooldown', async () => {
+    const agentSess = await session(h, owner.id, ws, machine);
+    const agentPrincipal = agent(owner.id, agentSess);
+    const beforeAlerts = h.cooldownNotified.length;
+
+    // Seed 25 agent retire ops across 2 sessions (capped at 15 verifying negative ops/session) that all
+    // fail verification as unsupported — must stay completely isolated from maintenance extraction cooldown.
+    for (const [batchIdx, count] of [[1, 15], [2, 10]] as const) {
+      const negSess = await session(h, owner.id, ws, machine);
+      const negPrincipal = agent(owner.id, negSess);
+      const retireOps: Array<Record<string, unknown>> = [];
+      for (let i = 0; i < count; i += 1) {
+        const targetId = await machineEntry(h, owner.id, space, 'pitfall', `Agent negative target ${batchIdx}-${i}`, { trust: 'auto', sourceSession: records });
+        retireOps.push({ op: 'retire', entryId: uuidToBase62(targetId), baseRevision: 1, reason: 'Unverified retire', sources: cite });
+      }
+      const negSub = await h.service.submitChangeset(negPrincipal, space, {
+        rationale: `agent negative batch ${batchIdx}`, ops: retireOps, idempotencyKey: `p4-neg-${batchIdx}-${randomUUID()}`,
+      });
+      for (const outcome of negSub.ops as Outcome[]) {
+        assert.equal(outcome.waitsFor, 'verification', JSON.stringify(outcome));
+        const rec = await h.service.recordVerifications(negPrincipal, space, [
+          { opId: outcome.opId!, verdict: 'unsupported', reason: 'No origin/main evidence.', model: 'test-model' },
+        ]);
+        assert.equal(rec.outcomes[0].status, 'rejected');
+        assert.equal(rec.mode, 'automatic');
+      }
+    }
+
+    // Also 25 agent add ops rejected as unsupported — non-maintenance origin is isolated too.
+    const addSub = await h.service.submitChangeset(agentPrincipal, space, {
+      rationale: 'agent add batch',
+      ops: Array.from({ length: 25 }, (_u, i) => ({ op: 'add', entry: draft('pitfall', `Agent unsupported add ${i}`), sources: cite })),
+      idempotencyKey: `p4-agent-add-${randomUUID()}`,
+    });
+    for (const outcome of addSub.ops as Outcome[]) {
+      const rec = await h.service.recordVerifications(agentPrincipal, space, [
+        { opId: outcome.opId!, verdict: 'unsupported', reason: 'Unsupported claim.', model: 'test-model' },
+      ]);
+      assert.equal(rec.outcomes[0].status, 'rejected');
+      assert.equal(rec.mode, 'automatic');
+    }
+
+    const settings = (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: space } })).settings as Record<string, unknown>;
+    assert.equal(settings.reviewMode, 'automatic');
+    assert.equal(settings.extractionCooldownUntil ?? null, null, 'agent rejections never enter extraction cooldown');
+    assert.equal(h.cooldownNotified.length, beforeAlerts, 'no cooldown notification for agent ops');
+  });
+
+  await t.test('2 · >40% maintenance add/amend unsupported enters 24h extraction cooldown while staying Automatic (no Tiered downgrade)', async () => {
+    const beforeAlerts = h.cooldownNotified.length;
+    // Seed 49 maintenance add verdicts in the current window: 20 unsupported (exact 40% of 50 -> NOT tripped).
+    const seededCs = randomUUID();
+    await h.sql.query(
+      `INSERT INTO "wiki_changeset"("id","owner_id","space_id","origin","status","decided_at") VALUES ($1,$2,$3,'maintenance','settled',now())`,
+      [seededCs, owner.id, space],
+    );
+    for (let seq = 0; seq < 49; seq += 1) {
+      const unsupported = seq < 20;
+      await h.sql.query(
+        `INSERT INTO "wiki_changeset_op"("id","changeset_id","owner_id","seq","op","payload","decision","decision_reason","decided_at","applied_by_mode",
+                                         "verification_verdict","verification_reason","verification_model","verified_at","verification_evidence")
+         VALUES ($1,$2,$3,$4,'add','{}',$5,$6,now(),$7,$8,'seeded verdict','test-model',now(),'readable')`,
+        [randomUUID(), seededCs, owner.id, seq, unsupported ? 'rejected' : 'auto_applied', unsupported ? 'not_true' : null,
+          unsupported ? null : 'automatic', unsupported ? 'unsupported' : 'supported'],
+      );
+    }
+
+    // 21st maintenance unsupported (42% > 40% of 50) enters timed cooldown while STAYING Automatic.
+    const maintSub = await h.service.submitChangeset(maintPrincipal, space, {
+      rationale: 'maintenance batch tripping cooldown',
+      ops: [
+        { op: 'add', entry: draft('pitfall', 'Maint unsupported 21'), sources: cite },
+        { op: 'add', entry: draft('pitfall', 'Maint unsupported 22 during cooldown'), sources: cite },
+      ],
+      idempotencyKey: `p4-maint-trip-${randomUUID()}`,
+    });
+    const [op21, op22] = maintSub.ops as Outcome[];
+    const tripRes = await h.service.recordVerifications(maintPrincipal, space, [
+      { opId: op21.opId!, verdict: 'unsupported', reason: 'Unsupported maintenance claim.', model: 'test-model' },
+    ]);
+    assert.equal(tripRes.outcomes[0].status, 'rejected');
+    assert.equal(tripRes.mode, 'automatic', 'stays in Automatic — no permanent Automatic->Tiered downgrade');
+
+    const settings = (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: space } })).settings as Record<string, unknown>;
+    assert.equal(settings.reviewMode, 'automatic');
+    assert.equal(settings.reviewModeChangedBy, 'owner', 'reviewModeChangedBy is NOT set to verification');
+    assert.equal(typeof settings.extractionCooldownUntil, 'string', 'extractionCooldownUntil recorded');
+    const cooldownMs = new Date(settings.extractionCooldownUntil as string).getTime() - Date.now();
+    assert.ok(cooldownMs > 23 * 3_600_000 && cooldownMs <= 24 * 3_600_000 + 60_000, 'timed ~24h cooldown');
+    assert.equal(h.cooldownNotified.length, beforeAlerts + 1, 'owner notified once');
+    assert.equal(h.cooldownNotified[beforeAlerts].unsupported, 21);
+    assert.equal(h.cooldownNotified[beforeAlerts].window, WIKI_REVIEW_RULES.verificationWindow);
+
+    // Verification stays ACTIVE during cooldown (not refused 409) and does NOT notify a second time.
+    const duringCooldown = await h.service.recordVerifications(maintPrincipal, space, [
+      { opId: op22.opId!, verdict: 'unsupported', reason: 'Still verifying in Automatic.', model: 'test-model' },
+    ]);
+    assert.equal(duringCooldown.outcomes[0].status, 'rejected', 'verification remains active during cooldown');
+    assert.equal(duringCooldown.mode, 'automatic');
+    assert.equal(h.cooldownNotified.length, beforeAlerts + 1, 'no duplicate notification while cooldown is active');
+  });
+
+  await t.test('3 · auto-probe recovery clears cooldown on the next clean batch once elapsed (and re-enters cooldown if probe fails)', async () => {
+    const beforeAlerts = h.cooldownNotified.length;
+    // Expire the cooldown timestamp to simulate 24h elapsed.
+    const expired = new Date(Date.now() - 60_000).toISOString();
+    await h.sql.query(
+      `UPDATE "wiki_space" SET "settings" = "settings" || $1::jsonb WHERE "id" = $2`,
+      [JSON.stringify({ extractionCooldownUntil: expired }), space],
+    );
+
+    // Dirty probe batch (1/1 = 100% > 40% unsupported) re-enters cooldown and notifies once.
+    const dirtyProbe = await h.service.submitChangeset(maintPrincipal, space, {
+      rationale: 'dirty probe batch',
+      ops: [{ op: 'add', entry: draft('pitfall', 'Dirty probe claim'), sources: cite }],
+      idempotencyKey: `p4-probe-dirty-${randomUUID()}`,
+    });
+    const dirtyRes = await h.service.recordVerifications(maintPrincipal, space, [
+      { opId: (dirtyProbe.ops as Outcome[])[0].opId!, verdict: 'unsupported', reason: 'Still noisy.', model: 'test-model' },
+    ]);
+    assert.equal(dirtyRes.mode, 'automatic');
+    const afterDirty = (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: space } })).settings as Record<string, unknown>;
+    assert.ok(new Date(afterDirty.extractionCooldownUntil as string).getTime() > Date.now(), 're-entered cooldown');
+    assert.equal(h.cooldownNotified.length, beforeAlerts + 1, 'notified on re-entry');
+
+    // Expire cooldown again; next clean probe batch (2/2 supported) clears cooldown automatically!
+    await h.sql.query(
+      `UPDATE "wiki_space" SET "settings" = "settings" || $1::jsonb WHERE "id" = $2`,
+      [JSON.stringify({ extractionCooldownUntil: expired }), space],
+    );
+    const cleanProbe = await h.service.submitChangeset(maintPrincipal, space, {
+      rationale: 'clean probe batch',
+      ops: [
+        { op: 'add', entry: draft('pitfall', 'Clean probe claim 1'), sources: cite },
+        { op: 'add', entry: draft('pitfall', 'Clean probe claim 2'), sources: cite },
+      ],
+      idempotencyKey: `p4-probe-clean-${randomUUID()}`,
+    });
+    for (const outcome of cleanProbe.ops as Outcome[]) {
+      const rec = await h.service.recordVerifications(maintPrincipal, space, [
+        { opId: outcome.opId!, verdict: 'supported', reason: 'Grounded in tool output.', model: 'test-model' },
+      ]);
+      assert.equal(rec.outcomes[0].status, 'applied');
+    }
+    const afterClean = (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: space } })).settings as Record<string, unknown>;
+    assert.equal(afterClean.reviewMode, 'automatic');
+    assert.equal(afterClean.extractionCooldownUntil, null, 'clean probe batch cleared extraction cooldown');
+    assert.equal(typeof afterClean.extractionCooldownClearedAt, 'string', 'extractionCooldownClearedAt recorded');
   });
 });

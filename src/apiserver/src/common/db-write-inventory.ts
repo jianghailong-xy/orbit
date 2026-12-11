@@ -3328,7 +3328,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: 'Everything is re-read inside the closure: the op and whether it still waits, the space\'s mode and settings, the entry an amend names and its revision, the entry a duplicate names, an adopted op\'s proposing session — for the server\'s run, its proposing job\'s state and the adopting job\'s kind and space — and live twin, and the verdicts the fallback counts. A retried attempt decides against the committed world, and the first attempt\'s writes roll back with it, so a verdict cannot apply twice.',
-    effects: 'After the commit and outside the closure: one `wiki.changed` for the space once any verdict of the request was recorded, and — only for the verdict whose compare-and-set moved the space to Tiered — one push notification to the owner (`PushService.notifyWikiVerificationTripped`). Neither is inside a closure, so a retried attempt sends neither twice.',
+    effects: 'After the commit and outside the closure: one `wiki.changed` for the space once any verdict of the request was recorded, and — only for the maintenance add/amend verdict whose compare-and-set entered an extraction cooldown — one push notification to the owner (`PushService.notifyWikiVerificationTripped`). Neither is inside a closure, so a retried attempt sends neither twice.',
     answer: 'Typed 503 from the global boundary; the verifier reports again, and a verdict already recorded answers with itself.',
   },
   {
@@ -3340,6 +3340,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     attempts: 4,
     replay: 'Read mode, trust, owner revisions, challenge state and breaker usage inside the retried transaction.',
     effects: 'Repository reads and model research precede the transaction.',
+    answer: 'The maintenance job can retry against the recorded changeset.',
+  },
+  {
+    at: 'wiki/wiki.service.ts#applyStalenessResearch',
+    shape: 'TX_RETRIED',
+    locks: 'Active Machine-Tier entries by UPDATE (advancing anchorCheckedRef on keep or after amend), plus one maintenance changeset and its applied retire/amend ops through recordOp. applyOp withdraws affected document sentences.',
+    identity: 'One changeset keyed by staleness-sweep:<jobId>, strictly bounded by the 10% circuit breaker and gated on active unchallenged Machine-Tier entries at their researched revisions.',
+    isolation: 'SERIALIZABLE',
+    attempts: 4,
+    replay: 'Re-reads space mode, Machine-Tier trust/owner revisions, challenge state, and run breaker usage inside the retried transaction.',
+    effects: 'Repository diffs/reads and model research precede the transaction; publishes one wiki.changed after commit when any entry changed.',
     answer: 'The maintenance job can retry against the recorded changeset.',
   },
   // The anchor re-verification (contracts/wiki.contract.json `anchorRules.verify`, criterion 4): what a
@@ -4523,7 +4534,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // Automatic's verdicts (0312): one verdict applied and recorded, and the fallback to Tiered it may
   // trip, each inside `recordVerifications`' per-verdict transaction and in the order it states.
   { at: 'wiki/wiki.service.ts#applyVerdict', under: 'wiki.recordVerifications — the entry writes through applyOp, then the op\'s decision and trail by one UPDATE predicated on the op still verifying (the compare-and-set that makes a verdict land once), then its changeset settled' },
-  { at: 'wiki/wiki.service.ts#tripIfUnsupported', under: 'wiki.recordVerifications — after the verdict\'s own writes, the wiki_space row (60) by one UPDATE whose WHERE is the compare-and-set on the mode being automatic; it takes no other lock, and its caller announces the switch only after the commit' },
+  { at: 'wiki/wiki.service.ts#tripIfUnsupported', under: 'wiki.recordVerifications — after the maintenance add/amend verdict\'s own writes, the wiki_space row (60) by one UPDATE whose WHERE is the compare-and-set on the mode being automatic and extractionCooldownUntil being null or elapsed (entering a timed extraction cooldown or clearing it on a clean auto-probe batch); it takes no other lock, and its caller announces cooldown entry only after the commit' },
   // Revision 4's reopening (0314): one op at a time, each inside `reopenVerifications`' own
   // per-op transaction and in the order it states.
   { at: 'wiki/wiki.service.ts#reopenRejectedOp', under: 'wiki.reopenVerifications — an add\'s lineage proposed again through applyOp, then the op\'s verdict moved into its history by one UPDATE predicated on the rejection still standing, then its changeset opened again' },

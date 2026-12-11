@@ -529,7 +529,7 @@ const runLog: string[] = [];
  * its jobs' lease and how often it is renewed: the deployment's, unless a case wants a worker whose job lease runs out only when
  * the case says so (the replay cases).
  */
-function worker(h: Harness, over: { triageChallengesMax?: number; repoWaitMs?: number; wake?: boolean; leaseMs?: number; renewMs?: number } = {}): { queue: WikiModelRequestQueue; executor: WikiJobExecutor } {
+function worker(h: Harness, over: { triageChallengesMax?: number; stalenessSweepMax?: number; repoWaitMs?: number; wake?: boolean; leaseMs?: number; renewMs?: number } = {}): { queue: WikiModelRequestQueue; executor: WikiJobExecutor } {
   const options = { leaseMs: HARNESS_LEASE_MS, renewMs: HARNESS_RENEW_MS, partialMs: 40, pollMs: 30 };
   const config_ = config(h);
   const queue = new WikiModelRequestQueue(
@@ -547,6 +547,7 @@ function worker(h: Harness, over: { triageChallengesMax?: number; repoWaitMs?: n
     modelBaseUrl: h.model.base,
     repoWaitMs: over.repoWaitMs ?? 5_000,
     triageChallengesMax: over.triageChallengesMax,
+    stalenessSweepMax: over.stalenessSweepMax,
     ...(over.wake === true ? { repoWake: REPO_WAKE } : {}),
   };
   const maintain = wikiMaintainJobRunner(deps);
@@ -5784,4 +5785,266 @@ test('phase 3 · retired neighbours from the last 90 days surface in verifier pr
   assert.ok(promptSeen.includes('## Recently retired entries (counter-examples'), 'verifier prompt includes retired counter-example section');
   assert.ok(promptSeen.includes('Legacy polling worker was deleted in commit abc123 on origin/main.'), 'verifier prompt includes retirement rationale');
   assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: reOp.entryId } })).status, 'rejected', 're-extracted entry rejected rather than re-ingested');
+});
+
+test('phase 4 · bounded proactive staleness sweep catches path-modified Machine-Tier entries even when file still exists, respects 10% breaker and guards, and is revertible', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const ownerId = h.ownerId;
+  const OLD_SHA = '1'.repeat(40);
+  const NEW_SHA = REPO.sha;
+  const CLIENT_YML = '.github/workflows/client.yml';
+  const NEW_CLIENT_YML_BODY = 'name: Client\njobs:\n  font-tokens:\n    runs-on: ubuntu-latest\n# macOS and iOS jobs removed\n';
+
+  const fx = await fixture(h, {
+    wholeFile: true,
+    snapshot: { files: { [CLIENT_YML]: NEW_CLIENT_YML_BODY, 'src/app.go': FOLDER_APP }, commits: [NEW_SHA, OLD_SHA] },
+  });
+  noDossiers(h, fx);
+
+  const now = new Date();
+  const oldAt = new Date(now.getTime() - 7 * 86_400_000);
+  const seedEntry = async (opts: {
+    title: string;
+    summary: string;
+    kind?: 'pitfall' | 'convention' | 'principle';
+    trust?: 'auto' | 'unreviewed' | 'confirmed' | 'owner';
+    authorKind?: 'maintenance' | 'owner';
+    path?: string;
+    checkedRef?: string;
+  }) => {
+    const id = randomUUID();
+    const kind = opts.kind ?? 'convention';
+    const path = opts.path ?? CLIENT_YML;
+    const checkedRef = opts.checkedRef ?? OLD_SHA;
+    const fields = kind === 'principle'
+      ? { statement: opts.summary, rationale: 'Owner principle.' }
+      : kind === 'pitfall'
+        ? { trigger: { paths: [path], commands: [] }, symptom: 'ci red', cause: 'old config', fix: 'check workflow' }
+        : { rule: opts.summary, scope: [path] };
+    await h.prisma.wikiEntry.create({
+      data: {
+        id,
+        ownerId,
+        spaceId: fx.spaceId,
+        kind,
+        status: 'active',
+        trust: opts.trust ?? 'auto',
+        currentRevision: 1,
+        title: opts.title,
+        summary: opts.summary,
+        fields,
+        anchors: [{ type: 'path', path, check: { state: 'verified', ref: checkedRef, at: oldAt.toISOString() } }],
+        anchorState: 'verified',
+        anchorCheckedRef: checkedRef,
+        anchorCheckedAt: oldAt,
+        validFrom: oldAt,
+        recordedAt: oldAt,
+      },
+    });
+    await h.prisma.wikiEntryRevision.create({
+      data: {
+        id: randomUUID(),
+        entryId: id,
+        ownerId,
+        revision: 1,
+        title: opts.title,
+        summary: opts.summary,
+        fields,
+        anchors: [{ type: 'path', path }],
+        contentSha256: 'a'.repeat(64),
+        authorKind: opts.authorKind ?? (opts.trust === 'owner' || opts.trust === 'confirmed' ? 'owner' : 'maintenance'),
+        authorUserId: (opts.authorKind ?? (opts.trust === 'owner' || opts.trust === 'confirmed' ? 'owner' : 'maintenance')) === 'owner' ? ownerId : null,
+        createdAt: oldAt,
+      },
+    });
+    return id;
+  };
+
+  // 1) Machine-Tier entry whose anchored client.yml was modified on origin/main (still exists!) -> should be retired.
+  const obsoleteId = await seedEntry({
+    title: 'Client workflow runs macOS Swift tests on GitHub Actions',
+    summary: '.github/workflows/client.yml runs macOS and iOS builds on GitHub Actions.',
+  });
+  // 2) Machine-Tier entry whose anchored client.yml was modified, but claim still holds -> kept & anchorCheckedRef bumped.
+  const stillTrueId = await seedEntry({
+    title: 'Client workflow runs font-tokens static audit on Linux',
+    summary: '.github/workflows/client.yml runs font-tokens on ubuntu-latest.',
+  });
+  // 3) Vouched-Tier confirmed entry and principle on the same modified path -> NEVER touched.
+  const confirmedId = await seedEntry({
+    title: 'Confirmed owner convention on client workflow',
+    summary: 'Owner confirmed workflow rule.',
+    trust: 'confirmed',
+    authorKind: 'owner',
+  });
+  const principleId = await seedEntry({
+    title: 'Owner principle on client workflow',
+    summary: 'Never break client workflow.',
+    kind: 'principle',
+    trust: 'owner',
+    authorKind: 'owner',
+  });
+
+  const stalenessPrompts: string[] = [];
+  h.model.answer = (hit) => {
+    if (hit.prompt.includes('anchored_path_modified')) {
+      stalenessPrompts.push(hit.prompt);
+      if (hit.prompt.includes('Client workflow runs macOS Swift tests')) {
+        return JSON.stringify({ verdict: 'retire', rationale: `.github/workflows/client.yml removed macOS and iOS jobs on origin/main.` });
+      }
+      return JSON.stringify({ verdict: 'keep', rationale: `.github/workflows/client.yml still runs font-tokens on ubuntu-latest.` });
+    }
+    return '{"verdict": "supported", "reason": "ok"}';
+  };
+
+  const diffFiles = { files: [{ status: 'M', path: CLIENT_YML }], docs: [] };
+  await pass(h, worker(h, { wake: true, stalenessSweepMax: 25 }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), {
+    snapshotSha: NEW_SHA,
+    diff: diffFiles,
+    filesAt: { [NEW_SHA]: { [CLIENT_YML]: NEW_CLIENT_YML_BODY, 'src/app.go': FOLDER_APP } },
+    checkAnchor: runnerAt([]),
+  });
+
+  const doneJob = await jobOf(h, fx.jobId);
+  assert.equal(doneJob.state, 'succeeded', doneJob.error ?? '');
+  assert.equal(stalenessPrompts.length, 2, 'swept both path-modified Machine-Tier entries (excluding confirmed and principle)');
+
+  // Obsolete entry retired via automatic maintenance changeset, and reversible via Revert run!
+  const obsoleteAfter = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: obsoleteId } });
+  assert.equal(obsoleteAfter.status, 'retired', 'path-modified obsolete Machine-Tier entry retired even though file still exists');
+  const sweepCs = await h.prisma.wikiChangeset.findFirstOrThrow({
+    where: { ownerId, spaceId: fx.spaceId, idempotencyKey: `staleness-sweep:${fx.jobId}` },
+  });
+  await h.service.revertChangeset(ownerId, ownerId, sweepCs.id, null);
+  const obsoleteReverted = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: obsoleteId } });
+  assert.equal(obsoleteReverted.status, 'active', 'staleness sweep retirement is reversible via Revert run');
+
+  // Kept entry stayed active and bumped anchorCheckedRef to NEW_SHA so a second run at NEW_SHA does not re-sweep it.
+  const keptAfter = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: stillTrueId } });
+  assert.equal(keptAfter.status, 'active');
+  assert.equal(keptAfter.anchorCheckedRef, NEW_SHA, 'keep advances anchorCheckedRef to verified snapshot sha');
+
+  // Vouched-Tier confirmed entry and principle were never touched.
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: confirmedId } })).status, 'active');
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: principleId } })).status, 'active');
+
+  // Second run at NEW_SHA: kept entry is already checked at NEW_SHA, obsolete was restored by owner (owner revision > 0) -> 0 sweep calls!
+  stalenessPrompts.length = 0;
+  const second = await runAgain(h, fx);
+  noDossiers(h, { ...fx, ...second });
+  await pass(h, worker(h, { wake: true, stalenessSweepMax: 25 }), async () => ['succeeded', 'failed'].includes((await jobOf(h, second.jobId)).state), {
+    snapshotSha: NEW_SHA,
+    diff: diffFiles,
+    filesAt: { [NEW_SHA]: { [CLIENT_YML]: NEW_CLIENT_YML_BODY, 'src/app.go': FOLDER_APP } },
+    checkAnchor: runnerAt([]),
+  });
+  assert.equal(stalenessPrompts.length, 0, 'second run at same commit does not re-sweep verified or owner-restored entries');
+
+  // Folder snapshot guard: staleness sweep MUST be skipped on folder snapshots without git diff.
+  await seedEntry({
+    title: 'Stale entry on folder snapshot',
+    summary: 'Should not be swept on folder tier.',
+  });
+  stalenessPrompts.length = 0;
+  const folderFx = await runAgain(h, fx);
+  noDossiers(h, { ...fx, ...folderFx });
+  const TREE_HASH = 'f'.repeat(40);
+  await holdFolderSnapshot(h, fx.spaceId, TREE_HASH);
+  await pass(h, worker(h, { wake: true, stalenessSweepMax: 25 }), async () => ['succeeded', 'failed'].includes((await jobOf(h, folderFx.jobId)).state), {
+    snapshotSha: TREE_HASH,
+    filesAt: { [TREE_HASH]: { [CLIENT_YML]: NEW_CLIENT_YML_BODY } },
+    checkAnchor: runnerAt([]),
+  });
+  assert.equal(stalenessPrompts.length, 0, 'folder snapshot without git diff skips staleness sweep');
+});
+
+test('phase 4 · staleness sweep strictly respects 10% breaker and active extraction cooldown skips extraction while keeping triage active', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const ownerId = h.ownerId;
+  const OLD_SHA = '3'.repeat(40);
+  const NEW_SHA = REPO.sha;
+  const CLIENT_YML = '.github/workflows/client.yml';
+  const BODY = 'name: Client\njobs:\n  font-tokens:\n    runs-on: ubuntu-latest\n';
+
+  const fx = await fixture(h, {
+    wholeFile: true,
+    snapshot: { files: { [CLIENT_YML]: BODY, 'src/app.go': FOLDER_APP }, commits: [NEW_SHA, OLD_SHA] },
+  });
+  // Put the space into an active 24h extraction cooldown while staying Automatic.
+  const futureCooldown = new Date(Date.now() + 24 * 3_600_000).toISOString();
+  await h.sql.query(
+    `UPDATE "wiki_space" SET "settings" = "settings" || $1::jsonb WHERE "id" = $2`,
+    [JSON.stringify({ extractionCooldownUntil: futureCooldown, extractionCooldownStartedAt: new Date().toISOString() }), fx.spaceId],
+  );
+
+  // Seed 100 active Machine-Tier entries (so 10% breaker = 10 entries max), 15 of which are anchored to client.yml at OLD_SHA.
+  const now = new Date();
+  const oldAt = new Date(now.getTime() - 3 * 86_400_000);
+  const staleIds: string[] = [];
+  for (let i = 0; i < 100; i += 1) {
+    const id = randomUUID();
+    const isStale = i < 15;
+    if (isStale) staleIds.push(id);
+    const path = isStale ? CLIENT_YML : 'src/app.go';
+    const checkedRef = isStale ? OLD_SHA : NEW_SHA;
+    await h.prisma.wikiEntry.create({
+      data: {
+        id,
+        ownerId,
+        spaceId: fx.spaceId,
+        kind: 'convention',
+        status: 'active',
+        trust: 'auto',
+        currentRevision: 1,
+        title: `Breaker test entry ${i}`,
+        summary: `Rule ${i} for ${path}.`,
+        fields: { rule: `Rule ${i}`, scope: [path] },
+        anchors: [{ type: 'path', path, check: { state: 'verified', ref: checkedRef, at: oldAt.toISOString() } }],
+        anchorState: 'verified',
+        anchorCheckedRef: checkedRef,
+        anchorCheckedAt: new Date(oldAt.getTime() + i * 1000),
+        validFrom: oldAt,
+        recordedAt: oldAt,
+      },
+    });
+    await h.prisma.wikiEntryRevision.create({
+      data: {
+        id: randomUUID(),
+        entryId: id,
+        ownerId,
+        revision: 1,
+        title: `Breaker test entry ${i}`,
+        summary: `Rule ${i} for ${path}.`,
+        fields: { rule: `Rule ${i}`, scope: [path] },
+        anchors: [{ type: 'path', path }],
+        contentSha256: 'b'.repeat(64),
+        authorKind: 'maintenance',
+        createdAt: oldAt,
+      },
+    });
+  }
+
+  h.model.answer = (hit) => {
+    if (hit.prompt.includes('anchored_path_modified')) {
+      return JSON.stringify({ verdict: 'retire', rationale: `${CLIENT_YML} changed on origin/main, making this rule obsolete.` });
+    }
+    return '{"offTopic": true}';
+  };
+
+  await pass(h, worker(h, { wake: true, stalenessSweepMax: 25 }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), {
+    snapshotSha: NEW_SHA,
+    diff: { files: [{ status: 'M', path: CLIENT_YML }], docs: [] },
+    filesAt: { [NEW_SHA]: { [CLIENT_YML]: BODY, 'src/app.go': FOLDER_APP } },
+    checkAnchor: runnerAt([]),
+  });
+
+  const doneJob = await jobOf(h, fx.jobId);
+  assert.equal(doneJob.state, 'succeeded', doneJob.error ?? '');
+  const reqs = await requestsOf(h, fx.jobId);
+  assert.equal(reqs.filter((r) => r.step === 'extract').length, 0, 'active extraction cooldown skips session extraction');
+  assert.equal(reqs.filter((r) => r.step === 'stalenessSweep').length, 15, 'staleness sweep still runs during extraction cooldown');
+  const retiredCount = await h.prisma.wikiEntry.count({ where: { id: { in: staleIds }, status: 'retired' } });
+  assert.equal(retiredCount, 10, '10% circuit breaker strictly caps staleness sweep retirements at 10 of 100 active entries');
 });
