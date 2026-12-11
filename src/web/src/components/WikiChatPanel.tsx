@@ -1,10 +1,9 @@
-import { PanelResizer } from './ui/PanelResizer';
+import { SidePanel } from './ui/SidePanel';
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type Dispatch,
   type ReactNode,
 } from 'react';
@@ -324,13 +323,16 @@ export function WikiChatPanel({
   const [opening, setOpening] = useState<{ sessionId: string; message: ChatOpening } | null>(null);
 
   // A column stands from the window's top (board wiki-rail 03 Ⓑ); only a panel over the page keeps under the head.
-  const style: CSSProperties = layout === 'sheet' ? {} : layout === 'over' ? { top, width: width ?? undefined } : { width: width ?? undefined };
-  const surface = layout === 'sheet' ? '' : layout === 'over' ? ' panel--float' : ' panel';
   return (
-    <aside
-      className={`wk-chat-panel is-${layout}${layout === 'sheet' && sheetFull ? ' is-full' : ''}${surface}`}
-      style={style}
-      aria-label={chatTitle}
+    <SidePanel
+      mode={layout === 'sheet' ? 'phone' : layout === 'over' ? 'over' : 'docked'}
+      phone="sheet"
+      width={width ?? undefined}
+      onClose={onClose}
+      resize={layout === 'wide' ? { handleProps: { ...handleProps, className: 'wk-chat-resizer', 'aria-label': WIKI_CHAT_RESIZE } } : undefined}
+      className={`wk-chat-panel is-${layout}${layout === 'sheet' && sheetFull ? ' is-full' : ''}`}
+      style={layout === 'over' ? { top } : undefined}
+      label={chatTitle}
       onKeyDown={(event) => {
         // Esc leaves the history for the chat it was opened over (board 45 ④ ①).
         if (history && event.key === 'Escape' && !event.defaultPrevented) {
@@ -339,7 +341,6 @@ export function WikiChatPanel({
         }
       }}
     >
-      {layout === 'wide' && <PanelResizer className="wk-chat-resizer" aria-label={WIKI_CHAT_RESIZE} {...handleProps} />}
       {layout === 'sheet' && (
         <button type="button" className="wk-chat-grab" aria-label={WIKI_CHAT_RESIZE} onClick={() => setSheetFull((full) => !full)}>
           <span />
@@ -431,7 +432,7 @@ export function WikiChatPanel({
         />
       )}
       </div>
-    </aside>
+    </SidePanel>
   );
 }
 

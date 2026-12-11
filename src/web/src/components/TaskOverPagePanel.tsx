@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { matchPath, useLocation } from 'react-router-dom';
@@ -7,7 +8,7 @@ import { rememberTaskRunSidebar } from '../lib/taskRunSidebar';
 import { useCloseTaskOverPage, useOpenTaskOverPage } from '../lib/taskInPlace';
 import { useTaskColumnProject } from '../lib/taskColumnProject';
 import { useToast } from '../lib/toast';
-import { TASK_COLUMN_QUERY, useMediaQuery } from '../lib/useMediaQuery';
+import { useTaskColumnFit } from '../lib/useMediaQuery';
 import { TaskDetailPanel } from './TaskDetailPanel';
 
 /**
@@ -31,7 +32,9 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
   const close = useCloseTaskOverPage();
   const { pathname } = useLocation();
   const hereSessionId = matchPath('/sessions/:id', pathname)?.params.id ?? null;
-  const roomy = useMediaQuery(TASK_COLUMN_QUERY);
+  const [shell, setShell] = useState<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLDivElement | null) => setShell(el?.closest<HTMLElement>('.app-shell') ?? null), []);
+  const roomy = useTaskColumnFit(shell);
   const docked = hereSessionId != null && roomy;
   const underProject = useTaskColumnProject();
   const projectBelow = docked ? underProject : null;
@@ -57,9 +60,10 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
     onError: (e: Error) => message.error(e.message),
   });
   const panel = (
-    <div className={`project-task-panel${docked ? ' is-docked' : ''}${projectBelow ? ' is-in-column' : ''}`}>
+    <div ref={attach} className={`project-task-panel${docked ? ' is-docked' : ''}${projectBelow ? ' is-in-column' : ''}`}>
       <TaskDetailPanel
         docked={docked}
+        floating={!docked}
         compact={docked}
         hereSessionId={hereSessionId}
         taskId={taskId}

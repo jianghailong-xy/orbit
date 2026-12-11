@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useMediaQuery';
+import { SidePanel } from '../components/ui/SidePanel';
+import { PANEL_BREAKPOINT, useRowWidth, useSideFit } from '../lib/panelLayout';
 import { PanelResizer } from '../components/ui/PanelResizer';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -66,7 +69,7 @@ import {
   type DriveEntry,
   type DriveShareLink,
 } from '../lib/drive';
-import { driveDetailsOverlay, type DriveMark } from '../lib/driveChanges';
+import { type DriveMark } from '../lib/driveChanges';
 import { useDriveChanges } from '../lib/useDriveChanges';
 import { addUploads, useDriveUploads, type UploadRequest } from '../lib/driveUploads';
 import { showToast } from '../lib/toastStore';
@@ -338,18 +341,12 @@ function DetailsPane({
   onClose: () => void;
 }) {
   const toast = useToast();
-  useEffect(() => {
-    if (!overlay) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) onClose();
-    };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [overlay, onClose]);
+
   const detail = useQuery(driveEntryQuery(entry.id));
   const isFile = entry.kind === 'FILE';
-  return (
-    <aside className={`files-pane${overlay ? ' is-over' : ''}${inViewer ? ' in-viewer' : ''}${!overlay && !inViewer ? ' panel' : ''}`} aria-label={`${entry.name} details`}>
+  const label = `${entry.name} details`;
+  const content = (
+    <>
       {overlay && (
         <button type="button" className="files-pane-close" aria-label="Close details" onClick={onClose}>
           <CloseOutlined />
@@ -407,7 +404,15 @@ function DetailsPane({
         )}
         {menu}
       </div>
-    </aside>
+    </>
+  );
+  return inViewer ? (
+    <aside className="files-pane in-viewer" aria-label={label}>{content}</aside>
+  ) : (
+    <SidePanel mode={overlay ? 'over' : 'docked'} className={`files-pane${overlay ? ' is-over' : ''}`}
+      width={overlay ? 336 : undefined} label={label} onClose={onClose}>
+      {content}
+    </SidePanel>
   );
 }
 
@@ -437,18 +442,6 @@ const BATCH_DOWNLOAD_DELAY_MS = 150;
 export function DrivePage({ view = 'files' }: { view?: 'files' | 'trash' }) {
   if (view === 'trash') return <DriveTrash />;
   return <DriveBrowser />;
-}
-
-/** The window's width, kept as it is resized. */
-function useWindowWidth(): number {
-  const read = () => (typeof window === 'undefined' ? 1440 : window.innerWidth);
-  const [width, setWidth] = useState(read);
-  useEffect(() => {
-    const onResize = () => setWidth(read());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-  return width;
 }
 
 function DriveBrowser() {
@@ -613,7 +606,11 @@ function DriveBrowser() {
     setPicked([]);
     select(null);
   };
-  const windowWidth = useWindowWidth();
+  const row = useRef<HTMLDivElement>(null);
+  const stackedDetails = useIsMobile();
+  const rowWidth = useRowWidth(row);
+  const withoutChat = useSideFit(rowWidth, { width: 336, keepMain: 360 });
+  const withChat = useSideFit(rowWidth, { width: 336, keepMain: 360, dockAt: PANEL_BREAKPOINT.driveWithChat });
   // The folder column's border drags its width, as the wiki directory's does; until dragged, the stylesheet's.
   const column = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
   // The search box looks through the whole drive; each result names the folder it is in.
@@ -1016,9 +1013,10 @@ function DriveBrowser() {
   return (
     <DriveChatHost folderId={folder?.parentId ? folder.id : null} folderName={folder ? folderName : null} selection={selection}>
       {({ chatOpen, agents }) => {
-      const overlay = driveDetailsOverlay(chatOpen, windowWidth);
+      const overlay = chatOpen ? withChat === 'over' : !stackedDetails && withoutChat === 'over';
       return (
       <div
+        ref={row}
         className={`files-page panel-row${overlay ? ' details-over' : ''}`}
         style={!column.customized ? undefined : ({ '--files-side-w': `${column.width}px` } as CSSProperties)}
       >

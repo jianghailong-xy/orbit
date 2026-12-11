@@ -1,3 +1,4 @@
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import {
   useCallback,
@@ -45,7 +46,7 @@ import {
 
 /** The window's width, as the panel's place is read from it (design §4.1). */
 function useWindowWidth(): number {
-  const read = () => (typeof window === 'undefined' ? 1440 : window.innerWidth);
+  const read = () => (typeof window === 'undefined' ? PANEL_BREAKPOINT.chatWide : window.innerWidth);
   const [width, setWidth] = useState(read);
   useEffect(() => {
     const onResize = () => setWidth(read());
@@ -126,7 +127,16 @@ export function useChatHost(options: ChatHostOptions) {
   const asked = new URLSearchParams(location.search).get(WIKI_CHAT_PARAM);
   const kept = scope ? readWikiChatOpen(scope, store.open) : null;
   const windowWidth = useWindowWidth();
-  const layout = wikiChatLayout(windowWidth);
+  const frame = useRef<HTMLDivElement>(null);
+  const panelWidth = usePanelWidth({
+    key: store.width, edge: 'left',
+    initial: wikiChatPanelWidth('wide', null, windowWidth, fixedWidth, range) ?? WIKI_CHAT_WIDTH.panel.initial,
+    min: range?.min ?? WIKI_CHAT_WIDTH.panel.min, max: range?.max ?? wikiChatPanelMax(windowWidth),
+  });
+  const preferred = wikiChatLayout(windowWidth);
+  const preferredWidth = preferred === 'wide' ? panelWidth.width : wikiChatPanelWidth(preferred, null, windowWidth, fixedWidth);
+  const fit = useSideFit(frame, { width: preferredWidth ?? 0, keepMain: 320, dockAt: PANEL_BREAKPOINT.chatDock });
+  const layout = preferred === 'sheet' || fit === 'docked' ? preferred : 'over';
   // Read from storage on every render, as `kept` is: ✕ and the button write it beside a navigation, and a state of its
   // own would render once more with the old address first, which the effect below would then put back.
   const closed = scope ? readWikiChatClosed(scope, store.closed) : true;
@@ -184,11 +194,6 @@ export function useChatHost(options: ChatHostOptions) {
     if (onPress && defaultChat !== null && asked === null) go(defaultChat);
   }, [onPress, defaultChat, asked, go]);
 
-  const panelWidth = usePanelWidth({
-    key: store.width, edge: 'left',
-    initial: wikiChatPanelWidth('wide', null, windowWidth, fixedWidth, range) ?? WIKI_CHAT_WIDTH.panel.initial,
-    min: range?.min ?? WIKI_CHAT_WIDTH.panel.min, max: range?.max ?? wikiChatPanelMax(windowWidth),
-  });
   const width = layout === 'wide' ? panelWidth.width : wikiChatPanelWidth(layout, null, windowWidth, fixedWidth);
 
   // The panel's top: under the Wiki's head while the head is on screen, then the top of the page's scroll. A desktop
@@ -279,7 +284,7 @@ export function useChatHost(options: ChatHostOptions) {
     return (
       <>
         {/* Where it docks the panel is a column of the page beside it, not a layer over it (board wiki-rail 03 Ⓑ). */}
-        <div className={['wk-chat-frame', 'panel-row', docks ? 'is-columned' : '', frameClass ?? ''].filter(Boolean).join(' ')}>
+        <div ref={frame} className={['wk-chat-frame', 'panel-row', docks ? 'is-columned' : '', frameClass ?? ''].filter(Boolean).join(' ')}>
           <div ref={hostRef} className={className} style={style}>
             {children}
           </div>
