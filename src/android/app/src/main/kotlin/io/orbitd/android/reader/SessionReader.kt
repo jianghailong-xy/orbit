@@ -1082,7 +1082,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         // iOS `ConsoleView.foldsChrome`: on a phone, while the composer holds the keyboard the conversation gets the
         // screen. The shell's bar, the needs-you bar, the reconnect line and the cards above the composer fold away together, and come
         // back when the keyboard goes; a wide page keeps all of it.
+        val findState = remember(handle, route.id) { SessionFindState() }
         val foldsChrome = composerFocused && compact
+        val foldsForFind = foldsChrome || findState.isOpen
         // A06-18 (iOS d87e5fa67, e9c1552f5): the bar names no session. Between back and the ⋯ it carries the question above the
         // fold, as a capsule, only while the reader is off the live tail — scrolled up, or reading a window opened at a record —
         // which is when the jump row shows too; at the tail the reader is following the answer to what they just asked, and the
@@ -1107,7 +1109,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         val menuDetail by rememberUpdatedState(snapshotDetail)
         val menuWritable by rememberUpdatedState(state.session?.fresh == true && data.fresh)
         val menuProjectId by rememberUpdatedState(projectId)
-        if (chat == null) PageBar.Bind(route, title = null, folds = foldsChrome, floats = true, center = {
+        if (chat == null) PageBar.Bind(route, title = null, folds = foldsForFind, floats = true, center = {
             // One capsule changing between them (08-motion ⑤): the old words leave upward, the new come in from below.
             val saysWaiting = !handingOver && here != null && (here.side == ReaderSide.ABOVE || offTail)
             AnimatedContent(handingOver to saysWaiting, transitionSpec = {
@@ -1119,7 +1121,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             }
         }, actions = {
             if (menuProjectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }
-            SessionMenu(menuSession, menuDetail, link, menuWritable, actions, open, { action = it }, { settings = true }, leave)
+            SessionMenu(menuSession, menuDetail, link, menuWritable, actions, open, { action = it }, { settings = true }, leave, find = { findState.open() })
         })
         if (projectSheet && projectId != null) ProjectSessionsSheet(app, handle, projectId, route.workspaceId, data, api, open,
             close = { projectSheet = false }, onCount = { sheetCount = it }) { next ->
@@ -1251,8 +1253,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     ?.let { RunningOverLimit.of(it.runningOverLimit) }
                 val overflowSeq = if (overflow == null || accepted.isNotEmpty()) null else openTurnUserSeq(state.window.events)
                 val highlightSeq = state.highlightSeq
+                val findHighlightQuery = findState.activeHighlightQuery
+                val findCurrentSeq = findState.currentSeq
                 val listTopPadding = if (chat == null) {
-                    if (foldsChrome) 8.dp else SESSION_HEADER_CLEARANCE
+                    if (foldsChrome && !findState.isOpen) 8.dp else SESSION_HEADER_CLEARANCE
                 } else 12.dp
                 val listTopPaddingPx = with(LocalDensity.current) { listTopPadding.roundToPx() }
                 val dismissKeyboard = rememberDismissKeyboard()
@@ -1383,12 +1387,17 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         val held = runnerUpdatingGate?.takeIf { heldSeq != null && row.event.seq == heldSeq }
                         val drawRow: @Composable () -> Unit = {
                             val over = overflow?.takeIf { row.event.seq == overflowSeq && row.steps.isEmpty() }
-                            if (head == null && held == null) TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
-                            else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
-                                // Under the reader's own message, so it stands at the bubble's right edge, as on iOS and web.
-                                held?.let { RunnerUpdatingFoot(it, runnerUpdatingMachine, Modifier.align(Alignment.End), later = runnerUpdatingLater, runNow = runNow) }
-                                head?.let { TurnHeadLine(it, ticking = sessionLive && row.event.seq == newestHead) }
+                            val rowFindHighlight = findHighlightQuery?.let { q ->
+                                io.orbitd.android.text.FindHighlight(q, isCurrentRow = findCurrentSeq != null && row.contains(findCurrentSeq))
+                            }
+                            CompositionLocalProvider(io.orbitd.android.text.LocalFindHighlight provides rowFindHighlight) {
+                                if (head == null && held == null) TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
+                                else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
+                                    // Under the reader's own message, so it stands at the bubble's right edge, as on iOS and web.
+                                    held?.let { RunnerUpdatingFoot(it, runnerUpdatingMachine, Modifier.align(Alignment.End), later = runnerUpdatingLater, runNow = runNow) }
+                                    head?.let { TurnHeadLine(it, ticking = sessionLive && row.event.seq == newestHead) }
+                                }
                             }
                         }
                         Box(Modifier.padding(top = rowGap)) {
@@ -1653,22 +1662,22 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 }?.let { Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) { AntigravityRepairCard(it, console) } }
                 // What this session waits on, the tasks it created and its code output: folded to no height while a
                 // phone's composer holds the keyboard (iOS `TypingFold`), so an open list or a sheet comes back as it was.
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SessionWatches(app, handle, route.id!!, open = open) }
+                Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) { SessionWatches(app, handle, route.id!!, open = open) }
                 // The session's background processes, by the shared row rule (board v2; iOS `BackgroundTrayView`): between what it
                 // waits on and the tasks it created. Its names stop rotating while the band is folded away.
                 val backgroundClearedAt = remember(state.window.events) {
                     BackgroundRow.clearedAt(BackgroundTrayLogic.lastUserMessageAt(state.window.events), BackgroundTrayLogic.lastAgentTurnStartedAt(state.window.events))
                 }
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) {
+                Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) {
                     // A running job's row takes Stop through the same routes as its card (R3).
                     CompositionLocalProvider(LocalJobCards provides jobCards) {
-                        BackgroundTray(background.orEmpty(), backgroundClearedAt, BackgroundTrayLogic.sessionLive(detail), folded = foldsChrome,
+                        BackgroundTray(background.orEmpty(), backgroundClearedAt, BackgroundTrayLogic.sessionLive(detail), folded = foldsForFind,
                             jumpToJob = jobJump)
                     }
                 }
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
+                Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
                 // Every Agent this session started (iOS `AgentsBandRow`, web `SessionAgentsStrip`): one line that opens their list.
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) {
+                Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) {
                     SessionAgentsCard(
                         sessionId = route.id!!,
                         runs = subagentRuns.values.toList(),
@@ -1684,13 +1693,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the Agents row. A 404 says
                 // this server has sandboxes off: it then draws nothing and does not retry.
                 val sandboxDoor = remember(handle, route.id) { SandboxApi(app.session, handle, route.id!!) }
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) {
-                    SandboxesTray(sandboxDoor, route.id!!, folded = foldsChrome) { list ->
+                Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) {
+                    SandboxesTray(sandboxDoor, route.id!!, folded = foldsForFind) { list ->
                         sessionSandboxes = list.associateBy { ObjectId.toPublic(it.id) }
                     }
                 }
                 // The composer's send in flight holds Merge as a queued turn does (A06-14, iOS `console.sending`).
-                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { Column(Modifier.padding(horizontal = 16.dp)) {
+                Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) { Column(Modifier.padding(horizontal = 16.dp)) {
                     // The main checkout's standing state, in Worktree and Shared sessions alike (board 01⑤, 02④).
                     if (workspaceOfSession != null) MainCheckoutBar(mainCheckout, workspaceOfSession, isolated = sessionDetail?.string("isolationStatus") == "worktree")
                     WorktreeBar(worktree, sending = composerState.waiting || composerState.busy, open = openLink) } }
@@ -1733,7 +1742,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         app.realtime.state.value.directory?.sessions?.values?.asSequence()?.flatten()
                             ?.firstOrNull { ObjectId.same(it.string("id"), route.id) }
                     }
-                    Box(Modifier.heightIn(max = composerHeight).then(if (composerHeight == 0.dp) Modifier.clipToBounds() else Modifier)) { SessionComposer(app, handle, route.id!!, state.session,
+                    Box(Modifier.typingFold(findState.isOpen).heightIn(max = composerHeight).then(if (composerHeight == 0.dp) Modifier.clipToBounds() else Modifier)) { SessionComposer(app, handle, route.id!!, state.session,
                     seedDetail = worktreeState.detail ?: seedDetail,
                     focusRequest = composeFocus, inputFocusChanged = { composerFocused = it },
                     openTask = { open(OrbitRoute(Destination.TASK, it)) },
@@ -1743,6 +1752,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     chat?.scope?.invoke()
                 }
             }
+        }
+        if (findState.isOpen && !state.denied) {
+            SessionFindOverlay(
+                state = findState,
+                model = model,
+                oldestLoadedSeq = state.window.events.firstOrNull()?.seq,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
         }
         if (!state.denied) CardReviewSheet(cards, reviewStates, openLink, discussCard)

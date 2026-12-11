@@ -54,7 +54,7 @@ internal val SessionMenuShape = OrbitMenuShape
  */
 @Composable
 internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: String, writable: Boolean, actions: SessionActions,
-    open: (OrbitRoute) -> Unit, dialog: (DirectoryDialog) -> Unit, settings: () -> Unit, left: () -> Unit) {
+    open: (OrbitRoute) -> Unit, dialog: (DirectoryDialog) -> Unit, settings: () -> Unit, left: () -> Unit, find: (() -> Unit)? = null) {
     var expanded by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val enabled = session != null
@@ -93,6 +93,10 @@ internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: 
                 SessionMenuItem(SharePanelCopy.share, R.drawable.ic_share, onClick = press { dialog(DirectoryDialog.Share(session)) })
                 SessionMenuItem(SharePanelCopy.copyLink, R.drawable.ic_link,
                     onClick = press { clipboard.setText(AnnotatedString(link)); OrbitToasts.show(SharePanelCopy.linkCopied) })
+                if (find != null) {
+                    SessionMenuDivider()
+                    SessionMenuItem("Find in session", R.drawable.ic_search, onClick = press(find))
+                }
                 SessionMenuDivider()
                 SessionMenuItem("Rename…", R.drawable.ic_edit, writable, onClick = press { dialog(DirectoryDialog.Rename(session)) })
                 SessionMenuItem(

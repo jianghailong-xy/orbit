@@ -1217,10 +1217,19 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     assert.match(steps[0]!.summary ?? '', /Failed to spawn verifier session: runner offline during verifier spawn/);
     assert.ok(steps[0]!.finishedAt !== null);
     assert.equal(steps[1]!.status, 'SKIPPED_UPSTREAM_FAIL');
+
+    // Still JUDGING, it holds the codebase's one active serial key: release it for the cases after this one.
+    await candidates.cancelCandidateForOwner({
+      ownerId,
+      projectId,
+      candidateId: cFailSpawn.candidateId,
+      actingSessionId: undefined,
+      reason: 'cleanup before the POLICY_GATE spawn failure cases',
+    });
   });
 
-  // ── (8) A POLICY_GATE session that cannot be started fails the candidate instead of stranding it ──
-  await t.test('(8) POLICY_GATE spawn failure in PLANNING, a PLANNING retry, or JUDGING moves the candidate to FAILED (GATE_SESSION_FAILED) with a Coordinator exception item carrying the error', async () => {
+  // ── (9) A POLICY_GATE session that cannot be started fails the candidate instead of stranding it ──
+  await t.test('(9) POLICY_GATE spawn failure in PLANNING, a PLANNING retry, or JUDGING moves the candidate to FAILED (GATE_SESSION_FAILED) with a Coordinator exception item carrying the error', async () => {
     const refusal = 'prompt is too long: 586069 characters (max 50000)';
     async function assertFailedWithItem(candidateId: string, landingId: string, state: 'PLANNING' | 'JUDGING') {
       const cand = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: candidateId } });
@@ -1243,7 +1252,7 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     }
 
     try {
-      // (8a) Turn 1 spawn refused right after prepare_candidate READY.
+      // (9a) Turn 1 spawn refused right after prepare_candidate READY.
       const c8 = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
       double.failCreate.message = refusal;
       const prepared = await candidates.onPrepareCompleted({
@@ -1261,7 +1270,7 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
       assert.ok(!double.createdSessions.some((s) => s.id === prepared.policySessionId), 'no POLICY_GATE session exists');
       double.failCreate.message = null;
 
-      // (8b) The single PLANNING retry is refused too.
+      // (9b) The single PLANNING retry is refused too.
       const c9 = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
       const prep9 = await candidates.onPrepareCompleted({
         ownerId,
@@ -1279,7 +1288,7 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
       assert.equal(retried.openItemId, await assertFailedWithItem(c9.candidateId, c9.landingId, 'PLANNING'));
       double.failCreate.message = null;
 
-      // (8c) Turn 2: the runner is offline, so JUDGING needs a fresh session, and that spawn is refused.
+      // (9c) Turn 2: the runner is offline, so JUDGING needs a fresh session, and that spawn is refused.
       const c10 = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
       const prep10 = await candidates.onPrepareCompleted({
         ownerId,
