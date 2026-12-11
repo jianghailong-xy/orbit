@@ -20,7 +20,7 @@ final class ComposerMentionWiringTests: XCTestCase {
 
     func testConsoleModelMaterializesReferencesAndKeysSessionSearchByQuery() throws {
         let model = try source("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
-        XCTAssertTrue(model.contains("ComposerReferences.materialize(text: composerText, refs: composerRefs)"))
+        XCTAssertTrue(model.contains("ComposerReferences.materialize(text: source ?? composerText, refs: composerRefs)"))
         XCTAssertTrue(model.contains("guard mentionSessionHitsQuery == trimmed else { return [] }"))
         XCTAssertTrue(model.contains("func pickMention(_ row: ComposerRefMenuRow)"))
         XCTAssertTrue(model.contains("func chipPastedURL(_ pasted: String, host: String)"))

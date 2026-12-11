@@ -3800,8 +3800,8 @@ final class ConsoleModel {
     }
 
     /// Rewrite inline composer chips into canonical markdown links for outgoing turns.
-    private func materializedComposerText() -> String {
-        ComposerReferences.materialize(text: composerText, refs: composerRefs)
+    private func materializedComposerText(_ source: String? = nil) -> String {
+        ComposerReferences.materialize(text: source ?? composerText, refs: composerRefs)
     }
 
     private func clearComposerDraft() {
@@ -3896,8 +3896,8 @@ final class ConsoleModel {
         }
         // A leading `!` runs the remainder as a raw shell command on the runner, bypassing claude
         // (mirrors the web composer). A bare `!` with nothing after it is a no-op.
-        let outgoingSource = overrideText ?? materializedComposerText()
-        let (text, shell) = ComposerLogic.parseShell(outgoingSource)
+        let (parsedText, shell) = ComposerLogic.parseShell(overrideText ?? composerText)
+        let text = fromComposer ? materializedComposerText(parsedText) : parsedText
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
@@ -4003,11 +4003,12 @@ final class ConsoleModel {
         // hands back rather than making the user retype a message they can no longer see; for a
         // retry that hands the retried text to the composer, which never held it. The raw draft, so
         // a shell send comes back with its leading `!`.
-        let draft = outgoingSource
+        let draft = overrideText ?? composerText
+        let savedDraft = fromComposer ? materializedComposerText(draft) : draft
         // D2: unedited optimized text needs no translator — sent as written, or with the optimizer's
         // own agent-language prompt as its translation. Only the composer's own words can be.
-        let skipTranslation = fromComposer && promptOptimizer.skipTranslation(sending: composerText)
-        let optimizedTranslation = fromComposer ? promptOptimizer.optimizedTranslation(sending: composerText) : nil
+        let skipTranslation = fromComposer && promptOptimizer.skipTranslation(sending: draft)
+        let optimizedTranslation = fromComposer ? promptOptimizer.optimizedTranslation(sending: draft) : nil
         // Send never waits for the optimizer: a press still out, or a card still open, goes.
         if fromComposer { cancelOptimizePrompt(); promptOptimizer.dismiss() }
         let staged = pendingAttachments
@@ -4042,7 +4043,7 @@ final class ConsoleModel {
         // Kept until the server takes it: Retry sends it again from this, Put back returns it, and a
         // restart draws it again as `Not sent` (board 04-native-parity, decision 2).
         unsent.append(UnsentRecord(
-            saved: UnsentSend(clientTurnId: clientTurnId, sessionID: sessionID, text: text, draft: draft,
+            saved: UnsentSend(clientTurnId: clientTurnId, sessionID: sessionID, text: text, draft: savedDraft,
                               shell: shell, attachments: turnAttachments, afterSeq: reducer.state.maxSeq),
             queueForNextTurn: queueForNextTurn, wikiContext: wikiContext, driveContext: driveContext,
             scheduleContext: scheduleContext, skipTranslation: skipTranslation, optimizedTranslation: optimizedTranslation,
@@ -4703,13 +4704,13 @@ final class ConsoleModel {
     private func createDraftSession() async {
         // A new Wiki or Drive chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
         // the files staged here and what the toolbar shows. Words go first: files ride with them, never alone.
-        let outgoingSource = materializedComposerText()
         if let create = wikiChat?.create {
-            guard !outgoingSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let words = materializedComposerText()
+            guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             sending = true
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
-                words: outgoingSource, attachmentIds: pendingAttachments.compactMap(\.remoteID),
+                words: words, attachmentIds: pendingAttachments.compactMap(\.remoteID),
                 model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
                 permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode))
@@ -4720,8 +4721,10 @@ final class ConsoleModel {
             return
         }
         guard let agent = draftAgent else { return }
-        let (text, shell) = ComposerLogic.parseShell(outgoingSource)
-        guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
+        let (text, shell) = ComposerLogic.parseShell(composerText)
+        let materializedText = materializedComposerText(text)
+        let materializedDraft = materializedComposerText()
+        guard !materializedText.isEmpty || (!shell && canSendAttachmentsAlone) else {
             if shell { clearComposerDraft() }
             return
         }
@@ -4736,10 +4739,10 @@ final class ConsoleModel {
             let requestID = UUID().uuidString.lowercased()
             draftPending = DraftPending(
                 clientRequestId: requestID,
-                request: draftRequest(agent, prompt: text, shell: false, attachmentIds: attachmentIds,
+                request: draftRequest(agent, prompt: materializedText, shell: false, attachmentIds: attachmentIds,
                                       skipTranslation: skip, optimizedTranslation: optimizedTranslation,
                                       clientRequestId: requestID),
-                draft: outgoingSource, text: text,
+                draft: materializedDraft, text: materializedText,
                 attachments: pendingAttachments.compactMap { att in
                     att.remoteID.map { TurnAttachment(id: $0, mime: att.mimeType, name: att.filename) }
                 },
@@ -4757,10 +4760,10 @@ final class ConsoleModel {
             cancelOptimizePrompt()
             promptOptimizer.dismiss()
             let session = try await api.createSession(draftRequest(
-                agent, prompt: text, shell: shell, attachmentIds: attachmentIds,
+                agent, prompt: materializedText, shell: shell, attachmentIds: attachmentIds,
                 skipTranslation: skip, optimizedTranslation: optimizedTranslation))
             promptOptimizer.sent()
-            composerHistoryStore.push(sessionID: session.id, text: text, shell: shell)
+            composerHistoryStore.push(sessionID: session.id, text: materializedText, shell: shell)
             clearComposerDraft()
             composerHistory.reset()
             pendingAttachments = []
@@ -5092,13 +5095,13 @@ final class ConsoleModel {
             await waitForStagedUploads()
             waitingForUploads = false
         }
-        let outgoingSource = materializedComposerText()
-        let (text, shell) = ComposerLogic.parseShell(outgoingSource)
+        let (parsedText, shell) = ComposerLogic.parseShell(composerText)
+        let text = materializedComposerText(parsedText)
         // A `!cmd` runs on the runner beside the engine, so it is not something the engine is
         // stopped for; the button is not offered for one, and this is the backstop.
         guard !shell, !text.isEmpty || canSendAttachmentsAlone else { return }
         let clientTurnId = UUID().uuidString
-        let draft = outgoingSource
+        let draft = materializedComposerText()
         let staged = pendingAttachments
         let turnAttachments = pendingAttachments.compactMap { att in
             att.remoteID.map { TurnAttachment(id: $0, mime: att.mimeType, name: att.filename) }
