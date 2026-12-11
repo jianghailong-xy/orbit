@@ -100,11 +100,20 @@ const build = await runner('build-linux', 'build-01', 'ONLINE', ['os:linux'], 5_
 const laptop = await runner('travel-laptop', 'alex-mbp.local', 'OFFLINE', ['os:darwin'], 3 * DAY);
 
 // ── agents (workspaces) ──────────────────────────────────────────────────────────────────────────
+// Each workspace's machine is attached through a WorkspaceMachine row (position 0, matching its runnerId), the
+// row migration 2276's backfill writes for every workspace that has a runner: both clients count a machine as
+// attached only through `workspace.machines`, and offer "Set up <machine>" for every other online runner.
 async function workspace(name, r, workDir, description, position) {
-  return db.workspace.create({
-    data: { ownerId, runnerId: r.id, name, workDir, description, enabled: true, position, createdAt: ago(18 * DAY),
+  const createdAt = ago(18 * DAY);
+  const ws = await db.workspace.create({
+    data: { ownerId, runnerId: r.id, name, workDir, description, enabled: true, position, createdAt,
       model: 'claude-opus-5-5', workDirExists: true, workDirIsGit: true, canCreateTasks: true, canDelegate: true },
   });
+  await db.workspaceMachine.create({
+    data: { workspaceId: ws.id, runnerId: r.id, ownerId, position: 0, schedulingMode: 'AUTO', workDir,
+      workDirExists: true, workDirIsGit: true, createdAt },
+  });
+  return ws;
 }
 const web = await workspace('storefront-web', studio, '/Users/alex/code/storefront', 'React storefront and checkout', 0);
 const apiWs = await workspace('payments-api', build, '/srv/code/payments-api', 'Go payments service', 1);
