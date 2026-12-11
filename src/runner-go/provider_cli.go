@@ -84,7 +84,8 @@ Usage:
 
 A provider is where a session's credential comes from; the engine is the CLI that runs it
 (--engine: claude for Claude Code, codex for Codex, kimi for Kimi Code, antigravity for
-Antigravity CLI, opencode for OpenCode, dsh for DeepSeek Harness, cursor for Cursor CLI).
+Antigravity CLI, opencode for OpenCode, dsh for DeepSeek Harness, cursor for Cursor CLI,
+pi for PI).
 This reports every slug accepted by --provider on 'orbit session create', 'orbit task
 create', 'orbit task update' and 'orbit task batch-pin', each with "engines": the engines it
 can run, the one it runs on when no engine is named first.
