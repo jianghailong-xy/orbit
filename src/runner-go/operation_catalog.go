@@ -38,6 +38,10 @@ const operationCatalogVersion = "1.13.0"
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
 const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. A server that does not send them leaves them out: then read `status`."
 
+const delegatePlacementGuide = "For an attached GitHub workspace machine, use machine (name or id) or needs (capabilities such as os:darwin). " +
+	"If placement crosses machines, Orbit checkpoints vetted uncommitted changes to a temporary Git ref and brings back vetted edits. " +
+	"Explicit workspace and legacy needs routing to another workspace use that workspace's own HEAD and return results without file edits."
+
 // operationObject is the Orbit object an operation acts on (docs/orbit-agent-contract.md §1.1),
 // plus the auxiliary resources (watch, wiki, file) and the two doors that are not writes at all
 // (an owner decision, an engine permission bridge).
