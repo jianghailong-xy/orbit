@@ -178,6 +178,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       name: `p1d-ws-${RUN}`,
       workDir: `/tmp/p1d-${RUN}`,
       repoUrl,
+      source: 'GITHUB',
       githubRepoId: 424242n,
       githubInstallationId: 99999n,
       enabled: true,

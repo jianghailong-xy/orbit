@@ -2536,7 +2536,7 @@ export class SessionsService {
           enableWorktree: !!target.clone,
           autoCreateWorkDir: target.autoCreateWorkDir,
           // A clone (docs/github-workspace-design.md §5.3): PENDING until the runner reports it, and its sessions with it.
-          ...(target.clone ? { ...target.clone, cloneState: 'PENDING' } : {}),
+          ...(target.clone ? { ...target.clone, source: 'GITHUB' as const, cloneState: 'PENDING' } : {}),
         },
         select: { id: true, name: true },
       });

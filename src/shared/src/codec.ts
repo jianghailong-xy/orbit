@@ -213,6 +213,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // The change an owner's revert put back (migration 1390): the id the history lists it under.
   'revertsChangeId',
   'workspaceId',
+  // The attached WorkspaceMachine a session runs on (`session.workspace_machine_id`, migration 2276,
+  // docs/workspace-machines-design.md §3.1). An address clients and routes pass and read back, never a fence.
+  'workspaceMachineId',
   // The workspaces a personal access token is confined to (migration 0383): addresses its owner
   // picks when issuing it and reads back in the token list — never a fence.
   'workspaceIds',

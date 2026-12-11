@@ -3954,7 +3954,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // rows) and installs partial unique index `project_landing_candidate_active_serial_key` on
       // `(project_id, serial_key)` for non-terminal states. No task, preserved relation, trigger,
       // function, or DONE fence is named or written.
-      '2274_landing_candidate_single_active'],
+      '2274_landing_candidate_single_active',
+      // 2276 adds the `workspace_source` and `workspace_machine_scheduling_mode` enums, `workspace.source`
+      // (backfilled GITHUB where `github_repo_id IS NOT NULL`, with `workspace_source_github_chk`), the
+      // `workspace_machine` table (with clone CHECKs, partial unique index `workspace_machine_active_pair_key`,
+      // composite tenant-safe FKs, and a position-0 backfill per workspace with a same-owner runner), and the
+      // nullable `session.workspace_machine_id` column (ON DELETE SET NULL, backfilled only for non-ended
+      // `finished_at IS NULL` workspace-backed sessions). `session` is altered by pure column/FK/index addition
+      // and only its new column is backfilled; no task, judgment table, preserved trigger/function, or DONE
+      // fence is named, altered, or written.
+      '2276_workspace_machines'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

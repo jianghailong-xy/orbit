@@ -341,7 +341,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
     await prisma.workspace.create({
       data: {
         id: workspaceId, ownerId, runnerId, name, enabled: true, repoUrl: `https://github.com/${fullName}.git`, workDir: `/srv/${name}`,
-        ...(options.github ? { githubRepoId: BigInt(repoId), githubInstallationId: BigInt(installationId), cloneState: 'READY' } : {}),
+        ...(options.github ? { source: 'GITHUB' as const, githubRepoId: BigInt(repoId), githubInstallationId: BigInt(installationId), cloneState: 'READY' } : {}),
       },
     });
     github.repos.set(repoId, fullName);

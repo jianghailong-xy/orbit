@@ -453,6 +453,7 @@ test('github makes a worktree workspace under reposRoot whose clone is PENDING, 
   assert.equal(writes[0].workDir, '/Users/austin/orbit-repos/web');
   assert.equal(writes[0].autoCreateWorkDir, false);
   assert.equal(writes[0].enableWorktree, true);
+  assert.equal(writes[0].source, 'GITHUB');
   assert.equal(writes[0].cloneState, 'PENDING');
   assert.equal(writes[0].cloneRef, 'release/2');
   assert.equal(writes[0].githubRepoId, 4242n);

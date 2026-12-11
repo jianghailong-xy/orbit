@@ -84,6 +84,20 @@ export const LOCK_ORDER = [
       + 'before its folder (25) and the session (30).',
   },
   {
+    rank: 18,
+    relation: 'workspace_machine',
+    modes: 'FOR UPDATE (machine pool attach, reorder, detach, runner deletion, account purge) · FOR KEY SHARE (session.workspace_machine_id FK)',
+    why:
+      'Strictly after `workspace` (15) and before `session` (30). Machine pool writes (attach, '
+      + 'reorder, detach) and runner deletion lock the parent `workspace` row(s) at rank 15 first '
+      + 'and then the `workspace_machine` rows sorted by id (`ORDER BY id FOR UPDATE`) so two '
+      + 'concurrent reorders or a detach racing runner deletion cannot take the same rows in '
+      + 'opposite orders. Below `session` because deleting a `workspace_machine` row reaches its '
+      + 'sessions through `session_workspace_machine_id_fkey` ON DELETE SET NULL after it holds '
+      + 'the machine row, and a session INSERT naming a machine takes it FOR KEY SHARE from a row '
+      + 'nothing else can see yet — the same shape as `session_folder` (25).',
+  },
+  {
     rank: 20,
     relation: 'task_list',
     modes: 'FOR UPDATE (list policy write) · FOR KEY SHARE (task.list_id FK)',

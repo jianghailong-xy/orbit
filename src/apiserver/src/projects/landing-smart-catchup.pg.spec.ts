@@ -137,6 +137,7 @@ async function seedProject(
       enabled: true,
       workDir: `/tmp/catchup-${input.label}-${RUN}`,
       repoUrl,
+      source: 'GITHUB',
       githubRepoId: BigInt(100_000 + Math.floor(Math.random() * 900_000)),
       githubInstallationId: BigInt(990011),
       enableWorktree: true,

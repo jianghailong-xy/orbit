@@ -172,7 +172,7 @@ export class WorkspacesService {
         workflowsEnabled: dto.workflowsEnabled ?? true,
         // A clone (§5.3): its repository and PENDING, which the runner's next reconcile asks it to clone, and which
         // holds the workspace's sessions until it is READY.
-        ...(cloned?.clone ? { ...cloned.clone, cloneState: 'PENDING' as const } : {}),
+        ...(cloned?.clone ? { ...cloned.clone, source: 'GITHUB' as const, cloneState: 'PENDING' as const } : {}),
       },
     });
     if (workspace.workDir && workspace.runnerId) this.realtime?.markRunnerChanged(workspace.runnerId);
