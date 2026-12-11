@@ -200,6 +200,16 @@ extension OrbitTokens.Palette {
     /// generator does not read).
     static let badgeWarning = Color(light: OrbitTokens.hex(0xFF8800), dark: OrbitTokens.hex(0xC18D35))
     static let badgeWarningBg = Color(light: OrbitTokens.hex(0xFFF7E6), dark: OrbitTokens.hex(0x271F15))
+    /// The web `Badge`'s other tones from the same file: default (`--orbit-badge-default-bg`), info
+    /// (`--orbit-control-primary` on `--orbit-badge-info-bg`), success (`--orbit-badge-success` and `-bg`) and error
+    /// (`--orbit-control-error` and `-bg`).
+    static let badgeDefaultBg = Color(light: OrbitTokens.hex(0xF5F5F5), dark: OrbitTokens.hex(0x3C3C3F))
+    static let badgeInfo = Color(light: OrbitTokens.hex(0x3370FF), dark: OrbitTokens.hex(0x2E62DC))
+    static let badgeInfoBg = Color(light: OrbitTokens.hex(0xF0F7FF), dark: OrbitTokens.hex(0x14192C))
+    static let badgeSuccess = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x399C50))
+    static let badgeSuccessBg = Color(light: OrbitTokens.hex(0xD7E0D3), dark: OrbitTokens.hex(0x152119))
+    static let badgeError = Color(light: OrbitTokens.hex(0xF54A45), dark: OrbitTokens.hex(0xCF726C))
+    static let badgeErrorBg = Color(light: OrbitTokens.hex(0xFFF3F0), dark: OrbitTokens.hex(0x291B1B))
     /// `.session-folder-icon` `color`: Move's indigo (`#5856d6` light, `#7d7aff` dark), not a `:root` custom property.
     static let folderIcon = Color(light: OrbitTokens.hex(0x5856D6), dark: OrbitTokens.hex(0x7D7AFF))
     /// `.composer-box:focus-within` `border-color`: `color-mix(in srgb, var(--text-1) 28%, var(--border))`.

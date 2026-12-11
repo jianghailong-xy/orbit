@@ -2184,20 +2184,20 @@ private struct SettingsMacMachineBadge: View {
     private var foreground: Color {
         switch tone {
         case .neutral: return OrbitTokens.Palette.text1
-        case .info: return Color(light: OrbitTokens.hex(0x3370FF), dark: OrbitTokens.hex(0x2E62DC))
-        case .success: return Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x399C50))
+        case .info: return OrbitTokens.Palette.badgeInfo
+        case .success: return OrbitTokens.Palette.badgeSuccess
         case .warning: return OrbitTokens.Palette.badgeWarning
-        case .error: return Color(light: OrbitTokens.hex(0xF54A45), dark: OrbitTokens.hex(0xCF726C))
+        case .error: return OrbitTokens.Palette.badgeError
         }
     }
 
     private var background: Color {
         switch tone {
-        case .neutral: return Color(light: OrbitTokens.hex(0xF5F5F5), dark: OrbitTokens.hex(0x3C3C3F))
-        case .info: return Color(light: OrbitTokens.hex(0xF0F7FF), dark: OrbitTokens.hex(0x14192C))
-        case .success: return Color(light: OrbitTokens.hex(0xD7E0D3), dark: OrbitTokens.hex(0x152119))
+        case .neutral: return OrbitTokens.Palette.badgeDefaultBg
+        case .info: return OrbitTokens.Palette.badgeInfoBg
+        case .success: return OrbitTokens.Palette.badgeSuccessBg
         case .warning: return OrbitTokens.Palette.badgeWarningBg
-        case .error: return Color(light: OrbitTokens.hex(0xFFF3F0), dark: OrbitTokens.hex(0x291B1B))
+        case .error: return OrbitTokens.Palette.badgeErrorBg
         }
     }
 }
