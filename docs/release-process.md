@@ -67,8 +67,9 @@ ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z
   tag's commit and `ORBIT_RELEASE_VERSION` the version), so its runner reports the release version, as every other
   runner of the release does. Its labels carry `org.opencontainers.image.revision` (the commit) and
   `org.opencontainers.image.version` (the version), which the script checks, with the version the runner reports,
-  before it pushes. Before publishing an existing release tag from the build host, compare its local commit
-  with the tag on `origin`. The publisher fetches only missing tags and will otherwise trust the local tag.
+  before it pushes. It refuses a local tag whose commit differs from the tag on `origin` (or when `origin` lacks it), and a
+  registry image whose `org.opencontainers.image.revision` label differs from the tag's commit. When it refuses a tag, run
+  `git fetch origin 'refs/tags/<tag>:refs/tags/<tag>' --force` on the build host, then publish again.
 - The sandboxes' two images are published the same way, right after it:
   `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh vX.Y.Z-beta.N` builds `orbit-sandbox`
   (`deploy/managed-runner/sandbox-image`: toolchains, PostgreSQL and Redis) and `orbit-sandbox-base`
