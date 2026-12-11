@@ -92,9 +92,9 @@ export async function wikiPlanWaitingOfSpaces(
 /**
  * Whether each space's maintenance runner is online, as the clients read it (web
  * `useWikiMaintenanceWhere`, OrbitKit `wikiMaintenanceRunnerOnline`): the workspace the space's
- * maintenance names, found among the owner's workspaces, and that workspace's runner among the owner's
+ * maintenance names, found among the owner's workspaces, and its primary AUTO runner among the owner's
  * runners — online by the runners list's own rule (`runnerIsOnline`). Absent — unknown — when the space
- * names no workspace, or the workspace is gone or has no runner.
+ * names no workspace, or the workspace is gone or has no AUTO machine.
  */
 async function maintenanceRunnersOnline(
   prisma: Db,
@@ -123,7 +123,7 @@ async function maintenanceRunnersOnline(
   for (const [spaceId, workspaceId] of named) {
     const runnerId = runnerOf.get(workspaceId);
     const runner = runnerId ? runnerById.get(runnerId) : undefined;
-    if (runnerOf.has(workspaceId)) online.set(spaceId, runnerIsOnline(runner, now.getTime()));
+    if (runner) online.set(spaceId, runnerIsOnline(runner, now.getTime()));
   }
   return online;
 }
