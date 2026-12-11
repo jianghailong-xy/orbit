@@ -335,11 +335,12 @@ describe('P3: a repository picked', () => {
 
   it('shows its default branch, and the folder under the Repos Folder named after it, checked on the machine', async () => {
     await pickWeb();
-    expect(said(host!.querySelector('.ghp-picked'))).toBe('orbit-labs/orbit-web main Change');
+    expect(said(host!.querySelector('[role="option"][aria-selected="true"]'))).toContain('orbit-web');
+    expect(host!.querySelector<HTMLInputElement>('.ghp-branch-input input')?.placeholder).toBe('main (default)');
     expect(folderField().value).toBe('orbit-web');
     expect(said(step()!.querySelector('.msc-prefix'))).toBe(`${ROOT}/`);
     expect(vi.mocked(askDirProbe).mock.calls.map(([, path]) => path)).toContain(`${ROOT}/orbit-web`);
-    expect(said(step())).toContain('Cloned before the session starts. Work lands back on GitHub. Other branch');
+    expect(said(step())).toContain('Cloned before the session starts. Work lands back on GitHub.');
   });
 
   it('on a runner that clones into its home (clone-workdir/v2), the folder goes there, as the server puts it', async () => {
@@ -401,9 +402,8 @@ describe('P3: a repository picked', () => {
     expect(button('Create workspace')!.disabled).toBe(true);
   });
 
-  it('Other branch opens a branch field, and the branch typed is sent', async () => {
+  it('offers the available branches and sends the branch typed', async () => {
     await pickWeb();
-    await press(button('Other branch')!);
     await settle();
     expect(asked).toContain('/integrations/github/repos/11/branches');
     const field = host!.querySelector<HTMLInputElement>('.ghp-branch-input input')!;
@@ -418,9 +418,10 @@ describe('P3: a repository picked', () => {
     expect(newWorkspaceOf(created!.folder)).toEqual({ github: { repoId: 11, folder: 'orbit-web', ref: 'release' } });
   });
 
-  it('Change goes back to the list', async () => {
+  it('can select another repository from the same list', async () => {
     await pickWeb();
-    await press([...host!.querySelectorAll<HTMLButtonElement>('.ghp-picked button')][0]!);
+    await press(host!.querySelectorAll<HTMLButtonElement>('.ghp-item')[1]);
+    expect(folderField().value).toBe('orbit-runner');
     expect(repoRows()).toHaveLength(8);
   });
 });

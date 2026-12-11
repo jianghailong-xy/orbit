@@ -539,3 +539,8 @@ a.msc-change:hover {
 .msc-run-on legend { width: auto; font: inherit; font-weight: 600; }
 .msc-run-on label { display: inline-flex; align-items: center; gap: 4px; }
 .ghp-private { margin-inline-end: 4px; color: var(--text-2); font-weight: 600; }
+
+.ghp-item[aria-selected=true] { background: var(--brand-tint); color: var(--brand); }
+.msc-clone-folder { margin-top: 6px; color: var(--text-2); }
+.msc-clone-folder summary { cursor: pointer; }
+.msc-clone-folder .msc-input { margin-top: 4px; }
