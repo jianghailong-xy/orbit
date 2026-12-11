@@ -2055,6 +2055,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── projects ────────────────────────────────────────────────────────────────────────────────────
   'POST /runner/projects body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
+  'POST /runner/projects body approvalId':
+    'used only for a new coordinator without a named workspace: createWithNewCoordinator resolves the calling session under the runner and owner, then verifyProjectSpinoffApproval reads the card by id and session owner (runner.ownerId) and requires the same calling session before any project write (projects/project-spinoff-approval.ts)',
   'PATCH /runner/projects/:id body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
   'POST /runner/projects body acceptanceCriteriaItems[].evidenceTaskId':
