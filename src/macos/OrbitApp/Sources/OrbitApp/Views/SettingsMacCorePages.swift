@@ -37,18 +37,7 @@ struct SettingsMacGeneralPage: View {
     @State private var loaded = false
 
     var body: some View {
-        SettingsMacPageBody {
-            LaunchAtLoginMacSection()
-            newSessionsSection
-            translationSection
-            orchestrationSection
-        }
-        .settingsAnchorScroll()
-        .onAppear(perform: loadPreferences)
-        .onChange(of: permMode) { savePermissionMode() }
-        .onChange(of: orchestration) { saveOrchestration() }
-        .onChange(of: promptSuggestions) { savePromptSuggestions() }
-        .onChange(of: recaps) { saveRecaps() }
+        page
         .onChange(of: translation) { saveTranslation() }
         .onChange(of: promptOptimizer) { savePromptOptimizer() }
         .onChange(of: translationLanguage) { saveTranslationLanguage() }
@@ -61,6 +50,23 @@ struct SettingsMacGeneralPage: View {
         .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
             cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
         }
+    }
+
+    /// The page and its first writers. Apart from `body`: Xcode 26.3 could not type-check `body` as one expression
+    /// (parity run 48745669206).
+    private var page: some View {
+        SettingsMacPageBody {
+            LaunchAtLoginMacSection()
+            newSessionsSection
+            translationSection
+            orchestrationSection
+        }
+        .settingsAnchorScroll()
+        .onAppear(perform: loadPreferences)
+        .onChange(of: permMode) { savePermissionMode() }
+        .onChange(of: orchestration) { saveOrchestration() }
+        .onChange(of: promptSuggestions) { savePromptSuggestions() }
+        .onChange(of: recaps) { saveRecaps() }
     }
 
     /// The controls, read once from the account's preferences when General first appears.
