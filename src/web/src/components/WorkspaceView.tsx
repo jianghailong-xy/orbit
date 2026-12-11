@@ -1,3 +1,5 @@
+import { usePanelWidth } from '../lib/usePanelWidth';
+import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterLimit } from '../lib/quotaWindow';
 import {
   COORDINATOR_HANDOFF_COPY,
@@ -3964,23 +3966,15 @@ export function WorkspaceView({
   }, [scrollToBottom]);
   // Width of the left session column; drag the divider to resize, persisted to
   // localStorage so the choice survives a reload.
-  const [colWidth, setColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(SESSION_COL_KEY));
-    return saved >= SESSION_COL_MIN && saved <= SESSION_COL_MAX ? saved : SESSION_COL_DEFAULT;
+  const { width: colWidth, resizing: listResizing, handleProps: listHandle } = usePanelWidth({
+    key: SESSION_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: SESSION_COL_MAX, edge: 'right',
   });
-  const [projectColWidth, setProjectColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(PROJECT_COL_KEY));
-    return saved >= SESSION_COL_MIN && saved <= SESSION_COL_MAX ? saved : SESSION_COL_DEFAULT;
+  const { width: projectColWidth, resizing: projectResizing, handleProps: projectHandle } = usePanelWidth({
+    key: PROJECT_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: SESSION_COL_MAX, edge: 'left',
   });
-  const [settingsColWidth, setSettingsColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(SETTINGS_COL_KEY));
-    return saved >= SETTINGS_COL_MIN && saved <= SESSION_COL_MAX ? saved : SETTINGS_COL_DEFAULT;
+  const { width: settingsColWidth, resizing: settingsResizing, handleProps: settingsHandle } = usePanelWidth({
+    key: SETTINGS_COL_KEY, initial: SETTINGS_COL_DEFAULT, min: SETTINGS_COL_MIN, max: SESSION_COL_MAX, edge: 'left',
   });
-  const [htmlColWidth, setHtmlColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(HTML_COL_KEY));
-    return saved >= HTML_COL_MIN ? saved : HTML_COL_DEFAULT;
-  });
-  const [resizing, setResizing] = useState<'list' | 'project' | 'settings' | 'html' | null>(null);
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
   // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
   // (no layout yet), the window counts as wide enough.
@@ -4004,10 +3998,10 @@ export function WorkspaceView({
   // The widest an HTML file's column may be dragged while the conversation keeps its 360px beside it.
   const htmlColMax = splitWidth === null ? Infinity : splitWidth - colWidth - HTML_MIN_CONVERSATION - 2;
   const htmlColumnCrowds = splitWidth !== null && htmlColMax < HTML_COL_MIN;
-  // The width drawn: the one dragged to, held to the room beside the conversation; lying over it, to the room there is.
-  const htmlWidthShown = htmlColumnCrowds
-    ? Math.min(htmlColWidth, Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth))
-    : Math.max(HTML_COL_MIN, Math.min(htmlColWidth, htmlColMax));
+  const htmlMax = htmlColumnCrowds ? Math.max(HTML_COL_MIN, splitWidth - colWidth) : htmlColMax;
+  const { width: htmlWidthShown, resizing: htmlResizing, handleProps: htmlHandle } = usePanelWidth({
+    key: HTML_COL_KEY, initial: HTML_COL_DEFAULT, min: HTML_COL_MIN, max: Number.isFinite(htmlMax) ? htmlMax : window.innerWidth, edge: 'left',
+  });
   // Unfolded on demand by the title bar's button while the window is too narrow: the column then lies
   // over the conversation's right edge instead of squeezing it, until it is folded or the window widens.
   const [projectColumnOnDemand, setProjectColumnOnDemand] = useState(false);
@@ -9309,41 +9303,6 @@ export function WorkspaceView({
     },
   });
 
-  // Drag the divider between the session list and the conversation to resize the
-  // left column. Listeners live on `document` so a fast drag that outruns the 1px
-  // handle keeps tracking; body cursor/select are pinned for the drag's duration.
-  // The project's column sits at the right edge, so its divider widens it dragged leftwards.
-  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' | 'settings' | 'html' = 'list'): void => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = which === 'list' ? colWidth : which === 'project' ? projectColWidth : which === 'html' ? htmlWidthShown : settingsColWidth;
-    const setWidth = which === 'list' ? setColWidth : which === 'project' ? setProjectColWidth : which === 'html' ? setHtmlColWidth : setSettingsColWidth;
-    const min = which === 'settings' ? SETTINGS_COL_MIN : which === 'html' ? HTML_COL_MIN : SESSION_COL_MIN;
-    const max = which === 'html' ? Math.max(HTML_COL_MIN, htmlColMax) : SESSION_COL_MAX;
-    const sign = which === 'list' ? 1 : -1;
-    let latest = startW;
-    setResizing(which);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(max, Math.max(min, startW + sign * (ev.clientX - startX)));
-      setWidth(latest);
-    };
-    const onUp = (): void => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      setResizing(null);
-      localStorage.setItem(
-        which === 'list' ? SESSION_COL_KEY : which === 'project' ? PROJECT_COL_KEY : which === 'html' ? HTML_COL_KEY : SETTINGS_COL_KEY,
-        String(latest),
-      );
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  };
-
   // Attach images to a live/resumable session (scoped to its id) or while composing a new
   // one (uploaded unscoped, then scoped to the session the send creates). The bytes wait on the
   // control plane until the runner reads the message, so attaching asks what sending asks: a runner
@@ -13000,11 +12959,10 @@ export function WorkspaceView({
         </div>
       </aside>
 
-      <div
-        className={`session-resizer${resizing === 'list' ? ' resizing' : ''}`}
-        onMouseDown={(e) => startResize(e)}
-        role="separator"
-        aria-orientation="vertical"
+      <PanelResizer
+        {...listHandle}
+        aria-label="Resize list column"
+        className={`session-resizer${listResizing ? ' resizing' : ''}`}
       />
       </>}
 
@@ -14428,11 +14386,10 @@ export function WorkspaceView({
       {htmlColumnShown && htmlFile && (
         <>
           {!htmlColumnCrowds && !htmlExpanded && (
-            <div
-              className={`session-resizer${resizing === 'html' ? ' resizing' : ''}`}
-              onMouseDown={(e) => startResize(e, 'html')}
-              role="separator"
-              aria-orientation="vertical"
+            <PanelResizer
+              {...htmlHandle}
+              aria-label="Resize HTML preview"
+              className={`session-resizer${htmlResizing ? ' resizing' : ''}`}
             />
           )}
           {/* An HTML file a reply linked (docs/mocks/html-preview-panel): the project column's card, in its slot.
@@ -14457,11 +14414,10 @@ export function WorkspaceView({
       {settingsColumnShown && settingsProps && !htmlColumnShown && (
         <>
           {!settingsColumnCrowds && (
-            <div
-              className={`session-resizer${resizing === 'settings' ? ' resizing' : ''}`}
-              onMouseDown={(e) => startResize(e, 'settings')}
-              role="separator"
-              aria-orientation="vertical"
+            <PanelResizer
+              {...settingsHandle}
+              aria-label="Resize settings column"
+              className={`session-resizer${settingsResizing ? ' resizing' : ''}`}
             />
           )}
           <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
@@ -14470,11 +14426,10 @@ export function WorkspaceView({
       {projectColumnOpen && columnProjectId && !settingsColumnShown && !htmlColumnShown && (
         <>
           {!projectColumnOnDemand && (
-            <div
-              className={`session-resizer${resizing === 'project' ? ' resizing' : ''}`}
-              onMouseDown={(e) => startResize(e, 'project')}
-              role="separator"
-              aria-orientation="vertical"
+            <PanelResizer
+              {...projectHandle}
+              aria-label="Resize project column"
+              className={`session-resizer${projectResizing ? ' resizing' : ''}`}
             />
           )}
           {/* The project's sessions page, moved beside the conversation as it is (owner 2026-11-11,

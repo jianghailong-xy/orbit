@@ -1,3 +1,5 @@
+import { usePanelWidth } from '../lib/usePanelWidth';
+import { PanelResizer } from './ui/PanelResizer';
 import {
   ArrowRightOutlined,
   CheckOutlined,
@@ -873,13 +875,11 @@ export function TaskDetailPanel({
     enabled: menuOpen,
   });
   const liveLink = shareQ.data?.link != null && shareQ.data.link.state !== 'ENDED';
-  // Drag-resizable panel width (null until the user resizes — see TDP_WIDTH_* + startResize).
   const asideRef = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState<number | null>(() => {
-    const s = Number(localStorage.getItem(TDP_WIDTH_KEY));
-    return s >= TDP_WIDTH_MIN && s <= TDP_WIDTH_MAX ? s : null;
+  const { width, customized, resizing, handleProps } = usePanelWidth({
+    key: TDP_WIDTH_KEY, initial: TDP_WIDTH_DEFAULT, min: TDP_WIDTH_MIN, max: TDP_WIDTH_MAX, edge: 'left',
+    measure: () => asideRef.current?.getBoundingClientRect().width,
   });
-  const [resizing, setResizing] = useState(false);
   // The folds and dialogs of the reorganised page: the envelope's fields, the brief, the plan's
   // graph, ⋯ → Add a prerequisite, ⋯ → Delete task, ⋯ → Follow task, and whom the composer writes to.
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
@@ -1678,32 +1678,6 @@ export function TaskDetailPanel({
     const el = briefRef.current;
     if (el && !briefOpen) setBriefOverflows(el.scrollHeight > el.clientHeight + 4);
   }, [q.data?.description, briefOpen]);
-
-  // Drag the panel's left edge to resize; it sits on the right, so dragging left widens it.
-  // Listeners live on document so a fast drag keeps tracking past the 1px handle.
-  const startResize = (e: ReactMouseEvent): void => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = width ?? asideRef.current?.getBoundingClientRect().width ?? TDP_WIDTH_DEFAULT;
-    let latest = startW;
-    setResizing(true);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(TDP_WIDTH_MAX, Math.max(TDP_WIDTH_MIN, startW + startX - ev.clientX));
-      setWidth(latest);
-    };
-    const onUp = (): void => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      setResizing(false);
-      localStorage.setItem(TDP_WIDTH_KEY, String(latest));
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  };
 
   const runRow = (s: any) => {
     // With the facts, the row's dot is the state (`phase`) and a failure is its red mark (lib/sessionDisplay); from
@@ -2668,12 +2642,13 @@ export function TaskDetailPanel({
     <aside
       ref={asideRef}
       className={`task-detail-panel${docked ? ' is-docked' : ''}${compact ? ' is-compact' : ''}`}
-      style={width != null && !docked ? { width } : undefined}
+      style={customized && !docked ? { width } : undefined}
     >
       {!docked && (
-        <div
+        <PanelResizer
+          aria-label="Resize task details"
           className={`tdp-resizer${resizing ? ' resizing' : ''}`}
-          onMouseDown={startResize}
+          {...handleProps}
         />
       )}
       {compact ? compactHead : (

@@ -1,3 +1,4 @@
+import { usePanelWidth } from '../lib/usePanelWidth';
 import {
   useCallback,
   useEffect,
@@ -22,7 +23,8 @@ import {
   readChatHostShown,
   readWikiChatClosed,
   readWikiChatOpen,
-  readWikiChatWidth,
+  WIKI_CHAT_WIDTH,
+  wikiChatPanelMax,
   wikiChatDocks,
   wikiChatFoldsDirectory,
   wikiChatFoldsSidebar,
@@ -32,7 +34,6 @@ import {
   writeChatHostShown,
   writeWikiChatClosed,
   writeWikiChatOpen,
-  writeWikiChatWidth,
   type ChatHostList,
   type ChatPanelRange,
   type ChatHostStore,
@@ -178,8 +179,12 @@ export function useChatHost(options: ChatHostOptions) {
     if (onPress && defaultChat !== null && asked === null) go(defaultChat);
   }, [onPress, defaultChat, asked, go]);
 
-  const [dragged, setDragged] = useState<number | null>(() => readWikiChatWidth(store.width));
-  const width = wikiChatPanelWidth(layout, dragged, windowWidth, fixedWidth, range);
+  const panelWidth = usePanelWidth({
+    key: store.width, edge: 'left',
+    initial: wikiChatPanelWidth('wide', null, windowWidth, fixedWidth, range) ?? WIKI_CHAT_WIDTH.panel.initial,
+    min: range?.min ?? WIKI_CHAT_WIDTH.panel.min, max: range?.max ?? wikiChatPanelMax(windowWidth),
+  });
+  const width = layout === 'wide' ? panelWidth.width : wikiChatPanelWidth(layout, null, windowWidth, fixedWidth);
 
   // The panel's top: under the Wiki's head while the head is on screen, then the top of the page's scroll. A desktop
   // draws the head in the directory's column; folding the column away brings the head row back, so it measures again.
@@ -280,7 +285,7 @@ export function useChatHost(options: ChatHostOptions) {
               list={list.data}
               layout={layout}
               width={width}
-              range={range}
+              handleProps={panelWidth.handleProps}
               top={top}
               attachments={panel.attachments}
               dispatch={panel.dispatch}
@@ -290,10 +295,6 @@ export function useChatHost(options: ChatHostOptions) {
               view={panel.view}
               onChat={go}
               onClose={() => close()}
-              onResize={(next, done) => {
-                setDragged(next);
-                if (done) writeWikiChatWidth(wikiChatPanelWidth('wide', next, windowWidth, null, range) ?? next, store.width);
-              }}
             />
           )}
         </div>
