@@ -33,6 +33,7 @@ describe('engines', () => {
       dsh: 'DeepSeek Harness',
       cursor: 'Cursor CLI',
       grok: 'Grok Build',
+      pi: 'PI',
     });
     for (const engine of ALL_ENGINES) expect(isEngine(engine)).toBe(true);
     expect(isEngine('deepseek-harness')).toBe(false);
@@ -49,6 +50,7 @@ describe('credentialEngines', () => {
     expect(credentialEngines({ kind: 'pool', engine: AgentProvider.CLAUDE })).toEqual(['claude']);
     expect(credentialEngines({ kind: 'pool', engine: AgentProvider.CODEX })).toEqual(['codex']);
     expect(credentialEngines({ kind: 'opencode' })).toEqual(['opencode']);
+    expect(credentialEngines({ kind: 'pi' })).toEqual(['pi']);
   });
 
   it("runs the owner's own Codex login pool on Claude Code too only with the login gateway on", () => {
@@ -63,24 +65,24 @@ describe('credentialEngines', () => {
     expect(credentialEngines({ kind: 'pool', engine: AgentProvider.CLAUDE, ownLogin: true }, on)).toEqual(['claude']);
   });
 
-  it('runs a key on its dialect’s own engine first, then OpenCode', () => {
-    expect(credentialEngines(GLM)).toEqual(['claude', 'opencode']);
-    expect(credentialEngines(key('codex', 'openai', 'https://api.openai.com/v1'))).toEqual(['codex', 'opencode']);
-    expect(credentialEngines(key('kimi', 'moonshot', 'https://api.moonshot.ai/v1'))).toEqual(['kimi', 'opencode']);
+  it('runs a key on its dialect’s own engine first, then OpenCode and PI', () => {
+    expect(credentialEngines(GLM)).toEqual(['claude', 'opencode', 'pi']);
+    expect(credentialEngines(key('codex', 'openai', 'https://api.openai.com/v1'))).toEqual(['codex', 'opencode', 'pi']);
+    expect(credentialEngines(key('kimi', 'moonshot', 'https://api.moonshot.ai/v1'))).toEqual(['kimi', 'opencode', 'pi']);
     expect(credentialEngines(key('antigravity', 'gemini', 'https://generativelanguage.googleapis.com')))
-      .toEqual(['antigravity', 'opencode']);
+      .toEqual(['antigravity', 'opencode', 'pi']);
   });
 
   it('adds DeepSeek Harness for a DeepSeek key, preset or custom host alike', () => {
-    expect(credentialEngines(DEEPSEEK)).toEqual(['claude', 'opencode', 'dsh']);
-    expect(credentialEngines(key('claude', null, 'https://api.deepseek.com/anthropic'))).toEqual(['claude', 'opencode', 'dsh']);
-    expect(credentialEngines(key('claude', null, 'https://api.deepseek.com.evil.example/anthropic'))).toEqual(['claude', 'opencode']);
+    expect(credentialEngines(DEEPSEEK)).toEqual(['claude', 'opencode', 'dsh', 'pi']);
+    expect(credentialEngines(key('claude', null, 'https://api.deepseek.com/anthropic'))).toEqual(['claude', 'opencode', 'dsh', 'pi']);
+    expect(credentialEngines(key('claude', null, 'https://api.deepseek.com.evil.example/anthropic'))).toEqual(['claude', 'opencode', 'pi']);
   });
 
   it('keeps a row still on the dsh runtime on DeepSeek Harness by default', () => {
-    expect(credentialEngines(key('dsh', 'deepseek-harness', 'https://api.deepseek.com/anthropic'))).toEqual(['dsh', 'claude', 'opencode']);
+    expect(credentialEngines(key('dsh', 'deepseek-harness', 'https://api.deepseek.com/anthropic'))).toEqual(['dsh', 'claude', 'opencode', 'pi']);
     // A custom endpoint chosen for Harness (a mock, a proxy) ran on it whatever its host.
-    expect(credentialEngines(key('dsh', null, 'http://127.0.0.1:8787/anthropic'))).toEqual(['dsh', 'claude', 'opencode']);
+    expect(credentialEngines(key('dsh', null, 'http://127.0.0.1:8787/anthropic'))).toEqual(['dsh', 'claude', 'opencode', 'pi']);
   });
 
   it('runs a Claude subscription token on Claude Code alone', () => {
@@ -96,16 +98,16 @@ describe('credentialEngines', () => {
   it('adds Claude Code for an OpenAI key only with the Anthropic gateway on, after Codex', () => {
     const openai = key('codex', 'openai', 'https://api.openai.com/v1');
     const on = { anthropicGateway: true };
-    expect(credentialEngines(openai, on)).toEqual(['codex', 'claude', 'opencode']);
+    expect(credentialEngines(openai, on)).toEqual(['codex', 'claude', 'opencode', 'pi']);
     expect(defaultEngineOf(openai, on)).toBe('codex');
     expect(isEngineCompatible('claude', openai, on)).toBe(true);
     // Off, or not passed: the table as it was.
-    expect(credentialEngines(openai, { anthropicGateway: false })).toEqual(['codex', 'opencode']);
+    expect(credentialEngines(openai, { anthropicGateway: false })).toEqual(['codex', 'opencode', 'pi']);
     expect(isEngineCompatible('claude', openai)).toBe(false);
     // No other dialect but the Chat Completions one gains anything, and a subscription token still runs nowhere
     // on an OpenAI row.
-    expect(credentialEngines(GLM, on)).toEqual(['claude', 'opencode']);
-    expect(credentialEngines(key('antigravity', 'gemini', 'https://generativelanguage.googleapis.com'), on)).toEqual(['antigravity', 'opencode']);
+    expect(credentialEngines(GLM, on)).toEqual(['claude', 'opencode', 'pi']);
+    expect(credentialEngines(key('antigravity', 'gemini', 'https://generativelanguage.googleapis.com'), on)).toEqual(['antigravity', 'opencode', 'pi']);
     expect(credentialEngines(key('codex', 'openai', 'https://api.openai.com/v1', true), on)).toEqual([]);
   });
 
@@ -114,9 +116,9 @@ describe('credentialEngines', () => {
     // option only for one that passes the upstream rule.
     const compatible = key('kimi', null, 'https://llm.example.com/v1');
     const on = { anthropicGateway: true };
-    expect(credentialEngines(compatible, on)).toEqual(['kimi', 'claude', 'opencode']);
+    expect(credentialEngines(compatible, on)).toEqual(['kimi', 'claude', 'opencode', 'pi']);
     expect(defaultEngineOf(compatible, on)).toBe('kimi');
-    expect(credentialEngines(compatible)).toEqual(['kimi', 'opencode']);
+    expect(credentialEngines(compatible)).toEqual(['kimi', 'opencode', 'pi']);
     expect(isEngineCompatible('claude', compatible)).toBe(false);
     expect(credentialEngines(key('kimi', 'moonshot', 'https://api.moonshot.ai/v1', true), on)).toEqual([]);
   });
@@ -132,6 +134,7 @@ describe('defaultEngineOf', () => {
     expect(defaultEngineOf({ kind: 'login', engine: 'kimi' })).toBe('kimi');
     expect(defaultEngineOf({ kind: 'pool', engine: AgentProvider.CODEX })).toBe('codex');
     expect(defaultEngineOf({ kind: 'opencode' })).toBe('opencode');
+    expect(defaultEngineOf({ kind: 'pi' })).toBe('pi');
     expect(defaultEngineOf(DEEPSEEK)).toBe('claude');
     expect(defaultEngineOf(key('dsh', 'deepseek-harness', 'https://api.deepseek.com/anthropic'))).toBe('dsh');
     expect(defaultEngineOf(key('antigravity', 'gemini', 'https://generativelanguage.googleapis.com'))).toBe('antigravity');
