@@ -24,7 +24,7 @@ struct AddRunnerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
-    @State private var platform = RunnerPageFormat.Platform.macOS
+    @State private var platform = RunnerPageFormat.Platform.linux
     /// The runners online when the wait began; nil until the list has been read once.
     @State private var baseline: Set<String>?
     /// The first runner to come online since — latched, like the web guide's.
