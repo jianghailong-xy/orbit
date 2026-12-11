@@ -56,7 +56,7 @@ Each request goes to the object that answers its question; when two fit, the sma
 | --- | --- | --- | --- |
 | R1.1 | Remember this, file it, do it later, someone should fix it | task | `task_create` |
 | R1.2 | Keep this plan: it is already worked out and counted | task[] | `task_create_batch` |
-| R1.3 | Set up this whole body of work, with its own goal and acceptance (4+ dependent steps, or several agents over days) | project | `project_create` |
+| R1.3 | Set up this whole body of work, with its own goal and acceptance (2+ dependent steps, or several agents over days) | project | `project_create` |
 | R1.4 | Run it now; it is already recorded | task | `task_start` |
 | R1.5 | Run it now; it is not recorded yet | task | `task_create` |
 | R1.6 | Do it at a set time | task | `task_create`, `task_update` |
@@ -549,7 +549,7 @@ Orbit's long recipes: keeping a worked-out plan as one batch, filing many tasks 
 
 When: The person asks you to keep a plan that is already worked out and counted, or several related pieces of work at once.
 
-1. Pick the record. One item is one task_create. Several related items are one task_create_batch (at most 50). A body of work with its own goal and acceptance, 4 or more dependent steps or several agents over days, may be proposed as project_create first; its card is the person's answer, and a no means tasks.
+1. Pick the record. One item is one task_create. Several related items are one task_create_batch (at most 50). A body of work with its own goal and acceptance, 2 or more dependent steps or several agents over days, may be proposed as project_create first; its card is the person's answer, and a no means tasks.
 2. Give every item a ref (s1, s2, ...). Order with dependsOnRefs (when an item may run) and nest with parentRef (what it is part of). dependsOnTaskIds and parentTaskId name tasks that already exist.
 3. Ask the person what would settle each item and pass their words as acceptanceCriteria; declare completionCriterion on every item. If they have not said, ask and end your turn.
 4. Every item sets autoRunWhenReady: false for what must not start, true for what may. startNow: true only on an item they want running now.

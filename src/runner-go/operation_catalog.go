@@ -1400,7 +1400,7 @@ func buildOperationCatalog() []*operation {
 				"You have the authority to write these fields — record what you were asked for " +
 				"rather than waiting for somebody to type it in. You do not have to be asked to " +
 				"propose one either, but the bar is high: most work that comes up is one task, and " +
-				"a project earns its keep only when a plan you have ALREADY worked out comes to 4 " +
+				"a project earns its keep only when a plan you have ALREADY worked out comes to 2 " +
 				"or more steps that depend on one another, or the work plainly wants several agents " +
 				"on different parts of it over days. Below that, file a task. Above it, say so in a " +
 				"sentence or two and say why — a project moves the plan out of this conversation " +
