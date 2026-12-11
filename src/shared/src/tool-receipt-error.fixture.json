@@ -1,0 +1,120 @@
+{
+  "_comment": "Contract for reading a human-readable failure reason out of a failed Orbit tool receipt (src/runner-go/tool_receipt.go). Shared by @orbit/shared toolReceiptError.ts, OrbitKit ToolReceiptError.swift, and Android ToolReceiptError.kt.",
+  "cases": [
+    {
+      "name": "invalid arguments receipt with violations (task_create_batch)",
+      "result": "{\n  \"receiptVersion\": 1,\n  \"ok\": false,\n  \"outcome\": \"invalid\",\n  \"operation\": \"task_create_batch\",\n  \"action\": \"create\",\n  \"entityType\": \"task\",\n  \"id\": null,\n  \"status\": null,\n  \"changedFields\": [],\n  \"approval\": {\n    \"required\": false,\n    \"kind\": \"card\",\n    \"outcome\": \"not_asked\"\n  },\n  \"idempotency\": {\n    \"kind\": \"none\"\n  },\n  \"error\": {\n    \"code\": \"INVALID_ARGUMENTS\",\n    \"message\": \"task_create_batch was not sent, and nothing was written or asked: \\\"tasks\\\" is required.\",\n    \"retryable\": false,\n    \"retry\": \"fix_input\",\n    \"violations\": [\n      {\n        \"path\": \"tasks\",\n        \"problem\": \"missing_required\",\n        \"message\": \"\\\"tasks\\\" is required\"\n      }\n    ]\n  }\n}",
+      "expected": {
+        "message": "task_create_batch was not sent, and nothing was written or asked: \"tasks\" is required.",
+        "code": "INVALID_ARGUMENTS",
+        "outcome": "invalid"
+      }
+    },
+    {
+      "name": "refused in plan mode",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"refused\",\"operation\":\"task_create\",\"action\":\"create\",\"entityType\":\"task\",\"id\":null,\"status\":null,\"changedFields\":[],\"approval\":{\"required\":false,\"kind\":\"card\",\"outcome\":\"not_asked\"},\"idempotency\":{\"kind\":\"none\"},\"error\":{\"code\":\"SESSION_IN_PLAN_MODE\",\"message\":\"Write refused while this session is in Plan mode.\",\"retryable\":false,\"retry\":\"wait\"}}",
+      "expected": {
+        "message": "Write refused while this session is in Plan mode.",
+        "code": "SESSION_IN_PLAN_MODE",
+        "outcome": "refused"
+      }
+    },
+    {
+      "name": "declined approval receipt",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"declined\",\"operation\":\"project_create\",\"action\":\"create\",\"entityType\":\"project\",\"id\":null,\"status\":null,\"changedFields\":[],\"approval\":{\"required\":true,\"kind\":\"card\",\"card\":\"orbit_project_create\",\"outcome\":\"declined\",\"decision\":\"DENIED\",\"message\":\"denied by the user\"},\"idempotency\":{\"kind\":\"none\"},\"error\":{\"code\":\"APPROVAL_DECLINED\",\"message\":\"the human rejected this project: denied by the user\",\"retryable\":false,\"retry\":\"do_not_retry\"},\"notes\":[\"The person said no, and that is final on every surface.\"]}",
+      "expected": {
+        "message": "the human rejected this project: denied by the user",
+        "code": "APPROVAL_DECLINED",
+        "outcome": "declined"
+      }
+    },
+    {
+      "name": "violations fallback when error.message is absent",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"invalid\",\"error\":{\"code\":\"INVALID_ARGUMENTS\",\"violations\":[{\"path\":\"title\",\"problem\":\"missing_required\",\"message\":\"\\\"title\\\" is required\"},{\"path\":\"runAt\",\"problem\":\"wrong_type\"}]}}",
+      "expected": {
+        "message": "\"title\" is required; runAt: wrong_type",
+        "code": "INVALID_ARGUMENTS",
+        "outcome": "invalid"
+      }
+    },
+    {
+      "name": "approval.message fallback when error.message is empty",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"declined\",\"approval\":{\"outcome\":\"declined\",\"message\":\"not right now\"},\"error\":{\"code\":\"APPROVAL_DECLINED\",\"message\":\"   \"}}",
+      "expected": {
+        "message": "not right now",
+        "code": "APPROVAL_DECLINED",
+        "outcome": "declined"
+      }
+    },
+    {
+      "name": "recovery.error.message fallback",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"refused\",\"recovery\":{\"ok\":false,\"error\":{\"message\":\"Project scope mismatch.\"}}}",
+      "expected": {
+        "message": "Project scope mismatch.",
+        "code": null,
+        "outcome": "refused"
+      }
+    },
+    {
+      "name": "text fallback when error and approval messages are absent",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"failed\",\"text\":\"Upstream gateway returned 502.\"}",
+      "expected": {
+        "message": "Upstream gateway returned 502.",
+        "code": null,
+        "outcome": "failed"
+      }
+    },
+    {
+      "name": "notes fallback when no other message is present",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"unknown\",\"notes\":[\"The server did not answer in time.\"]}",
+      "expected": {
+        "message": "The server did not answer in time.",
+        "code": null,
+        "outcome": "unknown"
+      }
+    },
+    {
+      "name": "bare failed receipt falls back to capitalized outcome",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"failed\"}",
+      "expected": {
+        "message": "Failed",
+        "code": null,
+        "outcome": "failed"
+      }
+    },
+    {
+      "name": "CallToolResult wrapper carrying structuredContent receipt",
+      "result": "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"ignored\"}],\"structuredContent\":{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"refused\",\"error\":{\"code\":\"PROJECT_SCOPE_MISMATCH\",\"message\":\"Task belongs to another project.\"}}}",
+      "expected": {
+        "message": "Task belongs to another project.",
+        "code": "PROJECT_SCOPE_MISMATCH",
+        "outcome": "refused"
+      }
+    },
+    {
+      "name": "chat outcome is not an error receipt",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"chat\",\"operation\":\"project_create\",\"approval\":{\"outcome\":\"chat\",\"message\":\"Will there be two databases?\"},\"text\":\"Not done yet...\"}",
+      "expected": null
+    },
+    {
+      "name": "successful receipt returns null",
+      "result": "{\"receiptVersion\":1,\"ok\":true,\"outcome\":\"written\",\"operation\":\"task_create\",\"id\":\"34Asb1\"}",
+      "expected": null
+    },
+    {
+      "name": "non-receipt JSON returns null",
+      "result": "{\"ok\":false,\"error\":{\"message\":\"some other tool json\"}}",
+      "expected": null
+    },
+    {
+      "name": "plain error string returns null",
+      "result": "Command exited with status 1: permission denied",
+      "expected": null
+    },
+    {
+      "name": "truncated receipt JSON returns null",
+      "result": "{\n  \"receiptVersion\": 1,\n  \"ok\": false,\n  \"outcome\": \"invalid\"",
+      "expected": null
+    }
+  ]
+}
