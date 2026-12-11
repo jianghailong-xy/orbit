@@ -217,37 +217,32 @@ struct ConsoleView: View {
         let transcript = base
         #endif
         #if os(iOS)
-        let compactFind = hSize == .compact && findState.isOpen
         if #available(iOS 26.0, *) {
-            ZStack(alignment: .top) {
-                VStack(spacing: 0) {
-                    if opensTasksOverPage { iPadHeader }
-                    transcript
-                        // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
-                        // the transcript runs on clear behind the band and the folded pill, and only their
-                        // glass softens it. Left to the system, the edge turned hard — a white band the
-                        // screen's width behind the folded pill (beta.116) — and the soft style's
-                        // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
-                        .scrollEdgeEffectHidden(true, for: .bottom)
-                        .safeAreaBar(edge: .bottom, spacing: 0) {
-                            if !compactFind {
-                                AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
-                            }
-                        }
-                }
+            VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
+                transcript
+                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                    // the transcript runs on clear behind the band and the folded pill, and only their
+                    // glass softens it. Left to the system, the edge turned hard — a white band the
+                    // screen's width behind the folded pill (beta.116) — and the soft style's
+                    // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
+                    .scrollEdgeEffectHidden(true, for: .bottom)
+                    .safeAreaBar(edge: .bottom, spacing: 0) {
+                        AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
+                    }
+            }
+            .overlay(alignment: .top) {
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: hSize == .compact)
                 }
             }
         } else {
-            ZStack(alignment: .top) {
-                VStack(spacing: 0) {
-                    if opensTasksOverPage { iPadHeader }
-                    transcript
-                    if !compactFind {
-                        AnyView(composerBand(console))
-                    }
-                }
+            VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
+                transcript
+                AnyView(composerBand(console))
+            }
+            .overlay(alignment: .top) {
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: hSize == .compact)
                 }
@@ -419,7 +414,20 @@ struct ConsoleView: View {
     /// grows back (`bandGlass`); the card's contents and the cards above sink and fade first, and the
     /// pill's marks come in over the second half (`BandFoldMotion`). Under Reduce Motion the band fades
     /// and the pill, with glass of its own, fades in.
+    @ViewBuilder
     private func composerBand(_ console: ConsoleModel) -> some View {
+        #if os(iOS)
+        if hSize == .compact && findState.isOpen {
+            EmptyView()
+        } else {
+            composerBandBody(console)
+        }
+        #else
+        composerBandBody(console)
+        #endif
+    }
+
+    private func composerBandBody(_ console: ConsoleModel) -> some View {
         let folded = foldsBand(console)
         #if os(iOS)
         let glassByBand: Bool
