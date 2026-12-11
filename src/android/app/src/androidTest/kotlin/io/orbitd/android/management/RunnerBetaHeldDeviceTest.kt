@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 /**
  * The held-beta line on a real apiserver (docs/runner-beta-updates-design.md, board part-2 ② and ③): the app signs in to the server
  * the run names (`beta_server`, `beta_email`, `beta_password`), opens the self-managed runner (`beta_runner`) and the Orbit Cloud
- * runner (`beta_cloud`) by their `orbit-runner:` links and saves each page, then Settings › General after Beta updates…. Skipped
+ * runner (`beta_cloud`) by their `orbit-machine:` links and saves each page, then Settings › General after Beta updates…. Skipped
  * unless the run names a server: no fixture stands in for one here.
  */
 @RunWith(AndroidJUnit4::class)
@@ -47,23 +47,36 @@ class RunnerBetaHeldDeviceTest {
         compose.waitUntil(30_000) { app.session.state.value is AuthState.SignedIn }
 
         for ((name, id) in listOf("self-managed" to args.getString("beta_runner")!!, "orbit-cloud" to args.getString("beta_cloud")!!)) {
-            open("orbit-runner:$id")
-            compose.waitUntil(30_000) { compose.onAllNodesWithTag("runner-beta-held-card").fetchSemanticsNodes().isNotEmpty() }
+            open("orbit-machine:$id")
+            try {
+                compose.waitUntil(30_000) { compose.onAllNodesWithTag("runner-beta-held-card").fetchSemanticsNodes().isNotEmpty() }
+            } catch (e: Throwable) {
+                capture("failure-$name")
+                File(evidence, "failure-$name-tree.txt").writeText(compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 60))
+                throw e
+            }
             SystemClock.sleep(1500)
             capture("android-$name-runner")
         }
         compose.onNodeWithTag("runner-beta-held:open").performScrollTo().performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText(BETA_UPDATES).fetchSemanticsNodes().isNotEmpty() }
-        SystemClock.sleep(2500)
+        // The page scrolls to the row and lights it once the account has loaded: shoot it while it is lit.
+        compose.waitUntil(15_000) {
+            compose.onNode(hasText(BETA_UPDATES) and isToggleable()).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 }
+        }
+        SystemClock.sleep(600)
         capture("android-beta-updates-row")
         runBlocking { app.session.logout() }
     }
 
-    /** An `orbit-` link, as a notification or another app hands it to MainActivity. */
+    /** An `orbit-` link, delivered to the activity under test as onNewIntent hands a tapped link to it (ComposerStackDeviceTest). */
     private fun open(link: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        app.startActivity(intent)
+        compose.activityRule.scenario.onActivity { activity ->
+            val original = activity.intent
+            MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }
+                .invoke(activity, Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(activity, MainActivity::class.java))
+            activity.intent = original
+        }
         compose.waitForIdle()
     }
 
