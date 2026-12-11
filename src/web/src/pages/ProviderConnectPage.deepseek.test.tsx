@@ -200,7 +200,7 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
 
   it('says on Connect DeepSeek every engine the key works with and who gets it — never a single engine', async () => {
     await mount('/settings/providers/new/deepseek');
-    expect(text(container.querySelector('.provider-idbar'))).toBe('DeepSeekRuns on Claude Code · OpenCode · DeepSeek Harness');
+    expect(text(container.querySelector('.provider-idbar'))).toBe('DeepSeekRuns on Claude Code · OpenCode · DeepSeek Harness · PI');
     expect(text(container.querySelector('.provider-works-head'))).toBe(
       'Works with— pick the engine when you start a session; this key is one of its providers',
     );
@@ -208,11 +208,12 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
       ['Claude Code', "DeepSeek's Anthropic-compatible API · DeepSeek V4.1 Flash, V4 Pro, V4 Flash"],
       ['OpenCode', 'as an OpenCode provider · DeepSeek V4.1 Flash, V4 Pro, V4 Flash'],
       ['DeepSeek Harness', "DeepSeek's own agent · models from its catalogue on each machine"],
+      ['PI', 'as a PI provider · DeepSeek V4.1 Flash, V4 Pro, V4 Flash'],
     ]);
     // The default model leads, in bold.
     expect(text(container.querySelector('.provider-works-how b'))).toBe('DeepSeek V4.1 Flash');
     expect([...container.querySelectorAll('.provider-who li')].map((li) => text(li))).toEqual([
-      'Sessions on Claude Code and OpenCode hand this key to the CLI in its environment, where commands the agent runs can read it.',
+      'Sessions on Claude Code, OpenCode and PI hand this key to the CLI in its environment, where commands the agent runs can read it.',
       "DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's user can still read it from the Harness process.",
       "Orbit's server uses it to test it when you connect and to read this DeepSeek account's balance.",
     ]);
@@ -220,10 +221,10 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
 
     await click(container.querySelector('.provider-adv-head'));
     expect(text(container.querySelector('.provider-adv-body'))).toContain(
-      "DeepSeek's Anthropic-compatible API — Claude Code, OpenCode and DeepSeek Harness all call it.",
+      "DeepSeek's Anthropic-compatible API — Claude Code, OpenCode, DeepSeek Harness and PI all call it.",
     );
     expect(text(container.querySelector('.provider-adv-body'))).toContain(
-      'For Claude Code and OpenCode — maintained by Orbit from the official DeepSeek catalogue. DeepSeek Harness lists its own models on each machine.',
+      'For Claude Code, OpenCode and PI — maintained by Orbit from the official DeepSeek catalogue. DeepSeek Harness lists its own models on each machine.',
     );
   });
 

@@ -56,7 +56,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     /** The key this session runs on, as a card about a key its vendor rejected names it (iOS `sessionKeyName`): `the DeepSeek key
      * “DeepSeek 2”`. The session's own — the credential that failed, never a pick held for its next turn; null on a sign-in, OpenCode's
      * own configuration, or a key the account no longer lists. */
-    val sessionKeyName get() = provider.takeIf { it.isNotEmpty() && it !in ProviderEngines.LOGIN_ENGINES && it != ProviderEngines.OPENCODE }
+    val sessionKeyName get() = provider.takeIf { it.isNotEmpty() && it !in ProviderEngines.LOGIN_ENGINES && it != ProviderEngines.OPENCODE && it != ProviderEngines.PI }
         ?.let { slug -> providers.firstOrNull { it.string("slug") == slug } }?.let(ProviderEngines::keyName)
     /** The CLI that runs this session is Antigravity: on its own sign-in, or on a key it runs. */
     val executesAntigravity get() = engine == ProviderEngines.ANTIGRAVITY

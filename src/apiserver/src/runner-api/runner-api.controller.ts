@@ -598,6 +598,7 @@ import {
   ADVERTISED_RUNTIMES,
   GROK_RUNNER_UPGRADE_ERROR,
   CURSOR_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   DSH_RUNNER_UPGRADE_ERROR,
   PROVIDER_UNAVAILABLE_ERROR,
   advertisedRunnerProviders,
@@ -1398,7 +1399,8 @@ async function assertDeclaredLeaseSupport(
   const upgradeError = engine === AgentProvider.DSH
     ? DSH_RUNNER_UPGRADE_ERROR
     : engine === AgentProvider.GROK ? GROK_RUNNER_UPGRADE_ERROR
-    : engine === AgentProvider.CURSOR ? CURSOR_RUNNER_UPGRADE_ERROR : null;
+    : engine === AgentProvider.CURSOR ? CURSOR_RUNNER_UPGRADE_ERROR
+    : engine === AgentProvider.PI ? PI_RUNNER_UPGRADE_ERROR : null;
   if (!engine || !upgradeError) return null;
   if (!runnerAdvertisesProvider(providerHeader, engine) || !await persistedProviderSupport(tx, runnerId, engine)) {
     throw new ConflictException(upgradeError);
@@ -1407,6 +1409,8 @@ async function assertDeclaredLeaseSupport(
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_dsh', '1', true)`;
   } else if (engine === AgentProvider.GROK) {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_grok', '1', true)`;
+  } else if (engine === AgentProvider.PI) {
+    await tx.$executeRaw`SELECT set_config('orbit.runner_supports_pi', '1', true)`;
   } else {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_cursor', '1', true)`;
   }
@@ -3952,11 +3956,14 @@ export class RunnerApiController {
     // An update names no engine — it does every CLI already on the machine, like the engine-update loop.
     if (update) return { attempt: r.installAt?.toISOString() ?? '', mode: 'update' };
     if (!isInstallEngine(r.installEngine)) return undefined;
-    if ((r.installEngine === 'grok' || r.installEngine === 'cursor') && !runnerKnowsEngine(r, r.installEngine)) {
+    if ((r.installEngine === 'grok' || r.installEngine === 'cursor' || r.installEngine === 'pi') && !runnerKnowsEngine(r, r.installEngine)) {
       // On the install this read, so one started since is never the one settled.
       await this.prisma.runner.updateMany({
         where: { id: runnerId, installStatus: 'pending', installEngine: r.installEngine, installAt: r.installAt },
-        data: { installStatus: 'failed', installMessage: r.installEngine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR },
+        data: {
+          installStatus: 'failed',
+          installMessage: r.installEngine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : r.installEngine === 'pi' ? PI_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR,
+        },
       });
       return undefined;
     }
@@ -4662,6 +4669,12 @@ export class RunnerApiController {
     ) {
       supportedProviders.splice(supportedProviders.indexOf(AgentProvider.GROK), 1);
     }
+    if (
+      supportedProviders.includes(AgentProvider.PI) &&
+      !(await persistedProviderSupport(this.prisma, runner.id, AgentProvider.PI))
+    ) {
+      supportedProviders.splice(supportedProviders.indexOf(AgentProvider.PI), 1);
+    }
     // Declared but not startable on this machine (not installed, or a platform or version the
     // runner rejects). The declaration stays as sent; the queue holds the dsh rows instead, and
     // they wait with that notice until a heartbeat reports the CLI ready, rather than failing.
@@ -4832,6 +4845,8 @@ export class RunnerApiController {
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.GROK);
     const supportsCursor = runnerAdvertisesProvider(providerHeader, AgentProvider.CURSOR)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.CURSOR);
+    const supportsPi = runnerAdvertisesProvider(providerHeader, AgentProvider.PI)
+      && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.PI);
     // The engine each session runs on: its own, else — for a row an older replica wrote — the old
     // rules'. Everything below that asks which CLI rebuilds a session asks this, never its slug.
     // Asked once per credential for a page, not once per row (sessionEnginesOf).
@@ -4842,6 +4857,7 @@ export class RunnerApiController {
         provider === AgentProvider.DSH ? supportsDsh
           : provider === AgentProvider.GROK ? supportsGrok
           : provider === AgentProvider.CURSOR ? supportsCursor
+          : provider === AgentProvider.PI ? supportsPi
             : runnerAdvertisesProvider(providerHeader, provider)
       ) continue;
       // Every session on the runtime, whatever credential it spends: this runner would rebuild a
@@ -5749,6 +5765,7 @@ export class RunnerApiController {
       preflightEngine !== AgentProvider.DSH &&
       preflightEngine !== AgentProvider.CURSOR &&
       preflightEngine !== AgentProvider.GROK &&
+      preflightEngine !== AgentProvider.PI &&
       isHeld(preflight) &&
       preflight.inboxLeaseOwner === leaseOwner &&
       preflight.inboxLeaseGeneration === generation

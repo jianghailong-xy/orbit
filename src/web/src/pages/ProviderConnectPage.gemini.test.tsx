@@ -157,9 +157,9 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
   it('connects Google Gemini on the Gemini API, says who gets the key and what agy does with it', async () => {
     await mount('/settings/providers/new/gemini');
     expect(container.querySelector('h1')?.textContent).toBe('Connect Google Gemini');
-    expect(container.querySelector('.provider-idbar')?.textContent).toBe('Google GeminiRuns on Antigravity CLI · OpenCode');
+    expect(container.querySelector('.provider-idbar')?.textContent).toBe('Google GeminiRuns on Antigravity CLI · OpenCode · PI');
     expect(text()).toContain(
-      'Sessions on the Antigravity CLI and OpenCode hand this key to the CLI in its environment, where commands the agent runs can read it.',
+      'Sessions on the Antigravity CLI, OpenCode and PI hand this key to the CLI in its environment, where commands the agent runs can read it.',
     );
     expect(text()).toContain('usage statistics (not your conversations) to Google');
     expect(text()).not.toMatch(/can't run today|Responses API/);

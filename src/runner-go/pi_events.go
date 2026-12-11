@@ -1,0 +1,330 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+// How PI's RPC events become Orbit's run events (docs/pi-runtime-contract.md §6): a text or thinking block streams
+// as deltas and ends as one assistant or thinking event, a tool is opened by tool_execution_start and closed by
+// tool_execution_end, and every assistant message's usage and cost add up to the turn's. agent_settled is the
+// turn's end: the next prompt may follow it.
+
+// piToolOutputEvery is the most often one tool's running output is reported.
+const piToolOutputEvery = time.Second
+
+type piTurnState struct {
+	id        string
+	replies   []string
+	tools     map[string]bool // false until the tool's end arrives
+	toolOrder []string
+	lastOut   map[string]time.Time
+	usage     TokenUsage
+	reasoning int
+	cost      float64
+	calls     int
+	stop      string
+	errorText string
+	produced  bool
+}
+
+// add counts one model call's usage (pi-ai's Usage: cacheWrite includes cacheWrite1h, output includes reasoning).
+func (t *piTurnState) add(usage map[string]interface{}) {
+	t.usage.InputTokens += toInt(usage["input"])
+	t.usage.OutputTokens += toInt(usage["output"])
+	t.usage.CacheReadInputTokens += toInt(usage["cacheRead"])
+	t.usage.CacheCreationInputTokens += toInt(usage["cacheWrite"])
+	t.reasoning += toInt(usage["reasoning"])
+	t.cost += toFloat(mapValue(usage["cost"])["total"])
+}
+
+type piEventMapper struct {
+	mu        sync.Mutex
+	runtimeID string
+	emitFor   emitTurnFn
+	turn      *piTurnState
+	// The context's occupancy as the last stats read it, and its window.
+	contextTokens int
+	contextWindow int
+
+	compaction *acpCompactionTracker
+	// onTool sees a tool open (done=false) and end, for the turn ledger.
+	onTool func(turnID, toolID string, done bool)
+	// onReceipt is the gate's claim receipt for a user message PI read into the conversation (pi_steer.go).
+	onReceipt func(text string)
+	// onSettled is agent_settled: PI is idle again.
+	onSettled func(aborted bool)
+}
+
+func newPiEventMapper(runtimeID string, emitFor emitTurnFn, onCompacted func()) *piEventMapper {
+	return &piEventMapper{runtimeID: runtimeID, emitFor: emitFor, compaction: newACPCompactionTracker(providerPi, onCompacted)}
+}
+
+func (m *piEventMapper) emit(turnID, kind string, payload map[string]interface{}) {
+	payload["runtimeSessionId"] = m.runtimeID
+	if turnID != "" {
+		payload["localTurnId"] = turnID
+	}
+	m.emitFor(turnID, kind, payload)
+}
+
+// begin starts mapping a turn.
+func (m *piEventMapper) begin(turnID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.turn = &piTurnState{id: turnID, tools: map[string]bool{}, lastOut: map[string]time.Time{}}
+}
+
+func (m *piEventMapper) activeTurn() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.turn == nil {
+		return ""
+	}
+	return m.turn.id
+}
+
+// handle maps one event; it runs on the RPC reader, in wire order.
+func (m *piEventMapper) handle(ev map[string]interface{}) {
+	kind := firstString(ev, "type")
+	switch kind {
+	case "agent_settled":
+		if m.onSettled != nil {
+			aborted, _ := ev["aborted"].(bool)
+			m.onSettled(aborted)
+		}
+		return
+	case "extension_ui_request":
+		if firstString(ev, "method") == "setStatus" && firstString(ev, "statusKey") == "orbit-claim-receipt" && m.onReceipt != nil {
+			var receipt struct {
+				Kind string `json:"kind"`
+				Text string `json:"text"`
+			}
+			if json.Unmarshal([]byte(firstString(ev, "statusText")), &receipt) == nil && receipt.Kind == "orbit_input_claim_receipt" {
+				m.onReceipt(receipt.Text)
+			}
+		}
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	turn := m.turn
+	turnID := ""
+	if turn != nil {
+		turnID = turn.id
+	}
+	switch kind {
+	case "compaction_start":
+		trigger := "auto"
+		if firstString(ev, "reason") == "manual" {
+			trigger = "manual"
+		}
+		m.compaction.Start(turnID, m.compactionEmit, acpCompactionStart{Trigger: trigger, Reason: firstString(ev, "reason"),
+			TokensUsed: m.contextTokens, ContextWindow: m.contextWindow})
+		return
+	case "compaction_end":
+		result := mapValue(ev["result"])
+		switch aborted, _ := ev["aborted"].(bool); {
+		case aborted:
+			m.compaction.Cancel(turnID, m.compactionEmit, "compaction was aborted")
+		case result == nil:
+			m.compaction.Fail(turnID, m.compactionEmit, firstString(ev, "errorMessage"))
+		default:
+			// The summary is a model call of its own, paid for by the turn it ran in.
+			if turn != nil {
+				turn.add(mapValue(result["usage"]))
+			}
+			m.compaction.Complete(turnID, m.compactionEmit, acpCompactionComplete{
+				TokensBefore: toInt(result["tokensBefore"]), TokensAfter: toInt(result["estimatedTokensAfter"]),
+				ContextWindow: m.contextWindow, Summary: firstString(result, "summary"), Reason: firstString(ev, "reason"),
+			})
+		}
+		return
+	}
+	if turn == nil {
+		return
+	}
+	switch kind {
+	case "turn_start":
+		turn.calls++
+	case "message_update":
+		event := mapValue(ev["assistantMessageEvent"])
+		switch firstString(event, "type") {
+		case "text_delta":
+			if delta := firstString(event, "delta"); delta != "" {
+				m.emit(turnID, evTextDelta, map[string]interface{}{"text": delta})
+			}
+		case "text_end":
+			if text := strings.TrimSpace(firstString(event, "content")); text != "" {
+				turn.replies = append(turn.replies, text)
+				turn.produced = true
+				m.emit(turnID, evAssistant, map[string]interface{}{"text": text})
+			}
+		case "thinking_delta":
+			if delta := firstString(event, "delta"); delta != "" {
+				m.emit(turnID, evThinkingDelta, map[string]interface{}{"text": delta})
+			}
+		case "thinking_end":
+			if text := strings.TrimSpace(firstString(event, "content")); text != "" {
+				m.emit(turnID, evThinking, map[string]interface{}{"text": text})
+			}
+		}
+	case "message_end":
+		msg := mapValue(ev["message"])
+		if firstString(msg, "role") != "assistant" {
+			return
+		}
+		turn.add(mapValue(msg["usage"]))
+		turn.stop = firstString(msg, "stopReason")
+		if text := strings.TrimSpace(firstString(msg, "errorMessage")); text != "" {
+			turn.errorText = text
+		}
+	case "tool_execution_start":
+		id := firstString(ev, "toolCallId")
+		if id == "" || turn.tools[id] {
+			return
+		}
+		if _, open := turn.tools[id]; !open {
+			turn.tools[id] = false
+			turn.toolOrder = append(turn.toolOrder, id)
+			if m.onTool != nil {
+				m.onTool(turnID, id, false)
+			}
+		}
+		tool := firstString(ev, "toolName")
+		name := piCanonicalTool(tool)
+		payload := map[string]interface{}{"id": id, "toolCallId": id, "name": name,
+			"input": piCanonicalInput(tool, mapValue(ev["args"]), "")}
+		if parent := firstString(ev, "parentToolCallId"); parent != "" {
+			payload["parentToolUseId"] = parent
+		}
+		if server, mcpTool, ok := strings.Cut(strings.TrimPrefix(name, "mcp__"), "__"); ok && strings.HasPrefix(name, "mcp__") {
+			payload["mcpServer"], payload["mcpTool"] = server, mcpTool
+		}
+		turn.produced = true
+		m.emit(turnID, evToolUse, payload)
+	case "tool_execution_update":
+		id := firstString(ev, "toolCallId")
+		if done, open := turn.tools[id]; !open || done || time.Since(turn.lastOut[id]) < piToolOutputEvery {
+			return
+		}
+		if text := piToolText(mapValue(ev["partialResult"])); text != "" {
+			turn.lastOut[id] = time.Now()
+			m.emit(turnID, evToolOutput, map[string]interface{}{"toolUseId": id, "content": text})
+		}
+	case "tool_execution_end":
+		id := firstString(ev, "toolCallId")
+		if done, open := turn.tools[id]; !open || done {
+			return
+		}
+		turn.tools[id] = true
+		if m.onTool != nil {
+			m.onTool(turnID, id, true)
+		}
+		isError, _ := ev["isError"].(bool)
+		status := "completed"
+		if isError {
+			status = "failed"
+		}
+		m.emit(turnID, evToolResult, map[string]interface{}{"toolUseId": id, "toolCallId": id, "status": status,
+			"content": piToolText(mapValue(ev["result"])), "isError": isError})
+	}
+}
+
+func (m *piEventMapper) compactionEmit(turnID, kind string, payload map[string]interface{}) {
+	m.emit(turnID, kind, payload)
+}
+
+// piToolText is a tool result's text content.
+func piToolText(result map[string]interface{}) string {
+	var texts []string
+	for _, raw := range sliceValue(result["content"]) {
+		block := mapValue(raw)
+		switch firstString(block, "type") {
+		case "text":
+			texts = append(texts, firstString(block, "text"))
+		case "image":
+			texts = append(texts, "[image]")
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+// setContext records the context's occupancy from get_session_stats (contextUsage), for turn_end and compaction.
+func (m *piEventMapper) setContext(stats map[string]interface{}) {
+	usage := mapValue(stats["contextUsage"])
+	if usage == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// tokens is null right after a compaction until the next call measures it.
+	if tokens, ok := usage["tokens"].(float64); ok {
+		m.contextTokens = int(tokens)
+	}
+	if window := toInt(usage["contextWindow"]); window > 0 {
+		m.contextWindow = window
+	}
+}
+
+// settle ends the turn: its tools still open are closed as failed, and its report is built. stopped is a stop
+// Orbit made (an interrupt, an end, a lost lease); err a failure of the prompt or the process.
+func (m *piEventMapper) settle(turnID string, stopped bool, err error) (TurnCompleteRequest, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	turn := m.turn
+	if turn == nil || turn.id != turnID {
+		return TurnCompleteRequest{}, false
+	}
+	m.turn = nil
+	usage := turn.usage
+	req := TurnCompleteRequest{TurnID: turnID, Status: stSucceeded, Subtype: "completed", NumTurns: 1,
+		CostUsd: turn.cost, Usage: &usage, RuntimeSessionID: m.runtimeID}
+	if len(turn.replies) > 0 {
+		req.Result = turn.replies[len(turn.replies)-1]
+	}
+	switch {
+	case stopped || turn.stop == "aborted":
+		req.Status, req.Subtype = stInterrupted, "interrupted"
+	case err != nil:
+		req.Status, req.Subtype, req.Error = stFailed, "error", err.Error()
+	case turn.stop == "error":
+		req.Status, req.Subtype, req.Error = stFailed, "error", firstNonEmpty(turn.errorText, "PI's model call failed")
+	case turn.stop == "length":
+		req.Status, req.Subtype, req.Error = stFailed, "max_tokens", "PI's reply reached the model's output token limit"
+	}
+	for _, id := range turn.toolOrder {
+		if turn.tools[id] {
+			continue
+		}
+		m.emit(turnID, evToolResult, map[string]interface{}{"toolUseId": id, "toolCallId": id, "status": "failed", "isError": true,
+			"content": "PI ended before this tool returned a final status; side effects may have occurred"})
+	}
+	if req.Status == stFailed {
+		req.Admission = turnAdmission(turn.produced, &usage, turn.cost)
+		m.emit(turnID, evError, map[string]interface{}{"message": req.Error})
+	}
+	end := map[string]interface{}{"subtype": req.Subtype, "numTurns": 1, "costUsd": turn.cost, "contextTokens": m.contextTokens}
+	if m.contextWindow > 0 {
+		end["contextWindow"] = m.contextWindow
+	}
+	if turn.stop != "" {
+		end["stopReason"] = turn.stop
+	}
+	if turn.reasoning > 0 {
+		end["reasoningTokens"] = turn.reasoning
+	}
+	m.emit(turnID, evTurnEnd, end)
+	return req, true
+}
+
+// piTurnError is a prompt that PI refused or that never reached it.
+func piTurnError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("PI did not take the prompt: %w", err)
+}

@@ -1,0 +1,8 @@
+{"id":"set_orbit-anthropic","type":"set_model","provider":"orbit-anthropic","modelId":"ant-p0"}
+{"id":"prompt_orbit-anthropic","type":"prompt","message":"Test orbit-anthropic with image","images":[{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN9cAAAAASUVORK5CYII=","mimeType":"image/png"}]}
+{"id":"set_orbit-openai","type":"set_model","provider":"orbit-openai","modelId":"oai-resp-p0"}
+{"id":"prompt_orbit-openai","type":"prompt","message":"Test orbit-openai with image","images":[{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN9cAAAAASUVORK5CYII=","mimeType":"image/png"}]}
+{"id":"set_orbit-openai-compat","type":"set_model","provider":"orbit-openai-compat","modelId":"oai-compat-p0"}
+{"id":"prompt_orbit-openai-compat","type":"prompt","message":"Test orbit-openai-compat with image","images":[{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN9cAAAAASUVORK5CYII=","mimeType":"image/png"}]}
+{"id":"set_orbit-gemini","type":"set_model","provider":"orbit-gemini","modelId":"gemini-2.5-pro-p0"}
+{"id":"prompt_orbit-gemini","type":"prompt","message":"Test orbit-gemini with image","images":[{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN9cAAAAASUVORK5CYII=","mimeType":"image/png"}]}

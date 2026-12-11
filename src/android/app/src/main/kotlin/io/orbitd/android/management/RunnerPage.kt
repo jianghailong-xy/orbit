@@ -663,7 +663,7 @@ internal object RunnerPage {
     val KEEP_FREE_TIERS = listOf<Pair<Int?, String>>(null to "Off", 10_240 to "10 GB", 20_480 to "20 GB", 51_200 to "50 GB")
     /** The engines a runner reports on, in the page's order, with each CLI's own name. Cursor CLI's row comes after them all
      * ([engines]), where a machine draws it at all. */
-    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh", ProviderEngines.GROK)
+    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh", ProviderEngines.GROK, ProviderEngines.PI)
     /** The engines Orbit signs in on a runner (LoginEngine), in the Engines list's order. */
     val loginEngines = listOf("claude", "codex", "kimi", "antigravity", ProviderEngines.CURSOR, ProviderEngines.GROK)
     private val loginNames = mapOf("claude" to "Claude", "codex" to "Codex", "kimi" to "Kimi", "antigravity" to "Antigravity",
@@ -1398,6 +1398,10 @@ internal object RunnerPage {
             health.bool("openCodeOrbitKeys") == true -> RunnerCopy.USES_API_KEYS to "muted"
             health.bool("openCodeNoKey") == true -> RunnerCopy.NO_PROVIDER_KEY to "muted"
             else -> RunnerCopy.COULDNT_CHECK to "muted"
+        }
+        if (health.text("engine") == ProviderEngines.PI) return when {
+            health.str("auth") == "yes" -> RunnerCopy.SIGNED_IN to "ok"
+            else -> RunnerCopy.USES_API_KEYS to "muted"
         }
         if (!isLoginEngine(health.text("engine"))) return null
         val accounts = health.list("accounts")

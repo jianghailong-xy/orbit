@@ -24,6 +24,7 @@ public enum ProviderEngines {
         ("dsh", "DeepSeek Harness"),
         ("cursor", "Cursor CLI"),
         ("grok", "Grok Build"),
+        ("pi", "PI"),
     ]
 
     /// Every engine, in the order a picker lists them (shared `ALL_ENGINES`).
@@ -71,6 +72,8 @@ public enum ProviderEngines {
         case key(runtime: String?, presetSlug: String?, baseUrl: String, subscriptionToken: Bool)
         /// OpenCode's own provider configuration on the runner.
         case opencode
+        /// PI's own runner-local provider configuration (`~/.pi/agent`).
+        case pi
     }
 
     /// The engine whose own protocol each dialect is: what a key runs on when nothing else is named.
@@ -100,15 +103,17 @@ public enum ProviderEngines {
             return isEngine(engine) ? [engine] : []
         case .opencode:
             return ["opencode"]
+        case .pi:
+            return ["pi"]
         case .key(let runtime, let presetSlug, let baseUrl, let subscriptionToken):
             guard let dialect = OpenCodeKeys.dialect(runtime), let native = nativeEngine[dialect] else { return [] }
             if subscriptionToken { return dialect == .anthropic ? ["claude"] : [] }
-            // A Cursor key is spent by Cursor CLI alone: it is no model API OpenCode could call.
+            // A Cursor key is spent by Cursor CLI alone: it is no model API OpenCode or PI could call.
             if dialect == .cursor { return ["cursor"] }
             // A row still on the retired `dsh` runtime ran on DeepSeek Harness, and keeps doing so by default.
             let legacyDsh = runtime == "dsh"
             let first = legacyDsh ? "dsh" : runtime == "grok" ? "grok" : native
-            var runs: Set<String> = [native, "opencode"]
+            var runs: Set<String> = [native, "opencode", "pi"]
             if dialect == .anthropic && (legacyDsh || isDeepSeekKey(presetSlug: presetSlug, baseUrl: baseUrl)) {
                 runs.insert("dsh")
             }
@@ -146,21 +151,22 @@ public enum ProviderEngines {
         return key.runsOnOpenCode == true && dialect != .cursor ? [first, "opencode"] : [first]
     }
 
-    /// The configured key (or pool) `provider` names. An engine's own sign-in and OpenCode's own config
-    /// never match one: dispatch reads those slugs as built-ins first.
+    /// The configured key (or pool) `provider` names. An engine's own sign-in, OpenCode's own config,
+    /// and PI's own config never match one: dispatch reads those slugs as built-ins first.
     public static func configuredRow(_ provider: String?, _ configured: [ConfiguredProvider]?) -> ConfiguredProvider? {
-        guard let provider, !isLoginProvider(provider), provider != "opencode" else { return nil }
+        guard let provider, !isLoginProvider(provider), provider != "opencode", provider != "pi" else { return nil }
         return configured?.first { $0.slug == provider }
     }
 
     /// The engines `provider` runs on, the one a session naming only it gets first: an engine's own
-    /// sign-in its engine, OpenCode's own config OpenCode, a key what GET /providers says, a pool its own
+    /// sign-in its engine, OpenCode's own config OpenCode, PI's own config PI, a key what GET /providers says, a pool its own
     /// engine. The legacy built-in `dsh` is DeepSeek Harness on the key its workspace's environment
     /// holds. Empty for a provider this account does not have (removed, turned off, not loaded yet).
     public static func engines(ofProvider provider: String?, configured: [ConfiguredProvider]?) -> [String] {
         guard let provider, !provider.isEmpty else { return [] }
         if isLoginProvider(provider) { return [provider] }
         if provider == "opencode" { return ["opencode"] }
+        if provider == "pi" { return ["pi"] }
         if let row = configuredRow(provider, configured) { return of(row) }
         return provider == "dsh" ? ["dsh"] : []
     }

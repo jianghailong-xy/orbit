@@ -524,7 +524,7 @@ object MachineSetup {
      * come up says soon.
      */
     fun credential(runner: JsonObject, engine: String, provider: ProviderOption?): SetupCredential {
-        if (provider != null && provider.kind in setOf(CredentialKind.KEY, CredentialKind.POOL, CredentialKind.OPENCODE)) {
+        if (provider != null && provider.kind in setOf(CredentialKind.KEY, CredentialKind.POOL, CredentialKind.OPENCODE, CredentialKind.PI)) {
             return SetupCredential.OnKey(provider.label, pool = provider.kind == CredentialKind.POOL)
         }
         if (signedIn(engine, runner)) return SetupCredential.SignedIn
