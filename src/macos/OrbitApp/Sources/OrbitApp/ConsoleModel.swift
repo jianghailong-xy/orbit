@@ -1887,7 +1887,11 @@ final class ConsoleModel {
                                 Task { [weak self] in
                                     guard let self else { return }
                                     await self.refreshQueuedTurns()
-                                    if self.subagentRuns.values.contains(where: \.isRunning) {
+                                    // A write-capable run can finish before its parent's return receipt arrives.
+                                    if self.subagentRuns.values.contains(where: {
+                                        $0.isRunning || ($0.status == "DONE" && $0.readonly != true &&
+                                            $0.syncBaseSha != nil && $0.syncResultSha == nil)
+                                    }) {
                                         self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
                                     }
                                 }
