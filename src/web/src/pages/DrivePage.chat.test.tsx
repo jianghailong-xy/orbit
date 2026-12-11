@@ -233,7 +233,7 @@ describe('open by default (board ②, owner Q1 A)', () => {
   it('docks as the right-hand panel at ≥ 1200 on a new chat when there is none', async () => {
     await open('/drive?folder=scans');
     expect(panel()?.classList.contains('is-wide')).toBe(true);
-    expect(frame()?.className).toBe('wk-chat-frame is-columned is-drive');
+    expect(frame()?.className).toBe('wk-chat-frame panel-row is-columned is-drive');
     expect(title()).toBe('New chat');
     expect(fab()?.getAttribute('aria-pressed'), 'Agents is pressed while the panel shows').toBe('true');
     expect(document.querySelector('.wk-chat-fab'), 'no round button on Drive').toBeNull();
@@ -244,6 +244,15 @@ describe('open by default (board ②, owner Q1 A)', () => {
     await act(async () => window.dispatchEvent(new Event('resize')));
     await settle();
     expect(panel()?.classList.contains('is-docked')).toBe(true);
+  });
+
+  it('keeps the file details between the list and docked chat on a wide window', async () => {
+    windowWidth(1920);
+    await open('/drive?file=scans&chat=new');
+    expect(document.querySelector('.files-list')).toBeTruthy();
+    expect(document.querySelector('.files-pane:not(.is-over) .files-pane-name')?.textContent).toBe('Scans');
+    expect(frame()?.classList.contains('is-columned')).toBe(true);
+    expect(panel()).toBeTruthy();
   });
 
   it('continues the chat that needs the owner, else the most recent open one; never a completed one', async () => {

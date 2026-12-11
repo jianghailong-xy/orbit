@@ -1,4 +1,6 @@
-import { createContext, lazy, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { SidePanel } from './ui/SidePanel';
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
+import { createContext, lazy, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MenuOutlined } from '@ant-design/icons';
 import { Outlet, useLocation } from 'react-router-dom';
 
@@ -14,7 +16,7 @@ import { HelpDrawer } from './HelpDrawer';
 import { ControlPlaneProvider } from '../lib/useControlPlane';
 import { LazyBoundary } from './ErrorBoundary';
 import { isTaskHome, useTaskLinksOpenInPlace, useTaskOverPage } from '../lib/taskInPlace';
-import { useHelpDrawer } from '../lib/helpDrawer';
+import { useRightSlot, useSlotOccupant } from '../lib/rightSlot';
 import {
   closeHtmlFile,
   registerShellHtmlFilePanel,
@@ -43,9 +45,11 @@ const LazyHtmlFilePanel = lazy(async () => {
 // viewports the nav collapses into an off-canvas drawer (CSS, below the 768px breakpoint)
 // toggled by the top bar's hamburger; the top bar and backdrop are hidden on desktop.
 export function AppShell() {
+  const shell = useRef<HTMLDivElement>(null);
+  const htmlMode = useSideFit(shell, { width: 560, keepMain: 400, dockAt: PANEL_BREAKPOINT.desktop });
   const loc = useLocation();
   const isMobile = useIsMobile();
-  const help = useHelpDrawer();
+  const slot = useRightSlot();
   const [navOpen, setNavOpen] = useState(false);
   const [htmlExpanded, setHtmlExpanded] = useState(false);
   const openNav = useCallback(() => setNavOpen(true), []);
@@ -55,22 +59,17 @@ export function AppShell() {
   useEffect(() => (isMobile ? undefined : registerShellHtmlFilePanel()), [isMobile]);
   const shellPanelActive = useShellHtmlFilePanelActive();
   const htmlFile = useOpenHtmlFile();
-  const shellHtmlShown = shellPanelActive && htmlFile != null && !isMobile;
+  const shellHtmlActive = shellPanelActive && htmlFile != null && !isMobile;
   useEffect(() => {
     if (shellPanelActive) closeHtmlFile();
   }, [loc.pathname, shellPanelActive]);
   useEffect(() => {
     if (!htmlFile) setHtmlExpanded(false);
   }, [htmlFile]);
-  const shellHtmlFileKey = shellHtmlShown ? htmlFile.key : null;
-  useEffect(() => {
-    if (shellHtmlFileKey && help.open) help.closeHelp();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shellHtmlFileKey]);
-  useEffect(() => {
-    if (help.open && shellPanelActive) closeHtmlFile();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [help.open]);
+  const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
+  useSlotOccupant('html', shellHtmlActive, closeHtmlFile, 'Preview', previewHost ?? undefined);
+  const shellHtmlSuspended = shellHtmlActive && slot.below?.id === 'html';
+  const shellHtmlShown = shellHtmlActive && slot.top?.id === 'html';
   useTaskLinksOpenInPlace();
   const taskParam = useTaskOverPage();
   const overPage = taskParam && !isTaskHome(loc.pathname) ? taskParam : null;
@@ -82,7 +81,7 @@ export function AppShell() {
     {/* Over the shell, which it shortens rather than covers, while an administrator views Orbit as another user. */}
     <ImpersonationBanner />
     <WebPushOffer placement="bar" />
-    <div className={`app-shell${shellHtmlShown && htmlExpanded ? ' html-expanded' : ''}`}>
+    <div ref={shell} className={`app-shell${shellHtmlActive && htmlExpanded ? ' html-expanded' : ''}`}>
       <header className="app-topbar">
         <button
           type="button"
@@ -102,21 +101,20 @@ export function AppShell() {
       <MobileNavContext.Provider value={openNav}>
         <Outlet />
       </MobileNavContext.Provider>
-      {shellHtmlShown && htmlFile && (
-        <aside
+      {(shellHtmlShown || shellHtmlSuspended) && htmlFile && (
+        <SidePanel mode={htmlExpanded ? 'docked' : htmlMode} onClose={shellHtmlShown ? closeHtmlFile : undefined}
           className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}`}
-          aria-label={htmlFile.name}
+          label={htmlFile.name}
         >
-          <LazyBoundary fallback={null}>
+          {shellHtmlSuspended ? <div ref={setPreviewHost} style={{ flex: 1, minHeight: 0 }} /> : <LazyBoundary fallback={null}>
             <LazyHtmlFilePanel
               file={htmlFile}
-              back={null}
               onClose={closeHtmlFile}
               expanded={htmlExpanded}
               onExpandedChange={setHtmlExpanded}
             />
-          </LazyBoundary>
-        </aside>
+          </LazyBoundary>}
+        </SidePanel>
       )}
       {/* Help, docked at the right: a column that narrows the page (lib/helpDrawer). */}
       <HelpDrawer />
@@ -132,18 +130,27 @@ export function AppShell() {
 
 // Layout contract primitives a routed view wraps itself in. A view fills the main
 // region; DocView adds the page gutter and owns its scroll (the document-style views),
-// while FlushView is full-bleed (the workspace console / runner install guide). The task
+// FlushView is full-bleed inside one panel, and BareView leaves the view un-styled so
+// multi-panel pages (Workspace, Drive, Scheduled, Wiki) render their own `.panel` children. The task
 // list is the exception — it renders its own <main> so its detail panel can sit as a
-// third column beside it — so it uses neither wrapper.
+// third column beside it — so it uses none of these wrappers.
 export function DocView({ children }: { children: ReactNode }) {
   return (
     <main className="app-main">
-      <div className="app-view app-view--doc">{children}</div>
+      <div className="app-view app-view--doc panel">{children}</div>
     </main>
   );
 }
 
 export function FlushView({ children }: { children: ReactNode }) {
+  return (
+    <main className="app-main">
+      <div className="app-view panel">{children}</div>
+    </main>
+  );
+}
+
+export function BareView({ children }: { children: ReactNode }) {
   return (
     <main className="app-main">
       <div className="app-view">{children}</div>

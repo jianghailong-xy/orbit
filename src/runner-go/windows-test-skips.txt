@@ -36,6 +36,9 @@ TestContainerRebuildPreservesIdentityAndStateBytes | not Windows | not built on 
 TestContainerUncertainRegistrationAndReconciliation | not Windows | not built on Windows: managed-runner Linux container bootstrap (orbit container) runs only in a Linux Pod [container_bootstrap_test.go]
 
 # Built on Windows, and not passing there.
+TestKimiSkipsRegionProbeWhenSignedOutWithCredentials | not Windows | skips itself on Windows: a Linux managed image test; managed runners run only in a Linux image [tool_versions_test.go]
+TestManagedLinuxDiskFirstAuthFastPathAndLiveProbe | not Windows | skips itself on Windows: the Linux managed image's disk-first auth fast path; managed runners run only in a Linux image [tool_versions_test.go]
+TestManagedStartupEngineProbeTimingUnder500ms | not Windows | skips itself on Windows: the Linux managed image's startup probe timing; managed runners run only in a Linux image [tool_versions_test.go]
 TestIntegrationCheckKilledByDirectSIGKILL | not Windows | Windows has no signals: a check killed with `kill -9` exits with a code, which isSigkillExit (integrate_kill_other.go) never reads as a kill, so the landing reports CHECK_FAILED, not CHECK_KILLED [integrate_kill_test.go]
 TestPromotionCheckKilledReportsCheckKilled | not Windows | Windows has no signals: a check killed with `kill -9` exits with a code, which isSigkillExit (integrate_kill_other.go) never reads as a kill, so the landing reports CHECK_FAILED, not CHECK_KILLED [integrate_kill_test.go]
 TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]

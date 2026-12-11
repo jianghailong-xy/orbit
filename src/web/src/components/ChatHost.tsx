@@ -1,3 +1,5 @@
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
+import { usePanelWidth } from '../lib/usePanelWidth';
 import {
   useCallback,
   useEffect,
@@ -12,7 +14,7 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { WikiChatFab } from './WikiChatFab';
 import { WikiChatPanel, type ChatOrigin } from './WikiChatPanel';
-import { useHelpDrawer } from '../lib/helpDrawer';
+import { rightSlot, useRightSlot, useSlotOccupant } from '../lib/rightSlot';
 import { routeId } from '../lib/idCodec';
 import { setSidebarFolded } from '../lib/sidebarFold';
 import {
@@ -22,7 +24,8 @@ import {
   readChatHostShown,
   readWikiChatClosed,
   readWikiChatOpen,
-  readWikiChatWidth,
+  WIKI_CHAT_WIDTH,
+  wikiChatPanelMax,
   wikiChatDocks,
   wikiChatFoldsDirectory,
   wikiChatFoldsSidebar,
@@ -32,7 +35,6 @@ import {
   writeChatHostShown,
   writeWikiChatClosed,
   writeWikiChatOpen,
-  writeWikiChatWidth,
   type ChatHostList,
   type ChatPanelRange,
   type ChatHostStore,
@@ -44,7 +46,7 @@ import {
 
 /** The window's width, as the panel's place is read from it (design §4.1). */
 function useWindowWidth(): number {
-  const read = () => (typeof window === 'undefined' ? 1440 : window.innerWidth);
+  const read = () => (typeof window === 'undefined' ? PANEL_BREAKPOINT.chatWide : window.innerWidth);
   const [width, setWidth] = useState(read);
   useEffect(() => {
     const onResize = () => setWidth(read());
@@ -89,6 +91,11 @@ export interface ChatHostOptions {
    * the page's button presses.
    */
   ownEntry?: boolean;
+  /**
+   * When true (Drive, Scheduled), the page renders its own `.panel-row` / `.panel` children inside `.wk-chat-host`, so
+   * `.wk-chat-host` stays a bare flex container instead of owning the document `.panel` surface and scroll container.
+   */
+  bareHost?: boolean;
 }
 
 /**
@@ -110,7 +117,7 @@ export interface ChatHostOptions {
  * with no scrim and is not opened by default; under 640 it is a sheet.
  */
 export function useChatHost(options: ChatHostOptions) {
-  const { scope, store, list, shown, toOpen, fixedWidth = null, frameClass, range = null, ownEntry = false } = options;
+  const { scope, store, list, shown, toOpen, fixedWidth = null, frameClass, range = null, ownEntry = false, bareHost = false } = options;
   const fab = options.fab ?? { state: 'idle' as WikiChatFabState, label: '', count: 0 };
   const onPress = options.opens === 'on-press';
   const location = useLocation();
@@ -120,26 +127,32 @@ export function useChatHost(options: ChatHostOptions) {
   const asked = new URLSearchParams(location.search).get(WIKI_CHAT_PARAM);
   const kept = scope ? readWikiChatOpen(scope, store.open) : null;
   const windowWidth = useWindowWidth();
-  const layout = wikiChatLayout(windowWidth);
+  const frame = useRef<HTMLDivElement>(null);
+  const panelWidth = usePanelWidth({
+    key: store.width, edge: 'left',
+    initial: wikiChatPanelWidth('wide', null, windowWidth, fixedWidth, range) ?? WIKI_CHAT_WIDTH.panel.initial,
+    min: range?.min ?? WIKI_CHAT_WIDTH.panel.min, max: range?.max ?? wikiChatPanelMax(windowWidth),
+  });
+  const preferred = wikiChatLayout(windowWidth);
+  const preferredWidth = preferred === 'wide' ? panelWidth.width : wikiChatPanelWidth(preferred, null, windowWidth, fixedWidth);
+  const fit = useSideFit(frame, { width: preferredWidth ?? 0, keepMain: 320, dockAt: PANEL_BREAKPOINT.chatDock });
+  const layout = preferred === 'sheet' || fit === 'docked' ? preferred : 'over';
   // Read from storage on every render, as `kept` is: ✕ and the button write it beside a navigation, and a state of its
   // own would render once more with the old address first, which the effect below would then put back.
   const closed = scope ? readWikiChatClosed(scope, store.closed) : true;
   const setClosed = useCallback((next: boolean) => scope && writeWikiChatClosed(scope, next, store.closed), [scope, store.closed]);
-  // The help drawer docks in the panel's slot (board help-center 01 ①): one at a time. While help is open the panel is
-  // not shown by default, opening help closes a panel that is open, and opening the panel closes help.
-  const help = useHelpDrawer();
-  const { closeHelp } = help;
+  const slot = useRightSlot();
   // Shown by default: only where it docks, on a page that has the panel, and not once hidden with ✕. A panel that opens
   // on a press is shown only when it was left open on this device, at any width.
   const leftOpen = onPress && scope !== null && !!store.shown && readChatHostShown(scope, store.shown);
-  const byDefault = asked === null && kept === null && shown && !help.open
+  const byDefault = asked === null && kept === null && shown
     && (onPress ? leftOpen : wikiChatDocks(layout) && !closed);
   const chats = list.data?.chats;
   const defaultChat = byDefault && list.data ? toOpen(chats) : null;
   const chat = asked ?? kept ?? defaultChat;
-  const open = chat !== null;
+  const open = chat !== null && slot.top?.id === 'chat';
   // The chats are still being read: lay the page out at the panel's width already.
-  const reserving = byDefault && list.isPending;
+  const reserving = byDefault && list.isPending && !slot.top;
 
   const go = useCallback(
     (next: string | null, edit?: (search: string) => string) => {
@@ -165,26 +178,20 @@ export function useChatHost(options: ChatHostOptions) {
     }
   }, [asked, kept, scope, store.open, navigate, location.pathname, location.search, location.hash, location.state]);
 
-  // Help opened (by its button, ? or a link) while a chat is open: the chat gives up the slot.
-  const helpWasOpen = useRef(help.open);
-  useLayoutEffect(() => {
-    const opened = help.open && !helpWasOpen.current;
-    helpWasOpen.current = help.open;
-    if (opened && (asked || kept)) go(null);
-  }, [help.open, asked, kept, go]);
-
   // A panel that opens on a press names its chat in the address once it is shown, so a reload keeps that chat.
   useLayoutEffect(() => {
     if (onPress && defaultChat !== null && asked === null) go(defaultChat);
   }, [onPress, defaultChat, asked, go]);
 
-  const [dragged, setDragged] = useState<number | null>(() => readWikiChatWidth(store.width));
-  const width = wikiChatPanelWidth(layout, dragged, windowWidth, fixedWidth, range);
+  const width = layout === 'wide' ? panelWidth.width : wikiChatPanelWidth(layout, null, windowWidth, fixedWidth);
 
   // The panel's top: under the Wiki's head while the head is on screen, then the top of the page's scroll. A desktop
   // draws the head in the directory's column; folding the column away brings the head row back, so it measures again.
   const hostRef = useRef<HTMLDivElement>(null);
-  const folds = (open || reserving) && wikiChatFoldsDirectory(layout);
+  const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
+  const suspended = slot.below?.id === 'chat' && wikiChatDocks(layout);
+  const occupiesColumn = open || reserving || suspended;
+  const folds = occupiesColumn && wikiChatFoldsDirectory(layout);
   const top = usePanelTop(hostRef, open, location.pathname, folds);
 
   // The card the panel brings into view when it opens a chat (the button: the first that needs the owner; Activity: one
@@ -198,23 +205,13 @@ export function useChatHost(options: ChatHostOptions) {
       : null;
   const shownChat = chat && chat !== WIKI_CHAT_NEW_PARAM ? (routeId(chat) ?? chat) : null;
 
-  const docks = (open || reserving) && wikiChatDocks(layout);
+  const docks = occupiesColumn && wikiChatDocks(layout);
   // A column narrower than 1440 takes the app sidebar's width rather than the directory's (board wiki-rail 03 C2).
-  const foldsSidebar = (open || reserving) && wikiChatFoldsSidebar(layout);
+  const foldsSidebar = occupiesColumn && wikiChatFoldsSidebar(layout);
   useEffect(() => {
     setSidebarFolded(foldsSidebar);
     return () => setSidebarFolded(false);
   }, [foldsSidebar]);
-
-  /** Open a chat, at one of its cards when named: closes help, as every opening of the panel does. */
-  const openChat = useCallback(
-    (next: string, card: string | null = null) => {
-      setFocused(card ? { chat: next, card } : null);
-      closeHelp();
-      go(next);
-    },
-    [closeHelp, go],
-  );
 
   /** Whether the panel is left open on this device (a panel that opens on a press). */
   const setShown = useCallback(
@@ -228,6 +225,17 @@ export function useChatHost(options: ChatHostOptions) {
     else setClosed(true);
     go(null, edit);
   }, [onPress, setShown, setClosed, go]);
+  useSlotOccupant('chat', chat !== null, close, 'Chat', slotHost ?? undefined);
+  /** Open a chat, at one of its cards when named: closes help, as every opening of the panel does. */
+  const openChat = useCallback(
+    (next: string, card: string | null = null) => {
+      setFocused(card ? { chat: next, card } : null);
+      rightSlot.open({ id: 'chat', backLabel: 'Chat', onEvict: close }, 'replace');
+      go(next);
+    },
+    [close, go],
+  );
+
   /** The button undoes ✕: pages open with the panel shown again (board 45, Q1 A). Straight to the card that needs the owner. */
   const openFromEntry = () => {
     const next = toOpen(chats);
@@ -257,6 +265,7 @@ export function useChatHost(options: ChatHostOptions) {
   ) => {
     const className = [
       'wk-chat-host',
+      bareHost ? 'wk-chat-host--bare' : 'wk-chat-host--doc panel',
       fabShown ? 'has-fab' : '',
       open ? `is-open is-${layout}` : '',
       docks ? 'is-docked' : '',
@@ -268,19 +277,19 @@ export function useChatHost(options: ChatHostOptions) {
     return (
       <>
         {/* Where it docks the panel is a column of the page beside it, not a layer over it (board wiki-rail 03 Ⓑ). */}
-        <div className={['wk-chat-frame', docks ? 'is-columned' : '', frameClass ?? ''].filter(Boolean).join(' ')}>
+        <div ref={frame} className={['wk-chat-frame', 'panel-row', docks ? 'is-columned' : '', frameClass ?? ''].filter(Boolean).join(' ')}>
           <div ref={hostRef} className={className} style={style}>
             {children}
           </div>
-          {docks && !open && <div className="wk-chat-slot" style={{ width: width ?? undefined }} aria-hidden="true" />}
+          {docks && !open && <div ref={setSlotHost} className="wk-chat-slot" style={{ width: width ?? undefined }} aria-hidden={suspended ? undefined : true} />}
           {open && (
             <WikiChatPanel
               origin={panel.origin}
-              chat={chat}
+              chat={chat!}
               list={list.data}
               layout={layout}
               width={width}
-              range={range}
+              handleProps={panelWidth.handleProps}
               top={top}
               attachments={panel.attachments}
               dispatch={panel.dispatch}
@@ -290,10 +299,6 @@ export function useChatHost(options: ChatHostOptions) {
               view={panel.view}
               onChat={go}
               onClose={() => close()}
-              onResize={(next, done) => {
-                setDragged(next);
-                if (done) writeWikiChatWidth(wikiChatPanelWidth('wide', next, windowWidth, null, range) ?? next, store.width);
-              }}
             />
           )}
         </div>
@@ -309,10 +314,10 @@ export function useChatHost(options: ChatHostOptions) {
     );
   };
 
-  return { chat, open, shownChat, chats, go, openChat, closeHelp, toggle, close, render };
+  return { chat, open, shownChat, chats, go, openChat, toggle, close, render };
 }
 
-/** Where the panel's top is: below the Wiki's head while it shows, else the top of the page's own scroll. */
+/** Where the panel's top is: below the Wiki's head while it shows, else the top of the host's own viewport box. */
 function usePanelTop(hostRef: RefObject<HTMLDivElement | null>, open: boolean, pathname: string, folds: boolean): number {
   const [top, setTop] = useState(0);
   useLayoutEffect(() => {
@@ -320,8 +325,7 @@ function usePanelTop(hostRef: RefObject<HTMLDivElement | null>, open: boolean, p
     const measure = () => {
       const host = hostRef.current;
       if (!host) return;
-      const scroller = host.closest('.app-view');
-      const floor = scroller ? scroller.getBoundingClientRect().top : 0;
+      const floor = host.getBoundingClientRect().top;
       const head = host.querySelector('.wk-title-row');
       const below = head && head.getClientRects().length > 0 ? head.getBoundingClientRect().bottom + UNDER_HEAD : 0;
       setTop(Math.max(0, Math.round(Math.max(floor, below))));
