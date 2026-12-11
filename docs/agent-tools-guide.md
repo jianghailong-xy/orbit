@@ -513,7 +513,7 @@ What each mode means for Orbit's own calls; the authority, per engine and surfac
 | Default | Orbit's reads and waits run unasked. A create, a batch, a project, a provider or an agent change puts a card in front of you first, and a background job asks before it starts. |
 | Accept Edits | As Default for Orbit's calls: a create, a batch or a project still puts a card in front of you, and a background job asks before it starts. |
 | Don't Ask | Orbit's reads and writes run unasked, except a write that needs your card, which still asks. Background jobs are refused. |
-| Auto | Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking. |
+| Auto | Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking, except on Cursor, DeepSeek Harness, Grok and Antigravity, where a routine background job starts unasked and any other asks first. |
 | Bypass | Orbit's calls run, and a write that needs your card still asks. Background jobs start without asking. |
 
 **Session orchestration.** Session orchestration is on for this account: the agent may open and steer sessions, and manage this account's agents and runners. A sub-session never gets a wider permission mode than this one. Session orchestration is off for this account, so the agent has no session, agent or runner tools and records a hand-off as a task instead. Turn it on in Settings → Session orchestration.
