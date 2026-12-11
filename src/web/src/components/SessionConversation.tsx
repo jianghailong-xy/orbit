@@ -18,10 +18,12 @@ import {
   AutoRetryCtx,
   FreeModelCtx,
   EventFullCtx,
+  LandingCandidateClaimCtx,
   LiveToolOutputsCtx,
   PendingSendCtx,
   SandboxFixCtx,
   SessionNavCtx,
+  SessionProjectIdCtx,
   SessionSandboxesCtx,
   SteerWithdrawCtx,
   StreamingDraftsCtx,
@@ -73,6 +75,8 @@ export function SessionConversation({
   onStopSubagent = null,
   jobQueuedWakes = NO_QUEUED_WAKES,
   jobWhere = null,
+  projectId = null,
+  onClaimLandingCandidate = null,
 }: {
   sessionId: string;
   stream: SessionStream;
@@ -113,6 +117,10 @@ export function SessionConversation({
   jobQueuedWakes?: ReadonlyMap<string, () => void>;
   /** Where the session runs, as a bg_run job's opened card names it (`BgJobHost.where`). */
   jobWhere?: string | null;
+  /** The project this session belongs to, used as fallback for clipped `landing_submit_candidate` calls. */
+  projectId?: string | null;
+  /** Notified when a mounted inline landing card resolves Smart Catch-Up lineage to a candidate id. */
+  onClaimLandingCandidate?: ((candidateId: string) => void) | null;
 }) {
   const navigate = useNavigate();
   const ownRuns = useSubagentRuns(
@@ -144,6 +152,8 @@ export function SessionConversation({
   );
   return (
     <SessionNavCtx.Provider value={(rawId) => navigate(`/sessions/${encodeId(rawId)}`)}>
+      <SessionProjectIdCtx.Provider value={projectId}>
+      <LandingCandidateClaimCtx.Provider value={onClaimLandingCandidate}>
       <EventFullCtx.Provider value={stream.fetchEventFull}>
         <AuthErrorCtx.Provider value={authErrorHelp}>
           <AutoRetryCtx.Provider value={autoRetryHelp}>
@@ -202,6 +212,8 @@ export function SessionConversation({
           </AutoRetryCtx.Provider>
         </AuthErrorCtx.Provider>
       </EventFullCtx.Provider>
+      </LandingCandidateClaimCtx.Provider>
+      </SessionProjectIdCtx.Provider>
     </SessionNavCtx.Provider>
   );
 }
