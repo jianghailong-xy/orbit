@@ -2386,7 +2386,8 @@ export class SessionsService {
       workspace = open[0];
     }
     const machine = workspace.machines[0];
-    if (!machine?.workDir) throw new BadRequestException('the workspace has no work directory');
+    if (!machine) throw new BadRequestException('pick a workspace bound to an automatic runner');
+    if (!machine.workDir) throw new BadRequestException('the workspace has no work directory');
     if (dto.sourceCwd && workDirPrefixLength(machine.workDir, dto.sourceCwd) < 0) {
       throw new BadRequestException(
         `the transcript's cwd ${dto.sourceCwd} is not inside workspace ${workspace.name} (${machine.workDir})`,

@@ -342,7 +342,7 @@ test('a workspace bound to no runner is refused at create', async () => {
     select?: { effort?: boolean; machines?: { where: { runnerId?: string } } };
   }) => {
     const ws = await realFindFirst(args);
-    if (ws && !args.select?.effort) return { ...ws, runnerId: null };
+    if (ws && !args.select?.effort) return { ...ws, machines: [] };
     return ws;
   };
   await assert.rejects(
