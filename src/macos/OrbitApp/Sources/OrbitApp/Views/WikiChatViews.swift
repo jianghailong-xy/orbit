@@ -229,18 +229,19 @@ struct WikiChatHost: ViewModifier {
     /// `presentationBackgroundInteraction`, design §9), the trailing column beside the page elsewhere.
     @ViewBuilder
     private func presented<Page: View>(_ content: Page, chat: WikiChatModel, space: WikiSpace) -> some View {
-        let panel = WikiChatPanel(chat: chat, scope: space.id, compact: compact)
         #if os(iOS)
         if compact {
             content
                 .sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {
-                    panel
+                    WikiChatPanel(chat: chat, scope: space.id, compact: true,
+                                  expanded: detent == .large, onExpand: { detent = .large })
                         .presentationDetents([.medium, .large], selection: $detent)
                         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                         .presentationContentInteraction(.scrolls)
                         .presentationDragIndicator(.visible)
                 }
         } else {
+            let panel = WikiChatPanel(chat: chat, scope: space.id, compact: false)
             content
                 .inspector(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {
                     panel.inspectorColumnWidth(min: CGFloat(WikiChatLogic.Column.min), ideal: CGFloat(WikiChatLogic.Column.ideal(Double(available))),
@@ -316,18 +317,28 @@ struct WikiChatPanel: View {
     let chat: WikiChatModel
     /// The space whose chats it shows, or Drive's one scope (`DriveChatLogic.scope`).
     let scope: String
-    /// A phone's sheet: the board's head and no line under it.
+    /// A phone's sheet: hides the header while collapsed (`.medium`) and reveals it at `.large`.
     let compact: Bool
+    /// Whether a compact sheet is at its full detent (`.large`); non-compact columns are always expanded.
+    var expanded: Bool = true
+    /// Tapping the collapsed sheet's top grabber clearance expands it one-handed to `.large`.
+    var onExpand: (() -> Void)? = nil
+
+    private var showsHeader: Bool { !compact || expanded }
 
     var body: some View {
         VStack(spacing: 0) {
-            head
-            #if os(macOS)
-            // The web's `.wk-chat-head` border: `--border-subtle`, not the system's darker divider.
-            OrbitTokens.Palette.borderSubtle.frame(height: 1)
-            #else
-            Divider()
-            #endif
+            if showsHeader {
+                head
+                #if os(macOS)
+                // The web's `.wk-chat-head` border: `--border-subtle`, not the system's darker divider.
+                OrbitTokens.Palette.borderSubtle.frame(height: 1)
+                #else
+                Divider()
+                #endif
+            } else {
+                collapsedGrabberBar
+            }
             if chat.history != nil {
                 WikiChatHistoryList(chat: chat)
             } else if let asking = chat.asking {
@@ -343,6 +354,7 @@ struct WikiChatPanel: View {
                     .id(chat.chat)
             }
         }
+        .animation(.snappy(duration: 0.22), value: showsHeader)
         .environment(\.inWikiChatPanel, true)
         #if os(macOS)
         // The web's `.wk-chat-panel` is `--bg-raised` (white in light), not the inspector's grey.
@@ -367,11 +379,31 @@ struct WikiChatPanel: View {
         return [session, row].compactMap { $0 }.first { !$0.isEmpty } ?? WikiChatCopy.newChat
     }
 
+    /// Clearance under the sheet's drag indicator while collapsed; tapping expands the sheet to reveal the header.
+    private var collapsedGrabberBar: some View {
+        Button {
+            onExpand?()
+        } label: {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Expand chat")
+        .accessibilityIdentifier("chat-sheet-expand")
+    }
+
     private var head: some View {
         HStack(spacing: headGap) {
             if compact { historyMenu } else { historyTitle }
             Spacer(minLength: 8)
-            if !compact {
+            if compact {
+                headButton("square.and.pencil", WikiChatCopy.newChat,
+                           disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {
+                    chat.newChat()
+                }
+            } else {
                 headButton("plus", WikiChatCopy.newChat) { chat.newChat() }
             }
             // Drive's panel has no ↗ (board drive-chat 03 ②): its history row's menu opens a chat as a full session.
@@ -473,11 +505,9 @@ struct WikiChatPanel: View {
                         .font(.headline)
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
-                    if !compact {
-                        Image(systemName: "chevron.down")
-                            .font(.orbitMeta.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
+                    Image(systemName: "chevron.down")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
             }
             .menuStyle(.button)
@@ -927,12 +957,35 @@ private struct WikiChatNewBody: View {
     }
 
     private func note(_ text: String) -> some View {
+        WikiChatOfflineNote(text: text)
+    }
+}
+
+/// The note that the workspace's machine is offline: on a Mac the web's `.wk-chat-note`, an amber box 14 in from the
+/// panel's sides; elsewhere an orange line.
+private struct WikiChatOfflineNote: View {
+    let text: String
+
+    var body: some View {
+        #if os(macOS)
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(OrbitTokens.Menu.warningFg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(OrbitTokens.Palette.warningBg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.warningBorder))
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+        #else
         Text(text)
             .font(.orbitLabel)
             .foregroundStyle(.orange)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.bottom, 6)
+        #endif
     }
 }
 
@@ -947,12 +1000,7 @@ private struct WikiChatRunningBody: View {
         let console = model.consoleRegistry?.peek(sessionID)
         VStack(spacing: 0) {
             if !waking, let machine = offlineMachine {
-                Text(WikiChatCopy.offline(machine))
-                    .font(.orbitLabel)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
+                WikiChatOfflineNote(text: WikiChatCopy.offline(machine))
             }
             if let console {
                 WikiChatConversation(console: console, registry: model.consoleRegistry)
@@ -1039,6 +1087,41 @@ private struct WikiChatEndedLine: View {
     let newChat: () -> Void
 
     var body: some View {
+        #if os(macOS)
+        // The web's `.wk-chat-ended`: a muted box where the composer stood, its New chat a small outlined button.
+        HStack(spacing: 10) {
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: newChat) {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                    Text(WikiChatCopy.newChat)
+                }
+                .font(.system(size: 12.5))
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(OrbitTokens.Palette.bgRaised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .padding(.vertical, 9)
+        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+        .padding(.horizontal, 12)
+        .padding(.top, 2)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("wiki-chat-ended")
+        #else
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(text)
                 .font(.orbitLabel)
@@ -1056,6 +1139,7 @@ private struct WikiChatEndedLine: View {
         .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wiki-chat-ended")
+        #endif
     }
 }
 
@@ -1107,7 +1191,7 @@ struct WikiChatComposer: View {
 
     var body: some View {
         let shown = WikiChatLogic.shown(chat.attachments)
-        ComposerBand {
+        ComposerBand(side: Self.side, foot: Self.foot) {
             if let message = console.statusMessage {
                 HStack {
                     Text(message).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
@@ -1139,6 +1223,15 @@ struct WikiChatComposer: View {
         .onAppear { console.wikiChat = composing }
         .onDisappear { console.wikiChat = nil }
     }
+
+    // The web's `.wk-chat-composer`: 12 in from the panel's sides and foot.
+    #if os(macOS)
+    private static let side: CGFloat = 12
+    private static let foot: CGFloat = 12
+    #else
+    private static let side: CGFloat = 16
+    private static let foot: CGFloat = .composerBandFoot
+    #endif
 
     private var composing: WikiChatComposing {
         let chat = chat

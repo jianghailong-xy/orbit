@@ -508,7 +508,6 @@ struct RunnerRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(RunnerPageFormat.displayName(runner))
-                            .fontWeight(isManaged ? .semibold : nil)
                             .lineLimit(1)
                         if updateAvailable {
                             // An older build is running: the machine row's update dot.
@@ -670,9 +669,8 @@ struct RunnerDetailContent: View {
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
 
-    /// Max Concurrent's sheet, and the limit its stepper holds while open — saved on Save.
+    /// Max Concurrent's sheet (A1 centered hero stepper; auto-saves as it changes).
     @State private var editingMax = false
-    @State private var maxDraft = 1
     /// Keep Free as the picker shows it; nil is Off. Saved as it changes.
     @State private var keepFree: Int?
     @State private var seeded = false
@@ -685,7 +683,6 @@ struct RunnerDetailContent: View {
     @State private var fixPressing = false
     /// The token a rotation just minted: shown on this page once, and gone with it.
     @State private var rotatedToken: String?
-    /// The approved terminal whose Revoke is up: its own row asks, so only that one's question is ever open.
     @State private var notice: String?
 
     var body: some View {
@@ -796,6 +793,7 @@ struct RunnerDetailContent: View {
             await runners.load()
             await runners.loadSessionCounts()
         }
+        .sheet(isPresented: $editingMax) { maxConcurrentSheet }
     }
 
     // MARK: sections, in the page's order
@@ -1060,7 +1058,6 @@ struct RunnerDetailContent: View {
                         .foregroundStyle(Color.secondary)
                         .monospacedDigit()
                     Button(RunnerPageCopy.RUNNER_EDIT) {
-                        maxDraft = limit
                         editingMax = true
                     }
                     .buttonStyle(.borderless)
@@ -1071,7 +1068,6 @@ struct RunnerDetailContent: View {
                 }
             }
             .padding(.vertical, slots == nil ? 0 : 4)
-            .sheet(isPresented: $editingMax) { maxConcurrentSheet }
             Picker(RunnerPageCopy.RUNNER_KEEP_FREE, selection: $keepFree) {
                 ForEach(RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb), id: \.label) { tier in
                     Text(tier.label).tag(tier.mb)
@@ -1085,42 +1081,17 @@ struct RunnerDetailContent: View {
         }
     }
 
-    /// Max Concurrent's sheet: the limit on a stepper, what it means, and Cancel or Save.
+    /// Max Concurrent's sheet (docs/mocks/ios-max-concurrent-sheet/02-board.png A1): content-fitted
+    /// centered hero numeral flanked by circular −/+ buttons, saving automatically as it changes.
     private var maxConcurrentSheet: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Stepper(value: $maxDraft, in: 1...64) {
-                        HStack {
-                            Text(RunnerPageCopy.RUNNER_MAX_CONCURRENT)
-                            Spacer(minLength: 8)
-                            Text(verbatim: "\(maxDraft) \(RunnerPageCopy.RUNNER_MAX_CONCURRENT_UNIT)")
-                                .foregroundStyle(Color.secondary)
-                                .monospacedDigit()
-                        }
-                    }
-                } footer: {
-                    Text(RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT)
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle(RunnerPageCopy.RUNNER_MAX_CONCURRENT)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { editingMax = false }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        editingMax = false
-                        saveMaxConcurrent(maxDraft)
-                    }
-                }
-            }
+        MaxConcurrentSheet(
+            initialLimit: runner.maxConcurrent ?? 1,
+            activeRunning: RunnerPageFormat.slots(runner, now: Date())?.active
+        ) { value in
+            saveMaxConcurrent(value)
         }
-        #if os(macOS)
-        .frame(minWidth: 380, minHeight: 180)
-        #else
-        .presentationDetents([.medium])
+        #if os(iOS)
+        .preferredColorScheme(model.preferredColorScheme)
         #endif
     }
 
@@ -1502,7 +1473,6 @@ struct RunnerDetailContent: View {
     }
 
     private func saveMaxConcurrent(_ value: Int) {
-        guard value != (runner.maxConcurrent ?? 1) else { return }
         let id = runner.id
         Task {
             guard let failure = await runners.setMaxConcurrent(id, value) else { return }
@@ -1631,5 +1601,183 @@ struct RunnerDetailContent: View {
             try? await Task.sleep(for: .seconds(3))
             if notice == text { notice = nil }
         }
+    }
+}
+
+/// Max Concurrent's sheet (docs/mocks/ios-max-concurrent-sheet/02-board.png, A1): a content-fitted
+/// sheet with the adjustable numeral as the centerpiece between circular −/+ buttons. Changes save
+/// automatically after a short settle (and flush on dismiss so a fast swipe never drops a press).
+private struct MaxConcurrentSheet: View {
+    let activeRunning: Int?
+    let onCommit: (Int) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Int
+    @State private var lastCommitted: Int
+    @State private var saveTask: Task<Void, Never>?
+    #if os(iOS)
+    @State private var contentHeight: CGFloat = 260
+    @State private var detent: PresentationDetent = .height(260)
+
+    private var fitted: PresentationDetent {
+        .height(max(contentHeight, 220))
+    }
+    #endif
+
+    init(initialLimit: Int, activeRunning: Int?, onCommit: @escaping (Int) -> Void) {
+        let range = RunnerPageFormat.maxConcurrentRange
+        let clamped = min(range.upperBound, max(range.lowerBound, initialLimit))
+        self.activeRunning = activeRunning
+        self.onCommit = onCommit
+        _draft = State(initialValue: clamped)
+        _lastCommitted = State(initialValue: clamped)
+    }
+
+    var body: some View {
+        #if os(iOS)
+        ScrollView {
+            sheetBody
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured in
+                    contentHeight = measured
+                }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([fitted, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .onChange(of: fitted) { _, now in
+            if detent != .large { detent = now }
+        }
+        .onDisappear(perform: flushSave)
+        #else
+        sheetBody
+            .frame(width: 340)
+            .fixedSize(horizontal: false, vertical: true)
+            .onDisappear(perform: flushSave)
+        #endif
+    }
+
+    private var sheetBody: some View {
+        let range = RunnerPageFormat.maxConcurrentRange
+        let note = RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)
+        return VStack(spacing: 0) {
+            ZStack {
+                Text(RunnerPageCopy.RUNNER_MAX_CONCURRENT)
+                    .font(.headline)
+                HStack {
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.orbitListSubtitle.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                            .frame(width: 32, height: 32)
+                            .background(Color.primary.opacity(0.08), in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Done")
+                    #if os(macOS)
+                    .keyboardShortcut(.cancelAction)
+                    #endif
+                }
+            }
+            .padding(.bottom, 12)
+
+            HStack(spacing: 28) {
+                stepButton(symbol: "minus", label: RunnerPageCopy.RUNNER_MAX_CONCURRENT_DECREASE,
+                           disabled: draft <= range.lowerBound) {
+                    step(-1)
+                }
+                Text(verbatim: "\(draft)")
+                    .font(.orbitHeroFigure)
+                    .monospacedDigit()
+                    .foregroundStyle(note.warn ? RunnerInk.amber : Color.primary)
+                    .contentTransition(.numericText(value: Double(draft)))
+                    .animation(.snappy(duration: 0.18), value: draft)
+                    .frame(minWidth: 84)
+                    .accessibilityLabel(RunnerPageCopy.RUNNER_MAX_CONCURRENT)
+                    .accessibilityValue("\(draft) \(RunnerPageFormat.maxConcurrentUnit(count: draft))")
+                stepButton(symbol: "plus", label: RunnerPageCopy.RUNNER_MAX_CONCURRENT_INCREASE,
+                           disabled: draft >= range.upperBound) {
+                    step(1)
+                }
+            }
+
+            Text(RunnerPageFormat.maxConcurrentCaption(count: draft, active: activeRunning))
+                .font(.orbitListSubtitle)
+                .foregroundStyle(Color.secondary)
+                .monospacedDigit()
+                .multilineTextAlignment(.center)
+                .padding(.top, 10)
+
+            Text(note.text)
+                .font(.orbitLabel)
+                .foregroundStyle(note.warn ? RunnerInk.amber : Color.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    note.warn ? RunnerInk.attentionWash(.warn) : Color.primary.opacity(0.05),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay {
+                    if note.warn {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(RunnerInk.amber.opacity(0.28), lineWidth: 1)
+                    }
+                }
+                .padding(.top, 16)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 20)
+    }
+
+    private func stepButton(symbol: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.title2.weight(.regular))
+                .foregroundStyle(Color.primary)
+                .frame(width: 48, height: 48)
+                .background(Color.primary.opacity(0.09), in: Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.32 : 1)
+        .accessibilityLabel(label)
+    }
+
+    private func step(_ delta: Int) {
+        let range = RunnerPageFormat.maxConcurrentRange
+        let next = min(range.upperBound, max(range.lowerBound, draft + delta))
+        guard next != draft else { return }
+        draft = next
+        PlatformHaptics.tap()
+        scheduleSave(next)
+    }
+
+    private func scheduleSave(_ value: Int) {
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            commit(value)
+        }
+    }
+
+    private func flushSave() {
+        saveTask?.cancel()
+        saveTask = nil
+        commit(draft)
+    }
+
+    private func commit(_ value: Int) {
+        guard value != lastCommitted else { return }
+        lastCommitted = value
+        onCommit(value)
     }
 }

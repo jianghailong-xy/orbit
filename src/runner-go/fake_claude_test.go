@@ -28,21 +28,42 @@ import (
 //     until stdin closes or the script says eof
 const fakeClaudeDirEnv = "ORBIT_FAKE_CLAUDE_DIR"
 
-// fakeClaudeExeDirFile is the file beside the fake claude.exe on Windows that names its recordings, as
-// fakeClaudeDirEnv does for the shim elsewhere.
-const fakeClaudeExeDirFile = "claude.fake-dir"
+// fakeExeDirFile is the file beside a fake <name>.exe on Windows that names its recordings, as the shim's variable
+// does elsewhere (placeFakeExe).
+func fakeExeDirFile(name string) string { return name + ".fake-dir" }
 
-// fakeClaudeExeDir is the recordings directory of this binary running as a fake claude.exe, "" when it is not one.
-func fakeClaudeExeDir() string {
+// fakeExeDir is the recordings directory of this binary running as the fake <name>.exe, "" when it is not that.
+func fakeExeDir(name string) string {
 	exe, err := os.Executable()
-	if err != nil || !strings.EqualFold(filepath.Base(exe), "claude.exe") {
+	if err != nil || !strings.EqualFold(filepath.Base(exe), name+".exe") {
 		return ""
 	}
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), fakeClaudeExeDirFile))
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), fakeExeDirFile(name)))
 	if err != nil {
 		return ""
 	}
 	return string(data)
+}
+
+// placeFakeExe puts this test binary in binDir as <name>.exe, with rec in the file beside it (fakeExeDir): how a
+// fake CLI runs on Windows, which runs no #! script as a program, and where a .cmd launcher would hand the arguments
+// to cmd.exe to rewrite. TestMain dispatches on the name.
+func placeFakeExe(t *testing.T, binDir, name, rec string) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(binDir, name+".exe")
+	if err := os.Link(self, exe); err != nil {
+		data, readErr := os.ReadFile(self)
+		if readErr != nil || os.WriteFile(exe, data, 0o755) != nil {
+			t.Fatalf("could not put the fake %s.exe in place: %v", name, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(binDir, fakeExeDirFile(name)), []byte(rec), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // testOrbitMCPEnv makes this test binary serve as `orbit mcp` (TestMain), so a real engine that starts the
@@ -101,7 +122,7 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(fakeClaudeDirEnv); dir != "" {
 		os.Exit(runFakeClaude(dir))
 	}
-	if dir := fakeClaudeExeDir(); dir != "" {
+	if dir := fakeExeDir("claude"); dir != "" {
 		os.Exit(runFakeClaude(dir))
 	}
 	if dir := os.Getenv(fakeCodexDirEnv); dir != "" {
@@ -113,6 +134,13 @@ func TestMain(m *testing.M) {
 	// The scripted `kimi acp` (fake_kimi_acp_test.go).
 	if dir := os.Getenv(fakeKimiACPDirEnv); dir != "" {
 		os.Exit(runFakeKimiACP(dir))
+	}
+	if dir := fakeExeDir("kimi"); dir != "" {
+		os.Exit(runFakeKimiACP(dir))
+	}
+	// The recording git (wiki_plan_repo_cap_test.go).
+	if dir := fakeExeDir("git"); dir != "" {
+		os.Exit(runRecordingGit(dir))
 	}
 	// The scripted Cursor CLI, in the version directory of a fake release (cursor_install_test.go).
 	if dir := os.Getenv(fakeCursorAgentEnv); dir != "" {
@@ -683,18 +711,7 @@ func newFakeClaude(t *testing.T, steps ...fakeStep) *fakeClaude {
 		t.Fatal(err)
 	}
 	if runtime.GOOS == "windows" {
-		// Windows runs no script as a program. The fake is this binary itself as claude.exe, and the file beside it
-		// names its recordings where the shim's variable does (fakeClaudeExeDir).
-		exe := filepath.Join(binDir, "claude.exe")
-		if err := os.Link(self, exe); err != nil {
-			data, readErr := os.ReadFile(self)
-			if readErr != nil || os.WriteFile(exe, data, 0o755) != nil {
-				t.Fatalf("could not put the fake claude.exe in place: %v", err)
-			}
-		}
-		if err := os.WriteFile(filepath.Join(binDir, fakeClaudeExeDirFile), []byte(rec), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		placeFakeExe(t, binDir, "claude", rec)
 	}
 	return &fakeClaude{t: t, Dir: binDir, rec: rec}
 }

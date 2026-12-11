@@ -355,6 +355,8 @@ function healthStanding(health: readonly RoutingHealthEntry[] | undefined): {
 /** What the target runner says of one engine, for the account a run there would use (§6). */
 export interface ModelRoutingEngineState {
   signedOut?: boolean;
+  /** The runner's auth probe could not confirm sign-in (auth === 'unknown'): ranked after confirmed providers. */
+  authUnknown?: boolean;
   /** Claude's own sign-in on a runner whose Claude connection to Anthropic is in a region Anthropic does not offer
    *  Claude in (docs/claude-region-check-contract.md §12): ruled out as a signed-out engine is. */
   regionBlocked?: boolean;
@@ -1731,6 +1733,8 @@ export interface SubagentAccount extends SubagentPoolMember {
   primary?: boolean;
   /** The runner reports it signed out. */
   signedOut?: boolean;
+  /** The runner's auth probe could not confirm sign-in (auth === 'unknown'). */
+  authUnknown?: boolean;
   /** How many SubAgent children are running on it now: ranks accounts that are otherwise equal (accountsVerdict). */
   load?: number;
 }
@@ -1828,6 +1832,8 @@ export interface SubagentRoutingDecision {
   trial?: RoutingHealthEntry;
   /** The pick's account failed its last run at no cost: every other candidate was suspect too (§7.2). */
   suspect?: boolean;
+  /** The pick's sign-in status was unknown on the runner: every other candidate was unconfirmed too. */
+  authUnknown?: boolean;
   /** With `readStanding`: the candidates of the pool ranked as shown worse. */
   shownWorse?: Array<SubagentFallback & { worse: ShownWorse }>;
   /** With `readPace`: the pick's quota reading, as its fallbacks carry theirs. */
@@ -1852,6 +1858,8 @@ export interface SubagentFallback {
   trial?: RoutingHealthEntry;
   /** Its account failed its last run at no cost (§7.2). */
   suspect?: boolean;
+  /** Its sign-in status was unknown on the runner (auth === 'unknown'). */
+  authUnknown?: boolean;
   /** With `readPace`: the weekly or monthly quota its model spends on its account (paceReadingOf). */
   pace?: QuotaPaceReading;
 }
@@ -1918,6 +1926,8 @@ interface SubagentCandidate extends SubagentModelRow {
   distance: number;
   /** Its account failed its last run at no cost (the breaker's first strike): ranked after every healthy one (§7.2). */
   suspect: boolean;
+  /** Its sign-in status was unknown on the runner (auth === 'unknown'): ranked after every confirmed provider. */
+  authUnknown: boolean;
   /** Its account's trial is due: ranked as healthy, so that a trial happens (§7.2). */
   trial: RoutingHealthEntry | null;
   /** With `readPace`: the reading of the quota its model spends (paceReadingOf). */
@@ -2023,8 +2033,10 @@ const belowPeers = (c: SubagentCandidate): number => (c.worse ? 1 : 0);
 function compareAccounts(a: SubagentCandidate, b: SubagentCandidate, standing = false): number {
   const subscription = (c: SubagentCandidate) => (c.provider.billing === 'subscription' ? 0 : 1);
   const unknown = (c: SubagentCandidate) => (c.quotaUnknown ? 1 : 0);
-  // Healthy before suspect, for subscriptions and keys alike (§7.2): headroom never outranks a failure just seen.
+  // Healthy before suspect, and confirmed sign-in before unknown auth, for subscriptions and keys alike:
+  // an unconfirmed subscription never outranks a confirmed subscription or a working API key.
   const order = Number(a.suspect) - Number(b.suspect)
+    || Number(a.authUnknown) - Number(b.authUnknown)
     || subscription(a) - subscription(b)
     || (standing ? belowPeers(a) - belowPeers(b) : 0)
     || (subscription(a) === 0
@@ -2045,7 +2057,9 @@ function compareTogether(mode: ModelRoutingOptimizeFor, a: SubagentCandidate, b:
   if (fit) return fit;
   if (mode !== 'intelligence') return compareAccounts(a, b, standing);
   const unknown = (c: SubagentCandidate) => (c.quotaUnknown ? 1 : 0);
-  const order = Number(a.suspect) - Number(b.suspect) || (standing ? belowPeers(a) - belowPeers(b) : 0) || levelIndex(b.ceiling) - levelIndex(a.ceiling) || unknown(a) - unknown(b) || expiryOrder(a, b)
+  const order = Number(a.suspect) - Number(b.suspect)
+    || Number(a.authUnknown) - Number(b.authUnknown)
+    || (standing ? belowPeers(a) - belowPeers(b) : 0) || levelIndex(b.ceiling) - levelIndex(a.ceiling) || unknown(a) - unknown(b) || expiryOrder(a, b)
     || marginalPrice(a) - marginalPrice(b);
   return (Number.isNaN(order) ? 0 : order) || a.providerIndex - b.providerIndex || a.engineIndex - b.engineIndex;
 }
@@ -2076,13 +2090,13 @@ const comparePreference = (x: readonly number[], y: readonly number[]): number =
   return 0;
 };
 
-/** A model with a subscription that is not nearly spent: Balance keeps the preferred model while it has one. */
+/** A model with a confirmed subscription that is not nearly spent: Balance keeps the preferred model while it has one. */
 const hasRoom = (m: SubagentModelChoice): boolean =>
-  m.accounts.some((c) => c.provider.billing === 'subscription' && !c.nearLimit);
+  m.accounts.some((c) => c.provider.billing === 'subscription' && !c.nearLimit && !c.authUnknown);
 
 /** A subscription whose weekly or monthly quota resets within SUBAGENT_WASTE_WINDOW_MS with room left. */
 function wastesSoon(c: SubagentCandidate, now: number | undefined): boolean {
-  return now !== undefined && c.provider.billing === 'subscription' && !c.nearLimit && c.expiresAt !== null
+  return now !== undefined && c.provider.billing === 'subscription' && !c.nearLimit && !c.authUnknown && c.expiresAt !== null
     && (c.expiryWindowMins ?? 0) * 60_000 > SUBAGENT_WASTE_WINDOW_MS
     && c.expiresAt > now && c.expiresAt - now <= SUBAGENT_WASTE_WINDOW_MS;
 }
@@ -2118,7 +2132,9 @@ function modelFirstOrder(
       ceiling: accounts.map((c) => c.ceiling).reduce((x, y) => (levelIndex(y) > levelIndex(x) ? y : x)),
       preference: accounts.map(preferenceOf).sort(comparePreference)[0],
     }));
-    models.sort((a, b) => (mode === 'intelligence' ? levelIndex(b.ceiling) - levelIndex(a.ceiling) : 0)
+    const allAuthUnknown = (m: SubagentModelChoice) => Number(m.accounts.every((c) => c.authUnknown));
+    models.sort((a, b) => allAuthUnknown(a) - allAuthUnknown(b)
+      || (mode === 'intelligence' ? levelIndex(b.ceiling) - levelIndex(a.ceiling) : 0)
       || comparePreference(a.preference, b.preference));
     let reason: SubagentModelReason = models.length === 1 ? { kind: 'only' }
       : mode === 'intelligence' && models[0].ceiling !== models[1].ceiling ? { kind: 'strongest' } : { kind: 'preferred' };
@@ -2198,6 +2214,7 @@ function pickLine(mode: ModelRoutingOptimizeFor, c: SubagentCandidate): string {
 function accountStep(best: SubagentCandidate, next: SubagentCandidate | undefined): string {
   if (!next) return 'the only account that can run it';
   if (best.suspect !== next.suspect) return `${next.provider.slug} failed to start its last run`;
+  if (best.authUnknown !== next.authUnknown) return `${next.provider.slug}'s sign-in status is unknown`;
   if (best.provider.billing !== next.provider.billing) return 'a subscription, used before any metered key';
   if (best.provider.billing === 'key') {
     return marginalPrice(best) < marginalPrice(next) ? 'the cheapest key that runs it' : "first in the owner's provider order";
@@ -2321,6 +2338,8 @@ type AccountFigures = {
   buckets?: readonly PlanUsageBucket[];
   /** What account health leaves of the account (§7.1, §7.2). */
   suspect: boolean; trial: RoutingHealthEntry | null; modelHealth: Map<string, RoutingHealthEntry>;
+  /** Sign-in status was unknown on the runner (auth === 'unknown'). */
+  authUnknown: boolean;
 };
 /** One of a provider's several accounts that can run (accountsVerdict), with what the Why line calls it. */
 type AccountVerdict = AccountFigures & { id: string; label: string; primary: boolean; load?: number };
@@ -2362,6 +2381,7 @@ function accountsVerdict(accounts: readonly SubagentAccount[], engine: string, w
       quota: a.quota ?? null, quotaUnknown: a.unreadable === true,
       expiresAt: a.expiresAt ?? null, expiryWindowMins: a.expiryWindowMins ?? null, nearLimit: a.nearLimit === true,
       opusUtilization: a.opusUtilization ?? null, fableUtilization: a.fableUtilization ?? null,
+      authUnknown: a.authUnknown === true,
       ...healthStanding(a.health),
     });
   }
@@ -2372,11 +2392,12 @@ function accountsVerdict(accounts: readonly SubagentAccount[], engine: string, w
   // Of accounts equal in everything the quota and the expiry say, the one with fewer SubAgent children running takes
   // the next; the primary keeps its place unless another account equal to it carries fewer.
   const equalTo = (a: AccountVerdict, b: AccountVerdict) =>
-    a.suspect === b.suspect && a.quotaUnknown === b.quotaUnknown && a.nearLimit === b.nearLimit
+    a.suspect === b.suspect && a.authUnknown === b.authUnknown && a.quotaUnknown === b.quotaUnknown && a.nearLimit === b.nearLimit
     && (a.expiresAt ?? Infinity) === (b.expiresAt ?? Infinity) && (a.quota?.utilization ?? 0) === (b.quota?.utilization ?? 0);
   const leads = (a: AccountVerdict) => a.primary && !eligible.some((b) => b !== a && equalTo(a, b) && (b.load ?? 0) < (a.load ?? 0));
   const order = eligible.map((a, index) => ({ a, index, lead: leads(a) })).sort(({ a, index: i, lead: x }, { a: b, index: j, lead: y }) =>
     Number(a.suspect) - Number(b.suspect)
+    || Number(a.authUnknown) - Number(b.authUnknown)
     || Number(a.quotaUnknown) - Number(b.quotaUnknown)
     || Number(y) - Number(x)
     || Number(a.nearLimit) - Number(b.nearLimit)
@@ -2554,6 +2575,7 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       quota: m.quota, quotaUnknown: m.unreadable === true,
       expiresAt: m.expiresAt ?? null, expiryWindowMins: m.expiryWindowMins ?? null, nearLimit: m.nearLimit === true,
       opusUtilization: m.opusUtilization ?? null, fableUtilization: m.fableUtilization ?? null,
+      authUnknown: false,
       ...healthStanding(m.health),
     });
     // Each model row takes the first member, best first, whose own Fable or Opus window allows it (rowAccount); a
@@ -2584,13 +2606,14 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       opusUtilization: provider.account?.opusUtilization ?? null,
       fableUtilization: provider.account?.fableUtilization ?? null,
       ...(provider.account?.buckets?.length ? { buckets: provider.account.buckets } : {}),
+      authUnknown: provider.credential.kind === 'login' && report?.authUnknown === true,
       ...standing,
     };
   }
   if (healthOut) return healthOut;
   return {
     quota, quotaUnknown: false, expiresAt: null, expiryWindowMins: null, nearLimit: false, opusUtilization: null,
-    fableUtilization: null, ...standing,
+    fableUtilization: null, authUnknown: false, ...standing,
   };
 }
 
@@ -2892,13 +2915,13 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         { figures, account }: { figures: AccountFigures; account?: RowAccount },
       ) => {
         const pace = paceAccount ? paceReadingOf(paceAccount, engine, row.model, input.now) : null;
-        const { quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, suspect, trial } = figures;
+        const { quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, suspect, authUnknown, trial } = figures;
         // A pool's row runs on the member rowAccount chose, which the Why line names as the pool's account.
         const member = provider.pool && account ? account.label : poolMember;
         pool.push({
           ...row, provider, providerIndex, engine, engineIndex, rowIndex: Math.max(rows.indexOf(row), 0), origin: origin(row),
           ceiling, quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, ...(member ? { poolMember: member } : {}),
-          ...(account && !provider.pool ? { account } : {}), fit, distance, suspect, trial, ...(pace ? { pace } : {}),
+          ...(account && !provider.pool ? { account } : {}), fit, distance, suspect, authUnknown, trial, ...(pace ? { pace } : {}),
         });
       };
       // A model's own health entry removes that model's rows only, as the Opus window does; the rest of the account
@@ -2979,7 +3002,8 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
   const fallbacks = rest.map((c) => ({
     engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, ...(c.account ? { account: c.account.id } : {}),
     note: candidateNote(c), level: c.level,
-    ...(c.trial ? { trial: c.trial } : {}), ...(c.suspect ? { suspect: true } : {}), ...(c.pace ? { pace: c.pace } : {}),
+    ...(c.trial ? { trial: c.trial } : {}), ...(c.suspect ? { suspect: true } : {}),
+    ...(c.authUnknown ? { authUnknown: true } : {}), ...(c.pace ? { pace: c.pace } : {}),
   }));
   const shownWorse = input.readStanding ? pool.flatMap((c) => (c.worse
     ? [{ engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, level: c.level, worse: c.worse }]
@@ -2990,6 +3014,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     note: candidateNote(best), pickLevel: best.level, reasons, fallbacks,
     ...(shownWorse.length ? { shownWorse } : {}),
     ...(best.trial ? { trial: best.trial } : {}), ...(best.suspect ? { suspect: true } : {}),
+    ...(best.authUnknown ? { authUnknown: true } : {}),
     ...(best.pace ? { pace: best.pace } : {}),
   };
 }

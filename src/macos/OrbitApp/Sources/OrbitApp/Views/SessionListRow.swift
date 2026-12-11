@@ -218,21 +218,33 @@ private struct MacSessionRowHighlight: ViewModifier {
     @Environment(\.sessionPick) private var pick
     @Environment(\.macSessionRowHoverProbeID) private var hoverProbeID
     let sessionID: String
+    let sessionStorageKey: String
     let projectID: String?
+    let projectStorageKey: String?
     let menu: () -> AnyView
     let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     @State private var hovering = false
     @State private var menuOpen = false
 
+    init(sessionID: String, projectID: String?, menu: @escaping () -> AnyView,
+         hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?) {
+        self.sessionID = sessionID
+        self.sessionStorageKey = PublicID.storageKey(sessionID)
+        self.projectID = projectID
+        self.projectStorageKey = projectID.map(PublicID.storageKey)
+        self.menu = menu
+        self.hoverMenuItems = hoverMenuItems
+    }
+
     private var isSelected: Bool {
         if let pick { return pick.ids.contains(sessionID) }
         if let selectedID = app.selectedAgentSessionID,
-           selectedID == sessionID || PublicID.storageKey(selectedID) == PublicID.storageKey(sessionID) {
+           selectedID == sessionID || PublicID.storageKey(selectedID) == sessionStorageKey {
             return true
         }
-        guard let projectID, let selectedID = app.selectedAgentSessionID else { return false }
+        guard let projectStorageKey, let selectedID = app.selectedAgentSessionID else { return false }
         guard let selectedProjectID = app.session(id: selectedID)?.projectMembership?.projectId else { return false }
-        return PublicID.storageKey(selectedProjectID) == PublicID.storageKey(projectID)
+        return PublicID.storageKey(selectedProjectID) == projectStorageKey
     }
 
     func body(content: Content) -> some View {
@@ -257,7 +269,8 @@ private struct MacSessionRowHighlight: ViewModifier {
             .onChange(of: hoverProbeID) { _, id in
                 if let id { hovering = (id == sessionID) } else if hovering { hovering = false }
             }
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.leading, OrbitTokens.Space.listRowPaneLeading)
+            .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
     }
 
     private func hoverMenu(selected: Bool) -> some View {

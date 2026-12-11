@@ -820,6 +820,14 @@ public final class APIClient: @unchecked Sendable {
                                    body: Optional<Empty>.none))
     }
 
+    /// Guest attachment bytes along with `Content-Type` and `Content-Disposition` filename headers.
+    public func guestAttachmentWithMetadata(_ sessionID: String, id: String) async throws -> FetchedAttachment {
+        let (data, response) = try await sendResponse(
+            makeRequest("guest-sessions/\(sessionID)/attachments/\(id)", method: "GET", body: Optional<Empty>.none)
+        )
+        return FetchedAttachment(data: data, response: response)
+    }
+
     /// Upload one image for a guest's next message (`POST /guest-sessions/:id/attachments`): PNG,
     /// JPEG, WebP or GIF, at most 5 MB. Answers the attachment id `sendGuestTurn` carries; a 404 is
     /// "no longer shared".
@@ -2783,6 +2791,15 @@ public final class APIClient: @unchecked Sendable {
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.
     public func downloadAttachment(_ id: String) async throws -> Data {
         try await send(makeRequest("attachments/\(id)", method: "GET", body: Optional<Empty>.none))
+    }
+
+    /// Fetch an attachment's bytes along with `Content-Type` and `Content-Disposition` filename headers
+    /// in a single request (mirrors web `fetchAttachment`).
+    public func downloadAttachmentWithMetadata(_ id: String) async throws -> FetchedAttachment {
+        let (data, response) = try await sendResponse(
+            makeRequest("attachments/\(id)", method: "GET", body: Optional<Empty>.none)
+        )
+        return FetchedAttachment(data: data, response: response)
     }
 
     /// Fetch the bytes of a file a session's transcript named by its path — a reply that linked the

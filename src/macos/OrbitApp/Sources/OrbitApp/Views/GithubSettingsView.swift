@@ -1,10 +1,11 @@
+#if os(iOS)
 import SwiftUI
 import OrbitKit
 
-/// Settings → GitHub (docs/github-workspace-design.md §8, board 02), the port of web's `GithubIntegrationPage`: the
-/// account's GitHub connection, where Orbit's app is installed, and the workspaces cloned from GitHub with the
-/// credential each uses. Sections of a grouped form: the iOS sheet's page wraps them in a form of their own
-/// (`GithubSettingsPage`), and the Mac's Settings form has them as its GitHub group. The words are `GithubCopy`'s.
+/// Settings → GitHub (docs/github-workspace-design.md §8, board 02), the iOS port of web's
+/// `GithubIntegrationPage`: the account's GitHub connection, where Orbit's app is installed, and
+/// the workspaces cloned from GitHub with the credential each uses. macOS draws its own card page
+/// in `SettingsMacGithubPage`. The words are `GithubCopy`'s.
 struct GithubSettingsSections: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -211,7 +212,6 @@ struct GithubSettingsSections: View {
     }
 }
 
-#if os(iOS)
 /// Settings → GitHub as a page of the iOS sheet.
 struct GithubSettingsPage: View {
     var body: some View {

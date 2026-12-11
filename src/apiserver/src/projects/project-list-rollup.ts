@@ -4,7 +4,6 @@ import type { ProjectSidebarTaskCounts } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionCarriesTaskSql } from '../sessions/task-work-carrier';
 import { everyPrerequisiteDoneOrRetiredSql } from '../tasks/task-dependencies';
-import { IN_FLIGHT_CANDIDATE_STATES_SQL } from './in-flight-job-states';
 import type { ProjectPanoramaBuckets } from './project-panorama';
 import { projectTaskWorkStateSql } from './project-task-work-state';
 
@@ -15,8 +14,6 @@ export interface ProjectListRollup {
   buckets: ProjectPanoramaBuckets;
   /** The most recent task write, or null when this project has never contained a task. */
   lastActivityAt: Date | null;
-  /** Live Agent-First Landing candidates in flight on this project (present when > 0). */
-  activeLandingCandidates?: number;
 }
 
 /** A project with no tasks still returns the complete stable wire shape. */
@@ -47,8 +44,6 @@ export interface ProjectSidebarRollup {
   buckets: { running: number };
   /** The same instant the index reports, or null when the project has never contained a task. */
   lastActivityAt: Date | null;
-  /** Live Agent-First Landing candidates in flight on this project (present when > 0). */
-  activeLandingCandidates?: number;
 }
 
 interface RollupRow {
@@ -62,7 +57,6 @@ interface RollupRow {
   failed: number;
   cancelled: number;
   lastActivityAt: Date | null;
-  activeLandingCandidates: number;
 }
 
 /**
@@ -175,12 +169,7 @@ export async function readProjectListRollups(
            (coalesce(lanes."failed", 0) + tally."failed" - coalesce(lanes."failedRows", 0))::int AS "failed",
            (coalesce(lanes."cancelled", 0) + tally."cancelled" - coalesce(lanes."cancelledRows", 0))::int
              AS "cancelled",
-           activity."lastActivityAt",
-           (SELECT count(*)::int
-              FROM "project_landing_candidate" plc
-             WHERE plc."project_id" = proj."id"
-               AND plc."owner_id" = ${ownerId}::uuid
-               AND plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}) AS "activeLandingCandidates"
+           activity."lastActivityAt"
       FROM "project" proj
      CROSS JOIN LATERAL (
        SELECT coalesce(sum(c."count"), 0)::int AS "total",
@@ -216,7 +205,6 @@ export async function readProjectListRollups(
         cancelled: row.cancelled,
       },
       lastActivityAt: row.lastActivityAt,
-      ...(row.activeLandingCandidates > 0 ? { activeLandingCandidates: row.activeLandingCandidates } : {}),
     },
   ]));
 }
@@ -228,7 +216,6 @@ interface SidebarRollupRow {
   failed: number;
   total: number;
   lastActivityAt: Date | null;
-  activeLandingCandidates: number;
 }
 
 /**
@@ -301,12 +288,7 @@ export async function readProjectSidebarRollups(
                )
                AND (${workState}) = 'RUNNING') AS "running",
            tally."done", tally."failed", tally."total",
-           activity."lastActivityAt",
-           (SELECT count(*)::int
-              FROM "project_landing_candidate" plc
-             WHERE plc."project_id" = proj."id"
-               AND plc."owner_id" = ${ownerId}::uuid
-               AND plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}) AS "activeLandingCandidates"
+           activity."lastActivityAt"
       FROM "project" proj
      CROSS JOIN LATERAL (
        SELECT coalesce(sum(c."count") FILTER (WHERE c."status" = 'DONE'), 0)::int AS "done",
@@ -330,7 +312,6 @@ export async function readProjectSidebarRollups(
       taskCounts: { done: row.done, failed: row.failed, total: row.total },
       buckets: { running: row.running },
       lastActivityAt: row.lastActivityAt,
-      ...(row.activeLandingCandidates > 0 ? { activeLandingCandidates: row.activeLandingCandidates } : {}),
     },
   ]));
 }

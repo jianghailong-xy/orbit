@@ -64,10 +64,12 @@ import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
+import { AccountHealthService } from '../providers/account-health.service';
+import { subjectKey } from '../providers/account-health';
 import { RunnerApiController } from './runner-api.controller';
 import { RunnerSubagentsController } from './runner-subagents.controller';
 import { interruptRunsOfOfflineTargets, remoteSubagentHeartbeat } from './subagent-remote';
-import { SubagentRunCreateDto, SubagentRunUpdateDto, subagentRunView } from './subagent-run';
+import { SubagentFallbackDto, SubagentRunCreateDto, SubagentRunUpdateDto, subagentRunView } from './subagent-run';
 
 const URL = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY ??= 'subagent-remote-spec';
@@ -83,6 +85,8 @@ const create = (fields: Partial<SubagentRunCreateDto> & { toolUseId: string }): 
   });
 
 const update = (fields: Partial<SubagentRunUpdateDto>): SubagentRunUpdateDto => Object.assign(new SubagentRunUpdateDto(), fields);
+const fallback = (fields: Partial<SubagentFallbackDto> & { error: string }): SubagentFallbackDto =>
+  Object.assign(new SubagentFallbackDto(), fields);
 
 /** The refusal's code and message, for an HttpException with that code. */
 function refusedWith(code: string, said?: (message: string) => void) {
@@ -954,5 +958,133 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     const pinned = await open('toolu_01Pinned');
     assert.equal(await accountOf(pinned.runId), 'default');
     assert.equal((await door.claimRemoteSubagentRun(e.mac, pinned.runId)).exec.env?.CLAUDE_CONFIG_DIR, undefined);
+  });
+
+  await t.test('auth unknown on a subscription does not override a remote workspace key default', async () => {
+    const e = await estateOnKey({});
+    await prisma.runner.update({
+      where: { id: e.mac.id },
+      data: { engines: [{ engine: 'claude', installed: true, auth: 'unknown' }] },
+    });
+    const opened = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01UnknownAuth', workspace: 'orbit-macos', size: 'S',
+    })) as SubagentRemoteRunCreateResponse;
+    assert.deepEqual(
+      [opened.decision.tierSource, opened.decision.provider, opened.decision.engine, opened.decision.model],
+      ['not-routed', e.key.slug, 'claude', 'deepseek-flash'],
+      'an auth-unknown subscription must not displace a working API key default',
+    );
+  });
+
+  await t.test('remote trial claim prevents concurrent runs from piling onto a trial-due account', async () => {
+    const e = await estateOnKey({});
+    const health = new AccountHealthService(prisma as never);
+    const door = new RunnerSubagentsController(prisma as never, silent(), silent(), undefined, undefined, health);
+    const subject = { type: 'runner' as const, runnerId: e.mac.id, engine: 'claude', account: 'default' };
+    const past = new Date(Date.now() - 2 * 3_600_000);
+    // Block Claude on the Mac runner in the past so its block has already expired (trial-due).
+    await health.recordFailure(e.ownerId, subject, {
+      sessionId: randomUUID(), kind: 'CREDENTIAL_REFUSED', model: 'claude-sonnet-5-5',
+      said: 'Not logged in · Please run /login', admission: true, runnerOnline: true,
+    }, past);
+
+    // First remote run claims the trial on Claude.
+    const first = await door.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01Trial1', workspace: 'orbit-macos', size: 'S',
+    })) as SubagentRemoteRunCreateResponse;
+    assert.equal(first.decision.provider, 'claude');
+    const firstRow = await prisma.subagentRun.findUniqueOrThrow({ where: { id: first.runId } });
+    assert.equal((firstRow.attempts as Array<{ trialOf?: string }>)[0].trialOf, subjectKey(subject));
+
+    // A second concurrent remote run sees the trial HELD and falls back to the workspace's DeepSeek key default.
+    const second = await door.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01Trial2', workspace: 'orbit-macos', size: 'S',
+    })) as SubagentRemoteRunCreateResponse;
+    assert.equal(second.decision.provider, e.key.slug, 'second concurrent run must not pile onto a held trial');
+    assert.ok(second.decision.candidates.some((c) => c.provider === 'claude' && /being tried now/i.test(c.reason)));
+
+    // Ending the first run as FAILED records the next trip on account health and releases the trial claim.
+    await door.claimRemoteSubagentRun(e.mac, first.runId);
+    await door.endRemoteSubagentRun(e.mac, first.runId, update({
+      status: 'FAILED', resultSummary: 'Not logged in · Please run /login',
+      error: 'Not logged in · Please run /login',
+      failure: { kind: 'CREDENTIAL_REFUSED', said: 'Not logged in · Please run /login' },
+      admission: true,
+    } as never));
+    const live = await health.live(e.ownerId);
+    const claudeHealth = live.find((row) => row.subjectKey === subjectKey(subject));
+    assert.equal(claudeHealth?.view, 'blocked', 'refused trial trips the next block window');
+    assert.equal(claudeHealth?.trips, 2);
+  });
+
+  await t.test('remote fallback moves off Not logged in, records target account health, and enforces target auth and resume bounds', async () => {
+    const e = await estateOnKey({ capabilities: ['os:darwin', SUBAGENT_REMOTE_RESUME_V1] });
+    const health = new AccountHealthService(prisma as never);
+    const door = new RunnerSubagentsController(prisma as never, silent(), silent(), undefined, undefined, health);
+
+    // 1. Routed remote run (key default routed to Claude subscription first): Claude fails Not logged in -> moves to DeepSeek key.
+    const routed = await door.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01RemoteFb', workspace: 'orbit-macos', size: 'S',
+    })) as SubagentRemoteRunCreateResponse;
+    assert.equal(routed.decision.provider, 'claude');
+    await door.claimRemoteSubagentRun(e.mac, routed.runId);
+
+    // Another runner cannot ask fallback for this remote run.
+    await assert.rejects(
+      door.nextRemoteSubagentCandidate(e.hpc, routed.runId, fallback({ error: 'Not logged in · Please run /login' })),
+      refusedWith('SUBAGENT_RUN_NOT_TARGET'),
+    );
+
+    const moved = await door.nextRemoteSubagentCandidate(e.mac, routed.runId, fallback({
+      error: 'Not logged in · Please run /login',
+      failure: { kind: 'CREDENTIAL_REFUSED', said: 'Not logged in · Please run /login' } as never,
+      admission: true,
+    }));
+    assert.equal(moved.attempt, 2);
+    assert.equal(moved.decision.runModel, 'deepseek-flash');
+    assert.equal(moved.exec.provider, 'claude');
+    assert.equal(moved.exec.model, 'deepseek-flash');
+    assert.ok(moved.reason.includes('deepseek'));
+
+    // Account health blocked Claude on the TARGET runner (e.mac), not the parent runner.
+    const macClaude = subjectKey({ type: 'runner', runnerId: e.mac.id, engine: 'claude', account: 'default' });
+    const live = await health.live(e.ownerId);
+    assert.equal(live.find((row) => row.subjectKey === macClaude)?.view, 'blocked');
+    assert.equal(live.find((row) => row.subjectKey === macClaude)?.kind, 'CREDENTIAL_REFUSED');
+
+    // End on attempt 2 (DONE), then resume: a resumed remote run must refuse fallback (SUBAGENT_RESUME_NOT_MOVED).
+    await door.endRemoteSubagentRun(e.mac, routed.runId, update({ status: 'DONE', resultSummary: 'Passed on deepseek.' }));
+    const resumed = await door.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01RemoteFbResume', resumeOf: routed.runId, prompt: 'Check one more file.',
+    })) as SubagentRemoteRunCreateResponse;
+    await door.claimRemoteSubagentRun(e.mac, resumed.runId);
+    await assert.rejects(
+      door.nextRemoteSubagentCandidate(e.mac, resumed.runId, fallback({ error: 'Not logged in · Please run /login' })),
+      refusedWith('SUBAGENT_RESUME_NOT_MOVED'),
+    );
+
+    // 2. A not-routed remote run (whose default is Claude) routes fresh on the target runner when fallback is asked.
+    const eSub = await estate();
+    const keyRow = await prisma.modelProvider.create({
+      data: {
+        ownerId: eSub.ownerId, slug: `ds-${randomUUID().slice(0, 6)}`, label: 'DeepSeek', runtime: 'claude',
+        presetSlug: 'deepseek', followsPreset: true, baseUrl: 'https://api.deepseek.com/anthropic',
+        apiKeyEnc: encryptSecret('sk-ds-fallback'), enabled: true, position: 0,
+      },
+    });
+    const subRun = await door.openSubagentRun(eSub.hpc, eSub.sessionId, create({
+      toolUseId: 'toolu_01NotRoutedFb', workspace: 'orbit-macos', size: 'S',
+    })) as SubagentRemoteRunCreateResponse;
+    assert.equal(subRun.decision.tierSource, 'not-routed');
+    assert.equal(subRun.decision.provider, 'claude');
+    await door.claimRemoteSubagentRun(eSub.mac, subRun.runId);
+    const subMoved = await door.nextRemoteSubagentCandidate(eSub.mac, subRun.runId, fallback({
+      error: 'Not logged in · Please run /login',
+      failure: { kind: 'CREDENTIAL_REFUSED', said: 'Not logged in · Please run /login' } as never,
+      admission: true,
+    }));
+    assert.equal(subMoved.attempt, 2);
+    assert.equal(subMoved.exec.model, 'deepseek-flash');
+    assert.ok(subMoved.reason.includes(keyRow.slug));
   });
 });

@@ -112,6 +112,59 @@ class ToolCardViewTest : ComposerShellTest() {
         await { !has(hasText("OUTPUT") and hasAnyAncestor(hasTestTag("event:4")), unmerged = true) }
     }
 
+    @Test fun failedOrbitReceiptShowsFailureReasonAndRawToggle() {
+        val receipt = """
+            {
+              "receiptVersion": 1,
+              "ok": false,
+              "outcome": "invalid",
+              "operation": "task_create_batch",
+              "action": "create",
+              "entityType": "task",
+              "id": null,
+              "status": null,
+              "changedFields": [],
+              "approval": {
+                "required": false,
+                "kind": "card",
+                "outcome": "not_asked"
+              },
+              "idempotency": {
+                "kind": "none"
+              },
+              "error": {
+                "code": "INVALID_ARGUMENTS",
+                "message": "task_create_batch was not sent, and nothing was written or asked: \"tasks\" is required.",
+                "retryable": false,
+                "retry": "fix_input"
+              }
+            }
+        """.trimIndent()
+        ComposerShell.events = listOf(
+            said(1, "user", "Create the tasks."),
+        ) + tool(
+            2, "mcp__orbit__task_create_batch",
+            buildJsonObject {},
+            receipt,
+            isError = true,
+        ) + listOf(
+            said(4, "assistant", "Retrying with a non-empty tasks array."),
+        )
+
+        signIn(); openSession()
+        await { has(hasTestTag("tool-row") and hasAnyAncestor(hasTestTag("event:2")), unmerged = true) }
+
+        compose.onNode(hasTestTag("tool-row") and hasAnyAncestor(hasTestTag("event:2"))).performClick()
+        await { has(hasText("INVALID_ARGUMENTS") and hasAnyAncestor(hasTestTag("event:2")), unmerged = true) }
+        assertTrue(has(hasText("task_create_batch was not sent", substring = true) and hasAnyAncestor(hasTestTag("event:2")), unmerged = true))
+        assertTrue(has(hasText("Show raw receipt") and hasAnyAncestor(hasTestTag("event:2")), unmerged = true))
+        assertFalse(has(hasText("\"receiptVersion\"", substring = true) and hasAnyAncestor(hasTestTag("event:2")), unmerged = true))
+
+        compose.onNode(hasText("Show raw receipt") and hasAnyAncestor(hasTestTag("event:2")), useUnmergedTree = true).performClick()
+        await { has(hasText("Hide raw receipt") and hasAnyAncestor(hasTestTag("event:2")), unmerged = true) }
+        assertTrue(has(hasText("\"receiptVersion\"", substring = true) and hasAnyAncestor(hasTestTag("event:2")), unmerged = true))
+    }
+
     private fun shot(name: String) {
         compose.waitForIdle()
         val view = compose.activity.window.decorView

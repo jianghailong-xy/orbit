@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -133,6 +135,26 @@ func (s *bgJobService) nextSubagentCandidate(runID, failure string, child ExecRe
 	if err != nil {
 		var refused *transportHTTPError
 		if errors.As(err, &refused) && refused.code() != "" {
+			return next, fmt.Errorf("%s: %s", refused.code(), refusalMessage(refused))
+		}
+		return next, err
+	}
+	if next.Exec.Provider == "" && next.Exec.Model == "" {
+		return next, errors.New("the server named no candidate to move to")
+	}
+	return next, nil
+}
+
+// nextRemoteSubagentCandidate asks the server for the next candidate on this target runner after a remote SubAgent
+// child failed on a movable limit or account error. Preserves *transportHTTPError on 404 so an older server without
+// the endpoint falls back cleanly to reporting the original failure.
+func nextRemoteSubagentCandidate(t *Transport, runID, failure string, child ExecResult, def subagentDefinition) (subagentFallbackResponse, error) {
+	body := subagentFallbackBody(failure, child, def)
+	var next subagentFallbackResponse
+	err := t.do(nil, "POST", "/runner/subagent-runs/"+url.PathEscape(runID)+"/fallback", body, &next, 30*time.Second)
+	if err != nil {
+		var refused *transportHTTPError
+		if !isTransportHTTPStatus(err, http.StatusNotFound) && errors.As(err, &refused) && refused.code() != "" {
 			return next, fmt.Errorf("%s: %s", refused.code(), refusalMessage(refused))
 		}
 		return next, err

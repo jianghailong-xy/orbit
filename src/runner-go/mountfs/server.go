@@ -396,7 +396,7 @@ func newGitConfig(root string, env []string) *gitConfig {
 const FeatureMkdirGeneration = "mkdir-generation"
 
 // PeerFeatures takes the additions to contract v1 the daemon announced in its `mounted` control
-// message. A reattach announces nothing, so what a mount learned holds for its life.
+// message, or a reattach's `attached`. They only add: what a mount learned holds for its life.
 func (s *Server) PeerFeatures(features []string) {
 	for _, f := range features {
 		switch f {
@@ -854,7 +854,10 @@ func (s *Server) writer(st *stream) {
 // reader takes the daemon's messages off one stream, in order. A stream that brings nothing for
 // 10 s is taken as lost (§6.5).
 func (s *Server) reader(st *stream) {
-	live := time.AfterFunc(s.tune.liveness, func() { s.detach(st) })
+	live := time.AfterFunc(s.tune.liveness, func() {
+		s.logf("[mount] %x: nothing from the daemon for %s; the stream is taken as lost", s.cfg.MountID, s.tune.liveness)
+		s.detach(st)
+	})
 	defer live.Stop()
 	for {
 		wire, err := readWire(st.link)

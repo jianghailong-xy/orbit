@@ -202,7 +202,7 @@ const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
  * /settings/machines/:id — one machine, in Settings' single column (docs/mocks/settings-redesign,
  * board-3), most-handled first: its name with a status pill and a ⋯ holding the machine's actions, what
  * needs a person, then Engines, Capacity, the workspaces on it (listed and linked only: a workspace's
- * settings have one home, its own page), abandoned checkouts when there are any, its approved terminals when it has any, About, and Delete.
+ * settings have one home, its own page), abandoned checkouts when there are any, About, and Delete.
  *
  * What was RunnerDetailPage's machine half; the rules and copy are runnerAttention's and runnerCopy's.
  */

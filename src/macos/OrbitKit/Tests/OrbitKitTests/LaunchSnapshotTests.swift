@@ -226,6 +226,17 @@ final class LaunchSnapshotTests: XCTestCase {
                       "macOS must also persist the launch snapshot synchronously on app termination")
         XCTAssertTrue(appModel.contains("landProvisionalSession()"),
                       "macOS cold launch should provisionally open the snapshot's newest Open session")
+        XCTAssertTrue(appModel.contains("_ = registry.model(for: preloadedID, agentID: self.provisionalLandingAgentID)"),
+                      "macOS should hydrate ConsoleRegistry from the preloaded reducer before landing so ConsoleView is warm on frame 1")
+
+        let agentsView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertTrue(agentsView.contains("if app.launchSnapshotRestoring")
+                      && agentsView.contains("app.launchSnapshotRestoring || app.provisionalSessionPreloading"),
+                      "AgentsView should hold a clean canvas while off-main snapshot restore or provisional transcript preload is in flight")
+
+        let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(consoleView.contains("DelayedConsoleProgressView()"),
+                      "ConsoleView should delay ProgressView briefly during fast off-main local transcript hydration")
 
         let mainView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
         let rail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/CollapsedSidebarRail.swift")

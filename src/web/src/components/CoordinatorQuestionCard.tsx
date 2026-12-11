@@ -855,7 +855,7 @@ export function AnsweredQuestionCard({
               urlTransform={questionUrlTransform}
               components={{ a: QuestionLink }}
             >
-              {linkQuestionFiles(question.question)}
+              {linkQuestionFiles(asRecorded.question.question, question.question)}
             </Markdown>
           </div>
           {question.options.map((offered, index) => (

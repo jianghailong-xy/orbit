@@ -111,19 +111,21 @@ class SettingsOrderShotsTest {
         shot("settings-home")
     }
 
-    @Test fun storageFollowsAppearanceOnlyWhileDriveIsOn() {
-        // docs/mocks/drive-mac-android-files-native ⑱: Drive's Storage, with Trash a step in, as on the web and the iPhone.
+    @Test fun storageLivesInResourcesBetweenPersonalAndMachinesWhileDriveIsOn() {
+        // docs/mocks/drive-mac-android-files-native ⑱: Drive's Storage, with Trash a step in, grouped under Resources as on the web and the iPhone.
         open(null, driveStorage = "18.4 GiB")
         await("1 needs you")
-        assertTrue(top("Appearance") < top(SETTINGS_STORAGE))
-        assertTrue(top(SETTINGS_STORAGE) < top(SETTINGS_PROFILE))
+        assertTrue(top(AccessTokens.TITLE) < top(SETTINGS_RESOURCES))
+        assertTrue(top(SETTINGS_RESOURCES) < top(SETTINGS_STORAGE))
+        assertTrue(top(SETTINGS_STORAGE) < top(MachinesAndModels.MACHINES))
         compose.onNodeWithText("18.4 GiB").assertExists()
     }
 
-    @Test fun storageIsLeftOutWhileDriveIsOff() {
+    @Test fun storageAndResourcesAreLeftOutWhileDriveAndSandboxesAreOff() {
         open(null)
         await("1 needs you")
         compose.onAllNodesWithText(SETTINGS_STORAGE).assertCountEquals(0)
+        compose.onAllNodesWithText(SETTINGS_RESOURCES).assertCountEquals(0)
     }
 
     @Test fun theProfilePageHoldsTheEmailAndChangePassword() {

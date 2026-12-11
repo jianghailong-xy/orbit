@@ -1,15 +1,8 @@
 import type {
-  GateVerdict,
   IntegrationJobKind,
   IntegrationJobLiveness,
   IntegrationJobPhase,
-  LandingPlanRiskLevel,
-  LandingPlanStepKind,
-  LandingPlanStepStatus,
   ProjectLandingCandidateDto,
-  ProjectLandingCandidateState,
-  ProjectLandingPlanDto,
-  ProjectLandingPlanStepDto,
   SessionLandingAttempt,
   SessionLandingTodo,
   SessionLandingView,
@@ -17,7 +10,7 @@ import type {
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
-import { computeStepQuiet } from './landing-candidate';
+import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
 import { readInFlightJobs } from './project-integration-line';
 import { pushBoundaryPassed } from './project-integration-job';
 import { readLandingTimeline } from './landing-timeline';
@@ -244,109 +237,15 @@ async function buildLandingViewCandidateDto(
   landingSessionId: string,
   pullRequestRow: Parameters<typeof pullRequestViewOf>[0] | null,
 ): Promise<ProjectLandingCandidateDto> {
-  const [planRow, stepRows] = await Promise.all([
-    prisma.projectLandingPlan.findUnique({ where: { candidateId: candidateRow.id } }),
-    prisma.projectLandingPlanStep.findMany({
-      where: { candidateId: candidateRow.id, ownerId },
-      orderBy: [{ stageIndex: 'asc' }, { id: 'asc' }],
-    }),
-  ]);
-  const now = new Date();
-  let candidateQuiet = false;
-  let candidateQuietSeconds: number | null = null;
-  let plan: ProjectLandingPlanDto | null = null;
-  if (planRow) {
-    const steps = stepRows.map((s): ProjectLandingPlanStepDto => {
-      const { quiet, quietSeconds } = computeStepQuiet(s.status, s.outputMovedAt, now);
-      if (quiet) {
-        candidateQuiet = true;
-        if (quietSeconds !== null && (candidateQuietSeconds === null || quietSeconds > candidateQuietSeconds)) {
-          candidateQuietSeconds = quietSeconds;
-        }
-      }
-      return {
-        id: s.id,
-        planId: s.planId,
-        candidateId: s.candidateId,
-        stageIndex: s.stageIndex,
-        kind: s.kind as LandingPlanStepKind,
-        name: s.name,
-        why: s.why,
-        spec: s.spec as unknown as ProjectLandingPlanStepDto['spec'],
-        fromHardGuardrail: s.fromHardGuardrail,
-        status: s.status as LandingPlanStepStatus,
-        integrationJobId: s.integrationJobId,
-        verifierSessionId: s.verifierSessionId,
-        verifierRetryCount: s.verifierRetryCount,
-        reusedStepId: s.reusedStepId,
-        originalReceiptBaseSha: s.originalReceiptBaseSha,
-        exitCode: s.exitCode,
-        summary: s.summary,
-        evidenceFileIds: Array.isArray(s.evidenceFileIds)
-          ? s.evidenceFileIds.filter((id): id is string => typeof id === 'string')
-          : [],
-        outputMovedAt: s.outputMovedAt?.toISOString() ?? null,
-        quiet,
-        quietSeconds,
-        startedAt: s.startedAt?.toISOString() ?? null,
-        finishedAt: s.finishedAt?.toISOString() ?? null,
-      };
-    });
-    plan = {
-      id: planRow.id,
-      candidateId: planRow.candidateId,
-      candidateCommitSha: planRow.candidateCommitSha,
-      candidateTreeSha: planRow.candidateTreeSha,
-      riskLevel: planRow.riskLevel as LandingPlanRiskLevel,
-      rationale: planRow.rationale,
-      staticDiffFindings: Array.isArray(planRow.staticDiffFindings)
-        ? planRow.staticDiffFindings.filter((item): item is string => typeof item === 'string')
-        : [],
-      wikiSourcesUsed: Array.isArray(planRow.wikiSourcesUsed)
-        ? (planRow.wikiSourcesUsed as unknown as ProjectLandingPlanDto['wikiSourcesUsed'])
-        : [],
-      explicitlySkipped: Array.isArray(planRow.explicitlySkipped)
-        ? (planRow.explicitlySkipped as unknown as ProjectLandingPlanDto['explicitlySkipped'])
-        : [],
-      requiresOwnerNote: planRow.requiresOwnerNote,
-      createdAt: planRow.createdAt.toISOString(),
-      steps,
-    };
+  const pullRequestById = new Map<string, NonNullable<ProjectLandingCandidateDto['pullRequest']>>();
+  if (candidateRow.pullRequestId && pullRequestRow) {
+    pullRequestById.set(candidateRow.pullRequestId, pullRequestViewOf(pullRequestRow));
   }
-  return {
-    id: candidateRow.id,
-    projectId: candidateRow.projectId,
-    codebaseId: candidateRow.codebaseId,
-    landingId: candidateRow.landingId,
-    landingSessionId,
-    serialKey: candidateRow.serialKey,
-    policyRevision: candidateRow.policyRevision,
-    upstreamRef: candidateRow.upstreamRef,
-    sourceTaskIds: candidateRow.sourceTaskIds,
-    sourceCommits: Array.isArray(candidateRow.sourceCommits)
-      ? (candidateRow.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])
-      : [],
-    baseSha: candidateRow.baseSha,
-    candidateCommitSha: candidateRow.candidateCommitSha,
-    candidateTreeSha: candidateRow.candidateTreeSha,
-    candidateRef: candidateRow.candidateRef,
-    state: candidateRow.state as ProjectLandingCandidateState,
-    failureCode: candidateRow.failureCode,
-    catchUpFromId: candidateRow.catchUpFromId,
-    catchUpAttempt: candidateRow.catchUpAttempt,
-    policySessionId: candidateRow.policySessionId,
-    policyRetryCount: candidateRow.policyRetryCount,
-    gateVerdict: (candidateRow.gateVerdict as GateVerdict | null) ?? null,
-    gateSummary: candidateRow.gateSummary,
-    pullRequestId: candidateRow.pullRequestId,
-    pullRequest: pullRequestRow ? pullRequestViewOf(pullRequestRow) : null,
-    landedSha: candidateRow.landedSha,
-    quiet: candidateQuiet,
-    quietSeconds: candidateQuietSeconds,
-    createdAt: candidateRow.createdAt.toISOString(),
-    settledAt: candidateRow.settledAt?.toISOString() ?? null,
-    plan,
-  };
+  const [dto] = await hydrateLandingCandidateDtos(prisma, ownerId, [candidateRow], {
+    landingSessionIdById: new Map([[candidateRow.landingId, landingSessionId]]),
+    pullRequestById,
+  });
+  return dto!;
 }
 
 /** The subject's OPEN integration items: what the landing page lists as its todos (LS4 — the item

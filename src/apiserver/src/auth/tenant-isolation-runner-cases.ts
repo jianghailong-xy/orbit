@@ -938,6 +938,10 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the run is read by id and refused 404 unless it is a remote run of the runner\'s own account, 403 '
     + 'SUBAGENT_RUN_NOT_TARGET unless this runner is its target_runner_id (runner-api/subagent-remote.ts:403); '
     + 'subagent-remote.pg.spec.ts sends another runner of the account',
+  'POST /runner/subagent-runs/:runId/fallback':
+    'the same check as the claim (runner-api/subagent-remote.ts:795): refused 404 unless it is a remote run '
+    + 'of the runner\'s own account, 403 SUBAGENT_RUN_NOT_TARGET unless this runner is its target_runner_id; '
+    + 'subagent-remote.pg.spec.ts sends another runner of the account',
   'POST /runner/subagent-runs/:runId/events':
     'the same check as the claim (runner-api/subagent-remote.ts:403) before anything is written; subagent-remote.pg.spec.ts '
     + 'sends the parent\'s runner, another runner of the account and another account\'s runner, and finds no event stored',
@@ -2370,6 +2374,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'drive.controller.ts:279'])),
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
+  'GET /clients/latest':
+    'the public client download metadata the signed-out /download page reads: release feeds fetched from GitHub and '
+    + 'the App Store link, with no account in the request and no table read — clients/clients.controller.ts:15, '
+    + 'clients.service.ts:202',
   'ALL /gw/codex':
     'the Codex pools\' gateway: its one credential is a gateway session token, found by its hash and bound to the '
     + '(pool, person, session) it was issued for, so a token reaches only the session it belongs to; the path is '

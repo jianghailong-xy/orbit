@@ -137,9 +137,10 @@ final class GoogleSignInWiringTests: XCTestCase {
 
     func testOnlyThePagesServerAnswerIsShown() throws {
         let load = try appModel("func loadSignInMethods() async {")
-        XCTAssertTrue(load.contains("APIClient(baseURL: url, tokenStore: tokenStore).signInMethods()"))
+        XCTAssertTrue(load.contains("let client = APIClient(baseURL: url, tokenStore: tokenStore)"))
+        XCTAssertTrue(load.contains("methods = try await client.signInMethods()"))
         // A server that can't say offers the password alone, as an old one (404) does.
-        XCTAssertTrue(load.contains("?? .passwordOnly"))
+        XCTAssertTrue(load.contains("var methods = SignInMethods.passwordOnly"))
         XCTAssertTrue(load.contains("if url != signInMethodsServer { signInMethods = .passwordOnly }"))
         XCTAssertTrue(load.contains("guard ServerURL.normalize(instanceField) == url else { return }"))
     }

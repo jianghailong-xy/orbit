@@ -104,21 +104,17 @@ final class SettingsStackWiringTests: XCTestCase {
     }
 
     /// On the Mac, Machines & models lives in Settings' sidebar (`SettingsMacShell`): the source list
-    /// has no row for it, `SettingsView` no longer keeps a whole-form copy or separate window path,
+    /// has no row for it, `SettingsView` is retired in favour of the per-page `SettingsMacPages` views,
     /// and the app menu's Settings… (⌘,) opens the same in-window Settings shell.
     func testMachinesAndModelsIsReachedFromSettingsOnTheMac() throws {
         XCTAssertFalse(AppSection.workSections.contains(.runners))
-        let settingsView = code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                                          from: "struct SettingsView: View {", to: "// MARK: - Admin"))
-        XCTAssertTrue(settingsView.contains("let macPage: SettingsMacPage"),
-                      "SettingsView renders a single SettingsMacShell page, never the retired whole-form copy")
-        for gone in ["inSettingsWindow", "machinesSection", "machinesValue", "Picker(\"Theme\""] {
-            XCTAssertFalse(settingsView.contains(gone), "dead legacy Settings copy still contains \(gone)")
-        }
+        let admin = code(try appSource("Views/SettingsAdminView.swift"))
+        XCTAssertFalse(admin.contains("struct SettingsView"),
+                       "legacy grouped SettingsView has been retired in favour of SettingsMacCorePages")
         let app = code(try appSource("OrbitApp.swift"))
         XCTAssertFalse(app.contains("Settings {"),
                        "no separate Settings window scene beside the main window's Settings shell")
-        XCTAssertFalse(app.contains("SettingsView(inSettingsWindow: true)"),
+        XCTAssertFalse(app.contains("SettingsView("),
                        "Settings… does not host a second SettingsView window")
         let appSettings = try slice(app, from: "CommandGroup(replacing: .appSettings) {",
                                     to: "CommandGroup(replacing: .sidebar)")
@@ -129,7 +125,11 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(shell.contains("if model.selectedSection == .runners {"),
                       "SettingsMacShell owns Machines & models on macOS")
         XCTAssertTrue(shell.contains("RunnersListView()"))
-        XCTAssertTrue(shell.contains("SettingsView(macPage: nav.page)"))
+        for pageView in ["SettingsMacGeneralPage()", "SettingsMacProfilePage()", "SettingsMacGithubPage()",
+                         "SettingsMacAccessTokensPage()", "SettingsMacUpdatesPage()"] {
+            XCTAssertTrue(shell.contains(pageView), "SettingsMacShell routes to \(pageView)")
+        }
+        XCTAssertFalse(shell.contains("SettingsView("), "SettingsMacShell no longer falls back to SettingsView")
     }
 
     private func assertOrder(_ text: String, _ parts: [String], file: StaticString = #filePath, line: UInt = #line) {
@@ -372,9 +372,9 @@ final class SettingsStackWiringTests: XCTestCase {
                       "the three-column pane shows the page in place of a record")
         XCTAssertTrue(code(try appSource("Views/CompactShell.swift")).contains("case .settingsPage(.modelRouting): ModelRoutingPage()"))
 
-        let mac = code(try appSource("Views/SettingsAdminView.swift"))
+        let mac = code(try appSource("Views/SettingsMacCorePages.swift"))
         for gone in ["$modelRouting", "$optimizeFor", "UpdatePreferencesRequest(modelRouting:", "UpdatePreferencesRequest(optimizeFor:"] {
-            XCTAssertFalse(mac.contains(gone), "the Mac's Settings form still draws \(gone)")
+            XCTAssertFalse(mac.contains(gone), "the Mac's Settings General page still draws \(gone)")
         }
         XCTAssertTrue(mac.contains("model.openModelRouting()"))
         let app = code(try appSource("AppModel.swift"))
@@ -464,14 +464,14 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(saveAvatar.contains("let account = try await api.setAvatar(jpeg: jpeg)"))
         XCTAssertTrue(saveAvatar.contains("avatarImage = PlatformImage(data: jpeg)"), "what was sent is what is shown")
 
-        let form = code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                                  from: "#if os(macOS)\n/// macOS Settings", to: "// MARK: - Admin"))
-        XCTAssertTrue(form.contains("AccountAvatar(name: u.name ?? u.email, diameter: 40)"))
-        XCTAssertTrue(form.contains(".fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)"))
-        XCTAssertTrue(form.contains("NSImage(contentsOf: url)?.orbitAvatarJPEG()"))
-        XCTAssertTrue(form.contains("accountMessage = await model.saveAvatar(jpeg)"))
-        XCTAssertTrue(form.contains("accountMessage = await model.removeAvatar()"))
-        XCTAssertTrue(form.contains("accountMessage = await model.saveName(name)"))
+        let profile = code(try slice(try appSource("Views/SettingsMacCorePages.swift"),
+                                     from: "struct SettingsMacProfilePage: View {", to: "// MARK: - GitHub"))
+        XCTAssertTrue(profile.contains("AccountAvatar(name: u.name ?? u.email, diameter: 40)"))
+        XCTAssertTrue(profile.contains(".fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)"))
+        XCTAssertTrue(profile.contains("NSImage(contentsOf: url)?.orbitAvatarJPEG()"))
+        XCTAssertTrue(profile.contains("accountMessage = await model.saveAvatar(jpeg)"))
+        XCTAssertTrue(profile.contains("accountMessage = await model.removeAvatar()"))
+        XCTAssertTrue(profile.contains("accountMessage = await model.saveName(name)"))
     }
 
     /// Settings' Machines & models page is the Machines & models section's own page, whose rows carry their
@@ -503,16 +503,15 @@ final class SettingsStackWiringTests: XCTestCase {
         }
     }
 
-    /// macOS renders its grouped form sections per page inside `SettingsMacShell`, and nothing on
-    /// iOS reaches `SettingsView`.
+    /// macOS renders its core Settings pages in `SettingsMacCorePages` (macOS-only, never reached
+    /// on iOS), and the legacy grouped `SettingsView` is gone.
     func testMacOSKeepsTheWholeForm() throws {
-        let form = code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                                  from: "#if os(macOS)\n/// macOS Settings", to: "// MARK: - Admin"))
-        for section in ["Account", "Preferences", "Session orchestration", "Change password", "Updates"] {
-            XCTAssertTrue(form.contains("Section(\"\(section)\")"), "the form lost its \(section) section")
+        let pages = code(try appSource("Views/SettingsMacCorePages.swift"))
+        for section in ["New sessions", "Orchestration", "Basic information", "Security", "Release channel"] {
+            XCTAssertTrue(pages.contains("SettingsMacSection(title: \"\(section)\")"), "SettingsMacCorePages lost its \(section) section")
         }
-        XCTAssertTrue(form.contains("#endif"), "and the whole of it is macOS's")
-        XCTAssertFalse(form.contains("var category:"), "no categories: nothing splits the form now")
+        XCTAssertTrue(pages.contains("#if os(macOS)") && pages.contains("#endif"), "the whole file is macOS's")
+        XCTAssertFalse(pages.contains("var category:"), "no categories: nothing splits the pages")
     }
 
     /// The regular-width iPad's category columns went with the section: Settings is the same sheet
@@ -540,5 +539,23 @@ final class SettingsStackWiringTests: XCTestCase {
                       "at root is an empty stack for Settings too")
         XCTAssertFalse(root.contains("case .settings:"),
                        "Settings no longer answers from a flag of its own")
+    }
+
+    /// Orbit Cloud leads macOS Settings' Machines group — above This Mac and every other machine —
+    /// with its brand-coloured cloud icon, regular weight title and managed state, matching Web and iOS.
+    func testMacSettingsSidebarPinsOrbitCloudFirstUnderMachines() throws {
+        let shell = code(try appSource("Views/SettingsMacShell.swift"))
+        let machines = try slice(shell, from: "@ViewBuilder private var machinesGroup: some View {",
+                                 to: "@ViewBuilder private var providersGroup: some View {")
+        assertOrder(machines, [
+            "RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)",
+            "RunnerPageFormat.isManaged($0, managedRunnerID: managedID)",
+            "if let cloud {",
+            "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",
+            "if thisMacMatches {",
+            "ForEach(own, id: \\.id) {",
+        ])
+        XCTAssertFalse(machines.contains("boldTitle") || machines.contains(".semibold"),
+                       "Orbit Cloud uses the same weight as other machine rows")
     }
 }

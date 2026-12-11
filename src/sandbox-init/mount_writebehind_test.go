@@ -182,6 +182,8 @@ func TestMountW3BoundedJournalBackpressure(t *testing.T) {
 		r.reply(t, q, &replyBody{Count: 1, GenAfter: pe.Gen})
 	}
 	r.call(t, fRelease, ino, words64(fh), 0)
+	// The daemon applies a reply after reading it; wait for the last one before reading stats.
+	r.until(t, func() bool { return r.d.statsJSON().JournalOps == 0 })
 	if ops, bytes := journal(); ops != 0 || bytes != 0 {
 		t.Fatalf("stats journal = %d ops, %d bytes after every reply; want empty", ops, bytes)
 	}

@@ -288,4 +288,71 @@ describe('Agent-First Landing overview strip', () => {
     expect(html).not.toContain('Last landing check');
     expect(html).not.toContain('not checked');
   });
+
+  it('replaces opaque Running jobs / Queued counts with activeCandidate stage summary linking to #promotion when moving', () => {
+    const now = Date.now();
+    const threeMinutesAgo = new Date(now - 3 * 60_000).toISOString();
+    const html = render(view({
+      line: 'MAIN',
+      ref: 'main',
+      integratingCount: 1,
+      queuedCount: 0,
+      activeCandidate: {
+        candidateId: 'cand-verify',
+        state: 'VERIFYING',
+        upstreamRef: 'main',
+        taskCount: 2,
+        startedAt: threeMinutesAgo,
+        stepProgress: { completed: 1, total: 2 },
+        quiet: false,
+        quietSeconds: null,
+      },
+    }));
+    expect(html).toContain('href="#promotion"');
+    expect(html).toContain('Landing candidate · Verifying (1/2) · 3m');
+    expect(html).not.toContain('Running jobs');
+    expect(html).not.toContain('Queued');
+  });
+
+  it('shows warning-styled No progress summary when moving activeCandidate is quiet, and falls back when AWAITING_OWNER', () => {
+    const now = Date.now();
+    const quietHtml = render(view({
+      line: 'MAIN',
+      ref: 'main',
+      integratingCount: 1,
+      queuedCount: 0,
+      activeCandidate: {
+        candidateId: 'cand-quiet',
+        state: 'VERIFYING',
+        upstreamRef: 'main',
+        taskCount: 1,
+        startedAt: new Date(now - 20 * 60_000).toISOString(),
+        stepProgress: { completed: 0, total: 2 },
+        quiet: true,
+        quietSeconds: 16 * 60,
+      },
+    }));
+    expect(quietHtml).toContain('href="#promotion"');
+    expect(quietHtml).toContain('Landing candidate · No progress for 16m');
+    expect(quietHtml).toContain('color:var(--warning)');
+
+    const awaitingHtml = render(view({
+      line: 'MAIN',
+      ref: 'main',
+      integratingCount: 0,
+      queuedCount: 0,
+      activeCandidate: {
+        candidateId: 'cand-awaiting',
+        state: 'AWAITING_OWNER',
+        upstreamRef: 'main',
+        taskCount: 1,
+        startedAt: new Date(now - 5 * 60_000).toISOString(),
+        stepProgress: { completed: 2, total: 2 },
+        quiet: false,
+        quietSeconds: null,
+      },
+    }));
+    expect(awaitingHtml).toContain('Running jobs');
+    expect(awaitingHtml).not.toContain('href="#promotion"');
+  });
 });

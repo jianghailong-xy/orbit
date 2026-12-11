@@ -45,11 +45,14 @@ final class DiffSheetShotsTests: XCTestCase {
         let defaults = UserDefaults.standard
         let savedMode = defaults.object(forKey: "wt-diff-mode")
         let savedWidth = defaults.object(forKey: "wt-diff-list-width")
+        let savedSize = defaults.object(forKey: WorktreeReviewSheet.sizeKey)
         defer {
             defaults.set(savedMode, forKey: "wt-diff-mode")
             defaults.set(savedWidth, forKey: "wt-diff-list-width")
+            defaults.set(savedSize, forKey: WorktreeReviewSheet.sizeKey)
         }
         defaults.removeObject(forKey: "wt-diff-list-width")
+        defaults.removeObject(forKey: WorktreeReviewSheet.sizeKey)
 
         let cases: [(name: String, allChanges: Bool, mode: WorktreeDiff.Mode)] = [
             ("commit-split", false, .split),
@@ -83,15 +86,39 @@ final class DiffSheetShotsTests: XCTestCase {
                 let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 let name = "diff-sheet-\(shot.name)-\(scheme == .dark ? "dark" : "light")"
-                if let output = ProcessInfo.processInfo.environment["DIFF_SHEET_SHOTS_DIR"] {
-                    try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                        .write(to: URL(fileURLWithPath: output).appendingPathComponent(name + ".png"))
+                try write(bitmap, name)
+
+                // The sheet can be resized, opens smaller than its window, and keeps a size it is given.
+                XCTAssertTrue(shown.styleMask.contains(.resizable), "the sheet's window must be resizable")
+                let opened = try XCTUnwrap(shown.contentView).frame.size
+                let expected = WorktreeDiff.sheetSize(room: window.contentLayoutRect.size, remembered: nil)
+                XCTAssertEqual(opened.width, expected.width, accuracy: 1, "opened at \(opened)")
+                XCTAssertEqual(opened.height, expected.height, accuracy: 1, "opened at \(opened)")
+                if scheme == .light, !shot.allChanges {
+                    shown.setContentSize(NSSize(width: 1000, height: 640))
+                    RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+                    let resized = try XCTUnwrap(shown.contentView).frame.size
+                    XCTAssertEqual(resized.width, 1000, accuracy: 1, "a resized sheet must keep its size, not snap back: \(resized)")
+                    XCTAssertEqual(resized.height, 640, accuracy: 1, "a resized sheet must keep its size, not snap back: \(resized)")
+                    // contentMinSize holds a drag of the edge (code can set any size, so that is what is checked),
+                    // as it stands when a drag starts.
+                    NotificationCenter.default.post(name: NSWindow.willStartLiveResizeNotification, object: shown)
+                    XCTAssertEqual(shown.contentMinSize, WorktreeDiff.sheetMinimum)
+                    let small = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                    view.cacheDisplay(in: view.bounds, to: small)
+                    try write(small, "diff-sheet-resized-1000x640-light")
                 }
                 window.endSheet(shown)
                 shown.orderOut(nil)
                 window.orderOut(nil)
             }
         }
+    }
+
+    private func write(_ bitmap: NSBitmapImageRep, _ name: String) throws {
+        guard let output = ProcessInfo.processInfo.environment["DIFF_SHEET_SHOTS_DIR"] else { return }
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: output).appendingPathComponent(name + ".png"))
     }
 }
 #endif

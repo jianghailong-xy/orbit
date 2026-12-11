@@ -1162,3 +1162,38 @@ test('a named model is never routed: it runs as named, however small beside the 
   const defined = route(input({ definition: { model: 'tiny', size: 'XL' }, providers: [small] }));
   assert.deepEqual([defined.tierSource, defined.provider, defined.model], ['definition-model', 's-only', 'tiny']);
 });
+
+test('a login subscription with authUnknown ranks after confirmed subscriptions and healthy keys, across every mode', () => {
+  for (const optimizeFor of ['cost', 'balance', 'intelligence'] as const) {
+    // Against a healthy metered key: the key wins rather than jumping onto an unconfirmed subscription.
+    const vsKey = route(input({
+      optimizeFor,
+      caller: { size: 'M' },
+      providers: [claude({ account: { quota: null, unreadable: true } }), DEEPSEEK],
+      engines: { claude: { installed: true, authUnknown: true } },
+    }));
+    assert.equal(vsKey.provider, 'deepseek', `${optimizeFor}: healthy key should beat authUnknown subscription`);
+    assert.equal(vsKey.authUnknown, undefined);
+    assert.ok(vsKey.fallbacks.some((f) => f.provider === 'claude' && f.authUnknown === true),
+      `${optimizeFor}: authUnknown subscription stays as a last-resort fallback`);
+
+    // Against a confirmed subscription: the confirmed subscription wins.
+    const vsSub = route(input({
+      optimizeFor,
+      caller: { size: 'M' },
+      providers: [claude({ account: { quota: null, unreadable: true } }), codex({ account: { quota: { utilization: 20, window: 'weekly' } } })],
+      engines: { claude: { installed: true, authUnknown: true }, codex: { installed: true } },
+    }));
+    assert.equal(vsSub.provider, 'codex', `${optimizeFor}: confirmed subscription should beat authUnknown subscription`);
+  }
+
+  // When nothing else exists, the authUnknown subscription still runs rather than refusing NO_SUBAGENT_PROVIDER.
+  const alone = route(input({
+    optimizeFor: 'balance',
+    caller: { size: 'M' },
+    providers: [claude({ account: { quota: null, unreadable: true } })],
+    engines: { claude: { installed: true, authUnknown: true } },
+  }));
+  assert.equal(alone.provider, 'claude');
+  assert.equal(alone.authUnknown, true);
+});

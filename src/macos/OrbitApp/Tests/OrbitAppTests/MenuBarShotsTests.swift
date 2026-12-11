@@ -68,15 +68,21 @@ final class MenuBarShotsTests: XCTestCase {
     }
 
     private func popoverShell<Content: View>(scheme: ColorScheme, badge: String? = "8", @ViewBuilder content: () -> Content) -> some View {
-        let backdrop = scheme == .dark
-            ? Color(red: 0.08, green: 0.09, blue: 0.12)
-            : Color(red: 0.91, green: 0.93, blue: 0.96)
-        let surface = scheme == .dark
-            ? Color(red: 0.16, green: 0.16, blue: 0.18)
-            : Color.white
+        // Simulate a colored macOS desktop wallpaper + frosted translucent glass popover
+        // so glass contrast and translucent card layers match real macOS `MenuBarExtra` rendering.
+        let backdrop = LinearGradient(
+            colors: scheme == .dark
+                ? [Color(red: 0.08, green: 0.13, blue: 0.25), Color(red: 0.14, green: 0.11, blue: 0.18)]
+                : [Color(red: 0.21, green: 0.31, blue: 0.49), Color(red: 0.34, green: 0.36, blue: 0.48)],
+            startPoint: .topTrailing,
+            endPoint: .bottomLeading
+        )
+        let glassTint = scheme == .dark
+            ? Color(red: 0.12, green: 0.14, blue: 0.19).opacity(0.68)
+            : Color(red: 0.88, green: 0.92, blue: 0.99).opacity(0.58)
         let border = scheme == .dark
-            ? Color.white.opacity(0.14)
-            : Color.black.opacity(0.10)
+            ? Color.white.opacity(0.20)
+            : Color.white.opacity(0.55)
         return ZStack {
             backdrop
             VStack(alignment: .leading, spacing: 6) {
@@ -98,20 +104,21 @@ final class MenuBarShotsTests: XCTestCase {
                     Spacer()
                     Text("12:00")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.75))
                 }
                 .padding(.horizontal, 10)
                 .frame(width: 308, height: 28)
-                .background(Color(red: 0.10, green: 0.11, blue: 0.14),
+                .background(Color(red: 0.08, green: 0.11, blue: 0.18).opacity(0.55),
                             in: RoundedRectangle(cornerRadius: 7, style: .continuous))
 
                 content()
-                    .background(surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(glassTint, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(border, lineWidth: 0.7)
+                            .strokeBorder(border, lineWidth: 0.8)
                     )
-                    .shadow(color: .black.opacity(scheme == .dark ? 0.55 : 0.18), radius: 18, y: 8)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.55 : 0.25), radius: 18, y: 8)
             }
         }
     }

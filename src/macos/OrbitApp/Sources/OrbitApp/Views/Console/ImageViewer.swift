@@ -119,10 +119,11 @@ extension EnvironmentValues {
 
 extension View {
     /// Present the image viewer for `target`: on iOS the full-screen `ImagePagerView` zooming out of
-    /// the tapped thumbnail on iOS 18+; on macOS `MacImagePreviewSheet`. Every clickable image is
-    /// presented through here, so the viewer is the same wherever you click; what differs is only how
-    /// far you can page — the console's viewer spans the whole session (`SessionImagePreview`), a
-    /// pager elsewhere the images of the one surface you clicked into (the staged drafts, a task's
+    /// the tapped thumbnail on iOS 18+; on macOS a borderless transparent child panel covering the full
+    /// hosting window (including its titlebar and toolbar) with `MacImagePreviewSheet`. Every clickable
+    /// image is presented through here, so the viewer is the same wherever you click; what differs is
+    /// only how far you can page — the console's viewer spans the whole session (`SessionImagePreview`),
+    /// a pager elsewhere the images of the one surface you clicked into (the staged drafts, a task's
     /// Markdown). `store` is needed only for `.attachment` pages; a list of already-decoded images
     /// passes nil.
     @ViewBuilder
@@ -147,10 +148,10 @@ extension View {
             if now != nil { FullScreenCoverHold.shared.begin() }
         }
         #else
-        self.sheet(item: target) { t in
-            MacImagePreviewSheet(images: images, startIndex: t.index)
-                .environment(store)
-        }
+        self.background(
+            MacImagePreviewPresenter(target: target, images: images, store: store)
+                .allowsHitTesting(false)
+        )
         #endif
     }
 
@@ -659,15 +660,33 @@ func anchorAtBottom(_ popover: UIPopoverPresentationController?, of view: UIView
 #endif
 
 #if os(macOS)
-/// The image preview on macOS, laid out and sized as the web lightbox is: the window behind dimmed, the
-/// picture at its actual size (or enlarged to the fit, see `LightboxGeometry`), a close button in the
-/// top-right corner, arrows at the sides, and under the picture the position and the zoom controls. The
-/// scroll wheel moves a picture larger than the window, ⌘ with the wheel or a pinch zooms, a drag moves
-/// it, a double click goes between the actual size and the fit, ←/→ page, and Esc or a click on the
-/// dimmed window closes it. The context menu copies the picture.
+/// Live state for an open macOS image preview overlay. Kept observable so parent transcript updates
+/// (e.g. streaming messages) refresh `images` or `cornerRadius` without recreating the `NSHostingView`
+/// or resetting the user's current page, zoom, or pan.
+@MainActor @Observable
+final class MacImagePreviewSession {
+    var images: [PreviewImage]
+    var store: AttachmentImageStore?
+    var cornerRadius: CGFloat
+
+    init(images: [PreviewImage], store: AttachmentImageStore?, cornerRadius: CGFloat = 0) {
+        self.images = images
+        self.store = store
+        self.cornerRadius = cornerRadius
+    }
+}
+
+/// The image preview on macOS, laid out and sized as the web lightbox is: the entire window behind
+/// (including its titlebar and toolbar) dimmed under a 45% black mask, the picture at its actual size
+/// (or enlarged to the fit, see `LightboxGeometry`), a close button in the top-right corner, arrows at
+/// the sides, and under the picture the position and the zoom controls. The scroll wheel moves a picture
+/// larger than the window, ⌘ with the wheel or a pinch zooms, a drag moves it, a double click goes
+/// between the actual size and the fit, ←/→ page, and Esc or a click on the dimmed window closes it.
+/// The context menu copies the picture.
 struct MacImagePreviewSheet: View {
-    let images: [PreviewImage]
-    @Environment(AttachmentImageStore.self) private var store: AttachmentImageStore?
+    let session: MacImagePreviewSession
+    let onDismiss: (() -> Void)?
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
     @Environment(\.dismiss) private var dismiss
 
     @State private var index: Int
@@ -679,17 +698,32 @@ struct MacImagePreviewSheet: View {
     @State private var panLive: CGSize = .zero
     @State private var area: CGSize = .zero
     @State private var footerHeight: CGFloat = 0
-    @State private var sheetWindow = SheetWindowBox()
+    @State private var overlayWindow = OverlayWindowBox()
     @State private var wheelMonitor: Any?
+    @State private var keyMonitor: Any?
 
-    init(images: [PreviewImage], startIndex: Int) {
-        self.images = images
-        let clamped = images.isEmpty ? 0 : min(max(0, startIndex), images.count - 1)
+    init(session: MacImagePreviewSession, startIndex: Int, onDismiss: (() -> Void)? = nil) {
+        self.session = session
+        self.onDismiss = onDismiss
+        let clamped = session.images.isEmpty ? 0 : min(max(0, startIndex), session.images.count - 1)
         _index = State(initialValue: clamped)
     }
 
+    init(images: [PreviewImage], startIndex: Int, onDismiss: (() -> Void)? = nil, cornerRadius: CGFloat = 0) {
+        self.init(session: MacImagePreviewSession(images: images, store: nil, cornerRadius: cornerRadius),
+                  startIndex: startIndex, onDismiss: onDismiss)
+    }
+
+    private var images: [PreviewImage] { session.images }
+    private var store: AttachmentImageStore? { session.store ?? envStore }
+
+    private var clampedIndex: Int {
+        guard !images.isEmpty else { return 0 }
+        return min(max(0, index), images.count - 1)
+    }
+
     private var current: PreviewImage? {
-        images.indices.contains(index) ? images[index] : nil
+        images.indices.contains(clampedIndex) ? images[clampedIndex] : nil
     }
 
     private var currentImage: PlatformImage? {
@@ -701,7 +735,7 @@ struct MacImagePreviewSheet: View {
     }
 
     private var backingScale: Double {
-        Double(sheetWindow.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+        Double(overlayWindow.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
     }
 
     /// The picture's size at scale 1: its pixels over the screen's.
@@ -730,12 +764,20 @@ struct MacImagePreviewSheet: View {
 
     private static let footerInset: CGFloat = 24
 
+    private func close() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
+        }
+    }
+
     var body: some View {
         ZStack {
-            // The web's mask: the window behind, dimmed; a click on it closes the preview.
+            // The web's mask: the entire window behind, dimmed; a click on it closes the preview.
             Color.black.opacity(0.45)
                 .contentShape(Rectangle())
-                .onTapGesture { dismiss() }
+                .onTapGesture { close() }
 
             if let current {
                 pageContent(current)
@@ -743,9 +785,9 @@ struct MacImagePreviewSheet: View {
 
             if images.count > 1 {
                 HStack {
-                    arrow("chevron.left", key: .leftArrow, to: index - 1)
+                    arrow("chevron.left", key: .leftArrow, to: clampedIndex - 1)
                     Spacer(minLength: 0)
-                    arrow("chevron.right", key: .rightArrow, to: index + 1)
+                    arrow("chevron.right", key: .rightArrow, to: clampedIndex + 1)
                 }
                 .padding(.horizontal, 12)
             }
@@ -767,26 +809,31 @@ struct MacImagePreviewSheet: View {
                 })
                 .padding(.bottom, Self.footerInset)
         }
-        .background(SheetWindowSetup(box: sheetWindow))
-        .presentationBackground(.clear)
+        .clipShape(RoundedRectangle(cornerRadius: session.cornerRadius, style: .continuous))
+        .background(OverlayWindowProbe(box: overlayWindow))
         .environment(\.colorScheme, .dark)
-        .modifier(FillParentWindowSizing())
         .onChange(of: index) { _, _ in resetZoom() }
-        .onAppear { installWheelMonitor() }
+        .onAppear {
+            installWheelMonitor()
+            installKeyMonitor()
+        }
         .onDisappear {
             if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
             wheelMonitor = nil
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
         }
     }
 
     private var closeButton: some View {
-        Button { dismiss() } label: {
+        Button { close() } label: {
             Image(systemName: "xmark")
                 .font(.orbitHeading(3)).foregroundStyle(.white)
                 .frame(width: 36, height: 36)
                 .controlDisc(Circle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .keyboardShortcut(.cancelAction)
         .help("Close")
         .accessibilityLabel("Close")
@@ -798,7 +845,7 @@ struct MacImagePreviewSheet: View {
             if images.count > 1 || current?.title?.isEmpty == false {
                 HStack(spacing: 8) {
                     if images.count > 1 {
-                        Text("\(index + 1) / \(images.count)").monospacedDigit()
+                        Text("\(clampedIndex + 1) / \(images.count)").monospacedDigit()
                     }
                     if let title = current?.title, !title.isEmpty {
                         Text(title).lineLimit(1).truncationMode(.middle)
@@ -821,6 +868,7 @@ struct MacImagePreviewSheet: View {
                     }
                     Button("\(Int((s * 100).rounded()))%") { toggleActualSize(g) }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                         .font(.orbitLabel).monospacedDigit()
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(minWidth: 44)
@@ -945,7 +993,7 @@ struct MacImagePreviewSheet: View {
     private func installWheelMonitor() {
         guard wheelMonitor == nil else { return }
         wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            guard let window = sheetWindow.window, event.window === window,
+            guard let window = overlayWindow.window, event.window === window,
                   let image = currentImage, area != .zero else { return event }
             let g = geometry(image)
             let s = restingScale(g)
@@ -965,6 +1013,50 @@ struct MacImagePreviewSheet: View {
         }
     }
 
+    /// Keyboard handling scoped to the overlay panel: Esc closes (unless a context menu is tracking),
+    /// ←/→ page without leaking to the parent window or beeping, and ⌘0/⌘−/⌘= control zoom.
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard let window = overlayWindow.window, event.window === window else { return event }
+            if RunLoop.current.currentMode == .eventTracking { return event }
+            let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if mods.isEmpty {
+                switch event.keyCode {
+                case 53: // Esc
+                    close()
+                    return nil
+                case 123: // Left arrow
+                    if images.indices.contains(clampedIndex - 1) { index = clampedIndex - 1 }
+                    return nil
+                case 124: // Right arrow
+                    if images.indices.contains(clampedIndex + 1) { index = clampedIndex + 1 }
+                    return nil
+                default:
+                    return event
+                }
+            }
+            guard mods == .command || mods == [.command, .shift],
+                  let image = currentImage, area != .zero,
+                  let chars = event.charactersIgnoringModifiers else { return event }
+            let g = geometry(image)
+            let s = restingScale(g)
+            switch chars {
+            case "0" where mods == .command:
+                toggleActualSize(g)
+                return nil
+            case "-" where mods == .command:
+                if s > g.minScale + 0.001 { zoom(g, to: s / LightboxGeometry.step) }
+                return nil
+            case "=", "+":
+                if s < LightboxGeometry.maxScale { zoom(g, to: s * LightboxGeometry.step) }
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
     private func arrow(_ symbol: String, key: KeyEquivalent, to page: Int) -> some View {
         Button { index = page } label: {
             Image(systemName: symbol)
@@ -973,6 +1065,7 @@ struct MacImagePreviewSheet: View {
                 .controlDisc(Circle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .keyboardShortcut(key, modifiers: [])
         .disabled(!images.indices.contains(page))
         .opacity(images.indices.contains(page) ? 1 : 0.3)
@@ -988,6 +1081,7 @@ struct MacImagePreviewSheet: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .keyboardShortcut(key, modifiers: .command)
         .disabled(disabled)
         .help(label)
@@ -1001,24 +1095,20 @@ struct MacImagePreviewSheet: View {
     }
 }
 
-/// The preview's own window, once it has one: the wheel monitor answers only for it.
-private final class SheetWindowBox {
+/// The preview's own window, once it has one: the scroll and key monitors answer only for it.
+private final class OverlayWindowBox {
     weak var window: NSWindow?
 }
 
-/// Makes the sheet's window see-through, so the dimmed window behind shows as the web's mask does.
-private struct SheetWindowSetup: NSViewRepresentable {
-    let box: SheetWindowBox
+/// Captures the hosting `NSWindow` for `MacImagePreviewSheet`'s monitors and backing scale.
+private struct OverlayWindowProbe: NSViewRepresentable {
+    let box: OverlayWindowBox
 
     final class Probe: NSView {
-        var box: SheetWindowBox?
+        var box: OverlayWindowBox?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window else { return }
             box?.window = window
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.hasShadow = false
         }
     }
 
@@ -1028,7 +1118,265 @@ private struct SheetWindowSetup: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: Probe, context: Context) {}
+    func updateNSView(_ view: Probe, context: Context) {
+        view.box = box
+        if let window = view.window { box.window = window }
+    }
+}
+
+/// Borderless transparent child panel covering the entire parent window (including its titlebar and
+/// toolbar) so the real window content shows dimmed behind a 45% black mask without macOS `.sheet`
+/// platter chrome, rounded inner seams, or initial button focus rings.
+private final class MacImagePreviewPanel: NSPanel {
+    var onCancel: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
+    }
+}
+
+/// Hosts one `MacImagePreviewSheet` inside a borderless transparent child `NSPanel` aligned to its
+/// parent `NSWindow`'s full frame (including titlebar/toolbar) and tracks resizes, moves, and full
+/// screen transitions automatically. Exposed internally so `OrbitAppTests` can exercise it directly.
+@MainActor
+final class MacImagePreviewOverlayController {
+    private(set) var panel: NSPanel?
+    private weak var parentWindow: NSWindow?
+    private var session: MacImagePreviewSession?
+    private var presentedTargetID: String?
+    private var observers: [NSObjectProtocol] = []
+
+    /// Outer corner radius to clip the overlay to so square corners never poke past the parent
+    /// window's rounded corners (0 in native full screen).
+    static func windowCornerRadius(for window: NSWindow) -> CGFloat {
+        if window.styleMask.contains(.fullScreen) { return 0 }
+        if let frameRadius = window.contentView?.superview?.layer?.cornerRadius, frameRadius > 0 {
+            return frameRadius
+        }
+        if let contentRadius = window.contentView?.layer?.cornerRadius, contentRadius > 0 {
+            return contentRadius
+        }
+        if #available(macOS 26.0, *) {
+            return 16
+        }
+        return 10
+    }
+
+    func present(targetID: String, startIndex: Int, images: [PreviewImage],
+                 store: AttachmentImageStore?, over parent: NSWindow,
+                 onDismiss: @escaping () -> Void) {
+        if presentedTargetID == targetID, let session, parentWindow === parent, panel != nil {
+            session.images = images
+            session.store = store
+            syncFrame()
+            return
+        }
+
+        dismiss(restoreParentKey: false)
+
+        let session = MacImagePreviewSession(
+            images: images,
+            store: store,
+            cornerRadius: Self.windowCornerRadius(for: parent)
+        )
+        let closeAction: () -> Void = { [weak self] in
+            self?.dismiss(restoreParentKey: true)
+            onDismiss()
+        }
+
+        let rootView = MacImagePreviewSheet(session: session, startIndex: startIndex, onDismiss: closeAction)
+            .environment(store)
+        let host = NSHostingView(rootView: rootView)
+        host.sizingOptions = []
+        host.autoresizingMask = [.width, .height]
+        host.frame = NSRect(origin: .zero, size: parent.frame.size)
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let panel = MacImagePreviewPanel(
+            contentRect: parent.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.level = parent.level
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.onCancel = closeAction
+        panel.contentView = host
+
+        self.panel = panel
+        self.parentWindow = parent
+        self.session = session
+        self.presentedTargetID = targetID
+
+        parent.addChildWindow(panel, ordered: .above)
+        panel.setFrame(parent.frame, display: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
+        installObservers(for: parent, onParentClose: closeAction)
+    }
+
+    func syncFrame() {
+        guard let panel, let parent = parentWindow else { return }
+        if panel.frame != parent.frame {
+            panel.setFrame(parent.frame, display: true)
+        }
+        let radius = Self.windowCornerRadius(for: parent)
+        if session?.cornerRadius != radius {
+            session?.cornerRadius = radius
+        }
+    }
+
+    func dismiss(restoreParentKey: Bool = true) {
+        removeObservers()
+        guard let panel else {
+            parentWindow = nil
+            session = nil
+            presentedTargetID = nil
+            return
+        }
+        let wasKey = panel.isKeyWindow
+        let parent = parentWindow
+        if let previewPanel = panel as? MacImagePreviewPanel {
+            previewPanel.onCancel = nil
+        }
+        parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        self.panel = nil
+        self.parentWindow = nil
+        self.session = nil
+        self.presentedTargetID = nil
+        if restoreParentKey, wasKey, let parent, parent.isVisible {
+            parent.makeKey()
+        }
+    }
+
+    private func installObservers(for parent: NSWindow, onParentClose: @escaping () -> Void) {
+        removeObservers()
+        let nc = NotificationCenter.default
+        let syncNames: [Notification.Name] = [
+            NSWindow.didResizeNotification,
+            NSWindow.didMoveNotification,
+            NSWindow.didEnterFullScreenNotification,
+            NSWindow.didExitFullScreenNotification,
+        ]
+        for name in syncNames {
+            observers.append(nc.addObserver(forName: name, object: parent, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncFrame() }
+            })
+        }
+        observers.append(nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: parent, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, let panel = self.panel, panel.isVisible,
+                          let parent = self.parentWindow, parent.attachedSheet == nil else { return }
+                    panel.makeKey()
+                    panel.makeFirstResponder(nil)
+                }
+            }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: parent, queue: .main) { _ in
+            MainActor.assumeIsolated { onParentClose() }
+        })
+    }
+
+    private func removeObservers() {
+        let nc = NotificationCenter.default
+        for token in observers { nc.removeObserver(token) }
+        observers.removeAll()
+    }
+}
+
+/// Bridges a SwiftUI `ImagePreviewTarget?` binding to `MacImagePreviewOverlayController`, anchored to
+/// the exact `NSWindow` hosting the view that opened the preview.
+private struct MacImagePreviewPresenter: NSViewRepresentable {
+    @Binding var target: ImagePreviewTarget?
+    let images: [PreviewImage]
+    let store: AttachmentImageStore?
+
+    @MainActor
+    final class Coordinator {
+        let controller = MacImagePreviewOverlayController()
+        weak var anchorView: AnchorView?
+        var target: ImagePreviewTarget?
+        var images: [PreviewImage] = []
+        var store: AttachmentImageStore?
+        var clearTarget: () -> Void = {}
+        var isDismantled = false
+        private var syncScheduled = false
+
+        func scheduleSync() {
+            guard !isDismantled, !syncScheduled else { return }
+            syncScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.syncScheduled = false
+                guard !self.isDismantled else { return }
+                self.reconcile()
+            }
+        }
+
+        func reconcile() {
+            guard let target else {
+                controller.dismiss()
+                return
+            }
+            let hostWindow = anchorView?.window ?? NSApp.keyWindow ?? NSApp.mainWindow
+                ?? NSApp.orderedWindows.first { $0.isVisible && $0.sheetParent == nil }
+            guard let hostWindow else { return }
+            controller.present(
+                targetID: target.id,
+                startIndex: target.index,
+                images: images,
+                store: store,
+                over: hostWindow,
+                onDismiss: { [weak self] in self?.clearTarget() }
+            )
+        }
+    }
+
+    final class AnchorView: NSView {
+        var onWindowAvailable: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { onWindowAvailable?() }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        context.coordinator.anchorView = view
+        return view
+    }
+
+    func updateNSView(_ view: AnchorView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.anchorView = view
+        coordinator.target = target
+        coordinator.images = images
+        coordinator.store = store
+        coordinator.clearTarget = { self.target = nil }
+        view.onWindowAvailable = { [weak coordinator] in
+            coordinator?.scheduleSync()
+        }
+        coordinator.scheduleSync()
+    }
+
+    static func dismantleNSView(_ view: AnchorView, coordinator: Coordinator) {
+        view.onWindowAvailable = nil
+        coordinator.isDismantled = true
+        coordinator.controller.dismiss()
+    }
 }
 
 private extension View {
@@ -1037,36 +1385,6 @@ private extension View {
     func controlDisc<S: InsettableShape>(_ shape: S) -> some View {
         background(.black.opacity(0.55), in: shape)
             .overlay(shape.strokeBorder(.white.opacity(0.25), lineWidth: 1))
-    }
-}
-
-/// Opens the preview over the whole of the window it belongs to, edge to edge, as the web's lightbox
-/// covers its page, rather than at the sheet's 720×560 minimum, which left a wide screenshot unreadably
-/// small. A sheet hangs from under the title bar and toolbar, so the room it can take is the window's
-/// content layout rect, not its frame. A sheet reads its ideal size only at its first layout, so the
-/// parent window is read as it is built.
-private struct FillParentWindowSizing: ViewModifier {
-    @State private var parent: CGSize = (NSApp.keyWindow ?? NSApp.mainWindow
-        ?? NSApp.orderedWindows.first { $0.isVisible && $0.sheetParent == nil })?.contentLayoutRect.size ?? .zero
-
-    func body(content: Content) -> some View {
-        let known = parent != .zero
-        // A window smaller than the old minimum still gets a sheet that fits inside it.
-        let minWidth = known ? min(720, parent.width) : 720
-        let minHeight = known ? min(560, parent.height) : 560
-        return Group {
-            if #available(macOS 15.0, *) {
-                content
-                    .frame(minWidth: minWidth, idealWidth: known ? parent.width : nil, maxWidth: .infinity,
-                           minHeight: minHeight, idealHeight: known ? parent.height : nil, maxHeight: .infinity)
-                    .presentationSizing(.fitted)
-            } else {
-                // macOS 14 has no fitted sizing: the sheet opens at its minimum, so that is the window's size.
-                content
-                    .frame(minWidth: known ? parent.width : 720, maxWidth: .infinity,
-                           minHeight: known ? parent.height : 560, maxHeight: .infinity)
-            }
-        }
     }
 }
 #endif

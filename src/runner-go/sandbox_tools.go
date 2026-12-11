@@ -138,18 +138,38 @@ const mountDisclosure = "Untrusted root code in the sandbox can change the workt
 	"the runner without a human step (outside the denied paths above). It may be committed by the turn-end auto-commit " +
 	"and land. It may run on the user's machine. Secrets in the worktree, such as .env, are readable by it, and since " +
 	"the sandbox reaches the public internet, it can send them anywhere. What it writes is also read by the session's " +
-	"agent, so it can carry instructions meant to steer the agent. The mount is slower than the sandbox's own disk: " +
-	"every created file and every MiB written waits for the runner (5,000 small files take minutes; a 500 MB write takes " +
-	"25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file generation and large writes belong in " +
-	"the sandbox's local directories, whose contents never reach the worktree."
+	"agent, so it can carry instructions meant to steer the agent. The mount is slower than the sandbox's own disk: a " +
+	"change is answered once the sandbox has queued it and reaches the runner behind it, a command's exit waits until " +
+	"its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes about twice as long as on " +
+	"the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file generation and large " +
+	"writes belong in the sandbox's local directories, whose contents never reach the worktree."
 const mountAdvice = "Use the mount to read code, to edit a modest number of files, and to build with caches and outputs on the sandbox's " +
 	"volume. Send bulk file generation and large writes to the sandbox's local directories (/work, $HOME, $TMPDIR, or a " +
 	"directory named in mountLocal): nothing written there reaches the worktree, so copy out what the session needs. A " +
 	"binary on the mount cannot run."
 
-const mountSpeed = "In the lab, creating a file took about 50 ms at the Cloud latency and 80 ms at the Mac latency. " +
-	"Creating 5,000 small files took about 4 to 10 minutes. Writing took about 47 ms and 75 ms per MiB, respectively. " +
-	"A first read waits for the bytes over the relay, a few tenths of a second for a package of source files. Later reads can use the cache."
+const mountSpeed = "In the lab, through the relay, from one process: creating 5,000 small files took about 2.3 s against 0.4 s on the sandbox's disk, " +
+	"and deleting them 0.7 s against 0.1 s. On production, through the relay to a self-hosted runner, writing 100 MiB with fsync " +
+	"took about 16 s against 2.4 s. On production, a file just written was re-read at 470 MB/s or more. " +
+	"In the lab, on the direct path a Cloud runner can use, a request took under 0.5 ms " +
+	"instead of about 13 ms on the relay, and a 100 MiB write about 0.6 s. A first read waits for the bytes. Later reads can use the cache."
+
+const mountDirect = "Where the deployment turns it on, a Cloud runner carries the mount straight to the sandbox over TLS, proved with the mount's own key; " +
+	"runners on users' machines always use the relay. If the direct connection drops, the mount falls back to the relay within about 5 s " +
+	"without failing the running command, and tries direct again later."
+
+const mountWriteBehind = "Changes are written behind: the sandbox answers a create, write, rename or delete once it has queued the change " +
+	"(up to 2,000 changes or 64 MiB, then the next waits), refuses at once what it can tell the runner would refuse, and sends the rest in order. " +
+	"A process sees its own changes at once. fsync does not wait for the runner under gVisor. " +
+	"The mounting session's bg_run and orbit sandbox exec report a command's exit only once every change it made is on the runner. " +
+	"A change the runner refused after the call returned (a read-only path such as .claude/, no space left, a cap, a mode that became read-only) is named in the command's output, path and reason; the exit code stays the command's. " +
+	"If the mount ended first, the changes not applied are named, and a command that succeeded exits 255. " +
+	"If the sandbox could not be reached to say which, the output says some may be missing, a command that succeeded exits 255, and a notice in the session names them once it can be reached. " +
+	"sandbox_unmount waits up to 15 s for queued changes and names any it could not apply. The turn-end commit waits up to 30 s for them. A read-only mount writes nothing."
+
+const mountGit = "The worktree's own .git is a read-only, filtered view: HEAD, the index, refs and objects, and a config without credentials, includes or program-running keys; " +
+	"no hooks. git status, git diff and git log work in the sandbox, and any git command that changes the repository fails with \"Read-only file system\". " +
+	"Commit on the runner. Every other .git and any repository nested in the worktree are hidden."
 
 const mountLocalAdvice = "Local directories use the sandbox's disk at its speed. " +
 	"The runner and the turn-end commit never see their contents. They persist across stops and wakes and are lost when the sandbox is deleted. " +
@@ -160,17 +180,17 @@ const mountAvailability = "By the owner's decision, mounts from a Mac are not su
 const mountIgnoredAdvice = "Ignored files are visible by default. Use the per-mount exclude list to hide them. " +
 	"Keep dependency and build directories on the sandbox volume."
 
-const mountFreshness = "With a healthy relay, watched changes are visible within 2 s on Linux. " +
+const mountFreshness = "With a healthy link, watched changes are visible within 2 s on Linux. " +
 	"Unwatched directories and subtrees being rescanned are read from the runner. " +
 	"A background sweep runs every 2 minutes to pick up writes through a hard link outside the watched tree or a shared mapping. " +
 	"Changes that leave size and timestamps unchanged are visible only after a later detectable change. " +
 	"Before starting a command, the mounting session's bg_run and orbit sandbox exec wait up to 3 s for watched changes to be visible. " +
 	"If that barrier cannot confirm freshness, the command starts with a note. " +
-	"When the relay stalls and the daemon's view passes its 750 ms freshness limit, requests that need fresh runner data wait. " +
+	"When the link stalls and the daemon's view passes its 750 ms freshness limit, requests that need fresh runner data wait. " +
 	"The daemon gives up on reattach after 60 s and returns EIO. GETATTR on the mount root can use older cached attributes so new sandbox processes can still start."
 
 const mountDescription = mountAvailability + " What this exposes. " + mountDisclosure + " " + mountAdvice + "\n\n" +
-	mountSpeed + " " + mountLocalAdvice + "\n\n" + mountIgnoredAdvice + " " + mountFreshness
+	mountSpeed + " " + mountDirect + " " + mountLocalAdvice + "\n\n" + mountWriteBehind + "\n\n" + mountGit + " " + mountIgnoredAdvice + " " + mountFreshness
 
 func mountModeProperty() map[string]any {
 	return map[string]any{"type": "string", "enum": []string{mountRW, mountRO}, "description": "Mount this session's worktree at /mnt/worktree. " + mountDescription}
@@ -299,7 +319,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"inputSchema": obj(map[string]any{"id": idProp, "readOnly": map[string]any{"type": "boolean"}, "exclude": excludes, "local": locals}, "id"),
 		},
 		{
-			"name": "sandbox_unmount", "description": "Unmount the worktree from this sandbox. Any session of the account or its owner may end the mount.",
+			"name": "sandbox_unmount", "description": "Unmount the worktree from this sandbox. Any session of the account or its owner may end the mount. It first waits up to 15 s for changes the sandbox still holds to reach the worktree, and its result names any that did not.",
 			"inputSchema": obj(map[string]any{"id": idProp}, "id"),
 		},
 		{

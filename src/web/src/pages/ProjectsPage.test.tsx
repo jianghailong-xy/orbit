@@ -194,10 +194,10 @@ const headerKeys = (projectUuid: string) => {
     // Ahead of the panorama because that is where the card sits: beside the blockers, above the
     // command centre, since both answer "what is standing in this project's way".
     ['project', id, 'open-items'],
-    // The candidate waiting to be merged into main, read by the confirmation card that sits in the
-    // same place (§3.6). Its card also reads the open items and the document — both under keys the
-    // page already holds, so it adds exactly this one entry.
+    // Legacy promotion read registered by ProjectOpenItems alongside the active Agent-First
+    // landing candidate slot (which takes over <ProjectPageBlock name="promotion">).
     ['project', id, 'promotion'],
+    ['project-landings', id, 'active'],
     ['project', id, 'panorama'],
     // Shared by the overview's manual-start summary and the Run queue; still one cache entry.
     ['project', id, 'panorama', 'ready', 5],

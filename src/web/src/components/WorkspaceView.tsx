@@ -232,7 +232,6 @@ import {
   listShowsProjects,
   projectSessionsButtonActive,
   sessionProjectListing,
-  sourceLandingLabel,
   type ProjectRowPause,
   type ProjectStateAction,
   type SessionProjectRow,
@@ -484,6 +483,8 @@ import {
 import { taskMoveSignal, useCrossingDecisionCards } from './CrossingDecisionCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
 import { answeredItemKey, answersHandedOver } from '../lib/ownerAnswer';
+import { StartConfirmationCtx } from './ProjectStartedCard';
+import { startConfirmationHandedOver } from '../lib/projectStarted';
 import {
   ItemAsCard,
   exceptionCardRows,
@@ -502,10 +503,16 @@ import {
   promotionRecordMoment,
 } from './ProjectPromotionCard';
 import { ProjectMergeStrip } from './ProjectMergeStrip';
+import { InlineLandingCard } from './InlineLandingCard';
+import {
+  activeLandingsPollInterval,
+  isActiveCandidateClaimed,
+  isCandidateTerminal,
+  mountedLandingCandidateIds,
+  projectActiveLandingsQuery,
+} from '../lib/landingPolicy';
 import { isLandingSessionDetail } from '../lib/landingSession';
-import { Glyph } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
-import { LandingFixAgainLine } from './LandingFixCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
@@ -629,7 +636,6 @@ import {
 } from '../lib/sessionPermissionMode';
 import { usePermissionModeChangeHistory } from '../lib/permissionModeChangeHistory';
 import type {
-  SessionSourceLanding,
   SessionTurnIntent,
   SessionTurnPlacement,
   WatchView,
@@ -6216,12 +6222,14 @@ export function WorkspaceView({
     setOffTop(top > 0);
     // Near the top with older history still on the server → pull in the next page.
     if (top < LOAD_OLDER_AT) loadOlder();
-    const topInset = parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
-    const topY = el.getBoundingClientRect().top + topInset;
+    const topY = el.getBoundingClientRect().top;
     setOpenItemsAbove(
-      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
+      [
+        ...Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]')),
+        ...Array.from(el.querySelectorAll<HTMLElement>('[data-owner-item-id]')),
+      ]
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
-        .map((card) => card.getAttribute('data-open-item') ?? card.id)
+        .map((card) => card.getAttribute('data-open-item') ?? card.getAttribute('data-owner-item-id') ?? card.id)
         .join(' '),
     );
     // A turn the control plane queued is scanned too — it is where the answer under it starts — but
@@ -6711,6 +6719,53 @@ export function WorkspaceView({
     refetchInterval: streamPoll(20_000),
   });
 
+  // Live Agent-First Landing candidate for Coordinator chat: used for the unanchored live tail
+  // fallback when a candidate was submitted via CLI/REST or lives >30 turns up in unloaded
+  // scrollback, and deduplicated against candidate IDs (and catchUpFromId ancestors) claimed by
+  // mounted `landing_submit_candidate` tool calls.
+  const coordinatedActiveLandings = useQuery({
+    ...projectActiveLandingsQuery(coordinatedProjectId ?? ''),
+    enabled: Boolean(coordinatedProjectId) && !selectedTrashed,
+    refetchIntervalInBackground: false,
+    refetchInterval: (q) => activeLandingsPollInterval(
+      (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId)?.integration,
+      q.state.data,
+    ),
+  });
+  const [claimedLineageIds, setClaimedLineageIds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    setClaimedLineageIds(new Set());
+  }, [selectedId]);
+  const handleClaimLandingCandidate = useCallback((candidateId: string) => {
+    setClaimedLineageIds((prev) => (prev.has(candidateId) ? prev : new Set([...prev, candidateId])));
+  }, []);
+  const mountedCandidateIds = useMemo(
+    () => mountedLandingCandidateIds(transcriptEvents),
+    [transcriptEvents],
+  );
+  const liveActiveCandidate = useMemo(() => {
+    if (!coordinatedProjectId || selectedTrashed) return null;
+    const fromActive = (coordinatedActiveLandings.data?.candidates ?? []).find(
+      (candidate) => !isCandidateTerminal(candidate.state),
+    );
+    if (fromActive) return fromActive;
+    const awaiting = openItems.data?.awaitingLandingCandidate ?? null;
+    return awaiting && !isCandidateTerminal(awaiting.state) ? awaiting : null;
+  }, [
+    coordinatedProjectId,
+    selectedTrashed,
+    coordinatedActiveLandings.data,
+    openItems.data?.awaitingLandingCandidate,
+  ]);
+  const unanchoredLiveCandidate = useMemo(() => {
+    if (!liveActiveCandidate) return null;
+    return isActiveCandidateClaimed(liveActiveCandidate, mountedCandidateIds, claimedLineageIds)
+      ? null
+      : liveActiveCandidate;
+  }, [liveActiveCandidate, mountedCandidateIds, claimedLineageIds]);
+  const coordinatedHasSealedLandingPolicy =
+    coordinatedActiveLandings.data?.landingPolicy?.confirmedAt != null;
+
   // Which of those rows the pinned strip lists: the ones the evidence card below is drawn for, by
   // the card's own filter over the same read, the project this session coordinates and this
   // session itself (a dispatched task's card names the one conversation it is drawn in). The strip
@@ -6791,6 +6846,28 @@ export function WorkspaceView({
   // §4), so a new coordinator starts clean rather than with the project's whole history at its head.
   // Open items take no part in this — an open question asked before it still needs an answer.
   const conversationCreatedAt = selectedSession?.createdAt ?? null;
+  // When a `CONFIRMATION` project-start turn is present in this conversation (echoed or queued),
+  // its `ProjectStartedCard` folds in the confirmed criteria itself, so we don't draw a second
+  // `Decision recorded` start receipt beside it. Later re-confirmations (`startedWith == null`)
+  // and conversations without that start turn still draw `AcceptanceConfirmationReceipt`.
+  const startHandedOver = useMemo(
+    () =>
+      coordinatedProjectId
+        ? startConfirmationHandedOver(
+            transcriptEvents,
+            selectedTrashed ? [] : queuedTailEvents.map(({ turn }) => turn),
+            coordinatedProjectId,
+          )
+        : false,
+    [coordinatedProjectId, transcriptEvents, queuedTailEvents, selectedTrashed],
+  );
+  const startConfirmation = useMemo(() => {
+    const confirmation = acceptanceConfirmation.data?.confirmation;
+    return coordinatedProjectId && confirmation?.startedWith
+      ? { projectId: coordinatedProjectId, confirmation }
+      : null;
+  }, [coordinatedProjectId, acceptanceConfirmation.data]);
+
   // The decisions this conversation has recorded, drawn into the transcript at the moment each was
   // made (`EvidenceDecisionReceipt`, `CriteriaDecisionReceipt`, `OwnerDecisionReceipt`,
   // `AcceptanceConfirmationReceipt`). Memoized because `Transcript` is: a fresh array on every
@@ -6860,6 +6937,7 @@ export function WorkspaceView({
       // the window rather than at the bottom of it.
       ...[acceptanceConfirmation.data?.confirmation].flatMap((confirmation) => {
         if (!confirmation) return [];
+        if (confirmation.startedWith && startHandedOver) return [];
         const anchor = decisionReceiptAnchor(transcriptEvents, confirmation.confirmedAt, conversationCreatedAt);
         return anchor === null
           ? []
@@ -6903,6 +6981,7 @@ export function WorkspaceView({
       pendingDecisions.data,
       ownerConfirmation.data,
       selectedId,
+      startHandedOver,
       transcriptEvents,
     ],
   );
@@ -7019,9 +7098,16 @@ export function WorkspaceView({
   const ownerExceptionRows = useMemo(
     () =>
       coordinatedProjectId
-        ? exceptionCardRows(openItems.data, transcriptEvents)
-          .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
-          .map(({ row }) => row)
+        ? [
+            ...exceptionCardRows(openItems.data, transcriptEvents)
+              .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
+              .map(({ row }) => row),
+            // Synthesized Agent-First `AWAITING_OWNER` landing candidate rows from `openItems.needsYou`,
+            // wired to DecisionRail so pressing Review/Approve scrolls straight to `[data-owner-item-id]`.
+            ...(openItems.data?.needsYou ?? []).filter(
+              (row) => row.kind === 'PROMOTION_APPROVAL' && Boolean(row.landingCandidateId) && !row.outcome,
+            ),
+          ]
         : [],
     [coordinatedProjectId, openItems.data, transcriptEvents],
   );
@@ -7377,10 +7463,7 @@ export function WorkspaceView({
     setWaitingReveal(null);
     atBottomRef.current = false;
     setAtBottom(false);
-    holdLanding(
-      card,
-      (view, box, scroller) => box.top - view.top - (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0) - WAITING_CARD_GAP,
-    );
+    holdLanding(card, (view, box) => box.top - view.top - WAITING_CARD_GAP);
     keepLanding();
   }, [waitingReveal, selectedId, seeding, eventsSessionId, transcriptEvents, transcriptInserts, approvals, holdLanding, keepLanding]);
   // A request to open at a waiting card that never found one lapses rather than standing.
@@ -12102,15 +12185,6 @@ export function WorkspaceView({
     : handingOver
       ? COORDINATOR_HANDOFF_COPY.badgeHandingOver
       : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName);
-  // The landing this conversation's work fed (§2.9 LS1's derived field), for the label at the
-  // session's bottom, and the label itself — one read of one helper, so the words and the ink are
-  // not decided twice.
-  const selectedSourceLanding = (selectedSession as { sourceLanding?: SessionSourceLanding | null } | null)
-    ?.sourceLanding ?? null;
-  const sourceLandingLabelView = sourceLandingLabel(selectedSourceLanding);
-  const sourceLanding = sourceLandingLabelView && selectedSourceLanding
-    ? { ...sourceLandingLabelView, id: selectedSourceLanding.landingSessionId }
-    : null;
   // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
   const selectedAgentToolsStatus = agentToolsMenuStatus(
     detailForSelected?.agentTools,
@@ -12333,7 +12407,9 @@ export function WorkspaceView({
       )}
       <ProjectMergeStrip key={`merge:${projectId}`} projectId={projectId}
         onOpenCoordinator={pageCoordinator ? () => navigateWithPaneSlide('push', () =>
-          navigate(sessionPath(pageCoordinator.id), { state: stampFromList() })) : null} />
+          navigate(sessionPath(pageCoordinator.id), { state: stampFromList() })) : null}
+        onOpenSession={(sid) => navigateWithPaneSlide('push', () =>
+          navigate(sessionPath(sid), { state: stampFromList() }))} />
       <ProjectStaleDoneRow view={pageOpenItemsQ.data} />
       <ProjectDoneDeclineRow items={pageOpenItemsQ.data} />
     </>
@@ -12643,12 +12719,12 @@ export function WorkspaceView({
             }
           : null
       }
-      // The exception cards the owner presses, with how long each has been theirs and which
-      // side of the reader it sits on now: unlike a question, one can be above.
+      // The exception cards the owner presses (plus AWAITING_OWNER landing candidates), with how
+      // long each has been theirs and which side of the reader it sits on now.
       needsYou={ownerExceptionRows.map((row) => ({
         row,
         need: selectedSession?.ownerItems?.find((item: any) => item.itemId === row.itemId)?.need
-          ?? null,
+          ?? (row.kind === 'PROMOTION_APPROVAL' && row.landingCandidateId ? row.title : null),
         ageSeconds: (() => {
           const at = Date.parse(row.escalatedAt ?? row.waitingSince);
           return Number.isFinite(at)
@@ -13525,6 +13601,7 @@ export function WorkspaceView({
                 linkStateWord={orbitLinkStateWord}
                 linkRefreshKey={sessionDetailQ.dataUpdatedAt}
                 answeredQuestions={answeredQuestions}
+                startConfirmation={startConfirmation}
                 wikiChat={wikiChatCards}
                 subagentWaiting={subagentWaiting}
                 subagentRuns={subagentRuns}
@@ -13532,6 +13609,8 @@ export function WorkspaceView({
                 onStopSubagent={onStopSubagent}
                 jobQueuedWakes={jobQueuedWakes}
                 jobWhere={shownWorkspaceName ?? null}
+                projectId={coordinatedProjectId ?? selectedSession?.projectMembership?.projectId ?? null}
+                onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
               </ResolutionTurnsCtx.Provider>
               </TurnStatusFootCtx.Provider>
@@ -13578,7 +13657,24 @@ export function WorkspaceView({
                   the card itself (`blockedPromotionCard` above) — rather than kept here under
                   everything that came afterwards. Keyed apart from its siblings for the reason the
                   evidence card's note gives below. */}
-              {selected && selectedId && !selectedTrashed && (
+              {/* Unanchored live Agent-First Landing candidate tail fallback: renders a single
+                  InlineLandingCard above the composer when the project's active candidate is not
+                  claimed by any mounted `landing_submit_candidate` tool call (CLI/REST submission
+                  or >30 turns up in unloaded scrollback). Zero duplication when already mounted. */}
+              {selected && selectedId && !selectedTrashed && coordinatedProjectId && unanchoredLiveCandidate && (
+                <div
+                  key={`live-landing:${selectedId}:${unanchoredLiveCandidate.id}`}
+                  data-unanchored-landing-tail={unanchoredLiveCandidate.id}
+                >
+                  <InlineLandingCard
+                    projectId={coordinatedProjectId}
+                    candidateId={unanchoredLiveCandidate.id}
+                    initialCandidate={unanchoredLiveCandidate}
+                    onOpenSession={(sid) => navigate(sessionPath(sid))}
+                  />
+                </div>
+              )}
+              {selected && selectedId && !selectedTrashed && !coordinatedHasSealedLandingPolicy && !liveActiveCandidate && (
                 <ProjectPromotion
                   key={`promotion:${selectedId}`}
                   projectId={coordinatedProjectId}
@@ -13669,25 +13765,6 @@ export function WorkspaceView({
                   waitingKind={selectedSession?.waitingKind ?? null}
                 />
               )}
-              {selected && !selectedTrashed && sourceLanding ? (() => {
-                const chip = (
-                  <div className="session-source-landing">
-                    <span className={`session-source-landing-chip is-${sourceLanding.tone}`}>
-                      {/* The ring the board draws on the pill (06 e): work in hand, the same mark the
-                          landing rows carry — and the words beside it say the same thing without it. */}
-                      {sourceLanding.tone === 'run'
-                        ? <Glyph shape="spinner" color="currentColor" size={11} />
-                        : null}
-                      {sourceLanding.text}
-                    </span>
-                  </div>
-                );
-                // A fix this session made to its own failed landing, landing again (revision 42, web a ③): the
-                // landing's own record says which commit; only while that attempt is in hand.
-                return sourceLanding.tone === 'run'
-                  ? <LandingFixAgainLine landingSessionId={sourceLanding.id} sessionId={selected.id} fallback={chip} />
-                  : chip;
-              })() : null}
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
@@ -13785,6 +13862,7 @@ export function WorkspaceView({
                 </div>
               ))}
               <AnsweredQuestionsCtx.Provider value={answeredQuestions}>
+              <StartConfirmationCtx.Provider value={startConfirmation}>
               {!selectedTrashed && queuedTailEvents.map(({ turn: q, event }) => {
                 // Each row is drawn from the event its echo will be, by the transcript's own dispatch
                 // (QueuedUserTurn): the card the transcript draws once a runner takes it, or the bubble
@@ -13821,6 +13899,7 @@ export function WorkspaceView({
                   />
                 );
               })}
+              </StartConfirmationCtx.Provider>
               </AnsweredQuestionsCtx.Provider>
               {placeholder === 'waiting' && <div className="chat-note">Waiting for the workspace…</div>}
               {selected &&

@@ -48,6 +48,7 @@ struct RunnerControlPane: View {
     var onOpenMachinePage: ((String) -> Void)? = nil
 
     @State private var enrollName: String
+    @State private var proxyEnabled: Bool
     @State private var proxyURL: String
     @State private var noProxy: String
     @State private var bypassOrbitServer: Bool
@@ -60,19 +61,33 @@ struct RunnerControlPane: View {
         self.accountEmail = accountEmail
         self.onOpenMachinePage = onOpenMachinePage
         _enrollName = State(initialValue: control.defaultRunnerName)
+        _proxyEnabled = State(initialValue: control.proxyConfig.isEnabled)
         _proxyURL = State(initialValue: control.proxyConfig.url)
         _noProxy = State(initialValue: control.proxyConfig.noProxy)
         _bypassOrbitServer = State(initialValue: control.proxyConfig.bypassOrbitServer)
     }
 
     private var draftProxy: RunnerProxyConfig {
-        RunnerProxyConfig(url: proxyURL, noProxy: noProxy, bypassOrbitServer: bypassOrbitServer)
+        guard proxyEnabled else { return .disabled }
+        return RunnerProxyConfig(url: proxyURL, noProxy: noProxy, bypassOrbitServer: bypassOrbitServer)
     }
 
     private var proxyDirty: Bool {
-        draftProxy.trimmedURL != control.proxyConfig.trimmedURL
+        if !proxyEnabled {
+            return control.proxyConfig.isEnabled
+        }
+        return !control.proxyConfig.isEnabled
+            || draftProxy.trimmedURL != control.proxyConfig.trimmedURL
             || draftProxy.trimmedNoProxy != control.proxyConfig.trimmedNoProxy
             || draftProxy.bypassOrbitServer != control.proxyConfig.bypassOrbitServer
+    }
+
+    private var canSaveProxy: Bool {
+        guard !control.isBusy, proxyDirty else { return false }
+        if proxyEnabled {
+            return !proxyURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return true
     }
 
     var body: some View {
@@ -91,6 +106,7 @@ struct RunnerControlPane: View {
         .onChange(of: control.proxyConfig) { _, _ in
             syncDraftFromControl()
         }
+        .onChange(of: proxyEnabled) { _, _ in control.clearProxyError() }
         .onChange(of: proxyURL) { _, _ in control.clearProxyError() }
         .onChange(of: noProxy) { _, _ in control.clearProxyError() }
         .onChange(of: bypassOrbitServer) { _, _ in control.clearProxyError() }
@@ -106,12 +122,14 @@ struct RunnerControlPane: View {
     }
 
     private func syncDraftFromControl() {
+        proxyEnabled = control.proxyConfig.isEnabled
         proxyURL = control.proxyConfig.url
         noProxy = control.proxyConfig.noProxy
         bypassOrbitServer = control.proxyConfig.bypassOrbitServer
     }
 
     private func applySystemProxy(_ detected: RunnerProxyConfig) {
+        proxyEnabled = true
         proxyURL = detected.url
         noProxy = detected.noProxy
         bypassOrbitServer = detected.bypassOrbitServer
@@ -271,10 +289,11 @@ struct RunnerControlPane: View {
 
     private func proxySection(forConnect: Bool) -> some View {
         let host = control.orbitServerHost ?? "this Orbit server"
+        let showActionBar = !forConnect && (proxyEnabled || proxyDirty || control.savingProxy)
         return SettingsMacSection(
-            title: forConnect ? "Network proxy (optional)" : "Network proxy",
+            title: "Network proxy",
             note: "Baked into ~/Library/LaunchAgents/com.orbit.runner.plist so the runner and coding CLIs (Claude, Codex, Cursor, etc.) inherit it.",
-            action: systemProxy.map { detected in
+            action: (proxyEnabled ? systemProxy : nil).map { detected in
                 AnyView(
                     Button("Use macOS Proxy") { applySystemProxy(detected) }
                         .buttonStyle(MacWebButtonStyle(small: true))
@@ -284,39 +303,49 @@ struct RunnerControlPane: View {
         ) {
             SettingsMacCard {
                 SettingsMacRow(
-                    title: "Proxy URL",
-                    description: "HTTP, HTTPS, or SOCKS5 proxy address. Leave blank to disable.",
+                    title: "Use a proxy",
+                    description: "Route the runner and coding CLIs through an HTTP, HTTPS, or SOCKS5 proxy.",
                     first: true
                 ) {
-                    TextField("http://127.0.0.1:7890", text: $proxyURL)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.orbitInlineCode)
-                        .frame(width: 280)
+                    SettingsMacSwitch(label: "Use a proxy", isOn: $proxyEnabled)
                         .disabled(control.isBusy)
-                        .onSubmit {
-                            if !forConnect, proxyDirty {
-                                Task { await control.saveProxy(draftProxy) }
+                }
+
+                if proxyEnabled {
+                    SettingsMacRow(
+                        title: "Proxy URL",
+                        description: "HTTP, HTTPS, or SOCKS5 proxy address."
+                    ) {
+                        TextField("http://127.0.0.1:7890", text: $proxyURL)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.orbitInlineCode)
+                            .frame(width: 280)
+                            .disabled(control.isBusy)
+                            .onSubmit {
+                                if !forConnect, canSaveProxy {
+                                    Task { await control.saveProxy(draftProxy) }
+                                }
                             }
-                        }
-                }
+                    }
 
-                SettingsMacRow(
-                    title: "No proxy",
-                    description: "Optional comma-separated hosts, domains, or CIDRs that bypass the proxy."
-                ) {
-                    TextField("*.corp.local, 10.0.0.0/8", text: $noProxy)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.orbitInlineCode)
-                        .frame(width: 280)
-                        .disabled(control.isBusy)
-                }
+                    SettingsMacRow(
+                        title: "No proxy",
+                        description: "Optional comma-separated hosts, domains, or CIDRs that bypass the proxy."
+                    ) {
+                        TextField("*.corp.local, 10.0.0.0/8", text: $noProxy)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.orbitInlineCode)
+                            .frame(width: 280)
+                            .disabled(control.isBusy)
+                    }
 
-                SettingsMacRow(
-                    title: "Bypass proxy for Orbit server",
-                    description: "Keep runner traffic to \(host) direct (matches orbit register --proxy)."
-                ) {
-                    SettingsMacSwitch(label: "Bypass proxy for Orbit server", isOn: $bypassOrbitServer)
-                        .disabled(control.isBusy)
+                    SettingsMacRow(
+                        title: "Bypass proxy for Orbit server",
+                        description: "Keep runner traffic to \(host) direct (matches orbit register --proxy)."
+                    ) {
+                        SettingsMacSwitch(label: "Bypass proxy for Orbit server", isOn: $bypassOrbitServer)
+                            .disabled(control.isBusy)
+                    }
                 }
 
                 if let error = control.proxyError {
@@ -334,7 +363,7 @@ struct RunnerControlPane: View {
                     }
                 }
 
-                if !forConnect {
+                if showActionBar {
                     HStack(alignment: .center, spacing: 12) {
                         if control.savingProxy {
                             ProgressView().controlSize(.small)
@@ -350,29 +379,19 @@ struct RunnerControlPane: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
-                        if control.proxyConfig.isEnabled || !proxyURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Button("Clear Proxy") {
-                                if control.proxyConfig.isEnabled {
-                                    Task {
-                                        if await control.saveProxy(.disabled) {
-                                            syncDraftFromControl()
-                                        }
-                                    }
-                                } else {
-                                    proxyURL = ""
-                                    noProxy = ""
-                                    bypassOrbitServer = true
-                                    control.clearProxyError()
-                                }
+                        if proxyDirty {
+                            Button("Cancel") {
+                                syncDraftFromControl()
+                                control.clearProxyError()
                             }
-                            .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
+                            .buttonStyle(MacWebButtonStyle(small: true))
                             .disabled(control.isBusy)
                         }
                         Button(control.status.loaded ? "Save & Restart" : "Save") {
                             Task { await control.saveProxy(draftProxy) }
                         }
                         .buttonStyle(MacWebButtonStyle(kind: .primary, small: true))
-                        .disabled(control.isBusy || !proxyDirty)
+                        .disabled(!canSaveProxy)
                     }
                     .padding(.vertical, 12)
                     .overlay(alignment: .top) {
@@ -447,7 +466,7 @@ struct RunnerControlPane: View {
                 ) {
                     Button {
                         let target = trimmedName.isEmpty ? control.defaultRunnerName : trimmedName
-                        let proxyToUse = draftProxy.isEnabled ? draftProxy : nil
+                        let proxyToUse: RunnerProxyConfig? = proxyEnabled ? draftProxy : nil
                         Task { await control.enroll(name: target, proxy: proxyToUse) }
                     } label: {
                         HStack(spacing: 6) {

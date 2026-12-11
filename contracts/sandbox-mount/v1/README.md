@@ -47,6 +47,14 @@ that has not. Six vectors were added (`request-bulkwrite`, `reply-bulkwrite`, `r
 `reply-bulkunlink`, and the protocol errors `malformed-bulk-empty` and `malformed-bulkwrite-file`); the
 `unknown-op-link` vector moved from op 20 to op 22. Every other layout is byte-identical.
 
+**Amendment 2026-12-10 (task 35CJrLKtALjXqVbwV5PHb): a reattach announces the features too.**
+No layout changes. `ctl mount-attach`, once it has reached the daemon and before it relays a message, sends the
+control message `attached`, `{"id", "features"}`, the features as `mounted` names them. The apiserver passes it on as
+it passes `mounted`, with `direct: true` when it offers the direct path (§11). A runner takes the features and the
+offer from it as from `mounted`; what makes a reattached mount ready is still the handshake. Before this, a mount
+whose first relay was lost during the tree load, before `mounted`, ran for its life with neither: on the relay, a
+round trip per WRITE. An older `ctl` sends no `attached`, and an older apiserver or runner ignores it.
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:

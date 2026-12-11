@@ -817,7 +817,7 @@ struct ConsoleView: View {
                 .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
                               store: registry.attachments)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                DelayedConsoleProgressView()
             }
         }
         // Only hydrate the cached model so the transcript renders warm. The live SSE stream is owned
@@ -1438,12 +1438,15 @@ struct TranscriptView: View {
     /// The bar was tapped open; the reader's next drag folds the band again.
     var bandOpened: Binding<Bool> = .constant(false)
     /// macOS: the "state · lifecycle · when" band over the transcript. A session's console heads itself
-    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off; a wiki chat keeps it.
+    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off, as does a wiki chat's
+    /// panel, whose head is the web's (`WikiChatPanel`).
     var showsStatusBar = true
     #if os(macOS)
     /// Where the jump-up pill's state goes: the console's header draws it, as the web's header row does.
     var jumpUp: MacJumpUp? = nil
     #endif
+    /// The wiki chat panel's gutters, the web's `.wk-chat-body` (14 a side), not the session page's 32 and 20.
+    var panelGutters = false
     @State private var reviewSessionID: String?
     /// The settled-items folds the reader opened, by their first card's row id (D1 = A).
     @State private var settledFoldsOpen: Set<String> = []
@@ -1760,6 +1763,9 @@ struct TranscriptView: View {
         // The ended questions this conversation holds: a turn handing one's answer to the coordinator
         // is that question's card — in the transcript and on the queue alike (`OwnerAnswerLineView`).
         .environment(\.answeredQuestions, console.answeredQuestions)
+        // The project's start confirmation: folded into `ProjectStartedCardView` instead of drawing
+        // a duplicate `Decision recorded` start receipt beside it.
+        .environment(\.startConfirmation, console.startConfirmation)
         // The item a record link or a search hit asked for: a long message from another session opens to it.
         .environment(\.revealedItemID, console.revealedItemID)
         // A SubAgent's end turns, joined to their cards by run id: what the agent read, and a queued one's
@@ -2260,7 +2266,8 @@ struct TranscriptView: View {
 
     /// Only the load-earlier spinner and the tail row differ from the chat-flow insets.
     private func rowInsets(_ row: TranscriptRow) -> EdgeInsets {
-        let leading = Self.rowLeading, trailing = Self.rowTrailing
+        let leading = panelGutters ? Self.panelGutter : Self.rowLeading
+        let trailing = panelGutters ? Self.panelGutter : Self.rowTrailing
         switch row {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
         case .bottom:    return EdgeInsets()
@@ -2275,9 +2282,11 @@ struct TranscriptView: View {
     /// (`OrbitTokens.Space.listInset`) already gives 8 of each.
     private static let rowLeading = OrbitTokens.Space.paneGutter + 12 - OrbitTokens.Space.listInset
     private static let rowTrailing = OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset
+    private static let panelGutter = 14 - OrbitTokens.Space.listInset
     #else
     private static let rowLeading: CGFloat = 16
     private static let rowTrailing: CGFloat = 16
+    private static let panelGutter: CGFloat = 16
     #endif
 
     /// Where a transfer card's "Show in Drive" goes: the file in its folder on the Mac's Drive page. The phone
@@ -3583,6 +3592,30 @@ extension TranscriptView {
     init(wikiChat console: ConsoleModel) {
         self.console = console
         self.hidesStickyQuestion = true
+        // The web's chat panel has no state band: its head is the title and its buttons alone.
+        self.showsStatusBar = false
+        self.panelGutters = true
+    }
+}
+
+/// Holds a clean canvas for a brief grace window while a local transcript hydrates off-main
+/// (~5–15 ms on SSD), showing `ProgressView()` only if hydration genuinely stalls.
+private struct DelayedConsoleProgressView: View {
+    @State private var shown = false
+
+    var body: some View {
+        Group {
+            if shown {
+                ProgressView()
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            try? await Task.sleep(for: .milliseconds(150))
+            shown = true
+        }
     }
 }
 

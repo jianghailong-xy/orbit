@@ -13,7 +13,7 @@ const PROVIDERS = [
   { slug: 'deepseek', billing: 'key' },
 ] as const;
 
-const on = (provider: string, model: string, more: { suspect?: boolean } = {}) => ({
+const on = (provider: string, model: string, more: { suspect?: boolean; authUnknown?: boolean } = {}) => ({
   engine: provider === 'deepseek' ? 'claude' : provider, provider, model, effort: null, ...more,
 });
 
@@ -34,6 +34,14 @@ test('a subscription whose account failed to start its last run is left out, as 
   const route = {
     ...on('claude', 'claude-sonnet-5-5'), suspect: true,
     fallbacks: [on('codex', 'gpt-5.5', { suspect: true }), on('codex', 'gpt-5.5-mini'), on('deepseek', 'deepseek-flash')],
+  };
+  assert.deepEqual(subscriptionCandidates(route, PROVIDERS).map((c) => c.model), ['gpt-5.5-mini']);
+});
+
+test('a subscription whose sign-in status is unknown on the runner is left out, as the pick and as a fallback', () => {
+  const route = {
+    ...on('claude', 'claude-sonnet-5-5'), authUnknown: true,
+    fallbacks: [on('codex', 'gpt-5.5', { authUnknown: true }), on('codex', 'gpt-5.5-mini'), on('deepseek', 'deepseek-flash')],
   };
   assert.deepEqual(subscriptionCandidates(route, PROVIDERS).map((c) => c.model), ['gpt-5.5-mini']);
 });

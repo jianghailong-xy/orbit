@@ -49,7 +49,7 @@ import {
   enqueueForDoneTask,
   queueLandingBehindTheWork,
 } from './project-integration-job';
-import { ensureLandingSession } from './landing-session';
+import { ensureLandingSession, openCandidateLanding } from './landing-session';
 import { ProjectOpenItemEscalationService } from './open-item-escalation.service';
 import { configureProjectIntegration } from './project-integration-line';
 import { IntegrationSkipChecked, ProjectOpenItemService } from './project-open-item.service';
@@ -1160,6 +1160,85 @@ test('a source work session reads the newest generation and its subject as sourc
 
     const other = await stack.sessions.get(w.ownerId, w.coordinatorSessionId);
     assert.equal(other.sourceLanding, null, 'a conversation that produced no landing work answers null');
+  } finally {
+    await stack.db.$disconnect();
+  }
+});
+
+test('readSourceLanding excludes Agent-First Landing CANDIDATE jobs and returns null for subject CANDIDATE', { skip, timeout: 180_000 }, async () => {
+  const stack = await connect();
+  try {
+    const w = await world(stack, 'candidate-source-landing');
+    const codebase = await stack.db.projectCodebase.findFirstOrThrow({
+      where: { projectId: w.projectId },
+      select: { id: true, integrationRef: true, upstreamRef: true },
+    });
+    const candidateLanding = await stack.db.$transaction((tx) =>
+      openCandidateLanding(tx, {
+        ownerId: w.ownerId,
+        projectId: w.projectId,
+        codebaseId: codebase.id,
+      }),
+    );
+
+    const candidateJobs: ReadonlyArray<{ kind: 'PREPARE_CANDIDATE' | 'LANDING_STEP_SHELL' | 'LAND_CANDIDATE'; state: string }> = [
+      { kind: 'PREPARE_CANDIDATE', state: 'READY' },
+      { kind: 'LANDING_STEP_SHELL', state: 'RUNNING' },
+      { kind: 'LAND_CANDIDATE', state: 'QUEUED' },
+    ];
+    for (const { kind, state } of candidateJobs) {
+      const jobId = randomUUID();
+      await stack.db.projectIntegrationJob.create({
+        data: {
+          id: jobId,
+          projectId: w.projectId,
+          ownerId: w.ownerId,
+          codebaseId: codebase.id,
+          sessionId: w.coordinatorSessionId,
+          landingId: candidateLanding.id,
+          kind,
+          state,
+          serialKey: `fixture:candidate:${jobId}`,
+          targetRef: codebase.upstreamRef,
+          upstreamRef: codebase.upstreamRef,
+          sourceRef: codebase.integrationRef,
+          idempotencyKey: `fixture:candidate:${jobId}`,
+        },
+      });
+      const detail = await stack.sessions.get(w.ownerId, w.coordinatorSessionId);
+      assert.equal(
+        detail.sourceLanding,
+        null,
+        `${kind} (${state}) linked to a CANDIDATE landing must not populate sourceLanding`,
+      );
+    }
+
+    // Defense-in-depth: even if a non-candidate job kind somehow points to a CANDIDATE subject,
+    // readSourceLanding still returns null.
+    const defensiveJobId = randomUUID();
+    await stack.db.projectIntegrationJob.create({
+      data: {
+        id: defensiveJobId,
+        projectId: w.projectId,
+        ownerId: w.ownerId,
+        codebaseId: codebase.id,
+        sessionId: w.coordinatorSessionId,
+        landingId: candidateLanding.id,
+        kind: 'CHECK_PROMOTION',
+        state: 'RUNNING',
+        serialKey: `fixture:candidate-defense:${defensiveJobId}`,
+        targetRef: codebase.upstreamRef,
+        upstreamRef: codebase.upstreamRef,
+        sourceRef: codebase.integrationRef,
+        idempotencyKey: `fixture:candidate-defense:${defensiveJobId}`,
+      },
+    });
+    const defenseDetail = await stack.sessions.get(w.ownerId, w.coordinatorSessionId);
+    assert.equal(
+      defenseDetail.sourceLanding,
+      null,
+      'a ProjectLanding with subject CANDIDATE must always answer null for sourceLanding',
+    );
   } finally {
     await stack.db.$disconnect();
   }

@@ -621,18 +621,27 @@ final class AppModel {
     /// Test-only: wire an isolated transport and on-disk snapshot store so `OrbitAppTests` can
     /// exercise `persistLaunchSnapshot`, `willTerminateNotification`, `adoptLaunchSnapshot`, and
     /// `loadAgentsThenLand` end-to-end without touching the host's real server or Application Support.
-    func seedLaunchSnapshotForTesting(api: APIClient, store: LaunchSnapshotStore, user: User? = nil) {
+    func seedLaunchSnapshotForTesting(api: APIClient, store: LaunchSnapshotStore,
+                                      transcriptStore: TranscriptPersisting? = nil,
+                                      user: User? = nil) {
         self.api = api
         self.signedIn = true
         self.user = user
         self.agents = AgentsModel(api: api)
         self.openListReader = OpenListReader(api: api)
         self.launchSnapshots = store
+        if let transcriptStore {
+            self.consoleRegistry = ConsoleRegistry(
+                baseURL: URL(string: "https://orbit.test")!,
+                tokenStore: InMemoryTokenStore(),
+                store: transcriptStore
+            )
+        }
     }
 
     func restoreLaunchSnapshotForTesting() async {
-        guard let store = launchSnapshots, let snapshot = await store.loadOffMain() else { return }
-        adoptLaunchSnapshot(snapshot)
+        restoreLaunchSnapshot()
+        await launchSnapshotRestore?.value
     }
 #endif
 
@@ -730,9 +739,15 @@ final class AppModel {
     /// What the next cold launch draws first (`persistLaunchSnapshot` / `restoreLaunchSnapshot`),
     /// scoped to this instance.
     @ObservationIgnored private var launchSnapshots: LaunchSnapshotStore?
-    /// The launch restore's read of that file, off the main thread — held so a switch of instance
-    /// cancels it rather than letting the old instance's snapshot land on the new one's app.
+    /// The launch restore's read of that file, off the main thread on iOS — held so a switch of
+    /// instance cancels it rather than letting the old instance's snapshot land on the new one's app.
     @ObservationIgnored private var launchSnapshotRestore: Task<Void, Never>?
+    /// True while an asynchronous launch-snapshot disk read is in flight, so the workspace and
+    /// detail panes hold a clean canvas instead of flashing `ProgressView()` before the snapshot lands.
+    private(set) var launchSnapshotRestoring = false
+    /// True on macOS during the brief off-main transcript preload between adopting the snapshot's
+    /// sidebar rows and opening its provisional session, preventing a flash of the empty draft pane.
+    private(set) var provisionalSessionPreloading = false
     #if os(macOS)
     /// The local runner this Mac may host. Shared between the menu-bar tray (status + quick
     /// Start/Stop) and the runner-manager window (log + enroll). Created per instance. macOS-only:
@@ -752,6 +767,8 @@ final class AppModel {
     private func configure(_ url: URL) {
         launchSnapshotRestore?.cancel()
         launchSnapshotRestore = nil
+        launchSnapshotRestoring = false
+        provisionalSessionPreloading = false
         shareSnapshotTask?.cancel()
         shareSnapshotTask = nil
         for cell in observedSessionCells.values where cell.session != nil { cell.session = nil }
@@ -1065,7 +1082,23 @@ final class AppModel {
         // Never another server's Google button, not even while this one is asked.
         if url != signInMethodsServer { signInMethods = .passwordOnly }
         signInMethodsServer = url
-        let methods = (try? await APIClient(baseURL: url, tokenStore: tokenStore).signInMethods()) ?? .passwordOnly
+        // A network failure is asked again until it answers: a fresh install's first request often
+        // fails (iOS's network permission prompt, a radio still waking), and asking only once left
+        // the page without Apple and Google for good. The page's `.task` cancels this when it goes.
+        let client = APIClient(baseURL: url, tokenStore: tokenStore)
+        var delay = 1.0
+        var methods = SignInMethods.passwordOnly
+        while true {
+            do {
+                methods = try await client.signInMethods()
+            } catch is URLError {
+                try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled { return }
+                delay = min(delay * 2, 30)
+                continue
+            } catch {}
+            break
+        }
         // The server changed while this one was asked: the answer isn't the page's any more.
         guard ServerURL.normalize(instanceField) == url else { return }
         signInMethods = methods
@@ -4641,15 +4674,22 @@ final class AppModel {
             ?? "Project"
     }
 
-    /// Whether the Mac shell currently hosts a right-hand file preview column beside an active
-    /// conversation (mirrors web `WorkspaceView.tsx` `htmlColumnShown` eligibility).
+    /// Whether the Mac shell currently hosts a right-hand file preview column beside the active
+    /// detail pane (active conversation on `.agents`, or a selected project on `.projects`, matching
+    /// web's `WorkspaceView` + `AppShell` right preview sidebar).
     var macFilePreviewPanelAvailable: Bool {
-        guard selectedSection == .agents,
-              !composingAgentSession,
-              guestSessionID == nil,
-              machineDraftRunnerID == nil,
-              let sid = selectedAgentSessionID else { return false }
-        return session(id: sid)?.effectiveLifecycleState != .trash
+        switch selectedSection {
+        case .agents:
+            guard !composingAgentSession,
+                  guestSessionID == nil,
+                  machineDraftRunnerID == nil,
+                  let sid = selectedAgentSessionID else { return false }
+            return session(id: sid)?.effectiveLifecycleState != .trash
+        case .projects:
+            return selectedProjectID != nil
+        default:
+            return false
+        }
     }
 
     /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
@@ -5644,15 +5684,19 @@ final class AppModel {
     }
 
     /// Read what the previous run left (`persistLaunchSnapshot`) and adopt it — off the main thread,
-    /// so the first frame is not held behind reading and decoding the whole Open list. Called from
-    /// `init`, where the old synchronous `load()` used to run before the first frame; the read now
-    /// runs beside the launch and `adoptLaunchSnapshot` applies it as it arrives.
+    /// so the first frame is not held behind reading and decoding the whole Open list. While the local
+    /// snapshot and (on macOS) its provisional transcript decode off-main, `launchSnapshotRestoring`
+    /// and `provisionalSessionPreloading` suppress transient spinner/placeholder flashes.
     private func restoreLaunchSnapshot() {
         guard let store = launchSnapshots else { return }
         launchSnapshotRestore?.cancel()
+        launchSnapshotRestoring = true
+        provisionalSessionPreloading = false
         launchSnapshotRestore = Task { [weak self] in
             let snapshot = await store.loadOffMain()
-            guard !Task.isCancelled, let self, let snapshot else { return }
+            guard !Task.isCancelled, let self else { return }
+            self.launchSnapshotRestoring = false
+            guard let snapshot else { return }
             #if os(macOS)
             // Adopt the workspace and sidebar rows first so the first content frame never waits on
             // transcript decoding; then pre-decode the provisional session's transcript off-main
@@ -5660,11 +5704,19 @@ final class AppModel {
             self.adoptLaunchSnapshot(snapshot, deferProvisionalSession: true)
             let preloadedID = self.provisionalLandingCandidateID()
             if let preloadedID, let registry = self.consoleRegistry {
+                self.provisionalSessionPreloading = true
                 await registry.preloadOffMain(preloadedID)
                 guard !Task.isCancelled else {
+                    self.provisionalSessionPreloading = false
                     registry.dropPreloaded(preloadedID)
                     return
                 }
+                // Consume the pre-decoded reducer from RAM before selecting the session (and before
+                // `dropPreloaded` runs) so `ConsoleView`'s `registry.peek` is warm on its first frame.
+                if self.provisionalLandingCandidateID() == preloadedID {
+                    _ = registry.model(for: preloadedID, agentID: self.provisionalLandingAgentID)
+                }
+                self.provisionalSessionPreloading = false
             }
             self.landProvisionalSession()
             if let preloadedID {

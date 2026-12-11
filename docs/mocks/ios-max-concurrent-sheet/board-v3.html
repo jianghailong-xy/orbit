@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Max Concurrent Sheet — Implemented A1 (Auto-Save)</title>
+<style>
+  :root {
+    --studio-bg: #f3f4f6;
+    --card-bg: #ffffff;
+    --ink: #111827;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --blue: #0a84ff;
+    --amber-dark: #ff9f0a;
+    --amber-light: #b35a00;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--studio-bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 36px 40px 44px;
+    width: 1680px;
+    overflow: hidden;
+  }
+
+  .board-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 28px;
+  }
+  .board-head h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .board-head p {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--muted);
+    max-width: 1020px;
+    line-height: 1.45;
+  }
+  .board-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: #15803d;
+    background: #dcfce7;
+    padding: 6px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 380px);
+    gap: 26px;
+    align-items: start;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .col-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .pill-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .pill-warn { background: #fef3c7; color: #b45309; }
+  .pill-ok { background: #dcfce7; color: #15803d; }
+  .pill-light { background: #e0f2fe; color: #0369a1; }
+  .pill-mac { background: #ede9fe; color: #6d28d9; }
+
+  .col-sub {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.4;
+    height: 38px;
+  }
+
+  /* iPhone Frame */
+  .phone {
+    width: 380px;
+    height: 760px;
+    border-radius: 46px;
+    background: #000;
+    border: 6px solid #262629;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+    position: relative;
+    overflow: hidden;
+    color: #fff;
+  }
+  .phone.light-phone {
+    background: #f2f2f7;
+    border-color: #d1d5db;
+    color: #111827;
+  }
+
+  .status-bar {
+    height: 50px;
+    padding: 14px 26px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    position: relative;
+    z-index: 3;
+  }
+  .island {
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 30px;
+    border-radius: 16px;
+    background: #050506;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .battery {
+    background: #ef4444;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .battery.ok { background: #16a34a; }
+
+  .settings-sheet {
+    position: absolute;
+    top: 52px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #0e0e10;
+    border-top-left-radius: 26px;
+    border-top-right-radius: 26px;
+    overflow: hidden;
+  }
+  .settings-sheet::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.36);
+    pointer-events: none;
+    z-index: 5;
+  }
+  .light-phone .settings-sheet {
+    background: #f2f2f7;
+  }
+  .light-phone .settings-sheet::after {
+    background: rgba(0, 0, 0, 0.22);
+  }
+
+  .nav-bar {
+    height: 56px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nav-circle {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: #fff;
+  }
+  .light-phone .nav-circle {
+    background: rgba(0, 0, 0, 0.06);
+    border-color: rgba(0, 0, 0, 0.08);
+    color: #111827;
+  }
+  .nav-title {
+    font-size: 15.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+  }
+  .light-phone .nav-title { color: #111827; }
+
+  .page-body {
+    padding: 4px 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .ios-card {
+    background: #1c1c1e;
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+  .light-phone .ios-card {
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+
+  .disk-label { font-size: 13px; color: rgba(235, 235, 245, 0.62); margin-bottom: 4px; }
+  .light-phone .disk-label { color: #6b7280; }
+  .disk-pct { font-size: 30px; font-weight: 700; color: #e8902c; line-height: 1.05; }
+  .disk-pct span { font-size: 16px; font-weight: 500; color: rgba(235, 235, 245, 0.62); margin-left: 2px; }
+  .light-phone .disk-pct span { color: #6b7280; }
+  .disk-sub { font-size: 13px; color: rgba(235, 235, 245, 0.62); margin-top: 4px; }
+  .light-phone .disk-sub { color: #6b7280; }
+  .spark {
+    margin-top: 12px;
+    height: 44px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(232, 144, 44, 0.25) 0%, rgba(232, 144, 44, 0.14) 100%);
+    border-top: 2px solid #e8902c;
+  }
+
+  .section-head {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(235, 235, 245, 0.62);
+    padding: 0 12px;
+    margin-bottom: 8px;
+  }
+  .light-phone .section-head { color: #6b7280; }
+
+  .cap-row-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cap-name { font-size: 15.5px; }
+  .cap-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cap-running { color: rgba(235, 235, 245, 0.62); }
+  .light-phone .cap-running { color: #6b7280; }
+  .cap-edit { color: var(--blue); font-weight: 500; }
+
+  .meter-bar {
+    margin-top: 10px;
+    height: 7px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .light-phone .meter-bar { background: rgba(0, 0, 0, 0.08); }
+  .meter-fill { height: 100%; border-radius: 4px; }
+  .meter-fill.amber { width: 100%; background: var(--amber-dark); }
+  .meter-fill.blue { width: 50%; background: var(--blue); }
+
+  .divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.10);
+    margin: 14px -16px;
+  }
+  .light-phone .divider { background: rgba(0, 0, 0, 0.08); }
+
+  .keep-free-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15.5px;
+  }
+  .keep-free-val { color: var(--blue); font-size: 15px; }
+
+  .section-foot {
+    font-size: 12px;
+    color: rgba(235, 235, 245, 0.52);
+    line-height: 1.4;
+    padding: 8px 12px 0;
+  }
+  .light-phone .section-foot { color: #6b7280; }
+
+  /* Implemented A1 Glass Sheet */
+  .glass-sheet {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    border-radius: 36px;
+    background: rgba(44, 44, 48, 0.90);
+    backdrop-filter: blur(28px) saturate(145%);
+    -webkit-backdrop-filter: blur(28px) saturate(145%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.58);
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .light-phone .glass-sheet {
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.16);
+  }
+
+  .grabber {
+    width: 36px;
+    height: 4.5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.28);
+    margin: 8px auto 0;
+  }
+  .light-phone .grabber { background: rgba(0, 0, 0, 0.18); }
+
+  .sheet-body {
+    padding: 12px 20px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .sheet-header {
+    width: 100%;
+    height: 36px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+  .sheet-title {
+    font-size: 17px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .light-phone .sheet-title { color: #111827; }
+
+  .close-circle {
+    position: absolute;
+    right: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.09);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .light-phone .close-circle {
+    background: rgba(0, 0, 0, 0.07);
+    color: #111827;
+  }
+
+  .hero-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+  }
+  .round-step {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 400;
+    color: #fff;
+  }
+  .light-phone .round-step {
+    background: rgba(0, 0, 0, 0.06);
+    border-color: rgba(0, 0, 0, 0.10);
+    color: #111827;
+  }
+  .round-step.dis { opacity: 0.32; }
+
+  .hero-num {
+    min-width: 84px;
+    text-align: center;
+    font-size: 56px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+  }
+  .light-phone .hero-num { color: #111827; }
+  .hero-num.amber { color: var(--amber-dark); }
+  .light-phone .hero-num.amber { color: var(--amber-light); }
+
+  .hero-caption {
+    margin-top: 10px;
+    font-size: 14.5px;
+    color: rgba(235, 235, 245, 0.62);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .light-phone .hero-caption { color: #6b7280; }
+
+  .hero-hint {
+    margin-top: 16px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: center;
+    width: 100%;
+    color: rgba(235, 235, 245, 0.62);
+    background: rgba(255, 255, 255, 0.055);
+  }
+  .light-phone .hero-hint {
+    color: #4b5563;
+    background: rgba(0, 0, 0, 0.045);
+  }
+  .hero-hint.warn {
+    color: var(--amber-dark);
+    background: rgba(255, 159, 10, 0.13);
+    border: 1px solid rgba(255, 159, 10, 0.28);
+  }
+
+  /* macOS preview frame (Column 4) */
+  .mac-stage {
+    width: 380px;
+    height: 760px;
+    border-radius: 26px;
+    background: #161618;
+    border: 1px solid #303036;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.16);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    color: #fff;
+  }
+  .mac-topbar {
+    height: 38px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #1e1e22;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .mac-dot { width: 11px; height: 11px; border-radius: 50%; }
+  .mac-bg {
+    flex: 1;
+    padding: 20px;
+    position: relative;
+  }
+  .mac-bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.44);
+    z-index: 2;
+  }
+  .mac-sheet {
+    position: absolute;
+    top: 108px;
+    left: 20px;
+    right: 20px;
+    z-index: 5;
+    border-radius: 18px;
+    background: #27272b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .mac-sheet .hero-num { font-size: 44px; }
+
+  .mac-offline-wrap {
+    position: absolute;
+    top: 420px;
+    left: 20px;
+    right: 20px;
+    z-index: 5;
+    border-radius: 18px;
+    background: #27272b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .mac-offline-wrap .hero-num { font-size: 44px; }
+  .mac-chip {
+    position: absolute;
+    top: 82px;
+    left: 24px;
+    z-index: 6;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.68);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .mac-chip.second { top: 394px; }
+
+  .notes {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: #374151;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .notes strong { color: var(--ink); }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    background: rgba(17, 24, 39, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+</style>
+</head>
+<body>
+
+<div class="board-head">
+  <div>
+    <h1>Implemented A1 · Max Concurrent Sheet (Auto-Save)</h1>
+    <p>
+      Matches commit <code>5b74c46759</code>: content-fitted sheet (<code>.presentationDetents([fitted, .large], selection: $detent)</code>), centered <code>Max Concurrent</code> title + single circular <code>✕</code> dismiss (no Cancel / Save), 56pt/44pt hero numeral between 48×48 circular <code>−</code>/<code>+</code> buttons, 350 ms debounced auto-save + immediate flush on dismiss.
+    </p>
+  </div>
+  <div class="board-badge">Shipped · Verified on orbit-ws05</div>
+</div>
+
+<div class="grid">
+
+  <!-- COL 1: iOS Dark Below Running -->
+  <div class="col">
+    <div class="col-label">
+      iOS Dark · Below Running <span class="pill-tag pill-warn">1 &lt; 2 active</span>
+    </div>
+    <div class="col-sub">Opened on <code>2 of 1 running</code>: amber <code>1</code>, disabled <code>−</code>, warning banner, zero Cancel/Save chrome.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span><div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span><span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+            <div class="section-foot">
+              Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-sheet">
+        <div class="grabber"></div>
+        <div class="sheet-body">
+          <div class="sheet-header">
+            <div class="sheet-title">Max Concurrent</div>
+            <div class="close-circle">✕</div>
+          </div>
+          <div class="hero-controls">
+            <div class="round-step dis">−</div>
+            <div class="hero-num amber">1</div>
+            <div class="round-step">+</div>
+          </div>
+          <div class="hero-caption">session at once · 2 running</div>
+          <div class="hero-hint warn">
+            The 2 running now carry on; new ones wait until fewer than 1 are running.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>No Cancel / Save clutter:</strong> header holds just the centered title and a single circular <code>✕</code> (44×44 hit target) matching Settings’ close affordance.</div>
+      <div><strong>Content-fitted (~265 pt):</strong> measured via <code>onGeometryChange</code> with <code>.presentationDragIndicator(.visible)</code>; zero dead frosted-glass space.</div>
+    </div>
+  </div>
+
+  <!-- COL 2: iOS Dark Raised -->
+  <div class="col">
+    <div class="col-label">
+      iOS Dark · Adjusted <span class="pill-tag pill-ok">Auto-saved</span>
+    </div>
+    <div class="col-sub">After tapping <code>+</code> to <code>4</code>: numeric roll animation + haptic tap; coalesces rapid taps and saves after 350 ms.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span><div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 4 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill blue"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span><span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+            <div class="section-foot">
+              Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-sheet">
+        <div class="grabber"></div>
+        <div class="sheet-body">
+          <div class="sheet-header">
+            <div class="sheet-title">Max Concurrent</div>
+            <div class="close-circle">✕</div>
+          </div>
+          <div class="hero-controls">
+            <div class="round-step">−</div>
+            <div class="hero-num">4</div>
+            <div class="round-step">+</div>
+          </div>
+          <div class="hero-caption">sessions at once · 2 running</div>
+          <div class="hero-hint">
+            Applies to the next session it picks up — no restart.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Instant meter feedback:</strong> once the debounced <code>PATCH</code> lands, the parent <code>2 of 4 running</code> blue bar updates live right above the sheet.</div>
+      <div><strong>Swipe-safe flush:</strong> tapping <code>+</code> and swiping down immediately cancels the timer and flushes <code>commit(draft)</code> on <code>.onDisappear</code>.</div>
+    </div>
+  </div>
+
+  <!-- COL 3: iOS Light -->
+  <div class="col">
+    <div class="col-label">
+      iOS Light · Theme Parity <span class="pill-tag pill-light">Light mode</span>
+    </div>
+    <div class="col-sub">Propagates <code>.preferredColorScheme</code> so Light/Dark overrides stay consistent on the nested sheet.</div>
+
+    <div class="phone light-phone">
+      <div class="status-bar">
+        <span>11:08</span><div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery ok">84</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 4 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill blue"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span><span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+            <div class="section-foot">
+              Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-sheet">
+        <div class="grabber"></div>
+        <div class="sheet-body">
+          <div class="sheet-header">
+            <div class="sheet-title">Max Concurrent</div>
+            <div class="close-circle">✕</div>
+          </div>
+          <div class="hero-controls">
+            <div class="round-step">−</div>
+            <div class="hero-num">4</div>
+            <div class="round-step">+</div>
+          </div>
+          <div class="hero-caption">sessions at once · 2 running</div>
+          <div class="hero-hint">
+            Applies to the next session it picks up — no restart.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Adaptive surfaces:</strong> uses <code>Color.primary</code> opacity tokens and <code>RunnerInk.amber</code> (darker <code>#B35A00</code> on light, system orange on dark).</div>
+      <div><strong>Dynamic Type safe:</strong> wrapped in <code>ScrollView</code> + <code>.presentationDetents([fitted, .large])</code> so Accessibility sizes expand without clipping.</div>
+    </div>
+  </div>
+
+  <!-- COL 4: macOS Sheet (Online + Offline states) -->
+  <div class="col">
+    <div class="col-label">
+      macOS · Online &amp; Offline <span class="pill-tag pill-mac">340pt sheet</span>
+    </div>
+    <div class="col-sub">Shared <code>MaxConcurrentSheet</code> on macOS (44pt hero numeral, <code>Esc</code> dismisses, hugs vertical content).</div>
+
+    <div class="mac-stage">
+      <div class="mac-topbar">
+        <div class="mac-dot" style="background:#ff5f57;"></div>
+        <div class="mac-dot" style="background:#febc2e;"></div>
+        <div class="mac-dot" style="background:#28c840;"></div>
+      </div>
+      <div class="mac-bg"></div>
+
+      <div class="mac-chip">Online · below running</div>
+      <div class="mac-sheet">
+        <div class="sheet-header" style="margin-bottom: 10px;">
+          <div class="sheet-title" style="font-size:15px;">Max Concurrent</div>
+          <div class="close-circle" style="width:28px;height:28px;font-size:12px;">✕</div>
+        </div>
+        <div class="hero-controls">
+          <div class="round-step dis" style="width:42px;height:42px;font-size:20px;">−</div>
+          <div class="hero-num amber">1</div>
+          <div class="round-step" style="width:42px;height:42px;font-size:20px;">+</div>
+        </div>
+        <div class="hero-caption" style="font-size:13px;">session at once · 2 running</div>
+        <div class="hero-hint warn" style="font-size:12px; margin-top:12px;">
+          The 2 running now carry on; new ones wait until fewer than 1 are running.
+        </div>
+      </div>
+
+      <div class="mac-chip second">Offline runner (no running count)</div>
+      <div class="mac-offline-wrap">
+        <div class="sheet-header" style="margin-bottom: 10px;">
+          <div class="sheet-title" style="font-size:15px;">Max Concurrent</div>
+          <div class="close-circle" style="width:28px;height:28px;font-size:12px;">✕</div>
+        </div>
+        <div class="hero-controls">
+          <div class="round-step" style="width:42px;height:42px;font-size:20px;">−</div>
+          <div class="hero-num">16</div>
+          <div class="round-step" style="width:42px;height:42px;font-size:20px;">+</div>
+        </div>
+        <div class="hero-caption" style="font-size:13px;">sessions at once</div>
+        <div class="hero-hint" style="font-size:12px; margin-top:12px;">
+          Applies to the next session it picks up — no restart.
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Offline handling:</strong> when the runner is offline (<code>activeRunning == nil</code>), omits the stale running count and shows <code>sessions at once</code> cleanly.</div>
+      <div><strong>Keyboard support:</strong> <code>✕</code> binds <code>.keyboardShortcut(.cancelAction)</code> so pressing <code>Esc</code> flushes any pending change and closes.</div>
+    </div>
+  </div>
+
+</div>
+
+</body>
+</html>

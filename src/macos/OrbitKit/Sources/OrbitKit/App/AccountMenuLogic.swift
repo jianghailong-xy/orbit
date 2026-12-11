@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure presentation rules for the macOS account menu (`AccountFooter`, mirroring the web's
 /// `.tp-account-menu` in `TasksSidePanel.tsx`): the profile header, Appearance choices, Machines
-/// summary & list (Orbit Cloud pinned first, OS marks, ready/offline/managed state, separator rule),
+/// summary & list (Orbit Cloud pinned first, OS marks, ready/offline/managed state),
 /// and Model routing status. Kept in OrbitKit so every rule is unit-tested independently of SwiftUI.
 public enum AccountMenuLogic {
 
@@ -83,12 +83,6 @@ public enum AccountMenuLogic {
         /// The user's own machines (everything after the pinned Orbit Cloud row, if any).
         public var ownRows: [MachineRow] {
             rows.first?.isManaged == true ? Array(rows.dropFirst()) : rows
-        }
-
-        /// Matches web `TasksSidePanel.tsx`: a hairline separates Orbit Cloud from your own machines
-        /// only when there is at least one other machine below it.
-        public var separatesAfterManaged: Bool {
-            managedRow != nil && !ownRows.isEmpty
         }
     }
 
