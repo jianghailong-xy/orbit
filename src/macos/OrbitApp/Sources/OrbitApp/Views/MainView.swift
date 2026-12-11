@@ -1443,6 +1443,12 @@ struct MacPagePanel: View {
     @State private var listWidths: [AppSection: CGFloat] = [:]
     /// Width of the right-hand Project Sessions panel, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
+    /// Scheduled's right-hand column as the reader dragged it (web `orbit.scheduleInspectorWidth`: 400, 320 to 1400,
+    /// never leaving the list under 360). The list beside it takes the rest, as the web's `.sched-list` does.
+    @AppStorage("orbit.scheduleInspectorWidth") private var scheduleInspectorWidth: Double = 400
+    /// The panel's width while Scheduled shows, kept out of `@State` so resizing the window does not re-run the body;
+    /// read only when the column is dragged, to keep the list its 360.
+    @State private var schedulePanelWidth = WidthBox()
     /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay is
     /// visible, so ordinary window resizing does not re-evaluate `MacPagePanel.body`.
     @State private var overlayDetailWidth: CGFloat?
@@ -1452,6 +1458,16 @@ struct MacPagePanel: View {
     /// Latest measured widths saved while `sidebarAnimating` is true and applied once the glide finishes.
     @State private var pendingDetailWidth: CGFloat?
     @State private var pendingDockedSidebarWidth: Double??
+
+    private var scheduleInspectorWidthBinding: Binding<CGFloat> {
+        Binding(get: { min(max(CGFloat(scheduleInspectorWidth), 320), 1400) },
+                set: { next in
+                    // The web's `listMin`: a drag never leaves the list under 360 (nor pulls below where it started).
+                    let room = schedulePanelWidth.value > 0 ? schedulePanelWidth.value - 360 : 1400
+                    let current = CGFloat(scheduleInspectorWidth)
+                    scheduleInspectorWidth = Double(next > current ? min(next, max(current, room)) : next)
+                })
+    }
 
     private var projectColWidthBinding: Binding<CGFloat> {
         Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
@@ -1502,7 +1518,11 @@ struct MacPagePanel: View {
                 }
                 if detail {
                     if let fixedDetail {
-                        if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
+                        if section == .scheduled {
+                            ListColumnDivider(width: scheduleInspectorWidthBinding, range: 320...1400, invertDrag: true)
+                        } else if fixedDetail > 0 {
+                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                        }
                     } else if !pageOnly {
                         ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
                                                          set: { listWidths[section] = $0 }),
@@ -1576,6 +1596,11 @@ struct MacPagePanel: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
+            section == .scheduled ? proxy.size.width : -1
+        } action: { panelWidth in
+            if panelWidth >= 0 { schedulePanelWidth.value = panelWidth }
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
             section == .agents
                 ? max(0, proxy.size.width - (pageOnly ? 0 : width) - panelInset)
                 : -1
@@ -1645,8 +1670,15 @@ struct MacPagePanel: View {
     /// Drive's page beside a flexible list, as the web lays it out: the chat is a fixed 400 column (`fixed` in
     /// `useChatHost`), a selected file's details 280 while the chat is folded, nothing otherwise. The column stays
     /// mounted at width 0, since it carries the chat's reads and measures the window that decides whether it opens by
-    /// default. Nil on every other page.
+    /// default. Scheduled's right-hand column is fixed the same way, at the width the reader dragged it. Nil on every
+    /// other page.
     private var fixedDetail: CGFloat? {
+        if section == .scheduled {
+            // The chat's third column lives inside this one (`ScheduledChatColumn`'s inspector), so it widens it.
+            let chat = model.scheduledChat
+            let chatColumn: CGFloat = chat?.presented == true && chat?.scheduledOverlay == false ? 400 : 0
+            return scheduleInspectorWidthBinding.wrappedValue + chatColumn
+        }
         guard section == .drive, model.drive?.place == .drive else { return nil }
         if model.driveChat?.presented == true { return 400 }
         return model.drive?.selection.count == 1 ? 280 : 0
@@ -1710,11 +1742,10 @@ struct MacPagePanel: View {
         }
     }
 
-    /// The list's width beside a detail. Scheduled's timeline is the web board's page, with the long row line, so it
-    /// takes the width a list does not (web board 01 ②); Drive's list is Finder's, four columns wide (03-mac ①).
+    /// The list's width beside a detail. Drive's list is Finder's, four columns wide (03-mac ①). (Scheduled's timeline
+    /// takes whatever its fixed right-hand column leaves, `fixedDetail`.)
     private static func listWidth(_ section: AppSection) -> (min: CGFloat, ideal: CGFloat, max: CGFloat) {
         switch section {
-        case .scheduled: return (400, 520, 760)
         // 600 at 1100 leaves the chat column the width it had beside the old 320 sidebar without squeezing the 280 one.
         case .drive: return (480, 600, 1000)
         // Matches web `WIKI_DIRECTORY_WIDTH` ({ initial: 248, min: 200, max: 480 }).
@@ -1722,6 +1753,11 @@ struct MacPagePanel: View {
         default: return (240, 320, 480)
         }
     }
+}
+
+/// A width measured for a later read, held by reference so writing it re-runs no view body.
+final class WidthBox {
+    var value: CGFloat = 0
 }
 
 /// A page's own title at the top of its panel, where the web heads its pages (Shared foundation: Title bar and
