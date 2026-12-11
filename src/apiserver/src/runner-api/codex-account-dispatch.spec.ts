@@ -145,6 +145,7 @@ function prismaFor(s: Scenario) {
     modelProvider: { findFirst: async () => s.customRow ?? null },
   };
   return {
+    workspaceMachine: { findMany: async () => [{ workspaceId: WORKSPACE_ID, workDir: '/srv/repo', env: null }] },
     session: {
       findUniqueOrThrow: async () => row,
       findMany: async () => [row],

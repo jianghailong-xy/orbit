@@ -170,9 +170,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/agents/:id` | path `id` | `WorkspacesController.remove` |
 | `GET` | `/api/agents/:id` | path `id` | `WorkspacesController.get` |
 | `PATCH` | `/api/agents/:id` | body `UpdateWorkspaceDto`; path `id` | `WorkspacesController.update` |
-| `GET` | `/api/agents/:id/main-checkout` | path `id`; query `commit`, `diff` | `WorkspacesController.mainCheckoutRead` |
-| `POST` | `/api/agents/:id/main-checkout/actions` | body `Object`; path `id` | `WorkspacesController.mainCheckoutAct` |
-| `POST` | `/api/agents/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId` | `WorkspacesController.mainCheckoutCancel` |
+| `GET` | `/api/agents/:id/main-checkout` | path `id`; query `commit`, `diff`, `machineId` | `WorkspacesController.mainCheckoutRead` |
+| `POST` | `/api/agents/:id/main-checkout/actions` | body `Object`; path `id`; query `machineId` | `WorkspacesController.mainCheckoutAct` |
+| `POST` | `/api/agents/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId`; query `machineId` | `WorkspacesController.mainCheckoutCancel` |
 | `GET` | `/api/agents/:id/permission-rules` | path `id` | `WorkspacesController.permissionRules` |
 | `DELETE` | `/api/agents/:id/permission-rules/:ruleId` | path `id`, `ruleId` | `WorkspacesController.removePermissionRule` |
 | `POST` | `/api/agents/:id/repo-cleanup` | path `id` | `WorkspacesController.cleanUpRepo` |
@@ -772,9 +772,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/workspaces/:id/machines/:machineId` | body `PatchMachineDto`; path `id`, `machineId` | `WorkspaceMachinesController.patch` |
 | `POST` | `/api/workspaces/:id/machines/:machineId/clone/retry` | path `id`, `machineId` | `WorkspaceMachinesController.retry` |
 | `POST` | `/api/workspaces/:id/machines/reorder` | body `ReorderMachinesDto`; path `id` | `WorkspaceMachinesController.reorder` |
-| `GET` | `/api/workspaces/:id/main-checkout` | path `id`; query `commit`, `diff` | `WorkspacesController.mainCheckoutRead` |
-| `POST` | `/api/workspaces/:id/main-checkout/actions` | body `Object`; path `id` | `WorkspacesController.mainCheckoutAct` |
-| `POST` | `/api/workspaces/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId` | `WorkspacesController.mainCheckoutCancel` |
+| `GET` | `/api/workspaces/:id/main-checkout` | path `id`; query `commit`, `diff`, `machineId` | `WorkspacesController.mainCheckoutRead` |
+| `POST` | `/api/workspaces/:id/main-checkout/actions` | body `Object`; path `id`; query `machineId` | `WorkspacesController.mainCheckoutAct` |
+| `POST` | `/api/workspaces/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId`; query `machineId` | `WorkspacesController.mainCheckoutCancel` |
 | `GET` | `/api/workspaces/:id/permission-rules` | path `id` | `WorkspacesController.permissionRules` |
 | `DELETE` | `/api/workspaces/:id/permission-rules/:ruleId` | path `id`, `ruleId` | `WorkspacesController.removePermissionRule` |
 | `POST` | `/api/workspaces/:id/repo-cleanup` | path `id` | `WorkspacesController.cleanUpRepo` |
