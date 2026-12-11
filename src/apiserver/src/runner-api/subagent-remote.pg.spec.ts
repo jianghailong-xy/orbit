@@ -53,6 +53,7 @@ import {
   SUBAGENT_REMOTE_IN_PLACE_V1,
   SUBAGENT_REMOTE_RESUME_V1,
   type SubagentRemoteRunCreateResponse,
+  uuidToBase62,
 } from '@orbit/shared';
 import { HttpException } from '@nestjs/common';
 import { Client } from 'pg';
@@ -68,7 +69,7 @@ import { AccountHealthService } from '../providers/account-health.service';
 import { subjectKey } from '../providers/account-health';
 import { RunnerApiController } from './runner-api.controller';
 import { RunnerSubagentsController } from './runner-subagents.controller';
-import { interruptRunsOfOfflineTargets, remoteSubagentHeartbeat } from './subagent-remote';
+import { interruptRunsOfOfflineTargets, remoteSubagentHeartbeat, WORKSPACE_MACHINE_SYNC_V1 } from './subagent-remote';
 import { SubagentFallbackDto, SubagentRunCreateDto, SubagentRunUpdateDto, subagentRunView } from './subagent-run';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -200,6 +201,122 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     const sessionId = await parentIn(ownerId, develop, hpc);
     return { ownerId, hpc, mac, develop, macos, sessionId };
   }
+
+  async function githubEstate() {
+    const ownerId = await account();
+    const sync = [WORKSPACE_MACHINE_SYNC_V1, SUBAGENT_REMOTE_RESUME_V1];
+    const host = await machine(ownerId, 'host', { capabilities: [...sync, 'os:linux'] });
+    const workspaceId = await workspace(ownerId, host, 'github');
+    await prisma.workspace.update({
+      where: { id: workspaceId }, data: { source: 'GITHUB', githubRepoId: 101n, enableWorktree: true },
+    });
+    const sessionId = await parentIn(ownerId, workspaceId, host);
+    await prisma.session.update({ where: { id: sessionId }, data: { branch: 'orbit/test-parent' } });
+    const attach = (runner: Runner, position: number, options: { schedulingMode?: 'MANUAL'; cloneState?: string } = {}) =>
+      prisma.workspaceMachine.create({
+        data: { ownerId, workspaceId, runnerId: runner.id, workDir: `/clones/${runner.name}`, position, cloneState: 'READY', ...options },
+      });
+    const local = await attach(host, 0);
+    return { ownerId, host, workspaceId, sessionId, attach, local, sync };
+  }
+
+  await t.test('GitHub placement prefers local, skips ineligible attachments, then uses position order', async () => {
+    const e = await githubEstate();
+    const darwin = [...e.sync, 'os:darwin'];
+    const manual = await machine(e.ownerId, 'manual', { capabilities: darwin });
+    const offline = await machine(e.ownerId, 'offline', { capabilities: darwin, online: false });
+    const cloning = await machine(e.ownerId, 'cloning', { capabilities: darwin });
+    const signedOut = await machine(e.ownerId, 'signed-out', { capabilities: darwin, engines: [] });
+    const first = await machine(e.ownerId, 'first', { capabilities: darwin, claudeUsed: 60 });
+    const second = await machine(e.ownerId, 'second', { capabilities: darwin, claudeUsed: 5 });
+    await e.attach(manual, 1, { schedulingMode: 'MANUAL' });
+    await e.attach(offline, 2);
+    await e.attach(cloning, 3, { cloneState: 'PENDING' });
+    await e.attach(signedOut, 4);
+    const firstAttachment = await e.attach(first, 5);
+    await e.attach(second, 6);
+    await prisma.runner.update({ where: { id: second.id }, data: { displayName: 'Second Mac' } });
+    const open = (toolUseId: string, fields: Partial<SubagentRunCreateDto>) =>
+      subagents.openSubagentRun(e.host, e.sessionId, create({ toolUseId, readonly: true, ...fields }));
+    for (const [label, fields, targetRunnerId] of [
+      ['local-name', { machine: e.host.name }, null],
+      ['local-id', { machine: uuidToBase62(e.local.id) }, null],
+      ['local-needs', { needs: ['os:linux'] }, null],
+      ['remote-display', { machine: 'Second Mac' }, second.id],
+      ['remote-runner-id', { machine: uuidToBase62(first.id) }, first.id],
+      ['position', { needs: ['os:darwin'], model: 'claude-sonnet-5-5' }, first.id],
+    ] as const) {
+      const run = await open(label, { ...fields, ...('needs' in fields ? { needs: [...fields.needs!] } : {}) } as Partial<SubagentRunCreateDto>);
+      const stored = await prisma.subagentRun.findUniqueOrThrow({ where: { id: run.runId } });
+      assert.equal(stored.targetRunnerId, targetRunnerId, label);
+      if (label === 'position') {
+        assert.equal(stored.targetWorkspaceMachineId, firstAttachment.id);
+        assert.equal(stored.workspaceId, e.workspaceId);
+        assert.equal(stored.syncRef, `refs/orbit/sync/${uuidToBase62(e.sessionId)}/${uuidToBase62(run.runId)}`);
+        assert.equal(stored.syncWriteLock, false);
+        assert.ok(!(await remoteSubagentHeartbeat(prisma, first.id)).remoteSubagentRuns.includes(run.runId));
+        await assert.rejects(subagents.claimRemoteSubagentRun(first, run.runId), refusedWith('CROSS_MACHINE_SYNC_PENDING'));
+        // Simulate the checkpoint report from the downstream parent sync protocol.
+        await prisma.subagentRun.update({ where: { id: run.runId }, data: { syncBaseSha: 'a'.repeat(40) } });
+        const claimed = await subagents.claimRemoteSubagentRun(first, run.runId);
+        assert.equal(claimed.workDir, firstAttachment.workDir);
+        assert.equal(claimed.syncBaseSha, 'a'.repeat(40));
+        assert.equal(claimed.exec.model, 'claude-sonnet-5-5');
+      }
+    }
+    for (const [label, fields, code] of [
+      ['combined-needs', { machine: second.name, needs: [] }, 'SUBAGENT_MACHINE_PLACEMENT'],
+      ['combined-workspace', { machine: second.name, workspace: 'github' }, 'SUBAGENT_MACHINE_PLACEMENT'],
+      ['manual-refusal', { machine: manual.name }, 'MACHINE_MANUAL_ONLY'],
+      ['offline-refusal', { machine: offline.name }, 'NO_MATCHING_MACHINE'],
+    ] as const) {
+      await assert.rejects(open(label, fields as Partial<SubagentRunCreateDto>), refusedWith(code));
+    }
+    const duplicate = await machine(e.ownerId, 'gpu-duplicate', { capabilities: ['gpu'] });
+    await workspace(e.ownerId, duplicate, 'gpu-duplicate');
+    await assert.rejects(open('no-fallback', { needs: ['gpu'] }),
+      refusedWith('NO_MATCHING_MACHINE', (message) => assert.match(message, /manual:.*manual-only.*first:.*gpu/)));
+  });
+
+  await t.test('one-machine GitHub still finds a legacy duplicate by repoUrl', async () => {
+    const e = await githubEstate();
+    const mac = await machine(e.ownerId, 'legacy-mac', { capabilities: ['os:darwin'] });
+    const duplicate = await workspace(e.ownerId, mac, 'legacy-duplicate', { repoUrl: REPO.replace(/\.git$/, '') });
+    const answer = await subagents.openSubagentRun(e.host, e.sessionId, create({ toolUseId: 'n5', needs: ['os:darwin'] }));
+    assert.equal((answer as SubagentRemoteRunCreateResponse).remote.workspaceId, duplicate);
+    const row = await prisma.subagentRun.findUniqueOrThrow({ where: { id: answer.runId } });
+    assert.equal(row.targetRunnerId, mac.id);
+    assert.equal(row.targetWorkspaceMachineId, null);
+    const machineSession = await parentIn(e.ownerId, duplicate, mac);
+    await assert.rejects(subagents.openSubagentRun(mac, machineSession, create({ toolUseId: 'machine-source', machine: mac.name })),
+      refusedWith('WORKSPACE_SINGLE_MACHINE'));
+  });
+
+  await t.test('cross-machine write lock serializes writers, allows readers, and detached runs cannot resume', async () => {
+    const e = await githubEstate();
+    const mac = await machine(e.ownerId, 'target', { capabilities: e.sync });
+    const attachment = await e.attach(mac, 1);
+    const open = (toolUseId: string, readonly = false) =>
+      subagents.openSubagentRun(e.host, e.sessionId, create({ toolUseId, machine: mac.name, readonly }));
+    const results = await Promise.allSettled([open('writer-one'), open('writer-two'), open('reader', true)]);
+    assert.equal(results[2].status, 'fulfilled');
+    const failed = results.slice(0, 2).find((r) => r.status === 'rejected');
+    assert.ok(failed && failed.status === 'rejected' && refusedWith('CROSS_MACHINE_WRITE_IN_FLIGHT')(failed.reason));
+    const writer = results.slice(0, 2).find((r) => r.status === 'fulfilled');
+    assert.ok(writer && writer.status === 'fulfilled');
+    const winner = await prisma.subagentRun.findUniqueOrThrow({ where: { id: writer.value.runId } });
+    assert.equal(winner.syncWriteLock, true);
+    // Bypass controller checks to prove PostgreSQL also rejects a second writer.
+    await assert.rejects(prisma.subagentRun.create({ data: {
+      ownerId: e.ownerId, sessionId: e.sessionId, toolUseId: 'direct-writer', type: 'general',
+      definitionSource: 'builtin', decision: {}, syncWriteLock: true,
+    } }), { code: 'P2002' });
+    await subagents.endRemoteSubagentRun(mac, winner.id, update({ status: 'DONE' }));
+    await open('next-writer');
+    await prisma.workspaceMachine.update({ where: { id: attachment.id }, data: { deletedAt: new Date() } });
+    await assert.rejects(subagents.openSubagentRun(e.host, e.sessionId, create({ toolUseId: 'resume', resumeOf: winner.id })),
+      refusedWith('SUBAGENT_RESUME_MACHINE_DETACHED'));
+  });
 
   await t.test('by name: the run goes to orbit-macos, with workspace_id, target_runner_id and the reason, and reads "on orbit-macos"', async () => {
     const e = await estate();
