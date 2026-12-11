@@ -1,3 +1,8 @@
+//go:build !windows
+
+// The bench rig (scripts/mount-bench/rig.sh) is Linux-only, and the Windows job reads any SKIP in this
+// package as red, so the rig's runner half is not built there.
+
 package mountfs
 
 import (
