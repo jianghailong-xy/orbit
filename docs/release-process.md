@@ -57,17 +57,18 @@ from `main` between releases without publishing new runner code under the last r
 
 The Orbit Cloud (managed) runners run `10.66.0.3:30500/orbit-cloud-runner:<version>`, published when the tag is
 created, not by a deploy. Right after /release pushes `vX.Y.Z[-beta.N]`, it publishes the image on the build host
-(workspace orbit-ws04, the only host that reaches the registry, over WireGuard; GitHub Actions cannot):
+(workspace orbit-ws03, which reaches the registry over WireGuard; GitHub Actions cannot):
 
 ```bash
-ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z-beta.N
+ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z
 ```
 
 - The image is built from the tag's commit (`deploy/managed-runner/image/Dockerfile`, with `ORBIT_SOURCE_SHA` the
   tag's commit and `ORBIT_RELEASE_VERSION` the version), so its runner reports the release version, as every other
   runner of the release does. Its labels carry `org.opencontainers.image.revision` (the commit) and
   `org.opencontainers.image.version` (the version), which the script checks, with the version the runner reports,
-  before it pushes.
+  before it pushes. Before publishing an existing release tag from the build host, compare its local commit
+  with the tag on `origin`. The publisher fetches only missing tags and will otherwise trust the local tag.
 - The sandboxes' two images are published the same way, right after it:
   `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh vX.Y.Z-beta.N` builds `orbit-sandbox`
   (`deploy/managed-runner/sandbox-image`: toolchains, PostgreSQL and Redis) and `orbit-sandbox-base`
@@ -82,6 +83,8 @@ ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z
   writing `runner.image` (by digest), `runner.imageRevision` and `runner.imageVersion` into the hosted runners'
   profile, and stops before changing anything when that image is not in the registry, naming the command above. So
   hosted runners move only when a release is tagged and deployed, like the downloadable runner.
+- Publish stable tags with the same command. A later beta deploy uses the newest reachable stable tag's image
+  for `runner.stableImage`. If that image is missing, deploy warns and leaves the existing stable pin alone.
 - A tag from before release-built images (its Dockerfile takes no `ORBIT_RELEASE_VERSION`) has no image: the deploy
   leaves the hosted runners' image as it is and says so.
 - A single host that builds its own managed runner image (`orbit-cloud-runner:local`, upgrade skill) still builds it
