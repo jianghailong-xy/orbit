@@ -231,6 +231,27 @@ test('POST /sessions freeTrial: a free-model trial session, with consent asked o
     );
   });
 
+  await t.test('eligibility defaults to primary AUTO and honors a non-primary active attachment', async () => {
+    const a = await owner('machine-eligibility');
+    const secondary = await db.runner.create({
+      data: { ownerId: a.id, name: 'Secondary machine', tokenHash: sha256(randomUUID()), engines: [] },
+    });
+    const attachment = await db.workspaceMachine.create({
+      data: { workspaceId: a.workspaceId, ownerId: a.id, runnerId: secondary.id, workDir: '/srv/secondary', position: 1, schedulingMode: 'MANUAL' },
+    });
+    const query = `workspaceId=${a.workspaceId}`;
+    const byDefault = await eligibility(a, query);
+    assert.equal(byDefault.status, 200, byDefault.text);
+    assert.deepEqual([byDefault.json.eligible, byDefault.json.reason], [true, null]);
+
+    const onSecondary = await eligibility(a, `${query}&runnerId=${secondary.id}`);
+    assert.equal(onSecondary.status, 200, onSecondary.text);
+    assert.deepEqual([onSecondary.json.eligible, onSecondary.json.reason], [false, 'OPENCODE_NOT_INSTALLED']);
+
+    await db.workspaceMachine.update({ where: { id: attachment.id }, data: { deletedAt: new Date() } });
+    assert.equal((await eligibility(a, `${query}&runnerId=${secondary.id}`)).status, 400);
+  });
+
   await t.test('4. managed runner with Cloud trial off: built-in keyless OpenCode is refused MODEL_UNAVAILABLE', async () => {
     const cloud = await owner('cloud-opencode');
     await db.runner.update({

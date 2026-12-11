@@ -318,8 +318,11 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       where: { ownerId_requestId: { ownerId, requestId } },
     });
     if (!row || row.workspaceId !== workspaceId) throw new NotFoundException('main checkout request not found');
-    const machine = await this.checkoutMachine(ownerId, workspaceId, machineId);
-    if (row.runnerId !== machine.runnerId) throw new NotFoundException('main checkout request not found');
+    // An unqualified cancel follows the request even if the workspace's primary machine changed.
+    if (machineId !== undefined) {
+      const machine = await this.checkoutMachine(ownerId, workspaceId, machineId);
+      if (row.runnerId !== machine.runnerId) throw new NotFoundException('main checkout request not found');
+    }
     if (row.state === 'claimed') {
       throw new ConflictException('The runner has already started this action; its result will appear when it finishes.');
     }

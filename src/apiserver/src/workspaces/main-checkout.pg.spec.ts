@@ -704,9 +704,12 @@ test('R9 checkout routes to the primary AUTO machine unless explicitly selected,
   });
   assert.equal(actions.find((row) => row.requestId === primaryRequest)?.runnerId, runnerB);
   assert.equal(actions.find((row) => row.requestId === explicitRequest)?.runnerId, w.runnerId);
-  await assert.rejects(w.service.cancel(w.ownerId, w.workspaceId, explicitRequest), NotFoundException);
-  assert.equal((await w.service.cancel(w.ownerId, w.workspaceId, primaryRequest)).status, 'finished');
-  assert.equal((await w.service.cancel(w.ownerId, w.workspaceId, explicitRequest, manual.id)).status, 'finished');
+  await assert.rejects(w.service.cancel(w.ownerId, w.workspaceId, explicitRequest, machineB.id), NotFoundException);
+  assert.equal((await w.service.cancel(w.ownerId, w.workspaceId, explicitRequest, manual.id)).result?.code, 'CANCELLED');
+  // A becomes primary while B's action is queued. The unqualified cancel still reaches B's request.
+  await w.prisma.workspaceMachine.update({ where: { id: manual.id }, data: { schedulingMode: 'AUTO' } });
+  await assert.rejects(w.service.cancel(w.ownerId, w.workspaceId, primaryRequest, manual.id), NotFoundException);
+  assert.equal((await w.service.cancel(w.ownerId, w.workspaceId, primaryRequest)).result?.code, 'CANCELLED');
 
   await w.prisma.workspaceMachine.update({ where: { id: machineB.id }, data: { schedulingMode: 'MANUAL' } });
   const sessions = new SessionsService(w.prisma as unknown as PrismaService,
