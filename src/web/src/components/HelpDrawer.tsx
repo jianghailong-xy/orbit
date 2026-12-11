@@ -1,3 +1,6 @@
+import { useCallback, useState } from 'react';
+import { SidePanel } from './ui/SidePanel';
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { CloseOutlined, ExportOutlined, LeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -26,6 +29,9 @@ const TABS: { value: HelpTab; label: string }[] = [
  * Drawn by each window that has it — the app shell and Settings — from the state `HelpDrawerProvider` keeps.
  */
 export function HelpDrawer() {
+  const [row, setRow] = useState<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
+  const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
   const help = useHelpDrawer();
   const navigate = useNavigate();
   const { language } = useHelpLanguage();
@@ -37,7 +43,7 @@ export function HelpDrawer() {
   };
   const reading = help.tab === 'articles' && help.slug ? index.data?.articles.find((a) => a.slug === help.slug) : undefined;
   return (
-    <aside className="help-drawer" aria-label="Help">
+    <SidePanel ref={attach} className="help-drawer" mode={mode} label="Help" onClose={help.closeHelp}>
       <header className="help-drawer-head">
         {help.tab === 'articles' && help.slug && (
           <Tooltip content="All articles">
@@ -75,6 +81,6 @@ export function HelpDrawer() {
           What's new in {SERVER_VERSION}
         </button>
       </footer>
-    </aside>
+    </SidePanel>
   );
 }

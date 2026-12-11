@@ -1,4 +1,6 @@
-import { createContext, lazy, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { SidePanel } from './ui/SidePanel';
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
+import { createContext, lazy, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MenuOutlined } from '@ant-design/icons';
 import { Outlet, useLocation } from 'react-router-dom';
 
@@ -43,6 +45,8 @@ const LazyHtmlFilePanel = lazy(async () => {
 // viewports the nav collapses into an off-canvas drawer (CSS, below the 768px breakpoint)
 // toggled by the top bar's hamburger; the top bar and backdrop are hidden on desktop.
 export function AppShell() {
+  const shell = useRef<HTMLDivElement>(null);
+  const htmlMode = useSideFit(shell, { width: 560, keepMain: 400, dockAt: PANEL_BREAKPOINT.desktop });
   const loc = useLocation();
   const isMobile = useIsMobile();
   const help = useHelpDrawer();
@@ -82,7 +86,7 @@ export function AppShell() {
     {/* Over the shell, which it shortens rather than covers, while an administrator views Orbit as another user. */}
     <ImpersonationBanner />
     <WebPushOffer placement="bar" />
-    <div className={`app-shell${shellHtmlShown && htmlExpanded ? ' html-expanded' : ''}`}>
+    <div ref={shell} className={`app-shell${shellHtmlShown && htmlExpanded ? ' html-expanded' : ''}`}>
       <header className="app-topbar">
         <button
           type="button"
@@ -103,9 +107,9 @@ export function AppShell() {
         <Outlet />
       </MobileNavContext.Provider>
       {shellHtmlShown && htmlFile && (
-        <aside
+        <SidePanel mode={htmlExpanded ? 'docked' : htmlMode} onClose={closeHtmlFile}
           className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}`}
-          aria-label={htmlFile.name}
+          label={htmlFile.name}
         >
           <LazyBoundary fallback={null}>
             <LazyHtmlFilePanel
@@ -116,7 +120,7 @@ export function AppShell() {
               onExpandedChange={setHtmlExpanded}
             />
           </LazyBoundary>
-        </aside>
+        </SidePanel>
       )}
       {/* Help, docked at the right: a column that narrows the page (lib/helpDrawer). */}
       <HelpDrawer />
