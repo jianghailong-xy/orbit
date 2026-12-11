@@ -177,6 +177,32 @@ func TestAFactNoNodeHoldsIsAskedOfTheRunner(t *testing.T) {
 	}
 }
 
+// A single gateway node has no peer to answer its ask: with nats.NoEcho() NATS returns ErrNoResponders immediately
+// instead of echoing the ask back to this node and stalling the heartbeat for the full factPeerWait (250 ms).
+func TestASingleNodeDoesNotWaitForItselfOnFactPeerAsk(t *testing.T) {
+	_, nodes, backends := natsNodes(t, 1)
+	alone := nodes[0]
+	catalog := fact("modelCatalog", `{"claude":[{"id":"claude-opus-5-5"}]}`)
+
+	tc, _ := alone.connectLink(runnerA, processA)
+	started := time.Now()
+	tc.send(heartbeatFrame(&linkpb.Heartbeat{ProcessId: processA, BeatId: 1, Facts: []*linkpb.Fact{digestOnly(catalog)}}))
+	ack := tc.await("heartbeat_ack", 5*time.Second, nil).GetHeartbeatAck()
+	elapsed := time.Since(started)
+	if strings.Join(ack.GetWantFacts(), ",") != "modelCatalog" || len(ack.GetReconcileJson()) != 0 {
+		t.Fatalf("single node unknown digest: %v", ack)
+	}
+	if elapsed >= factPeerWait {
+		t.Fatalf("single node waited %v (>= factPeerWait %v) instead of getting immediate ErrNoResponders", elapsed, factPeerWait)
+	}
+	if n := len(backends[0].requestsTo("/api/runner/heartbeat")); n != 0 {
+		t.Fatalf("beat with unknown digest was forwarded (%d calls)", n)
+	}
+	if got := alone.g.metrics.factPeerAsks.get("no_answer"); got != 1 {
+		t.Errorf("unanswered asks: %v, want 1", got)
+	}
+}
+
 // An answer is used only for the digest it was asked for: content that is not what the digest names is not forwarded,
 // and the runner is asked for the fact instead.
 func TestAnAnswerNotMatchingItsDigestIsNotUsed(t *testing.T) {
