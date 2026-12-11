@@ -1728,6 +1728,16 @@ public final class APIClient: @unchecked Sendable {
     public func deleteAgent(_ id: String) async throws { try await deleteRaw("agents/\(id)") }
     public func reorderAgents(_ ids: [String]) async throws { try await postRaw("agents/reorder", body: ReorderAgentsRequest(ids: ids)) }
 
+    public func previewMachine(in workspaceID: String, parameters: [String: String]) async throws -> WorkspaceMachinePreview {
+        do {
+            return try await post("workspaces/\(workspaceID)/resolve-machine", body: parameters)
+        } catch APIError.http(let status, let body) where status == 400 || status == 409 {
+            if let body, let refusal = try? decoder.decode(WorkspaceMachinePreview.self, from: Data(body.utf8)),
+               refusal.message != nil { return refusal }
+            throw APIError.http(status: status, body: body)
+        }
+    }
+
     public func changeMachine(in workspaceID: String, _ change: WorkspaceMachineChange) async throws {
         let path = "workspaces/\(workspaceID)/machines"
         switch change {

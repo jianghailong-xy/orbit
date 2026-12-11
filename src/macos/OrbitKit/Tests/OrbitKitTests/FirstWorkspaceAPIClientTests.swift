@@ -87,6 +87,41 @@ final class FirstWorkspaceAPIClientTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
     }
 
+    func testWorkspacePlacementReadsLegacyRowsEmptyPoolsAndAttachmentIDs() throws {
+        func workspace(_ fields: String) throws -> Agent {
+            try JSONDecoder().decode(Agent.self, from: Data(("{\"id\":\"w\",\"name\":\"Project\"," + fields + "}").utf8))
+        }
+        let legacy = try workspace(#""runnerId":"legacy""#)
+        XCTAssertFalse(legacy.hasNoMachines)
+        XCTAssertEqual(legacy.recommendedRunnerID, "legacy")
+        let empty = try workspace(#""source":"GITHUB","machines":[],"runnerId":"stale""#)
+        XCTAssertTrue(empty.hasNoMachines)
+        XCTAssertNil(empty.recommendedRunnerID)
+        let pool = #"""
+        "source":"GITHUB","runnerId":"legacy","machines":[
+          {"id":"a","runnerId":"primary","schedulingMode":"MANUAL"},
+          {"id":"b","runnerId":"secondary","schedulingMode":"AUTO"}]
+        """#
+        XCTAssertEqual(try workspace(pool).recommendedRunnerID, "primary")
+        let placed = try workspace(pool + #","recommendedMachineId":"b""#)
+        XCTAssertEqual(placed.recommendedRunnerID, "secondary")
+        XCTAssertEqual(placed.attachedRunnerIDs, ["primary", "secondary"])
+        XCTAssertEqual(placed.machineCountLabel, "2 machines")
+    }
+
+    func testPlacementPreviewSendsComposerSelectionAndReadsPerMachineReasons() async throws {
+        let seen = SeenRequests()
+        FirstWorkspaceURLProtocol.handler = { request in
+            seen.record(request)
+            return (200, Data(#"{"machineId":"m2","machines":[{"machineId":"m1","reason":"Manual only"}]}"#.utf8))
+        }
+        let preview = try await client().previewMachine(in: "w", parameters: ["engine": "codex", "model": "gpt"])
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/resolve-machine")
+        XCTAssertEqual(try json(seen.lastBody) as? [String: String], ["engine": "codex", "model": "gpt"])
+        XCTAssertEqual(preview.machineId, "m2")
+        XCTAssertEqual(preview.machines?.first?.reason, "Manual only")
+    }
+
     func testWorkspaceMachineMutationsAddressAttachmentsAndPreservePriority() async throws {
         let seen = SeenRequests()
         FirstWorkspaceURLProtocol.handler = { request in

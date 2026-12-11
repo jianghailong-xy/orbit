@@ -174,7 +174,7 @@ final class AgentsModel {
     func effectiveDefaultModel(for agent: Agent) -> String {
         let configured = configuredProviders + ProviderPools.asProviders(allPools)
         return effectiveDefaultModel(engine: agent.defaultEngine(configured: configured),
-                                     provider: agent.defaultProvider, runnerId: agent.runnerId)
+                                     provider: agent.defaultProvider, runnerId: agent.recommendedRunnerID)
     }
 
     /// The same resolver for an in-progress Agent edit, whose engine may differ from the saved

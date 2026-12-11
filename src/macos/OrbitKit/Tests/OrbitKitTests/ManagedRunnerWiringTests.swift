@@ -106,7 +106,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testTheConsoleActsOnTheSharedAnswers() throws {
         let console = code(try source("ConsoleModel.swift"))
         let managed = try slice(console, from: "var managed: ManagedRunnerConsole? {", to: "\n    }")
-        XCTAssertTrue(managed.contains("managedRunner?.console(runnerID: runnerID ?? draftAgent?.runnerId"))
+        XCTAssertTrue(managed.contains("managedRunner?.console(runnerID: runnerID,"))
         let availability = try slice(console, from: "var availability: SendAvailability {", to: "\n    }")
         XCTAssertTrue(availability.contains("isDraft ? .sendNow"))
         XCTAssertTrue(availability.contains("capabilities: sendCapabilities"))
