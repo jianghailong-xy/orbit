@@ -4723,7 +4723,9 @@ export class WikiService {
       if (!reason || !WIKI_REJECT_REASONS.includes(reason)) {
         return refuse('WIKI_SCHEMA', `reject names a reason: ${WIKI_REJECT_REASONS.join(', ')}`);
       }
-      if (entryId) {
+      // Only a proposed lineage ends with its rejection: an add's entry, or a supersede's successor. A
+      // rejected challenge, amend, retire or reinforce leaves the entry it names as it stands.
+      if (entryId && (opName === 'add' || opName === 'supersede')) {
         // The row stays, as a counter-example the next similar[] shows with its reason (states.entry).
         await this.applyOp(tx, ownerId, changeset.spaceId, {
           op: 'reject',
@@ -4740,6 +4742,8 @@ export class WikiService {
         decisionReason: reason,
         decisionNote: decision.note ?? null,
       });
+      // A rejected challenge no longer holds the entry out of the push: the flags follow the decision.
+      if (entryId) await this.recomputeFlags(tx, ownerId, entryId);
       return false;
     }
     const editing = decision.action === 'edit';
