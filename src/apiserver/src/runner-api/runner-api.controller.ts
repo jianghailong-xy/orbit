@@ -204,6 +204,7 @@ import {
   type AccountEngine,
   type NormalizedRunEvent,
   toUuid,
+  uuidToBase62,
   CLAUDE_REGION_V1,
   TASK_FORK_V1,
   CLAUDE_REGION_REFUSED_SUBTYPE,
@@ -604,6 +605,8 @@ import {
   runnerKnowsEngine,
   withProviderDeclarations,
 } from './runner-provider-support';
+import { CreateRequestReceipts } from './create-request-receipts';
+import { cardCoversProjectCreate, PROJECT_CREATE_APPROVAL_TOOL_NAME, projectCreatePayload } from '../projects/project-spinoff-approval';
 import { coordinatorCreateAllowedBy } from './unstarted-project-create';
 import { sessionCreateAllowedBy } from './session-create-allowance';
 import {
@@ -1869,6 +1872,9 @@ export class RunnerApiController {
   @Optional()
   @Inject(LandingCandidateService)
   private readonly landingCandidates?: LandingCandidateService;
+
+  @Inject(CreateRequestReceipts)
+  private readonly createReceipts!: CreateRequestReceipts;
 
   private readonly files: FilesService;
 
@@ -7209,7 +7215,7 @@ export class RunnerApiController {
     @CurrentRunner() runner: { id: string },
     @Param('id', PublicIdPipe) sessionId: string,
     @Body(PublicIdPipe.forFields('subagentRunId')) dto: ApprovalCreateRequest,
-  ): Promise<{ id: string; status: ApprovalStatus }> {
+  ): Promise<{ id: string; status: ApprovalStatus; supportsNewCoordinator: true }> {
     const session = await this.assertSessionOrSubagentTarget(sessionId, runner, dto.subagentRunId);
     // Stripped before the lookup, not only before the write, so a retry finds the row the first
     // call created: the idempotency key and the column it was stored in have to agree.
@@ -7221,7 +7227,7 @@ export class RunnerApiController {
           },
         })
       : null;
-    if (existing) return { id: existing.id, status: existing.status as ApprovalStatus };
+    if (existing) return { id: existing.id, status: existing.status as ApprovalStatus, supportsNewCoordinator: true };
     // A scheduled CHECK_ONLY run on Claude Code may ask only about a shell command (schedule-access.ts): anything
     // else it asks about is answered DENY here and never becomes a card, a Waiting on you item or a push.
     const { accessLevel, conditionRun } = await this.scheduledRunFacts(session);
@@ -7237,6 +7243,34 @@ export class RunnerApiController {
       ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
       : null;
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
+    const projectInput = (stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME ? stripNul(dto.input) : null) as Record<string, unknown> | null;
+    const context = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME
+      ? await this.prisma.session.findUniqueOrThrow({
+          where: { id: sessionId },
+          select: { engine: true, workspace: { select: { id: true, name: true } },
+            coordinatorForProject: { select: { id: true, title: true, status: true } } },
+        })
+      : null;
+    let replayMessage: string | null = null;
+    if (context && !refused && !conditionRun) {
+      const current = context.coordinatorForProject;
+      if (dto.acceptsNewCoordinator === true && current && !projectInput?.workspaceId && projectInput?.newCoordinator !== true) {
+        const replay = await this.createReceipts.completedAnswerFor(session.ownerId, 'PROJECT_CREATE',
+          { sessionId, dto: projectCreatePayload(projectInput) }, uuidToBase62(current.id));
+        if (!replay) throw new ConflictException({
+          code: 'ALREADY_COORDINATING', coordinatingProject: { ...current, id: uuidToBase62(current.id) },
+          message: 'This session already coordinates a project. Retry with newCoordinator: true to open a separate coordinator.',
+        });
+        replayMessage = 'A matching request already created this project.';
+      }
+      const allowed = await this.prisma.approval.findMany({
+        where: { sessionId, toolName: PROJECT_CREATE_APPROVAL_TOOL_NAME, status: 'ALLOWED', decidedById: { not: null } },
+        select: { id: true, input: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      const match = allowed.find(card => cardCoversProjectCreate(card.input, projectInput));
+      if (match) return { id: match.id, status: 'ALLOWED', supportsNewCoordinator: true };
+    }
     // A call this workspace has permanently allowed is answered here instead of waking a human
     // to re-answer a settled question. Recorded as a decided approval with no decider, which is
     // what makes an automatic allow tellable from a human one afterwards.
@@ -7244,7 +7278,7 @@ export class RunnerApiController {
     // The same shape for a coordinator's task creates in its own project when nobody has started it
     // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
-    const allowedMessage = conditionAnswer?.status === 'ALLOWED'
+    const allowedMessage = replayMessage ?? (conditionAnswer?.status === 'ALLOWED'
       ? conditionAnswer.message
       : autoAllowed
       ? AUTO_ALLOWED_MESSAGE
@@ -7252,7 +7286,7 @@ export class RunnerApiController {
         ? null
         : (await coordinatorCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)) ??
           // And any session's first few creates (`session-create-allowance.ts`).
-          (await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input));
+          (await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)));
     // Which turn is asking. Derived here rather than sent by the runner: the MCP server knows only
     // its session, and the server already knows which turn it leased to that session — the runner
     // has been polling inside it since the dequeue. It is what makes an abandoned call provable
@@ -7285,7 +7319,12 @@ export class RunnerApiController {
       toolName: stripNul(dto.toolName),
       input: await this.cardInput(session.ownerId, stripNul(dto.toolName),
         checkOnly ? { ...(dto.input as object), orbitScheduleCheckOnly: true } : dto.input, { runnerId: runner.id, sessionId },
-        dto.acceptsStartAfterCreate === true),
+        dto.acceptsStartAfterCreate === true, context && {
+          mode: projectInput?.newCoordinator === true ? 'new' : 'bind',
+          currentProject: context.coordinatorForProject && { ...context.coordinatorForProject, id: uuidToBase62(context.coordinatorForProject.id) },
+          workspace: context.workspace && { ...context.workspace, id: uuidToBase62(context.workspace.id) },
+          engine: context.engine,
+        }),
       // Empty is no id at all, as the lookup above reads it. Stored as '', the session's second such
       // card would fail on approval_session_id_tool_use_id_key, and the runner answers a card it
       // could not file with a refusal nobody gave.
@@ -7374,7 +7413,7 @@ export class RunnerApiController {
         translateApprovalCard(this.translationDeps(), sessionId, approval.id, approval.input, langs, approval.toolName);
       }
     }
-    return { id: approval.id, status: approval.status as ApprovalStatus };
+    return { id: approval.id, status: approval.status as ApprovalStatus, supportsNewCoordinator: true };
   }
 
   /**
@@ -7413,8 +7452,10 @@ export class RunnerApiController {
     raw: unknown,
     asker: { runnerId: string; sessionId: string },
     acceptsStartAfterCreate = false,
+    coordinator?: Prisma.InputJsonObject | null,
   ): Promise<Prisma.InputJsonValue> {
     const input = stripNul(raw ?? {}) as Record<string, unknown>;
+    if (coordinator) return { ...input, coordinator } as Prisma.InputJsonObject;
     // A delete card says what the server reads, not what the asker sent: the runner or workspace its
     // id names, under this session's owner (runner-delete-approval.ts). Not best-effort, unlike the
     // preview below: a card about something that is not the account's, or that is the asking
