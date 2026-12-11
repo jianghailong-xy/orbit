@@ -1343,21 +1343,21 @@ async function readInFlightJobsForProjects(
         LEFT JOIN LATERAL (
           SELECT count(*)::int AS "totalSteps",
                  count(*) FILTER (
-                   WHERE s."status" NOT IN ('PENDING', 'RUNNING')
-                     AND (s."status" <> 'INCONCLUSIVE' OR s."finished_at" IS NOT NULL)
+                   WHERE lps."status" NOT IN ('PENDING', 'RUNNING')
+                     AND (lps."status" <> 'INCONCLUSIVE' OR lps."finished_at" IS NOT NULL)
                  )::int AS "completedSteps",
                  coalesce(
                    jsonb_agg(
                      jsonb_build_object(
-                       'status', s."status",
-                       'outputMovedAt', s."output_moved_at",
-                       'startedAt', s."started_at"
+                       'status', lps."status",
+                       'outputMovedAt', lps."output_moved_at",
+                       'startedAt', lps."started_at"
                      )
-                   ) FILTER (WHERE s."status" = 'RUNNING'),
+                   ) FILTER (WHERE lps."status" = 'RUNNING'),
                    '[]'::jsonb
                  ) AS "runningStepsJson"
-            FROM "project_landing_plan_step" s
-           WHERE s."candidate_id" = plc."id"
+            FROM "project_landing_plan_step" lps
+           WHERE lps."candidate_id" = plc."id"
         ) step_agg ON true
         LEFT JOIN LATERAL (
           SELECT j."id" AS "activeJobId",
