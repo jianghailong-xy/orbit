@@ -13,7 +13,10 @@ struct ManagedRunnerUpdateSection: View {
     @State private var failure: String?
 
     var body: some View {
-        if let card = ManagedRunnerUpdateLogic.card(status: managedRunner.status, updated: managedRunner.updated,
+        // The account's Beta updates holds it back from a newer beta (docs/runner-beta-updates-design.md): that line, in this card's place.
+        if let latest = RunnerBetaHeld.held(managedRunner.status?.betaHeld) {
+            RunnerBetaHeldSection(latest: latest)
+        } else if let card = ManagedRunnerUpdateLogic.card(status: managedRunner.status, updated: managedRunner.updated,
                                                       pendingTurns: managedRunner.pending?.interruptedTurns) {
             Section {
                 VStack(alignment: .leading, spacing: 6) {

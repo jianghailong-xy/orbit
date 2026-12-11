@@ -1,11 +1,11 @@
 import Foundation
 import Combine
 import Sparkle
+import OrbitKit
 
-/// Owns Sparkle's updater. Exposes whether a manual "Check for Updates…" is possible right now,
-/// plus a beta-channel opt-in. Stable releases carry no channel (everyone gets them); beta
-/// releases are tagged `<sparkle:channel>beta</sparkle:channel>` in the appcast and only reach
-/// users who flip the toggle.
+/// Owns Sparkle's updater. Exposes whether a manual "Check for Updates…" is possible right now. Stable releases
+/// carry no channel (everyone gets them); beta releases are tagged `<sparkle:channel>beta</sparkle:channel>` in the
+/// appcast and reach only a Mac whose account has Beta updates on (`BetaUpdatesChannel`, D2).
 ///
 /// Like `NotificationManager`, Sparkle needs a real .app bundle — under `swift run` the binary is
 /// unbundled (no bundle identifier, no SUFeedURL/SUPublicEDKey), so the updater is only started
@@ -15,21 +15,10 @@ final class UpdaterModel: ObservableObject {
     private let channelDelegate: ChannelDelegate
 
     @Published private(set) var canCheckForUpdates = false
-    @Published var betaChannel: Bool {
-        didSet {
-            UserDefaults.standard.set(betaChannel, forKey: Self.betaDefaultsKey)
-            channelDelegate.betaEnabled = betaChannel
-        }
-    }
-
-    private static let betaDefaultsKey = "ReceiveBetaUpdates"
 
     init() {
-        let beta = UserDefaults.standard.bool(forKey: Self.betaDefaultsKey)
-        let delegate = ChannelDelegate()
-        delegate.betaEnabled = beta
+        let delegate = ChannelDelegate(channel: BetaUpdatesChannel(defaults: .standard))
         channelDelegate = delegate
-        betaChannel = beta
 
         // Only start the updater when a feed is configured — release builds inject SUFeedURL;
         // dev `swift run` / unsigned local .apps have none, so the updater stays idle and the
@@ -44,16 +33,48 @@ final class UpdaterModel: ObservableObject {
             .assign(to: &$canCheckForUpdates)
     }
 
+    /// The signed-in account was read (`GET /users/me`, or any answer that carries it): its Beta updates decides
+    /// the channel from now on, and on a later signed-out launch.
+    func accountRead(_ user: User) {
+        channelDelegate.channel.accountRead(user)
+    }
+
     func checkForUpdates() {
         controller.updater.checkForUpdates()
     }
 }
 
-/// Sparkle delegate that opts the user into the `beta` channel when enabled. Stable appcast items
-/// carry no channel and reach everyone; only `beta`-tagged items are offered to opted-in users.
+/// Which Sparkle channels this Mac takes (docs/runner-beta-updates-design.md, D2): `beta` only while the signed-in
+/// account has Beta updates on (`UserPreferences.acceptBetaUpdates`). The Mac keeps the value it last read, so signed
+/// out, or before the first read of the account, it uses that; never read, it is off. The old Mac-only switch's
+/// `ReceiveBetaUpdates` default is not read: the account decides.
+struct BetaUpdatesChannel {
+    /// Where the last value read from the account is kept.
+    static let storedKey = "AccountAcceptsBetaUpdates"
+
+    let defaults: UserDefaults
+
+    /// Whether Sparkle may offer `beta` items: the account's Beta updates as last read; off when never read.
+    var allowsBeta: Bool { defaults.object(forKey: Self.storedKey) as? Bool ?? false }
+
+    /// The channels Sparkle is told it may take, besides the default (stable) one.
+    var allowedChannels: Set<String> { allowsBeta ? ["beta"] : [] }
+
+    /// Keep what the account says. An answer that carries no preferences says nothing about it, so the last value stays.
+    func accountRead(_ user: User) {
+        guard let preferences = user.preferences else { return }
+        defaults.set(preferences.betaUpdatesOn, forKey: Self.storedKey)
+    }
+}
+
+/// Sparkle delegate that opts the Mac into the `beta` channel while the account has Beta updates on. Sparkle asks on
+/// every check, so a change to the account takes effect at the next one.
 private final class ChannelDelegate: NSObject, SPUUpdaterDelegate {
-    var betaEnabled = false
+    let channel: BetaUpdatesChannel
+
+    init(channel: BetaUpdatesChannel) { self.channel = channel }
+
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
-        betaEnabled ? ["beta"] : []
+        channel.allowedChannels
     }
 }

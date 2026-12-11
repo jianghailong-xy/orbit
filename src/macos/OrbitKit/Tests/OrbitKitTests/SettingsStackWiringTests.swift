@@ -126,9 +126,12 @@ final class SettingsStackWiringTests: XCTestCase {
                       "SettingsMacShell owns Machines & models on macOS")
         XCTAssertTrue(shell.contains("RunnersListView()"))
         for pageView in ["SettingsMacGeneralPage()", "SettingsMacProfilePage()", "SettingsMacGithubPage()",
-                         "SettingsMacAccessTokensPage()", "SettingsMacUpdatesPage()"] {
+                         "SettingsMacAccessTokensPage()"] {
             XCTAssertTrue(shell.contains(pageView), "SettingsMacShell routes to \(pageView)")
         }
+        // The Mac's own Updates page held only its Receive beta updates switch; the account's Beta updates in
+        // General decides the app's channel now (docs/runner-beta-updates-design.md, D2).
+        XCTAssertFalse(shell.contains("SettingsMacUpdatesPage"), "the Mac's own Updates page is gone")
         XCTAssertFalse(shell.contains("SettingsView("), "SettingsMacShell no longer falls back to SettingsView")
     }
 
@@ -304,7 +307,8 @@ final class SettingsStackWiringTests: XCTestCase {
             XCTAssertTrue(page.contains(write), "the page no longer writes \(write)")
             XCTAssertTrue(page.contains(seed), "the page no longer seeds \(seed)")
         }
-        XCTAssertEqual(page.components(separatedBy: "guard (model.user?.preferences?.").count - 1, 5,
+        // Beta updates (docs/runner-beta-updates-design.md) is the sixth, absent reading as off.
+        XCTAssertEqual(page.components(separatedBy: "guard (model.user?.preferences?.").count - 1, 6,
                        "every switch's write is guarded against the account's own value")
         XCTAssertTrue(page.contains("PromptOptimizer.switchedOn(model.user?.preferences) != value else { return }"),
                       "the prompt optimizer's write is guarded against the account's own value (absent = on)")
@@ -507,9 +511,13 @@ final class SettingsStackWiringTests: XCTestCase {
     /// on iOS), and the legacy grouped `SettingsView` is gone.
     func testMacOSKeepsTheWholeForm() throws {
         let pages = code(try appSource("Views/SettingsMacCorePages.swift"))
-        for section in ["New sessions", "Orchestration", "Basic information", "Security", "Release channel"] {
+        for section in ["New sessions", "Orchestration", "Basic information", "Security"] {
             XCTAssertTrue(pages.contains("SettingsMacSection(title: \"\(section)\")"), "SettingsMacCorePages lost its \(section) section")
         }
+        // The Mac's own Release channel went with its switch (docs/runner-beta-updates-design.md, D2): General's
+        // Updates section, the account's Beta updates, decides the app's channel.
+        XCTAssertFalse(pages.contains("Release channel"), "the Mac's own Release channel is gone")
+        XCTAssertTrue(pages.contains("SettingsMacSection(title: SettingsCopy.updates)"), "General ends in Updates")
         XCTAssertTrue(pages.contains("#if os(macOS)") && pages.contains("#endif"), "the whole file is macOS's")
         XCTAssertFalse(pages.contains("var category:"), "no categories: nothing splits the pages")
     }

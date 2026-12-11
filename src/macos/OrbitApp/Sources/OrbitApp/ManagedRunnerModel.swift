@@ -38,6 +38,11 @@ final class ManagedRunnerModel {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
     }
 
+    /// A store over a client of the caller's, as `AgentsModel(api:)`: the tests' stub transport.
+    init(api: APIClient) {
+        self.api = api
+    }
+
     /// What a console shows: nil unless `runnerID` is the managed runner's (`ManagedRunnerLogic.console`).
     func console(runnerID: String?, agentID: String?, isDraft: Bool) -> ManagedRunnerConsole? {
         ManagedRunnerLogic.console(status: status, runnerID: runnerID, agentID: agentID, isDraft: isDraft)

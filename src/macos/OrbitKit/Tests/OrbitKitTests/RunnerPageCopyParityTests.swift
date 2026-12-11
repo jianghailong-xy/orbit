@@ -124,6 +124,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("MANAGED_UPDATE_ROW_TITLE", RunnerPageCopy.MANAGED_UPDATE_ROW_TITLE),
         ("MANAGED_UPDATE_AVAILABLE_BODY", RunnerPageCopy.MANAGED_UPDATE_AVAILABLE_BODY),
         ("MANAGED_UPDATE_TAG_UPDATED", RunnerPageCopy.MANAGED_UPDATE_TAG_UPDATED),
+        ("RUNNER_BETA_HELD_ACTION", RunnerPageCopy.RUNNER_BETA_HELD_ACTION),
         ("MANAGED_UPDATE_NOW_SERVICES", RunnerPageCopy.MANAGED_UPDATE_NOW_SERVICES),
         ("RUNNER_RESOURCES_MEMORY_FULL", RunnerPageCopy.RUNNER_RESOURCES_MEMORY_FULL),
         ("RUNNER_CPU_ONE_CORE", RunnerPageCopy.RUNNER_CPU_ONE_CORE),
@@ -402,6 +403,9 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("managedUpdateAvailableTitle", RunnerPageCopy.managedUpdateAvailableTitle(build: "${build}")),
         ("managedUpdateRestartingTitle", RunnerPageCopy.managedUpdateRestartingTitle(build: "${build}")),
         ("managedUpdateUpdatedTitle", RunnerPageCopy.managedUpdateUpdatedTitle(build: "${build}")),
+        // The web interpolates the separator by its name; put the name back where this end wrote the constant.
+        ("runnerBetaHeldTitle", RunnerPageCopy.runnerBetaHeldTitle(latest: "${latest}")
+            .replacingOccurrences(of: RunnerPageCopy.RUNNER_LINE_SEPARATOR, with: "${RUNNER_LINE_SEPARATOR}")),
         ("managedUpdateNowBodyNone", RunnerPageCopy.managedUpdateNowBodyNone(build: "${build}")),
         ("managedUpdateNowBodyOne", RunnerPageCopy.managedUpdateNowBodyOne(build: "${build}")),
         ("managedUpdateNowBodyMany", RunnerPageCopy.managedUpdateNowBodyMany(build: "${build}")),

@@ -55,6 +55,11 @@ struct OrbitApp: App {
                 .environment(\.openURL, OpenURLAction { url in
                     model.openOrbitLink(url) ? .handled : .leaving(url)
                 })
+                // The account's Beta updates decides the app's Sparkle channel (D2): each read of the account is kept
+                // for the next check, and for a launch that is signed out or has not read it yet.
+                .onChange(of: model.user, initial: true) { _, user in
+                    if let user { updater.accountRead(user) }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     // Checkpoint open transcripts and the launch snapshot when the app leaves the foreground.
                     if phase != .active {

@@ -140,7 +140,7 @@ struct NewUserSheet: View {
 #if os(macOS)
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
-    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, updates, github, machines, thisMac
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, github, machines, thisMac
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
     var id: String { rawValue }
@@ -162,7 +162,6 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "GitHub"
         case .machines: return "Machines & models"
         case .thisMac: return "This Mac"
-        case .updates: return "Updates"
         }
     }
 
@@ -183,7 +182,6 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .machines: return "desktopcomputer"
         case .thisMac: return "laptopcomputer"
-        case .updates: return "arrow.down.circle"
         }
     }
 
@@ -204,7 +202,6 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "Clone your repositories into workspaces, and land work back to them."
         case .machines: return "Where your agents run, and whose model quota they spend."
         case .thisMac: return "Manage the background Orbit runner on this Mac, its network proxy, and local logs."
-        case .updates: return "How this app keeps itself up to date."
         }
     }
 }

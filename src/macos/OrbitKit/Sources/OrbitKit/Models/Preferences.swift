@@ -65,6 +65,10 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// Settings › Orchestration (`cardFreeTaskCreates`): how many tasks a session may file without a
     /// confirmation card (0–50; absent reads as the server's default, 8). Tolerant like the switches above.
     public let cardFreeTaskCreates: Int?
+    /// Settings › General › Updates (docs/runner-beta-updates-design.md): whether the account's runners, Orbit Cloud
+    /// included, and the Mac app take beta releases. Absent means off; only `true` turns it on — read it through
+    /// `betaUpdatesOn`. Tolerant like the switches above.
+    public let acceptBetaUpdates: Bool?
 
     /// Whether smart model selection is on for this account — on unless explicitly turned off.
     public var smartModelSelection: Bool { modelRouting != false }
@@ -74,6 +78,8 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     public var showRecaps: Bool { recaps != false }
     /// Whether Orbit Cloud sandboxes are on for this account — on unless explicitly turned off.
     public var sandboxesOn: Bool { sandboxesEnabled != false }
+    /// Whether Beta updates is on for this account — off unless explicitly turned on.
+    public var betaUpdatesOn: Bool { acceptBetaUpdates == true }
     /// Effective card-free task creation allowance (0–50, defaulting to 8 when absent or out of range).
     public var cardFreeTaskAllowance: Int {
         guard let value = cardFreeTaskCreates, (0...50).contains(value) else { return 8 }
@@ -84,6 +90,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         case theme, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
         case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled, cardFreeTaskCreates
+        case acceptBetaUpdates
     }
 
     public init(from decoder: Decoder) throws {
@@ -107,6 +114,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         optimizeFor = (try? c.decodeIfPresent(String.self, forKey: .optimizeFor)) ?? nil
         sandboxesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sandboxesEnabled)) ?? nil
         cardFreeTaskCreates = (try? c.decodeIfPresent(Int.self, forKey: .cardFreeTaskCreates)) ?? nil
+        acceptBetaUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .acceptBetaUpdates)) ?? nil
     }
 }
 
@@ -153,6 +161,8 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var sandboxesEnabled: Bool?
     /// Settings › Orchestration: tasks a session files without asking (0–50).
     public var cardFreeTaskCreates: Int?
+    /// Settings › General › Updates' Beta updates switch.
+    public var acceptBetaUpdates: Bool?
     public init(theme: String? = nil, defaultModel: String? = nil,
                 defaultPermissionMode: String? = nil,
                 defaultEffort: String? = nil, enableOrchestration: Bool? = nil,
@@ -163,7 +173,8 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
                 translationBilingual: Bool? = nil,
                 subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil,
                 optimizeFor: String? = nil, sandboxesEnabled: Bool? = nil,
-                cardFreeTaskCreates: Int? = nil) {
+                cardFreeTaskCreates: Int? = nil, acceptBetaUpdates: Bool? = nil) {
+        self.acceptBetaUpdates = acceptBetaUpdates
         self.promptOptimizer = promptOptimizer
         self.optimizeFor = optimizeFor
         self.sandboxesEnabled = sandboxesEnabled

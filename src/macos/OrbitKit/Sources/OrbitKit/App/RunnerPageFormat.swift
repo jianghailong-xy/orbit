@@ -1129,6 +1129,8 @@ public enum RunnerPageFormat {
         guard let latest = latest?.trimmingCharacters(in: .whitespacesAndNewlines), !latest.isEmpty else {
             return version
         }
+        // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
+        if RunnerBetaHeld.held(runner.betaHeld) != nil { return version }
         if !isBehindLatest(runner, latest: latest, managed: false) {
             return version + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.RUNNER_VERSION_LATEST
         }

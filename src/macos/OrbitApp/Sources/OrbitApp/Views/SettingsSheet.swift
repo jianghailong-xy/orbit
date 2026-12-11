@@ -870,6 +870,8 @@ private struct SessionSettingsPage: View {
     @State private var promptOptimizer = true
     /// "Show both languages" (02-bilingual.png, mark A). Absent on the server means off.
     @State private var bilingual = false
+    /// Updates › Beta updates (docs/runner-beta-updates-design.md). Absent on the server means off.
+    @State private var betaUpdates = false
     @State private var seeded = false
 
     var body: some View {
@@ -887,6 +889,8 @@ private struct SessionSettingsPage: View {
                     translationSection
                 case .promptOptimizer:
                     promptOptimizerSection
+                case .updates:
+                    updatesSection
                 }
             }
         }
@@ -925,8 +929,13 @@ private struct SessionSettingsPage: View {
             guard (model.user?.preferences?.translationBilingual ?? false) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(translationBilingual: value)) }
         }
+        .onChange(of: betaUpdates) { _, value in
+            guard (model.user?.preferences?.betaUpdatesOn ?? false) != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(acceptBetaUpdates: value)) }
+        }
         // Another client changed it: follow the account.
         .onChange(of: model.user?.preferences?.translationBilingual) { _, value in bilingual = value == true }
+        .onChange(of: model.user?.preferences?.acceptBetaUpdates) { _, value in betaUpdates = value == true }
     }
 
     /// The preference key a General row writes.
@@ -1022,6 +1031,21 @@ private struct SessionSettingsPage: View {
         .disabled(unavailable)
     }
 
+    /// Updates (docs/runner-beta-updates-design.md): the account's Beta updates switch, off unless turned on, with the
+    /// shared row's description as its footer. It covers the account's runners, Orbit Cloud included, and the Mac app.
+    @ViewBuilder private var updatesSection: some View {
+        Section {
+            Toggle(SettingsCopy.betaUpdates, isOn: $betaUpdates)
+                .accessibilityIdentifier("settings-beta-updates")
+                .settingRow("acceptBetaUpdates")
+            SettingChangedLineView(key: "acceptBetaUpdates")
+        } header: {
+            SettingsHeader(SettingsCopy.updates)
+        } footer: {
+            Text(SettingsCopy.betaUpdatesHint)
+        }
+    }
+
     private func seed() {
         guard !seeded else { return }
         seeded = true
@@ -1035,6 +1059,7 @@ private struct SessionSettingsPage: View {
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true
         promptOptimizer = !PromptOptimizer.unavailable(model.user) && PromptOptimizer.switchedOn(p)
         bilingual = p?.translationBilingual == true
+        betaUpdates = p?.betaUpdatesOn ?? false
     }
 }
 

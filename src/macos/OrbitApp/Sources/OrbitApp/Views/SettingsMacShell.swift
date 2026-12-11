@@ -77,7 +77,7 @@ struct SettingsMacSidebar: View {
                 VStack(alignment: .leading, spacing: 0) {
                     // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's nav leaves them out.
                     group("Personal", pages: [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks,
-                                              .accessTokens, .secrets, .updates].filter {
+                                              .accessTokens, .secrets].filter {
                         ($0 != .storage || model.drive?.shown == true)
                             && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
                     })
@@ -349,7 +349,6 @@ struct SettingsMacContent: View {
         case .sharedLinks: SettingsMacSharedLinksPage()
         case .accessTokens: SettingsMacAccessTokensPage()
         case .secrets: SettingsMacSecretsPage()
-        case .updates: SettingsMacUpdatesPage()
         case .github: SettingsMacGithubPage()
         case .apiKeys: SettingsMacKeysPage()
         case .pools: SettingsMacPoolsPage()

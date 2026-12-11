@@ -34,6 +34,8 @@ struct SettingsMacGeneralPage: View {
     @State private var bilingual = false
     /// Settings › Orchestration (`cardFreeTaskCreates`, 0–50; absent = 8).
     @State private var cardFreeTaskCreates = 8
+    /// Updates › Beta updates (docs/runner-beta-updates-design.md, D2). Absent on the server means off.
+    @State private var betaUpdates = false
     @State private var loaded = false
 
     var body: some View {
@@ -42,6 +44,7 @@ struct SettingsMacGeneralPage: View {
             newSessionsSection
             translationSection
             orchestrationSection
+            updatesSection
         }
         .settingsAnchorScroll()
         .onAppear(perform: loadPreferences)
@@ -54,12 +57,16 @@ struct SettingsMacGeneralPage: View {
         .onChange(of: translationLanguage) { saveTranslationLanguage() }
         .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
         .onChange(of: bilingual) { saveBilingual() }
+        .onChange(of: betaUpdates) { saveBetaUpdates() }
         // Another client changed it: follow the account.
         .onChange(of: model.user?.preferences?.translationBilingual) {
             bilingual = model.user?.preferences?.translationBilingual == true
         }
         .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
             cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+        }
+        .onChange(of: model.user?.preferences?.acceptBetaUpdates) {
+            betaUpdates = model.user?.preferences?.betaUpdatesOn ?? false
         }
     }
 
@@ -81,6 +88,7 @@ struct SettingsMacGeneralPage: View {
         translationAgentLanguage = SessionTranslation.agentLanguage(p)
         bilingual = p?.translationBilingual == true
         cardFreeTaskCreates = p?.cardFreeTaskAllowance ?? 8
+        betaUpdates = p?.betaUpdatesOn ?? false
     }
 
     @ViewBuilder
@@ -264,6 +272,24 @@ struct SettingsMacGeneralPage: View {
         }
     }
 
+    /// Updates (docs/runner-beta-updates-design.md, D2): the account's Beta updates switch, the last section of General as
+    /// on the web. It also decides this Mac app's Sparkle channel (`UpdaterModel`), so the app has no switch of its own.
+    @ViewBuilder
+    private var updatesSection: some View {
+        SettingsMacSection(title: SettingsCopy.updates) {
+            SettingsMacCard {
+                settingRowBlock("acceptBetaUpdates") {
+                    SettingsMacRow(title: SettingsCopy.betaUpdates,
+                                   description: SettingsCopy.betaUpdatesHint,
+                                   first: true) {
+                        SettingsMacSwitch(label: SettingsCopy.betaUpdates, isOn: $betaUpdates)
+                            .accessibilityIdentifier("settings-beta-updates")
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func settingRowBlock<Content: View>(_ key: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -286,6 +312,11 @@ struct SettingsMacGeneralPage: View {
     private func saveOrchestration() {
         guard (model.user?.preferences?.enableOrchestration ?? true) != orchestration else { return }
         Task { await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: orchestration)) }
+    }
+
+    private func saveBetaUpdates() {
+        guard (model.user?.preferences?.betaUpdatesOn ?? false) != betaUpdates else { return }
+        Task { await model.savePreferences(UpdatePreferencesRequest(acceptBetaUpdates: betaUpdates)) }
     }
 
     private func savePromptSuggestions() {
@@ -995,24 +1026,4 @@ struct SettingsMacAccessTokensPage: View {
     }
 }
 
-// MARK: - Updates
-
-/// Settings → Updates: the Sparkle update channel on macOS.
-struct SettingsMacUpdatesPage: View {
-    @EnvironmentObject private var updater: UpdaterModel
-
-    var body: some View {
-        SettingsMacPageBody {
-            SettingsMacSection(title: "Release channel") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Receive beta updates",
-                                   description: "Beta releases ship earlier and may be less stable.",
-                                   first: true) {
-                        SettingsMacSwitch(label: "Receive beta updates", isOn: $updater.betaChannel)
-                    }
-                }
-            }
-        }
-    }
-}
 #endif

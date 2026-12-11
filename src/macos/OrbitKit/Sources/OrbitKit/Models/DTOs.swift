@@ -370,10 +370,34 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// warnings an agent is fixing now (@orbit/shared `RunnerAgentFix`). Nil from an older server, which
     /// draws no button (`RunnerAgentFixLogic`).
     public var agentFix: RunnerAgentFix? = nil
+    /// The newer beta the account's Beta updates holds this self-managed runner back from
+    /// (docs/runner-beta-updates-design.md, "What the owner sees"). Nil when nothing is held back, and from an older server.
+    public var betaHeld: RunnerBetaHeld? = nil
 
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
+    }
+}
+
+/// `betaHeld` on a runner's status (@orbit/shared `RunnerBetaHeld`): the beta release the account's Beta updates holds the
+/// runner back from. Read leniently: a value this build cannot read reads as no hold (`held`), never a failed runner list.
+public struct RunnerBetaHeld: Codable, Equatable, Sendable {
+    public let latest: String
+
+    public init(latest: String) { self.latest = latest }
+
+    private enum CodingKeys: String, CodingKey { case latest }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        latest = ((try? c.decodeIfPresent(String.self, forKey: .latest)) ?? nil) ?? ""
+    }
+
+    /// The release a status says is held back, or nil when it holds none.
+    public static func held(_ value: RunnerBetaHeld?) -> String? {
+        guard let latest = value?.latest.trimmingCharacters(in: .whitespacesAndNewlines), !latest.isEmpty else { return nil }
+        return latest
     }
 }
 
