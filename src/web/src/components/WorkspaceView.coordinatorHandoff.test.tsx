@@ -31,6 +31,8 @@ vi.mock('../api', async (importOriginal) => {
     sendTurn: vi.fn(),
   };
 });
+// These fixtures exercise the real over-page host without fetching the task's activity feed.
+vi.mock('./TaskDetailPanel', () => ({ TaskDetailPanel: () => <div className="task-detail-panel" /> }));
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
   saveTranscript: async () => {},
@@ -38,6 +40,8 @@ vi.mock('../lib/transcriptStore', () => ({
 
 const { api, getSession, getSessionEventPage, getSessionRetryMessage, listQueuedTurns, sendTurn } = await import('../api');
 const apiMock = vi.mocked(api);
+const { TaskOverPagePanel } = await import('./TaskOverPagePanel');
+const { useTaskOverPage } = await import('../lib/taskInPlace');
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
 const { TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
@@ -107,6 +111,11 @@ class FakeEventSource {
 let pathname = '';
 let search = '';
 const visited: string[] = [];
+function TaskPanel() {
+  const taskId = useTaskOverPage();
+  return taskId ? <TaskOverPagePanel taskId={taskId} /> : null;
+}
+
 function Where() {
   ({ pathname, search } = useLocation());
   if (visited[visited.length - 1] !== pathname) visited.push(pathname);
@@ -149,6 +158,7 @@ describe('Compact and Start a new coordinator', { timeout: 120_000 }, () => {
           <MemoryRouter initialEntries={[`/sessions/${SESSION}`]}>
             <Where />
             <ToastViewport />
+            <TaskPanel />
             <Routes>
               <Route path="*" element={<WorkspaceView runner={runner} />} />
             </Routes>

@@ -816,7 +816,7 @@ import { SessionConversation } from './SessionConversation';
 import { useWikiChatSessionCards } from './WikiDraftCard';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
 import { useCloseTaskOverPage, useOpenTaskOverPage, useShowTaskOverPage, useTaskOverPage } from '../lib/taskInPlace';
-import { setTaskColumnProject } from '../lib/taskColumnProject';
+import { rightSlot, useRightSlot, useSlotOccupant } from '../lib/rightSlot';
 import { closeHtmlFile, registerHtmlFilePanel, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import {
   OPTIMIZE_SHORTCUT,
@@ -4323,30 +4323,23 @@ export function WorkspaceView({
   const selectedTrashed = selectedLifecycleState === 'TRASH';
   // Session settings as a column (docs/mocks/session-settings-column): on a wide screen, in the project column's
   // slot, which it takes while it is open (one column at a time); on a phone a sheet instead.
-  const settingsColumnShown = settingsOpen && !isMobile && !!selected && !selectedTrashed;
+  const slot = useRightSlot();
+  const settingsActive = settingsOpen && !isMobile && !!selected && !selectedTrashed;
   // A task docked beside the conversation (TaskOverPagePanel) holds the same slot: the right side is one
   // column (docs/mocks/right-panel-stack), and the task's head leads back to the project column under it.
-  const taskColumnShown = taskOverPage != null && taskColumnRoomy && !isMobile && !!selectedId && !settingsColumnShown;
   // An HTML file a reply linked, opened from its chip (lib/htmlFilePanel), takes the same slot over whatever was
   // there; on a phone the chip opens a dialog instead, so nothing registers.
   const htmlFile = useOpenHtmlFile();
-  const htmlColumnShown = htmlFile != null && !isMobile && !!selectedId && !selectedTrashed;
+  const htmlActive = htmlFile != null && !isMobile && !!selectedId && !selectedTrashed;
   const [htmlExpanded, setHtmlExpanded] = useState(false);
   useEffect(() => (isMobile ? undefined : registerHtmlFilePanel()), [isMobile]);
   // It belongs to the conversation it was opened from.
   useEffect(() => { closeHtmlFile(); }, [selectedId]);
   useEffect(() => { if (!htmlFile) setHtmlExpanded(false); }, [htmlFile]);
-  // One thing in the slot: a file opened closes the settings and a docked task, and either opened closes the file.
-  const htmlFileKey = htmlFile?.key ?? null;
-  useEffect(() => {
-    if (!htmlFileKey) return;
-    setSettingsOpen(false);
-    if (taskOverPage != null && taskColumnRoomy) closeTaskOverPage();
-    // Only a newly opened file closes them: what opens after it closes the file instead (below).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [htmlFileKey]);
-  useEffect(() => { if (settingsOpen) closeHtmlFile(); }, [settingsOpen]);
-  useEffect(() => { if (taskOverPage != null) closeHtmlFile(); }, [taskOverPage]);
+  const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
+  useSlotOccupant('settings', settingsActive, () => setSettingsOpen(false), 'Session settings', detailHost ?? undefined);
+  useSlotOccupant('html', htmlActive, closeHtmlFile, 'Preview', detailHost ?? undefined);
+  const htmlColumnExpanded = htmlActive && htmlExpanded && (slot.top?.id === 'html' || slot.below?.id === 'html');
   // Whether this session's own task is open beside (or over) it: the Task badge reads pressed then.
   const selectedTaskOpen =
     !!selected?.taskId && taskOverPage != null && routeId(taskOverPage) === routeId(selected.taskId);
@@ -4359,9 +4352,10 @@ export function WorkspaceView({
   // Before paint, so a run switched to never draws the project column for a frame in the task's slot.
   useLayoutEffect(() => {
     if (!ownRunSessionId || !ownRunTaskId || !taskColumnRoomy || settingsOpen || taskOverPage != null) return;
+    if (slot.top && slot.top.id !== 'project') return;
     if (taskRunSidebarClosed(ownRunSessionId)) return;
     showTaskOverPage(encodeId(ownRunTaskId));
-  }, [ownRunSessionId, ownRunTaskId, taskColumnRoomy, settingsOpen, taskOverPage, showTaskOverPage]);
+  }, [ownRunSessionId, ownRunTaskId, taskColumnRoomy, settingsOpen, taskOverPage, slot.top?.id, showTaskOverPage]);
   const selectedCompleted = selectedLifecycleState === 'COMPLETED';
   // Whether a public link opens this conversation right now: the detail's open link once it has
   // been read, the list row's flag until then. The Trash pauses a link, so a trashed one is not.
@@ -5058,7 +5052,7 @@ export function WorkspaceView({
   // read here only while that page is shut: open, the page reads them itself (the same cache entries),
   // and these stop.
   const titleBarPageShown = !!titleBarProjectId && (isMobile ? sheetProjectId === titleBarProjectId
-    : titleBarProjectId === columnProjectId && projectColumnOpen && !settingsColumnShown && !taskColumnShown && !htmlColumnShown);
+    : titleBarProjectId === columnProjectId && slot.top?.id === 'project');
   const titleBarReadsLine = !!titleBarProjectId && !selectedTrashed && !titleBarPageShown;
   const titleBarIntegrationQ = useProjectIntegration(titleBarProjectId ?? '', titleBarReadsLine);
   const titleBarPromotionQ = useQuery({
@@ -5072,19 +5066,8 @@ export function WorkspaceView({
     titleBarIntegrationQ.data,
     titleBarPromotionQ.data,
   );
-  // Tell the docked task which project column it stands in for, so its head can lead back to it.
-  const foldProjectColumnRef = useRef(foldProjectColumn);
-  foldProjectColumnRef.current = foldProjectColumn;
-  const foldUnderTask = useCallback(() => foldProjectColumnRef.current(true), []);
-  const taskOverProjectTitle = taskColumnShown && projectColumnOpen && columnProjectId ? pageProjectTitle : null;
-  // The element in the project column the task draws into: the same column, at the same width, so going from
-  // the coordinator to a run changes what the column shows and nothing else (owner 2026-11-29).
-  const [taskHost, setTaskHost] = useState<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    if (taskOverProjectTitle == null || !taskHost) return;
-    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask, host: taskHost });
-    return () => setTaskColumnProject(null);
-  }, [taskOverProjectTitle, foldUnderTask, taskHost]);
+  const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
+  useSlotOccupant('project', projectColumnOpen, () => foldProjectColumn(true), pageProjectTitle, slotHost ?? undefined);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first. It starts from what the console
@@ -10889,16 +10872,9 @@ export function WorkspaceView({
   // column of the open conversation's project, and opens that column where the address names none.
   const toggleProjectColumn = (): void => {
     if (!titleBarProjectId) return;
-    // The settings column holds the slot: the button hands it back to the project column.
-    if (settingsColumnShown) {
-      setSettingsOpen(false);
-      if (titleBarProjectId === columnProjectId && projectColumnOpen) return;
-    }
-    // So does a docked task: closed here, it stays closed in this conversation (lib/taskRunSidebar).
-    if (taskColumnShown) {
-      if (ownRunSessionId) rememberTaskRunSidebar(ownRunSessionId, true);
-      closeTaskOverPage();
-      if (titleBarProjectId === columnProjectId && projectColumnOpen) return;
+    if (slot.top && slot.top.id !== 'project') {
+      if (!rightSlot.resume('project')) slot.closeAll();
+      if (projectColumnOpen && titleBarProjectId === columnProjectId) return;
     }
     if (titleBarProjectId === columnProjectId) {
       foldProjectColumn(projectColumnOpen);
@@ -12647,7 +12623,7 @@ export function WorkspaceView({
   ) : null;
 
   return (
-    <div ref={setSplitEl} className={`workspace-split panel-row${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
+    <div ref={setSplitEl} className={`workspace-split panel-row${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnExpanded ? ' html-expanded' : ''}`}>
       <div className="workspace-main panel">
       {/* A machine's setup / add-workspace page has no sessions to list: it is the card alone. */}
       {!setupCardPage && <>
@@ -12957,10 +12933,9 @@ export function WorkspaceView({
                   type="button"
                   className="workspace-name workspace-name-button"
                   aria-label="Session settings"
-                  aria-expanded={settingsOpen}
+                  aria-expanded={isMobile ? settingsOpen : slot.top?.id === 'settings'}
                   onClick={() => {
-                    // One column at a time beside the conversation (docs/mocks/session-task-column).
-                    if (!settingsOpen && taskOverPage) closeTaskOverPage();
+                    if (settingsOpen && !isMobile && slot.top?.id !== 'settings' && rightSlot.resume('settings')) return;
                     setSettingsOpen((open) => !open);
                   }}
                 >
@@ -13009,7 +12984,6 @@ export function WorkspaceView({
                         return;
                       }
                       rememberTaskRunSidebar(selected.id, false);
-                      setSettingsOpen(false);
                       openTaskOverPage(encodeId(selected.taskId));
                     }}
                   >
@@ -14294,8 +14268,8 @@ export function WorkspaceView({
       </div>
       </div>
       <SessionRightColumn
+        setDetailHost={setDetailHost}
         html={{
-          shown: htmlColumnShown,
           file: htmlFile,
           crowds: htmlColumnCrowds,
           expanded: htmlExpanded,
@@ -14303,14 +14277,9 @@ export function WorkspaceView({
           width: htmlWidthShown,
           resizing: htmlResizing,
           handleProps: htmlHandle,
-          back: projectColumnOpen && columnProjectId ? { label: pageProjectTitle, onBack: closeHtmlFile } : null,
-          onClose: () => {
-            closeHtmlFile();
-            if (projectColumnOpen && columnProjectId) foldProjectColumn(true);
-          },
+          onClose: slot.closeAll,
         }}
         settings={{
-          shown: settingsColumnShown,
           props: settingsProps,
           width: settingsColWidth,
           resizing: settingsResizing,
@@ -14325,8 +14294,8 @@ export function WorkspaceView({
           width: projectColWidth,
           resizing: projectResizing,
           handleProps: projectHandle,
-          taskColumnShown,
-          setTaskHost,
+          canHostTask: taskColumnRoomy,
+          setSlotHost,
           label: PROJECT_COLUMN_COPY.label,
           renderHead: () => projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
           renderItems: () => (columnProjectId ? projectPageItems(columnProjectId) : null),
