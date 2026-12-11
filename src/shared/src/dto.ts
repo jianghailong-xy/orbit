@@ -3358,6 +3358,10 @@ export interface SubagentRunView {
   resultSummary: string | null;
   /** The workspace a remote SubAgent ran on, which the block names as `on <workspace>`; null on the parent's machine. */
   workspaceName: string | null;
+  /** The target of a published cross-machine checkpoint and the commit returned by a completed writer. */
+  targetMachineName?: string;
+  syncBaseSha?: string;
+  syncResultSha?: string;
   /** The `delegate` call's description, which the session's list of Agents names each run by. Null on older rows. */
   description: string | null;
   /** The engine it runs on now (`claude`, `codex`, …): its last attempt's, else the pick's. Null on a shadow row,
@@ -3924,6 +3928,8 @@ export interface ProviderModelTierUpdate {
 export interface SubagentRunUpdateRequest {
   syncBaseSha?: string;
   syncResultSha?: string;
+  /** Parent acknowledgment of a fetched and verified target commit. */
+  syncReceivedSha?: string;
   syncFinished?: boolean;
   status: SubagentRunStatus;
   /** The parent is owed a wake when the run ends; the server files it (`<orbit-subagent-finished>`). */

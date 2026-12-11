@@ -3608,6 +3608,8 @@ model SubagentRun {
   syncRef          String?   @map("sync_ref")
   syncBaseSha      String?   @map("sync_base_sha")
   syncResultSha    String?   @map("sync_result_sha")
+  /// The result commit the parent confirmed fetching and verifying against the target's SHA.
+  syncReceivedSha  String?   @map("sync_received_sha")
   /// The partial unique index allows only one RUNNING sync writer per parent session.
   syncWriteLock    Boolean   @default(false) @map("sync_write_lock")
   /// What the target runner needs that the parent's machine had locally: prompt, readonly, permissionMode, needs.

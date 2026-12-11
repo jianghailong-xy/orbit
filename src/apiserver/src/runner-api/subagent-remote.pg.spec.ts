@@ -55,7 +55,7 @@ import {
   type SubagentRemoteRunCreateResponse,
   uuidToBase62,
 } from '@orbit/shared';
-import { HttpException } from '@nestjs/common';
+import { ConflictException, HttpException } from '@nestjs/common';
 import { Client } from 'pg';
 
 import { sha256 } from '../common/crypto.util';
@@ -345,11 +345,15 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     await subagents.endRemoteSubagentRun(mac, winner.id, update({ status: 'DONE', syncResultSha: result }));
     const page = await subagents.readRelayedSubagentEvents(e.host, e.sessionId, winner.id);
     assert.equal(page.syncResultSha, result);
+    await assert.rejects(subagents.updateSubagentRun(e.host, e.sessionId, winner.id, {
+      status: 'DONE', syncFinished: true, syncReceivedSha: base,
+    }), ConflictException);
     await subagents.updateSubagentRun(e.host, e.sessionId, winner.id, {
-      status: 'DONE', syncFinished: true, resultSummary: 'Fetched remote changes.',
+      status: 'DONE', syncFinished: true, syncReceivedSha: result, resultSummary: 'Fetched remote changes.',
     });
     const finished = await prisma.subagentRun.findUniqueOrThrow({ where: { id: winner.id } });
     assert.equal(finished.resultSummary, 'Fetched remote changes.');
+    assert.equal(finished.syncReceivedSha, result);
     assert.equal(finished.syncWriteLock, false);
     await open('next-writer');
     await prisma.workspaceMachine.update({ where: { id: attachment.id }, data: { deletedAt: new Date() } });

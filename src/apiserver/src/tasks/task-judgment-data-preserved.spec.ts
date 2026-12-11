@@ -3955,6 +3955,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `(project_id, serial_key)` for non-terminal states. No task, preserved relation, trigger,
       // function, or DONE fence is named or written.
       '2274_landing_candidate_single_active',
+      // 2275 adds an optional pin timestamp to session folders.
+      '2275_session_folder_pinned_at',
       // 2276 adds the `workspace_source` and `workspace_machine_scheduling_mode` enums, `workspace.source`
       // (backfilled GITHUB where `github_repo_id IS NOT NULL`, with `workspace_source_github_chk`), the
       // `workspace_machine` table (with clone CHECKs, partial unique index `workspace_machine_active_pair_key`,
@@ -3968,7 +3970,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // No migration-time rows are written and no task, judgment table, or DONE fence is altered.
       '2277_open_list_machine_gates',
       // 2278 adds nullable sync metadata and a write lock that defaults to false.
-      '2278_subagent_machine_sync'],
+      '2278_subagent_machine_sync',
+      // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
+      '2279_subagent_received_sha'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

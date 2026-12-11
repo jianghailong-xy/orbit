@@ -160,6 +160,10 @@ export class SubagentRunUpdateDto implements SubagentRunUpdateRequest {
   syncResultSha?: string;
 
   @IsOptional()
+  @Matches(/^[0-9a-f]{40}$/)
+  syncReceivedSha?: string;
+
+  @IsOptional()
   @IsBoolean()
   syncFinished?: boolean;
 
@@ -510,6 +514,9 @@ export function subagentRunView(
     endedAt: Date | null;
     /** The workspace a remote run went to (§10), read beside the row; absent for one on the parent's machine. */
     workspace?: { name: string } | null;
+    targetMachineName?: string;
+    syncBaseSha?: string | null;
+    syncReceivedSha?: string | null;
     attempts?: unknown;
     changedFiles?: string[];
     description?: string | null;
@@ -546,6 +553,11 @@ export function subagentRunView(
     resultSummary: row.resultSummary,
     // The workspace's name now, else the one the decision recorded (a workspace deleted since leaves the column null).
     workspaceName: row.workspace?.name ?? decision.workspace?.name ?? null,
+    ...(row.syncBaseSha && {
+      targetMachineName: row.targetMachineName,
+      syncBaseSha: row.syncBaseSha,
+      ...(row.status === 'DONE' && !decision.readonly && row.syncReceivedSha && { syncResultSha: row.syncReceivedSha }),
+    }),
     description: row.description ?? null,
     engine,
     readonly: decision.readonly === true,

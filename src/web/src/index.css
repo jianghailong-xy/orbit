@@ -13546,6 +13546,12 @@ button.chat-jump-start:hover {
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
 }
+.chat-subagent-sync {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 10px 6px;
+}
 .chat-subagent-why {
   padding: 8px 10px 4px;
   font-size: 12px;

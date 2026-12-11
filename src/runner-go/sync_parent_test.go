@@ -13,7 +13,7 @@ import (
 )
 
 func TestParentSyncCheckpointAndCompletion(t *testing.T) {
-	for _, mode := range []string{"clean-read", "dirty-write", "moved-parent", "dirty-parent"} {
+	for _, mode := range []string{"clean-read", "dirty-write", "moved-parent", "dirty-parent", "wrong-result"} {
 		t.Run(mode, func(t *testing.T) {
 			fx := newGithubFixture(t)
 			req := fx.request("repo")
@@ -75,7 +75,17 @@ func TestParentSyncCheckpointAndCompletion(t *testing.T) {
 				writeTestFile(t, filepath.Join(dir, "result.txt"), "parent edits")
 			}
 			head := read(dir, "rev-parse", "HEAD")
-			note := p.finish(dir, result)
+			if mode == "wrong-result" {
+				note, received := p.finish(dir, p.base)
+				if received != "" || !strings.Contains(note, "expected "+p.base) {
+					t.Fatalf("unverified result acknowledged: %q, %q", received, note)
+				}
+				return
+			}
+			note, received := p.finish(dir, result)
+			if received != result {
+				t.Fatalf("received %q, want %q", received, result)
+			}
 			if mode == "moved-parent" || mode == "dirty-parent" {
 				if read(dir, "rev-parse", "HEAD") != head || !strings.Contains(note, "git cherry-pick "+result) || !strings.Contains(note, "git merge "+result) {
 					t.Fatalf("diverged parent result: %s", note)
@@ -182,6 +192,9 @@ func TestParentSyncBackgroundDelegate(t *testing.T) {
 				}
 				published <- sha
 			} else if body["syncFinished"] == true {
+				if got := getString(body, "syncReceivedSha"); got == "" || !strings.Contains(getString(body, "resultSummary"), got) {
+					t.Errorf("returned SHA missing from parent acknowledgment: %v", body)
+				}
 				if _, err := git(remote, "show-ref", "--verify", ref); err == nil {
 					t.Error("wake released before cleanup")
 				}

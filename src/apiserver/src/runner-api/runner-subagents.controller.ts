@@ -1621,8 +1621,10 @@ export class RunnerSubagentsController {
     }
     if (dto.syncFinished && dto.status !== 'RUNNING') {
       const finished = await this.prisma.subagentRun.updateMany({
-        where: { id: runId, sessionId, status: dto.status, targetWorkspaceMachineId: { not: null } },
-        data: { syncWriteLock: false, resultSummary: truncateResultSummary(dto.resultSummary) },
+        where: { id: runId, sessionId, status: dto.status, targetWorkspaceMachineId: { not: null },
+          ...(dto.syncReceivedSha && { syncResultSha: dto.syncReceivedSha }) },
+        data: { syncWriteLock: false, resultSummary: truncateResultSummary(dto.resultSummary),
+          ...(dto.syncReceivedSha && { syncReceivedSha: dto.syncReceivedSha }) },
       });
       if (!finished.count) throw new ConflictException('The sync run has not reached this status.');
       await this.fileWake(runId);

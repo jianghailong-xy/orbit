@@ -7219,7 +7219,15 @@ export class SessionsService {
         }
       }
     }
-    return rows.map((row) => subagentRunView(row, labels, slotWaits.get(row.id) ?? null));
+    const syncTargets = [...new Set(rows.flatMap(row => row.syncBaseSha && row.targetRunnerId ? [row.targetRunnerId] : []))];
+    const targets = syncTargets.length ? await this.prisma.runner.findMany({
+      where: { ownerId: userId, id: { in: syncTargets } },
+      select: { id: true, name: true, displayName: true },
+    }) : [];
+    const targetNames = new Map(targets.map(r => [r.id, r.displayName?.trim() || r.name]));
+    return rows.map(row => subagentRunView({
+      ...row, targetMachineName: row.targetRunnerId ? targetNames.get(row.targetRunnerId) : undefined,
+    }, labels, slotWaits.get(row.id) ?? null));
   }
 
   /**

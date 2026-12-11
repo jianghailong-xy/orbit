@@ -51,18 +51,18 @@ func (p *parentSync) checkpoint(dir, description string) error {
 	return pushSyncRef(dir, p.ref, "HEAD", "")
 }
 
-func (p *parentSync) finish(dir, resultSHA string) string {
+func (p *parentSync) finish(dir, resultSHA string) (note, receivedSHA string) {
 	notes := append([]string(nil), p.notes...)
 	expected := p.base
 	if resultSHA != "" {
 		// A per-run local ref keeps a diverged result reachable even after another fetch and GC.
 		local := strings.Replace(p.ref, "refs/orbit/sync/", "refs/orbit/received/", 1)
 		if _, err := networkGit(dir, networkGitTimeout, "fetch", "--no-tags", "origin", p.ref+":"+local); err != nil {
-			return fmt.Sprintf("Could not fetch %s from %s: %v. The remote ref was retained.", resultSHA, p.ref, err)
+			return fmt.Sprintf("Could not fetch %s from %s: %v. The remote ref was retained.", resultSHA, p.ref, err), ""
 		}
 		fetched, err := git(dir, "rev-parse", local+"^{commit}")
 		if err != nil || fetched != resultSHA {
-			return fmt.Sprintf("Fetched %s at %s, expected %s. The remote ref was retained.", p.ref, fetched, resultSHA)
+			return fmt.Sprintf("Fetched %s at %s, expected %s. The remote ref was retained.", p.ref, fetched, resultSHA), ""
 		}
 		expected = fetched
 		head, headErr := git(dir, "rev-parse", "HEAD")
@@ -82,7 +82,7 @@ func (p *parentSync) finish(dir, resultSHA string) string {
 	if err := pushSyncRef(dir, p.ref, "", expected); err != nil {
 		notes = append(notes, fmt.Sprintf("Could not delete %s: %v", p.ref, err))
 	}
-	return strings.Join(notes, "\n")
+	return strings.Join(notes, "\n"), resultSHA
 }
 
 func (s *bgJobService) prepareParentSync(run *subagentRun, created subagentCreateResponse) error {

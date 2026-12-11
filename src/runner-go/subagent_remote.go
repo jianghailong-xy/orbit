@@ -1545,12 +1545,15 @@ func (s *bgJobService) followRemoteSubagent(ctx context.Context, run *subagentRu
 				}
 				if run.parentSync != nil {
 					s.subagents.syncMu.Lock()
-					note := run.parentSync.finish(s.execDir, page.SyncResultSha)
+					note, receivedSHA := run.parentSync.finish(s.execDir, page.SyncResultSha)
 					s.subagents.syncMu.Unlock()
 					if note != "" {
 						result = strings.TrimSpace(result + "\n\n" + note)
 					}
 					body := map[string]interface{}{"status": status, "resultSummary": result, "syncFinished": true}
+					if receivedSHA != "" {
+						body["syncReceivedSha"] = receivedSHA
+					}
 					if err := s.reportParentSync(run.id, body); err != nil {
 						logln("reporting parent sync completion", run.id, err)
 					}
