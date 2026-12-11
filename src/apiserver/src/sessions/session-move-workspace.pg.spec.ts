@@ -752,7 +752,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
   }
 
   await t.test('(8) the rules are asked again under the locks', async () => {
-    const holder = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+    const holder = new Client({ connectionString: url, connectionTimeoutMillis: 15_000 });
     await holder.connect();
     try {
       // The session wakes up while the move waits for it: refused for what it is now.
