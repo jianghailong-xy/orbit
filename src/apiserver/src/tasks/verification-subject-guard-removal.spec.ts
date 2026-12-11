@@ -317,7 +317,7 @@ const CORE_TRIGGERS_AFTER: Readonly<Record<string, readonly string[]>> = {
     'session_open_list_epoch_insert',
     'session_open_list_epoch_update',
     'session_opencode_runner_claim_guard',
-    // 2275's: PI claims and inbox acquisitions require the request's and the persisted heartbeat's
+    // 2280's: PI claims and inbox acquisitions require the request's and the persisted heartbeat's
     // declarations, as 0426's and 2227's do for Cursor CLI and Grok Build. Another SIBLING change.
     'session_pi_runner_acquisition_guard',
     'session_project_capacity_serialize_insert_delete',
@@ -396,7 +396,7 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + '1711 dropped it with the column, and 70 once 2227 added `session_grok_runner_acquisition_guard` to `session`, '
     + 'which lets a Grok Build session be claimed only by a runner and a request that declare Grok, and 71 once 2246 '
     + 'added `session_schedule_chat_guard` to `session`, which refuses a write that would make a session the Scheduled '
-    + 'page chat or not, and 72 once 2275 added `session_pi_runner_acquisition_guard` to `session`, which lets a PI '
+    + 'page chat or not, and 72 once 2280 added `session_pi_runner_acquisition_guard` to `session`, which lets a PI '
     + 'session be claimed only by a runner and a request that declare PI');
   assert.deepEqual(core.filter((entry) => entry.since.startsWith('0207_')), [],
     'no trigger attributed to 0207 may still be registered');

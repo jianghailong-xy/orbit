@@ -14,7 +14,7 @@ import { QueueService } from './queue.service';
 import { turnStateFilter } from '../sessions/session-turn-state';
 
 const runner = { id: '11111111-1111-4111-8111-111111111111', ownerId: '22222222-2222-4222-8222-222222222222' };
-// Every runtime declared, Cursor CLI's, Grok Build's and PI's included (migrations 0426, 2227 and 2275): only dsh's install
+// Every runtime declared, Cursor CLI's, Grok Build's and PI's included (migrations 0426, 2227 and 2280): only dsh's install
 // state is in question.
 const header = 'claude,codex,kimi,opencode,antigravity,dsh,cursor,grok,pi';
 const health = { credentialPresent: false, modelCatalogReadable: true, requestValidation: 'unknown', sandboxEnforcement: 'unknown' };

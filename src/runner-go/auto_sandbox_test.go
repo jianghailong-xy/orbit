@@ -146,3 +146,27 @@ func TestAutoRoutineCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestAutoSandboxOutputRedirections(t *testing.T) {
+	const ws = "/work/project"
+	for _, command := range []string{
+		"echo ok > relative", "echo ok > '/work/project/path with spaces'", "echo ok > /tmp/result",
+		"echo ok &>>/dev/null", "echo ok 1>/dev/stdout", "echo ok 2>/dev/stderr",
+		"echo ok 1>/dev/fd/2", "echo ok >&2", "echo ok 2>&1", "echo '> /etc/example'",
+		"cat /etc/hosts", "git worktree list",
+	} {
+		if !autoRoutineCommand(command, ws, true) {
+			t.Errorf("routine command asked for approval: %s", command)
+		}
+	}
+	for _, command := range []string{
+		"echo ok >/etc/result", "echo ok >> /etc/result", "echo ok >|/etc/result",
+		"echo ok &>/etc/result", "echo ok &>> /etc/result", "echo ok 1>/etc/result", "echo ok 2>>/etc/result",
+		"echo ok > ../result", "echo ok > ~/result", "echo ok > \"$HOME/result\"", "echo ok > ${OUT}/result",
+		"echo ok > '$'HOME/../../../../etc/result", "cd /etc && echo ok > result", "echo $(echo ok >/etc/result)",
+	} {
+		if autoRoutineCommand(command, ws, true) {
+			t.Errorf("outside or unresolved destination ran unasked: %s", command)
+		}
+	}
+}

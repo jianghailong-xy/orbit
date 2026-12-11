@@ -210,7 +210,7 @@ test("task run on Automatic's pick (Default at Fable 100%): Fable's rows are out
     "Engine claude: this agent's own engine, which can take the run at tier L",
     'Picked claude-opus-5-5 · high on claude (Balance): a subscription with 60% of its quota left until 2026-12-05T12:00Z, used before any metered key',
     "1 candidate in tier L, 2 more in other tiers or untiered; ties go by the owner's provider order",
-    // Every engine this runner has not installed is one of them, Grok Build's (2227) and PI's (2275) among them.
+    // Every engine this runner has not installed is one of them, Grok Build's (2227) and PI's (2280) among them.
     '11 candidates removed, each with its reason',
   ]);
 });

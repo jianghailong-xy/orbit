@@ -23,7 +23,7 @@ import { wordOf } from '../test-support/session-word';
 import { QueueService } from './queue.service';
 
 /**
- * Migration 2275's runner gate against a real server, through the real claim, reclaim and lease routes:
+ * Migration 2280's runner gate against a real server, through the real claim, reclaim and lease routes:
  * a PI session (whether built-in `~/.pi/agent` or on a BYOK key) is claimed, reclaimed and leased only
  * by a runner whose request AND persisted heartbeat declare `pi`, and no API replica that does not know
  * PI (`orbit.runner_supports_pi`) can claim or lease one by raw SQL.
@@ -40,13 +40,13 @@ const UPGRADE = /PI requires a newer Orbit runner/;
 const BEFORE_0414: Record<string, string> = {
   'orbit.runner_supports_opencode': '1', 'orbit.runner_supports_antigravity': '1', 'orbit.runner_supports_dsh': '1',
 };
-const BEFORE_2275: Record<string, string> = {
+const BEFORE_2280: Record<string, string> = {
   ...BEFORE_0414,
   'orbit.claim_reads_session_engine': '1',
   'orbit.runner_supports_cursor': '1',
   'orbit.runner_supports_grok': '1',
 };
-const CURRENT_REPLICA: Record<string, string> = { ...BEFORE_2275, 'orbit.runner_supports_pi': '1' };
+const CURRENT_REPLICA: Record<string, string> = { ...BEFORE_2280, 'orbit.runner_supports_pi': '1' };
 
 test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL);
@@ -198,13 +198,13 @@ test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
     for (const engine of [AgentProvider.PI, null]) {
       const id = await f.session({ engine });
       assert.equal(await rawUpdate(id, "turn_state = 'IN_FLIGHT'", BEFORE_0414), 0);
-      assert.equal(await rawUpdate(id, "turn_state = 'IN_FLIGHT'", BEFORE_2275), 0);
+      assert.equal(await rawUpdate(id, "turn_state = 'IN_FLIGHT'", BEFORE_2280), 0);
       assert.equal(await rawUpdate(id, "turn_state = 'IN_FLIGHT'", CURRENT_REPLICA), 1);
 
       const leaseOwner = randomUUID();
       const generation = randomUUID();
-      assert.equal(await rawUpdate(id, `inbox_lease_owner = '${leaseOwner}'::uuid`, BEFORE_2275), 0);
-      assert.equal(await rawUpdate(id, `inbox_lease_generation = '${generation}'::uuid`, BEFORE_2275), 0);
+      assert.equal(await rawUpdate(id, `inbox_lease_owner = '${leaseOwner}'::uuid`, BEFORE_2280), 0);
+      assert.equal(await rawUpdate(id, `inbox_lease_generation = '${generation}'::uuid`, BEFORE_2280), 0);
       assert.equal(await rawUpdate(id, `inbox_lease_owner = '${leaseOwner}'::uuid`, CURRENT_REPLICA), 1);
       assert.equal(await rawUpdate(id, `inbox_lease_generation = '${generation}'::uuid`, CURRENT_REPLICA), 1);
 
@@ -215,7 +215,7 @@ test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
         await rawUpdate(id, `turn_state = 'QUEUED', finished_at = NULL, inbox_lease_owner = '${handoff}'::uuid`),
         1,
       );
-      assert.equal(await rawUpdate(id, "turn_state = 'IN_FLIGHT'", BEFORE_2275), 0);
+      assert.equal(await rawUpdate(id, "turn_state = 'IN_FLIGHT'", BEFORE_2280), 0);
       await rawUpdate(id, "turn_state = NULL, finished_at = now(), inbox_lease_owner = NULL");
     }
   });

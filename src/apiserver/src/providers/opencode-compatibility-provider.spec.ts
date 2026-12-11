@@ -68,7 +68,7 @@ test('legacy custom-provider resolution rejects the Cursor CLI compatibility cip
 });
 
 test('legacy custom-provider resolution rejects the PI compatibility ciphertext', () => {
-  // Migration 2275's row: an older replica resolving `pi` as a configured provider fails on it
+  // Migration 2280's row: an older replica resolving `pi` as a configured provider fails on it
   // before a runner can be told to run a PI session as Claude.
   assert.throws(
     () => decryptSecret('orbit-pi-compatibility-guard'),
