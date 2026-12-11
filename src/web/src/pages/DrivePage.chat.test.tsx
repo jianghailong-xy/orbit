@@ -233,7 +233,7 @@ describe('open by default (board ②, owner Q1 A)', () => {
   it('docks as the right-hand panel at ≥ 1200 on a new chat when there is none', async () => {
     await open('/drive?folder=scans');
     expect(panel()?.classList.contains('is-wide')).toBe(true);
-    expect(frame()?.className).toBe('wk-chat-frame is-columned is-drive');
+    expect(frame()?.className).toBe('wk-chat-frame panel-row is-columned is-drive');
     expect(title()).toBe('New chat');
     expect(fab()?.getAttribute('aria-pressed'), 'Agents is pressed while the panel shows').toBe('true');
     expect(document.querySelector('.wk-chat-fab'), 'no round button on Drive').toBeNull();

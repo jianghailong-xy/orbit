@@ -13,10 +13,6 @@
   background: var(--bg-raised); font: inherit; cursor: pointer;
 }
 /* ---- The page's chat (docs/scheduled-chat-design.md §2, §6; board scheduled-chat 01 parts 1–2) ---- */
-/* The chat's host around the page: the page fills it as it filled the view. */
-.wk-chat-frame.is-sched,
-.wk-chat-frame.is-sched > .wk-chat-host { height: 100%; min-height: 0; }
-.wk-chat-frame.is-sched > .wk-chat-host { display: flex; }
 /* Beside a docked chat the page gives up width: the list narrows rather than pushing the inspector under the chat. */
 .wk-chat-frame.is-sched > .wk-chat-host > .sched-page { min-width: 0; }
 /* The Chat button: the tools row's last, at its far right; pressed while the panel is open. */
