@@ -35,6 +35,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -159,6 +160,7 @@ async function machine(
       ...(env ? { env } : {}),
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { runnerId, workspaceId, token };
 }
 
@@ -557,6 +559,7 @@ test('heartbeat-refuses-foreign', { skip }, async () => {
   assert.deepEqual(refused, { stored: 0, refused: 2, malformed: 0 });
   // A workspace moved to the other machine moves its condition with it.
   await db.workspace.update({ where: { id: w.workspaceId }, data: { runnerId: other.runnerId } });
+  await reconcileMachineFromWorkspace(db, w.workspaceId);
   const moved = await conditions.intake({ id: other.runnerId, ownerId: w.ownerId }, [reading(c.id, 0, 95)]);
   assert.equal(moved.stored, 1);
   const old = await conditions.intake({ id: w.runnerId, ownerId: w.ownerId }, [reading(c.id, 300, 95)]);
@@ -590,4 +593,28 @@ test('limit, read and attach check', { skip }, async () => {
     }),
     /condition_one_attach_chk/,
   );
+});
+
+test('conditions wait for the first AUTO probe and refuse samples from other attached machines', { skip }, async () => {
+  const w = await world('primary-auto');
+  const primary = await machine(w.ownerId, 'primary');
+  const later = await machine(w.ownerId, 'later-auto');
+  await db.workspaceMachine.updateMany({ where: { workspaceId: w.workspaceId }, data: { schedulingMode: 'MANUAL' } });
+  await db.workspaceMachine.createMany({ data: [
+    { ownerId: w.ownerId, workspaceId: w.workspaceId, runnerId: primary.runnerId, position: 1, workDir: '/auto/primary' },
+    { ownerId: w.ownerId, workspaceId: w.workspaceId, runnerId: later.runnerId, position: 2, workDir: '/auto/later' },
+  ] });
+  await db.runner.update({ where: { id: primary.runnerId }, data: { status: 'OFFLINE' } });
+  const c = await conditionOf(w);
+  const sample = reading(c.id, 0, 70);
+  for (const runnerId of [w.runnerId, later.runnerId]) {
+    assert.deepEqual(await conditions.probesFor(runnerId), []);
+    assert.deepEqual(await conditions.intake({ id: runnerId, ownerId: w.ownerId }, [sample]),
+      { stored: 0, refused: 1, malformed: 0 });
+  }
+  assert.equal((await stateOf(c.id)).state, 'WAITING');
+  assert.equal(await db.conditionSample.count({ where: { conditionId: c.id } }), 0);
+  const heartbeat = await beat(primary.runnerId, CONDITION_PROBE_CAPABILITY, { conditionSamples: [sample] });
+  assert.deepEqual(heartbeat.conditionProbes?.map(({ id, workDir }) => ({ id, workDir })), [{ id: c.id, workDir: '/auto/primary' }]);
+  assert.equal(await db.conditionSample.count({ where: { conditionId: c.id } }), 1);
 });

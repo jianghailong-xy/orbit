@@ -2,16 +2,18 @@
 // `position` comes first (written by a reorder, or by migration 0369 for every workspace that
 // existed); workspaces never placed (position null) follow, oldest-first by `createdAt` — mirroring
 // the server. The runner is not a sort key, with one exception kept from the old Shared group: a
-// workspace with no runner has no console to open, so it stays below every one that has.
+// config-only workspace stays below every workspace with an accessible console.
 
 import { arrayMove } from '@dnd-kit/sortable';
 
 export interface OrderableWorkspace {
+  source?: string;
+  machines?: readonly { runnerId: string }[];
   id: string;
   createdAt: string;
   // The slot the user arranged it into (0-based). null until placed, so it sorts last.
   position?: number | null;
-  // The machine this workspace belongs to; a workspace with no runner has no console to open.
+  // The primary runner, also present on older payloads without attachments.
   runnerId?: string | null;
   runner?: { id: string } | null;
 }
@@ -19,10 +21,13 @@ export interface OrderableWorkspace {
 /** The workspace id → runner id, whichever shape the payload carries (nested `runner` or flat). */
 export const workspaceRunnerId = (a: OrderableWorkspace): string | null => a.runner?.id ?? a.runnerId ?? null;
 
+export const workspaceIsOpenable = (a: OrderableWorkspace): boolean =>
+  a.source === 'GITHUB' || workspaceRunnerId(a) !== null;
+
 export function orderWorkspaces<T extends OrderableWorkspace>(workspaces: readonly T[]): T[] {
   return [...workspaces].sort((a, b) => {
-    const ha = workspaceRunnerId(a) === null ? 1 : 0;
-    const hb = workspaceRunnerId(b) === null ? 1 : 0;
+    const ha = workspaceIsOpenable(a) ? 0 : 1;
+    const hb = workspaceIsOpenable(b) ? 0 : 1;
     if (ha !== hb) return ha - hb;
     const pa = a.position ?? null;
     const pb = b.position ?? null;
@@ -49,11 +54,7 @@ export function reorderedWorkspaceIds(
   return arrayMove(ids, from, to);
 }
 
-/**
- * The workspace the app lands on by default: the first (in sidebar order) that has a runner, so its
- * console can actually open. Config-only workspaces (no runner) are skipped — the same rule the
- * sidebar's `openWorkspace` uses.
- */
+/** The first workspace whose console can open, including GitHub workspaces awaiting a machine. */
 export function firstOpenableWorkspace<T extends OrderableWorkspace>(workspaces: readonly T[]): T | undefined {
-  return orderWorkspaces(workspaces).find((a) => workspaceRunnerId(a) != null);
+  return orderWorkspaces(workspaces).find(workspaceIsOpenable);
 }

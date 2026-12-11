@@ -98,16 +98,16 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  *     lock: an account not closed, or closed too recently, is left as it is.
  *  2. `orbit.account_purge` set to the account for this transaction alone: the one door through which a
  *     verification finding may go (1951).
- *  3. The account's rows pre-locked in rank order (common/lock-order.ts): workspaces (15), lists (20),
- *     folders (25), sessions (30), projects (40), tasks (50), each in one statement sorted by id. From
+ *  3. The account's rows pre-locked in rank order (common/lock-order.ts): workspaces (15), workspace_machines (18),
+ *     lists (20), folders (25), sessions (30), projects (40), tasks (50), each in one statement sorted by id. From
  *     here on no runner, session or task write of the account can commit: each needs a row this holds.
  *     The account has been disabled since it was closed, so its runners' credentials, tokens and links
  *     are already refused; deleting the runners below also revokes their link credentials, which cuts off
  *     a runner still connected to the link gateway.
  *  4. The deletes whose foreign keys do not cascade from `user`, children before parents: managed runners,
  *     sandboxes, sessions (and their events, turns, tool calls, approvals and attachments), tasks, projects, lists,
- *     merge receipts, attachments, Drive entries and versions and trash, workspaces, agents, runners,
- *     enrollment tokens.
+ *     merge receipts, attachments, Drive entries and versions and trash, agents, workspace_machines, workspaces,
+ *     runners, enrollment tokens.
  *  5. The `user` row, which takes every other row of the account with it through ON DELETE CASCADE.
  *  6. What has no foreign key to cascade through: the account's Activity rows (as actor, or named in a
  *     payload), its Open-list counters and project roll-up candidates (which the deletes' triggers wrote),
@@ -229,6 +229,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
 
     // 3. Everything a write of the account would need, in rank order.
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM workspace WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) w`;
+    await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM workspace_machine WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) wm`;
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM task_list WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) l`;
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM session_folder WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) f`;
     await tx.$executeRaw`
@@ -251,6 +252,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     rows += await tx.$executeRaw`DELETE FROM drive_version WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM drive_trash_group WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM agent WHERE owner_id = ${userId}::uuid`;
+    rows += await tx.$executeRaw`DELETE FROM workspace_machine WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM workspace WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM runner WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM enrollment_token WHERE owner_id = ${userId}::uuid`;

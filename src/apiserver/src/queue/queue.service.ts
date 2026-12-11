@@ -15,6 +15,7 @@ import {
   DRIVE_CHAT_CWD_V1,
   HELP_ASK_V1,
   OVER_CAPACITY_V1,
+  WORKSPACE_FRESH_BASE_V1,
   openCodeKeyOf,
   type AnthropicBoundCredential,
   type PlanUsageSnapshot,
@@ -85,6 +86,7 @@ import {
 } from '../providers/pool-select';
 import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
+import { claimMachineSelect, sessionWorkspaceMachineIdSql, workspaceMachineEnv } from '../common/session-workspace-machine';
 import { sessionDiskHoldSql } from '../common/runner-disk-gate';
 import { workspaceCloneHoldSql } from '../common/workspace-clone-gate';
 import { claimRecordsMode, recordActualPermissionMode } from '../sessions/actual-permission-mode';
@@ -572,6 +574,10 @@ export class QueueService {
           -- request id an earlier claim of this session recorded can never answer for this one.
           "claim_request_id" = ${runner.claimRequestId ?? null},
           "engine_phase_since" = NULL,
+          -- The machine it runs on (docs/workspace-machines-design.md §3.1 item 2). A row an N-1 replica inserted without
+          -- one is stamped here, from its workspace's active machine row on the runner claiming it — never from the legacy
+          -- workspace columns, which a reorder moves. At most one row matches (workspace_machine_active_pair_key).
+          "workspace_machine_id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`"session"`)},
           "updated_at" = now()
         WHERE id = (
           SELECT s.id FROM "session" s
@@ -827,7 +833,7 @@ export class QueueService {
             -- A GitHub workspace's sessions wait for its clone (docs/github-workspace-design.md §6): until the runner
             -- reports it READY the work dir is not there, and an engine started in it would fail. Shared with the
             -- session list, which names this gate (WORKSPACE_CLONING / WORKSPACE_CLONE_FAILED) to the person waiting.
-            AND NOT ${workspaceCloneHoldSql(Prisma.sql`s."workspace_id"`)}
+            AND NOT ${workspaceCloneHoldSql(Prisma.sql`s`)}
             -- Keep Free (runner-disk-gate.ts): a session that has never run waits while its workspace's disk is below the
             -- runner's floor; one that has run takes its next message. Shared with the session list (disk_below_floor).
             AND NOT ${sessionDiskHoldSql('s')}
@@ -953,9 +959,9 @@ export class QueueService {
     cursorAccount: string | null;
     cursorAccountPinned: boolean;
     env: unknown;
-    workspace: ({ env: unknown } & WorkspaceAccountChoices) | null;
+    workspace: WorkspaceAccountChoices | null;
     assignedRunner: (AccountRunner & { accountNames: unknown; capabilities: string[] }) | null;
-  }): Promise<WorkspaceAccountChoices> {
+  }, workspaceEnv: Record<string, string> | null): Promise<WorkspaceAccountChoices> {
     const workspace = session.workspace;
     const accounts: WorkspaceAccountChoices = {
       codexAccount: session.codexAccount ?? workspace?.codexAccount,
@@ -976,7 +982,7 @@ export class QueueService {
       engine,
       { account: own, pinned: session[ACCOUNT_PINNED[engine]] },
       // The account a directory variable names is read off the env the engine starts on (engineBaseEnv).
-      workspace && { ...workspace, env: engineBaseEnv(workspace.env as Record<string, string> | null, session.env) },
+      workspace && { ...workspace, env: engineBaseEnv(workspaceEnv, session.env) },
       // An account that account health takes out is left as a paused one is (§7.6), unless this run is its trial.
       await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now, session.id),
       now,
@@ -1010,6 +1016,7 @@ export class QueueService {
         // The workspace's standing "always allow" grants ride along: they are what turns an
         // approval a human already answered into one this session never has to ask again.
         workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
+        workspaceMachine: { select: claimMachineSelect },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
         scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
@@ -1143,13 +1150,14 @@ export class QueueService {
       SELECT coalesce(max("seq"), 0) AS "max" FROM "run_event" WHERE "session_id" = ${session.id}::uuid
     `;
     const maxSeq = Number(maxSeqRow?.max ?? 0);
-    const workspace = session.workspace;
+    const { workspace, workspaceMachine } = session;
+    const workspaceEnv = workspaceMachineEnv(workspace?.env, workspaceMachine?.env);
     const taskIntegrationRef = session.task && !session.task.codeless
       ? session.task.project?.codebases[0]?.integrationRef
       : null;
     // The account this start builds the engine on — moved first off one the runner's own snapshot
     // already reports spent, on Automatic, rather than after the engine's first turn fails there.
-    const accounts = await this.accountsForClaim(session);
+    const accounts = await this.accountsForClaim(session, workspaceEnv);
     const declared = session.provider ?? null;
     // The engine it runs on is its own (the claim recorded one for a row that had none), never one
     // read off its credential: the credential is resolved below only for where that engine sends its
@@ -1173,7 +1181,7 @@ export class QueueService {
     const configuredRow = await dispatchKeyRow(
       this.prisma,
       { ownerId: session.ownerId, provider: declared, providerBuiltin: session.providerBuiltin },
-      workspace?.env,
+      workspaceEnv,
     );
     // Claude Code on an OpenAI key runs on a token minted for this claim, never the key (key-gateway.ts).
     const keyRow = await withKeyGatewayToken(this.prisma, session, engine, configuredRow);
@@ -1203,7 +1211,7 @@ export class QueueService {
         runtimeDefaultModels: session.assignedRunner?.runtimeDefaultModels,
         workspaceModel: workspace?.model,
         modelCatalog: session.assignedRunner?.modelCatalog,
-        workspaceEnv: workspace?.env as Record<string, string> | null,
+        workspaceEnv,
         // The session's own env (Settings panel), laid over the workspace's.
         sessionEnv: session.env,
         // The account picked for this session, else its workspace's (accountsForClaim).
@@ -1342,8 +1350,8 @@ export class QueueService {
       leaseOwner: session.inboxLeaseOwner ?? undefined,
       title: session.title,
       prompt: session.prompt,
-      // The project directory the runtime runs in comes from the session's workspace.
-      workDir: workspace?.workDir ?? undefined,
+      // The project directory the runtime runs in comes from the machine stamped by the claim.
+      workDir: workspaceMachine?.workDir || undefined,
       // An Ask (migration 0850): the runner starts it read-only in a scratch folder of help articles, never in a
       // workDir (help/help-ask.ts). Only when set, so every other claim keeps the shape it had.
       ...(session.helpAsk != null ? { helpAsk: helpAskMarkerOf(session.helpAsk) ?? { page: null } } : {}),
@@ -1361,12 +1369,12 @@ export class QueueService {
       // A codeless task's run with no branch yet (design §3, B2): a detached checkout, and the branch to
       // make only if the run changes something — or, for a runner too old for that, the branch up front.
       ...codelessClaimFields(session, workspace, session.assignedRunner?.capabilities),
-      // Workspace opt-in: auto-`git init` a non-git workDir so it can be isolated.
-      autoInitGit: workspace?.autoInitGit ?? undefined,
+      // Machine opt-in: auto-`git init` a non-git workDir so it can be isolated.
+      autoInitGit: workspaceMachine?.autoInitGit ?? undefined,
       // A workspace made in a new folder under the runner's reposRoot (POST /sessions `newFolder`): the runner makes
       // workDir before the engine starts when it is missing (docs/first-workspace-contract.md §4). Only when true, so
       // every other claim keeps the shape it had.
-      ...(workspace?.autoCreateWorkDir ? { createWorkDir: true } : {}),
+      ...(workspaceMachine?.autoCreateWorkDir ? { createWorkDir: true } : {}),
       // The owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7a-S7d): its workDir is the mounted drive,
       // which the runner never makes and loads no engine project config from. Only when set, as above.
       ...(isSystemWorkspace(workspace) ? { driveChat: true } : {}),
@@ -1377,6 +1385,9 @@ export class QueueService {
         ?? (taskIntegrationRef
           ? branchName(taskIntegrationRef)
           : workspace?.defaultMergeTarget ?? undefined),
+      ...(workspace?.source === 'GITHUB' && session.branch && !source &&
+        session.assignedRunner?.capabilities?.includes(WORKSPACE_FRESH_BASE_V1)
+        ? { workspaceFreshBase: true } : {}),
       sessionUuid,
       maxSeq,
       resume,

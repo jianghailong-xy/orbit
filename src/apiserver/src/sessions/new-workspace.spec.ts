@@ -94,6 +94,8 @@ test('making a workspace logs one line, success or failure, with the path and ne
     const marked: string[] = [];
     const tx = {
       $executeRaw: async () => 1,
+      // The new workspace's machine row (workspace-machine.ts reconcileMachineFromWorkspace) reads no row here.
+      $queryRaw: async () => [],
       workspace: {
         findMany: async () => [{ name: 'app' }],
         create: async ({ data }: { data: { name: string } }) => ({ id: 'workspace-id', name: data.name }),

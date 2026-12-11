@@ -32,6 +32,7 @@ import {
   type SubagentRunStatus,
   type SubagentRunUpdateResponse,
   SUBAGENT_REMOTE_RESUME_V1,
+  uuidToBase62,
 } from '@orbit/shared';
 import { Prisma, type Runner } from '@prisma/client';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
@@ -91,6 +92,7 @@ import { planSubagentRoute, subagentRouteInput } from './subagent-route';
 import { nextSubagentAccounts, routeSubagent } from '../tasks/model-routing';
 import {
   chooseSubagentWorkspace,
+  WORKSPACE_MACHINE_SYNC_V1,
   neededCapabilities,
   notGitRefusal,
   planRemoteSubagent,
@@ -167,6 +169,7 @@ const SUBAGENT_PARENT_SELECT = {
   finishedAt: true,
   workspaceId: true,
   assignedRunnerId: true,
+  branch: true,
   provider: true,
   // The parent's own Claude account and whether it was picked by hand: a SubAgent's route judges every account of
   // the runner unless the session or its workspace pins one (docs/subagent-design.md §4.2).
@@ -178,7 +181,7 @@ const SUBAGENT_PARENT_SELECT = {
   scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
   workspace: {
     select: {
-      subagentsEnabled: true, effort: true, permissionRules: true,
+      subagentsEnabled: true, effort: true, permissionRules: true, enableWorktree: true,
       disallowedTools: true,
     },
   },
@@ -244,6 +247,27 @@ export class RunnerSubagentsController {
     /** Told of each attempt's end (docs/routing-account-health-design.md §6.3); absent in hand-built specs. */
     @Optional() private readonly accountHealth?: AccountHealthService,
   ) {}
+
+  // Git exposes the ref tip, not when the handoff ended. A live, unknown or
+  // recently ended run is not proof that a ref is orphaned.
+  @Get('workspaces/:workspaceId/sync-refs/:sessionId/:runId')
+  async syncRefSweepEligibility(
+    @CurrentRunner() runner: Runner,
+    @Param('workspaceId', PublicIdPipe) workspaceId: string,
+    @Param('sessionId', PublicIdPipe) sessionId: string,
+    @Param('runId', PublicIdPipe) runId: string,
+  ): Promise<{ eligible: boolean }> {
+    const run = await this.prisma.subagentRun.findFirst({
+      where: {
+        id: runId, sessionId, workspaceId, ownerId: runner.ownerId,
+        syncRef: `refs/orbit/sync/${uuidToBase62(sessionId)}/${uuidToBase62(runId)}`,
+        status: { in: ['DONE', 'FAILED', 'STOPPED', 'INTERRUPTED'] },
+        endedAt: { lte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+      select: { id: true },
+    });
+    return { eligible: run != null };
+  }
 
   /** Hand an attempt's end to account health (§6.3), on the runner and workspace it ran on — the parent's, or a remote
    *  run's target (`ranOn`); never in the run's way. */
@@ -460,14 +484,25 @@ export class RunnerSubagentsController {
       const original = await this.prisma.subagentRun.findFirst({ where: { id: dto.resumeOf, sessionId }, select: { targetRunnerId: true } });
       if (!original || original.targetRunnerId) return this.openRemoteResume(sessionId, dto, dto.resumeOf);
     }
-    if (!opened && (dto.workspace?.trim() || neededCapabilities(dto.needs).length > 0)) {
+    if (!opened && (dto.machine !== undefined || dto.workspace?.trim() || neededCapabilities(dto.needs).length > 0)) {
+      if (dto.resumeOf && dto.machine !== undefined) {
+        throw new BadRequestException({ code: 'SUBAGENT_RESUME_PLACED', message: 'A resumed SubAgent runs on its original machine.' });
+      }
       const parent = await this.prisma.session.findUniqueOrThrow({ where: { id: sessionId }, select: { ownerId: true, workspaceId: true } });
       const pick = await chooseSubagentWorkspace(this.prisma, {
         ownerId: parent.ownerId,
         parentWorkspaceId: parent.workspaceId,
+        parentRunnerId: runner.id,
         workspace: dto.workspace,
+        machine: dto.machine,
         needs: dto.needs,
         readonly: dto.readonly === true,
+        routeOnMachine: async (candidate) => {
+          await planRemoteSubagent(this.prisma, {
+            ownerId: parent.ownerId, sessionId, dto, pick: candidate, planUsage: this.planUsage,
+            facts: { prompt: dto.prompt ?? '', readonly: dto.readonly, permissionMode: dto.permissionMode },
+          });
+        },
       });
       if (pick.kind === 'remote') return this.openRemoteSubagentRun(sessionId, dto, pick);
       return this.createSubagentRun(runner, sessionId, dto, pick.reason);
@@ -676,15 +711,15 @@ export class RunnerSubagentsController {
    * runner that keeps no conversation (SUBAGENT_REMOTE_RESUME_V1), which would start a new one instead.
    */
   private async openRemoteResume(sessionId: string, dto: SubagentRunCreateDto, resumeOf: string): Promise<SubagentRemoteRunCreateResponse> {
-    if (dto.workspace?.trim() || neededCapabilities(dto.needs).length > 0) {
+    if (dto.machine !== undefined || dto.workspace?.trim() || neededCapabilities(dto.needs).length > 0) {
       throw new BadRequestException({
         code: 'SUBAGENT_RESUME_PLACED',
-        message: 'A resumed SubAgent runs where it ran before: leave out workspace and needs.',
+        message: 'A resumed SubAgent runs where it ran before: leave out machine, workspace and needs.',
       });
     }
     const original = await this.prisma.subagentRun.findFirst({
       where: { id: resumeOf, sessionId },
-      select: { status: true, workspaceId: true, targetRunnerId: true, attempts: true },
+      select: { status: true, workspaceId: true, targetRunnerId: true, targetWorkspaceMachineId: true, attempts: true },
     });
     if (!original?.targetRunnerId || !original.workspaceId) {
       throw new NotFoundException({
@@ -703,14 +738,22 @@ export class RunnerSubagentsController {
       select: { id: true, name: true, workDir: true, workDirIsGit: true, runnerId: true, runner: { select: { capabilities: true } } },
     });
     if (!workspace) throw refuse('SUBAGENT_RESUME_GONE', 'The workspace that SubAgent ran on is gone, and its conversation with it.');
-    if (workspace.runnerId !== original.targetRunnerId || !workspace.runner) {
+    const machine = original.targetWorkspaceMachineId ? await this.prisma.workspaceMachine.findFirst({
+      where: { id: original.targetWorkspaceMachineId, workspaceId: workspace.id, runnerId: original.targetRunnerId, deletedAt: null },
+      select: { id: true, workDir: true, runner: { select: { capabilities: true } } },
+    }) : null;
+    if (original.targetWorkspaceMachineId && !machine) {
+      throw refuse('SUBAGENT_RESUME_MACHINE_DETACHED', 'The machine that SubAgent ran on is no longer attached to its workspace.');
+    }
+    if (!machine && (workspace.runnerId !== original.targetRunnerId || !workspace.runner)) {
       throw refuse('SUBAGENT_RESUME_MOVED',
         `${workspace.name} has moved to another machine since that SubAgent ran there, and its conversation stayed on the old one.`);
     }
-    if (!workspace.runner.capabilities.includes(SUBAGENT_REMOTE_RESUME_V1)) {
+    const targetRunner = machine?.runner ?? workspace.runner!;
+    if (!targetRunner.capabilities.includes(SUBAGENT_REMOTE_RESUME_V1)) {
       throw refuse('SUBAGENT_RESUME_UNSUPPORTED', `${workspace.name}'s runner is too old to continue a SubAgent's conversation.`);
     }
-    const inPlace = workspace.workDirIsGit === false;
+    const inPlace = !machine && workspace.workDirIsGit === false;
     if (inPlace && !dto.readonly) throw notGitRefusal(workspace.name);
     // The model it last ran on, unless the call names one: the conversation is that engine's, and a model named is
     // run as named on the target (planRemoteSubagent), so the resume is not routed onto another engine.
@@ -718,19 +761,25 @@ export class RunnerSubagentsController {
     const pinned = dto.model?.trim() || !lastModel ? dto : Object.assign(new SubagentRunCreateDto(), dto, { model: lastModel });
     return this.openRemoteSubagentRun(sessionId, pinned, {
       kind: 'remote',
-      workspace: { id: workspace.id, name: workspace.name, runnerId: original.targetRunnerId, workDir: workspace.workDir, inPlace },
+      workspace: { id: workspace.id, name: workspace.name, runnerId: original.targetRunnerId, workDir: machine?.workDir ?? workspace.workDir, inPlace, machineId: machine?.id },
       reason: `Continues the SubAgent that ran on ${workspace.name}, with its conversation`,
     });
   }
 
   /** A remote run as openSubagentRun answers it. */
-  private remoteAnswer(row: { id: string; status: string; decision: unknown; workspaceId: string | null }): SubagentRemoteRunCreateResponse {
+  private remoteAnswer(row: { id: string; status: string; decision: unknown; workspaceId: string | null; targetWorkspaceMachineId?: string | null; syncRef?: string | null; syncBaseSha?: string | null }): SubagentRemoteRunCreateResponse {
     const decision = row.decision as unknown as SubagentDecision;
     return {
       runId: row.id,
       status: row.status as SubagentRunStatus,
       decision,
-      remote: { workspaceId: row.workspaceId ?? decision.workspace?.id ?? '', workspaceName: decision.workspace?.name ?? '' },
+      remote: {
+        workspaceId: row.workspaceId ?? decision.workspace?.id ?? '',
+        workspaceName: decision.workspace?.name ?? '',
+        ...(row.targetWorkspaceMachineId ? { targetWorkspaceMachineId: row.targetWorkspaceMachineId } : {}),
+        ...(row.syncRef ? { syncRef: row.syncRef } : {}),
+        ...(row.syncBaseSha ? { syncBaseSha: row.syncBaseSha } : {}),
+      },
     };
   }
 
@@ -767,6 +816,31 @@ export class RunnerSubagentsController {
       if (opened) return this.remoteAnswer(opened);
       assertSubagentsEnabled(session.workspace);
       await assertWorkflowRunning(tx, sessionId, dto.workflowRunId);
+      const machineId = pick.workspace.machineId;
+      const syncWriteLock = !!machineId && dto.readonly !== true;
+      if (machineId) {
+        if (!session.branch || !session.workspace?.enableWorktree) {
+          throw new ConflictException({
+            code: 'CROSS_MACHINE_REQUIRES_WORKTREE', message: 'Cross-machine delegation requires an isolated session worktree.',
+          });
+        }
+        const runners = await tx.runner.findMany({
+          where: { ownerId: session.ownerId, id: { in: [session.assignedRunnerId!, pick.workspace.runnerId] } },
+          select: { capabilities: true },
+        });
+        if (runners.length !== 2 || !runners.every((r) => r.capabilities.includes(WORKSPACE_MACHINE_SYNC_V1))) {
+          throw new ConflictException({
+            code: 'CROSS_MACHINE_SYNC_UNSUPPORTED', message: 'Both runners must support cross-machine worktree sync.',
+          });
+        }
+        if (syncWriteLock && await tx.subagentRun.findFirst({
+          where: { sessionId, status: 'RUNNING', syncWriteLock: true }, select: { id: true },
+        })) {
+          throw new ConflictException({
+            code: 'CROSS_MACHINE_WRITE_IN_FLIGHT', message: 'A cross-machine SubAgent is already writing for this session.',
+          });
+        }
+      }
       const facts: SubagentRemoteFacts = {
         prompt,
         ...(dto.readonly ? { readonly: true } : {}),
@@ -815,6 +889,11 @@ export class RunnerSubagentsController {
           }] as unknown as Prisma.InputJsonValue,
           workspaceId: pick.workspace.id,
           targetRunnerId: pick.workspace.runnerId,
+          ...(machineId ? {
+            targetWorkspaceMachineId: machineId,
+            syncRef: `refs/orbit/sync/${uuidToBase62(sessionId)}/${uuidToBase62(runId)}`,
+            syncWriteLock,
+          } : {}),
           remote: facts as unknown as Prisma.InputJsonValue,
         },
       });
@@ -844,6 +923,11 @@ export class RunnerSubagentsController {
       const run = await runOfTarget(tx, runId, runner);
       if (run.status !== 'RUNNING') throw new ConflictException({ code: 'SUBAGENT_RUN_ENDED', message: `SubAgent run ${runId} has already ended` });
       if (run.stopRequestedAt) throw new ConflictException({ code: 'SUBAGENT_RUN_STOPPED', message: `SubAgent run ${runId} was stopped by its parent` });
+      if (run.targetWorkspaceMachineId && (!run.syncRef || !run.syncBaseSha)) {
+        throw new ConflictException({
+          code: 'CROSS_MACHINE_SYNC_PENDING', message: 'The parent runner has not published the worktree checkpoint.',
+        });
+      }
       const facts = remoteFactsOf(run.remote);
       // The candidate it was opened on (§10.3); a run on the workspace's own default is built from that default now.
       const decision = run.decision as unknown as SubagentDecision;
@@ -853,7 +937,7 @@ export class RunnerSubagentsController {
         : undefined;
       const built = run.workspaceId
         ? await remoteSubagentExec(tx, {
-          workspaceId: run.workspaceId, parentSessionId: run.sessionId, facts,
+          workspaceId: run.workspaceId, runnerId: runner.id, machineId: run.targetWorkspaceMachineId, parentSessionId: run.sessionId, facts,
           ...(target ? { target } : {}), ...(last?.account ? { account: last.account } : {}),
         })
         : { refusal: 'its workspace is gone' };
@@ -881,13 +965,19 @@ export class RunnerSubagentsController {
         });
         substitutionLine = subagentSubstitutionLine(run.sessionId, run.id, built);
       }
-      const workspace = await tx.workspace.findUnique({ where: { id: run.workspaceId! }, select: { workDir: true } });
+      const workspace = !run.targetWorkspaceMachineId && built.workDir == null
+        ? await tx.workspace.findUnique({ where: { id: run.workspaceId! }, select: { workDir: true } })
+        : null;
       const claim: RemoteSubagentClaim = {
         runId: run.id,
         sessionId: run.sessionId,
         toolUseId: run.toolUseId,
         workspaceId: run.workspaceId!,
-        workDir: workspace?.workDir ?? null,
+        workDir: built.workDir ?? workspace?.workDir ?? null,
+        ...(run.targetWorkspaceMachineId ? { targetWorkspaceMachineId: run.targetWorkspaceMachineId } : {}),
+        ...(run.syncRef ? { syncRef: run.syncRef } : {}),
+        ...(run.targetWorkspaceMachineId && !run.syncWriteLock ? { readonly: true } : {}),
+        ...(run.syncBaseSha ? { syncBaseSha: run.syncBaseSha } : {}),
         type: run.type,
         definitionSource: run.definitionSource,
         description: run.description,
@@ -950,7 +1040,7 @@ export class RunnerSubagentsController {
     await this.assertParentOfRunner(sessionId, runner);
     const run = await this.prisma.subagentRun.findFirst({
       where: { id: runId, sessionId },
-      select: { id: true, status: true, resultSummary: true, targetRunnerId: true },
+      select: { id: true, status: true, resultSummary: true, targetRunnerId: true, syncResultSha: true },
     });
     if (!run) throw new NotFoundException('SubAgent run not found');
     if (!run.targetRunnerId) {
@@ -967,6 +1057,7 @@ export class RunnerSubagentsController {
       events: events.map((event) => ({ seq: event.seq, type: event.type, payload: event.payload as Record<string, unknown> })),
       status: run.status as SubagentRunStatus,
       resultSummary: run.resultSummary,
+      ...(run.syncResultSha ? { syncResultSha: run.syncResultSha } : {}),
     };
   }
 
@@ -1091,7 +1182,7 @@ export class RunnerSubagentsController {
         const tried = attempts.filter((a) => a.provider === failed.provider && a.account).map((a) => a.account!);
         for (const account of nextSubagentAccounts(input, failed, tried)) {
           const built = await remoteSubagentExec(tx, {
-            workspaceId: row.workspaceId, parentSessionId: row.sessionId, facts: execFacts, target: failed, account: account.id,
+            workspaceId: row.workspaceId, runnerId: runner.id, machineId: row.targetWorkspaceMachineId, parentSessionId: row.sessionId, facts: execFacts, target: failed, account: account.id,
           });
           if (!built.exec) continue;
           const trial = account.trial?.subject ?? null;
@@ -1161,7 +1252,7 @@ export class RunnerSubagentsController {
       for (const next of candidates) {
         if (isSpent(next)) continue;
         const built = await remoteSubagentExec(tx, {
-          workspaceId: row.workspaceId, parentSessionId: row.sessionId, facts: execFacts, target: next,
+          workspaceId: row.workspaceId, runnerId: runner.id, machineId: row.targetWorkspaceMachineId, parentSessionId: row.sessionId, facts: execFacts, target: next,
           ...(next.account ? { account: next.account } : {}),
         });
         if (!built.exec) {
@@ -1232,6 +1323,9 @@ export class RunnerSubagentsController {
   ): Promise<SubagentRunUpdateResponse> {
     const run = await runOfTarget(this.prisma, runId, runner);
     if (dto.status === 'RUNNING') throw new BadRequestException('report the run\'s end: DONE, FAILED, INTERRUPTED or STOPPED');
+    if (dto.syncResultSha && (!run.syncWriteLock || !run.syncBaseSha || dto.status !== 'DONE')) {
+      throw new BadRequestException('Only a completed write run may report a sync result.');
+    }
     return this.endRun(run.sessionId, run.id, dto);
   }
 
@@ -1517,6 +1611,29 @@ export class RunnerSubagentsController {
     @Body() dto: SubagentRunUpdateDto,
   ): Promise<SubagentRunUpdateResponse> {
     await this.assertParentOfRunner(sessionId, runner);
+    if (dto.syncResultSha) throw new BadRequestException('Only the target runner may report a sync result.');
+    if (dto.syncBaseSha && dto.status === 'RUNNING') {
+      const published = await this.prisma.subagentRun.updateMany({
+        where: { id: runId, sessionId, status: 'RUNNING', syncRef: { not: null }, stopRequestedAt: null,
+          OR: [{ syncBaseSha: null }, { syncBaseSha: dto.syncBaseSha }] },
+        data: { syncBaseSha: dto.syncBaseSha },
+      });
+      if (!published.count) throw new ConflictException('The run cannot accept this checkpoint.');
+      this.realtime?.publishQueuedTurnsChanged(sessionId);
+      return { runId, status: 'RUNNING', applied: true };
+    }
+    if (dto.syncFinished && dto.status !== 'RUNNING') {
+      const finished = await this.prisma.subagentRun.updateMany({
+        where: { id: runId, sessionId, status: dto.status, targetWorkspaceMachineId: { not: null },
+          ...(dto.syncReceivedSha && { syncResultSha: dto.syncReceivedSha }) },
+        data: { syncWriteLock: false, resultSummary: truncateResultSummary(dto.resultSummary),
+          ...(dto.syncReceivedSha && { syncReceivedSha: dto.syncReceivedSha }) },
+      });
+      if (!finished.count) throw new ConflictException('The sync run has not reached this status.');
+      await this.fileWake(runId);
+      this.realtime?.publishQueuedTurnsChanged(sessionId);
+      return { runId, status: dto.status, applied: true };
+    }
     if (dto.status === 'RUNNING') {
       if (dto.wake !== true && dto.started !== true) {
         throw new BadRequestException('a RUNNING report must set wake: true or started: true');
@@ -1575,6 +1692,7 @@ export class RunnerSubagentsController {
         data: {
           status: dto.status,
           ...(last ? { attempts: attempts as unknown as Prisma.InputJsonValue } : {}),
+          ...(dto.syncResultSha ? { syncResultSha: dto.syncResultSha } : {}),
           resultSummary: truncateResultSummary(dto.resultSummary),
           ...(dto.changedFiles ? { changedFiles: stripNul(dto.changedFiles) } : {}),
           costUsd,

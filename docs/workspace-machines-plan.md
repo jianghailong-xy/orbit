@@ -1,8 +1,8 @@
 # Multi-Machine Workspaces & Source-First Creation: Implementation Plan
 
-> **Design doc:** [`docs/workspace-machines-design.md`](workspace-machines-design.md) (Revision 2, pending T0 sign-off fixes N1–N5).
+> **Design doc:** [`docs/workspace-machines-design.md`](workspace-machines-design.md) (Revision 3, signed off 2026-12-11 — T0 complete, N5 confirmed by owner).
 > **Drafted by:** Claude Fable 5.2 (SubAgent run `35CiqNHvvWtH0RkyuMaJD`, 2026-12-11).
-> **Status:** Draft plan — awaiting owner confirmation on N5 and go-ahead to file as an Orbit Project / begin execution.
+> **Status:** Ready to execute as an Orbit Project (T0 done; T1–T31 pending).
 
 ## Conventions
 
@@ -28,7 +28,7 @@
 
 | ID | Phase | Size | Deps | Scope | Primary files | Verification |
 |---|---|---|---|---|---|---|
-| **T0** | P0 | S | — | Apply Fable sign-off fixes N1–N5 and nits to `docs/workspace-machines-design.md` (3-class gates, two feature flags, non-ended session backfill + fallback, `mirrorMachine` vs `primaryAutoMachine`, 1-machine `GITHUB` `needs` fallback confirmation). | `docs/workspace-machines-design.md` | Doc review / owner confirmation on N5. |
+| **T0** | P0 | S | — | **DONE (Rev 3, 2026-12-11).** Applied Fable sign-off fixes N1–N5 and nits to `docs/workspace-machines-design.md` with owner confirmation on N5. | `docs/workspace-machines-design.md` | Signed off. |
 | **T1** | P0 | L | T0 | Migration: the two enums, `workspace.source` with backfill and CHECK, `workspace_machine` with constraints, partial unique index and composite FKs, `session.workspace_machine_id`. Backfill one machine row per workspace with a runner, and all non-ended sessions (N3). Re-runnable. | `prisma/schema.prisma`, new migration, `common/lock-order.ts`, `users/account-purge.ts`, `auth/tenant-isolation-fixtures.ts`, `shared/src/codec.ts` | New `workspaces/workspace-machine-schema.pg.spec.ts`: backfill counts match, CHECK rejects a `GITHUB` row without a repo id, duplicate active pair rejected, cross-tenant FK rejected. Migration census green. |
 | **T2** | P0 | M | T1 | Dual-write: every write of runner, `workDir`, clone, or probe columns goes to the machine row and the mirror in one transaction. `mirrorMachine` and `primaryAutoMachine` helpers (N4). Stamp `workspaceMachineId` at session create and lazily at claim. | `workspaces/workspaces.service.ts`, new `workspaces/workspace-machine.ts`, `github/github-workspace.service.ts`, `runner-api/link-heartbeat.ts:898-932`, `runner-api/runner-api.controller.ts:2937-2981`, `sessions/sessions.service.ts` (`createInNewWorkspace`), `common/db-write-inventory.ts` | pg spec: after each writer, row and mirror agree; a write through the old column shape (simulating an N-1 replica) is reconciled on the next probe. `db-write-inventory.spec.ts` green. |
 | **T3** | P0 | M | T1 | Runner deletion, Release N form: one transaction in both paths, including soft-deleted `MACHINE` workspaces. Delete-card facts and copy. | `runners/runners.service.ts:1630`, `runner-api/runner-api.controller.ts:2141`, `runner-api/runner-delete-approval.ts`, `runner-api/runner-delete.controller.ts` | pg spec: `MACHINE` workspace removed (soft-deleted included); `GITHUB` workspace re-pointed to its next machine; both `Restrict` FKs still refuse as before; sessions keep the null-out behavior. |

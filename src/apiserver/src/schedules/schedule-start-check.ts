@@ -18,6 +18,8 @@ import { PermissionMode } from '@orbit/shared';
 import type { Prisma, Schedule } from '@prisma/client';
 
 import { isWiderThanStarter, resolvePermissionMode } from '../common/permission-mode';
+import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
+import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { agentProviderSeed } from '../workspaces/workspace-provider';
 import {
   CONDITION_RUN_HELD_CAPABILITY,
@@ -50,6 +52,7 @@ export interface StartPlan {
   mode: PermissionMode;
   engine: string | null;
   provider: string | null;
+  runnerId: string | null;
 }
 
 export type StartCheck = { ok: true; plan: StartPlan } | { ok: false; reason: ScheduleHeldReason };
@@ -75,10 +78,10 @@ async function engineOf(db: Db, schedule: Schedule): Promise<{ engine: string | 
   return { engine: null, provider: null, judged: seed.engine ?? null };
 }
 
-export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: string | null): Promise<StartCheck> {
+export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: string | null, now = new Date()): Promise<StartCheck> {
   const workspace = await db.workspace.findUnique({
     where: { id: schedule.workspaceId },
-    select: { ownerId: true, deletedAt: true, enabled: true, repoUrl: true, workDirIsGit: true, enableWorktree: true, runnerId: true },
+    select: { ownerId: true, deletedAt: true, enabled: true, repoUrl: true, enableWorktree: true },
   });
   if (!workspace || workspace.ownerId !== schedule.ownerId) return { ok: false, reason: 'WORKSPACE_NOT_OWNED' };
   if (workspace.deletedAt) return { ok: false, reason: 'WORKSPACE_DELETED' };
@@ -120,10 +123,14 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
   }
   // A condition run on Codex or DeepSeek Harness is held to its diagnostic commands only by a runner that closes what
   // only it can (CONDITION_RUN_HELD_CAPABILITY); on an older one a command would run without the approval door.
-  if (trigger === 'CONDITION' && judged && CONDITION_RUN_RUNNER_HELD_ENGINES.includes(judged)) {
-    const runner = workspace.runnerId
-      ? await db.runner.findUnique({ where: { id: workspace.runnerId }, select: { capabilities: true } })
-      : null;
+  const machine = await primaryAutoMachine(db, schedule.workspaceId);
+  const runner = machine && await db.runner.findUnique({
+    where: { id: machine.runnerId },
+    select: { capabilities: true, status: true, ...RUNNER_BEATS, managedRunner: { select: { id: true } } },
+  });
+  // An offline self-managed primary waits within the catch-up window. A managed runner can wake for the session.
+  const ready = runner?.managedRunner || runnerIsOnline(runner, now.getTime());
+  if (ready && trigger === 'CONDITION' && judged && CONDITION_RUN_RUNNER_HELD_ENGINES.includes(judged)) {
     if (!runner?.capabilities.includes(CONDITION_RUN_HELD_CAPABILITY)) return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
   }
 
@@ -133,7 +140,7 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
     return { ok: false, reason: 'MODE_WIDER_THAN_ACCOUNT_DEFAULT' };
   }
 
-  if (schedule.accessLevel !== 'CHECK_ONLY' && !workspace.repoUrl && workspace.workDirIsGit !== true) {
+  if (schedule.accessLevel !== 'CHECK_ONLY' && !workspace.repoUrl && machine && machine.workDirIsGit !== true) {
     return { ok: false, reason: 'NO_REPOSITORY' };
   }
   if (schedule.accessLevel === 'LAND' && !workspace.enableWorktree) {
@@ -141,7 +148,7 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
   }
   // The mode the run's session is created with: the one its claim hands the runner (a condition's run Default).
   const runMode = scheduleRunPermissionMode(mode, schedule.accessLevel as AccessLevel, judged, trigger);
-  return { ok: true, plan: { mode: runMode, engine, provider } };
+  return { ok: true, plan: { mode: runMode, engine, provider, runnerId: ready ? machine!.runnerId : null } };
 }
 
 /** The weekly budget's window: the 7 days before a slot, as the schedule's clock reads them. */

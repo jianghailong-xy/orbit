@@ -125,7 +125,32 @@ final class ConsoleModel {
     /// Non-nil when this is a draft (pre-session) console backing the "new session" composer: it
     /// runs no stream, and `send()` calls `createSession` for this agent instead of POSTing a turn
     /// (see `createDraftSession`). A live console leaves this nil.
-    private let draftAgent: Agent?
+    private(set) var draftAgent: Agent?
+    private(set) var draftMachineID: String?
+    private(set) var machinePreview: WorkspaceMachinePreview?
+
+    var automaticMachine: WorkspaceMachine? {
+        guard let preview = machinePreview else { return draftAgent?.recommendedMachine }
+        return draftAgent?.machines?.first { $0.id == preview.machineId }
+    }
+
+    var explicitMachine: WorkspaceMachine? {
+        guard let machines = draftAgent?.machines, machines.count > 1 else { return nil }
+        return machines.first { $0.id == draftMachineID }
+    }
+
+    var placementBlocked: Bool {
+        draftAgent?.hasNoMachines == true || (machinePreview?.message != nil && explicitMachine == nil)
+    }
+
+    var placementParameters: [String: String] {
+        var parameters: [String: String] = [:]
+        parameters["engine"] = draftPick?.engine
+        parameters["provider"] = draftPick?.provider
+        if !modelSelectionRevision.isPristine { parameters["model"] = modelID }
+        return parameters
+    }
+
     /// A Drive draft has no workspace before its first message. Its provider and engine come from the server.
     private let driveDraftSeed: DriveChatCloud.Seed?
     var isDriveDraft: Bool { driveDraftSeed != nil }
@@ -1535,7 +1560,7 @@ final class ConsoleModel {
         self.agentID = agent?.id
         self.draftAgent = agent
         self.driveDraftSeed = driveSeed
-        self.runnerID = driveRunnerID
+        self.runnerID = agent?.recommendedRunnerID ?? driveRunnerID
         self.draftFolderID = folderID
         self.attachments = attachments
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
@@ -1862,7 +1887,11 @@ final class ConsoleModel {
                                 Task { [weak self] in
                                     guard let self else { return }
                                     await self.refreshQueuedTurns()
-                                    if self.subagentRuns.values.contains(where: \.isRunning) {
+                                    // A write-capable run can finish before its parent's return receipt arrives.
+                                    if self.subagentRuns.values.contains(where: {
+                                        $0.isRunning || ($0.status == "DONE" && $0.readonly != true &&
+                                            $0.syncBaseSha != nil && $0.syncResultSha == nil)
+                                    }) {
                                         self.scheduleSubagentRunsFetch(includeWorkflows: !self.workflowRuns.isEmpty)
                                     }
                                 }
@@ -2731,7 +2760,7 @@ final class ConsoleModel {
 
     var availability: SendAvailability {
         // Nothing on the machine runs the draft (board new-session-usable-default ④): it would only be refused.
-        if draftCantRun { return .blocked }
+        if placementBlocked || draftCantRun { return .blocked }
         return isDraft ? .sendNow
                 : ComposerLogic.availability(status: sessionStatus, capabilities: sendCapabilities)
     }
@@ -2742,7 +2771,7 @@ final class ConsoleModel {
     /// The managed runner as this console sees it (docs/managed-runner-design.md): nil unless its
     /// runner is the managed one, and always nil without the capability (`ManagedRunnerLogic.console`).
     var managed: ManagedRunnerConsole? {
-        managedRunner?.console(runnerID: runnerID ?? draftAgent?.runnerId,
+        managedRunner?.console(runnerID: runnerID,
                                agentID: draftAgent?.id ?? agentID, isDraft: isDraft)
     }
 
@@ -3583,7 +3612,7 @@ final class ConsoleModel {
             // `defaultModel` is the parent's, computed for the WORKSPACE's engine and provider. Once
             // this draft has been pointed somewhere else, that value belongs to a different model space
             // — resolve the picked pair's own default instead of dragging the workspace's back in.
-            let fallback = draftPick == nil && draftFallback == nil
+            let fallback = draftPick == nil && draftFallback == nil && runnerID == draftAgent?.recommendedRunnerID
                 ? defaultModel
                 : AgentDefaults.defaultModel(engine: engine, provider: provider, catalog: modelCatalog,
                                              configured: configuredProviders, runtimeDefaults: runtimeDefaultModels)
@@ -4702,6 +4731,7 @@ final class ConsoleModel {
     /// attachments (uploaded session-less) ride along via `attachmentIds`. On success the caller
     /// opens the live console; the pills already carry the agent's seeded config.
     private func createDraftSession() async {
+        guard !placementBlocked else { return }
         // A new Wiki or Drive chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
         // the files staged here and what the toolbar shows. Words go first: files ride with them, never alone.
         if let create = wikiChat?.create {
@@ -4712,7 +4742,7 @@ final class ConsoleModel {
                 words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
                 model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
                 permissionMode: permissionMode.rawValue,
-                effort: effort.rawValue, fastMode: fastMode))
+                effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))
             guard made else { return }
             composerText = ""
             composerRefs = [:]
@@ -4787,7 +4817,7 @@ final class ConsoleModel {
             // a placeholder. Omit it so the server applies the configured provider's own
             // default instead of persisting a guessed Claude model.
             prompt: prompt,
-            agentId: agent.id,
+            agentId: agent.id, assignedRunnerId: explicitMachine?.runnerId,
             // Only an explicit pick travels, and it is the pair — the engine the hero picked and the
             // credential of it (contract §3.2). Leaving both off keeps the server's
             // inherit-from-workspace path, which re-checks that pair as it starts the session.
@@ -4880,32 +4910,73 @@ final class ConsoleModel {
         pendingAttachments += pending.staged.filter { $0.remoteID.map { !staged.contains($0) } ?? true }
     }
 
+    func updatePlacement(for workspace: Agent, runners: [Runner]) {
+        guard workspace.id == draftAgent?.id else { return }
+        if workspace != draftAgent { machinePreview = nil }
+        draftAgent = workspace
+        if explicitMachine == nil { draftMachineID = nil }
+        adoptPlacementRunner(runners)
+    }
+
+    func selectMachine(_ id: String?, runners: [Runner]) {
+        draftMachineID = id
+        adoptPlacementRunner(runners)
+    }
+
+    func refreshMachinePreview(for workspaceID: String, parameters: [String: String], agents: AgentsModel) async {
+        let preview = try? await api.previewMachine(in: workspaceID, parameters: parameters)
+        guard !Task.isCancelled, draftAgent?.id == workspaceID, placementParameters == parameters else { return }
+        machinePreview = preview
+        adoptPlacementRunner(agents.runnerRows)
+    }
+
+    private func adoptPlacementRunner(_ runners: [Runner]) {
+        let id = explicitMachine?.runnerId ?? automaticMachine?.runnerId ?? draftAgent?.recommendedRunnerID
+        guard runnerID != id else { return }
+        runnerID = id
+        // Accounts and commands belong to their runner. Keep the prompt, attachments and engine pick.
+        draftCodexAccount = nil
+        draftClaudeAccount = nil
+        draftAntigravityAccount = nil
+        draftKimiAccount = nil
+        draftCursorAccount = nil
+        let row = runners.first { $0.id == id }
+        if let row {
+            adoptRunnerSnapshot(row)
+        } else {
+            clearRunnerSnapshot()
+            runnerName = nil
+        }
+        applySlashItems(from: row)
+        if modelSelectionRevision.isPristine {
+            modelID = draftModelSeed(AgentDefaults.defaultModel(engine: engine, provider: provider, catalog: modelCatalog,
+                configured: configuredProviders, runtimeDefaults: runtimeDefaultModels))
+        }
+        effort = AgentDefaults.normalizedEffort(effort, for: engine, provider: provider, model: modelID,
+                                               catalog: modelCatalog, configured: configuredProviders)
+    }
+
     /// Draft footer/slash seed (no stream): load the `/` command + skill set for the agent and,
     /// best-effort, the agent's runner plan usage — mirrors the live `run()`.
     func prepareDraft() async {
         // Refresh model context first so a newly reported Runtime default settles before optional
         // slash discovery. The draft already has AgentsModel's cached seed, so failure keeps it.
-        var runtimeDefaults: [String: String]?
-        var runnerSnapshotLoaded = false
         var agentRunner: Runner?
-        if let rid = draftAgent?.runnerId ?? runnerID {
+        if runnerID != nil {
             if let rows = await fetchRunners() {
                 fleetKnowsCursor = rows.contains(where: CursorRuntime.runnerKnows)
-                if let r = rows.first(where: { $0.id == rid }) {
-                    agentRunner = r
-                    runnerID = r.id
-                    adoptRunnerSnapshot(r)
-                    runtimeDefaults = r.runtimeDefaultModels
-                    runnerSnapshotLoaded = true
+                // Placement may have changed while this request was in flight.
+                agentRunner = rows.first { $0.id == runnerID }
+                if let agentRunner {
+                    adoptRunnerSnapshot(agentRunner)
                 } else {
                     clearRunnerSnapshot()
                 }
             } else {
                 clearCodexResetAdmission()
             }
-        } else {
-            clearCodexResetAdmission()
         }
+        applySlashItems(from: agentRunner)
         let pools = try? await api.providerPools()
         let shared = try? await api.sharedPools()
         if let providers = try? await api.providers() {
@@ -4916,12 +4987,11 @@ final class ConsoleModel {
         if isDraft, modelSelectionRevision.isPristine {
             let fallback = AgentDefaults.refreshedDefaultModel(
                 currentModel: modelID, engine: engine, provider: provider, catalog: modelCatalog,
-                configured: configuredProviders, runtimeDefaults: runtimeDefaults,
-                runnerSnapshotLoaded: runnerSnapshotLoaded,
+                configured: configuredProviders, runtimeDefaults: runtimeDefaultModels,
+                runnerSnapshotLoaded: agentRunner != nil && agentRunner?.id == runnerID,
                 configuredProvidersLoaded: configuredProvidersLoaded)
-            modelID = draftModelSeed(fallback, runtimeDefaults: runtimeDefaults)
+            modelID = draftModelSeed(fallback, runtimeDefaults: runtimeDefaultModels)
         }
-        applySlashItems(from: agentRunner)
         // OpenCode variants are model-defined, so this is the first point where a stored
         // value can be validated against the runner catalog.
         effort = AgentDefaults.normalizedEffort(

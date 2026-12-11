@@ -1419,14 +1419,14 @@ struct NavigationDrawer: View {
     /// trailing slot shows attention or running state. Tapping jumps straight to its sessions.
     private func agentRow(_ agent: Agent, agents: AgentsModel) -> some View {
         let selected = model.drawerDestination == .workspace(agentID: agent.id)
-        let offline = agents.runnerIsOffline(agent.runnerId)
+        let offline = agents.runnerIsOffline(agent.recommendedRunnerID)
         return Button {
             open(.workspace(agentID: agent.id))
         } label: {
             pill(selected: selected) {
                 WorkspaceNavigationRow(
                     agent: agent,
-                    runnerLabel: agents.runnerLabel(agent.runnerId),
+                    runnerLabel: agents.runnerLabel(agent.recommendedRunnerID),
                     selected: selected,
                     offline: offline,
                     running: live && model.runningWorkspaceIDs.contains(agent.id),
@@ -1553,7 +1553,7 @@ private struct AgentComposePage: View {
                            configuredProvidersLoaded: agents.configuredProvidersLoaded,
                            providerPools: agents.providerPools,
                            sharedPools: agents.sharedPools,
-                           modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                           modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
                            defaultEffort: model.user?.preferences?.defaultEffort,
                            folderID: folderID) { session in
                 model.openCreatedAgentSession(session)

@@ -75,12 +75,13 @@ export class PushAsMeService {
     if (input.host.trim().toLowerCase() !== GITHUB_GIT_HOST) throw refused(`Orbit answers git credentials for ${GITHUB_GIT_HOST} only.`);
     const leaseOwner = (input.leaseOwner ?? '').trim();
     if (!UUID.test(leaseOwner)) throw refused('A Push as me request names the lease it holds.');
-    const workspace = await this.prisma.workspace.findFirst({
-      where: { id: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null },
-      select: { id: true, ownerId: true, githubRepoId: true, landingMode: true },
+    const attachment = await this.prisma.workspaceMachine.findFirst({
+      where: { workspaceId: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: { deletedAt: null } },
+      select: { workspace: { select: { id: true, ownerId: true, source: true, githubRepoId: true, landingMode: true } } },
     });
+    const workspace = attachment?.workspace;
     if (!workspace) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of this runner by that id.' });
-    if (!workspace.githubRepoId) {
+    if (workspace.source !== 'GITHUB' || !workspace.githubRepoId) {
       throw new ConflictException({ code: 'WORKSPACE_NOT_FROM_GITHUB', message: 'This workspace was not cloned from GitHub: Orbit holds no credential for it.' });
     }
     const forJob = input.jobId !== undefined;

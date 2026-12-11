@@ -2,12 +2,15 @@ package io.orbitd.android.composer
 
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * What a runner reports about one path on its filesystem (`GET /runners/:id/dir-probe`, docs/first-workspace-contract.md §2).
@@ -451,9 +454,7 @@ object MachineSetup {
                 id = id,
                 name = RunnerPage.displayName(runner, managedId),
                 online = !RunnerPage.isOffline(runner, nowMs),
-                workspaces = workspaces.count {
-                    (it["deletedAt"] == null || it["deletedAt"] is JsonNull) && ObjectId.same(it.text("runnerId"), id)
-                },
+                workspaces = workspaces.count { holds(it, id) },
             )
         }
     }
@@ -476,9 +477,14 @@ object MachineSetup {
         pick != null && name.trim().isNotEmpty() && usable && !creating
 
     /** `POST /workspaces`: the workspace alone, in [folder] on the runner, under [name] (trimmed). */
-    fun createWorkspaceBody(name: String, runnerId: String, folder: PickedFolder): JsonObject = buildJsonObject {
+    fun createWorkspaceBody(name: String, runnerId: String, folder: PickedFolder): JsonObject = createWorkspaceBody(name, listOf(runnerId), folder)
+
+    /** `POST /workspaces` (web `workspaceCreateBody`): a GitHub clone onto two or more machines sends them in priority order as
+     * `runnerIds`; anything else, its one machine as `runnerId`. */
+    fun createWorkspaceBody(name: String, runnerIds: List<String>, folder: PickedFolder): JsonObject = buildJsonObject {
         put("name", name.trim())
-        put("runnerId", runnerId)
+        if (folder is PickedFolder.Github && runnerIds.size > 1) putJsonArray("runnerIds") { runnerIds.forEach { add(it) } }
+        else put("runnerId", runnerIds.first())
         folder.newWorkspace.toJson().forEach { (key, value) -> put(key, value) }
     }
 
@@ -545,6 +551,12 @@ object MachineSetup {
         return null
     }
 
+    /** Whether a live workspace row is on [runnerId]: its primary runner, or any machine attached to it, primary or not (web
+     * `workspaceUsesRunner`, docs/workspace-machines-design.md §2). */
+    private fun holds(workspace: JsonObject, runnerId: String) =
+        (workspace["deletedAt"] == null || workspace["deletedAt"] is JsonNull) && (ObjectId.same(workspace.text("runnerId"), runnerId) ||
+            (workspace["machines"] as? JsonArray).orEmpty().any { m -> ObjectId.same((m as? JsonObject)?.text("runnerId"), runnerId) })
+
     /**
      * Rule 9: the machines that get a Set up row in the drawer, managed first and the rest in the runner list's order. Online, with no
      * workspace of this account on them: an offline one is already what Machines & models says needs you.
@@ -560,10 +572,7 @@ object MachineSetup {
         return RunnerPage.managedRunnerFirst(runners, managedId).mapNotNull { runner ->
             val id = runner.text("id") ?: return@mapNotNull null
             if (RunnerPage.isOffline(runner, nowMs) && ManagedRunner.managedSetupState(id, managedStatus) == null) return@mapNotNull null
-            if (workspaces.any {
-                    (it["deletedAt"] == null || it["deletedAt"] is JsonNull) && ObjectId.same(it.text("runnerId"), id)
-                }
-            ) return@mapNotNull null
+            if (workspaces.any { holds(it, id) }) return@mapNotNull null
             MachineToSetUp(id = id, name = RunnerPage.displayName(runner, managedId), managed = RunnerPage.isManaged(runner, managedId))
         }
     }
