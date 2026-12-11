@@ -1617,6 +1617,7 @@ export class RunnerSubagentsController {
         data: { syncBaseSha: dto.syncBaseSha },
       });
       if (!published.count) throw new ConflictException('The run cannot accept this checkpoint.');
+      this.realtime?.publishQueuedTurnsChanged(sessionId);
       return { runId, status: 'RUNNING', applied: true };
     }
     if (dto.syncFinished && dto.status !== 'RUNNING') {
@@ -1628,6 +1629,7 @@ export class RunnerSubagentsController {
       });
       if (!finished.count) throw new ConflictException('The sync run has not reached this status.');
       await this.fileWake(runId);
+      this.realtime?.publishQueuedTurnsChanged(sessionId);
       return { runId, status: dto.status, applied: true };
     }
     if (dto.status === 'RUNNING') {

@@ -340,20 +340,25 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     } }), { code: 'P2002' });
     const base = 'a'.repeat(40);
     const result = 'b'.repeat(40);
-    await subagents.updateSubagentRun(e.host, e.sessionId, winner.id, { status: 'RUNNING', syncBaseSha: base });
+    const refreshed: string[] = [];
+    const parentDoor = new RunnerSubagentsController(prisma as never, silent(), silent(), undefined,
+      { publishQueuedTurnsChanged: (sessionId: string) => refreshed.push(sessionId) } as never);
+    await parentDoor.updateSubagentRun(e.host, e.sessionId, winner.id, { status: 'RUNNING', syncBaseSha: base });
+    assert.deepEqual(refreshed, [e.sessionId]);
     await subagents.claimRemoteSubagentRun(mac, winner.id);
     await subagents.endRemoteSubagentRun(mac, winner.id, update({ status: 'DONE', syncResultSha: result }));
     const page = await subagents.readRelayedSubagentEvents(e.host, e.sessionId, winner.id);
     assert.equal(page.syncResultSha, result);
-    await assert.rejects(subagents.updateSubagentRun(e.host, e.sessionId, winner.id, {
+    await assert.rejects(parentDoor.updateSubagentRun(e.host, e.sessionId, winner.id, {
       status: 'DONE', syncFinished: true, syncReceivedSha: base,
     }), ConflictException);
-    await subagents.updateSubagentRun(e.host, e.sessionId, winner.id, {
+    await parentDoor.updateSubagentRun(e.host, e.sessionId, winner.id, {
       status: 'DONE', syncFinished: true, syncReceivedSha: result, resultSummary: 'Fetched remote changes.',
     });
     const finished = await prisma.subagentRun.findUniqueOrThrow({ where: { id: winner.id } });
     assert.equal(finished.resultSummary, 'Fetched remote changes.');
     assert.equal(finished.syncReceivedSha, result);
+    assert.deepEqual(refreshed, [e.sessionId, e.sessionId]);
     assert.equal(finished.syncWriteLock, false);
     await open('next-writer');
     await prisma.workspaceMachine.update({ where: { id: attachment.id }, data: { deletedAt: new Date() } });
