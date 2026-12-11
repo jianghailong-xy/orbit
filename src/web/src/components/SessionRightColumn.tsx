@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import type { HtmlFileRequest } from '../lib/htmlFilePanel';
 import { HtmlFilePanel } from './HtmlFileView';
 import { SessionSettingsDrawer, type SessionSettingsDrawerProps } from './SessionSettingsDrawer';
-import { PanelResizer } from './ui/PanelResizer';
+import { SidePanel } from './ui/SidePanel';
 import { Spinner } from './ui/Spinner';
 
 export interface SessionRightColumnProps {
@@ -30,6 +30,7 @@ export interface SessionRightColumnProps {
     open: boolean;
     projectId: string | null;
     onDemand: boolean;
+    onClose: () => void;
     width: number;
     resizing: boolean;
     handleProps: ComponentProps<'div'>;
@@ -42,6 +43,14 @@ export interface SessionRightColumnProps {
   };
 }
 
+function sessionResize(panel: { handleProps: ComponentProps<'div'>; resizing: boolean }, label: string) {
+  return { handleProps: {
+    ...panel.handleProps,
+    className: `session-resizer${panel.resizing ? ' resizing' : ''}`,
+    'aria-label': label,
+  } };
+}
+
 /**
  * The workspace console's right-hand column slot: one panel at a time beside (or floating over) the
  * session list + conversation panel — HTML preview, session settings, or the project sessions list
@@ -51,90 +60,65 @@ export function SessionRightColumn({ html, settings, project }: SessionRightColu
   if (html.shown && html.file) {
     const overlay = html.crowds && !html.expanded;
     return (
-      <>
-        {!html.crowds && !html.expanded && (
-          <PanelResizer
-            {...html.handleProps}
-            aria-label="Resize HTML preview"
-            className={`session-resizer${html.resizing ? ' resizing' : ''}`}
-          />
-        )}
-        {/* An HTML file a reply linked (docs/mocks/html-preview-panel): the project column's card, in its slot.
-            Over the project page it reads "‹ project", which closes the file and the page comes back; ✕ closes both. */}
-        <aside
-          className={`session-col session-project-column session-html-column${overlay ? ' session-project-column-over panel--float' : ' panel'}${html.expanded ? ' is-expanded' : ''}`}
-          style={html.expanded ? undefined : { width: html.width }}
-          aria-label={html.file.name}
-        >
-          <HtmlFilePanel
-            file={html.file}
-            back={html.back}
-            onClose={html.onClose}
-            expanded={html.expanded}
-            onExpandedChange={html.onExpandedChange}
-          />
-        </aside>
-      </>
+      <SidePanel
+        mode={overlay ? 'over' : 'docked'}
+        onClose={html.onClose}
+        resize={html.expanded ? undefined : sessionResize(html, 'Resize HTML preview')}
+        className={`session-col session-project-column session-html-column${overlay ? ' session-project-column-over' : ''}${html.expanded ? ' is-expanded' : ''}`}
+        width={html.expanded ? undefined : html.width}
+        label={html.file.name}
+      >
+        <HtmlFilePanel
+          file={html.file}
+          back={html.back}
+          onClose={html.onClose}
+          expanded={html.expanded}
+          onExpandedChange={html.onExpandedChange}
+        />
+      </SidePanel>
     );
   }
 
   if (settings.shown && settings.props) {
     return (
-      <>
-        {!settings.crowds && (
-          <PanelResizer
-            {...settings.handleProps}
-            aria-label="Resize settings column"
-            className={`session-resizer${settings.resizing ? ' resizing' : ''}`}
-          />
-        )}
-        <SessionSettingsDrawer
-          {...settings.props}
-          variant="column"
-          width={settings.width}
-          overlay={settings.crowds}
-        />
-      </>
+      <SessionSettingsDrawer
+        {...settings.props}
+        resize={sessionResize(settings, 'Resize settings column')}
+        variant="column"
+        width={settings.width}
+        overlay={settings.crowds}
+      />
     );
   }
 
   if (project.open && project.projectId) {
     return (
-      <>
-        {!project.onDemand && (
-          <PanelResizer
-            {...project.handleProps}
-            aria-label="Resize project column"
-            className={`session-resizer${project.resizing ? ' resizing' : ''}`}
-          />
+      <SidePanel
+        mode={project.onDemand ? 'over' : 'docked'}
+        onClose={project.onClose}
+        resize={sessionResize(project, 'Resize project column')}
+        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${project.taskColumnShown ? ' is-task-host' : ''}`}
+        width={project.width}
+        label={project.taskColumnShown ? undefined : project.label}
+      >
+        {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
+            portals into it): the column stays, its width and its divider with it, and its head leads back. */}
+        {project.taskColumnShown ? (
+          <div className="session-project-task-host" ref={project.setTaskHost} />
+        ) : (
+          <>
+            {project.renderHead()}
+            <div className="workspace-sessions session-col-list autohide-scrollbar">
+              {project.renderItems()}
+              {project.loading && (
+                <div className="session-list-more">
+                  <Spinner size="small" />
+                </div>
+              )}
+            </div>
+          </>
         )}
-        {/* The project's sessions page, moved beside the conversation as it is (owner 2026-11-11,
-            docs/mocks/project-sessions-column board 2): the row of the open conversation is the
-            selected one, and ✕ folds the column (the button in the title bar brings it back). */}
-        <aside
-          className={`session-col session-project-column${project.onDemand ? ' session-project-column-over panel--float' : ' panel'}${project.taskColumnShown ? ' is-task-host' : ''}`}
-          style={{ width: project.width }}
-          aria-label={project.taskColumnShown ? undefined : project.label}
-        >
-          {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
-              portals into it): the column stays, its width and its divider with it, and its head leads back. */}
-          {project.taskColumnShown ? (
-            <div className="session-project-task-host" ref={project.setTaskHost} />
-          ) : (
-            <>
-              {project.renderHead()}
-              <div className="workspace-sessions session-col-list autohide-scrollbar">
-                {project.renderItems()}
-                {project.loading && (
-                  <div className="session-list-more">
-                    <Spinner size="small" />
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </aside>
-      </>
+      </SidePanel>
     );
   }
 

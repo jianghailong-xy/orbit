@@ -507,7 +507,7 @@ describe('a run’s row opens its session beside the list (docs/mocks/schedule-r
 
   it('where the inspector stacks under the list, opens the session as its own page', async () => {
     const matchMedia = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 900px)' })) as typeof window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 900px)', addEventListener() {}, removeEventListener() {} })) as typeof window.matchMedia;
     try {
       serve();
       await open();

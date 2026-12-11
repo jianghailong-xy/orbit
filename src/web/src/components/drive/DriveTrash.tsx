@@ -1,4 +1,7 @@
-import { Fragment, useState } from 'react';
+import { useIsMobile } from '../../lib/useMediaQuery';
+import { SidePanel } from '../ui/SidePanel';
+import { type SideFit, useSideFit } from '../../lib/panelLayout';
+import { Fragment, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { CloseOutlined, DeleteOutlined, DownOutlined, EllipsisOutlined, FileOutlined, FolderFilled, RightOutlined } from '@ant-design/icons';
@@ -76,6 +79,9 @@ const driveLink = (folderId: string | null, fileId?: string) => {
  * version or a copy (choice c). Restore and ⋯ show on hover; a click picks a row and opens its facts in the details pane.
  */
 export function DriveTrash() {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const mode = useSideFit(rowRef, { width: 336, keepMain: 360 });
+  const phone = useIsMobile();
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
@@ -377,7 +383,7 @@ export function DriveTrash() {
   }
 
   return (
-    <div className="files-page files-trash panel-row">
+    <div ref={rowRef} className="files-page files-trash panel-row">
       <div className="files-main panel">
       <header className="files-head">
         <h1>
@@ -448,6 +454,7 @@ export function DriveTrash() {
       </div>
       {groups.length > 0 && pickedGroup && (
         <TrashPane
+          mode={phone ? 'phone' : mode}
           group={pickedGroup}
           item={pickedItem}
           onClose={() => setPicked(null)}
@@ -463,6 +470,7 @@ export function DriveTrash() {
 
 /** The picked row's facts (board ③): the long ones the row leaves out — who wrote it, who replaced it, what it is now. */
 function TrashPane({
+  mode,
   group,
   item,
   onClose,
@@ -470,6 +478,7 @@ function TrashPane({
   restoreVersion,
   deleteForGood,
 }: {
+  mode: SideFit | 'phone';
   group: DriveTrashGroup;
   item: DriveEntry | null;
   onClose: () => void;
@@ -491,7 +500,7 @@ function TrashPane({
           : `${items(group.itemCount)} · ${formatSize(group.sizeBytes)}`;
   const live = version ? !version.entry.trashedAt : true;
   return (
-    <aside className="files-pane files-trash-pane panel" aria-label={`${name} details`}>
+    <SidePanel mode={mode} className="files-pane files-trash-pane" onClose={onClose} label={`${name} details`}>
       <button type="button" className="files-trash-pane-close" aria-label="Close details" onClick={onClose}>
         <CloseOutlined />
       </button>
@@ -541,6 +550,6 @@ function TrashPane({
       <button type="button" className="files-trash-pane-delete" onClick={deleteForGood}>
         {item ? `Delete all ${items(group.itemCount)} for good…` : 'Delete for good…'}
       </button>
-    </aside>
+    </SidePanel>
   );
 }
