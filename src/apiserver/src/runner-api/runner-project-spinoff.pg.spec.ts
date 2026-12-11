@@ -37,6 +37,7 @@ import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
+import { buildCoordinatorInstructions, coordinatorOpeningIsCurrent } from '../projects/coordinator-opening';
 import { PROJECT_SPINOFF_JUDGMENT_FORBIDDEN } from '../projects/coordinator-authority';
 import {
   PROJECT_CREATE_APPROVAL_TOOL_NAME,
@@ -300,7 +301,7 @@ test('project_create newCoordinator: true spin-off door and migration invariants
         callerId: doneCaller,
         existingProjectId: doneProjectId,
         existingTitle: 'Coordinator of DONE',
-        brief: 'Follow-up after DONE project.',
+        brief: undefined,
       },
       {
         label: 'bound CANCELLED',
@@ -371,6 +372,26 @@ test('project_create newCoordinator: true spin-off door and migration invariants
       assert.equal(coordSession.provider, 'codex', `${s.label}: provider must anchor to caller`);
       assert.equal(coordSession.providerBuiltin, true);
       assert.equal(coordSession.model, 'gpt-5.4', `${s.label}: model must anchor to caller`);
+
+      // (7) The server's opening is still current, with origin and brief after the standing body.
+      const standing = buildCoordinatorInstructions(payload.title, createdProjectUuid);
+      assert.ok(coordSession.prompt.startsWith(standing + '\n\n'));
+      assert.equal(coordinatorOpeningIsCurrent(coordSession.prompt, createdProjectUuid), true);
+      const appended = coordSession.prompt.slice(standing.length);
+      const originId = uuidToBase62(s.callerId);
+      const originProjectId = s.existingProjectId ? uuidToBase62(s.existingProjectId) : null;
+      const originProject = originProjectId ? ` in [project](orbit-project:${originProjectId}) (id: ${originProjectId})` : '';
+      assert.ok(appended.startsWith(
+        `\n\nSpin-off origin: [session](orbit-session:${originId}) (origin_session_id: ${originId})${originProject}.\n\n`,
+      ));
+      assert.match(appended, /On turn 1, always read project_get for this project and read the origin brief if provided/);
+      assert.match(appended, /File tasks and call project_request_start only if the brief explicitly states a task plan and asks you to file it/);
+      assert.match(appended, /Otherwise report readiness and wait for the owner/);
+      if (s.brief) {
+        assert.ok(appended.endsWith(`<origin_brief>\n${s.brief}\n</origin_brief>`));
+      } else {
+        assert.doesNotMatch(appended, /<origin_brief>/);
+      }
 
       // Calling session was NOT rebound and NOT renamed.
       const callerSessionAfter = await db.session.findUniqueOrThrow({ where: { id: s.callerId } });
