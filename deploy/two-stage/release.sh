@@ -354,7 +354,7 @@ deploy_stage() {
   fi
   # The stable image beside it, by digest. "none" takes the profile's runner.stableImage away: no stable release has a
   # release-built image yet, or runner.image is the stable release's own. Empty leaves it as it is: that release's image
-  # is not in the registry, which the deploy does not wait for (the registry's prune keeps only the newest tags).
+  # is not in the registry, which the deploy does not wait for.
   MR_STABLE_REF=""
   if [ -n "$MR_IMAGE" ]; then
     if [ -z "$MR_STABLE_IMAGE" ]; then
