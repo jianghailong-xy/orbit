@@ -20,6 +20,8 @@ vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
   return { ...actual, api: vi.fn(), getToken: () => 'token', getSessionEventPage: vi.fn(), getSession: vi.fn(), pinSession: vi.fn(), unpinSession: vi.fn(), getSessionMoveTargets: vi.fn(), moveSession: vi.fn(), completeSession: vi.fn(), completeProjectSessions: vi.fn(), restoreSession: vi.fn() };
 });
+// These fixtures exercise the real over-page host without fetching the task's activity feed.
+vi.mock('./TaskDetailPanel', () => ({ TaskDetailPanel: () => <div className="task-detail-panel" /> }));
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
   saveTranscript: async () => {},
@@ -29,7 +31,10 @@ const apiModule = await import('../api');
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
 const { MOBILE_QUERY, TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
-const { useTaskColumnProject } = await import('../lib/taskColumnProject');
+const { HelpDrawerProvider } = await import('../lib/helpDrawer');
+const { HelpDrawer } = await import('./HelpDrawer');
+const { useRightSlot } = await import('../lib/rightSlot');
+const { TaskOverPagePanel } = await import('./TaskOverPagePanel');
 
 const uuid = (n: number) => `0195c0de-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const pid = (n: number) => encodeId(uuid(n));
@@ -163,7 +168,7 @@ let routerNavigate: NavigateFunction;
 let mobile = false;
 /** A window wide enough for a task to dock beside the conversation (TASK_COLUMN_QUERY). */
 let taskRoom = false;
-/** The project column a docked task says it stands in for (lib/taskColumnProject). */
+/** The project column a docked task says it stands in for. */
 let underTask: { title: string; host: HTMLElement } | null = null;
 let projectReadError = false;
 let withControlPlane = false;
@@ -186,11 +191,13 @@ let mobileNavOpens = 0;
 let mobileNavProvided = false;
 
 function LocationProbe() {
-  underTask = useTaskColumnProject();
+  const { below, top } = useRightSlot();
+  underTask = top?.id === 'task' && below?.host ? { title: below.backLabel!, host: below.host } : null;
   const l = useLocation();
   routerNavigate = useNavigate();
   address = `${l.pathname}${l.search}`;
-  return null;
+  const task = new URLSearchParams(l.search).get('task');
+  return taskRoom && task ? <TaskOverPagePanel taskId={task} /> : null;
 }
 const mounted = (): HTMLDivElement => {
   if (!container) throw new Error('WorkspaceView is not mounted');
@@ -237,9 +244,12 @@ async function mount(ready: () => void = () => expect(projectRows()).toHaveLengt
     nextRoot.render(
       <QueryClientProvider client={nextClient}>
         <MemoryRouter initialEntries={[path]}>
+          <HelpDrawerProvider>
           {mobileNavProvided ? <MobileNavContext.Provider value={() => { mobileNavOpens += 1; }}>{wrapped}</MobileNavContext.Provider> : wrapped}
           <SessionSearch />
           <LocationProbe />
+          <HelpDrawer />
+          </HelpDrawerProvider>
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -329,6 +339,7 @@ beforeEach(() => {
   vi.mocked(apiModule.api).mockReset();
   vi.mocked(apiModule.api).mockImplementation(((path: string) => {
     const reply = (value: unknown) => Promise.resolve(value) as Promise<never>;
+    if (path === '/help') return reply({ categories: [], articles: [] });
     if (path === '/users/me') return reply({ id: 'user-1', email: 'reader@example.com', name: 'Reader', preferences: {} });
     if (path === '/workspaces') return reply([{ ...WORKSPACE, runnerId: RUNNER_ID, lastProvider: 'claude', createdAt: '2026-01-01T00:00:00Z' }]);
     if (path === '/session-folders') return reply(folders);
@@ -1207,6 +1218,39 @@ describe('one column on the right: a docked task over the project column (docs/m
     expect(mounted().querySelector('.workspace-header .workspace-title-line')?.textContent).not.toContain('Project Alpha');
   });
 
+  it('restores Project, Settings and the selected preview after Help closes', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    const toggleHelp = () => act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' })));
+    await until(() => expect(column()?.querySelector('.session-row')).toBeTruthy());
+    await toggleHelp();
+    expect(column()?.querySelector('.help-drawer')).toBeTruthy();
+    expect(column()?.querySelector('.session-row')).toBeNull();
+    await toggleHelp();
+    expect(column()?.querySelector('.session-row')).toBeTruthy();
+
+    await click(mounted().querySelector('[aria-label="Session settings"]'), 'Session settings');
+    const settings = () => mounted().querySelector('aside[aria-label="Session settings"]');
+    await until(() => expect(settings()).toBeTruthy());
+    await toggleHelp();
+    expect(settings()).toBeNull();
+    expect(mounted().querySelector('.help-drawer')).toBeTruthy();
+    await toggleHelp();
+    expect(settings()).toBeTruthy();
+
+    const { openHtmlFile } = await import('../lib/htmlFilePanel');
+    await act(async () => openHtmlFile({ key: 'file:report', name: 'report.html', path: null, load: async () => 'about:blank' }));
+    expect(settings()).toBeNull();
+    expect(column()?.querySelector('.html-panel')).toBeTruthy();
+    await toggleHelp();
+    expect(column()?.querySelector('.help-drawer')).toBeTruthy();
+    expect(column()?.querySelector('.html-panel')).toBeNull();
+    await toggleHelp();
+    expect(column()?.querySelector('.html-panel')?.textContent).toContain('report.html');
+    await click(column()?.querySelector('.html-panel-back'), 'Back to Project');
+    expect(column()?.querySelector('.session-row')).toBeTruthy();
+  });
+
   it('gives a task docked beside the conversation the project column’s slot, and names the column under it', async () => {
     taskRoom = true;
     await mount();
@@ -1226,6 +1270,14 @@ describe('one column on the right: a docked task over the project column (docs/m
     expect(underTask?.host).toBe(host());
     // The title bar's button is not pressed: the project's page is not what shows.
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
+    const taskAddress = address;
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' })));
+    await until(() => expect(host()?.querySelector('.help-drawer')).toBeTruthy());
+    expect(document.querySelector('.project-task-panel')).toBeNull();
+    expect(column()).toBe(before);
+    expect(address).toBe(taskAddress);
+    await click(host()?.querySelector('[aria-label="Close help"]'), 'Close help');
+    await until(() => expect(host()?.querySelector('.project-task-panel')).toBeTruthy());
     // Esc does not fold the column under a docked task.
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await settle();

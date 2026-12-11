@@ -14,7 +14,7 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { WikiChatFab } from './WikiChatFab';
 import { WikiChatPanel, type ChatOrigin } from './WikiChatPanel';
-import { useHelpDrawer } from '../lib/helpDrawer';
+import { rightSlot, useRightSlot, useSlotOccupant } from '../lib/rightSlot';
 import { routeId } from '../lib/idCodec';
 import { setSidebarFolded } from '../lib/sidebarFold';
 import {
@@ -141,21 +141,18 @@ export function useChatHost(options: ChatHostOptions) {
   // own would render once more with the old address first, which the effect below would then put back.
   const closed = scope ? readWikiChatClosed(scope, store.closed) : true;
   const setClosed = useCallback((next: boolean) => scope && writeWikiChatClosed(scope, next, store.closed), [scope, store.closed]);
-  // The help drawer docks in the panel's slot (board help-center 01 ①): one at a time. While help is open the panel is
-  // not shown by default, opening help closes a panel that is open, and opening the panel closes help.
-  const help = useHelpDrawer();
-  const { closeHelp } = help;
+  const slot = useRightSlot();
   // Shown by default: only where it docks, on a page that has the panel, and not once hidden with ✕. A panel that opens
   // on a press is shown only when it was left open on this device, at any width.
   const leftOpen = onPress && scope !== null && !!store.shown && readChatHostShown(scope, store.shown);
-  const byDefault = asked === null && kept === null && shown && !help.open
+  const byDefault = asked === null && kept === null && shown
     && (onPress ? leftOpen : wikiChatDocks(layout) && !closed);
   const chats = list.data?.chats;
   const defaultChat = byDefault && list.data ? toOpen(chats) : null;
   const chat = asked ?? kept ?? defaultChat;
-  const open = chat !== null;
+  const open = chat !== null && slot.top?.id === 'chat';
   // The chats are still being read: lay the page out at the panel's width already.
-  const reserving = byDefault && list.isPending;
+  const reserving = byDefault && list.isPending && !slot.top;
 
   const go = useCallback(
     (next: string | null, edit?: (search: string) => string) => {
@@ -181,14 +178,6 @@ export function useChatHost(options: ChatHostOptions) {
     }
   }, [asked, kept, scope, store.open, navigate, location.pathname, location.search, location.hash, location.state]);
 
-  // Help opened (by its button, ? or a link) while a chat is open: the chat gives up the slot.
-  const helpWasOpen = useRef(help.open);
-  useLayoutEffect(() => {
-    const opened = help.open && !helpWasOpen.current;
-    helpWasOpen.current = help.open;
-    if (opened && (asked || kept)) go(null);
-  }, [help.open, asked, kept, go]);
-
   // A panel that opens on a press names its chat in the address once it is shown, so a reload keeps that chat.
   useLayoutEffect(() => {
     if (onPress && defaultChat !== null && asked === null) go(defaultChat);
@@ -199,7 +188,10 @@ export function useChatHost(options: ChatHostOptions) {
   // The panel's top: under the Wiki's head while the head is on screen, then the top of the page's scroll. A desktop
   // draws the head in the directory's column; folding the column away brings the head row back, so it measures again.
   const hostRef = useRef<HTMLDivElement>(null);
-  const folds = (open || reserving) && wikiChatFoldsDirectory(layout);
+  const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
+  const suspended = slot.below?.id === 'chat' && wikiChatDocks(layout);
+  const occupiesColumn = open || reserving || suspended;
+  const folds = occupiesColumn && wikiChatFoldsDirectory(layout);
   const top = usePanelTop(hostRef, open, location.pathname, folds);
 
   // The card the panel brings into view when it opens a chat (the button: the first that needs the owner; Activity: one
@@ -213,23 +205,13 @@ export function useChatHost(options: ChatHostOptions) {
       : null;
   const shownChat = chat && chat !== WIKI_CHAT_NEW_PARAM ? (routeId(chat) ?? chat) : null;
 
-  const docks = (open || reserving) && wikiChatDocks(layout);
+  const docks = occupiesColumn && wikiChatDocks(layout);
   // A column narrower than 1440 takes the app sidebar's width rather than the directory's (board wiki-rail 03 C2).
-  const foldsSidebar = (open || reserving) && wikiChatFoldsSidebar(layout);
+  const foldsSidebar = occupiesColumn && wikiChatFoldsSidebar(layout);
   useEffect(() => {
     setSidebarFolded(foldsSidebar);
     return () => setSidebarFolded(false);
   }, [foldsSidebar]);
-
-  /** Open a chat, at one of its cards when named: closes help, as every opening of the panel does. */
-  const openChat = useCallback(
-    (next: string, card: string | null = null) => {
-      setFocused(card ? { chat: next, card } : null);
-      closeHelp();
-      go(next);
-    },
-    [closeHelp, go],
-  );
 
   /** Whether the panel is left open on this device (a panel that opens on a press). */
   const setShown = useCallback(
@@ -243,6 +225,17 @@ export function useChatHost(options: ChatHostOptions) {
     else setClosed(true);
     go(null, edit);
   }, [onPress, setShown, setClosed, go]);
+  useSlotOccupant('chat', chat !== null, close, 'Chat', slotHost ?? undefined);
+  /** Open a chat, at one of its cards when named: closes help, as every opening of the panel does. */
+  const openChat = useCallback(
+    (next: string, card: string | null = null) => {
+      setFocused(card ? { chat: next, card } : null);
+      rightSlot.open({ id: 'chat', backLabel: 'Chat', onEvict: close }, 'replace');
+      go(next);
+    },
+    [close, go],
+  );
+
   /** The button undoes ✕: pages open with the panel shown again (board 45, Q1 A). Straight to the card that needs the owner. */
   const openFromEntry = () => {
     const next = toOpen(chats);
@@ -288,11 +281,11 @@ export function useChatHost(options: ChatHostOptions) {
           <div ref={hostRef} className={className} style={style}>
             {children}
           </div>
-          {docks && !open && <div className="wk-chat-slot" style={{ width: width ?? undefined }} aria-hidden="true" />}
+          {docks && !open && <div ref={setSlotHost} className="wk-chat-slot" style={{ width: width ?? undefined }} aria-hidden={suspended ? undefined : true} />}
           {open && (
             <WikiChatPanel
               origin={panel.origin}
-              chat={chat}
+              chat={chat!}
               list={list.data}
               layout={layout}
               width={width}
@@ -321,7 +314,7 @@ export function useChatHost(options: ChatHostOptions) {
     );
   };
 
-  return { chat, open, shownChat, chats, go, openChat, closeHelp, toggle, close, render };
+  return { chat, open, shownChat, chats, go, openChat, toggle, close, render };
 }
 
 /** Where the panel's top is: below the Wiki's head while it shows, else the top of the host's own viewport box. */
