@@ -4705,17 +4705,19 @@ final class ConsoleModel {
         // A new Wiki or Drive chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
         // the files staged here and what the toolbar shows. Words go first: files ride with them, never alone.
         if let create = wikiChat?.create {
-            let words = materializedComposerText()
-            guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             sending = true
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
-                words: words, attachmentIds: pendingAttachments.compactMap(\.remoteID),
+                words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
                 model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
                 permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode))
             guard made else { return }
-            clearComposerDraft()
+            composerText = ""
+            composerRefs = [:]
+            composerCaretUTF16 = nil
+            composerPendingCaretUTF16 = nil
             pendingAttachments = []
             if permissionModeWasEdited { rememberDefaultPermissionMode(permissionMode.rawValue) }
             return
