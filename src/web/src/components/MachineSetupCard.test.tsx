@@ -583,6 +583,26 @@ const managedIn = (name: string): ManagedRunner => {
 };
 
 describe('the managed runner before it is up', () => {
+  it('queues a GitHub workspace on the only machine while Orbit Cloud provisions', async () => {
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path === '/integrations/github') return { available: true, connected: true, login: 'owner', installations: [] };
+      if (path === '/integrations/github/repos') return { repositories: [
+        { id: 11, fullName: 'owner/docs', defaultBranch: 'main', private: true, pushedAt: '2026-12-11T12:00:00Z' },
+      ] };
+      return { branches: ['main'] };
+    });
+    const page = await open(machine({ online: false, managed: true, reposRoot: null, capabilities: [] }), {
+      welcome: true,
+      managed: managedIn('preparing: starting'),
+    });
+    expect(page.querySelector('[aria-label="Workspace source"] button')?.getAttribute('aria-pressed')).toBe('true');
+    expect(page.querySelector('.msc-run-on, .msc-machine')).toBeNull();
+    await press(page.querySelector<HTMLButtonElement>('.ghp-item')!);
+    await press(createButton());
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ kind: 'github', repoId: 11 }), 'docs', null, [RUNNER_ID]);
+    expect(askDirProbe).not.toHaveBeenCalled();
+  });
+
   for (const [name, root] of [
     // Never reported: the image's home.
     ['preparing: starting', '/home/orbit/'],
