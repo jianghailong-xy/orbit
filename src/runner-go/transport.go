@@ -171,6 +171,7 @@ func init() {
 		selfUpdateNowCapabilityV1,
 		taskForkCapabilityV1,
 		codelessCheckoutCapabilityV1,
+		workspaceFreshBaseCapabilityV1,
 		machineResourcesCapabilityV1,
 		helpAskCapabilityV1,
 		driveChatCwdCapabilityV1,

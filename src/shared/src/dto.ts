@@ -1964,6 +1964,9 @@ export const TASK_FORK_V1 = 'task-fork/v1';
  *  older runner is handed the branch up front instead. runner-go asserts the same string. */
 export const CODELESS_CHECKOUT_V1 = 'codeless-checkout/v1';
 
+/** The runner can refresh the base of a new GitHub workspace worktree. */
+export const WORKSPACE_FRESH_BASE_V1 = 'workspace-fresh-base/v1';
+
 /** Declared by a runner that honours the owner's Later (`postponeSelfUpdateUntil`,
  *  docs/runner-update-drain-design.md §4). A runner without it is refused a postpone as too old.
  *  runner-go asserts the same string. */
@@ -4005,6 +4008,8 @@ export interface ClaimedSession {
    *  judges "already merged" against it, so work landed in e.g. `develop` isn't reported
    *  unmerged just because it isn't in main. Omitted → the runner auto-detects main/master. */
   mergeTarget?: string;
+  /** Refresh the base of a new, unpinned GitHub worktree. Absent on other claims. */
+  workspaceFreshBase?: boolean;
   /** Pre-generated Claude session id to pass via --session-id (and --resume on respawn). */
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */

@@ -15,6 +15,7 @@ import {
   DRIVE_CHAT_CWD_V1,
   HELP_ASK_V1,
   OVER_CAPACITY_V1,
+  WORKSPACE_FRESH_BASE_V1,
   openCodeKeyOf,
   type AnthropicBoundCredential,
   type PlanUsageSnapshot,
@@ -1374,6 +1375,9 @@ export class QueueService {
         ?? (taskIntegrationRef
           ? branchName(taskIntegrationRef)
           : workspace?.defaultMergeTarget ?? undefined),
+      ...(workspace?.source === 'GITHUB' && session.branch && !source &&
+        session.assignedRunner?.capabilities?.includes(WORKSPACE_FRESH_BASE_V1)
+        ? { workspaceFreshBase: true } : {}),
       sessionUuid,
       maxSeq,
       resume,

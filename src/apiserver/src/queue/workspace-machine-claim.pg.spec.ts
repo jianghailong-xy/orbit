@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { WORKSPACE_FRESH_BASE_V1 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -52,7 +53,7 @@ test('machine B alone controls clone, disk, directory and environment across reo
   } });
   const newSession = (workspaceMachineId: string | null) => db.session.create({ data: {
     ownerId, creatorId: ownerId, workspaceId: workspace.id, assignedRunnerId: b.id, workspaceMachineId,
-    title: 'machine B', prompt: 'run on machine B', provider: 'claude', engine: 'claude',
+    branch: `orbit/machine-b-${randomUUID()}`, title: 'machine B', prompt: 'run on machine B', provider: 'claude', engine: 'claude',
     providerBuiltin: true, turnState: 'QUEUED', dispatchOrigin: 'USER', env: { SESSION_WINS: 'session' },
   } });
   const pinned = await newSession(mb.id);
@@ -117,7 +118,13 @@ test('machine B alone controls clone, disk, directory and environment across reo
   const waiting = await api.reclaim({ id: b.id, ownerId });
   assert.equal(waiting.sessions.find(job => job.sessionId === legacy.id)?.workDir, '/srv/b');
   assert.equal((await db.session.findUniqueOrThrow({ where: { id: legacy.id } })).workspaceMachineId, null);
-  const claimed = [await claim(), await claim()];
+  const oldRunnerClaim = await claim();
+  assert.ok(oldRunnerClaim);
+  assert.equal(Object.hasOwn(oldRunnerClaim, 'workspaceFreshBase'), false);
+  await db.runner.update({ where: { id: b.id }, data: { capabilities: [WORKSPACE_FRESH_BASE_V1] } });
+  const capableRunnerClaim = await claim();
+  assert.equal(capableRunnerClaim?.workspaceFreshBase, true);
+  const claimed = [oldRunnerClaim, capableRunnerClaim];
   assert.deepEqual(new Set(claimed.map(job => job?.sessionId)), new Set([pinned.id, legacy.id]));
   // A reattachment on the same runner must not replace the directory of a held session.
   await change(mb.id, { deletedAt: new Date() });
