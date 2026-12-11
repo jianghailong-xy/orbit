@@ -115,7 +115,7 @@ auxiliary resources, not part of the five-object work model.
 | --- | --- | --- | --- | --- | --- |
 | R1.1 | "Remember this / file it / do it later / someone should fix it" | Task | `task_create` | `orbit task create` | Create card |
 | R1.2 | "Here is a plan we should keep" — the plan is already worked out and counted | Tasks (batch) | `task_create_batch` with `ref` / `dependsOnRefs` / `parentRef` | `orbit task create-batch --tasks-file -` | One batch card |
-| R1.3 | "Set up / record this whole body of work, with its own goal and acceptance" — 2+ dependent steps, or several agents over days | Project | `project_create` | `orbit project create` | Project card; a yes makes this conversation the coordinator |
+| R1.3 | "Set up / record this whole body of work, with its own goal and acceptance" — 3+ dependent steps, or several agents over days | Project | `project_create` | `orbit project create` | Project card; a yes makes this conversation the coordinator |
 | R1.4 | "Run it now" — work already recorded | Task | `task_start` | `orbit task start` | None once recorded; prerequisites and assignee must hold |
 | R1.5 | "Run it now" — work not recorded yet | Task | `task_create` with `startNow: true` | `orbit task create --start-now` | One card covers create **and** start |
 | R1.6 | "Do it at 09:00 / tomorrow" | Task | `task_create` / `task_update` with `runAt` | `--run-at` | Create/update card |

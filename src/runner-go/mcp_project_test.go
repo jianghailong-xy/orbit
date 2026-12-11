@@ -1112,7 +1112,7 @@ func TestMCPProjectCreateDescriptionProposesDurableCoordination(t *testing.T) {
 	for _, want := range []struct{ phrase, why string }{
 		{"most work that comes up is one task", "the default answer is a task, and it is said first"},
 		{"ALREADY worked out", "the bar is a plan that exists, not one the model foresees"},
-		{"2 or more steps that depend on one another", "first qualifying shape, counted"},
+		{"3 or more steps that depend on one another", "first qualifying shape, counted"},
 		{"several agents", "second qualifying shape: the work wants to be split"},
 		{"do not have to be asked", "the proposal is still the model's own move to make"},
 		{"task graph", "the reason to say out loud: the plan leaves the conversation"},
@@ -1153,7 +1153,7 @@ func TestMCPTaskCreateIsTheDefaultAndNamesTheNarrowProjectCase(t *testing.T) {
 	rules := strings.Join(topic.Rules, " ")
 	for _, want := range []string{
 		"belongs in one task by default",
-		"2+ dependent steps",
+		"3+ dependent steps",
 		"does not block this call",
 		"task-batch",
 		"project-create",

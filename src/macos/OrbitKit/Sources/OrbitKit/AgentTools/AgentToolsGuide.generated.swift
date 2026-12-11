@@ -127,7 +127,7 @@ let agentToolsGuideJSON = #"""
     },
     {
       "route": "R1.3",
-      "intent": "Set up this whole body of work, with its own goal and acceptance (2+ dependent steps, or several agents over days)",
+      "intent": "Set up this whole body of work, with its own goal and acceptance (3+ dependent steps, or several agents over days)",
       "object": "project",
       "operations": [
         "project_create"
@@ -602,7 +602,7 @@ let agentToolsGuideJSON = #"""
       "title": "Keep a worked-out plan",
       "when": "The person asks you to keep a plan that is already worked out and counted, or several related pieces of work at once.",
       "steps": [
-        "Pick the record. One item is one task_create. Several related items are one task_create_batch (at most 50). A body of work with its own goal and acceptance, 2 or more dependent steps or several agents over days, may be proposed as project_create first; its card is the person's answer, and a no means tasks.",
+        "Pick the record. One item is one task_create. Several related items are one task_create_batch (at most 50). A body of work with its own goal and acceptance, 3 or more dependent steps or several agents over days, may be proposed as project_create first; its card is the person's answer, and a no means tasks.",
         "Give every item a ref (s1, s2, ...). Order with dependsOnRefs (when an item may run) and nest with parentRef (what it is part of). dependsOnTaskIds and parentTaskId name tasks that already exist.",
         "Ask the person what would settle each item and pass their words as acceptanceCriteria; declare completionCriterion on every item. If they have not said, ask and end your turn.",
         "Every item sets autoRunWhenReady: false for what must not start, true for what may. startNow: true only on an item they want running now.",

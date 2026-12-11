@@ -56,7 +56,7 @@ type guideRoute struct {
 var guideRoutes = []guideRoute{
 	{"R1.1", "Remember this, file it, do it later, someone should fix it", "task", "task-create", []string{"task_create"}},
 	{"R1.2", "Keep this plan: it is already worked out and counted", "task[]", "task-batch", []string{"task_create_batch"}},
-	{"R1.3", "Set up this whole body of work, with its own goal and acceptance (2+ dependent steps, or several agents over days)", "project", "project-create", []string{"project_create"}},
+	{"R1.3", "Set up this whole body of work, with its own goal and acceptance (3+ dependent steps, or several agents over days)", "project", "project-create", []string{"project_create"}},
 	{"R1.4", "Run it now; it is already recorded", "task", "task-start", []string{"task_start"}},
 	{"R1.5", "Run it now; it is not recorded yet", "task", "task-start", []string{"task_create"}},
 	{"R1.6", "Do it at a set time", "task", "task-schedule", []string{"task_create", "task_update"}},
@@ -139,7 +139,7 @@ var guideTopics = []guideTopic{
 		},
 		Rules: []string{
 			"Say in a sentence or two what you are about to file and why, then call. The card is the user's yes: a declined card (APPROVAL_DECLINED) is a refusal, so do not create it another way. A chat answer is not a no: answer the owner, then call again, changed as agreed.",
-			"Newly discovered work belongs in one task by default. Several related tasks from a plan already worked out are task-batch, written with their edges in one atomic call. A project is worth proposing only for a plan of 2+ dependent steps, or work that plainly wants several agents over days (project-create); proposing one does not block this call, and if the answer is no, or you did not ask, a task is the right record.",
+			"Newly discovered work belongs in one task by default. Several related tasks from a plan already worked out are task-batch, written with their edges in one atomic call. A project is worth proposing only for a plan of 3+ dependent steps, or work that plainly wants several agents over days (project-create); proposing one does not block this call, and if the answer is no, or you did not ask, a task is the right record.",
 			"Creating is not starting, and autoRunWhenReady is required: true makes an assigned task start by itself once every prerequisite is DONE and, in a project, the project has started; false keeps it recorded until someone starts it, which is what to pass when the person said nothing should run until they say so. To run it now pass startNow: true (task-start); at a set time, runAt (task-schedule).",
 			"Ask the person what would settle the task before you write it, and pass their answer as acceptanceCriteria: the observable result a reader who did not watch the work can verify, where description says what work to perform. If they have not said, ask and end your turn with the question; never file criteria they did not state. Where one command decides it, pass acceptanceCommand with acceptanceExpectedExitCode and the task settles itself; a task filed with neither leaves its run no legal way to finish (ATTEMPT_ENDED_WITHOUT_JUDGMENT_PATH).",
 			"Declare completionCriterion every time. EVIDENCE_JUDGMENT is work a reviewer settles: outside a project each evidence revision its run submits reaches this session as an <orbit-evidence-review> message to decide with task_evidence_decide, and the owner is asked only if you have not decided within 30 minutes. OWNER_CONFIRMED in no project takes ownerConfirmationReason. VERIFICATION with completionPolicy VERIFICATION_PASSED is a pure gate: pass verification: {title, assigneeId} in the same call. If TASK_CRITERION_SHAPE_ADVICE questions the criterion, adopt its suggestedCriterion or retry with completionCriterionOverrideReason.",
@@ -185,7 +185,7 @@ var guideTopics = []guideTopic{
 			{Op: "task_create_batch", Optional: true, Why: "File its worked-out plan under it: give every item the projectId the project's receipt returned."},
 		},
 		Rules: []string{
-			"A project is the exception to the smaller object (R2): propose one only for a plan already worked out that comes to 2 or more dependent steps, or work that plainly wants several agents over days. If they decline, a task is the right record; do not propose the same body of work twice.",
+			"A project is the exception to the smaller object (R2): propose one only for a plan already worked out that comes to 3 or more dependent steps, or work that plainly wants several agents over days. If they decline, a task is the right record; do not propose the same body of work twice.",
 			"Call project_create from this same session, so this conversation becomes its coordinator; do not switch or open a session for it.",
 			"Its acceptance is its own: each acceptanceCriteriaItems entry carries text and verificationMethod, and a task names the criterion it serves with criterionKey.",
 			"Inside a task run, newly discovered work is filed as a task, which lands under the same project by itself; a separate undertaking may be put in front of the user with project_create.",

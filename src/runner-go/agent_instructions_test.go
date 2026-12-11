@@ -31,7 +31,7 @@ func TestWithOrbitCLIInstructions(t *testing.T) {
 		"durable record",
 		"No returned id, no claim.",
 		"Most newly discovered work is one task",
-		"2 or more steps that depend on one another",
+		"3 or more steps that depend on one another",
 		"you may propose recording it as an Orbit Project",
 		"do not propose the same body of work twice",
 		// The owner's rule: nothing is created on their behalf without a yes, and the yes is the
@@ -180,7 +180,7 @@ func TestOrbitProjectInstructionsDifferInsideRecordedWork(t *testing.T) {
 	}
 	for _, want := range []string{
 		"you may propose recording it as an Orbit Project",
-		"2 or more steps that depend on one another",
+		"3 or more steps that depend on one another",
 	} {
 		if !strings.Contains(open, want) {
 			t.Errorf("open form does not contain %q", want)

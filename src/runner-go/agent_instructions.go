@@ -238,7 +238,7 @@ const orbitProgressInstructions = "When this task's position changes -- a new ph
 // do on every turn rather than something to do rarely, and that is still why the two differ.
 const (
 	orbitProjectProposeInstructions = "Most newly discovered work is one task: record it and move on. When you have already worked out a plan for it and " +
-		"that plan comes to 2 or more steps that depend on one another, or the work plainly needs several agents on different " +
+		"that plan comes to 3 or more steps that depend on one another, or the work plainly needs several agents on different " +
 		"parts of it over days, you may propose recording it as an Orbit Project instead -- say why in a sentence or two, then " +
 		"call project_create from this same session so the conversation becomes its coordinator; do not switch or open a " +
 		"session for it. Its confirmation card is the user's answer: if they decline, a task is the right record, and do not " +
