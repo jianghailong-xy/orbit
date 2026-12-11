@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -162,7 +163,7 @@ func TestWikiAgentSurfaceIsTheContracts(t *testing.T) {
 	// The parameters an agent is told it may send are the contract's own list, verb by name: a
 	// parameter added to the server and forgotten here is a capability nobody can reach.
 	params := map[string][]string{
-		"wiki_search":  {"query", "kinds", "topic", "paths", "limit"},
+		"wiki_search":  {"query", "kinds", "topic", "paths", "limit", "includeChallenged"},
 		"wiki_get":     {"ids", "include"},
 		"wiki_propose": {"ops", "rationale", "idempotencyKey", "dryRun", "replaces"},
 		"wiki_note":    {"text", "paths", "corrects", "replaces"},
@@ -1259,29 +1260,30 @@ func TestWikiCLIRunsTheSameToolAsMCP(t *testing.T) {
 // The CLI and the MCP tool read the same argument map through the same runWikiTool, so what is left
 // to drift is the translation: flags into that map. It is asserted here rather than trusted.
 func TestWikiCLIFlagsBecomeTheToolArguments(t *testing.T) {
-	search, err := wikiSearchToolArgs([]string{"trgm", "index"}, stringList{"decision"}, "search", stringList{"src/wiki"}, 3, true)
+	search, err := wikiSearchToolArgs([]string{"trgm", "index"}, stringList{"decision"}, "search", stringList{"src/wiki"}, 3, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]interface{}{
-		"query": "trgm index",
-		"kinds": []string{"decision"},
-		"topic": "search",
-		"paths": []string{"src/wiki"},
-		"limit": float64(3),
+		"query":             "trgm index",
+		"kinds":             []string{"decision"},
+		"topic":             "search",
+		"paths":             []string{"src/wiki"},
+		"limit":             float64(3),
+		"includeChallenged": true,
 	}
 	if !reflect.DeepEqual(search, want) {
 		t.Errorf("search flags = %#v\nwant %#v", search, want)
 	}
 	// A path with no words is a query of its own — the path leg is the one that answers it — and
 	// neither is nothing at all.
-	if _, err := wikiSearchToolArgs(nil, nil, "", stringList{"src/runner-go"}, 0, false); err != nil {
+	if _, err := wikiSearchToolArgs(nil, nil, "", stringList{"src/runner-go"}, 0, false, false); err != nil {
 		t.Errorf("a path-only search was refused: %v", err)
 	}
-	if _, err := wikiSearchToolArgs(nil, nil, "", nil, 0, false); err == nil {
+	if _, err := wikiSearchToolArgs(nil, nil, "", nil, 0, false, false); err == nil {
 		t.Error("a search with no query and no path was accepted")
 	}
-	if _, err := wikiSearchToolArgs([]string{"x"}, nil, "", nil, 0, true); err == nil || !strings.Contains(err.Error(), "--limit must be a whole number from 1 to 10") {
+	if _, err := wikiSearchToolArgs([]string{"x"}, nil, "", nil, 0, true, false); err == nil || !strings.Contains(err.Error(), "--limit must be a whole number from 1 to 10") {
 		t.Errorf("--limit 0 was accepted: %v", err)
 	}
 
@@ -1685,6 +1687,7 @@ func writtenFlagIsParsed(action, name string) bool {
 		fs.Var(&list, "path", "")
 		fs.String("topic", "", "")
 		fs.Int("limit", 0, "")
+		fs.Bool("include-challenged", false, "")
 	case "get":
 		fs.Var(&list, "include", "")
 	case "note":
@@ -1808,5 +1811,39 @@ func TestWikiRunReadIsTheOwnersAlone(t *testing.T) {
 		if strings.Contains(name, "run") || strings.Contains(name, "revert") || strings.Contains(name, "changeset") {
 			t.Errorf("this binary offers %s, a tool about runs", name)
 		}
+	}
+}
+
+func TestWikiSearchIncludeChallengedAndGetOpenChallenges(t *testing.T) {
+	var seenQuery url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/runner/wiki/search":
+			seenQuery = r.URL.Query()
+			_, _ = w.Write([]byte(`{"q":"quarantine","semantic":false,"hits":[{"id":"e1","kind":"convention","title":"Confirmed rule","summary":"Still visible.","trust":"confirmed","anchorState":"verified","match":["keyword"],"score":0.016,"challenged":true,"challengeReason":"Anchor changed."}]}`))
+		case "/api/runner/wiki/entries/e1":
+			_, _ = w.Write([]byte(`{"id":"e1","title":"Confirmed rule","challenged":true,"openChallenges":[{"opId":"op1","reason":"Anchor changed.","createdAt":"2026-12-10T00:00:00.000Z"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	res := wikiMCP(t, srv.URL).callTool("wiki_search", map[string]interface{}{
+		"query":             "quarantine",
+		"includeChallenged": true,
+	})
+	if seenQuery.Get("includeChallenged") != "true" {
+		t.Fatalf("expected includeChallenged=true query param, got %v", seenQuery)
+	}
+	text := wikiToolText(t, res)
+	if !strings.Contains(text, "CHALLENGED") || !strings.Contains(text, "challenged: Anchor changed.") {
+		t.Fatalf("expected challenged indicator and reason in wiki_search text, got:\n%s", text)
+	}
+
+	getRes := wikiMCP(t, srv.URL).callTool("wiki_get", map[string]interface{}{"ids": []interface{}{"e1"}})
+	getText := wikiToolText(t, getRes)
+	if !strings.Contains(getText, "openChallenges") || !strings.Contains(getText, "op1") || !strings.Contains(getText, "Anchor changed.") {
+		t.Fatalf("expected openChallenges in wiki_get output, got:\n%s", getText)
 	}
 }
