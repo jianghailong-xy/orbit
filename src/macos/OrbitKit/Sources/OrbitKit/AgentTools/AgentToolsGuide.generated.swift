@@ -1123,7 +1123,7 @@ let agentToolsGuideJSON = #"""
     {
       "mode": "auto",
       "label": "Auto",
-      "orbit": "Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking."
+      "orbit": "Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking, except on Cursor, DeepSeek Harness, Grok and Antigravity, where a routine background job starts unasked and any other asks first."
     },
     {
       "mode": "bypassPermissions",
