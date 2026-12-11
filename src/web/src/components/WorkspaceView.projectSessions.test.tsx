@@ -20,6 +20,8 @@ vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
   return { ...actual, api: vi.fn(), getToken: () => 'token', getSessionEventPage: vi.fn(), getSession: vi.fn(), pinSession: vi.fn(), unpinSession: vi.fn(), getSessionMoveTargets: vi.fn(), moveSession: vi.fn(), completeSession: vi.fn(), completeProjectSessions: vi.fn(), restoreSession: vi.fn() };
 });
+// These fixtures exercise the real over-page host without fetching the task's activity feed.
+vi.mock('./TaskDetailPanel', () => ({ TaskDetailPanel: () => <div className="task-detail-panel" /> }));
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
   saveTranscript: async () => {},
@@ -29,7 +31,10 @@ const apiModule = await import('../api');
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
 const { MOBILE_QUERY, TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
-const { useTaskColumnProject } = await import('../lib/taskColumnProject');
+const { HelpDrawerProvider } = await import('../lib/helpDrawer');
+const { HelpDrawer } = await import('./HelpDrawer');
+const { useRightSlot } = await import('../lib/rightSlot');
+const { TaskOverPagePanel } = await import('./TaskOverPagePanel');
 
 const uuid = (n: number) => `0195c0de-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const pid = (n: number) => encodeId(uuid(n));
@@ -163,7 +168,7 @@ let routerNavigate: NavigateFunction;
 let mobile = false;
 /** A window wide enough for a task to dock beside the conversation (TASK_COLUMN_QUERY). */
 let taskRoom = false;
-/** The project column a docked task says it stands in for (lib/taskColumnProject). */
+/** The project column a docked task says it stands in for. */
 let underTask: { title: string; host: HTMLElement } | null = null;
 let projectReadError = false;
 let withControlPlane = false;
@@ -186,11 +191,13 @@ let mobileNavOpens = 0;
 let mobileNavProvided = false;
 
 function LocationProbe() {
-  underTask = useTaskColumnProject();
+  const { below, top } = useRightSlot();
+  underTask = top?.id === 'task' && below?.host ? { title: below.backLabel!, host: below.host } : null;
   const l = useLocation();
   routerNavigate = useNavigate();
   address = `${l.pathname}${l.search}`;
-  return null;
+  const task = new URLSearchParams(l.search).get('task');
+  return taskRoom && task ? <TaskOverPagePanel taskId={task} /> : null;
 }
 const mounted = (): HTMLDivElement => {
   if (!container) throw new Error('WorkspaceView is not mounted');
@@ -237,9 +244,12 @@ async function mount(ready: () => void = () => expect(projectRows()).toHaveLengt
     nextRoot.render(
       <QueryClientProvider client={nextClient}>
         <MemoryRouter initialEntries={[path]}>
+          <HelpDrawerProvider>
           {mobileNavProvided ? <MobileNavContext.Provider value={() => { mobileNavOpens += 1; }}>{wrapped}</MobileNavContext.Provider> : wrapped}
           <SessionSearch />
           <LocationProbe />
+          <HelpDrawer />
+          </HelpDrawerProvider>
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -329,6 +339,7 @@ beforeEach(() => {
   vi.mocked(apiModule.api).mockReset();
   vi.mocked(apiModule.api).mockImplementation(((path: string) => {
     const reply = (value: unknown) => Promise.resolve(value) as Promise<never>;
+    if (path === '/help') return reply({ categories: [], articles: [] });
     if (path === '/users/me') return reply({ id: 'user-1', email: 'reader@example.com', name: 'Reader', preferences: {} });
     if (path === '/workspaces') return reply([{ ...WORKSPACE, runnerId: RUNNER_ID, lastProvider: 'claude', createdAt: '2026-01-01T00:00:00Z' }]);
     if (path === '/session-folders') return reply(folders);
@@ -716,11 +727,14 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(titles()).toContain(LOOSE.title);
     expect(projectRows()).toHaveLength(1);
     expect(projectRow().classList.contains('active')).toBe(true);
-    // Order across the split: list | conversation | column.
+    // Order across the split: list | conversation (inside the main panel) | column.
     const split = mounted().querySelector('.workspace-split')!;
-    const panes = [...split.children].filter((el) => !el.classList.contains('session-resizer'));
-    expect(panes.indexOf(listCol)).toBeLessThan(panes.indexOf(split.querySelector('.workspace-view')!));
-    expect(panes.indexOf(split.querySelector('.workspace-view')!)).toBeLessThan(panes.indexOf(column()!));
+    const main = split.querySelector('.workspace-main')!;
+    const view = main.querySelector('.workspace-view')!;
+    const mainPanes = [...main.children].filter((el) => !el.classList.contains('session-resizer'));
+    const splitPanes = [...split.children].filter((el) => !el.classList.contains('session-resizer'));
+    expect(mainPanes.indexOf(listCol)).toBeLessThan(mainPanes.indexOf(view));
+    expect(splitPanes.indexOf(main)).toBeLessThan(splitPanes.indexOf(column()!));
     // Today's page, moved: its header, the progress card, the Coordinator section with its row selected.
     expect(column()!.querySelector('.session-project-page-header')?.textContent).toContain('Project Alpha');
     expect(column()!.querySelector('.session-project-page-progress')?.textContent).toBe('2/5 done · 1 running');
@@ -1204,6 +1218,39 @@ describe('one column on the right: a docked task over the project column (docs/m
     expect(mounted().querySelector('.workspace-header .workspace-title-line')?.textContent).not.toContain('Project Alpha');
   });
 
+  it('restores Project, Settings and the selected preview after Help closes', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    const toggleHelp = () => act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' })));
+    await until(() => expect(column()?.querySelector('.session-row')).toBeTruthy());
+    await toggleHelp();
+    expect(column()?.querySelector('.help-drawer')).toBeTruthy();
+    expect(column()?.querySelector('.session-row')).toBeNull();
+    await toggleHelp();
+    expect(column()?.querySelector('.session-row')).toBeTruthy();
+
+    await click(mounted().querySelector('[aria-label="Session settings"]'), 'Session settings');
+    const settings = () => mounted().querySelector('aside[aria-label="Session settings"]');
+    await until(() => expect(settings()).toBeTruthy());
+    await toggleHelp();
+    expect(settings()).toBeNull();
+    expect(mounted().querySelector('.help-drawer')).toBeTruthy();
+    await toggleHelp();
+    expect(settings()).toBeTruthy();
+
+    const { openHtmlFile } = await import('../lib/htmlFilePanel');
+    await act(async () => openHtmlFile({ key: 'file:report', name: 'report.html', path: null, load: async () => 'about:blank' }));
+    expect(settings()).toBeNull();
+    expect(column()?.querySelector('.html-panel')).toBeTruthy();
+    await toggleHelp();
+    expect(column()?.querySelector('.help-drawer')).toBeTruthy();
+    expect(column()?.querySelector('.html-panel')).toBeNull();
+    await toggleHelp();
+    expect(column()?.querySelector('.html-panel')?.textContent).toContain('report.html');
+    await click(column()?.querySelector('.html-panel-back'), 'Back to Project');
+    expect(column()?.querySelector('.session-row')).toBeTruthy();
+  });
+
   it('gives a task docked beside the conversation the project column’s slot, and names the column under it', async () => {
     taskRoom = true;
     await mount();
@@ -1223,6 +1270,14 @@ describe('one column on the right: a docked task over the project column (docs/m
     expect(underTask?.host).toBe(host());
     // The title bar's button is not pressed: the project's page is not what shows.
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
+    const taskAddress = address;
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' })));
+    await until(() => expect(host()?.querySelector('.help-drawer')).toBeTruthy());
+    expect(document.querySelector('.project-task-panel')).toBeNull();
+    expect(column()).toBe(before);
+    expect(address).toBe(taskAddress);
+    await click(host()?.querySelector('[aria-label="Close help"]'), 'Close help');
+    await until(() => expect(host()?.querySelector('.project-task-panel')).toBeTruthy());
     // Esc does not fold the column under a docked task.
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await settle();
@@ -2447,60 +2502,6 @@ describe('the project sessions page — the Landings row', () => {
       .toEqual(expect.arrayContaining([COORDINATOR.title, TASK.title]));
   });
 
-});
-
-/**
- * The derived landing label at the bottom of a source work session (owner 2026-10-19, board v4
- * 06 e): the newest generation of the landing work this conversation fed, in the integration
- * line's words — blue while it moves, green once it landed, red where it stopped — opening the
- * landing session. A conversation that fed none draws none.
- */
-describe('the source work session’s landing label', () => {
-  const LANDING = pid(830);
-  const source = (sourceLanding: Record<string, unknown> | null) => [
-    LOOSE,
-    { ...COORDINATOR, sourceLanding },
-    TASK,
-  ];
-  const chip = (): HTMLElement | null => mounted().querySelector<HTMLElement>('.session-source-landing-chip');
-  const at = (landing: Record<string, unknown> | null) => ({
-    landingSessionId: LANDING, subject: 'TASK', state: 'RUNNING', phase: 'CHECK', settledAs: null,
-    targetRef: 'refs/heads/project/alpha', ...landing,
-  });
-
-  async function openSource(landing: Record<string, unknown> | null): Promise<void> {
-    rows = source(landing);
-    await mount(() => expect(chip() ?? mounted().querySelector('.workspace-header')).not.toBeNull(),
-      `/sessions/${COORDINATOR.id}`);
-  }
-
-  it('says it is landing while it moves, without a landing link', async () => {
-    await openSource(at({}));
-    expect(chip()?.textContent).toBe('Landing · checking');
-    expect(chip()?.getAttribute('href')).toBeNull();
-    expect(chip()?.className).toContain('is-run');
-    // The pill wears the ring the board draws on it (06 e); the words say the same thing.
-    expect(chip()?.querySelector('svg[data-glyph="spinner"]')).not.toBeNull();
-  });
-
-  it('says where it landed, and what stopped it', async () => {
-    await openSource(at({ settledAs: 'LANDED' }));
-    expect(chip()?.textContent).toBe('On project/alpha ✓');
-    expect(chip()?.className).toContain('is-landed');
-    // A landed label is not "in hand": no ring.
-    expect(chip()?.querySelector('svg[data-glyph="spinner"]')).toBeNull();
-  });
-
-  it('says checks failed in the failed ink, and draws nothing for no landing at all', async () => {
-    await openSource(at({ state: 'CHECK_FAILED' }));
-    expect(chip()?.textContent).toBe('Landing · checks failed');
-    expect(chip()?.className).toContain('is-failed');
-  });
-
-  it('draws none on a conversation that fed no landing work', async () => {
-    await openSource(null);
-    expect(chip()).toBeNull();
-  });
 });
 
 describe('mobile drawer project row opens coordinator conversation directly', () => {

@@ -1,15 +1,15 @@
 ---
 title: Find what needs you
-summary: Where questions, confirmations, task moves, terminal approvals and scheduled runs wait for you, and how to spot them.
+summary: Where questions, confirmations, task moves and scheduled runs wait for you, and how to spot them.
 category: projects-and-tasks
-routes: [/, /scheduled, /settings/machines/:id, /projects/:id]
+routes: [/, /scheduled, /projects/:id]
 errors: []
 platforms: [web, macos, ios, android]
 common: false
-updated: 2026-11-17
+updated: 2026-12-11
 ---
 
-There is no separate inbox. Whatever an agent needs from you waits where the work is: in the session that asked, on a machine's page, or on the Scheduled page.
+There is no separate inbox. Whatever an agent needs from you waits where the work is: in the session that asked, on a project page, or on the Scheduled page.
 
 ## Requests from a session
 

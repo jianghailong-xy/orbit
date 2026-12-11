@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
+import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
 import { RunnersService } from './runners.service';
 
 const RUNNER_ORDER = [
@@ -229,4 +230,63 @@ test('reorderRunners handles workspaceless runners, filters invalid ids, and app
       managedRunner: { select: { id: true } },
     },
   });
+});
+
+test('runner status sets betaHeld on a held self-managed runner and omits it on others', async () => {
+  const betaLatest = '0.1.261-beta.150';
+  const betaPrevious = '0.1.261-beta.141';
+  const betaOlder = '0.1.261-beta.130';
+  const base = 'http://web.invalid/dl/';
+  const fetchDl = (async (input: string | URL | Request) => {
+    const url = String(input);
+    const version = url.endsWith('previous/version.json') ? betaPrevious : betaLatest;
+    return new Response(JSON.stringify({ version }), { status: 200 });
+  }) as typeof fetch;
+  const feed = new RunnerReleaseFeed(base, {
+    fetch: fetchDl,
+    policy: () => ({ policy: { rolloutPercent: 100, rollback: null, minimumVersion: null } }),
+  });
+  feed.published();
+  await feed.settled();
+
+  let preferences: Record<string, unknown> = {};
+  const rows = [
+    { id: 'held-prev', status: 'ONLINE', version: betaPrevious, managedRunner: null },
+    { id: 'held-older', status: 'ONLINE', version: betaOlder, managedRunner: null },
+    { id: 'at-latest', status: 'ONLINE', version: betaLatest, managedRunner: null },
+    { id: 'dev-build', status: 'ONLINE', version: 'dev', managedRunner: null },
+    { id: 'orbit-cloud', status: 'ONLINE', version: betaOlder, managedRunner: { id: 'mr-1' } },
+  ];
+  const prisma = {
+    runner: {
+      findMany: async ({ where }: { where: { ownerId: string; id?: string } }) =>
+        rows.filter(({ id }) => !where.id || id === where.id),
+    },
+    user: {
+      findUnique: async () => ({ preferences }),
+    },
+    session: { groupBy: async () => [] },
+    $queryRaw: async () => [],
+  } as unknown as PrismaService;
+  const service = new RunnersService(prisma, undefined, undefined, feed);
+
+  // Beta updates off (absent): only behind self-managed runners carry betaHeld.
+  const withOff = await service.listRunners('owner-1');
+  const heldById = Object.fromEntries(withOff.map((r) => [r.id, 'betaHeld' in r ? r.betaHeld : undefined]));
+  assert.deepEqual(heldById, {
+    'held-prev': { latest: betaLatest },
+    'held-older': { latest: betaLatest },
+    'at-latest': undefined,
+    'dev-build': undefined,
+    'orbit-cloud': undefined,
+  });
+  assert.deepEqual((await service.getRunner('owner-1', 'held-prev')).betaHeld, { latest: betaLatest });
+  assert.equal('betaHeld' in (await service.getRunner('owner-1', 'orbit-cloud')), false);
+
+  // Beta updates on: no runner carries betaHeld.
+  preferences = { acceptBetaUpdates: true };
+  const withOn = await service.listRunners('owner-1');
+  for (const r of withOn) {
+    assert.equal('betaHeld' in r, false, `${r.id} should not be betaHeld when Beta updates is on`);
+  }
 });

@@ -1,3 +1,5 @@
+import { usePanelWidth } from '../lib/usePanelWidth';
+import { PanelResizer } from './ui/PanelResizer';
 import {
   BgColorsOutlined,
   CaretDownOutlined,
@@ -50,6 +52,7 @@ import type {
   PlanUsage,
   RunnerAntigravityState,
   RunnerAccountRemoveState,
+  RunnerBetaHeld,
   RunnerClaudeAccountSwapState,
   RunnerEngineHealth,
   RunnerEngineUpdateDismissals,
@@ -71,7 +74,7 @@ import { waitingMarkHint } from '../lib/queuedCapacity';
 import { unregisterWebPushOnSignOut } from '../lib/webPush';
 import { WebPushOffer } from './WebPushOffer';
 import { useDriveEnabled } from '../lib/driveSwitch';
-import { SIDEBAR_WIDTH_KEY, clampSidebarWidth, savedSidebarWidth } from '../lib/sidebarWidth';
+import { SIDEBAR_WIDTH_KEY, DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from '../lib/sidebarWidth';
 import { managedFirst, managedRowOf, useManagedRunner, useManagedRunnerId } from '../lib/managedRunner';
 import { routeId, encodeId } from '../lib/idCodec';
 import { setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
@@ -301,6 +304,8 @@ export interface Runner {
   updateTurns?: RunnerUpdateTurn[];
   // Only while it drains and something of the reader's waits on it: the workspace banner (D3).
   drainWaiting?: RunnerDrainWaiting | null;
+  // Present on a self-managed runner when Beta updates is off and the server holds it back from a newer beta.
+  betaHeld?: RunnerBetaHeld;
   // Free-space floor in MB (PATCH minFreeDiskMb): below it this machine takes no new task runs.
   // null = no floor.
   minFreeDiskMb?: number | null;
@@ -544,7 +549,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // rows pass under it (docs/mocks/sidebar-projects-scroll, 03).
   const listsRef = useRef<HTMLDivElement>(null);
 
-  const [sidebarWidth, setSidebarWidth] = useState<number>(savedSidebarWidth);
+  const { width: sidebarWidth, resizing, handleProps } = usePanelWidth({
+    key: SIDEBAR_WIDTH_KEY, initial: DEFAULT_SIDEBAR_WIDTH, min: MIN_SIDEBAR_WIDTH, max: MAX_SIDEBAR_WIDTH, edge: 'right',
+  });
 
   // Collapse the whole panel to a slim icon rail (desktop) — hands the content
   // region the full width back. Persisted so the choice survives a refresh.
@@ -581,35 +588,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [toggleCollapsed]);
-
-  // True only while the right-edge handle is being dragged. The width transition
-  // (see .app-nav in index.css) is suppressed during a drag via the .resizing class
-  // so the panel tracks the cursor instead of lagging behind by the transition.
-  const [resizing, setResizing] = useState(false);
-
-  // Drag the right-edge handle to resize; the final width is saved on release.
-  const startResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    // The panel hugs the viewport's left edge, so clientX is the target width.
-    let next = sidebarWidth;
-    const onMove = (ev: MouseEvent) => {
-      next = clampSidebarWidth(ev.clientX);
-      setSidebarWidth(next);
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      setResizing(false);
-      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(next));
-    };
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    setResizing(true);
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
 
   // Runners carry the computed `online` flag and the names the rows show. A runner going on or off
   // line is not on the control-plane stream, so this is read on the list budget's safety read while
@@ -1480,12 +1458,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
         />
       </div>
 
-      <div
-        className="tp-resizer"
-        role="separator"
-        aria-orientation="vertical"
-        onMouseDown={startResize}
-      />
+      <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />
     </aside>
   );
 }
@@ -1973,7 +1946,7 @@ export function WorkspacesHead({
               icon: <span className="tp-account-machine-dot" data-online={machine.online} />,
               label: (
                 <span className="tp-new-workspace-row">
-                  <span className={machine.cloud ? 'tp-new-workspace-name cloud' : 'tp-new-workspace-name'}>
+                  <span className="tp-new-workspace-name">
                     {machine.name}
                   </span>
                   <span className="tp-new-workspace-detail">{machine.detail}</span>

@@ -3131,6 +3131,8 @@ model SessionFolder {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   // Trimmed, 1–60 characters (SessionFoldersService).
   name        String
+  /// When the owner pinned this folder to the top of its workspace's list; NULL when unpinned.
+  pinnedAt    DateTime? @map("pinned_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
@@ -5015,7 +5017,9 @@ model ProjectLandingCandidate {
   codebaseId         String    @map("codebase_id") @db.Uuid
   /// FK-free history reference to ProjectLanding (LANDING session container).
   landingId          String    @map("landing_id") @db.Uuid
-  /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique index WHERE state = 'LANDING'.
+  /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique indexes:
+  /// `project_landing_candidate_landing_serial_key` (WHERE state = 'LANDING', 2230) and
+  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274).
   serialKey          String    @map("serial_key")
   policyRevision     Int       @map("policy_revision")
   upstreamRef        String    @map("upstream_ref")

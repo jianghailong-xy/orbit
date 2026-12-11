@@ -1,11 +1,7 @@
 import type { JSX, ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { WarningFilled } from '@ant-design/icons';
-import { sessionQuery } from '../lib/queries';
-import { routeId } from '../lib/idCodec';
 import {
   LANDING_FIX_COPY,
-  landingFixAgainSha,
   landingFixBranchWords,
   landingFixFailureWords,
   landingFixSteps,
@@ -13,7 +9,6 @@ import {
 } from '../lib/landingFix';
 import { EvidenceThumbnailStrip } from './CandidateReceiptCard';
 import { INLINE_LANDING_COPY } from '../lib/landingPolicy';
-import { Glyph } from './ProjectPanoramaHeader';
 import './LandingPolicy.css';
 
 /**
@@ -93,42 +88,6 @@ export function LandingFixCard({
       </div>
       {undelivered ? <div className="bgwake-undelivered">The session has not confirmed it received this.</div> : null}
       {queued ? <div className="bgwake-queued">{queued}</div> : null}
-    </div>
-  );
-}
-
-/**
- * The one line a session that fixed its own landing gets once its fix is landing again (web a ③):
- * `Landing 4be19c2 again`, in the place of the session's landing label. Read off the landing's own
- * timeline — the newest `Fixed in` row this session wrote — and only while that attempt is the landing's newest and
- * the landing has not settled; otherwise the label the session always had (`fallback`).
- */
-export function LandingFixAgainLine({
-  landingSessionId,
-  sessionId,
-  fallback,
-}: {
-  landingSessionId: string;
-  sessionId: string;
-  fallback: ReactNode;
-}): JSX.Element {
-  const landingQ = useQuery(sessionQuery(landingSessionId));
-  const landing = landingQ.data?.landing ?? null;
-  const newest = landing?.timeline?.sections.at(-1) ?? null;
-  const fixedHere = newest?.entries.some((entry) => entry.kind === 'FIXED_BY_SESSION') === true;
-  const sha = landing && !landing.settledAt && fixedHere
-    ? landingFixAgainSha({ timeline: { ...landing.timeline!, sections: [newest!] } }, sessionId,
-      (a, b) => routeId(a) === routeId(b))
-    : null;
-  if (!sha) return <>{fallback}</>;
-  return (
-    <div className="session-source-landing">
-      <span className="landing-fix-again" data-landing-fix-again={sha}>
-        <Glyph shape="spinner" color="currentColor" size={11} />
-        {`${LANDING_FIX_COPY.LANDING} `}
-        <code>{sha}</code>
-        {` ${LANDING_FIX_COPY.AGAIN}`}
-      </span>
     </div>
   );
 }

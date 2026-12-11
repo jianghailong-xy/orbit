@@ -94,6 +94,31 @@ test('the previous image is optional, and pinned by digest when given', () => {
   }
 });
 
+test('the stable image is optional, pinned by digest when given, and its revision and stable version only beside it', () => {
+  const stableImage = `registry.invalid/orbit-cloud-runner@sha256:${'d'.repeat(64)}`;
+  const given = withChange((p) => Object.assign(p.runner, { stableImage, stableImageRevision: 'a800ca3973', stableImageVersion: '0.2.0' }));
+  assert.equal(given.ok, true);
+  const runner = (given.ok ? given.profile.runner : {}) as { stableImage?: string; stableImageRevision?: string; stableImageVersion?: string };
+  assert.deepEqual([runner.stableImage, runner.stableImageRevision, runner.stableImageVersion], [stableImage, 'a800ca3973', '0.2.0']);
+  const alone = withChange((p) => (p.runner.stableImage = stableImage));
+  assert.equal(alone.ok && (alone.profile.runner as { stableImage?: string }).stableImage, stableImage, 'the image alone');
+  const absent = withChange(() => undefined);
+  assert.equal(absent.ok && ['stableImage', 'stableImageRevision', 'stableImageVersion'].some((key) => key in absent.profile.runner), false);
+  const refused: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['an image by tag', (p) => (p.runner.stableImage = 'registry.invalid/orbit-cloud-runner:0.2.0'), /runner\.stableImage must be pinned by digest/],
+    ['an empty image', (p) => (p.runner.stableImage = ''), /runner\.stableImage must be a non-empty string/],
+    ['a prerelease', (p) => Object.assign(p.runner, { stableImage, stableImageVersion: '0.2.0-beta.1' }), /runner\.stableImageVersion must be a stable release version/],
+    ['a tag for a version', (p) => Object.assign(p.runner, { stableImage, stableImageVersion: 'v0.2.0' }), /runner\.stableImageVersion must be a stable release version/],
+    ['no commit', (p) => Object.assign(p.runner, { stableImage, stableImageRevision: 'v0.2.0' }), /runner\.stableImageRevision must be a git commit SHA/],
+    ['a version without the image', (p) => (p.runner.stableImageVersion = '0.2.0'), /runner\.stableImageVersion is given without runner\.stableImage/],
+    ['a revision without the image', (p) => (p.runner.stableImageRevision = 'a800ca3973'), /runner\.stableImageRevision is given without runner\.stableImage/],
+  ];
+  for (const [what, change, expected] of refused) {
+    const result = withChange(change);
+    assert.ok(!result.ok && result.problems.some((problem) => expected.test(problem)), `${what}: ${JSON.stringify(result)}`);
+  }
+});
+
 test('host aliases are optional, and checked when given', () => {
   const hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.invalid', 'c1.link.orbit.invalid'] }];
   const given = withChange((p) => (p.runner.hostAliases = structuredClone(hostAliases)));

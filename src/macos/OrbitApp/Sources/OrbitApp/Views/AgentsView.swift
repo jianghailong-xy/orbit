@@ -342,7 +342,11 @@ struct AgentContentColumn: View {
         } else {
             switch app.agents?.listPresentation {
             case .loading?:
-                ProgressView()
+                if app.launchSnapshotRestoring {
+                    Color.clear
+                } else {
+                    ProgressView()
+                }
             case .failed?:
                 // Offline the sidebar has nothing to pick and the launch landing is still waiting
                 // on a list that answers, so say the fetch failed rather than "Select a workspace".
@@ -1079,6 +1083,12 @@ struct AgentPanes: View {
             Spacer(minLength: 8)
             scopeMenu
             OrbitMenu(align: .trailing, minWidth: 180) {
+                if let currentFolder {
+                    OrbitMenuAction(currentFolder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                                    systemImage: currentFolder.isPinned ? "pin.slash" : "pin") {
+                        app.setSessionFolderPinned(currentFolder, pinned: !currentFolder.isPinned)
+                    }
+                }
                 OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", disabled: currentFolder == nil) {
                     renamingFolder = currentFolder
                 }
@@ -1528,33 +1538,106 @@ struct AgentPanes: View {
 
     /// One folder's row: the glyph, name, count and the state it reports, as the whole row (the
     /// page it opens is pushed by the container's own navigation — a tap lands on `AppModel`'s one
-    /// entry point for both shells). A long press offers the two management acts (§3.4) — on the
-    /// row itself, since a `Button` does not pass its label's modifiers up to the `List` (see
-    /// `SessionListRow`).
+    /// entry point for both shells). On iOS, swipe right reveals Pin/Unpin (full-swipe) + New Session
+    /// and swipe left reveals Rename + Delete; the long-press / right-click menu stays the superset
+    /// across all platforms, attached to the row itself since a `Button` does not pass its label's
+    /// modifiers up to the `List` (see `SessionListRow`).
     private func folderRow(_ row: SessionFolderRow) -> some View {
-        Button {
+        let content = Button {
             app.openFolder(SessionFolderAddress(folderID: row.folder.id, agentID: agent.id, view: view))
         } label: {
             SessionFolderRowView(row: row)
         }
         .buttonStyle(.plain)
         .orbitFolderRow(
+            isPinned: row.folder.isPinned,
+            onNewSession: { app.startComposingSession(inFolder: row.folder.id, of: agent.id) },
+            onTogglePin: { app.setSessionFolderPinned(row.folder, pinned: !row.folder.isPinned) },
             onRename: { renamingFolder = row.folder },
             onDelete: { deletingFolder = SessionFolderDeletion(folder: row.folder) }
         )
         .sessionFolderDropTarget(folderID: row.folder.id, workspaceID: agent.id, drag: drag, app: app)
         .contextMenu {
             Button {
+                app.startComposingSession(inFolder: row.folder.id, of: agent.id)
+            } label: {
+                Label(SessionFolderCopy.newSession, systemImage: "square.and.pencil")
+            }
+            Button {
+                app.setSessionFolderPinned(row.folder, pinned: !row.folder.isPinned)
+            } label: {
+                Label(row.folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                      systemImage: row.folder.isPinned ? "pin.slash" : "pin")
+            }
+            Button {
                 renamingFolder = row.folder
             } label: {
                 Label(SessionFolderCopy.rename, systemImage: "pencil")
             }
+            Divider()
             Button(role: .destructive) {
                 deletingFolder = SessionFolderDeletion(folder: row.folder)
             } label: {
                 Label(SessionFolderCopy.delete, systemImage: "trash")
             }
         }
+        return folderSwipeable(row, content: content)
+    }
+
+    /// Attaches Option C folder swipe actions on iOS (47pt circles + 13pt labels via `CircleSwipeRow`
+    /// on iOS 26 compact width, sharing `rowSwipe` with session rows; native `.swipeActions` on iPad
+    /// regular width and iOS < 26). `.contextMenu` stays inside `content` so `.circleSwipeActions`
+    /// remains outermost on the `List` row, matching `SessionListRow`. No-op on macOS.
+    @ViewBuilder
+    private func folderSwipeable<Row: View>(_ row: SessionFolderRow, content: Row) -> some View {
+        #if os(iOS)
+        let pinned = row.folder.isPinned
+        let leading = [
+            RowSwipeAction(title: pinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                           systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
+                app.setSessionFolderPinned(row.folder, pinned: !pinned)
+            },
+            RowSwipeAction(title: SessionFolderCopy.newSession,
+                           systemImage: "square.and.pencil", tint: .blue) {
+                app.startComposingSession(inFolder: row.folder.id, of: agent.id)
+            },
+        ]
+        // Outermost first: left-to-right on screen reads Rename · Delete.
+        let trailing = [
+            RowSwipeAction(title: SessionFolderCopy.deleteSwipe,
+                           systemImage: "trash", tint: .red, role: .destructive) {
+                deletingFolder = SessionFolderDeletion(folder: row.folder)
+            },
+            RowSwipeAction(title: SessionFolderCopy.renameSwipe,
+                           systemImage: "pencil", tint: .indigo) {
+                renamingFolder = row.folder
+            },
+        ]
+        if #available(iOS 26.0, *),
+           SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact) == .compact {
+            content
+                .circleSwipeActions(id: "folder:\(row.folder.id)", leading: leading, trailing: trailing,
+                                    leadingFullSwipe: true, fullSwipeRemovesRow: false)
+        } else {
+            content
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    ForEach(leading) { action in
+                        Button(action: action.perform) { Label(action.title, systemImage: action.systemImage) }
+                            .tint(action.tint)
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    // Never `.destructive` on the system swipe button — Delete asks confirmation first,
+                    // so the row must stay put until the alert is answered.
+                    ForEach(trailing) { action in
+                        Button(action: action.perform) { Label(action.title, systemImage: action.systemImage) }
+                            .tint(action.tint)
+                    }
+                }
+        }
+        #else
+        content
+        #endif
     }
 
     /// True while the list is showing search results in place of its sections. Always false on
@@ -1989,6 +2072,11 @@ struct AgentConsoleDetail: View {
             // A machine's own new session page, whose Set up row put it here (board rule 1).
             MachineDraftPage(runnerID: runnerID)
                 .id(runnerID)
+        } else if app.selectedAgentSessionID == nil,
+                  app.launchSnapshotRestoring || app.provisionalSessionPreloading {
+            // Local snapshot / provisional transcript decode is finishing off-main (~5–15 ms):
+            // hold a clean canvas instead of flashing the empty draft or "Select a session".
+            Color.clear
         } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
                   let id = draftAgentID, let agent = agents.agent(id) {
             // Draft compose state: the same ComposerView a live console uses, but its send creates a

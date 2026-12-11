@@ -65,7 +65,9 @@ final class AppModel {
     /// letter stands in.
     private(set) var avatarImage: PlatformImage?
     /// Whose photo, at which version, `avatarImage` is — so a new `user` refetches only on a change.
-    private var avatarImageKey: String?
+    /// Key of the profile photo currently loaded or being fetched (`<userId>|<avatarUpdatedAt>`),
+    /// kept `@ObservationIgnored` so in-flight avatar fetches don't trigger view invalidations.
+    @ObservationIgnored private var avatarImageKey: String?
     var sessions: [Session] = [] {
         didSet {
             if let single = pendingSingleRowReplacement {
@@ -621,18 +623,27 @@ final class AppModel {
     /// Test-only: wire an isolated transport and on-disk snapshot store so `OrbitAppTests` can
     /// exercise `persistLaunchSnapshot`, `willTerminateNotification`, `adoptLaunchSnapshot`, and
     /// `loadAgentsThenLand` end-to-end without touching the host's real server or Application Support.
-    func seedLaunchSnapshotForTesting(api: APIClient, store: LaunchSnapshotStore, user: User? = nil) {
+    func seedLaunchSnapshotForTesting(api: APIClient, store: LaunchSnapshotStore,
+                                      transcriptStore: TranscriptPersisting? = nil,
+                                      user: User? = nil) {
         self.api = api
         self.signedIn = true
         self.user = user
         self.agents = AgentsModel(api: api)
         self.openListReader = OpenListReader(api: api)
         self.launchSnapshots = store
+        if let transcriptStore {
+            self.consoleRegistry = ConsoleRegistry(
+                baseURL: URL(string: "https://orbit.test")!,
+                tokenStore: InMemoryTokenStore(),
+                store: transcriptStore
+            )
+        }
     }
 
     func restoreLaunchSnapshotForTesting() async {
-        guard let store = launchSnapshots, let snapshot = await store.loadOffMain() else { return }
-        adoptLaunchSnapshot(snapshot)
+        restoreLaunchSnapshot()
+        await launchSnapshotRestore?.value
     }
 #endif
 
@@ -730,9 +741,15 @@ final class AppModel {
     /// What the next cold launch draws first (`persistLaunchSnapshot` / `restoreLaunchSnapshot`),
     /// scoped to this instance.
     @ObservationIgnored private var launchSnapshots: LaunchSnapshotStore?
-    /// The launch restore's read of that file, off the main thread — held so a switch of instance
-    /// cancels it rather than letting the old instance's snapshot land on the new one's app.
+    /// The launch restore's read of that file, off the main thread on iOS — held so a switch of
+    /// instance cancels it rather than letting the old instance's snapshot land on the new one's app.
     @ObservationIgnored private var launchSnapshotRestore: Task<Void, Never>?
+    /// True while an asynchronous launch-snapshot disk read is in flight, so the workspace and
+    /// detail panes hold a clean canvas instead of flashing `ProgressView()` before the snapshot lands.
+    private(set) var launchSnapshotRestoring = false
+    /// True on macOS during the brief off-main transcript preload between adopting the snapshot's
+    /// sidebar rows and opening its provisional session, preventing a flash of the empty draft pane.
+    private(set) var provisionalSessionPreloading = false
     #if os(macOS)
     /// The local runner this Mac may host. Shared between the menu-bar tray (status + quick
     /// Start/Stop) and the runner-manager window (log + enroll). Created per instance. macOS-only:
@@ -752,6 +769,8 @@ final class AppModel {
     private func configure(_ url: URL) {
         launchSnapshotRestore?.cancel()
         launchSnapshotRestore = nil
+        launchSnapshotRestoring = false
+        provisionalSessionPreloading = false
         shareSnapshotTask?.cancel()
         shareSnapshotTask = nil
         for cell in observedSessionCells.values where cell.session != nil { cell.session = nil }
@@ -1065,7 +1084,23 @@ final class AppModel {
         // Never another server's Google button, not even while this one is asked.
         if url != signInMethodsServer { signInMethods = .passwordOnly }
         signInMethodsServer = url
-        let methods = (try? await APIClient(baseURL: url, tokenStore: tokenStore).signInMethods()) ?? .passwordOnly
+        // A network failure is asked again until it answers: a fresh install's first request often
+        // fails (iOS's network permission prompt, a radio still waking), and asking only once left
+        // the page without Apple and Google for good. The page's `.task` cancels this when it goes.
+        let client = APIClient(baseURL: url, tokenStore: tokenStore)
+        var delay = 1.0
+        var methods = SignInMethods.passwordOnly
+        while true {
+            do {
+                methods = try await client.signInMethods()
+            } catch is URLError {
+                try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled { return }
+                delay = min(delay * 2, 30)
+                continue
+            } catch {}
+            break
+        }
         // The server changed while this one was asked: the answer isn't the page's any more.
         guard ServerURL.normalize(instanceField) == url else { return }
         signInMethods = methods
@@ -1203,6 +1238,7 @@ final class AppModel {
         libraryRefreshQueue = CoalescedRefreshQueue()
         // The reads owed while hidden were this account's.
         VisibilityGate.app.forgetOwedReads()
+        ownerRequests?.cancel()
         sessionsLoadGeneration &+= 1
         sessionsLoadTask?.cancel()
         sessionsLoadTask = nil
@@ -1412,7 +1448,7 @@ final class AppModel {
         // remote lifecycle change or permanent deletion cannot leave a ghost console.
         await refreshFocusedSessionDetailIfNeeded()
         await watches?.refreshIfDue(live: controlPlaneLive)
-        await refreshOwnerRequestsIfDue()
+        await ownerRequests?.refreshIfDue(live: controlPlaneLive)
         await refreshScheduledIfDue()
         await projects?.refreshIfDue(live: controlPlaneLive)
         await managedRunner?.refreshIfDue()
@@ -1436,18 +1472,7 @@ final class AppModel {
     /// (`WatchesModel.refreshIfDue`, whose floor counts from its last read, nudged or not).
     private static let watchesRefreshInterval: TimeInterval = 30
 
-    /// The owner requests' floor: no event names them, so they ride the watches' cadence — a minute
-    /// apart with the control stream live, 30 s without it — and every press reads its answer back.
-    private var ownerRequestsRefreshNotBefore = Date.distantPast
-
-    private func refreshOwnerRequestsIfDue(now: Date = Date()) async {
-        guard now >= ownerRequestsRefreshNotBefore, let ownerRequests else { return }
-        ownerRequestsRefreshNotBefore = now.addingTimeInterval(
-            controlPlaneLive ? PollSchedule.liveFallback : Self.watchesRefreshInterval)
-        await ownerRequests.load()
-    }
-
-    /// The schedules' floor: no event names them, so they ride the owner requests' cadence; the drawer's count
+    /// The schedules' floor: no event names them, so they ride the watches' cadence; the drawer's count
     /// is what it keeps true while the page is not showing.
     private var scheduledRefreshNotBefore = Date.distantPast
 
@@ -1553,6 +1578,30 @@ final class AppModel {
         route(to: .session(sessionID))
     }
 
+    /// Arm the console to scroll to one pending owner request and fetch it right away if the account's
+    /// list does not hold it yet, so opening a session row or toast that says it is waiting on a key or
+    /// decision never lands on an empty transcript waiting for the next poll floor.
+    private func focusConsoleOnOwnerRequest(sessionID: String, agentID: String?, requestID: String) {
+        consoleRegistry?.model(for: sessionID, agentID: agentID)
+            .focus(ownerRequestID: requestID)
+        if let ownerRequests, ownerRequests.request(requestID) == nil {
+            Task { @MainActor [weak ownerRequests] in
+                _ = await ownerRequests?.read(requestID)
+            }
+        }
+    }
+
+    /// When a conversation opens and its session row says an owner request is pending that this client
+    /// has not loaded yet, read the owner-requests list now rather than waiting for the safety floor.
+    func ensureOwnerRequestsLoaded(for sessionID: String) async {
+        guard let ownerRequests, let session = session(id: sessionID) else { return }
+        let missingNamed = session.ownerRequests?.contains(where: { ownerRequests.request($0.ownerRequestId) == nil }) == true
+        let missingWaiting = session.waitingKind == .ownerRequest
+            && OwnerRequests.oldestPending(ownerRequests.known, sessionID: sessionID) == nil
+        guard missingNamed || missingWaiting else { return }
+        await ownerRequests.load()
+    }
+
     /// The runners a page just read (`RunnersModel.onRead`) are the tick's runner snapshot too, so the
     /// tick's own read waits a whole interval after them.
     private func adoptRunnerRows(_ rows: [Runner]) {
@@ -1604,7 +1653,7 @@ final class AppModel {
     private func runControlPlane() async {
         guard let baseURL, let api else { return }
         let stream = URLSessionControlStream(baseURL: baseURL,
-                                             token: { [tokenStore] in tokenStore.token(for: baseURL) })
+                                             token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) })
         let loop = ControlPlaneLoop(stream: stream,
                                     refreshSession: { await api.refreshSession() },
                                     sleep: { [weak self] ms in await self?.sleepMs(ms) })
@@ -1859,6 +1908,15 @@ final class AppModel {
                     scheduleTaskRefresh([taskID])
                     nudgeCreatedTasks(taskID: taskID)
                 }
+                // A session row announcing an owner request this device does not hold yet: refresh
+                // promptly even before `owner_requests.changed` ticks (or on an older server).
+                if let requests = summary.ownerRequests.flatMap({ $0 }),
+                   requests.contains(where: { ownerRequests?.request($0.ownerRequestId) == nil }) {
+                    ownerRequests?.changed()
+                } else if summary.waitingKind == .ownerRequest,
+                          ownerRequests.map({ OwnerRequests.oldestPending($0.known, sessionID: summary.id) == nil }) == true {
+                    ownerRequests?.changed()
+                }
                 if mergeSessionSummary(summary) { return }
             }
             scheduleControlRefresh()
@@ -1905,6 +1963,10 @@ final class AppModel {
                     if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me) }
                 }
             }
+        // One of the account's owner requests was filed, answered, declined, withdrawn or expired
+        // (docs/realtime-control-plane-stream.md §4.9): re-read the requests, never the Open list.
+        case .ownerRequests(let version):
+            ownerRequests?.changed(version: version)
         // The reserved `notification` channel, and any type this client does not know: nothing to read.
         case .nothing:
             break
@@ -3084,9 +3146,15 @@ final class AppModel {
         guard let target = notice.target else { return }
         if let item = notice.ownerItem {
             openNeedsYouItem(target, item, projectInColumn: projectInColumn)
-        } else if target.waitingKind == .ownerRequest, let requests = ownerRequests,
-                  let request = OwnerRequests.oldestPending(requests.known, sessionID: target.id) {
-            openOwnerRequest(request.id)
+        } else if target.waitingKind == .ownerRequest {
+            if let requestID = target.ownerRequests?.first?.ownerRequestId
+                ?? ownerRequests.flatMap({ OwnerRequests.oldestPending($0.known, sessionID: target.id)?.id }) {
+                focusConsoleOnOwnerRequest(sessionID: target.id, agentID: target.agent?.id ?? target.agentId,
+                                           requestID: requestID)
+            } else {
+                Task { @MainActor [weak ownerRequests] in await ownerRequests?.load() }
+            }
+            openNeedsYouSession(target)
         } else {
             openNeedsYouSession(target)
         }
@@ -3143,10 +3211,21 @@ final class AppModel {
     /// (`openSessionRow`, and the selection setter the three-column shells write) have already
     /// decided which frame goes up.
     private func focusConsoleOnOwnerItem(_ sessionID: String) {
-        guard let session = sessions.first(where: { $0.id == sessionID }),
-              let item = NeedsYouLogic.oldestOwnerItem([session])?.item else { return }
-        consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
-            .focus(ownerItem: item)
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return }
+        if let item = NeedsYouLogic.oldestOwnerItem([session])?.item {
+            consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
+                .focus(ownerItem: item)
+            return
+        }
+        if session.waitingKind == .ownerRequest {
+            if let requestID = session.ownerRequests?.first?.ownerRequestId
+                ?? ownerRequests.flatMap({ OwnerRequests.oldestPending($0.known, sessionID: sessionID)?.id }) {
+                focusConsoleOnOwnerRequest(sessionID: sessionID, agentID: session.agent?.id ?? session.agentId,
+                                           requestID: requestID)
+            } else {
+                Task { @MainActor [weak ownerRequests] in await ownerRequests?.load() }
+            }
+        }
     }
 
     /// ⌘1…⌘9: select the agent at `index` (0-based) in sidebar order, navigating into the Agents
@@ -4641,15 +4720,22 @@ final class AppModel {
             ?? "Project"
     }
 
-    /// Whether the Mac shell currently hosts a right-hand file preview column beside an active
-    /// conversation (mirrors web `WorkspaceView.tsx` `htmlColumnShown` eligibility).
+    /// Whether the Mac shell currently hosts a right-hand file preview column beside the active
+    /// detail pane (active conversation on `.agents`, or a selected project on `.projects`, matching
+    /// web's `WorkspaceView` + `AppShell` right preview sidebar).
     var macFilePreviewPanelAvailable: Bool {
-        guard selectedSection == .agents,
-              !composingAgentSession,
-              guestSessionID == nil,
-              machineDraftRunnerID == nil,
-              let sid = selectedAgentSessionID else { return false }
-        return session(id: sid)?.effectiveLifecycleState != .trash
+        switch selectedSection {
+        case .agents:
+            guard !composingAgentSession,
+                  guestSessionID == nil,
+                  machineDraftRunnerID == nil,
+                  let sid = selectedAgentSessionID else { return false }
+            return session(id: sid)?.effectiveLifecycleState != .trash
+        case .projects:
+            return selectedProjectID != nil
+        default:
+            return false
+        }
     }
 
     /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
@@ -5009,6 +5095,30 @@ final class AppModel {
             let workspace = sessionFolders.first { $0.id == id }
                 .flatMap { folder in agents?.agent(folder.workspaceId)?.name } ?? "this workspace"
             return SessionFolderCopy.renameFailure(error, name: name, workspace: workspace)
+        }
+    }
+
+    /// Pin or unpin a folder at the top of its workspace's list. Updates the local list immediately
+    /// and reconciles with the server's response (or restores the prior copy on failure).
+    func setSessionFolderPinned(_ folder: SessionFolder, pinned: Bool) {
+        guard let api else { return }
+        let prior = sessionFolders.first { $0.id == folder.id } ?? folder
+        let optimistic = SessionFolder(id: folder.id, workspaceId: folder.workspaceId, name: folder.name,
+                                       pinnedAt: pinned ? ISO8601DateFormatter().string(from: Date()) : nil)
+        if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+            sessionFolders[index] = optimistic
+        }
+        Task { @MainActor in
+            do {
+                let updated = try await api.setSessionFolderPinned(folder.id, pinned: pinned)
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = updated
+                }
+            } catch {
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = prior
+                }
+            }
         }
     }
 
@@ -5436,7 +5546,7 @@ final class AppModel {
            session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
-        taskOverPageID = id
+        if taskOverPageID != id { taskOverPageID = id }
         tasks?.setSelectedDetailID(id)
     }
 
@@ -5644,15 +5754,19 @@ final class AppModel {
     }
 
     /// Read what the previous run left (`persistLaunchSnapshot`) and adopt it — off the main thread,
-    /// so the first frame is not held behind reading and decoding the whole Open list. Called from
-    /// `init`, where the old synchronous `load()` used to run before the first frame; the read now
-    /// runs beside the launch and `adoptLaunchSnapshot` applies it as it arrives.
+    /// so the first frame is not held behind reading and decoding the whole Open list. While the local
+    /// snapshot and (on macOS) its provisional transcript decode off-main, `launchSnapshotRestoring`
+    /// and `provisionalSessionPreloading` suppress transient spinner/placeholder flashes.
     private func restoreLaunchSnapshot() {
         guard let store = launchSnapshots else { return }
         launchSnapshotRestore?.cancel()
+        launchSnapshotRestoring = true
+        provisionalSessionPreloading = false
         launchSnapshotRestore = Task { [weak self] in
             let snapshot = await store.loadOffMain()
-            guard !Task.isCancelled, let self, let snapshot else { return }
+            guard !Task.isCancelled, let self else { return }
+            self.launchSnapshotRestoring = false
+            guard let snapshot else { return }
             #if os(macOS)
             // Adopt the workspace and sidebar rows first so the first content frame never waits on
             // transcript decoding; then pre-decode the provisional session's transcript off-main
@@ -5660,11 +5774,19 @@ final class AppModel {
             self.adoptLaunchSnapshot(snapshot, deferProvisionalSession: true)
             let preloadedID = self.provisionalLandingCandidateID()
             if let preloadedID, let registry = self.consoleRegistry {
+                self.provisionalSessionPreloading = true
                 await registry.preloadOffMain(preloadedID)
                 guard !Task.isCancelled else {
+                    self.provisionalSessionPreloading = false
                     registry.dropPreloaded(preloadedID)
                     return
                 }
+                // Consume the pre-decoded reducer from RAM before selecting the session (and before
+                // `dropPreloaded` runs) so `ConsoleView`'s `registry.peek` is warm on its first frame.
+                if self.provisionalLandingCandidateID() == preloadedID {
+                    _ = registry.model(for: preloadedID, agentID: self.provisionalLandingAgentID)
+                }
+                self.provisionalSessionPreloading = false
             }
             self.landProvisionalSession()
             if let preloadedID {

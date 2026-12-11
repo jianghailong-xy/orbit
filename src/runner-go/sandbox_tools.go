@@ -158,9 +158,10 @@ const mountAdvice = "Use the mount to read code, to edit a modest number of file
 	"binary on the mount cannot run."
 
 const mountSpeed = "In the lab, through the relay, from one process: creating 5,000 small files took about 2.3 s against 0.4 s on the sandbox's disk, " +
-	"and deleting them 0.7 s against 0.1 s. Writing 100 MiB with fsync took about 3.8 s against 1.9 s. " +
-	"Re-reading a file just written ran at about 40 MB/s. On the direct path a Cloud runner can use, a request took under 0.5 ms " +
-	"instead of about 13 ms on the relay, and the same 100 MiB write about 0.6 s. A first read waits for the bytes. Later reads can use the cache."
+	"and deleting them 0.7 s against 0.1 s. On production, through the relay to a self-hosted runner, writing 100 MiB with fsync " +
+	"took about 16 s against 2.4 s. On production, a file just written was re-read at 470 MB/s or more. " +
+	"In the lab, on the direct path a Cloud runner can use, a request took under 0.5 ms " +
+	"instead of about 13 ms on the relay, and a 100 MiB write about 0.6 s. A first read waits for the bytes. Later reads can use the cache."
 
 const mountDirect = "Where the deployment turns it on, a Cloud runner carries the mount straight to the sandbox over TLS, proved with the mount's own key; " +
 	"runners on users' machines always use the relay. If the direct connection drops, the mount falls back to the relay within about 5 s " +

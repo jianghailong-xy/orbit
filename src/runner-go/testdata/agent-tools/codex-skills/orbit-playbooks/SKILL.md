@@ -11,7 +11,7 @@ Long recipes for Orbit, written from the Orbit Agent Contract 1.15.0. They add s
 
 When: The person asks you to keep a plan that is already worked out and counted, or several related pieces of work at once.
 
-1. Pick the record. One item is one task_create. Several related items are one task_create_batch (at most 50). A body of work with its own goal and acceptance, 4 or more dependent steps or several agents over days, may be proposed as project_create first; its card is the person's answer, and a no means tasks.
+1. Pick the record. One item is one task_create. Several related items are one task_create_batch (at most 50). A body of work with its own goal and acceptance, 3 or more dependent steps or several agents over days, may be proposed as project_create first; its card is the person's answer, and a no means tasks.
 2. Give every item a ref (s1, s2, ...). Order with dependsOnRefs (when an item may run) and nest with parentRef (what it is part of). dependsOnTaskIds and parentTaskId name tasks that already exist.
 3. Ask the person what would settle each item and pass their words as acceptanceCriteria; declare completionCriterion on every item. If they have not said, ask and end your turn.
 4. Every item sets autoRunWhenReady: false for what must not start, true for what may. startNow: true only on an item they want running now.

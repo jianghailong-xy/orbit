@@ -58,7 +58,7 @@ final class MarkdownCheckboxWiringTests: XCTestCase {
     func testCheckboxStateMapsToTwoDifferentGlyphs() throws {
         let map = try section(try source(Self.viewPath),
                               from: "private func listMarkerSymbol",
-                              to: "/// Parse cache backing")
+                              to: "@MainActor private var markdownBlockCache")
         XCTAssertTrue(map.contains("item.checkbox"), "the glyph must come from the parsed state")
         XCTAssertTrue(map.contains("\"square\""), "an unchecked item needs an empty box")
         XCTAssertTrue(map.contains("\"checkmark.square.fill\""), "a checked item needs a checked box")
@@ -69,7 +69,7 @@ final class MarkdownCheckboxWiringTests: XCTestCase {
     func testMacOSListRowDrawsTheCheckbox() throws {
         let groups = try section(try source(Self.viewPath),
                                  from: "private func proseGroups",
-                                 to: "/// Parse cache backing")
+                                 to: "@MainActor private var markdownBlockCache")
         XCTAssertTrue(groups.contains("markerSymbol: listMarkerSymbol(item)"),
                       "the merged prose run must carry the checkbox glyph on macOS")
 
@@ -91,7 +91,7 @@ final class MarkdownCheckboxWiringTests: XCTestCase {
     func testIOSSelectablePathDrawsTheCheckbox() throws {
         let groups = try section(try source(Self.viewPath),
                                  from: "private func proseGroups",
-                                 to: "/// Parse cache backing")
+                                 to: "@MainActor private var markdownBlockCache")
         XCTAssertTrue(groups.contains("markerSymbol: listMarkerSymbol(item)"),
                       "the merged prose run must carry the same glyph macOS draws")
 

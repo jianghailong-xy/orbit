@@ -53,6 +53,7 @@ import io.orbitd.android.projects.RequestedStartSheet
 import io.orbitd.android.projects.StartProjectCopy
 import io.orbitd.android.projects.StartSheetLoad
 import io.orbitd.android.projects.failureReason
+import io.orbitd.android.reader.InlineLandingCandidateCard
 import io.orbitd.android.reader.LandingSessionCopy
 import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
@@ -576,10 +577,10 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
         val read = gateRead ?: return@LaunchedEffect
         if (read.single() != gate) coroutineScope { launch { loadStart() }; launch { loadDone() } }
     }
-    // The landing card and the merge into main. A landing publishes no event (§2.9 LS6): while the line says a job is in flight they
-    // are read every 4 s, as a running landing's page reads it (§2.7a); with none, as the rest of the page.
+    // The landing card and the merge into main. A landing publishes no event (§2.9 LS6): while the line has a job in flight or
+    // an active Agent-First Landing candidate they are read every 4 s; with none, as the rest of the page.
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS, projectId,
-        inFlightMs = { if (ProjectPage.landingInFlight(state.integration)) LANDING_READ_MS else null }) {
+        inFlightMs = { if (ProjectMergeTakeover.shouldFastPoll(state.integration, merge.activeCandidate)) LANDING_READ_MS else null }) {
         coroutineScope { launch { loadIntegration() }; launch { merge.load() } }
     }
     // Between the page's reads the Open members move with the app's Open list as the store reads it: no read of their own, but
@@ -686,30 +687,53 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                     }
                 } else ProgressCard(project, members, state, openStart = { startSheet = it })
             }
-            ProjectMergeCard.shape(merge.current, state.integration)?.let { shape ->
-                item(key = "merge") {
-                    val integration = state.integration
-                    // The round's own job, for the timed-out card's two doors and its detail (J-T9, J-T10).
-                    val mergeJob = ProjectMergeCard.mergeJob(integration)
-                    ProjectMergeCardView(merge, shape,
-                        landing = integration?.let { ProjectMergeCard.mergeLandingLine(it, now, state.integrationReadAt, state.integrationReadFailed) },
-                        // Who is in front of a blocked candidate, off the page's own landing read.
-                        blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration) },
-                        now = now,
-                        mergeJob = mergeJob,
-                        mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed) }
-                            ?.firstOrNull { it.jobId == mergeJob?.text("jobId") }?.detail,
-                        jobCount = (integration?.number("integratingCount") ?: 0) + (integration?.number("queuedCount") ?: 0),
-                        abandon = { jobId -> landingDoor { projects.abandonJob(projectId, jobId) } },
-                        rerunCheck = { promotionId -> landingDoor {
-                            projects.recheckPromotion(projectId, promotionId, LandingSessionCopy.RERUN_CHECK_REASON) } },
-                        onDetails = { promotionReview = it },
-                        onCoordinator = coordinator?.let { c -> { pick(OrbitRoute(Destination.SESSION, c.id, route.workspaceId, origin = Origin.LIST)) } },
-                        // Why it asks, off the line read; Let the agent push instead… opens the project's page, whose How it runs has
-                        // Delivery.
-                        asksReason = PromotionCards.askReason(merge.current, integration?.text("line"), integration?.text("deliveryMode")),
-                        onLetAgentPush = ::openProject)
+            when (val mergeSlot = ProjectMergeTakeover.resolve(
+                candidates = listOfNotNull(merge.activeCandidate),
+                landingPolicy = merge.landingPolicy,
+                promotion = merge.current,
+                integration = state.integration,
+            )) {
+                is ProjectMergeSlot.ActiveCandidate -> {
+                    item(key = "merge") {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-merge-candidate")) {
+                            InlineLandingCandidateCard(
+                                candidate = mergeSlot.candidate,
+                                onOpenSession = { sessionId -> pick(OrbitRoute(Destination.SESSION, sessionId, route.workspaceId, origin = Origin.LIST)) },
+                                onApprove = { merge.approveCandidate(it) },
+                                onDecline = { merge.declineCandidate(it) },
+                                onCancel = { merge.cancelCandidate(it) },
+                                now = now,
+                            )
+                        }
+                    }
                 }
+                is ProjectMergeSlot.Legacy -> {
+                    val shape = mergeSlot.shape
+                    item(key = "merge") {
+                        val integration = state.integration
+                        // The round's own job, for the timed-out card's two doors and its detail (J-T9, J-T10).
+                        val mergeJob = ProjectMergeCard.mergeJob(integration)
+                        ProjectMergeCardView(merge, shape,
+                            landing = integration?.let { ProjectMergeCard.mergeLandingLine(it, now, state.integrationReadAt, state.integrationReadFailed) },
+                            // Who is in front of a blocked candidate, off the page's own landing read.
+                            blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration) },
+                            now = now,
+                            mergeJob = mergeJob,
+                            mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed) }
+                                ?.firstOrNull { it.jobId == mergeJob?.text("jobId") }?.detail,
+                            jobCount = (integration?.number("integratingCount") ?: 0) + (integration?.number("queuedCount") ?: 0),
+                            abandon = { jobId -> landingDoor { projects.abandonJob(projectId, jobId) } },
+                            rerunCheck = { promotionId -> landingDoor {
+                                projects.recheckPromotion(projectId, promotionId, LandingSessionCopy.RERUN_CHECK_REASON) } },
+                            onDetails = { promotionReview = it },
+                            onCoordinator = coordinator?.let { c -> { pick(OrbitRoute(Destination.SESSION, c.id, route.workspaceId, origin = Origin.LIST)) } },
+                            // Why it asks, off the line read; Let the agent push instead… opens the project's page, whose How it runs has
+                            // Delivery.
+                            asksReason = PromotionCards.askReason(merge.current, integration?.text("line"), integration?.text("deliveryMode")),
+                            onLetAgentPush = ::openProject)
+                    }
+                }
+                ProjectMergeSlot.None -> Unit
             }
             val staleRequest = io.orbitd.android.projects.ProjectDone.staleRequest(state.openItems)
             if (staleRequest != null) {

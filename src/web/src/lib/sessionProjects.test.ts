@@ -12,7 +12,6 @@ import {
   SESSION_PROJECT_COPY,
   SESSION_PROJECT_COORDINATOR_COPY,
   sessionProjectListing,
-  sourceLandingLabel,
   type SessionProjectLine,
   type SessionProjectSession,
 } from './sessionProjects';
@@ -425,43 +424,6 @@ describe('session project copy', () => {
     expect(SESSION_PROJECT_COPY.pageSubtitle(9)).toBe('Project · 9 sessions');
     expect(SESSION_PROJECT_COPY.pageProgress(3, 8, 2)).toBe('3/8 done · 2 running');
     expect([SESSION_PROJECT_COPY.openSession, SESSION_PROJECT_COPY.openCoordinator, SESSION_PROJECT_COPY.sessions, SESSION_PROJECT_COPY.openProject, SESSION_PROJECT_COPY.pin, SESSION_PROJECT_COPY.unpin, SESSION_PROJECT_COPY.move]).toEqual(['Open Session', 'Open Coordinator', 'Sessions', 'Open Project', 'Pin', 'Unpin', 'Move…']);
-  });
-});
-
-/** The derived label on a source work session (board v4 06 e): three facts, three inks. */
-describe('the source session’s landing label', () => {
-  const source = (over: Record<string, unknown> = {}) => ({
-    landingSessionId: 'S1', subject: 'TASK' as const, state: 'RUNNING', phase: 'CHECK',
-    settledAs: null, targetRef: 'refs/heads/project/p1', ...over,
-  });
-
-  it('says checking while it moves, the branch once it landed, and what stopped it', () => {
-    expect(sourceLandingLabel(source())).toEqual({ text: 'Landing · checking', tone: 'run' });
-    expect(sourceLandingLabel(source({ phase: 'REBASE' }))).toEqual({ text: 'Landing · rebasing', tone: 'run' });
-    expect(sourceLandingLabel(source({ state: 'QUEUED', phase: null })))
-      .toEqual({ text: 'Landing · queued', tone: 'run' });
-    expect(sourceLandingLabel(source({ settledAs: 'LANDED' })))
-      .toEqual({ text: 'On project/p1 ✓', tone: 'landed' });
-    expect(sourceLandingLabel(source({ state: 'CHECK_FAILED', settledAs: null })))
-      .toEqual({ text: 'Landing · checks failed', tone: 'failed' });
-    expect(sourceLandingLabel(source({ state: 'CHECK_FAILED' })))
-      .toEqual({ text: 'Landing · checks failed', tone: 'failed' });
-    expect(sourceLandingLabel(source({ state: 'CONFLICT' }))?.tone).toBe('failed');
-    expect(sourceLandingLabel(source({ state: 'ERROR' }))?.text).toBe('Landing · error');
-  });
-
-  it('says where a merge round put the work, by the project’s main branch', () => {
-    expect(sourceLandingLabel(source({ subject: 'PROMOTION', settledAs: 'MERGED' })))
-      .toEqual({ text: 'On main ✓', tone: 'landed' });
-    expect(sourceLandingLabel(source({ subject: 'PROMOTION', settledAs: 'MERGED' }), 'master'))
-      .toEqual({ text: 'On master ✓', tone: 'landed' });
-    expect(sourceLandingLabel(source({ settledAs: 'NOTHING_TO_LAND' })))
-      .toEqual({ text: 'Nothing to land', tone: 'quiet' });
-  });
-
-  it('is nothing at all for a conversation that fed no landing', () => {
-    expect(sourceLandingLabel(null)).toBeNull();
-    expect(sourceLandingLabel(undefined)).toBeNull();
   });
 });
 

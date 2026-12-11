@@ -335,11 +335,8 @@ extension View {
     @ViewBuilder func orbitWebWindowChrome(onFullScreenChange: ((Bool) -> Void)? = nil,
                                            onFullScreenTransition: ((Bool) -> Void)? = nil) -> some View {
         #if os(macOS)
-        self.background(WebWindowChrome(onFullScreenChange: onFullScreenChange,
-                                        onFullScreenTransition: onFullScreenTransition))
-            .modifier(WindowToolbarHidden())
-            .modifier(WindowContainerCanvas())
-            .modifier(WindowTitleRemoved())
+        self.modifier(WebWindowChromeModifier(onFullScreenChange: onFullScreenChange,
+                                              onFullScreenTransition: onFullScreenTransition))
         #else
         self
         #endif
@@ -522,17 +519,59 @@ private struct TitlebarSeparatorRemover: NSViewRepresentable {
     }
 }
 
+/// Keeps the unified window toolbar owned exclusively by SwiftUI's `AppKitWindowController` so views with
+/// `.toolbar` items never crash KVO teardown (`removeObserver:forKeyPath:context:` in `updateToolbarIfNeeded`).
+/// In windowed mode a flexible spacer keeps the unified toolbar alive (52pt titlebar) so repositioned traffic
+/// lights at `center_y = 30pt` are never clipped; in native fullscreen the spacer is omitted so SwiftUI detaches
+/// the empty toolbar cleanly and macOS does not pin an opaque white `NSToolbarFullScreenWindow` strip.
+private struct WebWindowChromeModifier: ViewModifier {
+    var onFullScreenChange: ((Bool) -> Void)?
+    var onFullScreenTransition: ((Bool) -> Void)?
+    @State private var suppressUnifiedToolbar = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                WebWindowChrome(
+                    onFullScreenChange: onFullScreenChange,
+                    onFullScreenTransition: onFullScreenTransition,
+                    onToolbarSuppressionChange: { suppress in
+                        if suppressUnifiedToolbar != suppress {
+                            suppressUnifiedToolbar = suppress
+                        }
+                    }
+                )
+            )
+            .toolbar {
+                if !suppressUnifiedToolbar {
+                    if #available(macOS 26.0, *) {
+                        ToolbarSpacer(.flexible)
+                    } else {
+                        ToolbarItem(placement: .automatic) {
+                            Spacer()
+                        }
+                    }
+                }
+            }
+            .modifier(WindowToolbarHidden())
+            .modifier(WindowContainerCanvas())
+            .modifier(WindowTitleRemoved())
+    }
+}
+
 /// Reaches the hosting `NSWindow` to draw it as the web's: the title hidden (each page heads itself), the title
 /// bar see-through, and the window's own fill the canvas the sidebar and the panel sit on. Also observes native
 /// fullscreen transitions so the sidebar header can adapt when macOS hides or restores the traffic lights.
 private struct WebWindowChrome: NSViewRepresentable {
     var onFullScreenChange: ((Bool) -> Void)?
     var onFullScreenTransition: ((Bool) -> Void)?
+    var onToolbarSuppressionChange: ((Bool) -> Void)?
 
     func makeNSView(context: Context) -> NSView {
         let view = HookView()
         view.onFullScreenChange = onFullScreenChange
         view.onFullScreenTransition = onFullScreenTransition
+        view.onToolbarSuppressionChange = onToolbarSuppressionChange
         return view
     }
     // SwiftUI sets the window's title again as pages change; hide it again with them.
@@ -540,6 +579,7 @@ private struct WebWindowChrome: NSViewRepresentable {
         guard let hook = nsView as? HookView else { return }
         hook.onFullScreenChange = onFullScreenChange
         hook.onFullScreenTransition = onFullScreenTransition
+        hook.onToolbarSuppressionChange = onToolbarSuppressionChange
         hook.apply()
     }
 
@@ -565,16 +605,17 @@ private struct WebWindowChrome: NSViewRepresentable {
         private static let trafficLightLeadingX: CGFloat = 20
         private static let trafficLightSpacing: CGFloat = 20
         private static let trafficLightCenterYFromTop: CGFloat = 30
-        private static let unifiedToolbarID = NSToolbar.Identifier("orbit.unifiedTitlebar")
 
         var onFullScreenChange: ((Bool) -> Void)?
         var onFullScreenTransition: ((Bool) -> Void)?
+        var onToolbarSuppressionChange: ((Bool) -> Void)?
         private weak var configuredWindow: NSWindow?
         private weak var cachedSplit: NSSplitView?
         private weak var observedTitlebarView: NSView?
         private let windowObservers = ObserverBag()
         private let titlebarObservers = ObserverBag()
         private var lastReportedFullScreen: Bool?
+        private var lastReportedToolbarSuppression: Bool?
         private var enteringFullScreen = false
 
         override func viewDidMoveToWindow() {
@@ -589,6 +630,7 @@ private struct WebWindowChrome: NSViewRepresentable {
                 windowObservers.clear()
                 titlebarObservers.clear()
                 observedTitlebarView = nil
+                lastReportedToolbarSuppression = nil
                 enteringFullScreen = false
                 return
             }
@@ -600,13 +642,14 @@ private struct WebWindowChrome: NSViewRepresentable {
                 configuredWindow = window
                 cachedSplit = nil
                 observedTitlebarView = nil
+                lastReportedToolbarSuppression = nil
                 enteringFullScreen = false
                 window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
                 installWindowObservers(for: window)
                 reportFullScreen(window.styleMask.contains(.fullScreen))
             }
             let fullScreen = window.styleMask.contains(.fullScreen) || enteringFullScreen
-            syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+            configureWindowToolbarChrome(for: window, fullScreen: fullScreen)
             if cachedSplit == nil, let content = window.contentView {
                 cachedSplit = Self.firstSplitView(in: content)
             }
@@ -616,27 +659,30 @@ private struct WebWindowChrome: NSViewRepresentable {
             positionTrafficLights(in: window)
         }
 
-        /// Keeps the empty unified `NSToolbar` attached only in windowed mode, where it expands the
-        /// titlebar so traffic lights at `center_y = 30pt` are never clipped. In native fullscreen,
-        /// AppKit hoists any attached `NSToolbar` into a permanent opaque white `NSToolbarFullScreenWindow`
-        /// strip across the top of the window; detaching it lets macOS use its auto-hiding fullscreen
-        /// titlebar sheet with zero reserved top bar.
-        private func syncUnifiedToolbar(for window: NSWindow, fullScreen: Bool) {
-            if fullScreen {
-                if window.toolbar?.identifier == Self.unifiedToolbarID {
-                    window.toolbar = nil
+        /// Configures the unified toolbar chrome without ever assigning `window.toolbar`:
+        /// SwiftUI's `AppKitWindowController` owns `window.toolbar` (and KVO-observes it), so setting
+        /// `window.toolbar` directly triggers an uncaught `removeObserver` exception in
+        /// `updateToolbarIfNeeded` whenever any view updates `.toolbar`. Instead, `WebWindowChromeModifier`
+        /// adds or omits the flexible toolbar spacer through SwiftUI based on `onToolbarSuppressionChange`.
+        private func configureWindowToolbarChrome(for window: NSWindow, fullScreen: Bool, synchronousReport: Bool = false) {
+            if !fullScreen {
+                if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
+                if window.toolbar?.showsBaselineSeparator == true {
+                    window.toolbar?.showsBaselineSeparator = false
                 }
-                return
             }
-            if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
-            if window.toolbar == nil {
-                let toolbar = NSToolbar(identifier: Self.unifiedToolbarID)
-                toolbar.displayMode = .iconOnly
-                toolbar.showsBaselineSeparator = false
-                toolbar.allowsUserCustomization = false
-                window.toolbar = toolbar
-            } else if window.toolbar?.showsBaselineSeparator == true {
-                window.toolbar?.showsBaselineSeparator = false
+            reportToolbarSuppression(fullScreen, synchronous: synchronousReport)
+        }
+
+        private func reportToolbarSuppression(_ suppressed: Bool, synchronous: Bool) {
+            guard lastReportedToolbarSuppression != suppressed else { return }
+            lastReportedToolbarSuppression = suppressed
+            if synchronous {
+                onToolbarSuppressionChange?(suppressed)
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onToolbarSuppressionChange?(suppressed)
+                }
             }
         }
 
@@ -647,7 +693,7 @@ private struct WebWindowChrome: NSViewRepresentable {
                     MainActor.assumeIsolated {
                         self?.enteringFullScreen = true
                         if let window {
-                            self?.syncUnifiedToolbar(for: window, fullScreen: true)
+                            self?.configureWindowToolbarChrome(for: window, fullScreen: true, synchronousReport: true)
                         }
                         self?.onFullScreenTransition?(true)
                         self?.reportFullScreen(true)
@@ -659,7 +705,7 @@ private struct WebWindowChrome: NSViewRepresentable {
                         self?.onFullScreenTransition?(false)
                         guard let window else { return }
                         let fullScreen = window.styleMask.contains(.fullScreen)
-                        self?.syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+                        self?.configureWindowToolbarChrome(for: window, fullScreen: fullScreen, synchronousReport: true)
                         self?.reportFullScreen(fullScreen)
                         if !fullScreen {
                             self?.positionTrafficLights(in: window)
@@ -679,7 +725,7 @@ private struct WebWindowChrome: NSViewRepresentable {
                         self?.onFullScreenTransition?(false)
                         guard let window else { return }
                         let fullScreen = window.styleMask.contains(.fullScreen)
-                        self?.syncUnifiedToolbar(for: window, fullScreen: fullScreen)
+                        self?.configureWindowToolbarChrome(for: window, fullScreen: fullScreen, synchronousReport: true)
                         self?.reportFullScreen(fullScreen)
                         self?.positionTrafficLights(in: window)
                         DispatchQueue.main.async { [weak self, weak window] in
@@ -735,6 +781,9 @@ private struct WebWindowChrome: NSViewRepresentable {
         private func positionTrafficLights(in window: NSWindow) {
             guard !window.styleMask.contains(.fullScreen) else { return }
             guard !enteringFullScreen else { return }
+            if window.toolbar?.showsBaselineSeparator == true {
+                window.toolbar?.showsBaselineSeparator = false
+            }
             let buttons = [
                 window.standardWindowButton(.closeButton),
                 window.standardWindowButton(.miniaturizeButton),

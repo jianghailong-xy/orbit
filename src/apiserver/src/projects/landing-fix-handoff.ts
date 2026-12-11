@@ -9,6 +9,7 @@ import {
   candidateHoldingRef,
   candidatePrepareSerialKey,
 } from './landing-candidate';
+import { LIVE_CANDIDATE_STATES } from './in-flight-job-states';
 import { openCandidateLanding } from './landing-session';
 import { LANDING_WORK_SESSION_SELECT, landingWorkSession } from './landing-source-branch';
 import {
@@ -894,15 +895,29 @@ export async function createNextCandidateGenerationAfterStageInTx(
     updatedCommits.push({ taskId: input.fixedTaskId, sha: resolvedFixedSha.toLowerCase(), ref: input.fixedRef });
   }
 
+  const candidateRef = candidateHoldingRef(nextCandidateId);
+  const serialKey = `${codebase.canonicalRepoUrl}#${codebase.upstreamRef}`;
+  const policyRevision = policy?.policyRevision ?? prior.policyRevision;
+
+  // Enforce single-active-candidate invariant (migration 2274): if a newer candidate is already
+  // live on (projectId, serialKey), do not fail the STAGE_TASK settlement with a P2002.
+  const existingActive = await tx.projectLandingCandidate.findFirst({
+    where: {
+      projectId: input.projectId,
+      serialKey,
+      state: { in: [...LIVE_CANDIDATE_STATES] },
+    },
+    select: { id: true },
+  });
+  if (existingActive) {
+    return null;
+  }
+
   const openedLanding = await openCandidateLanding(tx, {
     ownerId: input.ownerId,
     projectId: input.projectId,
     codebaseId: codebase.id,
   });
-
-  const candidateRef = candidateHoldingRef(nextCandidateId);
-  const serialKey = `${codebase.canonicalRepoUrl}#${codebase.upstreamRef}`;
-  const policyRevision = policy?.policyRevision ?? prior.policyRevision;
 
   await tx.projectLandingCandidate.create({
     data: {

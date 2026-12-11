@@ -10,6 +10,7 @@ struct OrbitApp: App {
     static let runnerWindowID = "runner-manager"
 
     @State private var model = AppModel()
+    @State private var launchAtLogin = LaunchAtLoginModel()
     @StateObject private var updater = UpdaterModel()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) private var openWindow
@@ -30,6 +31,7 @@ struct OrbitApp: App {
         WindowGroup(id: Self.mainWindowID) {
             RootView()
                 .environment(model)
+                .environment(launchAtLogin)
                 .environmentObject(updater)
                 // Honor the saved Theme preference (System/Light/Dark) app-wide. Without this the
                 // dynamic color tokens follow the system appearance only, so the picker did nothing.

@@ -288,8 +288,27 @@ test('session folders: owned, unique per workspace, deleted without deleting a s
     const renamed = await owner('PATCH', `/session-folders/${pub(archive)}`, { name: ' Later ' });
     assert.equal(renamed.status, 200, renamed.text);
     assert.equal(renamed.json.name, 'Later');
+    assert.equal(renamed.json.pinnedAt, null);
     assert.equal((await folderRow(archive))?.name, 'Later');
     assert.deepEqual(announced(), [`folder_changed ${ownerId} ${archive}`]);
+
+    // Pin and unpin: writes pinned_at, returned by GET /session-folders, and announces folder_changed.
+    const pinned = await owner('PATCH', `/session-folders/${pub(inbox)}`, { pinned: true });
+    assert.equal(pinned.status, 200, pinned.text);
+    assert.equal(typeof pinned.json.pinnedAt, 'string', 'pinning returns an ISO timestamp');
+    assert.ok((await folderRow(inbox))?.pinned_at, 'pinned_at is stored on the row');
+    assert.deepEqual(announced(), [`folder_changed ${ownerId} ${inbox}`]);
+
+    const afterPin = await owner('GET', '/session-folders');
+    assert.equal(afterPin.status, 200, afterPin.text);
+    const listedInbox = (afterPin.json as unknown as Json[]).find((f) => toUuid(f.id) === inbox);
+    assert.equal(listedInbox?.pinnedAt, pinned.json.pinnedAt);
+
+    const unpinned = await owner('PATCH', `/session-folders/${pub(inbox)}`, { pinned: false });
+    assert.equal(unpinned.status, 200, unpinned.text);
+    assert.equal(unpinned.json.pinnedAt, null);
+    assert.equal((await folderRow(inbox))?.pinned_at, null);
+    assert.deepEqual(announced(), [`folder_changed ${ownerId} ${inbox}`]);
 
     // Refused — and each refusal writes nothing and announces nothing.
     const before = await folderCount();
@@ -301,8 +320,11 @@ test('session folders: owned, unique per workspace, deleted without deleting a s
       ['a deleted workspace', owner('POST', '/session-folders', { workspaceId: pub(gone), name: 'A' }), 403],
       ['another owner\'s workspace', owner('POST', '/session-folders', { workspaceId: pub(theirs), name: 'A' }), 403],
       ['renaming another owner\'s folder', other('PATCH', `/session-folders/${pub(inbox)}`, { name: 'Mine now' }), 404],
+      ['pinning another owner\'s folder', other('PATCH', `/session-folders/${pub(inbox)}`, { pinned: true }), 404],
       ['deleting another owner\'s folder', other('DELETE', `/session-folders/${pub(inbox)}`), 404],
       ['renaming to an empty name', owner('PATCH', `/session-folders/${pub(inbox)}`, { name: ' ' }), 400],
+      ['updating with neither name nor pinned', owner('PATCH', `/session-folders/${pub(inbox)}`, {}), 400],
+      ['updating with a non-boolean pinned', owner('PATCH', `/session-folders/${pub(inbox)}`, { pinned: 'yes' }), 400],
       ['renaming a folder that does not exist', owner('PATCH', `/session-folders/${pub(randomUUID())}`, { name: 'B' }), 404],
     ];
     for (const [what, answer, status] of refusals) {

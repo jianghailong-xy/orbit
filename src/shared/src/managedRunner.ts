@@ -241,6 +241,8 @@ export interface ManagedRunnerStatus {
   /** The runner runs an older build than the current image's. Absent when it runs the current one, when it is
    *  not running (asleep, failed, being provisioned), when the server cannot tell, and from an older server. */
   update?: ManagedRunnerUpdate;
+  /** A newer release held by the account’s Beta updates preference. */
+  betaHeld?: { latest: string };
   actions: ManagedRunnerActions;
 }
 

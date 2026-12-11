@@ -25,6 +25,7 @@ struct ProjectStartedCardView: View {
     var onCancelQueued: (() -> Void)?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.startConfirmation) private var startConfirmation
     @State private var allTasks = false
     @State private var showingRaw = false
 
@@ -70,6 +71,9 @@ struct ProjectStartedCardView: View {
                     Button(ProjectStartedCard.moreInProject(unlisted)) { openURL(url) }
                         .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                 }
+            }
+            if let confirmed = ProjectStarted.confirmedCriteria(for: card, in: startConfirmation) {
+                AcceptanceReceiptFold(confirmed: confirmed)
             }
             Text(ProjectStartedCard.meta(card, ts: ts))
                 .font(.orbitMeta).foregroundStyle(.secondary)
@@ -173,5 +177,18 @@ struct ProjectStartedCardView: View {
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct StartConfirmationKey: EnvironmentKey {
+    static let defaultValue: StartConfirmationContext? = nil
+}
+
+extension EnvironmentValues {
+    /// The project's start confirmation (`ConsoleModel.startConfirmation`), handed down so
+    /// `ProjectStartedCardView` folds `What this confirmed · N criteria` inline.
+    var startConfirmation: StartConfirmationContext? {
+        get { self[StartConfirmationKey.self] }
+        set { self[StartConfirmationKey.self] = newValue }
     }
 }

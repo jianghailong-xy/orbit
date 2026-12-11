@@ -385,6 +385,8 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
   /** Helper: seed a candidate + plan + step + landing session at any state. */
   async function seedCandidate(opts: {
     state: string;
+    projectId?: string;
+    codebaseId?: string;
     policyRevision?: number;
     commitSha?: string;
     treeSha?: string;
@@ -393,9 +395,12 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     requiresOwnerNote?: string | null;
     stepStatus?: string;
     outputMovedAt?: Date | null;
+    startedAt?: Date | null;
     policySessionId?: string | null;
     sourceTaskIds?: string[];
   }) {
+    const targetProjectId = opts.projectId ?? projectId;
+    const targetCodebaseId = opts.codebaseId ?? codebaseId;
     const candidateId = randomUUID();
     const landingId = randomUUID();
     const commitSha = opts.commitSha ?? SHA('c');
@@ -404,8 +409,8 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       data: {
         id: landingId,
         ownerId,
-        projectId,
-        codebaseId,
+        projectId: targetProjectId,
+        codebaseId: targetCodebaseId,
         subject: 'CANDIDATE',
         episode: nextEpisode++,
         sessionId: randomUUID(),
@@ -415,8 +420,8 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     await prisma.projectLandingCandidate.create({
       data: {
         id: candidateId,
-        projectId,
-        codebaseId,
+        projectId: targetProjectId,
+        codebaseId: targetCodebaseId,
         ownerId,
         landingId,
         serialKey,
@@ -463,10 +468,70 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
         spec: { command: 'npm test' },
         status: opts.stepStatus ?? 'PASSED',
         outputMovedAt: opts.outputMovedAt ?? null,
+        startedAt: opts.startedAt ?? null,
       },
     });
     return { candidateId, landingId, planId: plan.id, stepId: step.id, commitSha, treeSha };
   }
+
+  // Secondary project sharing `serialKey` for testing cross-project J1 serialization under 2274.
+  const j1PeerProjectId = randomUUID();
+  const j1PeerCodebaseId = randomUUID();
+  const j1PeerCoordId = randomUUID();
+  await prisma.session.create({
+    data: {
+      id: j1PeerCoordId,
+      ownerId,
+      creatorId: ownerId,
+      workspaceId,
+      assignedRunnerId: runner.id,
+      title: 'P1d J1 Peer Coordinator',
+      prompt: 'Coordinate peer project',
+      provider: AgentProvider.CODEX,
+      engine: AgentProvider.CODEX,
+      model: 'gpt-5-codex',
+      dispatchOrigin: SessionDispatchOrigin.USER,
+      openedBy: 'COORDINATOR',
+    },
+  });
+  await prisma.project.create({
+    data: {
+      id: j1PeerProjectId,
+      ownerId,
+      title: 'P1d J1 Peer Project',
+      status: ProjectStatus.OPEN,
+      coordinatorSessionId: j1PeerCoordId,
+      coordinatorWorkspaceId: workspaceId,
+    },
+  });
+  await prisma.projectCodebase.create({
+    data: {
+      id: j1PeerCodebaseId,
+      projectId: j1PeerProjectId,
+      ownerId,
+      slot: 'primary',
+      canonicalRepoUrl: repoUrl,
+      rootCommitSha: SHA('a'),
+      upstreamRef: 'refs/heads/main',
+      integrationRef: 'refs/heads/main',
+      integrationRefSource: 'EXPLICIT',
+      deliveryMode: 'PLATFORM',
+      refAuthority: 'REMOTE',
+    },
+  });
+  await prisma.projectLandingPolicy.create({
+    data: {
+      projectId: j1PeerProjectId,
+      ownerId,
+      policyText: 'Peer project policy.',
+      authority: 'AUTOMATIC',
+      policyRevision: 1,
+      confirmedAt: new Date(),
+      confirmedByUserId: ownerId,
+      hardGuardrails: [],
+    },
+  });
+  const j1PeerPid62 = uuidToBase62(j1PeerProjectId);
 
   // ── 1. GET /projects/:id/landings (quiet > 15m) & MCP project_landing_get ────────────────────
   await t.test('1. GET /projects/:id/landings computes read-derived quiet/quietSeconds and MCP project_landing_get enforces project session membership', async () => {
@@ -479,25 +544,14 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       commitSha: SHA('3'),
       treeSha: SHA('4'),
     });
-    const cFresh = await seedCandidate({
-      state: 'VERIFYING',
-      stepStatus: 'RUNNING',
-      outputMovedAt: freshAt,
-      commitSha: SHA('5'),
-      treeSha: SHA('6'),
-    });
 
     const ownerRes = await call(server!, 'GET', `/api/projects/${pid62}/landings`, ownerJwt);
     assert.equal(ownerRes.status, 200, ownerRes.text);
     const quietDto = ownerRes.json.candidates.find((c: { id: string }) => c.id === uuidToBase62(cQuiet.candidateId));
-    const freshDto = ownerRes.json.candidates.find((c: { id: string }) => c.id === uuidToBase62(cFresh.candidateId));
-    assert.ok(quietDto && freshDto);
+    assert.ok(quietDto);
     assert.equal(quietDto.quiet, true);
     assert.ok(typeof quietDto.quietSeconds === 'number' && quietDto.quietSeconds >= 1190);
     assert.equal(quietDto.plan.steps[0].quiet, true);
-    assert.equal(freshDto.quiet, false);
-    assert.equal(freshDto.quietSeconds, null);
-    assert.equal(freshDto.plan.steps[0].quiet, false);
 
     // Cross-tenant GET answers 404.
     const crossGet = await call(server!, 'GET', `/api/projects/${pid62}/landings`, otherJwt);
@@ -534,8 +588,24 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     );
     assert.equal(mcpOutsider.status, 403);
 
-    // Clean up verifying candidates so later J1 tests start clean.
     await candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId: cQuiet.candidateId, actingSessionId: undefined, reason: 'cleanup' });
+
+    const cFresh = await seedCandidate({
+      state: 'VERIFYING',
+      stepStatus: 'RUNNING',
+      outputMovedAt: freshAt,
+      commitSha: SHA('5'),
+      treeSha: SHA('6'),
+    });
+    const freshRes = await call(server!, 'GET', `/api/projects/${pid62}/landings`, ownerJwt);
+    assert.equal(freshRes.status, 200, freshRes.text);
+    const freshDto = freshRes.json.candidates.find((c: { id: string }) => c.id === uuidToBase62(cFresh.candidateId));
+    assert.ok(freshDto);
+    assert.equal(freshDto.quiet, false);
+    assert.equal(freshDto.quietSeconds, null);
+    assert.equal(freshDto.plan.steps[0].quiet, false);
+
+    // Clean up verifying candidates so later J1 tests start clean.
     await candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId: cFresh.candidateId, actingSessionId: undefined, reason: 'cleanup' });
   });
 
@@ -655,8 +725,8 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     assert.equal(unpassed.json?.code, 'CANDIDATE_STEPS_NOT_PASSED');
     await prisma.projectLandingPlanStep.update({ where: { id: c.stepId }, data: { status: 'PASSED' } });
 
-    // Non-PASS gateVerdict -> 409 CANDIDATE_GATE_VERDICT_REQUIRED.
-    await prisma.projectLandingCandidate.update({ where: { id: c.candidateId }, data: { gateVerdict: 'NEEDS_OWNER' } });
+    // FAIL gateVerdict -> 409 CANDIDATE_GATE_VERDICT_REQUIRED (NEEDS_OWNER is the owner's call and may be approved).
+    await prisma.projectLandingCandidate.update({ where: { id: c.candidateId }, data: { gateVerdict: 'FAIL' } });
     const badVerdict = await call(
       server!,
       'POST',
@@ -749,9 +819,11 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     assert.ok(queuedJob1, 'LAND_CANDIDATE job must be queued atomically');
     assert.equal(queuedJob1.confirmedAutomatically, false);
 
-    // Concurrent second candidate on the SAME serialKey hits J1 partial unique index -> 409 LANDING_J1_SERIAL_CONFLICT.
+    // Concurrent second candidate on the SAME serialKey across projects hits J1 partial unique index -> 409 LANDING_J1_SERIAL_CONFLICT.
     const cAuto2 = await seedCandidate({
       state: 'JUDGING',
+      projectId: j1PeerProjectId,
+      codebaseId: j1PeerCodebaseId,
       policySessionId: gateSession3,
       commitSha: '1'.repeat(39) + 'a',
       treeSha: '2'.repeat(39) + 'a',
@@ -760,7 +832,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       () =>
         policyGate.recordVerdict({
           ownerId,
-          projectId,
+          projectId: j1PeerProjectId,
           candidateId: cAuto2.candidateId,
           actingSessionId: gateSession3,
           rawVerdict: { verdict: 'PASS', summary: 'Competing landing' },
@@ -786,7 +858,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
 
     // Clean up cAuto1 & cAuto2, restore policyRevision 1.
     await candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId: cAuto1.candidateId, actingSessionId: undefined, reason: 'cleanup' });
-    await candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId: cAuto2.candidateId, actingSessionId: undefined, reason: 'cleanup' });
+    await candidates.cancelCandidateForOwner({ ownerId, projectId: j1PeerProjectId, candidateId: cAuto2.candidateId, actingSessionId: undefined, reason: 'cleanup' });
     await prisma.projectLandingPolicy.update({
       where: { projectId },
       data: { policyRevision: 1, authority: 'ASK_OWNER' },
@@ -795,19 +867,23 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
 
   // ── 4. Protected-branch PULL_REQUEST transport, J1 release, §4.4 J2 exception, M9 receipts, rev 47 wake ──
   await t.test('4. PULL_REQUEST releases J1, settles to FAILED cleanly or to LANDED with §4.4 J2 exception, M9 receipts, DONE derivation, and rev 47 wake', async () => {
-    await prisma.projectLandingPolicy.update({
-      where: { projectId },
-      data: {
-        hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR', name: 'Require PR' }],
-        policyRevision: 1,
-        authority: 'ASK_OWNER',
-        confirmedAt: new Date(),
-      },
-    });
+    for (const pid of [projectId, j1PeerProjectId]) {
+      await prisma.projectLandingPolicy.update({
+        where: { projectId: pid },
+        data: {
+          hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR', name: 'Require PR' }],
+          policyRevision: 1,
+          authority: 'ASK_OWNER',
+          confirmedAt: new Date(),
+        },
+      });
+    }
 
-    // Candidate A: approved by owner via HTTP door -> LANDING -> PULL_REQUEST (releases J1) -> FAILED (CLOSED).
+    // Candidate A on peer project: approved by owner via HTTP door -> LANDING -> PULL_REQUEST (releases J1) -> FAILED (CLOSED).
     const cFail = await seedCandidate({
       state: 'AWAITING_OWNER',
+      projectId: j1PeerProjectId,
+      codebaseId: j1PeerCodebaseId,
       gateVerdict: 'PASS',
       commitSha: '3'.repeat(39) + 'a',
       treeSha: '4'.repeat(39) + 'a',
@@ -815,7 +891,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     const approveFail = await call(
       server!,
       'POST',
-      `/api/projects/${pid62}/landings/${uuidToBase62(cFail.candidateId)}/approve`,
+      `/api/projects/${j1PeerPid62}/landings/${uuidToBase62(cFail.candidateId)}/approve`,
       ownerJwt,
       { candidateTreeSha: cFail.treeSha, policyRevision: 1 },
     );
@@ -1163,5 +1239,348 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       where: { projectId: p2Id, kind: 'LANDED_WITHOUT_CONFIRMATION', state: 'OPEN' },
     });
     assert.equal(items.length, 1, 'PLATFORM project must still raise LANDED_WITHOUT_CONFIRMATION on out-of-band merge_receipt');
+  });
+
+  // ── 6. Phase 1 invariants: single-active-candidate, 2274 partial unique index, full quiet, orphan reaper, HTTP followLineage ──
+  await t.test('6. Phase 1 single-active-candidate, partial unique index 2274, full-lifecycle quiet, orphan session reaper, and followLineage HTTP', async () => {
+    const p6Id = randomUUID();
+    const p6CoordId = randomUUID();
+    const p6RepoUrl = `https://github.com/acme/p1-phase1-${RUN}`;
+    const p6SerialKey = `${p6RepoUrl}#refs/heads/main`;
+    await prisma.session.create({
+      data: {
+        id: p6CoordId,
+        ownerId,
+        creatorId: ownerId,
+        workspaceId,
+        assignedRunnerId: runner.id,
+        title: 'P6 Coordinator',
+        prompt: 'Coordinate phase 1',
+        provider: AgentProvider.CODEX,
+        engine: AgentProvider.CODEX,
+        model: 'gpt-5-codex',
+        dispatchOrigin: SessionDispatchOrigin.USER,
+        openedBy: 'COORDINATOR',
+      },
+    });
+    await prisma.project.create({
+      data: {
+        id: p6Id,
+        ownerId,
+        title: 'Phase 1 Invariants Project',
+        status: ProjectStatus.OPEN,
+        coordinatorSessionId: p6CoordId,
+        coordinatorWorkspaceId: workspaceId,
+      },
+    });
+    const p6Codebase = await prisma.projectCodebase.create({
+      data: {
+        projectId: p6Id,
+        ownerId,
+        slot: 'primary',
+        canonicalRepoUrl: p6RepoUrl,
+        rootCommitSha: SHA('a'),
+        upstreamRef: 'refs/heads/main',
+        integrationRef: 'refs/heads/main',
+        integrationRefSource: 'EXPLICIT',
+        deliveryMode: 'PLATFORM',
+        refAuthority: 'REMOTE',
+      },
+    });
+    const p6TaskId = randomUUID();
+    const p6TaskSha = SHA('b');
+    await prisma.task.create({
+      data: {
+        id: p6TaskId,
+        ownerId,
+        creatorType: CreatorType.USER,
+        creatorId: ownerId,
+        projectId: p6Id,
+        title: 'Phase 1 staged task',
+        acceptanceCriteria: 'Passes',
+        completionCriterion: TaskCompletionCriterion.EXECUTABLE,
+        acceptanceCommand: 'true',
+        acceptanceExpectedExitCode: 0,
+        status: 'DONE',
+        deliveredSha: p6TaskSha,
+        deliveredBaseSha: SHA('a'),
+        deliveredBranch: `orbit/task/${p6TaskId}`,
+      },
+    });
+    await prisma.projectIntegrationJob.create({
+      data: {
+        ownerId,
+        projectId: p6Id,
+        codebaseId: p6Codebase.id,
+        taskId: p6TaskId,
+        kind: 'STAGE_TASK',
+        state: 'LANDED',
+        serialKey: p6SerialKey,
+        targetRef: `refs/heads/orbit/task/${p6TaskId}`,
+        upstreamRef: 'refs/heads/main',
+        sourceRef: `refs/heads/orbit/task/${p6TaskId}`,
+        sourceSha: p6TaskSha,
+        testedTreeSha: SHA('c'),
+        landedTreeSha: SHA('c'),
+        landedSha: p6TaskSha,
+        idempotencyKey: `stage-${p6TaskId}`,
+        generation: 1,
+        finishedAt: new Date(),
+      },
+    });
+    const p6Pid62 = uuidToBase62(p6Id);
+
+    // 6a. Partial unique index project_landing_candidate_active_serial_key is installed.
+    const idxRows = await prisma.$queryRaw<Array<{ indexdef: string }>>`
+      SELECT indexdef
+        FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND indexname = 'project_landing_candidate_active_serial_key'`;
+    assert.equal(idxRows.length, 1, 'partial unique index project_landing_candidate_active_serial_key must exist');
+
+    // 6b. submitCandidate returns projectId and supersedes active pre-landing candidates.
+    const sub1 = await call(server!, 'POST', `/api/projects/${p6Pid62}/landings/candidates`, ownerJwt, {
+      taskIds: [uuidToBase62(p6TaskId)],
+    });
+    assert.equal(sub1.status, 201, sub1.text);
+    assert.equal(sub1.json.projectId, p6Pid62);
+    const c1Uuid = (await prisma.projectLandingCandidate.findFirstOrThrow({
+      where: { projectId: p6Id, state: 'PREPARING' },
+    })).id;
+
+    // Move c1 to AWAITING_OWNER with an active policy session & queued job, then submit c2 -> supersedes c1!
+    await prisma.projectLandingCandidate.update({
+      where: { id: c1Uuid },
+      data: { state: 'AWAITING_OWNER', gateVerdict: 'PASS', gateSummary: 'Ready' },
+    });
+    const sub2 = await call(server!, 'POST', `/api/projects/${p6Pid62}/landings/candidates`, ownerJwt, {
+      taskIds: [uuidToBase62(p6TaskId)],
+    });
+    assert.equal(sub2.status, 201, sub2.text);
+    assert.equal(sub2.json.projectId, p6Pid62);
+    const c1After = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c1Uuid } });
+    assert.equal(c1After.state, 'SUPERSEDED');
+    assert.ok(c1After.settledAt !== null);
+
+    // Direct duplicate active insert on (project_id, serial_key) violates project_landing_candidate_active_serial_key (23505).
+    const c2Row = await prisma.projectLandingCandidate.findFirstOrThrow({
+      where: { projectId: p6Id, state: 'PREPARING' },
+    });
+    const dupLandingId = randomUUID();
+    await prisma.projectLanding.create({
+      data: {
+        id: dupLandingId,
+        ownerId,
+        projectId: p6Id,
+        codebaseId: p6Codebase.id,
+        subject: 'CANDIDATE',
+        episode: 99,
+        sessionId: randomUUID(),
+      },
+    });
+    await ensureLandingSession(db, dupLandingId);
+    await assert.rejects(
+      () =>
+        prisma.projectLandingCandidate.create({
+          data: {
+            id: randomUUID(),
+            ownerId,
+            projectId: p6Id,
+            codebaseId: p6Codebase.id,
+            landingId: dupLandingId,
+            serialKey: p6SerialKey,
+            policyRevision: 1,
+            upstreamRef: 'refs/heads/main',
+            sourceTaskIds: [p6TaskId],
+            sourceCommits: [],
+            state: 'PLANNING',
+          },
+        }),
+      (err: unknown) => JSON.stringify(err).includes('project_landing_candidate_active_serial_key'),
+    );
+
+    // 6c. In LANDING and PULL_REQUEST, submitCandidate refuses 409 CANDIDATE_LANDING_IN_PROGRESS and leaves active candidate untouched.
+    for (const activeState of ['LANDING', 'PULL_REQUEST'] as const) {
+      await prisma.projectLandingCandidate.update({
+        where: { id: c2Row.id },
+        data: { state: activeState },
+      });
+      const refused = await call(server!, 'POST', `/api/projects/${p6Pid62}/landings/candidates`, ownerJwt, {
+        taskIds: [uuidToBase62(p6TaskId)],
+      });
+      assert.equal(refused.status, 409, `${activeState} must refuse submitCandidate`);
+      assert.equal(refused.json.code, 'CANDIDATE_LANDING_IN_PROGRESS');
+    }
+
+    // 6d. Full-lifecycle quiet on GET /projects/:id/landings:
+    // - PREPARING with stale job createdAt > 15m -> quiet: true
+    // - VERIFYING with outputMovedAt === null and old startedAt -> quiet: true
+    // - PLANNING/JUDGING with missing or ended policySessionId -> quiet: true immediately
+    const oldTime = new Date(Date.now() - 25 * 60_000);
+    await prisma.projectLandingCandidate.update({
+      where: { id: c2Row.id },
+      data: { state: 'PREPARING', createdAt: oldTime },
+    });
+    await prisma.projectIntegrationJob.updateMany({
+      where: { landingId: c2Row.landingId, kind: 'PREPARE_CANDIDATE' },
+      data: { createdAt: oldTime },
+    });
+    let landingListRes = await call(server!, 'GET', `/api/projects/${p6Pid62}/landings?state=active`, ownerJwt);
+    assert.equal(landingListRes.status, 200);
+    assert.equal(landingListRes.json.candidates.length, 1);
+    assert.equal(landingListRes.json.candidates[0].quiet, true);
+
+    await prisma.projectLandingCandidate.update({
+      where: { id: c2Row.id },
+      data: { state: 'VERIFYING' },
+    });
+    const vPlan = await prisma.projectLandingPlan.create({
+      data: {
+        candidateId: c2Row.id,
+        ownerId,
+        candidateCommitSha: SHA('1'),
+        candidateTreeSha: SHA('2'),
+        riskLevel: 'LOW',
+        rationale: 'Verify fallback startedAt',
+        staticDiffFindings: [],
+        wikiSourcesUsed: [],
+        explicitlySkipped: [],
+        createdAt: oldTime,
+      },
+    });
+    await prisma.projectLandingPlanStep.create({
+      data: {
+        planId: vPlan.id,
+        candidateId: c2Row.id,
+        ownerId,
+        stageIndex: 0,
+        kind: 'SHELL',
+        name: 'null-moved',
+        why: 'test null outputMovedAt fallback',
+        spec: { command: 'npm test' },
+        status: 'RUNNING',
+        startedAt: oldTime,
+        outputMovedAt: null,
+      },
+    });
+    landingListRes = await call(server!, 'GET', `/api/projects/${p6Pid62}/landings?state=active`, ownerJwt);
+    assert.equal(landingListRes.json.candidates.length, 1);
+    assert.equal(landingListRes.json.candidates[0].quiet, true, 'outputMovedAt === null must fall back to startedAt');
+    assert.equal(landingListRes.json.candidates[0].plan.steps[0].quiet, true);
+
+    // 6e. HTTP followLineage=true resolves Smart Catch-Up child C2 from ancestor C1.
+    await prisma.projectLandingCandidate.update({
+      where: { id: c2Row.id },
+      data: { catchUpFromId: c1Uuid },
+    });
+    const lineageRes = await call(
+      server!,
+      'GET',
+      `/api/projects/${p6Pid62}/landings?candidateId=${uuidToBase62(c1Uuid)}&followLineage=true`,
+      ownerJwt,
+    );
+    assert.equal(lineageRes.status, 200, lineageRes.text);
+    assert.equal(lineageRes.json.candidates[0].id, uuidToBase62(c2Row.id));
+    assert.equal(lineageRes.json.latestInLineage?.id, uuidToBase62(c2Row.id));
+
+    // 6f. reapOrphanedPolicyGateCandidates:
+    // Case A: PLANNING with missing policySessionId past grace -> FAILED (GATE_SESSION_FAILED) + Coordinator INTEGRATION_ERROR item + ProjectLanding settled.
+    const missingPolicySessionId = randomUUID();
+    await prisma.projectLandingCandidate.update({
+      where: { id: c2Row.id },
+      data: { state: 'PLANNING', policySessionId: missingPolicySessionId, createdAt: oldTime },
+    });
+    await prisma.projectLandingPlanStep.updateMany({
+      where: { candidateId: c2Row.id },
+      data: { status: 'PASSED', finishedAt: oldTime },
+    });
+    const prepReapRes = await call(server!, 'GET', `/api/projects/${p6Pid62}/landings?candidateId=${uuidToBase62(c2Row.id)}`, ownerJwt);
+    assert.equal(prepReapRes.json.candidates[0].quiet, true, 'missing policySessionId marks quiet immediately');
+
+    // Within grace window: NOT reaped yet.
+    const beforeGrace = await candidates.reapOrphanedPolicyGateCandidates({
+      now: new Date(oldTime.getTime() + 10_000),
+      missingSessionGraceMs: 60_000,
+    });
+    assert.equal(beforeGrace.reapedCandidateIds.includes(c2Row.id), false);
+
+    // Past grace window: reaped to FAILED (GATE_SESSION_FAILED)!
+    const reapedMissing = await candidates.reapOrphanedPolicyGateCandidates({
+      now: new Date(Date.now() + 120_000),
+      missingSessionGraceMs: 60_000,
+    });
+    assert.ok(reapedMissing.reapedCandidateIds.includes(c2Row.id));
+    assert.ok(reapedMissing.openItemIds.length >= 1);
+
+    const c2Reaped = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c2Row.id } });
+    assert.equal(c2Reaped.state, 'FAILED');
+    assert.equal(c2Reaped.failureCode, 'GATE_SESSION_FAILED');
+    const c2Landing = await prisma.projectLanding.findUniqueOrThrow({ where: { id: c2Row.landingId } });
+    assert.equal(c2Landing.settledAs, 'CANCELLED');
+    const openErrItem = await prisma.projectOpenItem.findFirst({
+      where: { projectId: p6Id, kind: 'INTEGRATION_ERROR', state: 'OPEN' },
+    });
+    assert.ok(openErrItem, 'orphan reaper must open INTEGRATION_ERROR item');
+    assert.equal(openErrItem.assignee, 'COORDINATOR');
+
+    // Case B: JUDGING with ended session past endedSessionGraceMs -> FAILED (GATE_SESSION_FAILED); active session ignored.
+    const endedGateSessId = randomUUID();
+    await prisma.session.create({
+      data: {
+        id: endedGateSessId,
+        ownerId,
+        creatorId: ownerId,
+        workspaceId,
+        assignedRunnerId: runner.id,
+        title: 'Ended Policy Gate Session',
+        prompt: 'Judge',
+        provider: AgentProvider.CODEX,
+        engine: AgentProvider.CODEX,
+        model: 'gpt-5-codex',
+        dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
+        openedBy: 'POLICY_GATE',
+        finishedAt: oldTime,
+        endReason: 'natural',
+      },
+    });
+    const j3LandingId = randomUUID();
+    await prisma.projectLanding.create({
+      data: {
+        id: j3LandingId,
+        ownerId,
+        projectId: p6Id,
+        codebaseId: p6Codebase.id,
+        subject: 'CANDIDATE',
+        episode: 100,
+        sessionId: randomUUID(),
+      },
+    });
+    await ensureLandingSession(db, j3LandingId);
+    const j3Id = randomUUID();
+    await prisma.projectLandingCandidate.create({
+      data: {
+        id: j3Id,
+        ownerId,
+        projectId: p6Id,
+        codebaseId: p6Codebase.id,
+        landingId: j3LandingId,
+        serialKey: p6SerialKey,
+        policyRevision: 1,
+        upstreamRef: 'refs/heads/main',
+        sourceTaskIds: [p6TaskId],
+        sourceCommits: [],
+        state: 'JUDGING',
+        policySessionId: endedGateSessId,
+        createdAt: oldTime,
+      },
+    });
+    const reapedEnded = await candidates.reapOrphanedPolicyGateCandidates({
+      now: new Date(oldTime.getTime() + 60_000),
+      endedSessionGraceMs: 30_000,
+    });
+    assert.ok(reapedEnded.reapedCandidateIds.includes(j3Id));
+    const j3After = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: j3Id } });
+    assert.equal(j3After.state, 'FAILED');
+    assert.equal(j3After.failureCode, 'GATE_SESSION_FAILED');
   });
 });

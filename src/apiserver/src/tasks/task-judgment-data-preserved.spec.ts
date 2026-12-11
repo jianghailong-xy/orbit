@@ -3953,7 +3953,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2273 adds the nullable `managed_runner.volume_initialized_at` TIMESTAMPTZ(3) column only
       // (catalog-only, IF NOT EXISTS). No row is written, and no preserved relation, trigger,
       // function, or DONE fence is named. Renumbered from 2267 above origin/main's 2267-2272.
-      '2273_managed_runner_volume_initialized_at'],
+      '2273_managed_runner_volume_initialized_at',
+      // 2274 settles orphaned PLANNING / duplicate active rows in `project_landing_candidate` (plus
+      // their unsettled `project_landing`, `QUEUED` `project_integration_job`, and `project_landing_plan_step`
+      // rows) and installs partial unique index `project_landing_candidate_active_serial_key` on
+      // `(project_id, serial_key)` for non-terminal states. No task, preserved relation, trigger,
+      // function, or DONE fence is named or written.
+      '2274_landing_candidate_single_active'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

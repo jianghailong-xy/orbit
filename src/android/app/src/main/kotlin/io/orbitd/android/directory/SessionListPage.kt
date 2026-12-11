@@ -232,27 +232,36 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
         count = count,
         needsYou = sessions.folderNeedsYouCount(),
         running = !runnerOffline && sessions.any { it.isRunning() || it.isRunningJob(watching[watchKey(it.id)]) },
-    ), onOpen, onOptions)
+    ), onOpen, onOptions, isPinned = folder.isPinned)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null) {
+internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null, isPinned: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val (count, waiting, running) = summary
-    val words = when {
+    val statusWords = when {
         waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}"
         running -> SessionListCopy.FOLDER_RUNNING
         else -> SessionListCopy.folderSessions(count)
     }
+    val words = if (isPinned) "Pinned. $statusWords" else statusWords
     val openFolder = if (onOptions == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
         else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Options for $name",
             onLongClick = onOptions, onClick = onOpen)
-    Row(Modifier.fillMaxWidth()
+    Row(Modifier.fillMaxWidth().heightIn(min = 74.dp)
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
-        .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(painterResource(R.drawable.ic_folder), null,
-            Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        .padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_folder), null,
+                Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            if (isPinned) {
+                Box(Modifier.align(Alignment.TopEnd).size(12.dp).background(SwipePalette.indigo(), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(7.dp), tint = androidx.compose.ui.graphics.Color.White)
+                }
+            }
+        }
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         when {
             waiting > 0 -> NeedsYouCount(waiting)
@@ -351,7 +360,12 @@ internal fun BottomSearch(list: LazyListState, query: String, onQuery: (String) 
 
 /** A folder page's own end of [SessionOptionsMenu] (iOS `SessionFolderPage.folderMenu`, docs/mocks/ios-folder-page-scope option A):
  * Rename… and Delete Folder… where the list has New Folder… and Settings. */
-internal class FolderMenu(val onRename: () -> Unit, val onDelete: () -> Unit)
+internal class FolderMenu(
+    val onRename: () -> Unit,
+    val onDelete: () -> Unit,
+    val isPinned: Boolean = false,
+    val onTogglePin: (() -> Unit)? = null,
+)
 
 /** iOS `sessionOptionsMenu`, the bar's ≡ on a phone: the scope, the tag filter and grouping when the account has tags, a new folder (not
  * in Trash, where no folder row is drawn) and the workspace's settings. The filled glyph keeps an active tag filter, or a view other
@@ -405,6 +419,13 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
                     OrbitMenuDivider()
                 }
                 if (folder != null) {
+                    folder.onTogglePin?.let { toggle ->
+                        OrbitMenuItem(
+                            if (folder.isPinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+                            icon = if (folder.isPinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
+                            onClick = { toggle(); open = false },
+                        )
+                    }
                     OrbitMenuItem(SessionListCopy.FOLDER_RENAME, icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
                     OrbitMenuItem(SessionListCopy.FOLDER_DELETE, icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
                 } else {

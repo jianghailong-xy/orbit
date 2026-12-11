@@ -527,8 +527,11 @@ test('the link Welcome: each session\'s durable seq and lease, and the release t
     const pointer = loadRunnerReleasePolicy(RUNNER_RELEASE_POLICY_FILE);
     assert.ok('policy' in pointer);
     const assignment = assignRunnerRelease(runnerId, { latest: LATEST, previous: PREVIOUS }, pointer.policy);
-    assert.deepEqual(expected, assignment && { version: assignment.version, rollback: assignment.rollback },
-      'the release runner-release.json assigns this runner');
+    assert.deepEqual(
+      expected,
+      assignment && assignment.version !== null ? { version: assignment.version, rollback: assignment.rollback } : null,
+      'the release runner-release.json assigns this runner',
+    );
 
     const answer = await welcome([mine]);
     assert.deepEqual(stateOf(answer), [[mine, 0, true]]);

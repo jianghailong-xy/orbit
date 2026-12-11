@@ -48,6 +48,10 @@ public enum ControlEventType: String, Codable, Sendable {
     /// stream that declared `?hints=list_changed` (`URLSessionControlStream`): a hint to make one
     /// conditional delta read, never a change in itself.
     case sessionsListChanged = "sessions.list_changed"
+    /// One of the account's owner requests was filed, answered, declined, withdrawn or expired
+    /// (docs/realtime-control-plane-stream.md §4.9). USER-scoped; `data` carries the pending set's
+    /// version (`ControlListChanged`). Sent only to a stream that declared `?hints=owner_requests`.
+    case ownerRequestsChanged = "owner_requests.changed"
     /// The server started, kept or stopped skipping a failing translator (circuit breaker, board
     /// docs/ux/translation-failure-policy.html frame 6). USER-scoped: a nudge to re-read `GET /users/me`
     /// for `translationUnavailableUntil`. Not sent when the skip simply runs out: the client times that.

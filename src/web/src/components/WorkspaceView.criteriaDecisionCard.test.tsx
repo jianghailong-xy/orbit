@@ -218,6 +218,9 @@ beforeEach(() => {
     if (path === `/projects/${PROJECT_PUBLIC}/open-items`) {
       return reply({ needsYou: [], withCoordinator: [] });
     }
+    if (path === `/projects/${PROJECT_PUBLIC}/landings?state=active`) {
+      return reply({ projectId: PROJECT_PUBLIC, landingPolicy: null, candidates: [] });
+    }
     // Nothing is waiting to be merged into main either: the promotion card reads this door
     // wherever a conversation coordinates a project, and null is the ordinary answer —
     // no candidate, no card (contract §3.6).
@@ -266,8 +269,6 @@ beforeEach(() => {
     if (path.startsWith('/tasks')) return reply({ items: [], total: 0, counts: {} });
     if (path === '/auth/capabilities') return reply({ managedRunners: { enabled: false }, documents: { enabled: true } });
     if (path === '/providers' || path === '/providers/pools' || path === '/providers/shared-pools' || path === '/session-tags' || path === '/session-folders' || path === '/task-lists' || path === '/runners' || path === '/watches' || path === '/watches?state=ACTIVE' || path === '/watches?state=PAUSED' || path === '/watches?needsAttention=true' || path === '/watches?following=true') return reply([]);
-    // The session list's Needs you row reads the terminals asking to be approved: none here.
-    if (path === '/terminals/requests') return reply({ requests: [] });
     if (path.startsWith('/owner-requests')) return reply({ requests: [] });
     // The managed-runner gate reads what the server offers: none here.
     if (path === '/auth/capabilities') return reply({ managedRunners: { enabled: false } });

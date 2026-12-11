@@ -1374,7 +1374,6 @@ struct NavigationDrawer: View {
                         Image(systemName: machine.isManaged ? "cloud" : "folder.badge.plus")
                             .frame(width: 24)
                         Text(MachineSetupCopy.setupTitle(machine: machine.name))
-                            .fontWeight(machine.isManaged ? .semibold : nil)
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }

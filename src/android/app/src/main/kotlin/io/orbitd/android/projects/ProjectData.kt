@@ -38,8 +38,12 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         return Wire.json.decodeFromJsonElement(ProjectLandingPolicy.serializer(), json)
     }
     /** Observe landing candidates for a project (`GET /projects/:id/landings`). */
-    suspend fun landings(id: String, candidateId: String? = null, state: String? = null): ProjectLandingsResponse {
-        val query = listOfNotNull(candidateId?.let { "candidateId" to it }, state?.let { "state" to it })
+    suspend fun landings(id: String, candidateId: String? = null, state: String? = null, followLineage: Boolean = false): ProjectLandingsResponse {
+        val query = listOfNotNull(
+            candidateId?.let { "candidateId" to it },
+            state?.let { "state" to it },
+            if (followLineage) "followLineage" to "true" else null,
+        )
         return Wire.decode(auth.request(handle, ApiRequest(listOf("projects", id, "landings"), query = query)).body, ProjectLandingsResponse.serializer())
     }
     /** Owner interactive approval of an `AWAITING_OWNER` landing candidate with strict CAS (`POST /projects/:id/landings/:candidateId/approve`). */

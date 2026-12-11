@@ -336,6 +336,7 @@ export interface ExceptionCardPointer {
     & {
       assignee?: string;
       kind?: string;
+      landingCandidateId?: string | null;
       requiredAction?: string;
       escalatedAt?: string | null;
       waitingSince?: string | null;
@@ -358,12 +359,17 @@ export const ESCALATED_TO_YOU_LABEL = 'Escalated to you';
 
 export function exceptionPointer(
   row: Pick<ProjectOpenItemRow, 'title' | 'assigneeReason'> & {
+    kind?: string;
+    landingCandidateId?: string | null;
     need?: string | null;
     requiredAction?: string;
   },
   need?: string | null,
 ): string {
-  const label = need ?? row.need ?? row.requiredAction ?? row.title;
+  const isAwaitingCandidate = row.kind === 'PROMOTION_APPROVAL' && Boolean(row.landingCandidateId);
+  const label = isAwaitingCandidate
+    ? (need ?? row.need ?? row.title ?? row.requiredAction ?? '')
+    : (need ?? row.need ?? row.requiredAction ?? row.title);
   return row.assigneeReason === 'DEFAULT' ? label : `${ESCALATED_TO_YOU_LABEL} · ${label}`;
 }
 
@@ -427,13 +433,15 @@ export function revealOpenItemCard(
   return revealCard(card, 'center', true, behavior);
 }
 
-/** Reveal an owner item, including the fuse pause's intentionally prefixed card id. */
+/** Reveal an owner item, including the fuse pause's intentionally prefixed card id and
+ *  Agent-First Landing `AWAITING_OWNER` candidate cards (`[data-owner-item-id]`). */
 export function revealOwnerItemCard(itemId: string, scope: ParentNode = document): boolean {
   return revealCard(findOwnerItemCard(itemId, scope));
 }
 function findOwnerItemCard(itemId: string, scope: ParentNode = document): HTMLElement | null {
   return scope.querySelector<HTMLElement>(`#fuse-${itemId}`)
-    ?? scope.querySelector<HTMLElement>(`[data-open-item="${itemId}"]`);
+    ?? scope.querySelector<HTMLElement>(`[data-open-item="${itemId}"]`)
+    ?? scope.querySelector<HTMLElement>(`[data-owner-item-id="${itemId}"]`);
 }
 
 /** A transcript pauses following its tail before a pinned bar opens one of its previews. */
@@ -592,11 +600,9 @@ export function cardSide(card: HTMLElement | null): CardSide | null {
   const view = scroller.getBoundingClientRect();
   if (view.height <= 0) return null;
   const box = card.getBoundingClientRect();
-  const topInset = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
-  const viewTop = view.top + topInset;
-  const shown = Math.min(box.bottom, view.bottom) - Math.max(box.top, viewTop);
+  const shown = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
   if (shown >= Math.min(ON_SCREEN_MIN_PX, box.height / 2)) return 'here';
-  return box.top < viewTop ? 'above' : 'below';
+  return box.top < view.top ? 'above' : 'below';
 }
 
 /** `cardSide` of the card `locate` finds, kept current as the reader scrolls and the page moves. */
@@ -750,17 +756,19 @@ function exceptionAge(row: ExceptionCardPointer, deriveFromAnchor = false): numb
   return Number.isFinite(at) ? Math.max(0, Math.floor((Date.now() - at) / 1000)) : null;
 }
 
-/** The needsYou prop is the open-items read, not the whole owner-items list: questions and merge
- * approvals have cards of their own (questions come in as `questions`), and an item without a placement stamp cannot be reached by
- * this strip. Keep the filter here as well as in the host so a direct caller cannot promise a
- * pointer to a card it did not draw. */
+/** The needsYou prop is the open-items read, not the whole owner-items list: questions and legacy
+ *  merge approvals have cards of their own (questions come in as `questions`), whereas synthesized
+ *  Agent-First `AWAITING_OWNER` landing candidates (`landingCandidateId != null`) point to
+ *  `[data-owner-item-id="<candidate.id>"]` in the conversation. An item without a placement stamp
+ *  cannot be reached by this strip. Keep the filter here as well as in the host so a direct caller
+ *  cannot promise a pointer to a card it did not draw. */
 function drawableOwnerExceptions(
   rows: ReadonlyArray<ExceptionCardPointer>,
 ): ExceptionCardPointer[] {
   return rows.filter(({ row }) => (
     row.assignee == null || row.assignee === 'OWNER'
   ) && row.kind !== 'COORDINATOR_QUESTION'
-    && row.kind !== 'PROMOTION_APPROVAL'
+    && (row.kind !== 'PROMOTION_APPROVAL' || Boolean(row.landingCandidateId))
     && Number.isFinite(Date.parse(row.escalatedAt ?? row.waitingSince ?? '')));
 }
 

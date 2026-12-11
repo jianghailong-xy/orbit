@@ -2,8 +2,11 @@
 // Session readings come from the same functions the ordinary rows use.
 import {
   INTEGRATION_CLAIM_STALE_MS,
+  PROJECT_LANDING_CANDIDATE_TERMINAL_STATES,
   type CoordinatorLeadKind,
+  type OwnerItemKind,
   type ProjectListIntegration,
+  type ProjectListOwnerItem,
   type ProjectSidebarTaskCounts,
   type ProjectStartSettings,
   type SessionProjectMembership,
@@ -218,84 +221,6 @@ export function landingSilentWord(minutes: number | null): string {
   return minutes === null ? 'no report yet' : `no report for ${minutes}m`;
 }
 
-/**
- * The derived landing label a source work session carries at its bottom (owner 2026-10-19, board v4
- * 06 e): what the platform did with the work this conversation produced — `Landing · checking ›`,
- * `On project/x ✓ ›`, `Landing · checks failed ›`. The words are the integration line's, never the
- * session-merge vocabulary (a code session's own merge bar says something else), and the label opens
- * the landing session the generation belongs to.
- */
-export const SESSION_SOURCE_LANDING_COPY = {
-  LANDING: 'Landing',
-  ON: 'On',
-  NOTHING_TO_LAND: 'Nothing to land',
-  CHECKS_FAILED: 'checks failed',
-  CONFLICT: 'conflict',
-  ERROR: 'error',
-  QUEUED: 'queued',
-  RUNNING: 'running',
-} as const;
-
-export interface SourceLandingLabel {
-  text: string;
-  /** Blue while it moves, green once it landed, red where it stopped — the same three inks the
-   *  project page's landing rows wear. */
-  tone: 'run' | 'landed' | 'failed' | 'quiet';
-}
-
-/**
- * The label for a session's `sourceLanding` (§2.9 LS1's derived field), or null when this
- * conversation produced no landing work. A settled subject says where the work went; an open one
- * says what the platform is doing — the attempt's own step where the server names it (`checking`,
- * `rebasing`), else its state.
- */
-export function sourceLandingLabel(
-  landing: {
-    subject: 'TASK' | 'PROMOTION';
-    state: string;
-    phase?: string | null;
-    settledAs: string | null;
-    targetRef: string;
-  } | null | undefined,
-  main: string = DEFAULT_MAIN_BRANCH,
-): SourceLandingLabel | null {
-  if (!landing) return null;
-  const branch = branchOf(landing.targetRef) || branchOf(main);
-  switch (landing.settledAs) {
-    case 'LANDED':
-    case 'ALREADY_LANDED':
-      return { text: `${SESSION_SOURCE_LANDING_COPY.ON} ${branch} ✓`, tone: 'landed' };
-    case 'MERGED':
-      return { text: `${SESSION_SOURCE_LANDING_COPY.ON} ${mainBranchName(main)} ✓`, tone: 'landed' };
-    case 'NOTHING_TO_LAND':
-      return { text: SESSION_SOURCE_LANDING_COPY.NOTHING_TO_LAND, tone: 'quiet' };
-    case 'HANDLED':
-    case 'DECLINED':
-    case 'CANCELLED':
-    case 'DELETED':
-      return { text: `${SESSION_SOURCE_LANDING_COPY.LANDING} · ${landing.settledAs.toLowerCase()}`, tone: 'quiet' };
-    default:
-      break;
-  }
-  const stopped = landing.state === 'CHECK_FAILED'
-    ? SESSION_SOURCE_LANDING_COPY.CHECKS_FAILED
-    : landing.state === 'CONFLICT' ? SESSION_SOURCE_LANDING_COPY.CONFLICT
-      : landing.state === 'ERROR' ? SESSION_SOURCE_LANDING_COPY.ERROR
-        : null;
-  if (stopped) return { text: `${SESSION_SOURCE_LANDING_COPY.LANDING} · ${stopped}`, tone: 'failed' };
-  const step = landing.state === 'RUNNING'
-    ? (landing.phase ? jobPhases(main)[landing.phase as keyof typeof JOB_PHASES] : null)
-      ?? SESSION_SOURCE_LANDING_COPY.RUNNING
-    : landing.state === 'QUEUED' ? SESSION_SOURCE_LANDING_COPY.QUEUED
-      : landing.state.toLowerCase();
-  return { text: `${SESSION_SOURCE_LANDING_COPY.LANDING} · ${step}`, tone: 'run' };
-}
-
-/** `refs/heads/project/x` as a branch is spoken of. */
-function branchOf(ref: string | null | undefined): string {
-  return (ref ?? '').replace(/^refs\/heads\//, '');
-}
-
 /** §7.2 V6 in the row's own scale: the server judged the claim timed out — "timed out · no report
  *  for 23m", in amber words and with no needs-you dot, because a stopped landing is a fact, not a
  *  question. OrbitKit: `SessionProjectCopy.landingTimedOut`. */
@@ -314,11 +239,98 @@ export const SESSION_PROJECT_NO_WORD = 'no word from runner';
  *  silent job a timed-out one, because a timeout is the job's own verdict and lives in the server's
  *  `blockingReason` (`LandTaskStatus` prints it as it is). OrbitKit's `SessionProjectCopy.landingLine`
  *  is this line's other half. A merge and a sync name `main`, the project's main branch. */
+const TERMINAL_CANDIDATE_STATES: ReadonlySet<string> = new Set(PROJECT_LANDING_CANDIDATE_TERMINAL_STATES);
+
+/** Summary-level owner-item words for project rows that have open owner items (e.g. an
+ *  `AWAITING_OWNER` landing candidate) without an open Coordinator session carrying them. */
+function summaryOwnerItemLine(
+  items: readonly ProjectListOwnerItem[],
+  main: string,
+  fusePaused: boolean,
+): SessionProjectLine | null {
+  const candidates = items.filter((item) => item.count !== 0 && !(fusePaused && item.kind === 'FUSE_PAUSED'));
+  if (candidates.length === 0) return null;
+  let lead = candidates[0]!;
+  let leadAt = Date.parse(lead.oldestWaitingSince);
+  if (Number.isNaN(leadAt)) leadAt = Number.MAX_SAFE_INTEGER;
+  for (let i = 1; i < candidates.length; i += 1) {
+    const item = candidates[i]!;
+    const at = Date.parse(item.oldestWaitingSince);
+    const key = Number.isNaN(at) ? Number.MAX_SAFE_INTEGER : at;
+    if (key < leadAt) {
+      lead = item;
+      leadAt = key;
+    }
+  }
+  const words: Record<OwnerItemKind, string> = {
+    PROMOTION_APPROVAL: `Approve merge to ${main}`,
+    COORDINATOR_QUESTION: 'Question from coordinator',
+    ESCALATED: 'Escalated to you',
+    FUSE_PAUSED: 'Paused',
+    LANDED_WITHOUT_CONFIRMATION: 'Landed without your confirmation',
+  };
+  return { text: words[lead.kind] ?? 'Waiting for approval', tone: 'approval' };
+}
+
 export function sessionProjectLandingLine(
   integration: ProjectListIntegration | null | undefined,
   now: number,
   main: string = DEFAULT_MAIN_BRANCH,
 ): SessionProjectLine | null {
+  const candidate = integration?.activeCandidate;
+  if (candidate && !TERMINAL_CANDIDATE_STATES.has(candidate.state)) {
+    // AWAITING_OWNER is surfaced via attention.ownerItems approval line (amber dot, no spinner).
+    if (candidate.state === 'AWAITING_OWNER') return null;
+    if (candidate.quiet) {
+      const quietSeconds = candidate.quietSeconds;
+      const minutes = quietSeconds != null && Number.isFinite(quietSeconds)
+        ? Math.max(1, Math.floor(quietSeconds / 60))
+        : Math.max(1, Math.floor((now - Date.parse(candidate.startedAt)) / 60_000) || 1);
+      return { text: `Merge check · no progress for ${minutes}m`, tone: 'warning' };
+    }
+    const branch = mainBranchName(candidate.upstreamRef || main);
+    const elapsed = elapsedLabel(candidate.startedAt, now);
+    const inFlightQueued = integration?.inFlight?.state === 'QUEUED';
+    switch (candidate.state) {
+      case 'PREPARING':
+        return {
+          text: ['Merge check', 'preparing', elapsed].filter(Boolean).join(' · '),
+          tone: inFlightQueued ? 'queued' : 'running',
+        };
+      case 'PLANNING':
+        return {
+          text: ['Merge check', 'planning', elapsed].filter(Boolean).join(' · '),
+          tone: 'running',
+        };
+      case 'VERIFYING': {
+        const progress = candidate.stepProgress && candidate.stepProgress.total > 0
+          ? `verifying (${candidate.stepProgress.completed}/${candidate.stepProgress.total})`
+          : 'verifying';
+        return {
+          text: ['Merge check', progress, elapsed].filter(Boolean).join(' · '),
+          tone: 'running',
+        };
+      }
+      case 'JUDGING':
+        return {
+          text: ['Merge check', 'reviewing results', elapsed].filter(Boolean).join(' · '),
+          tone: 'running',
+        };
+      case 'LANDING':
+        return {
+          text: [`Merge to ${branch}`, 'landing', elapsed].filter(Boolean).join(' · '),
+          tone: inFlightQueued ? 'queued' : 'running',
+        };
+      case 'PULL_REQUEST': {
+        const prNumber = integration?.inFlight?.pullRequest?.number;
+        const prLabel = prNumber != null ? `awaiting PR #${prNumber}` : 'awaiting PR';
+        return {
+          text: [`Merge to ${branch}`, prLabel, elapsed].filter(Boolean).join(' · '),
+          tone: 'queued',
+        };
+      }
+    }
+  }
   const count = integration?.activeJobCount ?? 0;
   const job = integration?.inFlight;
   if (!job) return count > 0 ? { text: `Landing · ${count} ${count === 1 ? 'job' : 'jobs'}`, tone: 'queued' } : null;
@@ -601,8 +613,12 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     : summary?.pausedAt
       ? { text: runningNow > 0 ? SESSION_PROJECT_COPY.pausedRuns(runningNow) : SESSION_PROJECT_COPY.pausedAgo(elapsedLabel(summary.pausedAt, now)), tone: 'paused', glyph: 'pause' }
       : null;
-  const landing = sessionProjectLandingLine(
-    summary?.integration, opts.now ?? Date.now(), mainBranchName(summary?.mainBranch));
+  const main = mainBranchName(summary?.mainBranch);
+  const summaryOwnerItems = (summary?.status === undefined || summary.status === 'OPEN')
+    ? (summary?.attention?.ownerItems ?? []).filter((item) => item.count !== 0)
+    : [];
+  const summaryOwnerLine = summaryOwnerItemLine(summaryOwnerItems, main, Boolean(fuse?.paused));
+  const landing = sessionProjectLandingLine(summary?.integration, opts.now ?? Date.now(), main);
   let line: SessionProjectLine;
   let target: SessionProjectRow<T>['target'];
   if (coordinatorLine?.tone === 'approval') {
@@ -612,6 +628,9 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     const lead = waiting[0];
     line = { text: SESSION_PROJECT_COPY.waitingSession(lines.get(lead.id)!.text, lead.title ?? ''), tone: 'approval' };
     target = { kind: 'session', id: lead.id };
+  } else if (summaryOwnerLine) {
+    line = summaryOwnerLine;
+    target = coordinator ? { kind: 'session', id: coordinator.id } : { kind: 'project', id: projectId };
   } else if (pausedLine) {
     line = pausedLine;
     target = coordinator ? { kind: 'session', id: coordinator.id } : { kind: 'project', id: projectId };
@@ -648,6 +667,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     : null;
   const motions = opts.runnerOffline ? [] : members.map(opts.motion);
   const needsYou = members.some((session) => lines.get(session.id)?.tone === 'approval')
+    || summaryOwnerItems.length > 0
     || coordinatorDown === 'failed'
     || coordinatorEnded;
   // A member with a background job in flight runs here too (the server's `jobs`, an older server's breathing row).

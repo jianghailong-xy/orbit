@@ -15,6 +15,7 @@ import {
   moveTargetFooter,
   moveTargetRows,
   movedToFolderToast,
+  orderedFolders,
   placedByOwnFiling,
   sessionFolderListing,
   sessionsInFolder,
@@ -22,7 +23,12 @@ import {
 
 type Row = { id: string; folderId?: string | null; needsYou?: boolean; motion?: 'spinner' | 'pulse' | null };
 
-const folder = (id: string, name: string): SessionFolder => ({ id, workspaceId: 'w1', name });
+const folder = (id: string, name: string, pinnedAt: string | null = null): SessionFolder => ({
+  id,
+  workspaceId: 'w1',
+  name,
+  pinnedAt,
+});
 const readings = {
   needsYou: (s: Row) => !!s.needsYou,
   motion: (s: Row) => s.motion ?? null,
@@ -75,6 +81,18 @@ describe('foldersByName', () => {
       folder('a', 'bugs'),
     ]);
     expect(sorted.map((f) => f.id)).toEqual(['a', 'z', 'b', 'c']);
+  });
+});
+
+describe('orderedFolders', () => {
+  it('floats pinned folders above unpinned folders, each group sorted by name', () => {
+    const sorted = orderedFolders([
+      folder('a', 'Alpha'),
+      folder('w', 'Wiki', '2026-12-11T08:00:00Z'),
+      folder('b', 'Beta'),
+      folder('i', 'iOS', '2026-12-10T08:00:00Z'),
+    ]);
+    expect(sorted.map((f) => f.name)).toEqual(['iOS', 'Wiki', 'Alpha', 'Beta']);
   });
 });
 

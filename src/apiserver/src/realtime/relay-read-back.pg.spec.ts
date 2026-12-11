@@ -64,14 +64,23 @@ const fs = require('node:fs');
 const pg = require(require.resolve('pg', { paths: [process.cwd()] }));
 const plan = JSON.parse(process.env.RELAY_READ_BACK_FAULTS);
 const journal = process.env.RELAY_READ_BACK_JOURNAL;
+const ready = process.env.RELAY_READ_BACK_READY;
 const RANGE = '"run_event"."seq" >= $2 AND "public"."run_event"."seq" <= $3 AND "public"."run_event"."type" NOT IN (';
 const ONE = '"run_event"."seq" = $2) AND 1=1) LIMIT';
+const REPLAY = 'turn_id AS "turnId"';
 const reads = new Map();
 const query = pg.Pool.prototype.query;
 pg.Pool.prototype.query = function (config, ...rest) {
   const text = config && typeof config === 'object' ? config.text : config;
   const values = config && typeof config === 'object' ? config.values : rest[0];
   const sessionId = Array.isArray(values) ? values[0] : undefined;
+  if (typeof text === 'string' && text.includes(REPLAY) && Object.prototype.hasOwnProperty.call(plan, sessionId)) {
+    const out = query.call(this, config, ...rest);
+    if (out && typeof out.finally === 'function') {
+      out.finally(() => fs.appendFileSync(ready, sessionId + '\\n'));
+    }
+    return out;
+  }
   const readBack = typeof text === 'string' && (text.includes(RANGE) || text.includes(ONE));
   if (!readBack || !Object.prototype.hasOwnProperty.call(plan, sessionId)) return query.call(this, config, ...rest);
   const read = (reads.get(sessionId) || 0) + 1;
@@ -163,6 +172,8 @@ test('a batch another apiserver stored reaches the streams on this one in seq or
   writeFileSync(preload, FAULT_PRELOAD);
   const journalPath = path.join(dir, 'journal.jsonl');
   writeFileSync(journalPath, '');
+  const readyPath = path.join(dir, 'ready.txt');
+  writeFileSync(readyPath, '');
   const servers: Apiserver[] = [];
   const streams: Stream[] = [];
   // What PostgreSQL delivers on the channel the apiservers announce stored batches on, as the holder hears it.
@@ -238,6 +249,8 @@ test('a batch another apiserver stored reaches the streams on this one in seq or
   );
   const journal = (sessionId: string): Journaled[] => readFileSync(journalPath, 'utf8').split('\n').filter(Boolean)
     .map((line) => JSON.parse(line) as Journaled).filter((read) => read.sessionId === sessionId);
+  const replays = (sessionId: string): number => readFileSync(readyPath, 'utf8').split('\n')
+    .filter((id) => id === sessionId).length;
   /** The holder's lines about reading back this session's events, as `LEVEL text`. */
   const readBackLines = (server: Apiserver, sessionId: string): string[] => server.output().split('\n')
     .map((line) => /\s(LOG|WARN|ERROR) \[Realtime\] (session \S+: .*read(?:ing)? back.*)$/.exec(line))
@@ -255,14 +268,23 @@ test('a batch another apiserver stored reaches the streams on this one in seq or
       [always]: { fails: -1 },
     }),
     RELAY_READ_BACK_JOURNAL: journalPath,
+    RELAY_READ_BACK_READY: readyPath,
   });
   servers.push(holder);
   const signedIn = await call(holder, 'POST', '/api/auth/login', undefined, owner);
   assert.equal(signedIn.status, 201, `the owner signs in: ${signedIn.text}`);
   const token = signedIn.json.accessToken as string;
   const watch = async (server: Apiserver, route: string) => {
+    const match = server === holder ? /^\/api\/sessions\/([^/?]+)\/events/.exec(route) : null;
+    const before = match ? replays(match[1]) : 0;
     const stream = await openStream(server, route, token);
     streams.push(stream);
+    if (match) {
+      // NestJS flushes HTTP 200 before the async ownership check and replay query finish; wait until the
+      // initial replay completes so the live subscription is active before the test stores its first batch.
+      assert.ok(await until(() => (replays(match[1]) > before ? true : null), 10_000),
+        `SSE stream for ${match[1]} finished initial replay`);
+    }
     return stream;
   };
 
@@ -295,6 +317,7 @@ test('a batch another apiserver stored reaches the streams on this one in seq or
     assert.deepEqual(seqsOf(stream), range(1, 26), 'every seq once, in order');
     assert.equal(resyncsOf(stream), 0);
     assert.deepEqual(journal(once).map((r) => [r.seqs, r.failed]), [[[1, 12], true], [[1, 12], false], [[15, 26], false]]);
+    await until(() => (readBackLines(holder, once).length >= 2 ? true : null), 5_000);
     const lines = readBackLines(holder, once);
     st.diagnostic(`the holder's reads: ${JSON.stringify(journal(once))}\nits log:\n${lines.join('\n')}`);
     assert.equal(lines.length, 2, lines.join('\n'));
@@ -313,7 +336,10 @@ test('a batch another apiserver stored reaches the streams on this one in seq or
     await store(storer, twice, range(17, 28), { big: true }); // another batch to read back
     assert.ok(await heard(twice, 17));
     await sleep(200);
-    assert.deepEqual(journal(twice).map((r) => r.failed), [true], 'the read is still failing');
+    // On a loaded CI runner, attempt 2 (starting at 2.25s) may already be in flight while the read is still failing.
+    const readsSoFar = journal(twice);
+    assert.ok(readsSoFar.length >= 1 && readsSoFar.every((r) => r.failed),
+      `the read is still failing: ${JSON.stringify(readsSoFar)}`);
     assert.deepEqual(seqsOf(stream), [], 'and nothing has overtaken the batch it reads');
     await until(() => (seqsOf(stream).length >= 28 ? true : null), 20_000);
     await sleep(500);
@@ -321,6 +347,7 @@ test('a batch another apiserver stored reaches the streams on this one in seq or
     assert.equal(resyncsOf(stream), 0);
     assert.deepEqual(journal(twice).map((r) => [r.seqs, r.failed]),
       [[[1, 12], true], [[1, 12], true], [[1, 12], false], [[17, 28], false]]);
+    await until(() => (readBackLines(holder, twice).length >= 3 ? true : null), 5_000);
     const lines = readBackLines(holder, twice);
     st.diagnostic(`the holder's reads: ${JSON.stringify(journal(twice))}\nits log:\n${lines.join('\n')}`);
     assert.equal(lines.length, 3, lines.join('\n'));
@@ -342,6 +369,7 @@ test('a batch another apiserver stored reaches the streams on this one in seq or
     assert.ok(resynced, 'the stream is told to re-fetch');
     assert.deepEqual(seqsOf(stream), [1, 2], 'the batch itself never reached it');
     assert.deepEqual(journal(always).map((r) => [r.seqs, r.failed]), Array(4).fill([[3, 14], true]), 'after four reads');
+    await until(() => (readBackLines(holder, always).length >= 4 ? true : null), 5_000);
     const lines = readBackLines(holder, always);
     st.diagnostic(`the holder's reads: ${JSON.stringify(journal(always))}\nits log:\n${lines.join('\n')}`);
     assert.equal(lines.length, 4, lines.join('\n'));
