@@ -141,6 +141,7 @@ import { after, afterEach, test } from 'node:test';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { buildDossier, loadDossierRecords, wikiClaimsHeldOut, type DossierReader } from '../wiki/wiki-dossier';
 import { encodeCursorToken, WikiMaintenance } from '../wiki/wiki-maintenance';
 import { finishWikiMaintenanceJob, requestWikiBackfill, runWikiMaintenanceNow, wikiMaintenanceCatchUpOf, wikiMaintenanceRunsToday } from '../wiki/wiki-maintenance-run';
@@ -387,6 +388,7 @@ async function fixture(
   await h.prisma.workspace.create({
     data: { id: workspaceId, ownerId: h.ownerId, name: 'maintain checkout', runnerId, workDir: '/tmp/maintain-spec' },
   });
+  await reconcileMachineFromWorkspace(h.prisma, workspaceId);
   const spaceId = randomUUID();
   await h.prisma.wikiSpace.create({
     data: {

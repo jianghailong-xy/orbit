@@ -42,6 +42,7 @@ import { WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS } 
 import { json } from 'express';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { sha256 } from '../common/crypto.util';
 import { PublicIdExceptionFilter } from '../common/public-id.filter';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
@@ -175,6 +176,7 @@ function boot(): Promise<Harness> {
         repoUrlNorm: 'github.com/example/orbit', rootCommitSha: 'a'.repeat(40), settings: { maintenance: { workspaceId } },
       },
     });
+    await reconcileMachineFromWorkspace(prisma, workspaceId);
     const repo = mkdtempSync(path.join(tmpdir(), 'repo-op-nul-'));
     return { sql, prisma, ops, app, base: await app.getUrl(), ownerId, spaceId, runnerId, token, repo };
   })();

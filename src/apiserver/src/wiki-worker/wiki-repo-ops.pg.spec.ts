@@ -30,6 +30,8 @@ import { after, test } from 'node:test';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { wikiPlanWaitingOfSpaces } from '../wiki/wiki-plan-waiting';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -112,6 +114,7 @@ async function fixture(prisma: PrismaClient): Promise<Fixture> {
   await prisma.workspace.create({
     data: { id: workspaceId, ownerId, name: 'repo ops checkout', runnerId, workDir: '/tmp/repo-ops-spec' },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   const spaceId = randomUUID();
   await prisma.wikiSpace.create({
     data: {
@@ -603,9 +606,11 @@ test('the health line: what the repository steps depend on, and which word says 
 
   await h.prisma.runner.update({ where: { id: h.owner.runnerId }, data: { lastHeartbeatAt: new Date() } });
   await h.prisma.workspace.update({ where: { id: h.owner.workspaceId }, data: { workDir: null } });
+  await reconcileMachineFromWorkspace(h.prisma, h.owner.workspaceId);
   assert.equal((await read()).look, 'no_workspace');
   // The checkout is this spec's one workspace, so the cases after this one get it back.
   await h.prisma.workspace.update({ where: { id: h.owner.workspaceId }, data: { workDir: h.owner.workDir } });
+  await reconcileMachineFromWorkspace(h.prisma, h.owner.workspaceId);
 
   await h.prisma.wikiJob.deleteMany({ where: { id: jobId } });
 });
@@ -818,4 +823,41 @@ test('an old runner is asked for the bounded window, and what it answers is kept
   assert.equal(asked.opId !== '', true);
 
   await h.prisma.wikiJob.deleteMany({ where: { id: jobId } });
+});
+
+test('repo operations wait for the first AUTO checkout, skipping the MANUAL mirror and later AUTO', { skip }, async () => {
+  const h = await boot();
+  const owner = await fixture(h.prisma);
+  const scope = { ...h, owner };
+  const { ownerId, workspaceId, runnerId: manual, otherRunnerId: primary, spaceId } = owner;
+  const later = randomUUID();
+  await h.prisma.runner.create({ data: {
+    id: later, ownerId, name: 'later auto', tokenHash: later, status: 'ONLINE', lastHeartbeatAt: new Date(),
+  } });
+  await h.prisma.workspaceMachine.updateMany({ where: { workspaceId }, data: { schedulingMode: 'MANUAL' } });
+  await h.prisma.workspaceMachine.createMany({ data: [
+    { ownerId, workspaceId, runnerId: primary, position: 1, workDir: '/auto/primary' },
+    { ownerId, workspaceId, runnerId: later, position: 2, workDir: '/auto/later' },
+  ] });
+  await h.prisma.runner.update({ where: { id: primary }, data: { status: 'OFFLINE', lastHeartbeatAt: new Date(0) } });
+  const settings = { maintenance: { workspaceId } };
+  await h.prisma.wikiPlanJob.create({ data: { ownerId, spaceId, kind: 'draft', trigger: 'owner', state: 'queued' } });
+  const waiting = async () => (await wikiPlanWaitingOfSpaces(
+    h.prisma as unknown as PrismaService, ownerId, [{ id: spaceId, settings }],
+  )).get(spaceId);
+  assert.equal(await waiting(), 1, 'the plan waits for its primary AUTO runner');
+  const { opId } = await queued(scope, 'read');
+  const readiness = await readWikiRepoReadiness(h.prisma as unknown as PrismaService, { ownerId, spaceId });
+  assert.equal(readiness.look, 'runner_offline');
+  assert.equal(readiness.runner?.id, primary);
+  assert.equal(readiness.workspace?.workDir, '/auto/primary');
+  assert.deepEqual(await beat(scope, { runnerId: manual }), []);
+  assert.deepEqual(await beat(scope, { runnerId: later }), []);
+  const pending = await h.prisma.wikiRepoOp.findUniqueOrThrow({ where: { id: opId } });
+  assert.equal(pending.runnerId, primary);
+  assert.equal(pending.state, 'queued');
+  await h.prisma.runner.update({ where: { id: primary }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
+  assert.equal(await waiting(), 0);
+  const claims = await beat(scope, { runnerId: primary });
+  assert.deepEqual(claims.map(({ id, workDir }) => ({ id, workDir })), [{ id: opId, workDir: '/auto/primary' }]);
 });
