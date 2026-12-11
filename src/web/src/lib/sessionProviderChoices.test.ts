@@ -100,7 +100,7 @@ const loginOf = (rows: ProviderChoice[]) => rows.find((row) => row.kind === 'log
 describe('engineChoices: the engines a new session can pick', () => {
   it('lists the engines by their CLI names, in ALL_ENGINES order', () => {
     const engines = engineChoices(sources({ configured: [deepseek, moonshot, gemini] }));
-    expect(slugs(engines)).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'grok']);
+    expect(slugs(engines)).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'grok', 'pi']);
     expect(engines.map((engine) => engine.label)).toEqual([
       'Claude Code',
       'Codex',
@@ -109,6 +109,7 @@ describe('engineChoices: the engines a new session can pick', () => {
       'OpenCode',
       'DeepSeek Harness',
       'Grok Build',
+      'PI',
     ]);
     // A DeepSeek key lists DeepSeek Harness; on a runner that has said nothing of it, it waits for one.
     expect(engineOf(engines, DSH)).toMatchObject({ unavailable: 'Update runner', fixEngine: 'dsh' });
@@ -124,7 +125,7 @@ describe('engineChoices: the engines a new session can pick', () => {
   });
 
   it('leaves out Antigravity with neither a confirmed environment key, a Google account nor a Gemini key', () => {
-    expect(slugs(engineChoices(sources()))).toEqual(['claude', 'codex', 'kimi', 'opencode', 'grok']);
+    expect(slugs(engineChoices(sources()))).toEqual(['claude', 'codex', 'kimi', 'opencode', 'grok', 'pi']);
     expect(slugs(engineChoices(sources({ antigravityKeyAvailable: true })))).toContain('antigravity');
   });
 
@@ -132,7 +133,7 @@ describe('engineChoices: the engines a new session can pick', () => {
     const configured = [deepseek, moonshot, gemini];
     const landing = (preferred: { engine: string; provider: string }[]) =>
       engineChoices(sources({ configured, antigravityKeyAvailable: true }), preferred).map((engine) => engine.provider?.slug);
-    expect(landing([])).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'deepseek', 'grok']);
+    expect(landing([])).toEqual(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'deepseek', 'grok', 'pi']);
     // The draft's pick first, then what the workspace last ran: each only on its own engine.
     expect(landing([{ engine: 'claude', provider: 'deepseek' }, { engine: 'kimi', provider: 'moonshot' }])).toEqual([
       'deepseek',
@@ -142,6 +143,7 @@ describe('engineChoices: the engines a new session can pick', () => {
       'opencode',
       'deepseek',
       'grok',
+      'pi',
     ]);
     expect(landing([{ engine: 'opencode', provider: 'deepseek' }])).toEqual([
       'claude',
@@ -151,6 +153,7 @@ describe('engineChoices: the engines a new session can pick', () => {
       'deepseek',
       'deepseek',
       'grok',
+      'pi',
     ]);
   });
 

@@ -27,6 +27,7 @@ export const ENGINE_CLI_NAME: Record<ReportedEngine, string> = {
   dsh: 'DeepSeek Harness',
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
   grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
+  pi: ENGINE_CLI_NAMES[AgentProvider.PI],
 };
 
 /**
