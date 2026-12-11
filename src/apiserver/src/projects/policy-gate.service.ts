@@ -43,6 +43,7 @@ import {
   MAX_POLICY_GATE_RETRIES,
   POLICY_GATE_ATTEMPT_BUDGET,
   assertStepsAllowPassVerdict,
+  describePolicyGateSpawnFailure,
   enforceHardGuardrailsInPlan,
   enforceWikiTrustOnPlanSkips,
   partitionPolicyGateWikiEntries,
@@ -722,11 +723,13 @@ export class PolicyGateService {
       });
     }
     if (committed.candidateState === 'JUDGING') {
-      await this.launchPolicyGateForJudging(input.ownerId, committed.candidateId).catch((error) => {
-        this.logger.warn(
-          `failed to launch POLICY_GATE JUDGING after all-REUSED plan for ${committed.candidateId}: ${(error as Error)?.message ?? error}`,
-        );
-      });
+      await this.launchPolicyGateForJudging(input.ownerId, committed.candidateId).catch((error) =>
+        this.failCandidateOnGateSpawnError({
+          ownerId: input.ownerId,
+          candidateId: committed.candidateId,
+          state: 'JUDGING',
+          error,
+        }));
     }
 
     return {
@@ -980,11 +983,11 @@ export class PolicyGateService {
     }
 
     if (committed.action === 'JUDGING') {
-      await this.launchPolicyGateForJudging(ownerId, candidateId).catch((error) => {
-        this.logger.warn(
-          `failed to launch POLICY_GATE Turn 2 JUDGING for candidate ${candidateId}: ${(error as Error)?.message ?? error}`,
-        );
-      });
+      const failed = await this.launchPolicyGateForJudging(ownerId, candidateId).then(
+        () => null,
+        (error) => this.failCandidateOnGateSpawnError({ ownerId, candidateId, state: 'JUDGING', error }),
+      );
+      if (failed?.failed) return { action: 'JUDGING', openItemId: failed.openItemId };
       return { action: 'JUDGING' };
     }
 
@@ -1597,26 +1600,31 @@ export class PolicyGateService {
     if (!committed) return { handled: false };
 
     if (committed.action === 'RETRIED' && committed.nextPolicySessionId) {
-      if (committed.state === 'PLANNING') {
-        await this.spawnPolicyGateForPlanning(
-          committed.ownerId,
-          committed.candidateId,
-          committed.nextPolicySessionId,
-        ).catch((error) => {
-          this.logger.warn(
-            `failed to spawn retry POLICY_GATE PLANNING session ${committed.nextPolicySessionId}: ${(error as Error)?.message ?? error}`,
-          );
-        });
-      } else {
-        await this.launchPolicyGateForJudging(
-          committed.ownerId,
-          committed.candidateId,
-          committed.nextPolicySessionId,
-        ).catch((error) => {
-          this.logger.warn(
-            `failed to spawn retry POLICY_GATE JUDGING session ${committed.nextPolicySessionId}: ${(error as Error)?.message ?? error}`,
-          );
-        });
+      const retrySessionId = committed.nextPolicySessionId;
+      const retryState = committed.state;
+      const spawned = retryState === 'PLANNING'
+        ? this.spawnPolicyGateForPlanning(committed.ownerId, committed.candidateId, retrySessionId)
+        : this.launchPolicyGateForJudging(committed.ownerId, committed.candidateId, retrySessionId);
+      const spawnFailure = await spawned.then(
+        () => null,
+        (error) => this.failCandidateOnGateSpawnError({
+          ownerId: committed.ownerId,
+          candidateId: committed.candidateId,
+          state: retryState,
+          policySessionId: retrySessionId,
+          error,
+        }),
+      );
+      if (spawnFailure?.failed) {
+        return {
+          handled: true,
+          action: 'GATE_SESSION_FAILED',
+          candidateId: committed.candidateId,
+          candidateState: 'FAILED',
+          policyRetryCount: committed.policyRetryCount,
+          nextPolicySessionId: retrySessionId,
+          openItemId: spawnFailure.openItemId,
+        };
       }
     } else if (committed.action === 'GATE_SESSION_FAILED') {
       await settleCandidateLanding(this.prisma, committed.landingId);
@@ -1634,6 +1642,67 @@ export class PolicyGateService {
       nextPolicySessionId: committed.nextPolicySessionId,
       openItemId: committed.openItemId,
     };
+  }
+
+  /**
+   * Fail a candidate whose `POLICY_GATE` session could not be started — for example a prompt the
+   * session layer refuses — instead of leaving it in `PLANNING` / `JUDGING` behind a session that
+   * does not exist: `FAILED (GATE_SESSION_FAILED)` with an exception item carrying the error, and
+   * the `ProjectLanding` settled on the post-commit edge. A candidate that has meanwhile left
+   * `state` (or moved to another `policySessionId`) is left alone.
+   */
+  async failCandidateOnGateSpawnError(input: {
+    ownerId: string;
+    candidateId: string;
+    state: 'PLANNING' | 'JUDGING';
+    policySessionId?: string;
+    error: unknown;
+  }): Promise<{ failed: boolean; openItemId: string | null }> {
+    const detail = describePolicyGateSpawnFailure(input.state, input.error);
+    this.logger.warn(`candidate ${input.candidateId}: ${detail}`);
+    const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{
+        id: string;
+        projectId: string;
+        ownerId: string;
+        landingId: string;
+        state: string;
+        policySessionId: string | null;
+      }>>`
+        SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "landing_id" AS "landingId",
+               "state", "policy_session_id" AS "policySessionId"
+          FROM "project_landing_candidate"
+         WHERE "id" = ${input.candidateId}::uuid
+           AND "owner_id" = ${input.ownerId}::uuid
+           FOR UPDATE`;
+      if (!candidate || candidate.state !== input.state) return null;
+      if (input.policySessionId !== undefined && candidate.policySessionId !== input.policySessionId) return null;
+
+      const now = new Date();
+      await tx.projectLandingCandidate.update({
+        where: { id: candidate.id },
+        data: { state: 'FAILED', failureCode: 'GATE_SESSION_FAILED', settledAt: now },
+        select: { id: true },
+      });
+      const openItemId = await this.openCandidateExceptionItemInTx(tx, {
+        ownerId: candidate.ownerId,
+        projectId: candidate.projectId,
+        candidateId: candidate.id,
+        kind: 'INTEGRATION_ERROR',
+        failureCode: 'GATE_SESSION_FAILED',
+        title: `Policy Gate could not start its ${input.state} session`,
+        detail,
+        now,
+      });
+      return { landingId: candidate.landingId, openItemId };
+    }, loggedRetry(this.logger, 'policyGate.failCandidateOnGateSpawnError'));
+
+    if (!committed) return { failed: false, openItemId: null };
+    await settleCandidateLanding(this.prisma, committed.landingId);
+    if (committed.openItemId) {
+      await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+    }
+    return { failed: true, openItemId: committed.openItemId };
   }
 
   // ── Internal helpers ───────────────────────────────────────────────────────────────────────────
