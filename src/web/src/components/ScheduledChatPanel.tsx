@@ -108,6 +108,7 @@ export function useScheduledChatPanel({
     fixedWidth: SCHEDULED_CHAT_WIDTH,
     range: SCHEDULED_CHAT_RANGE,
     frameClass: 'is-sched',
+    bareHost: true,
   });
 
   // Orbit's opening is read while the panel is open: a closed panel reads nothing of its own.

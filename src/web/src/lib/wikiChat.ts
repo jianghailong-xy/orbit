@@ -1,3 +1,4 @@
+import { PANEL_BREAKPOINT } from './panelLayout';
 /**
  * The wiki chat on the web (docs/wiki-chat-design.md §2–§4 and §5.1, contract `chat`, board 42 ⓪ ①): the round
  * button at the window's bottom right, the panel it opens beside the page, the panel's short composer with the
@@ -411,9 +412,9 @@ export function writeWikiChatOpen(spaceSlug: string, chat: string | null, key: s
 export type WikiChatLayout = 'wide' | 'docked' | 'over' | 'sheet';
 
 export const WIKI_CHAT_WIDTH = {
-  wide: 1440,
-  docked: 1200,
-  over: 640,
+  wide: PANEL_BREAKPOINT.chatWide,
+  docked: PANEL_BREAKPOINT.chatDock,
+  over: PANEL_BREAKPOINT.chatSheetEnd,
   /**
    * The panel's width (owner 11-11, after board 45: 400 was too narrow on a wide window): a third of the window
    * between 400 and 720 unless dragged, and dragged between 320 and half the window.
@@ -471,23 +472,6 @@ export const wikiChatFoldsDirectory = (layout: WikiChatLayout): boolean => !wiki
 
 /** Whether the open panel shows the app sidebar as its icon rail: a column in a window narrower than wide. */
 export const wikiChatFoldsSidebar = (layout: WikiChatLayout): boolean => layout === 'docked';
-
-export function readWikiChatWidth(key: string = WIKI_CHAT_STORE.width): number | null {
-  try {
-    const raw = Number(localStorage.getItem(key));
-    return Number.isFinite(raw) && raw > 0 ? raw : null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeWikiChatWidth(width: number, key: string = WIKI_CHAT_STORE.width): void {
-  try {
-    localStorage.setItem(key, String(Math.round(width)));
-  } catch {
-    // Not kept: the next panel opens at the default.
-  }
-}
 
 // ── The selection: sentences, snapped ───────────────────────────────────────────────────────────
 

@@ -59,8 +59,16 @@ extension View {
     @available(iOS 26.0, *)
     func circleSwipeActions(id: AnyHashable, leading: [RowSwipeAction], trailing: [RowSwipeAction],
                             leadingFullSwipe: Bool) -> some View {
+        circleSwipeActions(id: id, leading: leading, trailing: trailing,
+                           leadingFullSwipe: leadingFullSwipe, fullSwipeRemovesRow: true)
+    }
+
+    @available(iOS 26.0, *)
+    func circleSwipeActions(id: AnyHashable, leading: [RowSwipeAction], trailing: [RowSwipeAction],
+                            leadingFullSwipe: Bool, fullSwipeRemovesRow: Bool) -> some View {
         modifier(CircleSwipeRow(id: id, leading: leading, trailing: trailing,
-                                leadingFullSwipe: leadingFullSwipe))
+                                leadingFullSwipe: leadingFullSwipe,
+                                fullSwipeRemovesRow: fullSwipeRemovesRow))
     }
 }
 
@@ -79,6 +87,9 @@ private struct CircleSwipeRow: ViewModifier {
     let leading: [RowSwipeAction]
     let trailing: [RowSwipeAction]
     let leadingFullSwipe: Bool
+    /// True when the full-swipe action removes the row from this list (Complete / Move to Open), so
+    /// it slides off-screen first; false for an in-place toggle (Pin) that closes smoothly home.
+    let fullSwipeRemovesRow: Bool
 
     @Environment(RowSwipeState.self) private var shared: RowSwipeState?
     /// How far the row is slid: positive shows the leading buttons, negative the trailing.
@@ -336,13 +347,18 @@ private struct CircleSwipeRow: ViewModifier {
         case .fullSwipe:
             if shared?.openID == id { shared?.openID = nil }
             let action = leading[0]
-            withAnimation(.snappy(duration: 0.25)) { offset = target } completion: {
-                action.perform()
-                // A completed or reopened row leaves the list; one that stays (the request failed)
-                // comes back once the list has had its chance to drop it.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    withAnimation(Self.shutting) { offset = 0 } completion: { putAway() }
+            if fullSwipeRemovesRow {
+                withAnimation(.snappy(duration: 0.25)) { offset = target } completion: {
+                    action.perform()
+                    // A completed or reopened row leaves the list; one that stays (the request failed)
+                    // comes back once the list has had its chance to drop it.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        withAnimation(Self.shutting) { offset = 0 } completion: { putAway() }
+                    }
                 }
+            } else {
+                action.perform()
+                withAnimation(Self.shutting) { offset = 0 } completion: { putAway() }
             }
         }
     }

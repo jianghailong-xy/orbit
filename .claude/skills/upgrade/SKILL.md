@@ -246,7 +246,11 @@ two releases moves no hosted runner. Where that image is not in the registry, a 
 deploy or plan before it changes anything, naming the command that publishes it. A commit without
 `deploy/managed-runner/image`, with no release tag behind it, or whose newest tag predates release-built images (its
 Dockerfile takes no `ORBIT_RELEASE_VERSION`) names none: the deploy says so and leaves the hosted runners' profile as it
-is. For each other image that is not there yet:
+is. Beside a beta, the deploy also pins the image of the newest stable `vX.Y.Z` tag at or behind the commit as
+`runner.stableImage` (with its revision and version), which accounts without Beta updates have their hosted runners made
+from; none while no stable tag has a release-built image, or when the release is that stable tag itself. A stable image
+that is not in the registry stops nothing: the deploy warns, names the command that publishes it, and leaves
+`runner.stableImage` as it is. For each other image that is not there yet:
 
 0. Room first. A build needs `ORBIT_BUILD_MIN_FREE_GB` (15 unless set) free on the disk that holds Docker's data.
    Below that, before anything is built, it removes this registry's earlier release images on this host
