@@ -11,6 +11,7 @@ import {
   type SubagentDecision,
   type SubagentRunCreateRequest,
   type SubagentWorkspaceChoice,
+  uuidToBase62,
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import {
@@ -85,7 +86,7 @@ export type SubagentWorkspacePick =
   | {
     kind: 'remote';
     /** inPlace: its work dir is not a git repository, so the read-only run goes in the work dir itself (§10.2). */
-    workspace: { id: string; name: string; runnerId: string; workDir: string | null; inPlace: boolean };
+    workspace: { id: string; name: string; runnerId: string; workDir: string | null; inPlace: boolean; machineId?: string };
     reason: string;
   };
 
@@ -178,7 +179,10 @@ export async function chooseSubagentWorkspace(
   args: {
     ownerId: string;
     parentWorkspaceId: string | null;
+    parentRunnerId?: string;
     workspace?: string;
+    machine?: string;
+    routeOnMachine?: (pick: Extract<SubagentWorkspacePick, { kind: 'remote' }>) => Promise<void>;
     needs?: readonly string[];
     /** A read-only SubAgent may run in a work dir that is not a git repository, in that directory itself (§10.2). */
     readonly?: boolean;
@@ -188,7 +192,11 @@ export async function chooseSubagentWorkspace(
   const readonly = args.readonly === true;
   const named = args.workspace?.trim() ?? '';
   const needs = neededCapabilities(args.needs);
-  if (!named && needs.length === 0) return { kind: 'local', reason: null };
+  const machine = args.machine?.trim();
+  if (args.machine !== undefined && (args.workspace !== undefined || args.needs !== undefined || !machine)) {
+    throw refusal(HttpStatus.BAD_REQUEST, 'SUBAGENT_MACHINE_PLACEMENT', 'Specify a machine name or id without workspace or needs.');
+  }
+  if (!machine && !named && needs.length === 0) return { kind: 'local', reason: null };
   const now = args.now ?? new Date();
   const needText = needs.join(', ');
 
@@ -232,8 +240,76 @@ export async function chooseSubagentWorkspace(
   }
 
   const parent = args.parentWorkspaceId
-    ? await db.workspace.findUnique({ where: { id: args.parentWorkspaceId }, select: { repoUrl: true, name: true } })
+    ? await db.workspace.findFirst({
+      where: { id: args.parentWorkspaceId, ownerId: args.ownerId, ...VISIBLE_WORKSPACE },
+      select: {
+        id: true, repoUrl: true, name: true, source: true,
+        machines: {
+          where: { deletedAt: null },
+          orderBy: [{ position: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true, runnerId: true, schedulingMode: true, cloneState: true, workDir: true,
+            runner: { select: { ...CANDIDATE_SELECT.runner.select, name: true, displayName: true } },
+          },
+        },
+      },
+    })
     : null;
+  if (machine && parent?.source !== 'GITHUB') {
+    throw refusal(HttpStatus.CONFLICT, 'WORKSPACE_SINGLE_MACHINE',
+      'Local-folder workspaces run on one machine. Create a workspace from GitHub to schedule across machines.');
+  }
+  if (parent?.source === 'GITHUB') {
+    const attached = machine
+      ? [parent.machines.find((m) => [m.id, m.runnerId, uuidToBase62(m.id), uuidToBase62(m.runnerId)].includes(machine))
+        ?? parent.machines.find((m) => m.runner.name === machine || m.runner.displayName === machine)].filter((m) => m != null)
+      : parent.machines;
+    if (machine && attached.length === 0) {
+      throw refusal(HttpStatus.CONFLICT, 'NO_MATCHING_MACHINE', `No active machine named "${machine}" is attached to ${parent.name}.`);
+    }
+    if (!machine && args.parentRunnerId) {
+      const runner = await db.runner.findFirst({
+        where: { id: args.parentRunnerId, ownerId: args.ownerId }, select: { capabilities: true },
+      });
+      if (runner && needs.every((need) => runner.capabilities.includes(need))) return { kind: 'local', reason: null };
+    }
+    const lacked: string[] = [];
+    for (const m of attached) {
+      const label = m.runner.displayName || m.runner.name;
+      if (machine && m.runnerId === args.parentRunnerId) return { kind: 'local', reason: null };
+      if (m.schedulingMode === 'MANUAL' && machine) {
+        throw refusal(HttpStatus.CONFLICT, 'MACHINE_MANUAL_ONLY',
+          `${label} is set to manual-only and cannot be scheduled by an agent.`);
+      }
+      const lacks: string[] = [];
+      if (m.runnerId === args.parentRunnerId) lacks.push('its runner is already hosting the parent but does not meet its needs');
+      if (m.schedulingMode === 'MANUAL') lacks.push('it is manual-only');
+      if (!runnerIsOnline(m.runner, now.getTime())) lacks.push('its runner is offline');
+      if (m.cloneState !== 'READY') lacks.push('its clone is not ready');
+      const missing = needs.filter((need) => !m.runner.capabilities.includes(need));
+      if (missing.length) lacks.push(`its runner does not report ${missing.join(', ')}`);
+      if (!lacks.length) {
+        const pick = {
+          kind: 'remote' as const,
+          workspace: { id: parent.id, name: parent.name, runnerId: m.runnerId, workDir: m.workDir, inPlace: false, machineId: m.id },
+          reason: machine ? `Named by the delegate call: ${label}` : `${label} reports ${needText}`,
+        };
+        try {
+          if (!machine) await args.routeOnMachine?.(pick);
+          return pick;
+        } catch (error) {
+          if (!(error instanceof HttpException) || error.getStatus() !== HttpStatus.CONFLICT) throw error;
+          lacks.push((error.getResponse() as { message?: string }).message ?? error.message);
+        }
+      }
+      lacked.push(`${label}: ${lacks.join('; ')}`);
+    }
+    if (machine || parent.machines.length !== 1) {
+      throw refusal(HttpStatus.CONFLICT, 'NO_MATCHING_MACHINE',
+        `No attached machine in ${parent.name} can run this SubAgent.` +
+          (lacked.length ? ` What each lacked: ${lacked.join(' / ')}.` : ' No machine is attached.'));
+    }
+  }
   const parentRepo = repoOf(parent?.repoUrl);
 
   // By capability: the owner's enabled workspaces in the Agents list's order (position, then creation).
@@ -245,6 +321,8 @@ export async function chooseSubagentWorkspace(
   });
   const candidates: WorkspaceCandidate[] = [];
   for (const row of rows) {
+    // N5 searches legacy duplicates, not the parent workspace's compatibility runner pointer.
+    if (parent?.source === 'GITHUB' && row.id === parent.id) continue;
     const lacks = lacksOf(row, needs, readonly, now.getTime());
     const repo = repoOf(row.repoUrl);
     if (!parentRepo || !repo) lacks.unshift(repo ? "this session's workspace has no repository URL" : 'it has no repository URL');
@@ -286,7 +364,7 @@ export async function chooseSubagentWorkspace(
         `${able.length} workspaces of this repository whose runners report it`
       : `Needs ${needText}: ${pick.name} comes first in the Agents list of the ${able.length} workspaces of this ` +
         'repository whose runners report it, none of whose quota is known';
-  if (pick.id === args.parentWorkspaceId) return { kind: 'local', reason };
+  if (pick.id === args.parentWorkspaceId && (!args.parentRunnerId || pick.runnerId === args.parentRunnerId)) return { kind: 'local', reason };
   return {
     kind: 'remote',
     workspace: { id: pick.id, name: pick.name, runnerId: pick.runnerId!, workDir: pick.workDir, inPlace: pick.inPlace },
@@ -321,6 +399,7 @@ export function remoteFactsOf(value: unknown): SubagentRemoteFacts {
 /** What remoteSubagentExec answers: the claim-shaped config and what it resolved to, or why it cannot be built. */
 export interface RemoteSubagentExec {
   exec?: AgentExecConfig;
+  workDir?: string;
   engine?: string;
   provider?: string;
   model?: string;
@@ -346,26 +425,40 @@ export async function remoteSubagentExec(
   tx: Prisma.TransactionClient,
   args: {
     workspaceId: string;
+    runnerId?: string;
+    machineId?: string | null;
     parentSessionId: string;
     facts: Pick<SubagentRemoteFacts, 'readonly' | 'permissionMode'>;
     target?: SubagentCandidateTarget;
     account?: string;
   },
 ): Promise<RemoteSubagentExec> {
-  const workspace = await tx.workspace.findUnique({
+  const runnerSelect = {
+    runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
+    planUsage: true, runsAsRoot: true, capabilities: true,
+  } satisfies Prisma.RunnerSelect;
+  const row = await tx.workspace.findUnique({
     where: { id: args.workspaceId },
     select: {
       id: true, name: true, ownerId: true, model: true, env: true, effort: true, permissionRules: true, disallowedTools: true,
       codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
-      runner: {
-        select: {
-          runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-          planUsage: true, runsAsRoot: true, capabilities: true,
-        },
-      },
+      runnerId: true, runner: { select: runnerSelect },
     },
   });
-  if (!workspace?.runner) return { refusal: 'the target workspace has no runner' };
+  const machine = row && args.machineId ? await tx.workspaceMachine.findFirst({
+    where: { id: args.machineId, workspaceId: row.id, ownerId: row.ownerId, runnerId: args.runnerId, deletedAt: null },
+    select: { runner: { select: runnerSelect }, workDir: true, env: true, cloneState: true },
+  }) : null;
+  if (args.machineId && !machine) return { refusal: 'the target machine is no longer attached to the workspace' };
+  if (machine && machine.cloneState !== 'READY') return { refusal: 'the target machine clone is not ready' };
+  if (!row || (!machine && args.runnerId && row.runnerId !== args.runnerId)) {
+    return { refusal: 'the workspace is no longer on the target runner' };
+  }
+  const runner = machine?.runner ?? row.runner;
+  if (!runner) return { refusal: 'the target workspace has no runner' };
+  const workspace = { ...row, runner, env: machine?.env ? {
+    ...(row.env as Record<string, string> | null), ...(machine.env as Record<string, string>),
+  } : row.env };
   const parent = await tx.session.findUnique({
     where: { id: args.parentSessionId },
     select: {
@@ -450,6 +543,7 @@ export async function remoteSubagentExec(
   // row lists none; only a scheduled run, Bypass on a root runner and DeepSeek Harness's and Cursor's refusals remain.
   const handed = claimPermissionMode(provider, childMode, level, workspace.runner.runsAsRoot, trigger);
   return {
+    workDir: machine?.workDir,
     exec: {
       provider,
       model: runnerModel,
@@ -566,7 +660,7 @@ export async function planRemoteSubagent(
     ...(held ? { claudeAccount: held } : {}),
   });
   const build = (target?: SubagentCandidateTarget) => remoteSubagentExec(tx, {
-    workspaceId: ws.id, parentSessionId: args.sessionId, facts,
+    workspaceId: ws.id, runnerId: ws.runnerId, machineId: ws.machineId, parentSessionId: args.sessionId, facts,
     ...(target ? { target } : {}), ...(account ? { account } : {}),
   });
   /** The plan as answered: a built-in Claude run with the account it runs on, named when it is not Default. */
@@ -735,6 +829,8 @@ export async function planRemoteSubagent(
 
 /** What a remote decision that ran on the target workspace's own default was made under (§10.3). v3: a default
  *  billed per token runs only when no subscription of the target runner can, and the decision says so. */
+export const WORKSPACE_MACHINE_SYNC_V1 = 'workspace-machine-sync/v1';
+
 export const SUBAGENT_REMOTE_POLICY_VERSION = 'subagent-remote-v3';
 
 /** The child events the parent's stream carries; the rest (deltas, system frames, background lifecycle) are dropped. */
@@ -841,9 +937,11 @@ export async function remoteSubagentHeartbeat(
   db: Prisma.TransactionClient,
   runnerId: string,
 ): Promise<{ remoteSubagentRuns: string[]; stopSubagentRunIds: string[] }> {
-  const rows = await db.$queryRaw<Array<{ id: string; claimed: boolean; stop: boolean; local: boolean }>>`
+  const rows = await db.$queryRaw<Array<{ id: string; claimed: boolean; ready: boolean; stop: boolean; local: boolean }>>`
     SELECT r."id",
            r."claimed_at" IS NOT NULL AS "claimed",
+           (r."target_workspace_machine_id" IS NULL OR
+             (r."sync_ref" IS NOT NULL AND r."sync_base_sha" IS NOT NULL)) AS "ready",
            CASE
              WHEN r."target_runner_id" IS NULL THEN r."stop_requested_at" IS NOT NULL
              ELSE ${PARENT_GONE}
@@ -858,7 +956,7 @@ export async function remoteSubagentHeartbeat(
     ORDER BY r."created_at" ASC
   `;
   return {
-    remoteSubagentRuns: rows.filter((r) => !r.local && !r.claimed && !r.stop).map((r) => r.id),
+    remoteSubagentRuns: rows.filter((r) => !r.local && r.ready && !r.claimed && !r.stop).map((r) => r.id),
     // An unclaimed remote one too, whose parent ended, plus any owner-stopped local run on this runner.
     stopSubagentRunIds: rows.filter((r) => r.stop).map((r) => r.id),
   };
