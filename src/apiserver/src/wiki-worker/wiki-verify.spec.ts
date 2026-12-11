@@ -13,6 +13,7 @@ import {
   wikiVerifyCandidates,
   wikiVerifyNumbers,
   wikiVerifyPrompt,
+  wikiVerifyRetiredCounterExamples,
   wikiVerifyRetrySuffix,
 } from './wiki-verify';
 
@@ -310,4 +311,113 @@ test('says which live entry an adopted op turned out to duplicate', () => {
     describeWikiVerdictOutcome({ status: 'rejected' }, { verdict: 'unsupported', reason: 'Nothing mentions tmpfs.', duplicateOf: null }),
     'rejected: Nothing mentions tmpfs.',
   );
+});
+
+test('surfaces 90-day retired neighbours as counter-examples without numbering them as duplicate candidates', () => {
+  const retiredNeighbour = {
+    id: 'entry-retired-1',
+    kind: 'pitfall' as const,
+    title: 'Old legacy timeout bug',
+    status: 'retired' as const,
+    trust: 'auto' as const,
+    score: 0.9,
+    retiredReason: 'Legacy worker was removed in commit abcdef1 on origin/main.',
+  };
+  const item = verifyItem('Old legacy timeout bug', [OTHER, retiredNeighbour]);
+  const candidates = wikiVerifyCandidates(item);
+  assert.deepEqual(candidates.map((one) => [one.number, one.id]), [['E1', OTHER.id]]);
+  const counterExamples = wikiVerifyRetiredCounterExamples(item);
+  assert.deepEqual(counterExamples, [{
+    id: 'entry-retired-1',
+    kind: 'pitfall',
+    title: 'Old legacy timeout bug',
+    retiredReason: 'Legacy worker was removed in commit abcdef1 on origin/main.',
+  }]);
+  const prompt = wikiVerifyPrompt(item, candidates);
+  assert.ok(prompt.includes('## Recently retired entries (counter-examples — do not re-ingest obsolete claims)'));
+  assert.ok(prompt.includes('- [pitfall] Old legacy timeout bug — retired because: Legacy worker was removed in commit abcdef1 on origin/main.'));
+  assert.ok(!prompt.includes('entry-retired-1'), 'prompt must never expose raw entry ids');
+});
+
+test('builds retire and supersede prompts with target entry and origin/main repository evidence', () => {
+  const retireItem: WikiVerificationItem = {
+    opId: 'op-retire-1',
+    changesetId: 'cs-1',
+    op: 'retire',
+    entryId: 'entry-target-1',
+    entry: { kind: 'pitfall', title: 'Old sync pitfall', summary: 'Old summary.', fields: { fix: 'old' }, topics: [], aliases: [] },
+    target: {
+      id: 'entry-target-1',
+      kind: 'pitfall',
+      title: 'Old sync pitfall',
+      summary: 'Old summary.',
+      fields: { fix: 'old' },
+      anchors: [{ type: 'path', path: 'src/old-sync.ts' }],
+      anchorCheckedRef: '111111111111',
+    },
+    reason: 'src/old-sync.ts was deleted on origin/main',
+    negativeGrounding: null,
+    sources: [{ kind: 'commit', ref: 'deadbeef1234', quote: null, text: null, truncated: false }],
+    evidence: 'unreadable',
+    similar: [],
+  };
+  assert.deepEqual(wikiVerifyCandidates(retireItem), []);
+  const retirePrompt = wikiVerifyPrompt(retireItem, [], {
+    sha: '222222222222',
+    files: { 'src/old-sync.ts': null },
+    diff: [{ path: 'src/old-sync.ts', from: null, status: 'D' }],
+    commits: [{ sha: 'deadbeef1234', onOriginMain: false }],
+  });
+  for (const part of [
+    '## The entry to retire (a pitfall)',
+    'Title: Old sync pitfall',
+    '## Proposed retirement reason',
+    'src/old-sync.ts was deleted on origin/main',
+    '## Repository evidence on origin/main (commit 222222222222)',
+    'deadbeef1234: NOT reachable on origin/main (unmerged or unknown)',
+    '- D src/old-sync.ts',
+    '(Does NOT exist on origin/main at this commit.)',
+    'Unmerged worktree edits',
+  ]) {
+    assert.ok(retirePrompt.includes(part), `retire prompt missing ${JSON.stringify(part)}:\n${retirePrompt}`);
+  }
+
+  const supersedeItem: WikiVerificationItem = {
+    opId: 'op-sup-1',
+    changesetId: 'cs-1',
+    op: 'supersede',
+    entryId: 'entry-target-2',
+    entry: { kind: 'convention', title: 'New convention', summary: 'New rule.', fields: { rule: 'use v2', scope: ['src/**'] }, topics: [], aliases: [] },
+    target: {
+      id: 'entry-target-2',
+      kind: 'convention',
+      title: 'Old convention',
+      summary: 'Old rule.',
+      fields: { rule: 'use v1', scope: ['src/**'] },
+      anchors: [{ type: 'path', path: 'src/config.ts' }],
+      anchorCheckedRef: null,
+    },
+    negativeGrounding: null,
+    sources: [],
+    evidence: 'unreadable',
+    similar: [OTHER],
+  };
+  const supCandidates = wikiVerifyCandidates(supersedeItem);
+  assert.deepEqual(supCandidates.map((one) => one.id), [OTHER.id]);
+  const supPrompt = wikiVerifyPrompt(supersedeItem, supCandidates, {
+    sha: '333333333333',
+    files: { 'src/config.ts': 'export const VERSION = 2;' },
+    diff: [],
+    commits: [],
+  });
+  for (const part of [
+    '## The existing entry to supersede (a convention)',
+    'Title: Old convention',
+    '## The proposed replacement entry (a convention)',
+    'Title: New convention',
+    '### File on origin/main: src/config.ts',
+    'export const VERSION = 2;',
+  ]) {
+    assert.ok(supPrompt.includes(part), `supersede prompt missing ${JSON.stringify(part)}:\n${supPrompt}`);
+  }
 });

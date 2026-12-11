@@ -181,21 +181,23 @@ describe('a challenge card', () => {
       'card-action card-action--secondary',
       'card-action card-action--danger',
     ]);
-    expect(card.querySelector('.card-actions .note')?.textContent).toBe('Agents stop getting this entry until you answer.');
+    expect(card.querySelector('.card-actions .note')?.textContent).toBe(
+      'Quarantined in default search until you answer (confirmed entries remain visible with a warning).',
+    );
     await act(async () => button('Keep', card).click());
     await settle();
     expect(decides).toEqual([[{ opId: OP_ID, action: 'reconfirm' }]]);
   });
 
-  it('says above its answers what each does to the entry, and that Retire cannot be undone', async () => {
+  it('says above its answers what each does to the entry', async () => {
     const card = await mount();
     const keys = [...card.querySelectorAll('.wk-pkv > .k')].map((node) => node.textContent);
     expect(keys[keys.length - 1]).toBe('After');
     const lines = [...card.querySelectorAll('.wk-challenge-after > div')].map((node) => node.textContent);
     expect(lines).toEqual([
-      'Keep · Agents get this entry again. You can still retire it later.',
-      'Amend · Agents get your version, and its anchors are checked again.',
-      'Retire · Agents stop getting it. This cannot be undone.',
+      'Keep · Clears the challenge and restores normal search visibility. You can still retire it later.',
+      'Amend · Publishes your version, clears the challenge, and re-checks its anchors.',
+      'Retire · Removes it from search and active knowledge. It stays in History, struck through.',
     ]);
     expect(card.querySelector('.wk-challenge-after .wk-danger')?.textContent).toBe('Retire');
   });
@@ -208,8 +210,9 @@ describe('a challenge card', () => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.querySelector('.orbit-overlay-title')?.textContent).toBe('Retire…');
     expect(dialog.textContent).toContain(
-      'Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record. This cannot be undone.',
+      'Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record.',
     );
+    expect(dialog.textContent).not.toContain('This cannot be undone.');
     expect(dialog.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe(REASON);
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Cancel'), { timeout: 10_000 });
     await act(async () => button('Retire', dialog).click());
@@ -259,8 +262,8 @@ describe('a challenge card', () => {
       expect([...card.querySelectorAll('.card-actions .card-action')].map((node) => node.textContent)).toEqual(['Keep', 'Retire…']),
     { timeout: 10_000 });
     expect([...card.querySelectorAll('.wk-challenge-after > div')].map((node) => node.textContent)).toEqual([
-      'Keep · Agents get this entry again. You can still retire it later.',
-      'Retire · Agents stop getting it. This cannot be undone.',
+      'Keep · Clears the challenge and restores normal search visibility. You can still retire it later.',
+      'Retire · Removes it from search and active knowledge. It stays in History, struck through.',
     ]);
   });
 
