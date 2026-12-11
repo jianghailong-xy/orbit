@@ -3955,8 +3955,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `(project_id, serial_key)` for non-terminal states. No task, preserved relation, trigger,
       // function, or DONE fence is named or written.
       '2274_landing_candidate_single_active',
-      // 2275 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
-      '2275_project_spinoff_origin'],
+      // 2280 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
+      '2280_project_spinoff_origin'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
