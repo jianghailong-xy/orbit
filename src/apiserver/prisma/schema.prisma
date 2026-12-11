@@ -3131,6 +3131,8 @@ model SessionFolder {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   // Trimmed, 1–60 characters (SessionFoldersService).
   name        String
+  /// When the owner pinned this folder to the top of its workspace's list; NULL when unpinned.
+  pinnedAt    DateTime? @map("pinned_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 

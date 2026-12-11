@@ -406,6 +406,7 @@ import {
   renameSessionFolder,
   restoreSession,
   resumeSession,
+  setSessionFolderPinned,
   type SessionDetail,
   type SessionFolder,
   type SessionListItem,
@@ -11026,7 +11027,35 @@ export function WorkspaceView({
   };
   // A folder's two management entries — its row's ⋯ and its page's ⋯ offer the same pair.
   // The menu stops its own clicks before they reach the row, which would open the folder.
+  const togglePinFolder = async (folder: SessionFolder): Promise<void> => {
+    const pinned = !folder.pinnedAt;
+    const prior = folder;
+    const optimistic: SessionFolder = { ...folder, pinnedAt: pinned ? new Date().toISOString() : null };
+    qc.setQueryData<SessionFolder[]>(['session-folders'], (old) =>
+      old ? old.map((f) => (f.id === folder.id ? optimistic : f)) : old,
+    );
+    try {
+      const saved = await setSessionFolderPinned(folder.id, pinned);
+      qc.setQueryData<SessionFolder[]>(['session-folders'], (old) =>
+        old ? old.map((f) => (f.id === saved.id ? saved : f)) : old,
+      );
+      void qc.invalidateQueries({ queryKey: ['session-folders'] });
+    } catch {
+      qc.setQueryData<SessionFolder[]>(['session-folders'], (old) =>
+        old ? old.map((f) => (f.id === prior.id ? prior : f)) : old,
+      );
+    }
+  };
   const folderMenuItems = (folder: SessionFolder, returnFocus?: RefObject<HTMLElement | null>): MenuItem[] => [
+    {
+      key: 'pin',
+      icon: folder.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
+      label: folder.pinnedAt ? FOLDER_COPY.unpin : FOLDER_COPY.pin,
+      onSelect: () => {
+        setFolderMenuOpenId(null);
+        void togglePinFolder(folder);
+      },
+    },
     {
       key: 'rename',
       icon: <EditOutlined />,
@@ -11186,6 +11215,11 @@ export function WorkspaceView({
       >
         <span className="session-icon session-folder-icon">
           <FolderOutlined />
+          {row.folder.pinnedAt ? (
+            <span className="session-folder-pin" aria-label="Pinned">
+              <PushpinFilled aria-hidden="true" />
+            </span>
+          ) : null}
           {row.running ? (
             <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="session-folder-activity" aria-label="Running" />
