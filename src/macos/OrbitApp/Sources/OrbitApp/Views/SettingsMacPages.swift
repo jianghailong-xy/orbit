@@ -129,9 +129,10 @@ struct SettingsMacRow<Control: View>: View {
                     line
                         .font(small ? .orbitLabel : .orbitNote)
                         .foregroundStyle(small ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
-                        // Measured from the web's pixels: a one-line description is 19 pt, a wrapped one 40 pt (the
-                        // 15 pt line, 2 pt above and below, 6 pt between lines).
-                        .lineSpacing(small ? 3 : webLineHeights ? 6 : 0)
+                        // Measured from the web's pixels: a one-line description is 19 pt, and a wrapped one keeps the
+                        // web's 20 pt pitch (the 15 pt line, 2 pt above and below, 5 pt between lines: 39 for two lines,
+                        // 59 for three, as General's are; parity run 48770795377 read 6 as +3 by a third line).
+                        .lineSpacing(small ? 3 : webLineHeights ? 5 : 0)
                         .padding(.vertical, small ? 1.5 : webLineHeights ? 2 : 0)
                         .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)

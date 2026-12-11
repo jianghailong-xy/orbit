@@ -214,7 +214,7 @@ struct SettingsMacGeneralPage: View {
                 Text(TranslationCopy.bilingualFootnote + " " + TranslationCopy.footnote)
                     .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text3)
-                    .lineSpacing(4.5)
+                    .lineSpacing(4)
                     .padding(.vertical, 2.25)
                     .padding(.horizontal, 2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1001,6 +1001,9 @@ struct SettingsMacAccessTokensPage: View {
                         .foregroundStyle(OrbitTokens.Palette.text2)
                 }
             }
+            // The web's tabs sit 27 under its two-line head line, where its other pages' first section sits 28 under
+            // theirs (parity run 48770795377: +1 at 1600, where the line is one, and +2 at 1100).
+            .padding(.top, -1)
         }
         .task { await model.accessTokens?.load() }
     }
@@ -1009,8 +1012,11 @@ struct SettingsMacAccessTokensPage: View {
     /// the web's Access tokens page, and says so.
     private var head: some View {
         SettingsMacHead(title: SettingsMacPage.accessTokens.title, subtitle: SettingsMacPage.accessTokens.subtitle) {
-            Button("New token") {
+            Button {
                 if let url = model.baseURL?.appendingPathComponent("settings/access-tokens") { openURL(url) }
+            } label: {
+                // The web's 16 px sides (its 15 and the 1 px border): 101 wide.
+                Text("New token").padding(.horizontal, 2)
             }
             .buttonStyle(MacWebButtonStyle(kind: .primary))
             .disabled(model.baseURL == nil)
