@@ -37,6 +37,7 @@ type GateConfig = {
 const PROTOCOL = "orbit-pi-gate/v1";
 // Tools whose `path` names what they touch.
 const PATH_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls"]);
+const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
 const HIDDEN_REFUSAL = "Blocked by Orbit gate: access to PI_CODING_AGENT_DIR is forbidden";
 
 function loadConfig(): GateConfig {
@@ -118,10 +119,11 @@ export default function orbitGate(pi: ExtensionAPI) {
 		hiddenRoots.add(resolve(root));
 		hiddenRoots.add(canonical(resolve(root)));
 	}
-	const hidden = (path: string) => {
+	const hidden = (path: string, search: boolean) => {
 		const real = canonical(path);
 		for (const root of hiddenRoots) {
-			if (within(root, path) || within(root, real)) {
+			if (within(root, path) || within(root, real) ||
+				(search && (within(path, root) || within(real, root)))) {
 				return true;
 			}
 		}
@@ -289,10 +291,11 @@ export default function orbitGate(pi: ExtensionAPI) {
 	pi.on("tool_call", async (event, ctx) => {
 		const name = event.toolName;
 		const input = (event.input ?? {}) as Record<string, unknown>;
+		const search = SEARCH_TOOLS.has(name);
 		let path: string | undefined;
-		if (PATH_TOOLS.has(name) && typeof input.path === "string") {
-			path = resolveInput(ctx.cwd, input.path);
-			if (hidden(path)) {
+		if (PATH_TOOLS.has(name) && (search || typeof input.path === "string")) {
+			path = resolveInput(ctx.cwd, typeof input.path === "string" ? input.path : ".");
+			if (hidden(path, search)) {
 				return { block: true, reason: HIDDEN_REFUSAL };
 			}
 		}

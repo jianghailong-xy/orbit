@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -273,6 +274,94 @@ func piTestGateConfig(t *testing.T, spec piLaunchSpec) piGateConfig {
 		t.Fatal(err)
 	}
 	return gate
+}
+
+func TestPiGateSearchPaths(t *testing.T) {
+	node, err := piNode()
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	// Stub only the CLI import so the embedded extension runs without an npm install.
+	pkg := filepath.Join(dir, "node_modules", "@earendil-works", "pi-coding-agent")
+	if err := os.MkdirAll(pkg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		filepath.Join(pkg, "package.json"): `{"type":"module","exports":"./index.js"}`,
+		filepath.Join(pkg, "index.js"): `export const createBashToolDefinition = () => ({});
+export const createPowerShellToolDefinition = createBashToolDefinition;`,
+		filepath.Join(dir, "orbit-gate.mts"): string(piGateSource),
+		filepath.Join(dir, "test.mjs"): `
+import assert from "node:assert/strict";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, parse, resolve } from "node:path";
+import gate from "./orbit-gate.mts";
+
+const home = homedir();
+const workspace = resolve("workspace");
+const privateParent = resolve("private");
+const agent = join(privateParent, "agent");
+const local = join(home, ".pi", "agent");
+for (const dir of [workspace, agent, local]) mkdirSync(dir, { recursive: true });
+const config = resolve("config.json");
+process.env.ORBIT_PI_GATE = config;
+writeFileSync(config, JSON.stringify({ protocol: "orbit-pi-gate/v1", nonce: "test", hidden: [agent, local] }));
+
+let call;
+let asked;
+gate({
+  on(name, handler) { if (name === "tool_call") call = handler; },
+  registerTool() {},
+  registerCommand() {},
+  getAllTools() { return []; },
+});
+async function check(toolName, cwd, path, expected) {
+  asked = undefined;
+  const input = path === undefined ? {} : { path };
+  const result = await call({ toolName, input }, {
+    cwd, hasUI: true,
+    ui: { select(request) { asked = JSON.parse(request); return "allow_once"; } },
+  });
+  if (expected === undefined) {
+    assert.deepEqual(result, {
+      block: true,
+      reason: "Blocked by Orbit gate: access to PI_CODING_AGENT_DIR is forbidden",
+    });
+    assert.equal(asked, undefined);
+  } else {
+    assert.equal(result, undefined);
+    assert.equal(asked?.path, expected);
+  }
+}
+const blocked = ["~", "~/.pi", privateParent, agent, local, parse(home).root];
+if (process.platform !== "win32") {
+  const alias = join(workspace, "alias");
+  symlinkSync(privateParent, alias);
+  blocked.push(alias);
+}
+for (const tool of ["grep", "find", "ls"]) {
+  for (const path of blocked) await check(tool, workspace, path);
+  await check(tool, home);
+  await check(tool, workspace, undefined, workspace);
+  await check(tool, workspace, ".", workspace);
+}
+await check("read", workspace, privateParent, privateParent);
+`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "test.mjs")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "HOME="+filepath.Join(dir, "home"), "USERPROFILE="+filepath.Join(dir, "home"))
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("gate search tests: %v\n%s", err, output)
+	}
 }
 
 // The launch line is the contract's (§2): no extension but the gate, no project-local files or context files, the

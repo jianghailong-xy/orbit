@@ -130,16 +130,31 @@ func TestLivePiSteerAndAbort(t *testing.T) {
 }
 
 func TestLivePiChildren(t *testing.T) {
-	for _, kind := range []string{"explore", "general"} {
+	for _, kind := range []string{"explore", "general", "auto"} {
 		t.Run(kind, func(t *testing.T) {
-			r, llm := livePiSession(t, "bypassPermissions")
+			mode := "bypassPermissions"
+			if kind == "auto" {
+				mode = "auto"
+			}
+			r, llm := livePiSession(t, mode)
 			sample := filepath.Join(r.work, "sample.txt")
 			if err := os.WriteFile(sample, []byte("SUBAGENT_READ_OK"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			llm.push(livePiToolReply("toolu_read", "read", map[string]string{"path": sample}), dshMockBashToolReply("toolu_child", "pwd", "working directory"), dshMockTextReply("CHILD_DONE"))
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()
+			command := "pwd"
+			if kind == "auto" {
+				if sandbox, reason := detectAutoSandbox(ctx, r.job, r.work); sandbox == nil {
+					t.Skip(reason)
+				}
+				private := filepath.Join(piLocalAgentDir(), "child-secret.txt")
+				if err := os.WriteFile(private, []byte("CHILD_PRIVATE_FIXTURE"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				command = "cat " + shellQuote(private)
+			}
+			llm.push(livePiToolReply("toolu_read", "read", map[string]string{"path": sample}), dshMockBashToolReply("toolu_child", command, "check the child shell"), dshMockTextReply("CHILD_DONE"))
 			child := subagentChild{t: NewTransport(r.cp.srv.URL, "synthetic"), parent: r.job, exec: r.job.Agent, def: subagentDefinition{Name: kind, Readonly: kind == "explore"}, runID: "child-1", cwd: r.work, scratch: r.scratch, stateDir: r.scratch, prompt: "inspect the workspace", emit: func(k string, p map[string]interface{}) { r.events.emit("", k, p) }}
 			result, id, err := runPiChild(ctx, child)
 			if err != nil || result.Status != stSucceeded || result.Result != "CHILD_DONE" || id == "" {
@@ -153,6 +168,9 @@ func TestLivePiChildren(t *testing.T) {
 			second := string(bash.Messages[len(bash.Messages)-1].Content)
 			if kind == "general" && !strings.Contains(second, r.work) || kind == "explore" && !strings.Contains(second, `"is_error":true`) {
 				t.Errorf("child tool result: %s", second)
+			}
+			if kind == "auto" && (!strings.Contains(second, "No such file or directory") || strings.Contains(second, "CHILD_PRIVATE_FIXTURE")) {
+				t.Errorf("Auto child did not execute the read inside the sandbox: %s", second)
 			}
 		})
 	}
@@ -214,6 +232,78 @@ func livePiToolReply(id, name string, input map[string]string) dshMockAnthropicH
 		send("content_block_stop", map[string]interface{}{"index": 0})
 		send("message_delta", map[string]interface{}{"delta": map[string]string{"stop_reason": "tool_use"}, "usage": map[string]int{"output_tokens": 10}})
 		send("message_stop", map[string]interface{}{})
+	}
+}
+
+func TestLivePiRefusesAncestorSearches(t *testing.T) {
+	r, llm := livePiSession(t, "bypassPermissions")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	if err := os.MkdirAll(piLocalAgentDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := preparePiLaunch(piLaunchInput{job: r.job, cwd: home, root: r.scratch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// PI ships these built-in search tools as opt-in tools.
+	spec.Args = append(spec.Args, "--tools", "grep,find,ls")
+	for _, name := range []string{"grep", "find", "ls"} {
+		for _, target := range []struct{ id, path string }{
+			{"default", ""}, {"home", "~"}, {"local", "~/.pi"},
+			{"private", filepath.Dir(spec.AgentDir)}, {"root", "/"},
+		} {
+			input := map[string]string{}
+			if name != "ls" {
+				input["pattern"] = "sample"
+			}
+			if target.path != "" {
+				input["path"] = target.path
+			}
+			llm.push(livePiToolReply(name+"_"+target.id, name, input))
+		}
+	}
+	llm.push(dshMockTextReply("SEARCH_DONE"))
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	settled := make(chan struct{}, 1)
+	tools := make(chan map[string]interface{}, 15)
+	client, err := startPiRPC(ctx, piProcess{node: spec.Node, args: spec.Args, env: spec.Env, cwd: spec.Cwd},
+		func(event map[string]interface{}) {
+			switch event["type"] {
+			case "tool_execution_end":
+				tools <- event
+			case "agent_end":
+				settled <- struct{}{}
+			}
+		}, func(dialog piDialog) {
+			t.Errorf("hidden search reached the approval dialog: %s", dialog.Title)
+			cancel()
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.dispose()
+	if err := client.handshake(ctx, spec.Nonce); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.call(ctx, map[string]interface{}{"type": "prompt", "message": "check search boundaries"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-settled:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if len(tools) != 15 {
+		t.Fatalf("got %d search tool results, want 15", len(tools))
+	}
+	for len(tools) > 0 {
+		event := <-tools
+		if event["isError"] != true || !strings.Contains(mustJSON(t, event["result"]), "access to PI_CODING_AGENT_DIR is forbidden") {
+			t.Errorf("search %s was not refused by the hidden-path gate: %v", event["toolCallId"], event["result"])
+		}
 	}
 }
 

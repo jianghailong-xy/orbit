@@ -43,6 +43,12 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 			return failed(err)
 		}
 		in.mcp = mcp
+		if child.Agent.PermissionMode == "auto" {
+			in.prepareAuto = func(hidden []string) (*piAutoLauncher, error) {
+				auto, _ := piPrepareAuto(ctx, child, in.cwd, in.root, hidden)
+				return auto, nil
+			}
+		}
 	}
 	spec, err := preparePiLaunch(in)
 	if err != nil {
@@ -64,6 +70,14 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 		// The bridge asks under a context of its own; the card is the SubAgent's (withSubagentApprovals).
 		return bridgePiCard(c.t, c.parent.SessionID)(withSubagentApprovals(askCtx, c.runID), toolName, input, toolUseID)
 	}
+	var grants *autoGrantBroker
+	if spec.Auto != nil {
+		if grants, err = startAutoGrantBroker(spec.Auto.configPath); err != nil {
+			return failed(fmt.Errorf("PI_SANDBOX_UNAVAILABLE: Auto's grant broker could not start: %w", err))
+		}
+		defer grants.close()
+		bridge.grants, bridge.sandboxInForce = grants, true
+	}
 	client, err := startPiRPC(ctx, piProcess{node: spec.Node, args: spec.Args, env: spec.Env, cwd: spec.Cwd,
 		sessionID: c.parent.SessionID, secrets: spec.Secrets}, mapper.handle, bridge.request)
 	if err != nil {
@@ -73,6 +87,10 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 	c.started(client.cmd)
 	defer client.dispose()
 	defer bridge.close()
+	if grants != nil {
+		grants.pinProcess(client.cmd.Process.Pid)
+		go grants.serve()
+	}
 	cancelled := func() (ExecResult, string, error) { return ExecResult{Status: stCancelled}, engineSession, nil }
 	if err := client.handshake(ctx, spec.Nonce); err != nil {
 		if ctx.Err() != nil {
