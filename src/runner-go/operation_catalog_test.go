@@ -328,6 +328,14 @@ func TestEveryCardApprovalKeyIsUsedByTheCode(t *testing.T) {
 		if op.Approval != approvalKindCard {
 			continue
 		}
+		// The machine mutations use the existing workspace-update card renderer. The
+		// server matches a digest that includes the machine action and target.
+		if op.ApprovalKey == agentUpdateApprovalToolName {
+			switch op.Tool {
+			case "agent_machine_attach", "agent_machine_update", "agent_machine_detach":
+				continue
+			}
+		}
 		if prior, dup := seen[op.ApprovalKey]; dup {
 			t.Errorf("%s and %s ask the owner on the same approval key %q", prior, op.Tool, op.ApprovalKey)
 		}
