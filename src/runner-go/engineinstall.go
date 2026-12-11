@@ -295,7 +295,7 @@ func installEngineNow(spec engineSpec) InstallResultRequest {
 			Message: "the installer finished but `" + spec.executable() + "` still isn't on this machine's service PATH.\nTry instead: " + spec.installAlt,
 		}
 	}
-	if !engineRunnable(spec.bin) {
+	if !engineRunnableAt(path) {
 		// The repair was the point of running this installer, so a binary that still cannot run is
 		// the one outcome that must not be reported as done.
 		logln("engine-install (requested):", spec.name, "installer exited 0 but the binary does not run at", path)
@@ -611,6 +611,14 @@ func engineRunnable(bin string) bool {
 	path, ok := lookEngine(bin)
 	if !ok {
 		return false
+	}
+	if isManagedLinuxImage() {
+		if ver, ok := manifestEngineVersion(bin, path); ok {
+			if bin == providerOpenCode {
+				seedOpenCodeVersionCache(path, ver)
+			}
+			return true
+		}
 	}
 	return engineRunnableAt(path)
 }

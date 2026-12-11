@@ -1017,6 +1017,7 @@ private struct MarkdownFileLinkView: View {
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
     @State private var previewData: Data?
+    @State private var resolvedAttachment: ResolvedAttachment?
     #if os(macOS)
     @State private var macFallbackPreview: FilePreviewRequest?
     #endif
@@ -1024,7 +1025,19 @@ private struct MarkdownFileLinkView: View {
     /// file, and wherever the route cannot be read — the chip below in every one of those, as on web.
     @State private var folder: AttachmentFolder?
 
+    private struct ResolvedAttachment {
+        let id: String
+        let name: String
+        let label: String
+        let mime: String?
+        let kind: FilePreviewKind?
+    }
+
     private var attachmentID: String? { AttachmentLink.attachmentID(source: ref.href) }
+    private var resolvedHit: ResolvedAttachment? {
+        guard let id = attachmentID, let hit = resolvedAttachment, hit.id == id else { return nil }
+        return hit
+    }
     private var artifactPath: String? {
         guard let sessionID = sessionPreview?.sessionID else { return nil }
         if let url = URL(string: ref.href),
@@ -1036,9 +1049,10 @@ private struct MarkdownFileLinkView: View {
     #if os(macOS)
     private var previewRequest: FilePreviewRequest? {
         guard !ref.isImage, expired == nil,
-              let kind = FilePreviewLogic.previewKind(name: fileName) else { return nil }
+              let kind = FilePreviewLogic.previewKind(name: fileName, mime: resolvedHit?.mime) ?? resolvedHit?.kind else { return nil }
         if let id = attachmentID {
             return FilePreviewRequest(key: "attachment:\(id)", name: fileName, path: nil,
+                                      mime: resolvedHit?.mime,
                                       source: .attachment(id: id), kind: kind)
         }
         if let path = artifactPath, let sessionID = sessionPreview?.sessionID {
@@ -1052,8 +1066,12 @@ private struct MarkdownFileLinkView: View {
         previewRequest.map { app?.isMacFilePreviewOpen(key: $0.key) == true } ?? false
     }
     #endif
-    private var fileName: String { ref.fileName }
-    private var label: String { ref.label.isEmpty ? fileName : ref.label }
+    private var baseFileName: String { ref.fileName }
+    private var fileName: String { resolvedHit?.name ?? baseFileName }
+    private var label: String {
+        if let hit = resolvedHit { return hit.label }
+        return ref.label.isEmpty ? baseFileName : ref.label
+    }
     private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store?.image(for: $0) } }
     private var previewKey: String {
         ownerID.map { SessionPreviewImages.markdownKey(itemID: $0, source: ref.href) } ?? ref.href
@@ -1277,10 +1295,50 @@ private struct MarkdownFileLinkView: View {
         let id = attachmentID
         let path = artifactPath
         let sessionID = sessionPreview?.sessionID
+        let currentBaseName = baseFileName
+        let currentBaseLabel = ref.label.isEmpty ? baseFileName : ref.label
+        let shouldProbeMetadata = id != nil && resolvedHit == nil && !FilePreviewLogic.hasFileExtension(currentBaseName)
         Task {
             defer { fetching = false }
             let data: Data?
-            if let id {
+            var resolvedName = fileName
+            var resolvedMime = resolvedHit?.mime
+            if let id, shouldProbeMetadata {
+                if let fetched = await store.attachment(for: id) {
+                    data = fetched.data
+                    resolvedName = FilePreviewLogic.resolveAttachmentName(label: currentBaseName, headerFileName: fetched.fileName)
+                    let resolvedLabel = FilePreviewLogic.isGenericAttachmentName(currentBaseLabel) ? resolvedName : currentBaseLabel
+                    resolvedMime = fetched.mime
+                    let detectedKind = FilePreviewLogic.previewKind(name: resolvedName, mime: fetched.mime)
+                    resolvedAttachment = ResolvedAttachment(
+                        id: id,
+                        name: resolvedName,
+                        label: resolvedLabel,
+                        mime: fetched.mime,
+                        kind: detectedKind
+                    )
+                    #if os(macOS)
+                    if let kind = detectedKind {
+                        let request = FilePreviewRequest(
+                            key: "attachment:\(id)",
+                            name: resolvedName,
+                            path: nil,
+                            mime: fetched.mime,
+                            source: .attachment(id: id),
+                            kind: kind
+                        )
+                        if app?.macFilePreviewPanelAvailable == true {
+                            app?.openMacFilePreview(request)
+                        } else {
+                            macFallbackPreview = request
+                        }
+                        return
+                    }
+                    #endif
+                } else {
+                    data = nil
+                }
+            } else if let id {
                 data = await store.data(for: id)
             } else if let path, let sessionID {
                 data = await store.artifactData(sessionID: sessionID, path: path)
@@ -1290,7 +1348,7 @@ private struct MarkdownFileLinkView: View {
             guard let data else {
                 // Told its bytes went, the card says so; anything else may come back.
                 if expired == nil {
-                    app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
+                    app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
                 }
                 return
             }
@@ -1302,11 +1360,11 @@ private struct MarkdownFileLinkView: View {
                 openImage(image)
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: fileName) {
+            if let preview = TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime) {
                 previewData = data
                 textPreview = preview
-            } else if !FileHandoff.deliver(data, named: fileName, app: app) {
-                app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
+            } else if !FileHandoff.deliver(data, named: resolvedName, app: app) {
+                app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
             }
         }
     }

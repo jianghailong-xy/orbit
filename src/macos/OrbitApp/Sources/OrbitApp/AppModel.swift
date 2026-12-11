@@ -4674,15 +4674,22 @@ final class AppModel {
             ?? "Project"
     }
 
-    /// Whether the Mac shell currently hosts a right-hand file preview column beside an active
-    /// conversation (mirrors web `WorkspaceView.tsx` `htmlColumnShown` eligibility).
+    /// Whether the Mac shell currently hosts a right-hand file preview column beside the active
+    /// detail pane (active conversation on `.agents`, or a selected project on `.projects`, matching
+    /// web's `WorkspaceView` + `AppShell` right preview sidebar).
     var macFilePreviewPanelAvailable: Bool {
-        guard selectedSection == .agents,
-              !composingAgentSession,
-              guestSessionID == nil,
-              machineDraftRunnerID == nil,
-              let sid = selectedAgentSessionID else { return false }
-        return session(id: sid)?.effectiveLifecycleState != .trash
+        switch selectedSection {
+        case .agents:
+            guard !composingAgentSession,
+                  guestSessionID == nil,
+                  machineDraftRunnerID == nil,
+                  let sid = selectedAgentSessionID else { return false }
+            return session(id: sid)?.effectiveLifecycleState != .trash
+        case .projects:
+            return selectedProjectID != nil
+        default:
+            return false
+        }
     }
 
     /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
