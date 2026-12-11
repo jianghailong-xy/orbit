@@ -446,6 +446,164 @@ public enum InlineLandingCopy {
     }
 }
 
+// MARK: - Compact iOS Hybrid Card & Tabbed Audit Sheet Presentation
+
+public enum InlineLandingCompact {
+    public enum AuditTab: String, Identifiable, CaseIterable, Sendable {
+        case policy
+        case steps
+        case skipped
+
+        public var id: String { rawValue }
+    }
+
+    public struct StepGroups: Equatable, Sendable {
+        public let passed: [ProjectLandingPlanStep]
+        public let active: [ProjectLandingPlanStep]
+        public let queued: [ProjectLandingPlanStep]
+
+        public init(passed: [ProjectLandingPlanStep],
+                    active: [ProjectLandingPlanStep],
+                    queued: [ProjectLandingPlanStep]) {
+            self.passed = passed
+            self.active = active
+            self.queued = queued
+        }
+
+        public var totalCount: Int { passed.count + active.count + queued.count }
+
+        /// Fold completed and queued rows into 1-line disclosures once a plan has more than 2 steps;
+        /// active/failing/needs-owner steps are never folded.
+        public var foldsPassed: Bool { !passed.isEmpty && (totalCount > 2 || passed.count >= 2) }
+        public var foldsQueued: Bool { !queued.isEmpty && (totalCount > 2 || queued.count >= 2) }
+    }
+
+    public static let fullReceiptLink = "Full receipt"
+    public static let reviewLink = "Review"
+    public static let doneButton = "Done"
+    public static let reusedTag = "Reused"
+    public static let wikiTrapShort = "Wiki trap"
+    public static let policyReviewSummary = "Policy rationale & plan"
+
+    public static func groupSteps(_ steps: [ProjectLandingPlanStep]) -> StepGroups {
+        var passed: [ProjectLandingPlanStep] = []
+        var active: [ProjectLandingPlanStep] = []
+        var queued: [ProjectLandingPlanStep] = []
+        for step in steps {
+            if step.status.isGreen {
+                passed.append(step)
+            } else if step.status == .running || step.status.isRed || step.status == .needsOwner {
+                active.append(step)
+            } else {
+                queued.append(step)
+            }
+        }
+        return StepGroups(passed: passed, active: active, queued: queued)
+    }
+
+    public static func availableTabs(for candidate: ProjectLandingCandidate) -> [AuditTab] {
+        var tabs: [AuditTab] = []
+        let hasPolicy = candidate.plan != nil
+            || (candidate.gateSummary?.isEmpty == false && candidate.gateVerdict != nil)
+        let hasSteps = !(candidate.plan?.steps.isEmpty ?? true) || candidate.pullRequest != nil
+        let hasSkipped = !(candidate.plan?.explicitlySkipped.isEmpty ?? true)
+        if hasPolicy { tabs.append(.policy) }
+        if hasSteps { tabs.append(.steps) }
+        if hasSkipped { tabs.append(.skipped) }
+        return tabs.isEmpty ? [.steps] : tabs
+    }
+
+    public static func tabTitle(_ tab: AuditTab, candidate: ProjectLandingCandidate) -> String {
+        switch tab {
+        case .policy:
+            let findings = candidate.plan?.staticDiffFindings.count ?? 0
+            return findings > 0 ? "Policy (\(findings))" : "Policy"
+        case .steps:
+            let steps = candidate.plan?.steps ?? []
+            if steps.isEmpty { return "Steps" }
+            let passed = steps.filter { $0.status.isGreen }.count
+            return "Steps (\(passed)/\(steps.count))"
+        case .skipped:
+            let count = candidate.plan?.explicitlySkipped.count ?? 0
+            return count > 0 ? "Skipped (\(count))" : "Skipped"
+        }
+    }
+
+    public static func compactTitle(branch: String, taskCount: Int,
+                                    state: ProjectLandingCandidateState,
+                                    agentCheckFailed: Bool) -> String {
+        switch state {
+        case .landed:
+            return InlineLandingCopy.landedIntoTitle(branch, taskCount: taskCount)
+        case .awaitingOwner:
+            return InlineLandingCopy.readyForApprovalTitle(branch)
+        case .conflict, .failed:
+            return InlineLandingCopy.blockedTitle(agentCheckFailed: agentCheckFailed)
+        default:
+            return InlineLandingCopy.landingIntoTitle(branch, taskCount: taskCount, batched: false)
+        }
+    }
+
+    public static func auditSheetTitle(candidate: ProjectLandingCandidate, branch: String) -> String {
+        if let tree = candidate.candidateTreeSha, !tree.isEmpty {
+            return "Landing Audit · \(InlineLandingCopy.shortSha(tree))"
+        }
+        return "Landing into \(branch)"
+    }
+
+    public static func passedFoldLabel(_ steps: [ProjectLandingPlanStep]) -> (primary: String, detail: String?) {
+        let reused = steps.filter { $0.status == .reused }.count
+        let detail = reused > 0 ? "(\(reused) reused)" : nil
+        return ("\(steps.count) passed", detail)
+    }
+
+    public static func queuedFoldLabel(_ steps: [ProjectLandingPlanStep]) -> (primary: String, detail: String?) {
+        let shell = steps.filter { $0.kind == .shell }.count
+        let agent = steps.filter { $0.kind == .agentCheck }.count
+        var parts: [String] = []
+        if shell > 0 { parts.append("\(shell) shell") }
+        if agent > 0 { parts.append("\(agent) agent") }
+        let detail = parts.isEmpty ? nil : "· \(parts.joined(separator: ", "))"
+        return ("\(steps.count) queued", detail)
+    }
+
+    public static func findingsCountLabel(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "static finding" : "static findings")"
+    }
+
+    public static func staticDiffFindingsHeader(_ count: Int) -> String {
+        "STATIC DIFF FINDINGS (\(count))"
+    }
+
+    public static func skippedRowLabel(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "check" : "checks") intentionally skipped"
+    }
+
+    /// Shortens reused receipt UUID strings (e.g. `Reused verified receipt a7ece36e-e5b7-...`)
+    /// so compact step rows stay single-line without a 36-char UUID wrap.
+    public static func compactStepSubtitle(_ step: ProjectLandingPlanStep) -> String? {
+        if step.status == .reused {
+            if let reusedId = step.reusedStepId, !reusedId.isEmpty {
+                return "Verified receipt \(String(reusedId.prefix(8)))"
+            }
+            if let summary = step.summary, summary.hasPrefix("Reused verified receipt ") {
+                let tail = summary.dropFirst("Reused verified receipt ".count)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+                if !tail.isEmpty {
+                    return "Verified receipt \(String(tail.prefix(8)))"
+                }
+                return "Verified receipt"
+            }
+            return step.summary?.isEmpty == false ? step.summary : InlineLandingCopy.reusedFromPrior
+        }
+        if let summary = step.summary, !summary.isEmpty { return summary }
+        if step.kind == .agentCheck && step.status == .running {
+            return InlineLandingCopy.readOnlyVerifierLive
+        }
+        return step.spec?.command ?? step.why
+    }
+}
+
 // MARK: - §9.3 LANDING_POLICY_CHANGE Owner Request Copy
 
 public enum LandingPolicyChangeCopy {
