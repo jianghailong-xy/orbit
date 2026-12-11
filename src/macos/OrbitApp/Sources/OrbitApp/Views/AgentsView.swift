@@ -897,7 +897,8 @@ struct AgentPanes: View {
         // `.session-section-head` (12 over, a 19 px line, 4 under: 35 tall), where the list's first head takes 2 over
         // (`:first-child`). The Mac's 12-over head is the first one's height under the list's own top, so one under
         // rows takes 2 more over and 3 more under: "Today" under the Working group on the web's line, and its rows too
-        // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card).
+        // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card). The first head's words sat 2 pt low
+        // (ink 171 against 169): it gives 2 from over to under, so they rise and its rows stay.
         let underRows = index > 0 || !foldersEmpty
         TitledListSection {
             ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
@@ -911,8 +912,8 @@ struct AgentPanes: View {
                     Text(section.title).textCase(nil)
                 }
             }
-            .padding(.top, underRows ? 2 : 0)
-            .padding(.bottom, underRows ? 3 : 0)
+            .padding(.top, underRows ? 2 : -2)
+            .padding(.bottom, underRows ? 3 : 2)
         }
         #else
         if index == 0, section.title == "Today", !Self.titlesToday {
