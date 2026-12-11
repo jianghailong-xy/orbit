@@ -300,6 +300,12 @@ test('a token confined to a workspace: its tasks, sessions and workspace and not
       ['workspaceId'],
       'a session elsewhere',
     );
+    for (const [field, value] of [
+      ['machineId', randomUUID()], ['machineIds', [randomUUID()]], ['runnerIds', [randomUUID()]],
+    ] as const) {
+      outOfScope(await api('PATCH', `/api/workspaces/${mine}`, confined, { [field]: value }), [field],
+        'naming a machine or runner is outside workspace confinement');
+    }
     outOfScope(await api('GET', `/api/workspaces/${theirs}`, confined), [':id'], 'another workspace');
     outOfScope(await api('PATCH', `/api/workspaces/${theirs}`, confined, { name: 'hijacked' }), [':id'], 'renaming it');
 
