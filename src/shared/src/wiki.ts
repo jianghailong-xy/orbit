@@ -145,6 +145,9 @@ export type WikiDecideAction = (typeof WIKI_DECIDE_ACTIONS)[number];
 export const WIKI_CHALLENGE_TRIAGE = { max: 50, verdicts: ['retire', 'amend', 'keep', 'escalate'] } as const;
 export type WikiChallengeVerdict = (typeof WIKI_CHALLENGE_TRIAGE.verdicts)[number];
 
+/** Bounded proactive staleness sweep for path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`). */
+export const WIKI_STALENESS_SWEEP = { maxEntriesPerRun: 25 } as const;
+
 export const WIKI_CHALLENGE_ANSWERS = ['reconfirm', 'amend', 'retire'] as const;
 export type WikiChallengeAnswer = (typeof WIKI_CHALLENGE_ANSWERS)[number];
 
@@ -381,10 +384,12 @@ export const WIKI_REVIEW_RULES = {
   breakerMinActiveEntries: 100,
   /** Automatic, with `automaticSpotChecks` on: one in this many ops a verdict applies is drawn as a spot check. */
   automaticSpotCheckEvery: 200,
-  /** Automatic's fallback: the unsupported rate is read over this many of the latest verdicts … */
+  /** Automatic's fallback: the unsupported rate is read over this many of the latest maintenance add/amend verdicts … */
   verificationWindow: 50,
-  /** … and more than this percent of that window unsupported sends the space back to Tiered. */
-  verificationMaxUnsupportedPercent: 30,
+  /** … and more than this percent of that window unsupported enters a timed extraction cooldown while staying Automatic. */
+  verificationMaxUnsupportedPercent: 40,
+  /** How long a timed extraction cooldown lasts before auto-probing recovery on the next clean maintenance batch. */
+  extractionCooldownHours: 24,
   /** A verdict's reason, redacted, and the id of the model that gave it, at most these many characters. */
   verificationReasonMaxChars: 500,
   verificationModelMaxChars: 200,
@@ -1290,6 +1295,10 @@ export interface WikiSpaceSettings {
   /** Server-written: when the mode last changed, and who changed it. Absent until it first does. */
   reviewModeChangedAt?: string;
   reviewModeChangedBy?: 'owner' | 'spot_checks' | 'verification';
+  /** Server-written: timed maintenance extraction cooldown while staying in Automatic (`reviewModes.verification.fallback`). */
+  extractionCooldownUntil?: string | null;
+  extractionCooldownStartedAt?: string | null;
+  extractionCooldownClearedAt?: string | null;
   /** The space's Wiki maintenance run (contract `space.settings.maintenance`): off by default. */
   maintenance: WikiMaintenanceSettings;
   /**

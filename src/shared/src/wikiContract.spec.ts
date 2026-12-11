@@ -16,6 +16,7 @@ import {
   WIKI_AUTHOR_KINDS,
   WIKI_CHALLENGE_ANSWERS,
   WIKI_CHALLENGE_TRIAGE,
+  WIKI_STALENESS_SWEEP,
   WIKI_CHANGESET_ORIGINS,
   WIKI_CHANGESET_STATUSES,
   WIKI_CONTRACT_VERSION,
@@ -688,11 +689,13 @@ describe('wiki contract', () => {
       spotCheckMaxRejectPercent: 30,
       breakerMaxChangedPercent: 10,
       breakerMinActiveEntries: 100,
-      // Revision 3: Automatic verifies first, draws a spot check only when the owner asks, one in 200,
-      // and goes back to Tiered once more than 30% of its latest 50 verdicts are unsupported.
+      // Automatic verifies first, draws a spot check only when the owner asks, one in 200,
+      // and enters a 24h extraction cooldown (staying Automatic) once more than 40% of its latest 50
+      // maintenance add/amend verdicts are unsupported.
       automaticSpotCheckEvery: 200,
       verificationWindow: 50,
-      verificationMaxUnsupportedPercent: 30,
+      verificationMaxUnsupportedPercent: 40,
+      extractionCooldownHours: 24,
       verificationReasonMaxChars: 500,
       verificationModelMaxChars: 200,
       verificationListMax: 50,
@@ -1381,7 +1384,10 @@ describe('wiki contract', () => {
     expect(docsStep).toMatch(/no_confirmed_plan/u);
     const triage = steps.findIndex(step => step.startsWith('triageChallenges:'));
     expect(triage).toBe(steps.findIndex(step => step.startsWith('anchors:')) + 1);
-    expect(steps.indexOf(docsStep!)).toBe(triage + 1);
+    const staleness = steps.findIndex(step => step.startsWith('stalenessSweep:'));
+    expect(staleness).toBe(triage + 1);
+    expect(steps.indexOf(docsStep!)).toBe(staleness + 1);
+    expect(job.stalenessSweep.maxEntriesPerRun).toBe(WIKI_STALENESS_SWEEP.maxEntriesPerRun);
     expect(job.docs.rules).toEqual(WIKI_MAINTENANCE_DOCS_RULES);
     expect(job.docs.skipped).toEqual([...WIKI_MAINTENANCE_DOCS_SKIPPED]);
     expect(job.docs.byRepo).toMatch(/never the whole repository/u);
@@ -1445,6 +1451,8 @@ describe('wiki contract', () => {
     expect(catchUp.states).toEqual([...WIKI_MAINTENANCE_CATCH_UP_STATES]);
     expect(WIKI_MAINTENANCE_CATCH_UP.behindHours).toBe(24);
     expect(WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures).toBe(3);
+    expect(WIKI_MAINTENANCE_CATCH_UP.infraProbeBaseMinutes).toBe(15);
+    expect(WIKI_MAINTENANCE_CATCH_UP.infraProbeMaxMinutes).toBe(360);
     expect(catchUp.migration).toMatch(/0357_wiki_maintenance_catch_up/u);
     expect(existsSync(path.join(__dirname, '../../..', catchUp.migration))).toBe(true);
     expect(catchUp.behind).toMatch(/no clock starts anything/u);
