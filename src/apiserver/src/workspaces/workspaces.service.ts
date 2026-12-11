@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, ProjectIdentitySource, ProjectStatus } from '@prisma/client';
-import { cloneRootFor, newFolderPath, MAIN_CHECKOUT_GIT_CAPABILITY, type WorkspacePermissionRuleInfo } from '@orbit/shared';
+import { newFolderPath, MAIN_CHECKOUT_GIT_CAPABILITY, type WorkspacePermissionRuleInfo } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -28,7 +28,7 @@ import {
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
 import { CreateWorkspaceDto, UpdateWorkspaceDto } from './dto';
 import { worktreeNeedsGit } from './worktree-needs-git';
-import { isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
+import { cloneRootOn, isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
 import { activeMachines, machineView, requireMultiMachine } from './workspace-machines.service';
 import { demandAnswer, MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
@@ -121,16 +121,12 @@ export class WorkspacesService {
     const ask = readGithub(dto.github, 'github');
     const runners = await Promise.all(ids.map(id => this.prisma.runner.findFirstOrThrow({
       where: { id, ownerId },
-      select: { id: true, reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } } },
+      select: { id: true, reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } }, status: true, ...RUNNER_BEATS },
     })));
     // Resolve the repository once under the owner's GitHub grant. Every checkout uses that same repo and ref.
     const first = await this.sessions.githubWorkspaceFor(ownerId, runners[0], ask);
     return [first, ...runners.slice(1).map(runner => {
-      const root = cloneRootFor({
-        managed: !!runner.managedRunner, reposRoot: runner.reposRoot,
-        capabilities: runner.capabilitiesReportedAt ? runner.capabilities : [],
-      });
-      if (!root) throw new ConflictException({ code: 'CLONE_UNSUPPORTED', message: 'This runner cannot clone a repository.' });
+      const root = cloneRootOn(runner);
       return { ...first, runnerId: runner.id, workDir: newFolderPath(root, first.name) };
     })];
   }

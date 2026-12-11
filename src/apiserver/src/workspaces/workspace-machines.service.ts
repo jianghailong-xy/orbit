@@ -1,13 +1,13 @@
 import { BadRequestException, ConflictException, Inject, Optional, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { cloneRootFor, MANAGED_RUNNER_HOME, newFolderPath } from '@orbit/shared';
+import { MANAGED_RUNNER_HOME, newFolderPath } from '@orbit/shared';
 import { posix, win32 } from 'node:path';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
-import { folderOfRepoName, isNewFolderName } from '../sessions/new-workspace';
+import { cloneRootOn, folderOfRepoName, isNewFolderName } from '../sessions/new-workspace';
 import { AttachMachineDto, PatchMachineDto } from './dto';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from './visible-workspace';
 import { mirrorOntoWorkspace, reconcileMachineFromWorkspace } from './workspace-machine';
@@ -73,10 +73,9 @@ async function attachMachine(tx: Prisma.TransactionClient, pool: Pool, dto: Atta
   if (pool.machines.some(m => m.runnerId === dto.runnerId)) conflict('MACHINE_ALREADY_ATTACHED', 'Machine already attached.');
   if (pool.machines.length) requireMultiMachine();
   const runner = await tx.runner.findFirst({ where: { ownerId: pool.ownerId, id: dto.runnerId },
-    select: { reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } } } });
+    select: { reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } }, status: true, ...RUNNER_BEATS } });
   if (!runner) throw new NotFoundException('Runner not found');
-  const root = cloneRootFor({ ...runner, managed: !!runner.managedRunner, capabilities: runner.capabilitiesReportedAt ? runner.capabilities : [] });
-  if (!root) conflict('CLONE_UNSUPPORTED', 'This runner cannot clone a repository.');
+  const root = cloneRootOn(runner);
   if (dto.workDir !== undefined && dto.folder !== undefined) throw new BadRequestException('Send either workDir or folder');
   const folder = dto.folder ?? folderOfRepoName((pool.repoUrl ?? '').replace(/\.git$/, '').split('/').pop() ?? '');
   if (dto.workDir === undefined && !isNewFolderName(folder)) throw new BadRequestException('Invalid clone folder');

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  CLONE_WORKDIR_CAPABILITY,
   CREATE_WORKDIR_CAPABILITY,
   CREATE_WORKDIR_HOME_CAPABILITY,
   cloneRootFor,
@@ -45,6 +46,13 @@ describe('newFolderRootFor: new-folder-root.fixture.json', () => {
 });
 
 describe('cloneRootFor: new-folder-root.fixture.json clones', () => {
+  it('uses the managed image home while provisioning, but honors the reported root and version when up', () => {
+    expect(cloneRootFor({ managed: true, up: false })).toBe('/home/orbit');
+    expect(cloneRootFor({ managed: true, up: true, capabilities: [] })).toBe('/home/orbit');
+    expect(cloneRootFor({ managed: true, up: true, reposRoot: '/srv/repos', capabilities: [CLONE_WORKDIR_CAPABILITY] })).toBe('/srv/repos');
+    expect(cloneRootFor({ managed: true, up: true, capabilities: [CLONE_WORKDIR_CAPABILITY] })).toBeNull();
+  });
+
   for (const c of fixture.clones) {
     it(c.name, () => {
       const root = cloneRootFor(c.runner);

@@ -3060,12 +3060,12 @@ export class RunnerApiController {
       // a plain listing rather than a one-slot relay, and everything after a throw in this try is
       // skipped until the next heartbeat.
       agentDirs = (
-        await this.prisma.workspace.findMany({
-          where: { runnerId: runner.id, deletedAt: null, workDir: { not: null } },
-          select: { id: true, workDir: true },
+        await this.prisma.workspaceMachine.findMany({
+          where: { runnerId: runner.id, deletedAt: null, workDir: { not: '' }, workspace: { deletedAt: null } },
+          select: { workspaceId: true, workDir: true },
           take: 200,
         })
-      ).map((a) => ({ agentId: a.id, workDir: a.workDir as string }));
+      ).map((a) => ({ agentId: a.workspaceId, workDir: a.workDir }));
       // The conditions of this runner's workspaces, the whole list on every full answer, like agentDirs; only to a
       // runner that declares condition-probe/v1. A read that fails leaves the field out: "keep what you have".
       if (this.conditions && runnerSupportsCapability(capabilities, CONDITION_PROBE_CAPABILITY)) {

@@ -1564,11 +1564,11 @@ export const CLONE_WORKDIR_HOME_CAPABILITY = 'clone-workdir/v2';
 
 /** Where a GitHub workspace's clone goes on this runner, for every client and the server alike
  *  (new-folder-root.fixture.json `clones`): its home on a runner that declares CLONE_WORKDIR_HOME_CAPABILITY, its
- *  reposRoot on an older one; null on a runner that does not clone or has not reported its reposRoot. `capabilities` is
- *  what it has reported ([] before it reports). */
-export function cloneRootFor(runner: { managed?: boolean; reposRoot?: string | null; capabilities?: readonly string[] | null }): string | null {
+ *  reposRoot on an older one. Like newFolderRootFor, a managed runner not up or not yet reporting uses the
+ *  current image's home. Other runners need both the clone capability and a reported reposRoot. */
+export function cloneRootFor(runner: Partial<NewFolderRunner>): string | null {
+  if (runner.managed && (!runner.up || !runner.capabilities?.length)) return MANAGED_RUNNER_HOME;
   const reposRoot = runner.reposRoot?.trim() ?? '';
-  if (runner.managed && (!reposRoot || !runner.capabilities?.length)) return MANAGED_RUNNER_HOME;
   if (!reposRoot || !runner.capabilities?.includes(CLONE_WORKDIR_CAPABILITY)) return null;
   return runner.capabilities.includes(CLONE_WORKDIR_HOME_CAPABILITY) ? homeOfReposRoot(reposRoot) : trimReposRoot(reposRoot);
 }
@@ -1581,6 +1581,8 @@ export type WorkspaceCloneState = 'PENDING' | 'CLONING' | 'READY' | 'FAILED';
  *  handles each one idempotently, and a workspace missing from it is no longer the runner's to clone. */
 export interface CloneRequest {
   workspaceId: string;
+  /** The active attachment on this runner. Older runners identify it by workspaceId and their own runner id. */
+  workspaceMachineId?: string;
   /** The absolute directory to clone into, `<reposRoot>/<folder>`. */
   workDir: string;
   /** `https://github.com/<owner>/<name>.git`, without any credential. */

@@ -1,7 +1,7 @@
 import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff';
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
 import type { BackgroundJobStopResponse, BackgroundJobTailResponse, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
-import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, cloneRootFor, newFolderPath } from '@orbit/shared';
+import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
 import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
@@ -173,7 +173,6 @@ import {
   withEnginePlanUsage,
   type AccountEngine,
   type PlanUsage,
-  CLONE_WORKDIR_CAPABILITY,
   credentialIsAnthropicBound,
   type WikiChatContext,
   type DriveChatContext,
@@ -320,12 +319,14 @@ import {
   SessionTurnDto,
 } from './dto';
 import {
+  cloneRootOn,
   folderNameOf,
   folderOfRepoName,
   freeWorkspaceName,
   newFolderWorkDirOn,
   readNewWorkspace,
   type NewWorkspaceGithubAsk,
+  type NewWorkspaceRunner,
   type NewWorkspaceTarget,
 } from './new-workspace';
 import {
@@ -2403,7 +2404,7 @@ export class SessionsService {
    */
   async githubWorkspaceFor(
     ownerId: string,
-    runner: { id: string; reposRoot: string | null; capabilities: string[]; capabilitiesReportedAt: Date | null; managedRunner?: { id: string } | null },
+    runner: { id: string } & NewWorkspaceRunner,
     ask: NewWorkspaceGithubAsk,
   ): Promise<NewWorkspaceTarget> {
     if (!this.githubConnections) {
@@ -2416,17 +2417,7 @@ export class SessionsService {
         message: 'Your GitHub account cannot reach that repository through Orbit\'s GitHub App. Add it to the App on GitHub, or pick another.',
       });
     }
-    const capabilities = runner.capabilitiesReportedAt ? runner.capabilities : [];
-    const clones = capabilities.includes(CLONE_WORKDIR_CAPABILITY);
-    const cloneRoot = cloneRootFor({ reposRoot: runner.reposRoot, capabilities, managed: !!runner.managedRunner });
-    if (cloneRoot === null) {
-      throw new ConflictException({
-        code: 'CLONE_UNSUPPORTED',
-        message: clones
-          ? 'This runner has not reported its Repos Folder, so it cannot clone a repository. Choose an existing folder.'
-          : 'This runner is too old to clone a repository — update it, or choose an existing folder.',
-      });
-    }
+    const cloneRoot = cloneRootOn(runner);
     const name = repo.fullName.split('/').pop() ?? '';
     const folder = ask.folder ?? folderOfRepoName(name);
     if (!folder) {
