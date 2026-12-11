@@ -581,6 +581,17 @@ final class ConsoleModel {
 
     // composer
     var composerText = ""
+    /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
+    /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
+    var composerRefs: [String: ComposerPickedReference] = [:]
+    /// Current caret UTF-16 offset reported by the iOS text view; nil reads the end of `composerText`.
+    var composerCaretUTF16: Int? = nil
+    /// One-shot caret offset requested after inserting a picked chip; consumed by `GrowingTextEditor`.
+    var composerPendingCaretUTF16: Int? = nil
+    /// Query-keyed session hits for the `@` popup so a new query never flashes the prior query's rows.
+    var mentionSessionHits: [SessionSearchHit] = []
+    var mentionSessionHitsQuery: String? = nil
+    var mentionLoading = false
     /// Per-session composer prompt history store and shell-style `↑` / `↓` recall cursor.
     @ObservationIgnored var composerHistoryStore = ComposerHistoryStore()
     @ObservationIgnored private var composerHistory = ComposerHistoryNavigator()
@@ -3695,6 +3706,111 @@ final class ConsoleModel {
         slashScope = nil
     }
 
+    // MARK: `@` references
+
+    /// The active `@` query being typed before the caret, or nil when the `@` popup should stay closed.
+    var mentionToken: String? {
+        ComposerReferences.referenceToken(
+            in: composerText,
+            caretUTF16: composerCaretUTF16,
+            sigil: "@",
+            refs: composerRefs
+        )
+    }
+
+    /// Session hits belonging strictly to `query`; returns empty while another query is in flight so
+    /// stale rows from the prior query never flash under the new heading.
+    func mentionSessions(for query: String) -> [SessionSearchHit] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard mentionSessionHitsQuery == trimmed else { return [] }
+        return mentionSessionHits
+    }
+
+    /// Whether session search results for `query` have not landed yet.
+    func isMentionSessionsLoading(for query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return mentionLoading || mentionSessionHitsQuery != trimmed
+    }
+
+    /// Fetch `/sessions/search` for the active `@` query and store the hits under that exact query.
+    func searchMentionSessions(query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if mentionSessionHitsQuery == trimmed { return }
+        mentionLoading = true
+        defer {
+            if !Task.isCancelled { mentionLoading = false }
+        }
+        let response = try? await api.searchSessions(q: trimmed, limit: 20)
+        guard !Task.isCancelled else { return }
+        mentionSessionHits = response?.hits ?? []
+        mentionSessionHitsQuery = trimmed
+    }
+
+    /// Drop cached mention hits when the popup closes so the next blank `@` loads fresh recents.
+    func resetMentionSearchCache() {
+        mentionSessionHits = []
+        mentionSessionHitsQuery = nil
+        mentionLoading = false
+    }
+
+    /// Replace the active `@query` before the caret with `@<title> ` and record its reference id.
+    func pickMention(_ row: ComposerRefMenuRow) {
+        let picked = ComposerReferences.applyPick(
+            text: composerText,
+            caretUTF16: composerCaretUTF16,
+            title: row.title,
+            ref: ComposerPickedReference(kind: row.kind, id: row.targetID),
+            refs: composerRefs
+        )
+        composerText = picked.text
+        composerRefs = picked.refs
+        composerCaretUTF16 = picked.caretUTF16
+        composerPendingCaretUTF16 = picked.caretUTF16
+        resetMentionSearchCache()
+    }
+
+    /// Resolve a pasted Orbit page URL (session, project, or task) into an inline chip via
+    /// `POST /api/link-previews`. If resolution fails or the user already deleted the URL, it stays
+    /// as pasted and the server still recognises it at delivery.
+    func chipPastedURL(_ pasted: String, host: String) {
+        guard let target = ComposerReferences.pastedURLTarget(in: pasted, host: host) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            guard let previews = try? await self.api.linkPreviews([LinkPreviewRef(kind: target.linkKind, id: target.id)]),
+                  let preview = previews.first, preview.state == .ok else { return }
+            let resolvedTitle: String?
+            switch target.linkKind {
+            case .session: resolvedTitle = preview.session?.title
+            case .project: resolvedTitle = preview.project?.title
+            case .task:    resolvedTitle = preview.task?.title
+            case .list, .wiki: resolvedTitle = nil
+            }
+            guard let title = resolvedTitle,
+                  let updated = ComposerReferences.replacingPastedURL(
+                      in: self.composerText,
+                      url: target.url,
+                      title: title,
+                      kind: target.kind,
+                      id: target.id,
+                      refs: self.composerRefs
+                  ) else { return }
+            self.composerText = updated.text
+            self.composerRefs = updated.refs
+        }
+    }
+
+    /// Rewrite inline composer chips into canonical markdown links for outgoing turns.
+    private func materializedComposerText() -> String {
+        ComposerReferences.materialize(text: composerText, refs: composerRefs)
+    }
+
+    private func clearComposerDraft() {
+        composerText = ""
+        composerRefs = [:]
+        composerCaretUTF16 = nil
+        composerPendingCaretUTF16 = nil
+    }
+
     /// `+` menu → Shell: prefix the draft with `!` so send() routes the rest as a raw shell command
     /// run on the runner, bypassing claude. The user types the command after. Mirrors web's insertShell.
     func insertShell() {
@@ -3780,18 +3896,19 @@ final class ConsoleModel {
         }
         // A leading `!` runs the remainder as a raw shell command on the runner, bypassing claude
         // (mirrors the web composer). A bare `!` with nothing after it is a no-op.
-        let (text, shell) = ComposerLogic.parseShell(overrideText ?? composerText)
+        let outgoingSource = overrideText ?? materializedComposerText()
+        let (text, shell) = ComposerLogic.parseShell(outgoingSource)
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
         guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
-            if shell, fromComposer { composerText = "" }
+            if shell, fromComposer { clearComposerDraft() }
             return
         }
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()
-                if fromComposer { composerText = ""; composerHistory.reset() }
+                if fromComposer { clearComposerDraft(); composerHistory.reset() }
                 return
             }
             // Asked of the engine: Codex, OpenCode, Antigravity and DeepSeek Harness take slash text as
@@ -3821,7 +3938,7 @@ final class ConsoleModel {
             // the bar armed rather than sending the context back with no question attached
             // (web: `if (!c) return`).
             if reply.target.needsText, text.isEmpty { return }
-            if fromComposer { composerText = ""; composerHistory.reset() }
+            if fromComposer { clearComposerDraft(); composerHistory.reset() }
             replyContext = nil
             switch reply.target {
             // Resolve the pending approval as a deny+message, so claude reads the text as in-turn
@@ -3886,11 +4003,11 @@ final class ConsoleModel {
         // hands back rather than making the user retype a message they can no longer see; for a
         // retry that hands the retried text to the composer, which never held it. The raw draft, so
         // a shell send comes back with its leading `!`.
-        let draft = overrideText ?? composerText
+        let draft = outgoingSource
         // D2: unedited optimized text needs no translator — sent as written, or with the optimizer's
         // own agent-language prompt as its translation. Only the composer's own words can be.
-        let skipTranslation = fromComposer && promptOptimizer.skipTranslation(sending: draft)
-        let optimizedTranslation = fromComposer ? promptOptimizer.optimizedTranslation(sending: draft) : nil
+        let skipTranslation = fromComposer && promptOptimizer.skipTranslation(sending: composerText)
+        let optimizedTranslation = fromComposer ? promptOptimizer.optimizedTranslation(sending: composerText) : nil
         // Send never waits for the optimizer: a press still out, or a card still open, goes.
         if fromComposer { cancelOptimizePrompt(); promptOptimizer.dismiss() }
         let staged = pendingAttachments
@@ -3937,7 +4054,7 @@ final class ConsoleModel {
         awaitingReply = true
         publishStateNow()   // revision bump → the transcript auto-scrolls the new bubble into view
         localSendTick &+= 1 // …and force that scroll even if the user had scrolled up to read history
-        if fromComposer { composerText = ""; composerHistory.reset() }
+        if fromComposer { clearComposerDraft(); composerHistory.reset() }
         if takesChips { pendingAttachments = [] }
 
         // Decide the endpoint once, before any retry: a replay has to be the same request, and the
@@ -4586,25 +4703,26 @@ final class ConsoleModel {
     private func createDraftSession() async {
         // A new Wiki or Drive chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
         // the files staged here and what the toolbar shows. Words go first: files ride with them, never alone.
+        let outgoingSource = materializedComposerText()
         if let create = wikiChat?.create {
-            guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            guard !outgoingSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             sending = true
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
-                words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
+                words: outgoingSource, attachmentIds: pendingAttachments.compactMap(\.remoteID),
                 model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
                 permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode))
             guard made else { return }
-            composerText = ""
+            clearComposerDraft()
             pendingAttachments = []
             if permissionModeWasEdited { rememberDefaultPermissionMode(permissionMode.rawValue) }
             return
         }
         guard let agent = draftAgent else { return }
-        let (text, shell) = ComposerLogic.parseShell(composerText)
+        let (text, shell) = ComposerLogic.parseShell(outgoingSource)
         guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
-            if shell { composerText = "" }
+            if shell { clearComposerDraft() }
             return
         }
         let attachmentIds = pendingAttachments.compactMap(\.remoteID)
@@ -4621,12 +4739,12 @@ final class ConsoleModel {
                 request: draftRequest(agent, prompt: text, shell: false, attachmentIds: attachmentIds,
                                       skipTranslation: skip, optimizedTranslation: optimizedTranslation,
                                       clientRequestId: requestID),
-                draft: composerText, text: text,
+                draft: outgoingSource, text: text,
                 attachments: pendingAttachments.compactMap { att in
                     att.remoteID.map { TurnAttachment(id: $0, mime: att.mimeType, name: att.filename) }
                 },
                 staged: pendingAttachments)
-            composerText = ""
+            clearComposerDraft()
             pendingAttachments = []
             await deliverDraftPending()
             return
@@ -4643,7 +4761,7 @@ final class ConsoleModel {
                 skipTranslation: skip, optimizedTranslation: optimizedTranslation))
             promptOptimizer.sent()
             composerHistoryStore.push(sessionID: session.id, text: text, shell: shell)
-            composerText = ""
+            clearComposerDraft()
             composerHistory.reset()
             pendingAttachments = []
             draftSessionCreated(session)
@@ -4974,12 +5092,13 @@ final class ConsoleModel {
             await waitForStagedUploads()
             waitingForUploads = false
         }
-        let (text, shell) = ComposerLogic.parseShell(composerText)
+        let outgoingSource = materializedComposerText()
+        let (text, shell) = ComposerLogic.parseShell(outgoingSource)
         // A `!cmd` runs on the runner beside the engine, so it is not something the engine is
         // stopped for; the button is not offered for one, and this is the backstop.
         guard !shell, !text.isEmpty || canSendAttachmentsAlone else { return }
         let clientTurnId = UUID().uuidString
-        let draft = composerText
+        let draft = outgoingSource
         let staged = pendingAttachments
         let turnAttachments = pendingAttachments.compactMap { att in
             att.remoteID.map { TurnAttachment(id: $0, mime: att.mimeType, name: att.filename) }
@@ -5000,7 +5119,7 @@ final class ConsoleModel {
         awaitingReply = true
         publishStateNow()
         localSendTick &+= 1
-        composerText = ""
+        clearComposerDraft()
         composerHistory.reset()
         pendingAttachments = []
         // One request, so a refusal or no answer means nothing was queued: its bubble reads
