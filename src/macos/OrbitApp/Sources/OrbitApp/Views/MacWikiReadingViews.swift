@@ -451,13 +451,15 @@ struct MacWikiDocPage: View {
     private func islandView(_ block: WikiDocBlock) -> some View {
         switch block.kind {
         case .code:
+            let codeText = block.text ?? ""
             HorizontalScrollView(showsIndicators: false) {
-                Text(block.text ?? "")
-                    .font(.orbitWikiCode)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .textSelection(.enabled)
-                    .fixedSize()
-                    .padding(14)
+                MacAttributedSelectableText(
+                    attributedText: Self.buildCodeText(codeText),
+                    renderKey: docCodeKey(codeText),
+                    fillWidth: false,
+                    wraps: false
+                )
+                .padding(14)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
@@ -468,6 +470,24 @@ struct MacWikiDocPage: View {
         default:
             EmptyView()
         }
+    }
+
+    private func docCodeKey(_ text: String) -> Int {
+        var hasher = Hasher()
+        hasher.combine("wiki-code")
+        hasher.combine(text)
+        hasher.combine(colorScheme)
+        return hasher.finalize()
+    }
+
+    private static func buildCodeText(_ text: String) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = 4
+        return NSAttributedString(string: text, attributes: [
+            .font: NSFont.orbitWikiCode,
+            .foregroundColor: NSColor.orbitText1,
+            .paragraphStyle: para,
+        ])
     }
 
     private func docProseKey(items: [(index: Int, block: WikiDocBlock)], sectionKey: String) -> Int {

@@ -104,8 +104,11 @@ var worktreeMountGuide = []string{
 	"`/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. " +
 		"Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.",
 	"What this exposes. " + mountDisclosure,
-	mountSpeed + " " + mountDirect,
-	mountWriteBehind,
+	"The mount is slower than the sandbox's own disk; the sandbox_mount tool's description gives the lab figures. " +
+		"A Cloud runner may carry the mount straight to the sandbox and falls back to the relay within about 5 s if that drops.",
+	"Changes are written behind: the sandbox answers a change once it has queued it, and a process sees its own changes at once. " +
+		"The mounting session's bg_run and orbit sandbox exec report a command's exit only once every change it made is on the runner, " +
+		"and name in its output any change the runner refused (a read-only path, no space left, a cap) or could not apply; the sandbox_mount tool's description has the details.",
 	mountGit,
 	"Send bulk file generation and large writes to `/work`, `$HOME`, `$TMPDIR` or a worktree-relative directory backed by the sandbox's disk " +
 		"(`mountLocal` on create, wake or bg_run, `local` on sandbox_mount). Use local directories for `node_modules/`, `.venv/`, `target/` or `dist/`. " +

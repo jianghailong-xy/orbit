@@ -8,7 +8,10 @@ import OrbitKit
 /// numbers, change backgrounds and code colours. The rail's width and the diff's view are remembered, as on the web.
 struct WorktreeReviewSheet: View {
     let console: ConsoleModel
-    /// Opened from somewhere that names no commit (the main checkout's changed-files link): the whole branch.
+    /// Specific commit picked from the expanded worktree bar; nil falls back to the newest commit.
+    var initialCommitSha: String? = nil
+    /// Opened from somewhere that names no commit (the main checkout's changed-files link, or
+    /// "All changes" / "Uncommitted changes" in the expanded bar): the whole branch.
     var startOnAllChanges = false
 
     @Environment(\.dismiss) private var dismiss
@@ -24,18 +27,13 @@ struct WorktreeReviewSheet: View {
     /// Folder rows opened or shut by hand, by path; the rest follow `Folder.binaryOnly`.
     @State private var shut: [String: Bool] = [:]
     @State private var branchCopied = false
-    /// Read once from the window the sheet opens over: a sheet takes its content's size, not an ideal one.
-    @State private var size = Self.sheetSize(over: NSApp.keyWindow ?? NSApp.mainWindow)
 
     static let listWidthDefault: CGFloat = 248
     static let listWidthMin: CGFloat = 160
     static let paneMin: CGFloat = 320
 
-    /// The web drawer's `min(1400px, 94vw)`, and nearly the window's height; never under 900 × 560.
-    static func sheetSize(over window: NSWindow?) -> CGSize {
-        let room = window?.contentLayoutRect.size ?? CGSize(width: 1320, height: 860)
-        return CGSize(width: max(900, min(1400, room.width * 0.94)), height: max(560, room.height - 60))
-    }
+    /// Where the size the sheet was last dragged to is kept (the web keeps its drawer's width the same way).
+    static let sizeKey = "wt-diff-sheet-size"
 
     var body: some View {
         let detail = console.worktree.detail
@@ -67,7 +65,14 @@ struct WorktreeReviewSheet: View {
                 }
             }
         }
-        .frame(width: size.width, height: size.height)
+        .frame(minWidth: WorktreeDiff.sheetMinimum.width, maxWidth: .infinity,
+               minHeight: WorktreeDiff.sheetMinimum.height, maxHeight: .infinity)
+        .background(SheetWindowSizing(
+            remembered: UserDefaults.standard.string(forKey: Self.sizeKey).map { NSSizeFromString($0) },
+            minimum: WorktreeDiff.sheetMinimum
+        ) { size in
+            UserDefaults.standard.set(NSStringFromSize(size), forKey: Self.sizeKey)
+        })
         .background(OrbitTokens.Palette.bgBase)
         .onAppear { openFirst(commits: commits, files: files) }
         .onChange(of: commits.map(\.sha)) { _, _ in openFirst(commits: commits, files: files) }
@@ -90,13 +95,20 @@ struct WorktreeReviewSheet: View {
     private func openFirst(commits: [BranchCommit], files: [SessionChangedFile]) {
         guard !opened, console.worktree.detail != nil else { return }
         opened = true
-        if !startOnAllChanges, let first = commits.first { open(commit: first) } else { openAll(files) }
+        if startOnAllChanges {
+            openAll(files)
+        } else if let sha = initialCommitSha, let picked = commits.first(where: { $0.sha == sha }) {
+            open(commit: picked)
+        } else if let first = commits.first {
+            open(commit: first)
+        } else {
+            openAll(files)
+        }
     }
 
     private func open(commit: BranchCommit) {
-        guard let first = WorktreeDiff.firstFile(commit.changedFiles) else { return }
         openCommit = commit.sha
-        openPath = first
+        openPath = WorktreeDiff.firstFile(commit.changedFiles)
     }
 
     private func openAll(_ files: [SessionChangedFile]) {
@@ -306,6 +318,72 @@ struct WorktreeReviewSheet: View {
     private func placeholder(_ s: String) -> some View {
         Text(s).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - window
+
+/// A SwiftUI sheet's window is not resizable on its own: this makes it so, opens it at the size
+/// `WorktreeDiff.sheetSize` gives inside the window it is attached to, holds it above `minimum`, and hands back the
+/// size each time a drag of its edge ends.
+private struct SheetWindowSizing: NSViewRepresentable {
+    let remembered: CGSize?
+    let minimum: CGSize
+    let remember: (CGSize) -> Void
+
+    func makeNSView(context: Context) -> NSView { SizingView(remembered: remembered, minimum: minimum, remember: remember) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class SizingView: NSView {
+        private let remembered: CGSize?
+        private let minimum: CGSize
+        private let remember: (CGSize) -> Void
+        private var sized = false
+        private var observers: [NSObjectProtocol] = []
+
+        init(remembered: CGSize?, minimum: CGSize, remember: @escaping (CGSize) -> Void) {
+            self.remembered = remembered
+            self.minimum = minimum
+            self.remember = remember
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+            observers = []
+            guard let window else { return }
+            window.styleMask.insert(.resizable)
+            if !sized {
+                sized = true
+                // SwiftUI sizes the sheet's window itself once it has laid out (at the minimum width) and only then
+                // attaches it to its parent, so this waits for that pass instead of being undone by it.
+                let (remembered, minimum) = (remembered, minimum)
+                DispatchQueue.main.async { [weak window] in
+                    guard let window else { return }
+                    let room = (window.sheetParent ?? NSApp.mainWindow)?.contentLayoutRect.size
+                    window.contentMinSize = minimum
+                    window.setContentSize(WorktreeDiff.sheetSize(room: room, remembered: remembered))
+                }
+            }
+            let (minimum, remember) = (minimum, remember)
+            let center = NotificationCenter.default
+            // SwiftUI resets the window's minimum as it lays out, so it is set again as each drag of an edge starts.
+            observers.append(center.addObserver(forName: NSWindow.willStartLiveResizeNotification,
+                                                object: window, queue: .main) { [weak window] _ in
+                window?.contentMinSize = minimum
+            })
+            observers.append(center.addObserver(forName: NSWindow.didEndLiveResizeNotification,
+                                                object: window, queue: .main) { [weak window] _ in
+                if let size = window?.contentView?.frame.size { remember(size) }
+            })
+        }
+
+        deinit {
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+        }
     }
 }
 

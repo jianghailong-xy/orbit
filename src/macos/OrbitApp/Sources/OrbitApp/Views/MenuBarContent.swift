@@ -42,7 +42,7 @@ struct MenuBarContent: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Sign in to monitor your agents and control this Mac's runner.")
                     .font(.orbitLabel)
-                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button { summonOrbit() } label: {
@@ -57,7 +57,7 @@ struct MenuBarContent: View {
             .background(MenuBarPalette.cardBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(OrbitTokens.Menu.border, lineWidth: 0.5)
+                    .strokeBorder(MenuBarPalette.cardBorder, lineWidth: 0.7)
             )
             .padding(.horizontal, 4)
         }
@@ -116,12 +116,12 @@ struct MenuBarContent: View {
             OrbitBrandMark(size: 18)
             Text("Orbitd")
                 .font(.orbitProse.weight(.semibold))
-                .foregroundStyle(OrbitTokens.Palette.text1)
+                .foregroundStyle(.primary)
             Spacer(minLength: 8)
             if let host, !host.isEmpty {
                 Text(host)
                     .font(.orbitBadge)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -146,18 +146,18 @@ struct MenuBarContent: View {
                             .frame(width: 7, height: 7)
                         Text("Need you")
                             .font(.orbitBadge.weight(.semibold))
-                            .foregroundStyle(OrbitTokens.Menu.warningFg)
+                            .foregroundStyle(MenuBarPalette.warningFg)
                         Spacer(minLength: 4)
                         Image(systemName: "arrow.up.right")
                             .font(.orbitMicroBadge.weight(.semibold))
-                            .foregroundStyle(OrbitTokens.Menu.warningFg.opacity(0.85))
+                            .foregroundStyle(MenuBarPalette.warningFg.opacity(0.85))
                     } else {
                         Image(systemName: "checkmark")
                             .font(.orbitMicroBadge.weight(.bold))
-                            .foregroundStyle(OrbitTokens.Menu.successFg)
+                            .foregroundStyle(MenuBarPalette.successFg)
                         Text("All clear")
                             .font(.orbitBadge.weight(.semibold))
-                            .foregroundStyle(OrbitTokens.Menu.successFg)
+                            .foregroundStyle(MenuBarPalette.successFg)
                         Spacer(minLength: 0)
                     }
                 }
@@ -166,10 +166,10 @@ struct MenuBarContent: View {
                     Text("\(needsYou)")
                         .font(.orbitCountFigure)
                         .monospacedDigit()
-                        .foregroundStyle(waiting ? OrbitTokens.Menu.warningFg : OrbitTokens.Palette.text1)
+                        .foregroundStyle(waiting ? AnyShapeStyle(MenuBarPalette.warningFg) : AnyShapeStyle(.primary))
                     Text(waiting ? "Jump to oldest" : "waiting on you")
                         .font(.orbitSectionLabel)
-                        .foregroundStyle(waiting ? OrbitTokens.Menu.warningFg.opacity(0.82) : OrbitTokens.Palette.text3)
+                        .foregroundStyle(waiting ? AnyShapeStyle(MenuBarPalette.warningFg.opacity(0.84)) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                 }
             }
@@ -181,7 +181,7 @@ struct MenuBarContent: View {
             MissionTileButtonStyle(
                 fill: waiting ? MenuBarPalette.warningTint : MenuBarPalette.successTint,
                 hoverFill: waiting ? MenuBarPalette.warningTintHover : MenuBarPalette.successTintHover,
-                border: waiting ? MenuBarPalette.warningBorder : OrbitTokens.Menu.border
+                border: waiting ? MenuBarPalette.warningBorder : MenuBarPalette.successBorder
             )
         )
         .accessibilityLabel(waiting ? "\(needsYou) need you, jump to oldest" : "All clear, 0 waiting on you")
@@ -193,15 +193,15 @@ struct MenuBarContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 5) {
                     if active {
-                        SpinnerGlyph(color: OrbitTokens.Palette.brand, size: 11)
+                        SpinnerGlyph(color: MenuBarPalette.brandFg, size: 11)
                     } else {
                         Circle()
-                            .fill(OrbitTokens.Palette.dotIdle)
+                            .fill(MenuBarPalette.idleDot)
                             .frame(width: 7, height: 7)
                     }
                     Text("Running")
                         .font(.orbitBadge.weight(.semibold))
-                        .foregroundStyle(active ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                        .foregroundStyle(active ? AnyShapeStyle(MenuBarPalette.brandFg) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 0)
                 }
 
@@ -209,16 +209,16 @@ struct MenuBarContent: View {
                     Text("\(running)")
                         .font(.orbitCountFigure)
                         .monospacedDigit()
-                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .foregroundStyle(.primary)
                     if queued > 0 {
                         Text("· \(queued) queued")
                             .font(.orbitSectionLabel)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if !active {
                         Text("idle")
                             .font(.orbitSectionLabel)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -231,7 +231,7 @@ struct MenuBarContent: View {
             MissionTileButtonStyle(
                 fill: active ? MenuBarPalette.brandTint : MenuBarPalette.cardBg,
                 hoverFill: active ? MenuBarPalette.brandTintHover : MenuBarPalette.cardHoverBg,
-                border: active ? MenuBarPalette.brandBorder : OrbitTokens.Menu.border
+                border: active ? MenuBarPalette.brandBorder : MenuBarPalette.cardBorder
             )
         )
         .accessibilityLabel("\(running) running, \(queued) queued")
@@ -239,7 +239,7 @@ struct MenuBarContent: View {
 
     private var insetDivider: some View {
         Rectangle()
-            .fill(OrbitTokens.Menu.separator)
+            .fill(MenuBarPalette.separator)
             .frame(height: 1)
             .padding(.horizontal, 6)
     }
@@ -299,13 +299,13 @@ private struct MenuActionLabel: View {
             Spacer(minLength: 12)
             Text(shortcut)
                 .font(.orbitFine)
-                .foregroundStyle(isEnabled ? OrbitTokens.Palette.text3 : OrbitTokens.Menu.disabledFg)
+                .foregroundStyle(isEnabled ? AnyShapeStyle(.secondary) : AnyShapeStyle(MenuBarPalette.disabledFg))
         }
     }
 }
 
-/// A soft native-menu row aligned with `OrbitTokens.Menu`: transparent at rest, subtle translucent
-/// hover pill under the pointer, crisp primary text in light and dark appearances.
+/// A soft native-menu row for translucent macOS popover glass: transparent at rest, subtle
+/// translucent hover pill under the pointer, vibrant primary text in light and dark appearances.
 struct MenuRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Row(configuration: configuration)
@@ -321,10 +321,10 @@ struct MenuRowButtonStyle: ButtonStyle {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(isEnabled ? OrbitTokens.Palette.text1 : OrbitTokens.Menu.disabledFg)
+                .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(MenuBarPalette.disabledFg))
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(hovering && isEnabled ? OrbitTokens.Menu.itemHoverBg : .clear)
+                        .fill(hovering && isEnabled ? MenuBarPalette.rowHoverBg : .clear)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .opacity(configuration.isPressed && isEnabled ? 0.72 : 1)
@@ -378,12 +378,12 @@ private struct MenuCardActionButtonStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             configuration.label
                 .foregroundStyle(
-                    prominent ? Color.white
-                              : (isEnabled ? OrbitTokens.Palette.text1 : OrbitTokens.Menu.disabledFg)
+                    prominent ? AnyShapeStyle(Color.white)
+                              : (isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(MenuBarPalette.disabledFg))
                 )
                 .background(backgroundColor, in: shape)
                 .overlay(
-                    shape.strokeBorder(prominent ? Color.clear : MenuBarPalette.buttonBorder, lineWidth: 0.6)
+                    shape.strokeBorder(prominent ? Color.clear : MenuBarPalette.buttonBorder, lineWidth: 0.7)
                 )
                 .contentShape(shape)
                 .opacity(configuration.isPressed && isEnabled ? 0.75 : (isEnabled ? 1 : 0.6))
@@ -491,11 +491,11 @@ private struct RunnerTrayCard: View {
                 statusDot
                 Text(snapshot.name)
                     .font(.orbitNote.weight(.semibold))
-                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(statusWord)
                     .font(.orbitBadge.weight(.medium))
-                    .foregroundStyle(statusColor)
+                    .foregroundStyle(statusStyle)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Button(action: onManage) {
@@ -505,7 +505,7 @@ private struct RunnerTrayCard: View {
                             .font(.orbitMicro.weight(.semibold))
                     }
                     .font(.orbitBadge.weight(.medium))
-                    .foregroundStyle(hoveringManage ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+                    .foregroundStyle(hoveringManage ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 }
                 .buttonStyle(.plain)
                 .onHover { hoveringManage = $0 }
@@ -554,7 +554,7 @@ private struct RunnerTrayCard: View {
                     if snapshot.installing, let stage = snapshot.stageText, !stage.isEmpty {
                         Text(stage)
                             .font(.caption2)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -566,7 +566,7 @@ private struct RunnerTrayCard: View {
         .background(MenuBarPalette.cardBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(OrbitTokens.Menu.border, lineWidth: 0.6)
+                .strokeBorder(MenuBarPalette.cardBorder, lineWidth: 0.7)
         )
     }
 
@@ -578,7 +578,7 @@ private struct RunnerTrayCard: View {
                     .frame(width: 12, height: 12)
             }
             Circle()
-                .fill(snapshot.running ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.dotIdle)
+                .fill(snapshot.running ? OrbitTokens.Palette.successSolid : MenuBarPalette.idleDot)
                 .frame(width: 7, height: 7)
         }
         .frame(width: 12, height: 12)
@@ -598,67 +598,104 @@ private struct RunnerTrayCard: View {
         return snapshot.serviceInstalled ? "Stopped" : "Not installed"
     }
 
-    private var statusColor: Color {
-        if snapshot.installing { return Color.accentColor }
-        return snapshot.running ? OrbitTokens.Menu.successFg : OrbitTokens.Palette.text3
+    private var statusStyle: AnyShapeStyle {
+        if snapshot.installing { return AnyShapeStyle(MenuBarPalette.brandFg) }
+        return snapshot.running ? AnyShapeStyle(MenuBarPalette.successFg) : AnyShapeStyle(.secondary)
     }
 }
 
-// MARK: - Preconverted Dynamic Palette
+// MARK: - Translucent Glass Palette
 
-/// Static dynamic tokens for `MenuBarContent` so `Color(light:dark:)` converts its `NSColor` once
-/// at init rather than reallocating per render pass.
+/// Preconverted translucent tokens for macOS frosted/Liquid Glass `MenuBarExtra` popovers. Every
+/// surface, hairline, and status tint uses alpha blending rather than opaque light hex fills so
+/// cards harmonize with macOS vibrancy over any desktop wallpaper.
 private enum MenuBarPalette {
     static let cardBg = Color(
-        light: OrbitTokens.Palette.bgSunken,
-        dark: Color.white.opacity(0.055)
+        light: Color.black.opacity(0.055),
+        dark: Color.white.opacity(0.075)
     )
     static let cardHoverBg = Color(
-        light: OrbitTokens.Palette.fillMuted,
-        dark: Color.white.opacity(0.09)
+        light: Color.black.opacity(0.095),
+        dark: Color.white.opacity(0.115)
     )
-    static let buttonBg = Color(
-        light: .white,
-        dark: Color.white.opacity(0.08)
-    )
-    static let buttonHoverBg = Color(
-        light: OrbitTokens.Palette.bgHover,
+    static let cardBorder = Color(
+        light: Color.black.opacity(0.10),
         dark: Color.white.opacity(0.13)
     )
-    static let buttonBorder = Color(
-        light: Color(red: 17 / 255, green: 42 / 255, blue: 80 / 255, opacity: 0.11),
+    static let separator = Color(
+        light: Color.black.opacity(0.11),
+        dark: Color.white.opacity(0.12)
+    )
+    static let rowHoverBg = Color(
+        light: Color.black.opacity(0.07),
+        dark: Color.white.opacity(0.10)
+    )
+    static let disabledFg = Color(
+        light: Color.black.opacity(0.30),
+        dark: Color.white.opacity(0.30)
+    )
+    static let idleDot = Color(
+        light: Color.black.opacity(0.30),
+        dark: Color.white.opacity(0.34)
+    )
+    static let buttonBg = Color(
+        light: Color.white.opacity(0.46),
         dark: Color.white.opacity(0.11)
     )
+    static let buttonHoverBg = Color(
+        light: Color.white.opacity(0.68),
+        dark: Color.white.opacity(0.17)
+    )
+    static let buttonBorder = Color(
+        light: Color.black.opacity(0.11),
+        dark: Color.white.opacity(0.14)
+    )
+    static let warningFg = Color(
+        light: Color(red: 158 / 255, green: 76 / 255, blue: 4 / 255),
+        dark: Color(red: 255 / 255, green: 194 / 255, blue: 108 / 255)
+    )
     static let warningTint = Color(
-        light: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.10),
-        dark: Color(red: 224 / 255, green: 144 / 255, blue: 43 / 255, opacity: 0.16)
+        light: Color(red: 232 / 255, green: 122 / 255, blue: 10 / 255, opacity: 0.14),
+        dark: Color(red: 240 / 255, green: 150 / 255, blue: 42 / 255, opacity: 0.20)
     )
     static let warningTintHover = Color(
-        light: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.16),
-        dark: Color(red: 224 / 255, green: 144 / 255, blue: 43 / 255, opacity: 0.23)
+        light: Color(red: 232 / 255, green: 122 / 255, blue: 10 / 255, opacity: 0.21),
+        dark: Color(red: 240 / 255, green: 150 / 255, blue: 42 / 255, opacity: 0.28)
     )
     static let warningBorder = Color(
-        light: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.22),
-        dark: Color(red: 224 / 255, green: 144 / 255, blue: 43 / 255, opacity: 0.28)
+        light: Color(red: 186 / 255, green: 96 / 255, blue: 8 / 255, opacity: 0.26),
+        dark: Color(red: 245 / 255, green: 166 / 255, blue: 66 / 255, opacity: 0.32)
+    )
+    static let successFg = Color(
+        light: Color(red: 18 / 255, green: 106 / 255, blue: 42 / 255),
+        dark: Color(red: 112 / 255, green: 226 / 255, blue: 140 / 255)
     )
     static let successTint = Color(
-        light: Color(red: 46 / 255, green: 161 / 255, blue: 33 / 255, opacity: 0.08),
-        dark: Color(red: 63 / 255, green: 180 / 255, blue: 91 / 255, opacity: 0.14)
+        light: Color(red: 28 / 255, green: 140 / 255, blue: 56 / 255, opacity: 0.12),
+        dark: Color(red: 58 / 255, green: 188 / 255, blue: 92 / 255, opacity: 0.17)
     )
     static let successTintHover = Color(
-        light: Color(red: 46 / 255, green: 161 / 255, blue: 33 / 255, opacity: 0.14),
-        dark: Color(red: 63 / 255, green: 180 / 255, blue: 91 / 255, opacity: 0.21)
+        light: Color(red: 28 / 255, green: 140 / 255, blue: 56 / 255, opacity: 0.18),
+        dark: Color(red: 58 / 255, green: 188 / 255, blue: 92 / 255, opacity: 0.24)
+    )
+    static let successBorder = Color(
+        light: Color(red: 24 / 255, green: 122 / 255, blue: 48 / 255, opacity: 0.22),
+        dark: Color(red: 78 / 255, green: 206 / 255, blue: 110 / 255, opacity: 0.28)
+    )
+    static let brandFg = Color(
+        light: Color(red: 28 / 255, green: 84 / 255, blue: 230 / 255),
+        dark: Color(red: 142 / 255, green: 180 / 255, blue: 255 / 255)
     )
     static let brandTint = Color(
-        light: Color(red: 51 / 255, green: 112 / 255, blue: 255 / 255, opacity: 0.08),
-        dark: Color(red: 91 / 255, green: 140 / 255, blue: 255 / 255, opacity: 0.15)
+        light: Color(red: 40 / 255, green: 102 / 255, blue: 255 / 255, opacity: 0.11),
+        dark: Color(red: 96 / 255, green: 146 / 255, blue: 255 / 255, opacity: 0.18)
     )
     static let brandTintHover = Color(
-        light: Color(red: 51 / 255, green: 112 / 255, blue: 255 / 255, opacity: 0.13),
-        dark: Color(red: 91 / 255, green: 140 / 255, blue: 255 / 255, opacity: 0.22)
+        light: Color(red: 40 / 255, green: 102 / 255, blue: 255 / 255, opacity: 0.17),
+        dark: Color(red: 96 / 255, green: 146 / 255, blue: 255 / 255, opacity: 0.26)
     )
     static let brandBorder = Color(
-        light: Color(red: 51 / 255, green: 112 / 255, blue: 255 / 255, opacity: 0.18),
-        dark: Color(red: 91 / 255, green: 140 / 255, blue: 255 / 255, opacity: 0.26)
+        light: Color(red: 40 / 255, green: 102 / 255, blue: 255 / 255, opacity: 0.23),
+        dark: Color(red: 118 / 255, green: 162 / 255, blue: 255 / 255, opacity: 0.30)
     )
 }

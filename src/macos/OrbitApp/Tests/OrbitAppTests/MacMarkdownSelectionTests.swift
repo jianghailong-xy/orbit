@@ -7,6 +7,11 @@ import OrbitKit
 @MainActor
 final class MacMarkdownSelectionTests: XCTestCase {
 
+    override func tearDown() {
+        ProseSelectionCoordinator.shared.clearAll()
+        super.tearDown()
+    }
+
     private func hostView<V: View>(_ view: V, width: CGFloat = 720, height: CGFloat = 800) -> (NSWindow, NSHostingView<AnyView>) {
         let wrapped = AnyView(view.frame(width: width, alignment: .topLeading).fixedSize(horizontal: false, vertical: true))
         let host = NSHostingView(rootView: wrapped)
@@ -341,5 +346,259 @@ final class MacMarkdownSelectionTests: XCTestCase {
         )
         let cellFont = try XCTUnwrap(cellBuilt.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
         XCTAssertEqual(cellFont, NSFont.orbitTableCellStrong)
+    }
+
+    func testCrossMessageDragSelectionAcrossMultipleMessagesAndStepsRows() throws {
+        let tailShown = MarkdownTail(
+            lead: "Translated",
+            action: "Hide original",
+            url: URL(string: "orbit-translation:flip")!,
+            shown: true
+        )
+        let msg1Pairs = [
+            BilingualPairs.Pair(
+                kind: .paragraph,
+                depth: 0,
+                marker: nil,
+                text: "`Android` 仍在排队；我会在 4 分钟后再检查一次。",
+                original: "`Android` is still queued; I'll check again in 4 minutes."
+            )
+        ]
+        let msg2Pairs = [
+            BilingualPairs.Pair(
+                kind: .paragraph,
+                depth: 0,
+                marker: nil,
+                text: "`Android` 仍在等待运行器。",
+                original: "`Android` is still waiting for a runner."
+            )
+        ]
+        let transcript = ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 14) {
+                InterleavedReplyView(pairs: msg1Pairs, tail: tailShown)
+                Text("Ran 2 shell commands, used 1 tool")
+                InterleavedReplyView(pairs: msg2Pairs)
+                Text("Thought for 1s")
+                MarkdownView(source: "Final status summary line.")
+            }
+            .padding(16)
+        }
+        .frame(width: 680, height: 500)
+
+        let (_, host) = hostView(transcript, width: 680, height: 500)
+        let views = findSelectableViews(in: host)
+        XCTAssertEqual(views.count, 3)
+
+        let container = try XCTUnwrap(ProseSelectionCoordinator.selectionContainer(for: views[0]))
+        XCTAssertTrue(ProseSelectionCoordinator.selectionContainer(for: views[1]) === container)
+        XCTAssertTrue(ProseSelectionCoordinator.selectionContainer(for: views[2]) === container)
+
+        // Sort visually top-to-bottom to confirm message order regardless of subview traversal order.
+        let ordered = views.sorted {
+            ProseSelectionCoordinator.visualRect(of: $0, in: container).minY
+                < ProseSelectionCoordinator.visualRect(of: $1, in: container).minY
+        }
+        let v1 = ordered[0], v2 = ordered[1], v3 = ordered[2]
+        let startPt = v1.convert(NSPoint(x: 4, y: 8), to: container)
+        let endPt = v3.convert(NSPoint(x: v3.bounds.width, y: v3.bounds.midY), to: container)
+
+        let coordinator = ProseSelectionCoordinator.shared
+        coordinator.beginDragSelection(anchorPoint: startPt, in: container, owner: v1)
+        coordinator.updateDragSelection(to: endPt, in: container, owner: v1)
+
+        XCTAssertEqual(NSMaxRange(v1.selectedRange()), v1.selectableLength,
+                       "first message selection must stop at selectableLength, excluding MarkdownTail")
+        XCTAssertEqual(v2.selectedRange(), NSRange(location: 0, length: v2.selectableLength),
+                       "middle message between anchor and cursor must be fully selected")
+        XCTAssertGreaterThan(v3.selectedRange().length, 0, "third message must be selected")
+        XCTAssertTrue(v1.isInActiveSelection && v2.isInActiveSelection && v3.isInActiveSelection)
+
+        let combined = v1.selectedPlainText()
+        XCTAssertTrue(combined.contains("仍在排队"))
+        XCTAssertTrue(combined.contains("is still queued"))
+        XCTAssertTrue(combined.contains("仍在等待运行器"))
+        XCTAssertTrue(combined.contains("Final status summary line."))
+        XCTAssertFalse(combined.contains("Translated"), "MarkdownTail must never appear in copied text")
+        XCTAssertFalse(combined.contains("Hide original"))
+        XCTAssertEqual(v3.selectedPlainText(), combined,
+                       "copying from any participating view must return the full combined selection")
+
+        // Dragging back up into message 2 must deselect message 3.
+        let midPt = v2.convert(NSPoint(x: v2.bounds.width, y: v2.bounds.midY), to: container)
+        coordinator.updateDragSelection(to: midPt, in: container, owner: v1)
+        XCTAssertEqual(v3.selectedRange().length, 0)
+        XCTAssertFalse(v3.isInActiveSelection)
+
+        // Upward drag from message 3 back to message 1 must still copy in top-to-bottom order.
+        coordinator.beginDragSelection(anchorPoint: endPt, in: container, owner: v3)
+        coordinator.updateDragSelection(to: startPt, in: container, owner: v3)
+        let upwardCombined = v3.selectedPlainText()
+        let r1 = try XCTUnwrap(upwardCombined.range(of: "仍在排队"))
+        let r2 = try XCTUnwrap(upwardCombined.range(of: "仍在等待运行器"))
+        let r3 = try XCTUnwrap(upwardCombined.range(of: "Final status summary line."))
+        XCTAssertLessThan(r1.lowerBound, r2.lowerBound)
+        XCTAssertLessThan(r2.lowerBound, r3.lowerBound)
+
+        // Resigning focus from the owning view clears all participating views.
+        coordinator.clearSelection(ifOwnedBy: v3)
+        XCTAssertEqual(v1.selectedRange().length, 0)
+        XCTAssertEqual(v2.selectedRange().length, 0)
+        XCTAssertEqual(v3.selectedRange().length, 0)
+    }
+
+    func testCrossIslandSelectionSpansProseCodeBlockAndProseUnwrapped() throws {
+        let longLine = "let veryLongIdentifier = \"0123456789012345678901234567890123456789012345678901234567890123456789\""
+        let md = """
+        Before code block
+
+        ```swift
+        \(longLine)
+        let secondLine = 2
+        let thirdLine = 3
+        ```
+
+        After code block
+        """
+        let wrapped = ScrollView(.vertical) {
+            MarkdownView(source: md)
+                .padding(12)
+        }
+        .frame(width: 260, height: 420)
+
+        let (_, host) = hostView(wrapped, width: 260, height: 420)
+        let views = findSelectableViews(in: host)
+        XCTAssertEqual(views.count, 3, "prose before, fenced code block, and prose after must all be MacSelectableTextViews")
+
+        let container = try XCTUnwrap(ProseSelectionCoordinator.selectionContainer(for: views[0]))
+        let ordered = views.sorted {
+            ProseSelectionCoordinator.visualRect(of: $0, in: container).minY
+                < ProseSelectionCoordinator.visualRect(of: $1, in: container).minY
+        }
+        let before = ordered[0], code = ordered[1], after = ordered[2]
+        XCTAssertTrue(ProseSelectionCoordinator.selectionContainer(for: code) === container,
+                      "code block inside HorizontalScrollView must share the outer vertical scroll container")
+        XCTAssertTrue(ProseSelectionCoordinator.selectionContainer(for: after) === container)
+        XCTAssertFalse(code.wraps, "fenced code block must stay unwrapped inside HorizontalScrollView")
+        XCTAssertGreaterThan(code.frame.width, 400, "long code line must measure unwrapped natural width")
+        XCTAssertGreaterThan(code.frame.height, 45, "all three code lines must lay out vertically")
+
+        let startPt = before.convert(NSPoint(x: 2, y: before.bounds.midY), to: container)
+        let endPt = after.convert(NSPoint(x: after.bounds.width, y: after.bounds.midY), to: container)
+        let coordinator = ProseSelectionCoordinator.shared
+        coordinator.beginDragSelection(anchorPoint: startPt, in: container, owner: before)
+        coordinator.updateDragSelection(to: endPt, in: container, owner: before)
+
+        let copied = before.selectedPlainText()
+        XCTAssertTrue(copied.contains("Before code block"))
+        XCTAssertTrue(copied.contains(longLine))
+        XCTAssertTrue(copied.contains("let secondLine = 2\nlet thirdLine = 3"))
+        XCTAssertTrue(copied.contains("After code block"))
+    }
+
+    func testDragToEndOfTranslatedMessageExcludesTailVisuallyWhileKeepingTailClickable() throws {
+        let tailURL = URL(string: "orbit-translation:flip")!
+        let tail = MarkdownTail(lead: "Translated", action: "Hide original", url: tailURL, shown: true)
+        let (_, host) = hostView(MarkdownView(source: "Translated reply body.", tail: tail), width: 640, height: 120)
+        let tv = try XCTUnwrap(findSelectableViews(in: host).first)
+        let storage = try XCTUnwrap(tv.textStorage)
+        XCTAssertLessThan(tv.selectableLength, storage.length, "selectableLength must exclude trailing MarkdownTail")
+
+        let container = try XCTUnwrap(ProseSelectionCoordinator.selectionContainer(for: tv))
+        let startPt = tv.convert(NSPoint(x: 0, y: tv.bounds.midY), to: container)
+        let endPt = tv.convert(NSPoint(x: tv.bounds.width, y: tv.bounds.midY), to: container)
+        ProseSelectionCoordinator.shared.beginDragSelection(anchorPoint: startPt, in: container, owner: tv)
+        ProseSelectionCoordinator.shared.updateDragSelection(to: endPt, in: container, owner: tv)
+
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 0, length: tv.selectableLength),
+                       "dragging past the end of a translated message must not highlight MarkdownTail")
+        XCTAssertEqual(tv.selectedPlainText(), "Translated reply body.")
+
+        // `selectAll` must also stop at `selectableLength`.
+        tv.selectAll(nil)
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 0, length: tv.selectableLength))
+
+        // Clicking on the "Hide original" tail link itself must still resolve its URL.
+        let actionRange = (storage.string as NSString).range(of: "Hide original")
+        XCTAssertNotEqual(actionRange.location, NSNotFound)
+        let glyphRange = tv.proseLayoutManager.glyphRange(forCharacterRange: actionRange, actualCharacterRange: nil)
+        let actionRect = tv.proseLayoutManager.boundingRect(forGlyphRange: glyphRange, in: tv.textContainer!)
+        let hit = tv.linkAt(localPoint: NSPoint(x: actionRect.midX, y: actionRect.midY))
+        XCTAssertEqual(hit?.link as? URL, tailURL, "tail action link must remain clickable even though drag selection excludes it")
+    }
+
+    func testSeparateScrollViewPanesStayIsolatedDuringCrossViewDrag() throws {
+        let split = HStack(spacing: 12) {
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 12) {
+                    MarkdownView(source: "Left transcript message one")
+                    MarkdownView(source: "Left transcript message two")
+                }
+                .padding(8)
+            }
+            .frame(width: 300, height: 300)
+
+            ScrollView(.vertical) {
+                MarkdownView(source: "Right preview pane text")
+                    .padding(8)
+            }
+            .frame(width: 300, height: 300)
+        }
+        .frame(width: 620, height: 300)
+
+        let (_, host) = hostView(split, width: 620, height: 300)
+        let views = findSelectableViews(in: host)
+        XCTAssertEqual(views.count, 3)
+
+        let leftOne = try XCTUnwrap(views.first { $0.textStorage?.string.contains("message one") == true })
+        let leftTwo = try XCTUnwrap(views.first { $0.textStorage?.string.contains("message two") == true })
+        let rightPane = try XCTUnwrap(views.first { $0.textStorage?.string.contains("Right preview") == true })
+
+        let leftContainer = try XCTUnwrap(ProseSelectionCoordinator.selectionContainer(for: leftOne))
+        let rightContainer = try XCTUnwrap(ProseSelectionCoordinator.selectionContainer(for: rightPane))
+        XCTAssertTrue(ProseSelectionCoordinator.selectionContainer(for: leftTwo) === leftContainer)
+        XCTAssertFalse(leftContainer === rightContainer, "independent scroll panes must have distinct selection containers")
+
+        let startPt = leftOne.convert(NSPoint(x: 0, y: leftOne.bounds.midY), to: leftContainer)
+        let endPt = leftTwo.convert(NSPoint(x: leftTwo.bounds.width, y: leftTwo.bounds.midY), to: leftContainer)
+        ProseSelectionCoordinator.shared.beginDragSelection(anchorPoint: startPt, in: leftContainer, owner: leftOne)
+        ProseSelectionCoordinator.shared.updateDragSelection(to: endPt, in: leftContainer, owner: leftOne)
+
+        XCTAssertGreaterThan(leftOne.selectedRange().length, 0)
+        XCTAssertGreaterThan(leftTwo.selectedRange().length, 0)
+        XCTAssertEqual(rightPane.selectedRange().length, 0, "dragging in the left pane must never select text in the right pane")
+        XCTAssertFalse(rightPane.isInActiveSelection)
+    }
+
+    func testShiftClickExtendsActiveSelectionAcrossViews() throws {
+        let view = ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 16) {
+                MarkdownView(source: "Alpha first message")
+                MarkdownView(source: "Beta second message")
+            }
+            .padding(12)
+        }
+        .frame(width: 480, height: 240)
+
+        let (_, host) = hostView(view, width: 480, height: 240)
+        let views = findSelectableViews(in: host)
+        XCTAssertEqual(views.count, 2)
+        let container = try XCTUnwrap(ProseSelectionCoordinator.selectionContainer(for: views[0]))
+        let ordered = views.sorted {
+            ProseSelectionCoordinator.visualRect(of: $0, in: container).minY
+                < ProseSelectionCoordinator.visualRect(of: $1, in: container).minY
+        }
+        let first = ordered[0], second = ordered[1]
+
+        let anchorPt = first.convert(NSPoint(x: 2, y: first.bounds.midY), to: container)
+        let extendPt = second.convert(NSPoint(x: second.bounds.width, y: second.bounds.midY), to: container)
+        let coordinator = ProseSelectionCoordinator.shared
+        coordinator.beginDragSelection(anchorPoint: anchorPt, in: container, owner: first)
+        XCTAssertTrue(coordinator.canExtendSelection(in: container))
+
+        coordinator.updateDragSelection(to: extendPt, in: container, owner: second)
+        XCTAssertTrue(coordinator.hasSelection(for: second))
+        let copied = second.selectedPlainText()
+        XCTAssertTrue(copied.contains("Alpha first message"))
+        XCTAssertTrue(copied.contains("Beta second message"))
     }
 }

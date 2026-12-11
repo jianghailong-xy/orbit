@@ -307,7 +307,7 @@ func isAuthError(s string) bool {
 //     first, and claudeTurnFailureOf keeps the carve-out whatever the table says.
 //
 // Not mapped: an overloaded API error (no sample of Claude Code's own words for one is recorded here; the
-// shapes in the repository are a fake model's), "Not logged in · Please run /login" (no recorded turn).
+// shapes in the repository are a fake model's).
 var claudeFailureRules = []failureRule{
 	{Prefix: "You've hit your session limit", Kind: failureUsageLimit},
 	{Prefix: "You've hit your 5-hour limit", Kind: failureUsageLimit},
@@ -320,6 +320,9 @@ var claudeFailureRules = []failureRule{
 	{Prefix: "Failed to authenticate", AndContains: "ECONNRESET", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", AndContains: "Attention Required! | Cloudflare", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", Kind: failureCredentialRefused},
+	// Claude Code's signed-out reply ("Not logged in · Please run /login"): classified directly so account health
+	// blocks the signed-out login without relying on legacy text fallback.
+	{Prefix: "Not logged in", Kind: failureCredentialRefused},
 }
 
 // claudeTurnFailureOf is what a failed Claude turn failed with: the first of texts (its result, its last reply)

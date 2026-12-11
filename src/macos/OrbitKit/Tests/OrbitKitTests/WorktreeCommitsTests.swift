@@ -49,6 +49,37 @@ final class WorktreeCommitsTests: XCTestCase {
         XCTAssertEqual(WorktreeBarLogic.savedByLabel("session-end"), "Auto-saved by Orbit")
         XCTAssertEqual(WorktreeBarLogic.savedByLabel("checkpoint"), "Auto-saved by Orbit")
         XCTAssertEqual(WorktreeBarLogic.savedByLabel("commit-button"), "Saved with Commit")
+        XCTAssertNil(WorktreeBarLogic.savedByTitle(nil))
+        XCTAssertNil(WorktreeBarLogic.savedByTitle(""))
+        XCTAssertEqual(WorktreeBarLogic.savedByTitle("commit-button"),
+                       "Orbit committed this when Commit was pressed; the message is generated from the diff.")
+        XCTAssertEqual(WorktreeBarLogic.savedByTitle("checkpoint"),
+                       "A checkpoint Orbit saved while the session was parked; it is undone when the session resumes.")
+        XCTAssertEqual(WorktreeBarLogic.savedByTitle("session-end"),
+                       "Work left uncommitted when the session ended, saved by Orbit; the message is generated from the diff.")
+    }
+
+    func testCommitRowTooltipAndInlineExpandRules() {
+        let plain = commit("a", ["x"])
+        XCTAssertEqual(WorktreeBarLogic.commitRowTooltip(plain), "s-a")
+        let withBody = BranchCommit(sha: "b", subject: "feat: expand", body: "Why it helps.",
+                                    committedAt: "2026-11-22T10:00:00Z", files: [])
+        XCTAssertEqual(WorktreeBarLogic.commitRowTooltip(withBody), "feat: expand\n\nWhy it helps.")
+        let emptySubject = BranchCommit(sha: "c", subject: "", body: "Body only",
+                                        committedAt: "2026-11-22T10:00:00Z", files: [])
+        XCTAssertEqual(WorktreeBarLogic.commitRowTooltip(emptySubject), "(no message)\n\nBody only")
+
+        XCTAssertFalse(WorktreeBarLogic.canExpandCommits(commits: nil, fileCount: 3),
+                       "older runner without branchCommits keeps direct diff open")
+        XCTAssertFalse(WorktreeBarLogic.canExpandCommits(commits: [], fileCount: 0),
+                       "nothing to show when there are neither commits nor changed files")
+        XCTAssertTrue(WorktreeBarLogic.canExpandCommits(commits: [], fileCount: 2),
+                      "uncommitted-only worktree expands to show Uncommitted changes and All changes")
+        XCTAssertTrue(WorktreeBarLogic.canExpandCommits(commits: [plain], fileCount: 1))
+
+        XCTAssertTrue(WorktreeBarLogic.shouldShowPendingRow(commits: [], worktreeDirty: false))
+        XCTAssertTrue(WorktreeBarLogic.shouldShowPendingRow(commits: [plain], worktreeDirty: true))
+        XCTAssertFalse(WorktreeBarLogic.shouldShowPendingRow(commits: [plain], worktreeDirty: false))
     }
 
     func testTheSheetOpensOnCommitsOnlyWhenThereAreSome() {
@@ -106,5 +137,29 @@ final class WorktreeCommitsTests: XCTestCase {
         let checkout = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MainCheckoutViews.swift")
         XCTAssertTrue(checkout.contains("DiffSheet(console: console, startOnAllChanges: true)"),
                       "an open that names no commit must start on All changes")
+    }
+
+    func testMacWorktreeBarExpandsInlineBeforeOpeningReviewSheet() throws {
+        let bar = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeBar.swift")
+        XCTAssertTrue(bar.contains("WorktreeBarLogic.canExpandCommits(commits: d.branchCommits, fileCount: files.count)"),
+                      "the macOS bar gates inline expansion on branchCommits")
+        XCTAssertTrue(bar.contains("private struct WorktreeCommitListPanel: View"),
+                      "the expanded commit list is a standalone view struct")
+        XCTAssertTrue(bar.contains("WorktreeCommitListPanel("),
+                      "the macOS bar renders the inline commit list when expanded")
+        XCTAssertTrue(bar.contains(".onChange(of: console.sessionID)"),
+                      "switching sessions collapses the inline commit list")
+        XCTAssertTrue(bar.contains("console.worktree.refreshBranchForCommitList()"),
+                      "expanding the inline commit list refreshes a live branch")
+        XCTAssertTrue(bar.contains("onOpenCommit: { sha in sheet = .diff(commitSha: sha, startOnAllChanges: false) }"),
+                      "clicking a commit row opens the review sheet on that commit")
+        XCTAssertTrue(bar.contains("onOpenAll: { sheet = .diff(commitSha: nil, startOnAllChanges: true) }"),
+                      "clicking All changes or Uncommitted changes opens the review sheet on All changes")
+
+        let review = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeReviewSheet.swift")
+        XCTAssertTrue(review.contains("var initialCommitSha: String? = nil"),
+                      "WorktreeReviewSheet accepts a specific commit to open on")
+        XCTAssertTrue(review.contains("else if let sha = initialCommitSha, let picked = commits.first(where: { $0.sha == sha })"),
+                      "WorktreeReviewSheet selects the requested commit when opened from the inline list")
     }
 }
