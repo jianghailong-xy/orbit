@@ -16,7 +16,9 @@ import { RUNNER_RELEASE_DL_CACHE_MS, RUNNER_RELEASE_DL_READ_TIMEOUT_MS, RunnerRe
 const LATEST = '0.1.300';
 const PREVIOUS = '0.1.299';
 const BASE = 'http://web.invalid/dl/';
-const POLICY = (rolloutPercent: number, rollback: string | null = null) => () => ({ policy: { rolloutPercent, rollback } });
+const POLICY = (rolloutPercent: number, rollback: string | null = null, minimumVersion: string | null = null) => () => ({
+  policy: { rolloutPercent, rollback, minimumVersion },
+});
 
 /** A /dl that answers each file as `files` says, and records what was asked. */
 function dl(files: Record<string, number | { version?: unknown }>) {
@@ -63,11 +65,11 @@ test('unset or not an http(s) URL, nothing is read and nothing is stated', async
 
 test('the first ask starts a read and is answered without it; what the read found is assigned as GET /runner/release assigns it', async () => {
   const policies: RunnerReleasePolicy[] = [
-    { rolloutPercent: 100, rollback: null },
-    { rolloutPercent: 50, rollback: null },
-    { rolloutPercent: 0, rollback: null },
-    { rolloutPercent: 50, rollback: LATEST },
-    { rolloutPercent: 50, rollback: PREVIOUS },
+    { rolloutPercent: 100, rollback: null, minimumVersion: null },
+    { rolloutPercent: 50, rollback: null, minimumVersion: null },
+    { rolloutPercent: 0, rollback: null, minimumVersion: null },
+    { rolloutPercent: 50, rollback: LATEST, minimumVersion: null },
+    { rolloutPercent: 50, rollback: PREVIOUS, minimumVersion: null },
   ];
   for (const policy of policies) {
     const { fetch: fetchDl, asked } = both();
@@ -206,4 +208,79 @@ test('a /dl that never answers is given up on after its two seconds, and stated 
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('the link feed applies the Beta updates hold and returns null for the 409 case, while betaHeldFor reports held runners', async () => {
+  const betaLatest = '0.1.261-beta.150';
+  const betaPrevious = '0.1.261-beta.141';
+  const betaOlder = '0.1.261-beta.130';
+  const stablePrevious = '0.1.260';
+
+  const bothBetas = dl({ 'version.json': { version: betaLatest }, 'previous/version.json': { version: betaPrevious } });
+  const feed = new RunnerReleaseFeed(BASE, { fetch: bothBetas.fetch, policy: POLICY(100) });
+  feed.published();
+  await feed.settled();
+
+  const runnerId = randomUUID();
+  // Beta updates on → latest beta, not betaHeld.
+  assert.deepEqual(
+    feed.assignedTo(runnerId, { acceptBetaUpdates: true, runnerVersion: betaOlder }),
+    { version: betaLatest, rollback: false },
+  );
+  assert.equal(feed.betaHeldFor(runnerId, { acceptBetaUpdates: true, runnerVersion: betaOlder }), null);
+
+  // Beta updates off, runner at latest beta → no move, not betaHeld.
+  assert.deepEqual(
+    feed.assignedTo(runnerId, { acceptBetaUpdates: false, runnerVersion: betaLatest }),
+    { version: betaLatest, rollback: false },
+  );
+  assert.equal(feed.betaHeldFor(runnerId, { acceptBetaUpdates: false, runnerVersion: betaLatest }), null);
+
+  // Beta updates off, runner at previous beta → previous beta, betaHeld.
+  assert.deepEqual(
+    feed.assignedTo(runnerId, { acceptBetaUpdates: false, runnerVersion: betaPrevious }),
+    { version: betaPrevious, rollback: false },
+  );
+  assert.deepEqual(feed.betaHeldFor(runnerId, { acceptBetaUpdates: false, runnerVersion: betaPrevious }), {
+    latest: betaLatest,
+  });
+
+  // Beta updates off, runner older than both → null over the link (409 over HTTPS), betaHeld.
+  assert.equal(feed.assignedTo(runnerId, { acceptBetaUpdates: false, runnerVersion: betaOlder }), null);
+  assert.deepEqual(feed.betaHeldFor(runnerId, { acceptBetaUpdates: false, runnerVersion: betaOlder }), {
+    latest: betaLatest,
+  });
+
+  // Beta updates off, previous is stable → stable previous.
+  const betaOverStable = dl({ 'version.json': { version: betaLatest }, 'previous/version.json': { version: stablePrevious } });
+  const stableFeed = new RunnerReleaseFeed(BASE, { fetch: betaOverStable.fetch, policy: POLICY(100) });
+  stableFeed.published();
+  await stableFeed.settled();
+  assert.deepEqual(
+    stableFeed.assignedTo(runnerId, { acceptBetaUpdates: false, runnerVersion: '0.1.259' }),
+    { version: stablePrevious, rollback: false },
+  );
+  assert.deepEqual(stableFeed.betaHeldFor(runnerId, { acceptBetaUpdates: false, runnerVersion: stablePrevious }), {
+    latest: betaLatest,
+  });
+
+  // Beta updates off, rollback to a beta → rollback honoured.
+  const rollbackFeed = new RunnerReleaseFeed(BASE, { fetch: bothBetas.fetch, policy: POLICY(100, betaLatest) });
+  rollbackFeed.published();
+  await rollbackFeed.settled();
+  assert.deepEqual(
+    rollbackFeed.assignedTo(runnerId, { acceptBetaUpdates: false, runnerVersion: betaOlder }),
+    { version: betaPrevious, rollback: true },
+  );
+  assert.equal(rollbackFeed.betaHeldFor(runnerId, { acceptBetaUpdates: false, runnerVersion: betaOlder }), null);
+
+  // Beta updates off, runner below minimumVersion → latest.
+  const floorFeed = new RunnerReleaseFeed(BASE, { fetch: bothBetas.fetch, policy: POLICY(100, null, '0.1.261-beta.140') });
+  floorFeed.published();
+  await floorFeed.settled();
+  assert.deepEqual(
+    floorFeed.assignedTo(runnerId, { acceptBetaUpdates: false, runnerVersion: betaOlder }),
+    { version: betaLatest, rollback: false },
+  );
+  assert.equal(floorFeed.betaHeldFor(runnerId, { acceptBetaUpdates: false, runnerVersion: betaOlder }), null);
 });

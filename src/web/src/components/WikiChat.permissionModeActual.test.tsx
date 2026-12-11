@@ -111,7 +111,7 @@ async function mount(chat: string, expected: string): Promise<void> {
             dispatch={() => {}}
             onChat={() => {}}
             onClose={() => {}}
-            onResize={() => {}}
+            handleProps={{}}
           />
         </MemoryRouter>
       </QueryClientProvider>,

@@ -16,13 +16,17 @@ import { RunnerAuthGuard } from './runner-auth.guard';
 import { answerRunnerRelease, RunnerReleaseController } from './runner-release.controller';
 import {
   assignRunnerRelease,
+  betaHeldRelease,
   compareRunnerReleaseVersions,
   describeRunnerRelease,
+  isPrereleaseRunnerVersion,
   isRunnerReleaseVersion,
   loadRunnerReleasePolicy,
   readRunnerReleasePolicy,
   rolloutBucket,
+  RUNNER_RELEASE_BETA_DECLINED,
   RUNNER_RELEASE_POLICY_FILE,
+  runnerReleaseBetaDeclinedMessage,
   type RunnerReleasePolicy,
 } from './runner-release';
 
@@ -36,8 +40,16 @@ const PREVIOUS = '0.1.215';
 const BOTH = { latest: LATEST, previous: PREVIOUS };
 const RUNNERS = Array.from({ length: 2000 }, () => randomUUID());
 
-const rollout = (rolloutPercent: number): RunnerReleasePolicy => ({ rolloutPercent, rollback: null });
-const rollback = (version: string, rolloutPercent = 100): RunnerReleasePolicy => ({ rolloutPercent, rollback: version });
+const rollout = (rolloutPercent: number, minimumVersion: string | null = null): RunnerReleasePolicy => ({
+  rolloutPercent,
+  rollback: null,
+  minimumVersion,
+});
+const rollback = (
+  version: string,
+  rolloutPercent = 100,
+  minimumVersion: string | null = null,
+): RunnerReleasePolicy => ({ rolloutPercent, rollback: version, minimumVersion });
 
 // Ids whose place in a rollout is known in advance: the first four bytes of their SHA-256, mod 100.
 const AT_BUCKET = { 0: 'runner-6', 49: 'runner-37', 50: 'runner-42', 99: 'runner-16' } as const;
@@ -170,9 +182,9 @@ test('release version syntax and ordering match the shared contract runner-go re
 });
 
 test('the pointer is read with its defaults, and refused rather than guessed at when it cannot be', () => {
-  assert.deepEqual(readRunnerReleasePolicy({}), { policy: { rolloutPercent: 100, rollback: null } });
-  assert.deepEqual(readRunnerReleasePolicy({ rolloutPercent: 0, rollback: LATEST }), {
-    policy: { rolloutPercent: 0, rollback: LATEST },
+  assert.deepEqual(readRunnerReleasePolicy({}), { policy: { rolloutPercent: 100, rollback: null, minimumVersion: null } });
+  assert.deepEqual(readRunnerReleasePolicy({ rolloutPercent: 0, rollback: LATEST, minimumVersion: PREVIOUS }), {
+    policy: { rolloutPercent: 0, rollback: LATEST, minimumVersion: PREVIOUS },
   });
   for (const rolloutPercent of [-1, 101, 12.5, '50', null]) {
     const read = readRunnerReleasePolicy({ rolloutPercent });
@@ -184,6 +196,11 @@ test('the pointer is read with its defaults, and refused rather than guessed at 
     assert.ok('problems' in read, `rollback ${JSON.stringify(value)} was taken`);
     assert.match(read.problems.join(), /rollback .* is neither null nor a release version/);
   }
+  for (const value of [true, 1, 'v0.1.216', 'previous', '']) {
+    const read = readRunnerReleasePolicy({ minimumVersion: value });
+    assert.ok('problems' in read, `minimumVersion ${JSON.stringify(value)} was taken`);
+    assert.match(read.problems.join(), /minimumVersion .* is neither null nor a release version/);
+  }
   for (const raw of [null, [], 'rollback', 50]) assert.ok('problems' in readRunnerReleasePolicy(raw));
 });
 
@@ -194,11 +211,15 @@ test('the repository’s runner-release.json reads without a problem', () => {
 
 test('a pointer file that is missing publishes the latest release to everyone; one that is not JSON is refused', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'runner-release-'));
-  assert.deepEqual(loadRunnerReleasePolicy(path.join(dir, 'absent.json')), { policy: { rolloutPercent: 100, rollback: null } });
+  assert.deepEqual(loadRunnerReleasePolicy(path.join(dir, 'absent.json')), {
+    policy: { rolloutPercent: 100, rollback: null, minimumVersion: null },
+  });
   writeFileSync(path.join(dir, 'broken.json'), '{ "rolloutPercent": 50,');
   assert.deepEqual(loadRunnerReleasePolicy(path.join(dir, 'broken.json')), { problems: ['it is not JSON'] });
   writeFileSync(path.join(dir, 'half.json'), '{ "rolloutPercent": 50 }');
-  assert.deepEqual(loadRunnerReleasePolicy(path.join(dir, 'half.json')), { policy: { rolloutPercent: 50, rollback: null } });
+  assert.deepEqual(loadRunnerReleasePolicy(path.join(dir, 'half.json')), {
+    policy: { rolloutPercent: 50, rollback: null, minimumVersion: null },
+  });
 });
 
 test('the log says what every runner is assigned', () => {
@@ -238,15 +259,15 @@ function refusal(attempt: () => unknown, type: typeof BadRequestException | type
   assert.fail('it was answered');
 }
 
-test('GET /api/runner/release answers for the authenticated runner from the image’s own pointer', () => {
+test('GET /api/runner/release answers for the authenticated runner from the image’s own pointer', async () => {
   const controller = new RunnerReleaseController();
   const runner = { id: AT_BUCKET[99] } as Runner;
   const read = loadRunnerReleasePolicy(RUNNER_RELEASE_POLICY_FILE);
   assert.ok('policy' in read);
   const expected = assignRunnerRelease(runner.id, BOTH, read.policy);
-  if (expected) assert.deepEqual(controller.assign(runner, LATEST, PREVIOUS), expected);
+  if (expected && expected.version !== null) assert.deepEqual(await controller.assign(runner, LATEST, PREVIOUS), expected);
   if (read.policy.rollback !== LATEST) {
-    assert.deepEqual(controller.assign(runner, LATEST, undefined), LATEST_RELEASE);
+    assert.deepEqual(await controller.assign(runner, LATEST, undefined), LATEST_RELEASE);
   }
 });
 
@@ -338,4 +359,211 @@ test('over HTTP, the runner token says which runner is asking and the query whic
   const refused = await fetch(`${base}/api/runner/release?latest=latest`, { headers: auth });
   assert.equal(refused.status, 400);
   assert.equal(((await refused.json()) as { code?: string }).code, 'RUNNER_RELEASE_VERSION_INVALID');
+});
+
+const BETA_LATEST = '0.1.261-beta.150';
+const BETA_PREVIOUS = '0.1.261-beta.141';
+const BETA_OLDER = '0.1.261-beta.130';
+const STABLE_PREVIOUS = '0.1.260';
+const STABLE_OLDER = '0.1.259';
+const BOTH_BETAS = { latest: BETA_LATEST, previous: BETA_PREVIOUS };
+const BETA_OVER_STABLE = { latest: BETA_LATEST, previous: STABLE_PREVIOUS };
+
+test('isPrereleaseRunnerVersion distinguishes stable releases from prereleases', () => {
+  assert.equal(isPrereleaseRunnerVersion('0.1.260'), false);
+  assert.equal(isPrereleaseRunnerVersion('0.1.260+build.1'), false);
+  assert.equal(isPrereleaseRunnerVersion('0.1.261-beta.150'), true);
+  assert.equal(isPrereleaseRunnerVersion('0.1.261-rc.1+abc'), true);
+  assert.equal(isPrereleaseRunnerVersion('not-a-version'), false);
+});
+
+test('Beta updates on → today’s assignment unchanged (no betaDeclined, no heldFrom, no betaHeld)', () => {
+  assert.deepEqual(
+    assignRunnerRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), { acceptBetaUpdates: true, runnerVersion: BETA_OLDER }),
+    { version: BETA_LATEST, rollback: false, heldByRollout: false },
+  );
+  assert.deepEqual(
+    assignRunnerRelease(AT_BUCKET[50], BOTH_BETAS, rollout(50), { acceptBetaUpdates: true, runnerVersion: BETA_OLDER }),
+    { version: BETA_PREVIOUS, rollback: false, heldByRollout: true },
+  );
+  assert.equal(
+    betaHeldRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), { acceptBetaUpdates: true, runnerVersion: BETA_OLDER }),
+    null,
+  );
+});
+
+test('Beta updates off, runner already at latest beta → no move and not betaHeld', () => {
+  const assigned = assignRunnerRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), {
+    acceptBetaUpdates: false,
+    runnerVersion: BETA_LATEST,
+  });
+  assert.deepEqual(assigned, {
+    version: BETA_LATEST,
+    rollback: false,
+    heldByRollout: false,
+    betaDeclined: true,
+    heldFrom: BETA_LATEST,
+  });
+  assert.equal(
+    betaHeldRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), { acceptBetaUpdates: false, runnerVersion: BETA_LATEST }),
+    null,
+  );
+});
+
+test('Beta updates off, /dl beta.150/beta.141, runner at beta.141 → stays on beta.141 with betaDeclined, heldFrom, and betaHeld', () => {
+  const assigned = assignRunnerRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), {
+    acceptBetaUpdates: false,
+    runnerVersion: BETA_PREVIOUS,
+  });
+  assert.deepEqual(assigned, {
+    version: BETA_PREVIOUS,
+    rollback: false,
+    heldByRollout: false,
+    betaDeclined: true,
+    heldFrom: BETA_LATEST,
+  });
+  assert.deepEqual(
+    answerRunnerRelease(AT_BUCKET[0], BETA_LATEST, BETA_PREVIOUS, { policy: rollout(100) }, {
+      acceptBetaUpdates: false,
+      runnerVersion: BETA_PREVIOUS,
+    }),
+    assigned,
+  );
+  assert.deepEqual(
+    betaHeldRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), { acceptBetaUpdates: false, runnerVersion: BETA_PREVIOUS }),
+    { latest: BETA_LATEST },
+  );
+});
+
+test('Beta updates off, runner older than both published betas → 409 RUNNER_RELEASE_BETA_DECLINED and betaHeld', () => {
+  assert.deepEqual(
+    assignRunnerRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), {
+      acceptBetaUpdates: false,
+      runnerVersion: BETA_OLDER,
+    }),
+    { version: null, betaDeclined: true, heldFrom: BETA_LATEST },
+  );
+  let thrown: unknown;
+  try {
+    answerRunnerRelease(AT_BUCKET[0], BETA_LATEST, BETA_PREVIOUS, { policy: rollout(100) }, {
+      acceptBetaUpdates: false,
+      runnerVersion: BETA_OLDER,
+    });
+  } catch (error) {
+    thrown = error;
+  }
+  assert.ok(thrown instanceof ConflictException);
+  assert.equal(thrown.getStatus(), 409);
+  assert.deepEqual(thrown.getResponse(), {
+    code: RUNNER_RELEASE_BETA_DECLINED,
+    message:
+      `This account does not take beta updates, so this runner stays on ${BETA_OLDER} until a stable release ships. ` +
+      'Turn on Beta updates in Settings → General to update it now.',
+    betaDeclined: true,
+    heldFrom: BETA_LATEST,
+  });
+  assert.equal(
+    runnerReleaseBetaDeclinedMessage(null),
+    'This account does not take beta updates, so this runner stays on its current version until a stable release ships. ' +
+      'Turn on Beta updates in Settings → General to update it now.',
+  );
+  assert.deepEqual(
+    betaHeldRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), { acceptBetaUpdates: false, runnerVersion: BETA_OLDER }),
+    { latest: BETA_LATEST },
+  );
+  // Unknown or non-release runner version (e.g. dev) also refuses beta update with 409, and is not marked betaHeld.
+  assert.equal(
+    refusal(
+      () => answerRunnerRelease(AT_BUCKET[0], BETA_LATEST, BETA_PREVIOUS, { policy: rollout(100) }, {
+        acceptBetaUpdates: false,
+        runnerVersion: null,
+      }),
+      ConflictException,
+    ),
+    RUNNER_RELEASE_BETA_DECLINED,
+  );
+  assert.equal(
+    betaHeldRelease(AT_BUCKET[0], BOTH_BETAS, rollout(100), { acceptBetaUpdates: false, runnerVersion: 'dev' }),
+    null,
+  );
+});
+
+test('Beta updates off, previous is stable → assigns the stable release with betaDeclined and heldFrom', () => {
+  for (const runnerVersion of [STABLE_OLDER, STABLE_PREVIOUS, BETA_LATEST]) {
+    assert.deepEqual(
+      assignRunnerRelease(AT_BUCKET[0], BETA_OVER_STABLE, rollout(100), {
+        acceptBetaUpdates: false,
+        runnerVersion,
+      }),
+      {
+        version: STABLE_PREVIOUS,
+        rollback: false,
+        heldByRollout: false,
+        betaDeclined: true,
+        heldFrom: BETA_LATEST,
+      },
+      `runner at ${runnerVersion}`,
+    );
+  }
+  // Behind latest beta: betaHeld is present; already at latest beta: betaHeld is null.
+  assert.deepEqual(
+    betaHeldRelease(AT_BUCKET[0], BETA_OVER_STABLE, rollout(100), {
+      acceptBetaUpdates: false,
+      runnerVersion: STABLE_PREVIOUS,
+    }),
+    { latest: BETA_LATEST },
+  );
+  assert.equal(
+    betaHeldRelease(AT_BUCKET[0], BETA_OVER_STABLE, rollout(100), {
+      acceptBetaUpdates: false,
+      runnerVersion: BETA_LATEST,
+    }),
+    null,
+  );
+});
+
+test('Beta updates off, rollback to a beta → rollback is honoured unchanged and not betaHeld', () => {
+  for (const runnerVersion of [BETA_LATEST, BETA_OLDER]) {
+    assert.deepEqual(
+      assignRunnerRelease(AT_BUCKET[0], BOTH_BETAS, rollback(BETA_LATEST), {
+        acceptBetaUpdates: false,
+        runnerVersion,
+      }),
+      { version: BETA_PREVIOUS, rollback: true, heldByRollout: false },
+    );
+    assert.equal(
+      betaHeldRelease(AT_BUCKET[0], BOTH_BETAS, rollback(BETA_LATEST), {
+        acceptBetaUpdates: false,
+        runnerVersion,
+      }),
+      null,
+    );
+  }
+});
+
+test('Beta updates off, runner below minimumVersion → gets latest unchanged; at or above minimumVersion → held', () => {
+  const floor = rollout(100, '0.1.261-beta.140');
+  assert.deepEqual(
+    assignRunnerRelease(AT_BUCKET[0], BOTH_BETAS, floor, {
+      acceptBetaUpdates: false,
+      runnerVersion: BETA_OLDER,
+    }),
+    { version: BETA_LATEST, rollback: false, heldByRollout: false },
+  );
+  assert.equal(
+    betaHeldRelease(AT_BUCKET[0], BOTH_BETAS, floor, { acceptBetaUpdates: false, runnerVersion: BETA_OLDER }),
+    null,
+  );
+  // At minimumVersion exactly: NOT below it, so beta hold still applies.
+  assert.deepEqual(
+    assignRunnerRelease(AT_BUCKET[0], BOTH_BETAS, floor, {
+      acceptBetaUpdates: false,
+      runnerVersion: '0.1.261-beta.140',
+    }),
+    { version: null, betaDeclined: true, heldFrom: BETA_LATEST },
+  );
+  assert.equal(
+    describeRunnerRelease(BOTH_BETAS, floor),
+    `runner release ${BETA_LATEST} to every runner (minimum version 0.1.261-beta.140)`,
+  );
 });

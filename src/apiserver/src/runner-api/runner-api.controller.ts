@@ -7,7 +7,7 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -2322,7 +2322,7 @@ export class RunnerApiController {
       // Whichever apiserver process holds them (cursor-key-check-relay.ts): the gateway forwards a beat to any.
       const cursorKeyChecks = await cursorKeyCheckRelay.takeAnywhere(runnerId);
       return quietHeartbeatAnswer(row, {
-        cursorKeyChecks, linkHints: this.linkHintsOf(runnerId, row, supervised), draining: dto?.draining === true,
+        cursorKeyChecks, linkHints: this.linkHintsOf(runnerId, row, supervised, dto?.version || row.runnerVersion), draining: dto?.draining === true,
         sessionRelease: sessionReleaseOffered(),
       });
     }
@@ -2370,9 +2370,12 @@ export class RunnerApiController {
   }
 
   /** What a link heartbeat's answer says waits for the runner: the beat statement's HintState, and this process's own. */
-  private linkHintsOf(runnerId: string, row: LinkBeatRow, supervised: readonly string[]): RunnerLinkHints {
+  private linkHintsOf(runnerId: string, row: LinkBeatRow, supervised: readonly string[], runnerVersion?: string | null): RunnerLinkHints {
     const watchers = this.realtime.linkWatchersOf(supervised);
-    const release = this.releases?.assignedTo(runnerId);
+    const release = this.releases?.assignedTo(runnerId, {
+      acceptBetaUpdates: row.acceptBetaUpdates === true,
+      runnerVersion: runnerVersion ?? row.runnerVersion ?? null,
+    });
     return { ...runnerLinkHintsOf(row), ...(watchers ? { watchers } : {}), ...(release ? { release } : {}) };
   }
 
@@ -3179,12 +3182,21 @@ export class RunnerApiController {
     // states nothing rather than that nothing waits.
     // A link beat's full reconcile reuses what its beat statement read of them.
     const linkHints = linkBeat
-      ? this.linkHintsOf(runner.id, linkBeat.row, supervisedSessionIds)
+      ? this.linkHintsOf(runner.id, linkBeat.row, supervisedSessionIds, updated.version)
       : link
       ? await readRunnerLinkHints(this.prisma, runner.id).then(
-          (waiting): RunnerLinkHints => {
+          async (waiting): Promise<RunnerLinkHints> => {
             const watchers = this.realtime.linkWatchersOf(supervisedSessionIds);
-            const release = this.releases?.assignedTo(runner.id);
+            const acceptBetaUpdates =
+              this.releases && updated.ownerId && this.prisma.user?.findUnique
+                ? acceptsBetaUpdates(
+                    (await this.prisma.user.findUnique({ where: { id: updated.ownerId }, select: { preferences: true } }))?.preferences,
+                  )
+                : false;
+            const release = this.releases?.assignedTo(runner.id, {
+              acceptBetaUpdates,
+              runnerVersion: updated.version ?? null,
+            });
             return { ...waiting, ...(watchers ? { watchers } : {}), ...(release ? { release } : {}) };
           },
           () => undefined,
