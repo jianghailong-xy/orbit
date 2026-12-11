@@ -6,9 +6,10 @@ import OrbitKit
 @testable import OrbitApp
 
 /// The real `MainView`, opened on Scheduled, in a titled window whose toolbar SwiftUI manages, as the app's WindowGroup
-/// does. Main's unified-titlebar hook (`WebWindowChrome`) installs its own `orbit.unifiedTitlebar` NSToolbar; a page that
-/// also asks SwiftUI for a toolbar item traps the process ("Trace/BPT trap: 5"), as Scheduled's Chat item did. The
-/// window's picture goes to `src/macos/build/evidence/scheduled-titlebar/` (or `$ORBIT_SHOTS_DIR`).
+/// does. The unified-titlebar hook (`WebWindowChrome`) once installed its own `orbit.unifiedTitlebar` NSToolbar, and a page
+/// that also asked SwiftUI for a toolbar item trapped the process ("Trace/BPT trap: 5"), as Scheduled's Chat item did.
+/// Main 973c69d913 lets SwiftUI own the toolbar; this keeps Scheduled opening under it without a trap. The window's
+/// picture goes to `src/macos/build/evidence/scheduled-titlebar/` (or `$ORBIT_SHOTS_DIR`).
 @MainActor
 final class ScheduledTitlebarToolbarTests: XCTestCase {
     private var dir: URL {
@@ -65,8 +66,9 @@ final class ScheduledTitlebarToolbarTests: XCTestCase {
             try await Task.sleep(nanoseconds: 150_000_000)
         }
 
-        // Main's unified titlebar is kept: the hook's toolbar is the window's.
-        XCTAssertEqual(window.toolbar?.identifier, "orbit.unifiedTitlebar")
+        // The unified titlebar is kept, and SwiftUI owns its toolbar (main 973c69d913): no hand-made toolbar replaces it.
+        XCTAssertNotNil(window.toolbar)
+        XCTAssertNotEqual(window.toolbar?.identifier, NSToolbar.Identifier("orbit.unifiedTitlebar"))
         XCTAssertEqual(window.toolbarStyle, .unified)
         XCTAssertEqual(app.scheduled?.schedules.count, 1, "the page read the stub's list")
 
