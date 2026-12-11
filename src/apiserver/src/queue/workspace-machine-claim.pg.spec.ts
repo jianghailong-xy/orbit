@@ -112,6 +112,8 @@ test('machine B alone controls clone, disk, directory and environment across reo
     { issue: async () => 'orchestration-credential' } as never,
     { expand: async (_ownerId: string, content?: string) => content } as never,
   );
+  // Claude reclaim only returns rows that already have a runtime id.
+  await db.session.update({ where: { id: legacy.id }, data: { runtimeSessionId: randomUUID() } });
   const waiting = await api.reclaim({ id: b.id, ownerId });
   assert.equal(waiting.sessions.find(job => job.sessionId === legacy.id)?.workDir, '/srv/b');
   assert.equal((await db.session.findUniqueOrThrow({ where: { id: legacy.id } })).workspaceMachineId, null);
