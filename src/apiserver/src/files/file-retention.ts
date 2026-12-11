@@ -67,6 +67,38 @@ export function offHostPruneAtFor(
 }
 
 /**
+ * Non-attachment rows that hold a `file_blob` alive for as long as they exist: Drive version chunks, Drive
+ * staging chunks, and immutable Orbit Skills Library version files (`skill_version_file`, migration 2275).
+ * None of these expire on a timer; they stop holding bytes only when the owning row is deleted.
+ */
+export const NO_NON_ATTACHMENT_BLOB_HOLDERS: Prisma.FileBlobWhereInput = {
+  driveVersionChunks: { none: {} },
+  driveStagingChunks: { none: {} },
+  skillVersionFiles: { none: {} },
+};
+
+/** Companion `OR` branches for clearing `file_blob.released_at` when a non-attachment row names the bytes again. */
+export const SOME_NON_ATTACHMENT_BLOB_HOLDER: Prisma.FileBlobWhereInput[] = [
+  { driveVersionChunks: { some: {} } },
+  { driveStagingChunks: { some: {} } },
+  { skillVersionFiles: { some: {} } },
+];
+
+/**
+ * Check under `file_blob`'s row lock whether any non-attachment holder (`drive_version_chunk`,
+ * `drive_staging_chunk`, or `skill_version_file`) still references `sha256`.
+ */
+export async function hasNonAttachmentBlobHolder(
+  tx: Pick<Prisma.TransactionClient, 'driveVersionChunk' | 'driveStagingChunk' | 'skillVersionFile'>,
+  sha256: string,
+): Promise<boolean> {
+  if (await tx.driveVersionChunk.count({ where: { sha256 }, take: 1 })) return true;
+  if (await tx.driveStagingChunk.count({ where: { sha256 }, take: 1 })) return true;
+  if (await tx.skillVersionFile.count({ where: { sha256 }, take: 1 })) return true;
+  return false;
+}
+
+/**
  * The rows that keep their session in Trash past its 30 days, because a row goes with its session and its bytes follow: one
  * somebody pinned, of any kind, and an agent's file evidence cites that has no tombstone yet. A date does not let the session
  * go: the time left on it is the file's own, the 30 days a version gives what it let go of. A tombstone does, and the next

@@ -5,7 +5,15 @@ import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { messageOf } from './file-store';
 import { FilesService } from './files.service';
-import { FILE_UPLOAD_RETENTION, UPLOAD_RETENTION_MS, fileGraceMs, offHostPruneAtFor } from './file-retention';
+import {
+  FILE_UPLOAD_RETENTION,
+  NO_NON_ATTACHMENT_BLOB_HOLDERS,
+  SOME_NON_ATTACHMENT_BLOB_HOLDER,
+  UPLOAD_RETENTION_MS,
+  fileGraceMs,
+  hasNonAttachmentBlobHolder,
+  offHostPruneAtFor,
+} from './file-retention';
 
 /** How often the sweep runs: a file's dates are in days, and nothing waits on it. */
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
@@ -77,14 +85,14 @@ export interface FileSweepResult {
  *      for it and no row has the bytes, gets a file_blob row that nothing holds, and the grant's row goes. Step 3 then
  *      marks those bytes released and step 4 deletes them after the grace period, as it does any others: this step
  *      deletes no bytes itself.
- *   3. Bytes no live row names are marked `released_at`, and bytes a live row names again lose the mark. A drive chunk row,
- *      of a version or of a staging, is live for as long as it exists: drive content never expires, and stops holding
- *      only when the owner deletes it for good, which deletes the row.
+ *   3. Bytes no live row names are marked `released_at`, and bytes a live row names again lose the mark. A drive chunk row
+ *      (of a version or of a staging) or a skill version file row (`skill_version_file`) is live for as long as it exists:
+ *      neither expires on a timer, and stops holding only when the owner deletes it for good, which deletes the row.
  *   4. Bytes released for longer than the grace period go from their store (`bytes_deleted_at`), and the off-host copy may
  *      follow one grace period later (`off_host_prune_at`, scripts/pg-backup.sh). The row of a file_blob stays.
  *
- * Bytes are never deleted while an attachment row, or a drive chunk row, could still want them. Step 4 asks that under the
- * file_blob row's lock, which an attachment or drive chunk row naming these bytes needs in order to commit (its foreign key's
+ * Bytes are never deleted while an attachment row, a drive chunk row, or a skill version file row could still want them. Step 4 asks that under the
+ * file_blob row's lock, which an attachment, drive chunk, or skill version file row naming these bytes needs in order to commit (its foreign key's
  * FOR KEY SHARE), which `store` needs
  * in order to stamp `last_referenced_at`, and which a pin takes before it lifts a tombstone. So once the question is answered
  * no new holder can appear until the bytes are gone and the row says so: an upload of the same content then finds them gone
@@ -322,8 +330,7 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
         releasedAt: null,
         bytesDeletedAt: null,
         attachments: { none: { expiredAt: null } },
-        driveVersionChunks: { none: {} },
-        driveStagingChunks: { none: {} },
+        ...NO_NON_ATTACHMENT_BLOB_HOLDERS,
       },
       data: { releasedAt: now },
     });
@@ -332,8 +339,7 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
         releasedAt: { not: null },
         OR: [
           { attachments: { some: { expiredAt: null } } },
-          { driveVersionChunks: { some: {} } },
-          { driveStagingChunks: { some: {} } },
+          ...SOME_NON_ATTACHMENT_BLOB_HOLDER,
         ],
       },
       data: { releasedAt: null },
@@ -349,8 +355,7 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
         releasedAt: { lte: cutoff },
         lastReferencedAt: { lte: cutoff },
         attachments: { none: { OR: [{ expiredAt: null }, { expiredAt: { gt: cutoff } }] } },
-        driveVersionChunks: { none: {} },
-        driveStagingChunks: { none: {} },
+        ...NO_NON_ATTACHMENT_BLOB_HOLDERS,
       },
       select: { sha256: true },
       take: SWEEP_BATCH,
@@ -390,8 +395,7 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
           where: { sha256, OR: [{ expiredAt: null }, { expiredAt: { gt: cutoff } }] },
         });
         if (holders > 0) return false;
-        if (await tx.driveVersionChunk.count({ where: { sha256 }, take: 1 })) return false;
-        if (await tx.driveStagingChunk.count({ where: { sha256 }, take: 1 })) return false;
+        if (await hasNonAttachmentBlobHolder(tx, sha256)) return false;
         const store = this.files.storeOf(blob.storage);
         if (!store) throw new Error(`this deployment has no ${blob.storage} store`);
         await store.remove(sha256);

@@ -418,6 +418,11 @@ model User {
   sessionGuestPlaces SessionGuest[] // the sessions this user was invited into as a guest (0560)
   /// Its sessions' replies on their way back to Feishu (migration 0501).
   feishuOutbox     FeishuOutbox[]
+  /// Orbit Skills Library (migration 2275): versioned skills owned by this account, versions authored
+  /// by this user, and account/agent/workspace/project skill attachments.
+  skills                Skill[]
+  skillVersionsAuthored SkillVersion[]    @relation("SkillVersionAuthor")
+  skillAttachments      SkillAttachment[]
   /// Agent-First Feishu setup handoffs decided by this owner (migration 2265).
   feishuSetupSessions FeishuSetupSession[]
   /// What Orbit has learned about its accounts from the runs it sent there (migration 1494).
@@ -3825,6 +3830,8 @@ model FileBlob {
   /// chunk of a write not committed yet. Either holds the bytes while its row exists.
   driveVersionChunks DriveVersionChunk[]
   driveStagingChunks DriveStagingChunk[]
+  /// Orbit Skills Library holders (2275): a file of an immutable skill version holds its bytes while the row exists.
+  skillVersionFiles  SkillVersionFile[]
 
   @@map("file_blob")
 }
@@ -12117,4 +12124,102 @@ model ManagedSandboxRun {
 
   @@index([sandboxId, startedAt])
   @@map("managed_sandbox_run")
+}
+
+/// Orbit Skills Library (migration 2275): one versioned skill owned by an account.
+/// Partial unique index `skill_owner_id_slug_active_key` on `(owner_id, slug) WHERE archived_at IS NULL`
+/// and CHECK `skill_slug_chk` (`^[a-z0-9][a-z0-9-]*$`, <= 100 chars) live in migration 2275.
+model Skill {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  ownerId          String    @map("owner_id") @db.Uuid
+  owner            User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "skill_owner_id_fkey")
+  slug             String
+  name             String
+  description      String?
+  currentVersionId String?   @map("current_version_id") @db.Uuid
+  currentVersion   SkillVersion? @relation("SkillCurrentVersion", fields: [currentVersionId, ownerId], references: [id, ownerId], onDelete: NoAction, map: "skill_current_version_fkey")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt       DateTime? @map("archived_at") @db.Timestamptz(3)
+
+  versions    SkillVersion[]    @relation("SkillVersions")
+  attachments SkillAttachment[]
+
+  /// Composite key named by child foreign keys for tenant isolation.
+  @@unique([id, ownerId], map: "skill_id_owner_id_key")
+  @@index([ownerId, updatedAt], map: "skill_owner_updated_idx")
+  @@map("skill")
+}
+
+/// An immutable published snapshot of a skill (migration 2275). Rows are append-only: publishing or
+/// rolling back always creates a new SkillVersion with a strictly increasing `versionNum`.
+model SkillVersion {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  skillId            String   @map("skill_id") @db.Uuid
+  ownerId            String   @map("owner_id") @db.Uuid
+  skill              Skill    @relation("SkillVersions", fields: [skillId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "skill_version_skill_fkey")
+  versionNum         Int      @map("version_num")
+  manifestSha256     String   @map("manifest_sha256") @db.Char(64)
+  totalBytes         Int      @map("total_bytes")
+  fileCount          Int      @map("file_count")
+  frontmatterJson    Json     @default("{}") @map("frontmatter_json")
+  compatWarningsJson Json     @default("[]") @map("compat_warnings_json")
+  summary            String?
+  createdByUserId    String?  @map("created_by_user_id") @db.Uuid
+  createdByUser      User?    @relation("SkillVersionAuthor", fields: [createdByUserId], references: [id], onDelete: SetNull, map: "skill_version_created_by_user_fkey")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  currentForSkills Skill[]            @relation("SkillCurrentVersion")
+  files            SkillVersionFile[]
+  pinnedBy         SkillAttachment[]  @relation("SkillAttachmentPinnedVersion")
+
+  @@unique([id, ownerId], map: "skill_version_id_owner_id_key")
+  @@unique([id, skillId, ownerId], map: "skill_version_id_skill_id_owner_id_key")
+  @@unique([skillId, versionNum], map: "skill_version_skill_id_version_num_key")
+  @@index([ownerId, skillId, versionNum], map: "skill_version_owner_skill_version_idx")
+  @@map("skill_version")
+}
+
+/// One file inside an immutable SkillVersion (migration 2275), backed by content-addressed FileBlob.
+/// Holds its FileBlob against retention sweep garbage collection while this row exists.
+model SkillVersionFile {
+  versionId  String       @map("version_id") @db.Uuid
+  relPath    String       @map("rel_path")
+  ownerId    String       @map("owner_id") @db.Uuid
+  version    SkillVersion @relation(fields: [versionId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "skill_version_file_version_fkey")
+  sha256     String
+  blob       FileBlob     @relation(fields: [sha256], references: [sha256], onDelete: Restrict, map: "skill_version_file_sha256_fkey")
+  sizeBytes  Int          @map("size_bytes")
+  mimeType   String       @map("mime_type")
+  executable Boolean      @default(false)
+
+  @@id([versionId, relPath], map: "skill_version_file_pkey")
+  @@index([sha256], map: "skill_version_file_sha256_idx")
+  @@index([ownerId, sha256], map: "skill_version_file_owner_sha256_idx")
+  @@map("skill_version_file")
+}
+
+/// Attaches a Skill to an Account, Agent, Workspace, or Project (migration 2275), with optional
+/// explicit disable override (`enabled = false`) and optional immutable version pin (`pinnedVersionId`).
+/// `target_kind` is enforced by CHECK `skill_attachment_target_kind_chk` (`ACCOUNT` | `AGENT` | `WORKSPACE` | `PROJECT`),
+/// and for `ACCOUNT` attachments `target_id = owner_id` (`skill_attachment_account_target_chk`).
+model SkillAttachment {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  ownerId         String        @map("owner_id") @db.Uuid
+  owner           User          @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "skill_attachment_owner_id_fkey")
+  skillId         String        @map("skill_id") @db.Uuid
+  skill           Skill         @relation(fields: [skillId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "skill_attachment_skill_fkey")
+  /// `ACCOUNT` | `AGENT` | `WORKSPACE` | `PROJECT` (skill_attachment_target_kind_chk).
+  targetKind      String        @map("target_kind")
+  targetId        String        @map("target_id") @db.Uuid
+  enabled         Boolean       @default(true)
+  pinnedVersionId String?       @map("pinned_version_id") @db.Uuid
+  pinnedVersion   SkillVersion? @relation("SkillAttachmentPinnedVersion", fields: [pinnedVersionId, skillId, ownerId], references: [id, skillId, ownerId], onDelete: NoAction, map: "skill_attachment_pinned_version_fkey")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([ownerId, skillId, targetKind, targetId], map: "skill_attachment_owner_skill_target_key")
+  @@index([ownerId, targetKind, targetId], map: "skill_attachment_owner_target_idx")
+  @@index([skillId, ownerId], map: "skill_attachment_skill_owner_idx")
+  @@map("skill_attachment")
 }

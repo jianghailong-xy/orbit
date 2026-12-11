@@ -65,6 +65,12 @@ export function toUuid(idOrPublicId: string): string {
  *  and every foreign key to one. Accepted in either spelling on the way in (`PublicIdPipe` /
  *  `IsPublicId`); to be rendered base62 on the way out. */
 export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // Orbit Skills Library (2275): skill, attachment, pinned version, version author, and attachment target addresses.
+  'skillId',
+  'skillAttachmentId',
+  'pinnedVersionId',
+  'createdByUserId',
+  'targetId',
   // `task_route_decision.trial_row_id` (2196): the model tier table row a tier trial or an exploration run tried
   // (docs/model-tier-adaptive-design.md §6.6). An address of that row, never a fence.
   'trialRowId',
