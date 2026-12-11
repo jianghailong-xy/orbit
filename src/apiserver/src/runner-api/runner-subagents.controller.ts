@@ -248,6 +248,27 @@ export class RunnerSubagentsController {
     @Optional() private readonly accountHealth?: AccountHealthService,
   ) {}
 
+  // Git exposes the ref tip, not when the handoff ended. A live, unknown or
+  // recently ended run is not proof that a ref is orphaned.
+  @Get('workspaces/:workspaceId/sync-refs/:sessionId/:runId')
+  async syncRefSweepEligibility(
+    @CurrentRunner() runner: Runner,
+    @Param('workspaceId', PublicIdPipe) workspaceId: string,
+    @Param('sessionId', PublicIdPipe) sessionId: string,
+    @Param('runId', PublicIdPipe) runId: string,
+  ): Promise<{ eligible: boolean }> {
+    const run = await this.prisma.subagentRun.findFirst({
+      where: {
+        id: runId, sessionId, workspaceId, ownerId: runner.ownerId,
+        syncRef: `refs/orbit/sync/${uuidToBase62(sessionId)}/${uuidToBase62(runId)}`,
+        status: { in: ['DONE', 'FAILED', 'STOPPED', 'INTERRUPTED'] },
+        endedAt: { lte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+      select: { id: true },
+    });
+    return { eligible: run != null };
+  }
+
   /** Hand an attempt's end to account health (§6.3), on the runner and workspace it ran on — the parent's, or a remote
    *  run's target (`ranOn`); never in the run's way. */
   private async attemptEnded(

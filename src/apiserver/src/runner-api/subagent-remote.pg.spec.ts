@@ -278,6 +278,33 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
       refusedWith('NO_MATCHING_MACHINE', (message) => assert.match(message, /manual:.*manual-only.*first:.*gpu/)));
   });
 
+  await t.test('sync ref sweep requires a known run ended at least 24 hours ago in this workspace and account', async () => {
+    const e = await githubEstate();
+    const mac = await machine(e.ownerId, 'sweep-mac', { capabilities: [...e.sync, 'os:darwin'] });
+    await e.attach(mac, 1);
+    const { runId } = await subagents.openSubagentRun(e.host, e.sessionId, create({ needs: ['os:darwin'] }));
+    const check = (runner = e.host, workspace = e.workspaceId, session = e.sessionId, run = runId) =>
+      subagents.syncRefSweepEligibility(runner, workspace, session, run);
+    const endedAt = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
+    const set = (status: string, age: number) =>
+      prisma.subagentRun.update({ where: { id: runId }, data: { status, endedAt: endedAt(age) } });
+
+    await set('RUNNING', 25);
+    assert.deepEqual(await check(), { eligible: false });
+    await set('INTERRUPTED', 23);
+    assert.deepEqual(await check(), { eligible: false });
+    await set('INTERRUPTED', 24);
+    assert.deepEqual(await check(), { eligible: true });
+    assert.deepEqual(await check(mac), { eligible: true }, 'a surviving attachment can clean up');
+    const stranger = await machine(await account(), 'sweep-stranger');
+    assert.deepEqual(await check(stranger), { eligible: false });
+    assert.deepEqual(await check(e.host, e.sessionId), { eligible: false });
+    assert.deepEqual(await check(e.host, e.workspaceId, runId), { eligible: false });
+    assert.deepEqual(await check(e.host, e.workspaceId, e.sessionId, e.workspaceId), { eligible: false });
+    await prisma.subagentRun.update({ where: { id: runId }, data: { syncRef: null } });
+    assert.deepEqual(await check(), { eligible: false });
+  });
+
   await t.test('one-machine GitHub still finds a legacy duplicate by repoUrl', async () => {
     const e = await githubEstate();
     const mac = await machine(e.ownerId, 'legacy-mac', { capabilities: ['os:darwin'] });
