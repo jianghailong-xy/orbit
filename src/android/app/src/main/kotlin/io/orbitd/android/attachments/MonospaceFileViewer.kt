@@ -68,6 +68,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
 import io.orbitd.android.R
 import io.orbitd.android.core.attachments.MonospaceLineIndex
 import io.orbitd.android.core.attachments.ScrubRailGeometry
@@ -102,7 +108,8 @@ internal fun MonospaceFileViewerBody(
     var findQuery by rememberSaveable(preview) { mutableStateOf("") }
     var activeMatchIdx by remember(preview, findQuery) { mutableIntStateOf(0) }
 
-    val showingTextSource = !preview.isMarkdown || showingSource
+    val hasRenderedPreview = preview.isMarkdown || preview.isHtml
+    val showingTextSource = !hasRenderedPreview || showingSource
     val matches = remember(lineIndex, findOpen, findQuery) {
         if (findOpen && findQuery.isNotEmpty()) lineIndex.findMatches(findQuery) else emptyList()
     }
@@ -169,7 +176,7 @@ internal fun MonospaceFileViewerBody(
     Column(modifier.fillMaxSize()) {
         MonospaceSubheader(
             lineLabel = lineLabel,
-            isMarkdown = preview.isMarkdown,
+            isMarkdown = hasRenderedPreview,
             showingSource = showingSource,
             onShowingSourceChange = { showingSource = it },
             showingTextSource = showingTextSource,
@@ -207,7 +214,16 @@ internal fun MonospaceFileViewerBody(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         )
-        if (preview.isMarkdown && !showingSource) {
+        if (preview.isHtml && !showingSource) {
+            HtmlFileWebPreview(
+                html = preview.text,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .testTag("attachment-html"),
+            )
+        } else if (preview.isMarkdown && !showingSource) {
             Column(
                 Modifier
                     .weight(1f)
@@ -994,4 +1010,54 @@ private fun ScrubRailOverlay(
             }
         }
     }
+}
+
+/**
+ * Sandboxed HTML attachment viewer matching web `HtmlFrame` (`sandbox="allow-scripts"`) and iOS
+ * `HTMLPreviewWebView`: inline scripts run so interactive mock boards render, while network loads,
+ * file/content URIs, and external navigations are blocked.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun HtmlFileWebPreview(html: String, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.WHITE)
+                settings.apply {
+                    javaScriptEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    blockNetworkLoads = true
+                    domStorageEnabled = false
+                    databaseEnabled = false
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                    loadWithOverviewMode = true
+                    useWideViewPort = true
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val uri = request?.url?.toString()?.lowercase() ?: return true
+                        return !(uri.startsWith("about:blank#") || uri.startsWith("about:#"))
+                    }
+
+                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                        val scheme = request?.url?.scheme?.lowercase()
+                        if (scheme == "about" || scheme == "data") return null
+                        return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                    }
+                }
+                tag = html
+                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        update = { webView ->
+            if (webView.tag != html) {
+                webView.tag = html
+                webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+    )
 }
