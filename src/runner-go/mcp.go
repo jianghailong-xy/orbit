@@ -875,7 +875,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult(err.Error(), true)
 		}
 		body := map[string]interface{}{"title": title}
-		copyIfPresent(body, args, "goal", "instructions", "workspaceId")
+		copyIfPresent(body, args, "goal", "instructions", "workspaceId", "newCoordinator", "brief")
 		if structuredCriteria {
 			items, err := normalizeMCPProjectAcceptanceItems(args["acceptanceCriteriaItems"], false)
 			if err != nil {
@@ -883,14 +883,11 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			}
 			body["acceptanceCriteriaItems"] = items
 		}
-		if declined, err := askBeforeCreate(s.t, s.sessionID, projectCreateApprovalToolName, body); err != nil {
+		if declined, err := askBeforeProjectCreate(s.t, s.sessionID, body); err != nil {
 			return toolResult(err.Error(), true)
 		} else if declined != "" {
 			return toolResult(declinedText("the human rejected this project", declined), false)
 		}
-		// The calling session goes with it, the same as it does on task_create — here so the
-		// server can bind THIS session as the new project's coordinator, which is what makes
-		// opening the project later come back to this conversation instead of starting another.
 		s.rec.sentBody(body)
 		// The request id names this call (create_request.go), so a repeat of it never makes a second project.
 		raw, err := s.t.createProject(s.sessionID, s.orchestrationToken, requestID, body)
@@ -2451,6 +2448,27 @@ func askBeforeCreate(t *Transport, sessionID, toolName string, input interface{}
 	return declinedReason(dec), nil
 }
 
+const maxProjectBriefChars = 10000
+
+func askBeforeProjectCreate(t *Transport, sessionID string, body map[string]interface{}) (string, error) {
+	newCoordinator, _ := body["newCoordinator"].(bool)
+	if newCoordinator && sessionID == "" {
+		return "", errors.New("newCoordinator requires an acting session")
+	}
+	dec, err := askCreateCard(t, sessionID, projectCreateApprovalToolName, body, map[string]interface{}{"acceptsNewCoordinator": true})
+	if err != nil || dec == nil {
+		return "", err
+	}
+	if reason := declinedReason(dec); reason != "" {
+		return reason, nil
+	}
+	// Only spin-offs spend the card. Default-mode receipt reconciliation hashes the project payload alone.
+	if newCoordinator {
+		body["approvalId"] = dec.ID
+	}
+	return "", nil
+}
+
 // askBeforeTaskCreate is askBeforeCreate for a single task create, the one card whose yes can carry a
 // second choice: the owner's "Create and start" (startAfterCreate), which asks for the task to be
 // started as soon as it is written (task_start_now.go). Anything but a yes carries no start, and
@@ -2547,16 +2565,24 @@ func askCreateCard(t *Transport, sessionID, toolName string, input interface{}, 
 	if jobID := strings.TrimSpace(os.Getenv(envBgJobID)); jobID != "" {
 		body["backgroundJobId"] = jobID
 	}
-	id, err := t.createApproval(context.Background(), sessionID, body)
+	card, err := t.registerApproval(context.Background(), sessionID, body)
 	if err != nil {
+		var refusal *transportHTTPError
+		if toolName == projectCreateApprovalToolName && errors.As(err, &refusal) && refusal.statusCode == http.StatusConflict && refusal.code() == "ALREADY_COORDINATING" {
+			return nil, refusal
+		}
 		return nil, fmt.Errorf("could not register approval: %w", err)
+	}
+	if project, ok := input.(map[string]interface{}); toolName == projectCreateApprovalToolName && ok && project["newCoordinator"] == true && !card.SupportsNewCoordinator {
+		return nil, errors.New("the server did not advertise newCoordinator support. Upgrade the server before retrying this spin-off")
 	}
 	// Unbounded, exactly like permissionPrompt: this asks a human who may be asleep, and a deadline
 	// here would turn "not answered yet" into a refusal nobody gave.
-	dec, err := awaitApprovalDecision(context.Background(), t, sessionID, id)
+	dec, err := awaitApprovalDecision(context.Background(), t, sessionID, card.ID)
 	if err != nil {
 		return nil, fmt.Errorf("approval poll failed: %w", err)
 	}
+	dec.ID = card.ID
 	return dec, nil
 }
 

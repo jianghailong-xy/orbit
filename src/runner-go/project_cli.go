@@ -475,6 +475,9 @@ Options:
                                    read the structured item array from stdin
   --instructions TEXT              how this project's work is to be done (max 10,000 characters)
   --instructions-file -            read the instructions from stdin
+  --new-coordinator                open a separate coordinator in this session's workspace
+  --brief TEXT                     context ending in an explicit next step (max 10,000 characters)
+  --brief-file -                   read the brief from stdin
   --workspace-id ID                open the coordinator in this workspace instead of here
   --integration-line LINE          where finished tasks land: MAIN or PROJECT_BRANCH
   --project-branch REF             the project branch, as a full refs/heads/... ref
@@ -501,11 +504,9 @@ which puts it on the owner's confirmation card.
 The project is created under this runner's owner and starts OPEN. It holds no tasks yet —
 file them with ` + "`orbit task create --project-id <id>`" + ` once it exists.
 
-Run inside a session, the project is bound to THAT session as its coordinator — and to the
-workspace it runs in — in the same write that creates the project, so opening the coordinator
-later comes back to this conversation instead of starting a new one. A session coordinates at
-most one project: record a second from the same session and it gets a coordinator conversation
-of its own, in this same workspace, and the answer says so.
+By default the calling session becomes the project's coordinator. If it already coordinates a
+project or the owner wants this conversation kept free, use --new-coordinator with a brief
+ending in an explicit next-step sentence.
 Run headless there is no session to bind and no such binding: the coordinator is opened wherever
 the project's work turns out to run, or wherever you say.
 
@@ -1548,6 +1549,9 @@ func cliProjectCreate(args []string, in io.Reader, out io.Writer) error {
 	acceptanceCriteriaItemsFile := fs.String("acceptance-criteria-items-file", "", "read structured acceptance criteria JSON from stdin (-)")
 	instructions := fs.String("instructions", "", "how this project's work is to be done")
 	instructionsFile := fs.String("instructions-file", "", "read the instructions from stdin (-)")
+	newCoordinator := fs.Bool("new-coordinator", false, "open a fresh coordinator in this session's workspace")
+	brief := fs.String("brief", "", "context for the new coordinator, ending with an explicit next step")
+	briefFile := fs.String("brief-file", "", "read the coordinator brief from stdin (-)")
 	workspaceID := fs.String("workspace-id", "", "open this project's coordinator in this workspace instead of in the calling session")
 	integrationLine := fs.String("integration-line", "", "where finished tasks land: MAIN or PROJECT_BRANCH")
 	projectBranch := fs.String("project-branch", "", "the project branch as a full ref, e.g. refs/heads/project/next")
@@ -1568,10 +1572,23 @@ func cliProjectCreate(args []string, in io.Reader, out io.Writer) error {
 	if strings.TrimSpace(*title) == "" {
 		return fmt.Errorf("--title is required")
 	}
-	if err := projectStdinFlags(fs, "goal-file", "acceptance-criteria-items-file", "instructions-file"); err != nil {
+	if err := projectStdinFlags(fs, "goal-file", "acceptance-criteria-items-file", "instructions-file", "brief-file"); err != nil {
 		return err
 	}
 	body := map[string]interface{}{"title": *title}
+	if *newCoordinator {
+		body["newCoordinator"] = true
+	}
+	briefText, briefSet, err := readCLIText(in, *brief, flagWasSet(fs, "brief"), *briefFile, flagWasSet(fs, "brief-file"), "brief")
+	if err != nil {
+		return err
+	}
+	if briefSet {
+		if utf8.RuneCountInString(briefText) > maxProjectBriefChars {
+			return fmt.Errorf("brief must be at most 10,000 characters")
+		}
+		body["brief"] = briefText
+	}
 	goalText, goalSet, err := readCLIText(in, *goal, flagWasSet(fs, "goal"), *goalFile, flagWasSet(fs, "goal-file"), "goal")
 	if err != nil {
 		return err
@@ -1653,7 +1670,7 @@ func cliProjectCreate(args []string, in io.Reader, out io.Writer) error {
 					"from the web app, the user API or a terminal")
 			}
 		}
-		if declined, err := askBeforeCreate(runner, sessionID, projectCreateApprovalToolName, body); err != nil {
+		if declined, err := askBeforeProjectCreate(runner, sessionID, body); err != nil {
 			return fmt.Errorf("create project: %w", err)
 		} else if declined != "" {
 			return fmt.Errorf("create project: %s", declinedText("the human rejected this project", declined))
@@ -1665,6 +1682,9 @@ func cliProjectCreate(args []string, in io.Reader, out io.Writer) error {
 	}
 	// The owner's own door (user mode) keeps no receipts: a failure there is told to look before creating again.
 	if _, runnerDoor := t.(*Transport); !runnerDoor {
+		if *newCoordinator {
+			return fmt.Errorf("--new-coordinator requires a runner session")
+		}
 		if *requestIDFlag != "" {
 			return fmt.Errorf("--request-id needs the runner's door; this Orbit login creates through the user API, which keeps no create receipts")
 		}
