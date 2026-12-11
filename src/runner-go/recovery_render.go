@@ -245,7 +245,10 @@ func recoveryForFailure(err error, text string, mark transportMark, requestIDSen
 			}
 		}
 	}
-	if wrote && env.Effect == "NONE" {
+	// A legacy project create files and answers its approval before refusing the project
+	// write. The card does not change the outcome of that write or its recovery action.
+	legacyProjectRefusal := env.Code == "ALREADY_COORDINATING" && env.ActionCode != nil && *env.ActionCode == "CREATE_PROJECT_IN_CHILD_SESSION"
+	if wrote && env.Effect == "NONE" && !legacyProjectRefusal {
 		env.Effect = "UNKNOWN"
 		finishRecovery(&env, "", env.Retry.AfterSeconds, requestIDSent, false)
 	}

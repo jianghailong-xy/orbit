@@ -1687,3 +1687,23 @@ func TestProjectSpinOffPreCardRecovery(t *testing.T) {
 		t.Fatalf("pre-card refusal: %+v, recovery: %+v", receipt.Error, report)
 	}
 }
+
+func TestProjectSpinOffLegacyServerDefaultCreateKeepsChildRecovery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/runner/sessions/sess-1/approvals", "/api/runner/sessions/sess-1/approvals/card1":
+			fmt.Fprint(w, `{"id":"card1","status":"ALLOWED"}`)
+		case "/api/runner/projects":
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"code":"ALREADY_COORDINATING","message":"Already coordinating.","childSessionPrompt":"Record project B.","recovery":{"effect":"NONE","retryPolicy":"NEVER","actionCode":"CREATE_PROJECT_IN_CHILD_SESSION","userConfirmation":"REQUIRED"}}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	_, receipt := rpcCall(t, contractMCP(srv.URL), "project_create", map[string]interface{}{"title": "B"})
+	report := receipt.Recovery
+	if receipt.OK || report == nil || report.Error.Effect != "NONE" || report.Next.ActionCode == nil || *report.Next.ActionCode != "CREATE_PROJECT_IN_CHILD_SESSION" || !strings.Contains(report.Next.Reason, "childSessionPrompt") {
+		t.Fatalf("expected legacy recovery after the card: %+v", report)
+	}
+}
