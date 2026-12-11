@@ -508,7 +508,6 @@ struct RunnerRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(RunnerPageFormat.displayName(runner))
-                            .fontWeight(isManaged ? .semibold : nil)
                             .lineLimit(1)
                         if updateAvailable {
                             // An older build is running: the machine row's update dot.

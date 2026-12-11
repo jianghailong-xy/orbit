@@ -1976,7 +1976,7 @@ export function WorkspacesHead({
               icon: <span className="tp-account-machine-dot" data-online={machine.online} />,
               label: (
                 <span className="tp-new-workspace-row">
-                  <span className={machine.cloud ? 'tp-new-workspace-name cloud' : 'tp-new-workspace-name'}>
+                  <span className="tp-new-workspace-name">
                     {machine.name}
                   </span>
                   <span className="tp-new-workspace-detail">{machine.detail}</span>
