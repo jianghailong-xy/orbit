@@ -4912,9 +4912,9 @@ final class ConsoleModel {
 
     func updatePlacement(for workspace: Agent, runners: [Runner]) {
         guard workspace.id == draftAgent?.id else { return }
+        if workspace != draftAgent { machinePreview = nil }
         draftAgent = workspace
         if explicitMachine == nil { draftMachineID = nil }
-        machinePreview = nil
         adoptPlacementRunner(runners)
     }
 
@@ -4941,7 +4941,12 @@ final class ConsoleModel {
         draftKimiAccount = nil
         draftCursorAccount = nil
         let row = runners.first { $0.id == id }
-        if let row { adoptRunnerSnapshot(row) } else { clearRunnerSnapshot(); runnerName = nil }
+        if let row {
+            adoptRunnerSnapshot(row)
+        } else {
+            clearRunnerSnapshot()
+            runnerName = nil
+        }
         applySlashItems(from: row)
         if modelSelectionRevision.isPristine {
             modelID = draftModelSeed(AgentDefaults.defaultModel(engine: engine, provider: provider, catalog: modelCatalog,
@@ -4956,23 +4961,22 @@ final class ConsoleModel {
     func prepareDraft() async {
         // Refresh model context first so a newly reported Runtime default settles before optional
         // slash discovery. The draft already has AgentsModel's cached seed, so failure keeps it.
-        var loadedRunnerID: String?
+        var agentRunner: Runner?
         if runnerID != nil {
             if let rows = await fetchRunners() {
                 fleetKnowsCursor = rows.contains(where: CursorRuntime.runnerKnows)
                 // Placement may have changed while this request was in flight.
-                let agentRunner = rows.first { $0.id == runnerID }
+                agentRunner = rows.first { $0.id == runnerID }
                 if let agentRunner {
                     adoptRunnerSnapshot(agentRunner)
-                    loadedRunnerID = agentRunner.id
                 } else {
                     clearRunnerSnapshot()
                 }
-                applySlashItems(from: agentRunner)
             } else {
                 clearCodexResetAdmission()
             }
         }
+        applySlashItems(from: agentRunner)
         let pools = try? await api.providerPools()
         let shared = try? await api.sharedPools()
         if let providers = try? await api.providers() {
@@ -4984,7 +4988,7 @@ final class ConsoleModel {
             let fallback = AgentDefaults.refreshedDefaultModel(
                 currentModel: modelID, engine: engine, provider: provider, catalog: modelCatalog,
                 configured: configuredProviders, runtimeDefaults: runtimeDefaultModels,
-                runnerSnapshotLoaded: loadedRunnerID != nil && loadedRunnerID == runnerID,
+                runnerSnapshotLoaded: agentRunner != nil && agentRunner?.id == runnerID,
                 configuredProvidersLoaded: configuredProvidersLoaded)
             modelID = draftModelSeed(fallback, runtimeDefaults: runtimeDefaultModels)
         }

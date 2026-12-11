@@ -93,9 +93,11 @@ final class FirstWorkspaceAPIClientTests: XCTestCase {
         }
         let legacy = try workspace(#""runnerId":"legacy""#)
         XCTAssertFalse(legacy.hasNoMachines)
+        XCTAssertNil(legacy.machineRoutingWarning(wakeableRunnerID: nil))
         XCTAssertEqual(legacy.recommendedRunnerID, "legacy")
         let empty = try workspace(#""source":"GITHUB","machines":[],"runnerId":"stale""#)
         XCTAssertTrue(empty.hasNoMachines)
+        XCTAssertEqual(empty.machineRoutingWarning(wakeableRunnerID: nil), "No machines attached")
         XCTAssertNil(empty.recommendedRunnerID)
         let pool = #"""
         "source":"GITHUB","runnerId":"legacy","machines":[
@@ -107,6 +109,12 @@ final class FirstWorkspaceAPIClientTests: XCTestCase {
         XCTAssertEqual(placed.recommendedRunnerID, "secondary")
         XCTAssertEqual(placed.attachedRunnerIDs, ["primary", "secondary"])
         XCTAssertEqual(placed.machineCountLabel, "2 machines")
+        XCTAssertNil(placed.machineRoutingWarning(wakeableRunnerID: nil))
+        let asleep = try workspace(pool.replacingOccurrences(of: #""schedulingMode":"AUTO""#,
+            with: #""schedulingMode":"AUTO","runner":{"id":"secondary","name":"Cloud","online":false}"#)
+            + #","recommendedMachineId":"b""#)
+        XCTAssertEqual(asleep.machineRoutingWarning(wakeableRunnerID: nil), "No machine available for Auto routing")
+        XCTAssertNil(asleep.machineRoutingWarning(wakeableRunnerID: "secondary"))
     }
 
     func testPlacementPreviewSendsComposerSelectionAndReadsPerMachineReasons() async throws {

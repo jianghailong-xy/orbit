@@ -468,6 +468,12 @@ final class RunnerPageCopyParityTests: XCTestCase {
     func testEveryConstantIsTheWebDeclarationOfTheSameName() throws {
         let web = try flatWebCopy()
         for (name, value) in Self.constants {
+            // The Web machine page now owns the source-aware delete confirmation.
+            if name == "RUNNER_REMOVE_FOOTER" {
+                let page = try source("src/web/src/components/settings/MachineSettingsPage.tsx")
+                XCTAssertTrue(page.contains("const DELETE_MACHINE_NOTE =\n  '\(value)';"))
+                continue
+            }
             XCTAssertTrue(web.contains("export const \(name) = '\(value)';"),
                           "\(name) drifted: runnerCopy.ts no longer declares it as \(value.debugDescription)")
         }
