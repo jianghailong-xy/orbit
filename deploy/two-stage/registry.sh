@@ -24,6 +24,17 @@ registry_digest() {
   printf '%s@%s\n' "${1%:*}" "$digest"
 }
 
+# The commit an image in the registry is labelled with (org.opencontainers.image.revision), read from the pulled image.
+registry_revision() {
+  local out
+  if ! out="$(docker pull -q "$1" 2>&1 >/dev/null)"; then
+    echo "error: could not pull $1 from $REGISTRY to read its revision label: $out" >&2
+    exit 1
+  fi
+  out="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$1")"
+  printf '%s\n' "${out%% *}"
+}
+
 # A registry served over plain HTTP, as one reached only over a private network may be, takes a push from a Docker
 # daemon that lists it among its insecure-registries, and from no other. Checked before a build it would come too late for.
 push_preflight() {

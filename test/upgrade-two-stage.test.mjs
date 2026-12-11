@@ -271,8 +271,15 @@ function makeFixture(t) {
     return fixture.git('rev-parse', 'HEAD');
   };
   fixture.git('init', '-q', '--initial-branch=orbit-fixture');
+  // The release tags' origin: a bare repository the checkout's tags are pushed to before a publish, unless a case sets
+  // them on origin itself (fixture.originManual).
+  fixture.origin = path.join(root, 'origin.git');
+  execFileSync('git', ['init', '-q', '--bare', fixture.origin], { env: fixture.env });
+  fixture.git('remote', 'add', 'origin', fixture.origin);
+  fixture.pushTags = () => fixture.git('push', '-q', '--force', 'origin', 'refs/tags/*:refs/tags/*');
   fixture.run = (script, args = [], extra = {}) => {
     for (const log of [fixture.dockerLog, fixture.sshLog]) writeFileSync(log, '');
+    if (script.endsWith('publish-managed-runner.sh') && !fixture.originManual) fixture.pushTags();
     const env = { ...fixture.env, ...extra };
     for (const [name, value] of Object.entries(extra)) if (value === undefined) delete env[name];
     const result = spawnSync(path.join(checkout, script), UPGRADES.includes(script) ? ['--no-pull', ...args] : args, {
@@ -1386,4 +1393,35 @@ test('publishing the hosted runners\' image refuses what is no release, and push
   assert.equal(run.status, 0, run.output);
   assert.ok(run.build.some((call) => call.args.startsWith('build --no-cache --provenance=false -f ')), run.output);
   assert.deepEqual(pushed(run).map((call) => call.args), [`push ${REGISTRY}/orbit-cloud-runner:0.3.0`]);
+
+  // The local tag is origin's: the publish above went on (its tags were pushed to origin first). The same tag, in the
+  // registry with its label, is left as it is.
+  const c1 = fixture.git('rev-parse', 'v0.3.0^{commit}');
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, /orbit-cloud-runner:0\.3\.0 is in .* already/);
+  // A local tag that points at another commit than origin's: refused before anything is built, naming both commits and
+  // the command that corrects the local tag.
+  const c2 = fixture.commit('a commit the stale tag points at');
+  fixture.originManual = true;
+  fixture.git('tag', '-f', 'v0.3.0', c2);
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`points at ${c2}, but origin's points at ${c1}`));
+  assert.match(run.stderr, /git fetch origin 'refs\/tags\/v0\.3\.0:refs\/tags\/v0\.3\.0' --force/);
+  assert.match(run.stderr, /Nothing was built/);
+  assert.deepEqual(run.build.filter((call) => /^(build|push|pull) /.test(call.args)), [], run.output);
+  // Origin has no such tag: the same.
+  fixture.git('push', '-q', 'origin', ':refs/tags/v0.3.0');
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`origin has no tag v0\\.3\\.0 \\(this checkout's v0\\.3\\.0 is ${c2}\\)`));
+  assert.deepEqual(run.build.filter((call) => /^(build|push|pull) /.test(call.args)), [], run.output);
+  // The registry holds the version, but built from another commit than the tag's (origin's tag is c2 now): refused, not skipped.
+  fixture.originManual = false;
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`holds a mismatched .*orbit-cloud-runner:0\\.3\\.0: its revision label is "${c1}", but v0\\.3\\.0 is ${c2}`));
+  assert.doesNotMatch(run.stdout, /already/);
+  assert.deepEqual(run.build.filter((call) => /^(build|push) /.test(call.args)), [], run.output);
 });
