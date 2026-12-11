@@ -7,7 +7,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * What a runner reports about one path on its filesystem (`GET /runners/:id/dir-probe`, docs/first-workspace-contract.md §2).
@@ -476,9 +478,14 @@ object MachineSetup {
         pick != null && name.trim().isNotEmpty() && usable && !creating
 
     /** `POST /workspaces`: the workspace alone, in [folder] on the runner, under [name] (trimmed). */
-    fun createWorkspaceBody(name: String, runnerId: String, folder: PickedFolder): JsonObject = buildJsonObject {
+    fun createWorkspaceBody(name: String, runnerId: String, folder: PickedFolder): JsonObject = createWorkspaceBody(name, listOf(runnerId), folder)
+
+    /** `POST /workspaces` (web `workspaceCreateBody`): a GitHub clone onto two or more machines sends them in priority order as
+     * `runnerIds`; anything else, its one machine as `runnerId`. */
+    fun createWorkspaceBody(name: String, runnerIds: List<String>, folder: PickedFolder): JsonObject = buildJsonObject {
         put("name", name.trim())
-        put("runnerId", runnerId)
+        if (folder is PickedFolder.Github && runnerIds.size > 1) putJsonArray("runnerIds") { runnerIds.forEach { add(it) } }
+        else put("runnerId", runnerIds.first())
         folder.newWorkspace.toJson().forEach { (key, value) -> put(key, value) }
     }
 

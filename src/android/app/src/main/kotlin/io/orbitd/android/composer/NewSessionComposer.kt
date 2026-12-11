@@ -306,7 +306,7 @@ private fun MachineDraftComposer(
     // Opened as New workspace on a machine that has one (docs/mocks/new-workspace-form/02-apple-entry): the page makes one more, so it
     // neither moves on to the first nor greets a new account.
     val addsWorkspace = route.addsWorkspace
-    val existingWorkspace = data.workspaces.firstOrNull { ObjectId.same(it.runnerId, runnerId) }
+    val existingWorkspace = data.workspaces.firstOrNull { it.usesRunner(runnerId) }
     val bare = data.ready && existingWorkspace == null && !addsWorkspace
     // A new account's first machine: the setup card greets it (docs/mocks/new-user-onboarding).
     val machineWelcome = rememberNewAccount(managementApi, bare) && bare
@@ -330,13 +330,13 @@ private fun MachineDraftComposer(
                 runner = runner,
                 managedSetup = ManagedRunner.managedSetupState(runnerId, LocalManagedRunnerStatus.current),
                 online = online,
-                probeDir = { path, ask -> api.probeDir(runner.text("id") ?: runnerId, path, ask) },
-                onCreate = { folder, name ->
+                probeDir = { id, path, ask -> api.probeDir(id, path, ask) },
+                onCreate = { folder, name, runnerIds ->
                     creating = true
                     createError = null
                     scope.launch {
                         try {
-                            val made = api.createWorkspace(MachineSetup.createWorkspaceBody(name, runner.text("id") ?: runnerId, folder))
+                            val made = api.createWorkspace(MachineSetup.createWorkspaceBody(name, runnerIds, folder))
                             val id = made.text("id") ?: error("The server didn't answer the workspace's id.")
                             app.realtime.refreshDirectory()
                             land(id, OrbitRoute(Destination.DRAFT, workspaceId = id, origin = route.origin))
@@ -357,6 +357,8 @@ private fun MachineDraftComposer(
                 github = remember(managementApi) { ManagementGithub(managementApi) },
                 onOpenGithubSettings = { open(OrbitRoute(Destination.SETTINGS, "github")) },
                 addsWorkspace = addsWorkspace,
+                runners = data.effectiveRunnerRows,
+                onConnectMachine = { open(OrbitRoute(Destination.RUNNER)) },
             )
         } else if (data.ready) {
             Text("This runner is no longer on your account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
