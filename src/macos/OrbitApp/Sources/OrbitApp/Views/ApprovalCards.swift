@@ -846,6 +846,10 @@ struct QuestionCard: View {
     /// Answered in this review: the question is drawn as its record, with what it sent ticked.
     @Environment(\.reviewRecord) private var record
     @Environment(\.inApprovalReview) private var inReview
+    #if os(macOS)
+    /// Which question's own-answer field is being typed in: it draws the field's focused edge.
+    @FocusState private var focusedField: String?
+    #endif
     private var draft: QuestionReviewDraft { drafts.question(approval.id) }
 
     private var questions: [AskQuestion] {
@@ -925,7 +929,7 @@ struct QuestionCard: View {
                     .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
                     // Web's `--border-subtle`: there, but barely.
                     .overlay {
-                        RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.05))
+                        RoundedRectangle(cornerRadius: 9).strokeBorder(OrbitTokens.Palette.borderSubtle)
                     }
             }
         }
@@ -955,8 +959,8 @@ struct QuestionCard: View {
                     if let header = nonEmpty(q.header) {
                         #if os(macOS)
                         // Web's `.chat-q-header`: small, upper case, letter-spaced grey.
-                        Text(header.uppercased()).font(.orbitMeta.weight(.semibold)).tracking(0.4)
-                            .foregroundStyle(.secondary)
+                        Text(header.uppercased()).font(.orbitCaps).tracking(0.33)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
                         #else
                         Text(header).font(.orbitLabel.bold()).foregroundStyle(.secondary)
                         #endif
@@ -967,7 +971,8 @@ struct QuestionCard: View {
             }
             #if os(macOS)
             // Web's `.chat-q-text`: the question in regular weight; the options carry the bold.
-            Text(q.question).font(.orbitProseAside)
+            // 13 at web's 1.55 line height: SwiftUI's own leading alone sets the lines 4.5pt tighter.
+            Text(q.question).font(.orbitProseAside).lineSpacing(4.5)
             #else
             Text(q.question).font(.orbitProse.bold())
             #endif
@@ -980,8 +985,14 @@ struct QuestionCard: View {
                                   picked: isSelected(q, opt.label),
                                   multiSelect: q.multiSelect) { toggle(q, opt.label) }
                     }
+                    #if os(macOS)
+                    // Web's `.chat-q-custom`: 4px under the last option, as the options are to each other.
+                    customField(q)
+                    #endif
                 }
+                #if os(iOS)
                 customField(q)
+                #endif
                 #if os(macOS)
                 // Web's `.chat-q-multi`: grey words under the field.
                 if q.multiSelect {
@@ -1021,9 +1032,25 @@ struct QuestionCard: View {
     /// does not grow into an offered height — dressing it in a taller rounded box would draw a
     /// 44pt target whose top and bottom thirds don't actually take the tap.
     private func customField(_ q: AskQuestion) -> some View {
+        #if os(macOS)
+        // Web's `.chat-q-custom`: 12.5 in a 31pt box with a 6pt radius and an even grey edge, white,
+        // tinted with an accent edge while typing. The whole box takes the click, not just the line.
+        let shape = RoundedRectangle(cornerRadius: 6)
+        let focused = focusedField == q.question
+        return TextField("Or type your own answer…", text: customBinding(q))
+            .textFieldStyle(.plain)
+            .font(.orbitNote)
+            .focused($focusedField, equals: q.question)
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(focused ? Color.accentColor.opacity(0.07) : OrbitTokens.Palette.bgRaised, in: shape)
+            .overlay { shape.strokeBorder(focused ? Color.accentColor : OrbitTokens.Palette.border) }
+            .contentShape(shape)
+            .onTapGesture { focusedField = q.question }
+        #else
         TextField("Or type your own answer…", text: customBinding(q))
             .textFieldStyle(.roundedBorder)
             .font(.orbitControl)
+        #endif
     }
 
     @ViewBuilder private var submitButton: some View {
@@ -1036,7 +1063,7 @@ struct QuestionCard: View {
         .disabled(!allAnswered)
         #if os(macOS)
         // Until every question is answered it is pale, as web's disabled Submit is, not a faded blue.
-        if allAnswered { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+        button.buttonStyle(QuestionActionStyle(prominent: true))
         #else
         button.buttonStyle(.borderedProminent)
         #endif
@@ -1050,10 +1077,18 @@ struct QuestionCard: View {
                                    question: Approvals.chatReplyLabel(questions),
                                    about: Approvals.chatReplyContext(questions))
         } label: {
+            #if os(macOS)
+            Text("💬 Chat about this")
+            #else
             Label("Chat about this", systemImage: "bubble.left.and.bubble.right")
                 .approvalActionLabel()
+            #endif
         }
+        #if os(macOS)
+        .buttonStyle(QuestionActionStyle(prominent: false))
+        #else
         .buttonStyle(.bordered)
+        #endif
     }
 
     private func isSelected(_ q: AskQuestion, _ label: String) -> Bool {
@@ -1083,6 +1118,53 @@ struct QuestionCard: View {
     }
 }
 
+#if os(macOS)
+/// Web's `.card-action` on the question card: 13/500 in a 31pt box with a 7pt radius. Submit is the
+/// filled one (`--primary`, here in the card's accent) and pale grey until it can be pressed; "Chat
+/// about this" is white with an accent edge and accent words (`--outline`).
+private struct QuestionActionStyle: ButtonStyle {
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        Body(configuration: configuration, prominent: prominent)
+    }
+
+    private struct Body: View {
+        let configuration: Configuration
+        let prominent: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 7)
+            configuration.label
+                .font(.orbitProseAside.weight(.medium))
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .foregroundStyle(foreground)
+                .background(fill, in: shape)
+                .overlay { shape.strokeBorder(edge) }
+                .contentShape(shape)
+                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+                .onHover { hovering = $0 }
+        }
+
+        private var foreground: Color {
+            guard isEnabled else { return OrbitTokens.Palette.text2 }
+            return prominent ? .white : .accentColor
+        }
+        private var fill: Color {
+            guard isEnabled else { return OrbitTokens.Palette.bgRaised }
+            if prominent { return hovering ? Color.accentColor.opacity(0.88) : .accentColor }
+            return hovering ? Color.accentColor.opacity(0.07) : OrbitTokens.Palette.bgRaised
+        }
+        private var edge: Color {
+            guard isEnabled else { return OrbitTokens.Palette.border }
+            return prominent ? .clear : Color.accentColor.opacity(0.28)
+        }
+    }
+}
+#endif
+
 /// One pickable answer. A real target: the whole row takes the tap, it is 44pt tall on a phone, and
 /// being picked is legible from across the room (tinted fill + accented border, web's `.is-picked`).
 /// It used to be a bare glyph beside a line of text — text-height, unbounded, with the selection
@@ -1107,7 +1189,7 @@ private struct OptionRow: View {
                     .font(.orbitGlyph)
                     .foregroundStyle(picked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 #endif
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Self.titleGap) {
                     #if os(macOS)
                     (picked ? Text("✓ ").foregroundColor(.accentColor) + Text(option.label) : Text(option.label))
                         .font(Self.labelFont).foregroundStyle(.primary)
@@ -1115,18 +1197,19 @@ private struct OptionRow: View {
                     Text(option.label).font(Self.labelFont).foregroundStyle(.primary)
                     #endif
                     if let description = nonEmpty(option.description) {
-                        Text(description).font(.orbitLabel).foregroundStyle(.secondary)
+                        Text(description).font(.orbitLabel).foregroundStyle(Self.descriptionColor)
+                            .lineSpacing(Self.descriptionLeading)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Self.padH).padding(.vertical, Self.padV)
             .frame(maxWidth: .infinity, minHeight: ApprovalMetrics.rowMinHeight, alignment: .leading)
-            .background(picked ? Color.accentColor.opacity(0.14) : Color.primary.opacity(Self.restFill),
+            .background(picked ? Color.accentColor.opacity(0.14) : Self.restFill,
                         in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius)
-                    .strokeBorder(picked ? Color.accentColor.opacity(Self.pickedEdge) : Color.primary.opacity(Self.restEdge))
+                    .strokeBorder(picked ? Color.accentColor.opacity(Self.pickedEdge) : Self.restEdge)
             }
             .contentShape(Rectangle())
         }
@@ -1136,21 +1219,28 @@ private struct OptionRow: View {
 
     // macOS draws web's `.chat-q-opt-btn`: a bold label, a near-white grey row with a grey edge
     // (`--bg-sunken`, `--border`) and tight padding. The phone keeps its 44pt rows.
+    // The label is web's 12.5/600 and the description its 12 in `--text-2` at a 1.55 line height.
     #if os(macOS)
-    private static let labelFont: Font = .orbitProseAside.weight(.semibold)
+    private static let labelFont: Font = .orbitNote.weight(.semibold)
     private static let padH: CGFloat = 10
     private static let padV: CGFloat = 6
     private static let glyphGap: CGFloat = 8
-    private static let restFill = 0.03
-    private static let restEdge = 0.13
+    private static let titleGap: CGFloat = 4
+    private static let descriptionColor = OrbitTokens.Palette.text2
+    private static let descriptionLeading: CGFloat = 4
+    private static let restFill = OrbitTokens.Palette.bgSunken
+    private static let restEdge = OrbitTokens.Palette.border
     private static let pickedEdge = 1.0
     #else
     private static let labelFont: Font = .orbitProse
     private static let padH: CGFloat = 12
     private static let padV: CGFloat = 10
     private static let glyphGap: CGFloat = 10
-    private static let restFill = 0.05
-    private static let restEdge = 0.10
+    private static let titleGap: CGFloat = 2
+    private static let descriptionColor = Color.secondary
+    private static let descriptionLeading: CGFloat = 0
+    private static let restFill = Color.primary.opacity(0.05)
+    private static let restEdge = Color.primary.opacity(0.10)
     private static let pickedEdge = 0.55
     #endif
 
