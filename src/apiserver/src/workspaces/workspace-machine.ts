@@ -23,6 +23,10 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 
 const logger = new Logger('WorkspaceMachine');
 
+export function multiMachineReads(): boolean {
+  return process.env.ORBIT_MULTI_MACHINE_READS === 'true' || process.env.ORBIT_MULTI_MACHINE_READS === '1';
+}
+
 type MachineReader = Pick<Prisma.TransactionClient, 'workspaceMachine'>;
 
 /** Lowest position first; two rows at one position (never written by this layer) go by age, then id. */

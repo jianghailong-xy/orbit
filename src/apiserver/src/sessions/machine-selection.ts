@@ -88,31 +88,37 @@ function refusalDetail({ machine, refusal }: { machine: Machine; refusal: HttpEx
   const response = refusal.getResponse();
   const body = (typeof response === 'object' ? response : {}) as Record<string, unknown>;
   const action = body.action ?? body.signIn ?? body.requiredAction;
+  const reason = body.message ?? refusal.message;
+  // Older runner gates put their repair code at the beginning of the message (e.g. DSH_NOT_INSTALLED).
+  const legacyCode = typeof reason === 'string' ? /^([A-Z][A-Z_0-9]+):/.exec(reason)?.[1] : undefined;
   return {
     machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
-    code: body.code ?? 'MACHINE_UNAVAILABLE', reason: body.message ?? refusal.message,
+    code: body.code ?? legacyCode ?? 'MACHINE_UNAVAILABLE', reason,
     ...(action === undefined ? {} : { action }),
   };
 }
 
-/** Pure selection over the resolved candidates in workspaceMachineCandidates order. A pass-1 hit ends the walk. */
-export function selectWorkspaceMachine<T>(assessed: readonly MachineAssessment<T>[]): T {
+/** Choose among resolved machines by pass, then by the workspace's stable priority. */
+export function selectWorkspaceMachine<T>(assessed: readonly MachineAssessment<T>[], excludedManual: readonly Machine[] = []): T {
   let queued: { pass: 2 | 3; start: T } | undefined;
   const hard = [];
-  for (const entry of assessed) {
+  for (const entry of [...assessed].sort((a, b) => priority(a.machine, b.machine))) {
     if ('refusal' in entry) hard.push(entry);
     else if (entry.pass === 1) return entry.start;
     else if (!queued || entry.pass < queued.pass) queued = { pass: entry.pass, start: entry.start };
   }
   if (queued) return queued.start;
-  if (hard.length === 1) throw hard[0].refusal;
+  if (hard.length === 1 && !excludedManual.length) throw hard[0].refusal;
   if (!hard.length) throw new Error('machine selection requires an assessed candidate');
   const first = hard[0].refusal.getResponse();
-  const machines = hard.map(refusalDetail);
+  const primary = refusalDetail(hard[0]);
+  const machines = hard.concat(excludedManual.map(machine => ({
+    machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name),
+  }))).sort((a, b) => priority(a.machine, b.machine)).map(refusalDetail);
   throw new ConflictException({
     ...(typeof first === 'object' ? first : { message: first }),
-    statusCode: 409, error: 'NO_MATCHING_MACHINE', code: machines[0].code,
-    ...(machines[0].action === undefined ? {} : { action: machines[0].action }),
+    statusCode: 409, error: 'NO_MATCHING_MACHINE', code: primary.code,
+    ...(primary.action === undefined ? {} : { action: primary.action }),
     machines,
   });
 }

@@ -42,6 +42,7 @@ import { followsRuntimeCatalog } from '../providers/preset-overlay';
 import { bringsOwnEnvCredential, signedOutEngineRefusal } from '../sessions/engine-signin-preflight';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { blockedRunnerRegion } from '../runners/runner-region';
+import type { SeedMachine } from '../workspaces/workspace-provider';
 import { taskRunSeed } from '../workspaces/start-anchor';
 import { RUNNER_BEATS } from '../runners/runner-presence';
 import { readExecutableAcceptanceOutcome } from './executable-acceptance-round';
@@ -93,9 +94,9 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
     })),
     /** What an unpinned run of this task starts on: its project's coordinator, else its workspace's
      *  seed (start-anchor.ts) — the baseline routing starts from (model-routing-design.md §2). */
-    seed: (workspaceId: string, taskId?: string | null) => once(
-      `seed:${workspaceId}:${taskId ?? ''}`,
-      () => taskRunSeed(prisma, taskId, workspaceId),
+    seed: (workspaceId: string, taskId?: string | null, machine?: SeedMachine) => once(
+      `seed:${workspaceId}:${taskId ?? ''}:${machine?.runnerId ?? ''}`,
+      () => taskRunSeed(prisma, taskId, workspaceId, machine),
     ),
     runner: (id: string) => once(`runner:${id}`, () => prisma.runner.findFirst({
       where: { id, ownerId },
@@ -227,7 +228,7 @@ async function routeCredential(
  * (followsRuntimeCatalog), on that engine — and a credential nobody can resolve, which is not routed at
  * all. DeepSeek Harness reads its runtime catalogue on whatever DeepSeek key it spends.
  */
-function ownModelSpace(credential: ResolvedCredential | null, engine: string): boolean {
+export function ownModelSpace(credential: ResolvedCredential | null, engine: string): boolean {
   if (!credential) return true;
   if (engine === AgentProvider.DSH || credential.kind !== 'key') return false;
   const native = resolvedCredentialEngines(credential)[0];
@@ -261,6 +262,7 @@ async function routeBaseline(
   reads: TaskRouteReads,
   task: { id?: string; engine?: string | null; provider?: string | null },
   workspaceId: string,
+  machine?: SeedMachine,
 ) {
   const pinnedEngine = isEngine(task.engine) ? task.engine : null;
   const pinnedProvider = task.provider ?? null;
@@ -280,7 +282,7 @@ async function routeBaseline(
       : pinnedEngine;
     providerSource = 'engine-pin';
   } else {
-    const seed = await reads.seed(workspaceId, task.id);
+    const seed = await reads.seed(workspaceId, task.id, machine);
     provider = seed.provider;
     providerBuiltin = seed.providerBuiltin;
     seedEngine = seed.engine;
@@ -315,8 +317,9 @@ async function routeEnvironment(
   task: { id?: string; engine?: string | null; provider?: string | null },
   workspaceId: string,
   runnerId: string | null,
+  machine?: SeedMachine,
 ) {
-  const { credential, ...baseline } = await routeBaseline(reads, task, workspaceId);
+  const { credential, ...baseline } = await routeBaseline(reads, task, workspaceId, machine);
   const runner = runnerId ? await reads.runner(runnerId) : null;
   const owner = await reads.owner();
   return {
@@ -707,13 +710,14 @@ export function routeOfPlan(planned: PlannedTaskRunRoute | null): TaskRunRoute |
 export async function planTaskRunRoute(
   reads: TaskRouteReads,
   task: TaskRouteSubject,
-  workspace: { id: string; runnerId: string },
+  workspace: { id: string; runnerId: string; machine?: SeedMachine },
   prompt: string,
   health?: ReadonlyMap<string, RoutingHealthEntry[]>,
+  preview = false,
 ): Promise<PlannedTaskRunRoute | null> {
   if (!modelRoutingEnabled(await reads.owner())) return baselineHealthPlan(reads, task, workspace, health);
   const { prisma, ownerId } = reads;
-  const env = await routeEnvironment(reads, task, workspace.id, workspace.runnerId);
+  const env = await routeEnvironment(reads, task, workspace.id, workspace.runnerId, workspace.machine);
   const agent = await reads.workspace(workspace.id);
   const history = await readRunHistory(prisma, ownerId, task.id);
   const dependents = await prisma.taskDependency.count({ where: { dependsOnTaskId: task.id } });
@@ -730,6 +734,7 @@ export async function planTaskRunRoute(
     ownerId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
+    workspaceEnv: workspace.machine?.env,
     dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
     parent: { engine: env.engine, provider: env.provider, model: baselineModel ?? '', effort },
     now: reads.now,
@@ -800,12 +805,15 @@ export async function planTaskRunRoute(
   };
   const decision = routeTaskRun(input);
   // Routed again in the same batch (a lost trial claim, a re-plan), a task counts once, as what it was given last.
-  if (decision.explore && decision.level) explored?.picked.set(task.id, exploreCellKey(decision.explore.rowId, decision.level));
-  else explored?.picked.delete(task.id);
-  if (decision.tierTrial?.arm === 'trial') tried?.set(task.id, decision.tierTrial.rowId);
-  else tried?.delete(task.id);
-  if (decision.quotaPaceEligible) paced.picked.set(task.id, decision.quotaPace?.subject ?? null);
-  else paced.picked.delete(task.id);
+  // Looking at an attachment spends none of a batch's trial, exploration or pace allowance.
+  if (!preview) {
+    if (decision.explore && decision.level) explored?.picked.set(task.id, exploreCellKey(decision.explore.rowId, decision.level));
+    else explored?.picked.delete(task.id);
+    if (decision.tierTrial?.arm === 'trial') tried?.set(task.id, decision.tierTrial.rowId);
+    else tried?.delete(task.id);
+    if (decision.quotaPaceEligible) paced.picked.set(task.id, decision.quotaPace?.subject ?? null);
+    else paced.picked.delete(task.id);
+  }
   const tierSource = routedTierSource(input, decision.level);
   // The run the router compared against: the newest one that is counted (§7.4).
   const skipped = history.findIndex((run) => !run.notCounted);
@@ -901,17 +909,18 @@ export function relaxBlockedPinsOf(owner: { preferences: unknown } | null | unde
 async function baselineHealthPlan(
   reads: TaskRouteReads,
   task: TaskRouteSubject,
-  workspace: { id: string; runnerId: string },
+  workspace: { id: string; runnerId: string; machine?: SeedMachine },
   health?: ReadonlyMap<string, RoutingHealthEntry[]>,
 ): Promise<PlannedTaskRunRoute | null> {
   const index = health ?? await reads.health();
   if (![...index.values()].some((entries) => entries.length > 0)) return null;
-  const env = await routeEnvironment(reads, task, workspace.id, workspace.runnerId);
+  const env = await routeEnvironment(reads, task, workspace.id, workspace.runnerId, workspace.machine);
   const baselineModel = task.model ?? env.seedModel ?? null;
   const pool = await subagentRouteInput(reads.prisma as unknown as Prisma.TransactionClient, {
     ownerId: reads.ownerId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
+    workspaceEnv: workspace.machine?.env,
     dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
     parent: { engine: env.engine, provider: env.provider, model: baselineModel ?? '', effort: null },
     now: reads.now,

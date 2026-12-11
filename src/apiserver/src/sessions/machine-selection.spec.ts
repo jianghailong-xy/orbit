@@ -20,7 +20,8 @@ function select(rows: ReturnType<typeof machine>[], placement: MachinePlacement 
   const candidates = workspaceMachineCandidates(rows, placement);
   return selectWorkspaceMachine(candidates.map((m): MachineAssessment<string> => m.refusal
     ? { machine: m, refusal: m.refusal }
-    : { machine: m, pass: machineSelectionPass(m.facts), start: m.id }));
+    : { machine: m, pass: machineSelectionPass(m.facts), start: m.id }),
+    placement.machineId || placement.assignedRunnerId || placement.forkRunnerId ? [] : rows.filter(m => m.schedulingMode === 'MANUAL'));
 }
 
 const later = machine('B', 1);
@@ -54,6 +55,25 @@ test('cloning alone wins pass 2, offline plus cloning waits for pass 3, and all 
 test('position ties are broken by creation time then id, independently of input order', () => {
   const newer = { ...machine('A', 0), createdAt: new Date(100) };
   assert.equal(select([machine('D', 0), newer, machine('C', 0)]), 'C');
+  assert.equal(selectWorkspaceMachine([
+    { machine: later, pass: 1, start: 'later' }, { machine: newer, pass: 1, start: 'first' },
+  ]), 'first');
+});
+
+test('a multi-machine refusal includes manual rows, with the first eligible machine’s recovery at the top', () => {
+  const manual = { ...machine('A', 0), schedulingMode: 'MANUAL' as const };
+  assert.throws(() => select([manual, machine('B', 1, {}, signedOut)]), (e: ConflictException) => {
+    const body = e.getResponse() as { code: string; action: string; machines: { code: string }[] };
+    assert.equal(body.code, 'ENGINE_SIGNED_OUT');
+    assert.equal(body.action, 'AWAIT_USER_FIX');
+    assert.deepEqual(body.machines.map(m => m.code), ['MACHINE_MANUAL_ONLY', 'ENGINE_SIGNED_OUT']);
+    return true;
+  });
+});
+
+test('a repair code embedded in a legacy runner message is available on the aggregate refusal', () => {
+  const install = new ConflictException('DSH_NOT_INSTALLED: install the runtime');
+  assert.throws(() => select([machine('A', 0, {}, install), machine('B', 1, {}, signedOut)]), code('DSH_NOT_INSTALLED'));
 });
 
 const code = (want: string) => (e: unknown) =>

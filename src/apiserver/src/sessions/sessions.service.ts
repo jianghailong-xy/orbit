@@ -11,6 +11,10 @@ import { reapApprovalsOfEndedSubagents } from './abandoned-approvals';
 import { runningSessionCounts } from '../runners/runner-background-holders';
 import { WORKFLOW_RUN_VIEW_SELECT, workflowRunView } from '../runner-api/workflow-run';
 import { checkedWorkSubdir } from './work-subdir';
+import {
+  chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
+} from './session-machine-start';
+import { machineManualOnly, runnerNotAttached } from './machine-selection';
 import { visibleQuestions, questionsWithCoordinator } from './run-question';
 import { isRunNotifyTurn, runNotifyContent } from './run-notify';
 import {
@@ -140,8 +144,6 @@ import {
   PermissionMode,
   type PermissionRule,
   type ProjectIntegrationLogPage,
-  ROOT_FALLBACK_PERMISSION_MODE,
-  ROOT_REFUSED_PERMISSION_MODES,
   RunEventType,
   SessionEndReason,
   SessionFilingState,
@@ -166,14 +168,12 @@ import {
   supportsTargetBoundCurrentWorkSteer,
   uuidToBase62,
   toUuid,
-  openCodeFreeModel,
   accountToMoveTo,
   isAccountEngine,
   planUsageBlockedUntil,
   withEnginePlanUsage,
   type AccountEngine,
   type PlanUsage,
-  credentialIsAnthropicBound,
   type WikiChatContext,
   type DriveChatContext,
   type SchedulePageChatContext,
@@ -201,8 +201,8 @@ import {
   type AgentProviderSeed,
   type SessionOpenedBy,
 } from '../workspaces/workspace-provider';
-import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
-import { machineIdFor, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
+import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from '../workspaces/visible-workspace';
+import { machineIdFor, multiMachineReads, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -306,7 +306,7 @@ import { MAX_UPLOAD_BYTES } from '../attachments/attachments.media';
 import { trashHoldOf } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { attachmentDisposition } from '../files/user-file-response';
-import { assertFreeTrialOffered, readFreeTrialRequest } from '../free-model-trial/free-model-trial';
+import { readFreeTrialRequest } from '../free-model-trial/free-model-trial';
 import { newWorkspaceTrialSeed } from '../workspaces/trial-default';
 import {
   CreateSessionDto,
@@ -432,19 +432,14 @@ import {
 import { readSessionTurns } from './session-turns';
 import { ownerSentColumns } from './session-owner-last-sent';
 import {
-  ClaudeRegionConflict,
-  EngineSignedOutConflict,
-  engineSignInAction,
-  signedOutEngineRefusal,
-} from './engine-signin-preflight';
-import {
   managedRunnerFailedRefusal, managedRunnerStartingNote, mergePendingNext, nextTurnStartingRefusal,
   resumeBlockedRefusal, sessionRecoveryBody, sessionRefusal, spawnDiskBelowFloorRefusal, spawnRunnerOfflineRefusal,
 } from './session-recovery';
-import { claudeRegionCreateRefusal, isClaudeRegionError, regionCredentialOf } from '../runners/runner-region';
-import { assertManagedFirstSessionRuntime, managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
+import { isClaudeRegionError } from '../runners/runner-region';
+import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
 import {
   MANAGED_RUNNER_DEMAND,
+  demandAnswer,
   NOT_MANAGED,
   type ManagedDemandSource,
   type ManagedRunnerDemand,
@@ -466,7 +461,7 @@ import {
   workspaceLeavesAccountToOrbit,
   type WorkspaceAccountChoices,
 } from '../providers/plan-usage-accounts';
-import { countedAccountBeforeDispatch, withActiveSessions } from '../providers/active-sessions';
+import { countedAccountBeforeDispatch } from '../providers/active-sessions';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import {
   ACCOUNT_CHOICE,
@@ -807,17 +802,6 @@ function expectedTurnAttachments(
   return [...new Set(attachmentIds ?? [])]
     .map((id) => (stored.includes(id) ? id : resentAttachmentId(sessionId, clientTurnId, id)))
     .sort();
-}
-
-/**
- * A wiki chat on a workspace that does not run its sessions in worktrees of their own (wiki contract
- * `chat.create.makes`): 409, and nothing is made. A chat never runs in a shared checkout.
- */
-function chatWorktreeRequired(): ConflictException {
-  return new ConflictException(
-    'This workspace does not run its sessions in worktrees of their own, and a wiki chat never runs in a shared '
-      + 'checkout. Turn worktrees on for it, or choose another workspace.',
-  );
 }
 
 /**
@@ -1350,26 +1334,9 @@ export class SessionsService {
    * this a user could pin a session to another tenant's runner and have Claude
    * Code execute on a machine they don't own (cross-tenant RCE).
    */
-  private async assertOwnedRefs(
-    ownerId: string,
-    refs: { workspaceId?: string; assignedRunnerId?: string },
-    // VISIBLE_WORKSPACE for every session but a Drive chat, which alone runs in the owner's Drive-chat workspace.
-    workspaceScope: Prisma.WorkspaceWhereInput = VISIBLE_WORKSPACE,
-  ): Promise<void> {
-    if (refs.assignedRunnerId) {
-      const runner = await this.prisma.runner.findFirst({
-        where: { id: refs.assignedRunnerId, ownerId },
-        select: { id: true },
-      });
-      if (!runner) throw new ForbiddenException('runner not found');
-    }
-    if (refs.workspaceId) {
-      const workspace = await this.prisma.workspace.findFirst({
-        where: { id: refs.workspaceId, ownerId, ...workspaceScope },
-        select: { id: true },
-      });
-      if (!workspace) throw new ForbiddenException('workspace not found');
-    }
+  private async assertOwnedRunner(ownerId: string, runnerId: string): Promise<void> {
+    const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ownerId }, select: { id: true } });
+    if (!runner) throw new ForbiddenException('runner not found');
   }
 
   // `source` is retained as internal provenance for backwards compatibility. Current clients
@@ -1645,14 +1612,7 @@ export class SessionsService {
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
     // settings of its own, which is what it will be.
     const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential);
-    // The session runs on a runner. Prefer an explicit pin; otherwise derive it from
-    // the chosen workspace's machine (workspaces belong to a runner) — picking a workspace is
-    // enough to know which machine + project dir to run in.
-    let assignedRunnerId: string | undefined = dto.assignedRunnerId;
-    // Per-workspace worktree toggle: default off. A workspace with it turned off (the default)
-    // makes its sessions run with no branch, so the runner runs them in the shared workDir. A workspace this
-    // request clones from GitHub starts with it on (createInNewWorkspace), and so does its first session.
-    let enableWorktree = !!newWorkspace?.clone;
+    if (dto.machineId != null && !dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
     // The owner's account-level permission default, materialized onto the session below when the
     // caller picked none. Task runs, coordinator judgments and the web/native composers name one.
     // The claim resolves session ?? account ?? auto anyway, so this doesn't change what the
@@ -1686,64 +1646,26 @@ export class SessionsService {
       dto.effort === undefined
         ? await this.resolveDefaultEffort(ownerId, dto.workspaceId)
         : undefined;
-    // The workspace's own environment, which may carry the provider credential that makes the
-    // runner's engine sign-in irrelevant — see the sign-in preflight below.
-    let workspaceEnv: unknown;
-    // The accounts the workspace pins its sessions to, whose sign-ins the preflight below judges.
-    let accountChoices: WorkspaceAccountChoices | undefined;
-    // The one door for sessions (docs/drive-chat-runs-on-cloud.md S5): the owner's Drive-chat workspace
-    // (workspaces/visible-workspace.ts) takes a Drive chat and nothing else. Every other session reads it as a
-    // workspace that is not there, whichever door it came through: the composer, a task's run, a spawn, a schedule,
-    // Feishu, a coordinator.
     const workspaceScope: Prisma.WorkspaceWhereInput = driveChat ? { deletedAt: null } : VISIBLE_WORKSPACE;
-    if (!assignedRunnerId && dto.workspaceId) {
-      const workspace = await this.prisma.workspace.findFirst({
-        where: { id: dto.workspaceId, ownerId, ...workspaceScope },
-        select: {
-          runnerId: true,
-          enableWorktree: true,
-          enabled: true,
-          env: true,
-          codexAccount: true,
-          claudeAccount: true,
-          antigravityAccount: true,
-          kimiAccount: true,
-          cursorAccount: true,
-        },
-      });
-      if (!workspace) throw new ForbiddenException('workspace not found');
-      // Every way a session gets started — composer, task run, orchestrated spawn — funnels
-      // through here, so this one check is what makes "disabled" mean anything. Kept separate
-      // from the not-found path: the workspace exists and its config is intact, which is exactly
-      // what the caller needs to hear to know it can be switched back on.
-      //
-      // Tested against `false` rather than falsiness: the column is non-nullable with a
-      // default, so a real row is always a boolean, and only an explicit "off" should refuse.
-      if (workspace.enabled === false) throw new ForbiddenException('workspace is disabled');
-      assignedRunnerId = workspace.runnerId ?? undefined;
-      enableWorktree = workspace.enableWorktree;
-      workspaceEnv = workspace.env;
-      accountChoices = workspace;
-    } else if (dto.workspaceId) {
-      const workspace = await this.prisma.workspace.findFirst({
-        where: { id: dto.workspaceId, ownerId, ...workspaceScope },
-        select: {
-          enableWorktree: true, enabled: true, env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true,
-          kimiAccount: true, cursorAccount: true,
-        },
-      });
-      if (!workspace) throw new ForbiddenException('workspace not found');
-      if (workspace.enabled === false) throw new ForbiddenException('workspace is disabled');
-      enableWorktree = workspace.enableWorktree;
-      workspaceEnv = workspace.env;
-      accountChoices = workspace;
-    }
-    if (!assignedRunnerId) {
-      throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
-    }
-    // A chat never runs in a shared checkout (wiki contract `chat.workspace.eligible`). Read again, under
-    // the workspace row's lock, in the transaction that writes the chat (writeChat).
+    const workspace = dto.workspaceId ? await this.prisma.workspace.findFirst({
+      where: { id: dto.workspaceId, ownerId, ...workspaceScope },
+      select: {
+        runnerId: true, enableWorktree: true, enabled: true, env: true,
+        codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
+      },
+    }) : null;
+    if (dto.workspaceId && !workspace) throw new ForbiddenException('workspace not found');
+    if (workspace?.enabled === false) throw new ForbiddenException('workspace is disabled');
+    let enableWorktree = workspace?.enableWorktree ?? !!newWorkspace?.clone;
     if (wikiChat && !enableWorktree) throw chatWorktreeRequired();
+
+    const selectMachine = !!workspace && (multiMachineReads() || dto.machineId != null ||
+      (dto.assignedRunnerId != null && dto.assignedRunnerId !== workspace.runnerId));
+    const legacyRunnerId = dto.assignedRunnerId ?? workspace?.runnerId;
+    if (!selectMachine) {
+      if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
+      await this.assertOwnedRunner(ownerId, legacyRunnerId);
+    }
     // The engine it runs on and the credential it spends, resolved together by the one rule every door
     // follows (providers/engine-provider.ts, docs/provider-engine-contract.md §3): the pair the caller
     // named, an engine alone (its own sign-in, OpenCode's own config, or DeepSeek Harness on the
@@ -1761,32 +1683,9 @@ export class SessionsService {
       if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId) ?? undefined;
     }
     // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
-    let trialSeed: ReadSeed | null = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
+    const trialSeed = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
       ? await newWorkspaceTrialSeed(this.prisma, ownerId, newWorkspace.runnerId)
       : null;
-    const resolved = await this.startResolution(
-      ownerId,
-      { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider, anchor: opts?.anchor },
-      (read) => { trialSeed = read?.freeTrial ? read : null; },
-    );
-    const { provider, providerBuiltin } = resolved;
-    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id. A start on a
-    // trial seed that names none runs the seed's, never OpenCode's own keyless default.
-    const model = resolved.model ?? trialSeed?.model ?? undefined;
-    // Asked as a trial, or started on the trial seed with a free model: the session is one (Session.freeTrial).
-    const onFreeTrial = !!freeTrial
-      || (!!trialSeed && resolved.provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
-    // A key or an account pool brings its own credential; an engine's own sign-in and OpenCode's own
-    // configuration are the runner's, not credentials the session arrives with.
-    const bringsOwnCredentials = resolved.credential.kind === 'key' || resolved.credential.kind === 'pool';
-    await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId }, workspaceScope);
-    // Refused here, with nothing written, when the trial is not offered or not yet accepted. A workspace this request
-    // makes has no environment of its own yet.
-    const recordTrialConsent = freeTrial
-      ? (await assertFreeTrialOffered(
-          this.prisma, ownerId, assignedRunnerId, dto.workspaceId ? { env: workspaceEnv } : undefined, freeTrial,
-        )).recordConsent
-      : false;
     // §3.2: a session opened from a folder's page is filed in that folder, which has to be one of
     // the caller's folders in the workspace this session is created in. A plain read: a folder
     // never changes workspace, and one deleted before the INSERT fails its foreign key there.
@@ -1801,52 +1700,6 @@ export class SessionsService {
           })
         : null;
       if (!folder) throw new BadRequestException('folderId must be a folder of this workspace');
-    }
-    // The engine is the CLI that runs this session for good (Session.engine), and decides the
-    // pre-generated session id and effort normalization: giving a Codex/Kimi session a Claude-style id
-    // it never created makes its very first spawn a resume of a conversation that doesn't exist.
-    const runtime = resolved.engine;
-    // A mode the target machine cannot run at all: Bypass on a runner deployed as root, which
-    // claude refuses by exiting inside its own startup — five seconds in, with the refusal on
-    // stderr and a bare FAILED in every UI. Which of the two outcomes below applies turns on who
-    // chose the mode, because they are owed different answers:
-    //
-    //   named by the caller  -> refuse. A composer that offered it is stale and an MCP/CLI caller
-    //                           invented it; either way the request cannot be honored as written,
-    //                           and silently running something else would report success for a
-    //                           guarantee that was never applied.
-    //   the account default  -> substitute. A stored preference is about a fleet, not this machine,
-    //                           and must not make every session on one runner unstartable.
-    //
-    // The lookup sits behind the mode test, so no caller that named a runnable mode pays for it.
-    // DeepSeek Harness and Cursor CLI are not Claude Code: dsh keeps its own sandbox, and Cursor CLI's
-    // `--force` runs as root (docs/cursor-runtime-contract.md §5).
-    let rootRefusedFallback: PermissionMode | undefined;
-    const requestedMode = dto.permissionMode ?? accountPermissionMode;
-    if (
-      runtime !== AgentProvider.DSH &&
-      runtime !== AgentProvider.CURSOR &&
-      runtime !== AgentProvider.GROK &&
-      requestedMode &&
-      ROOT_REFUSED_PERMISSION_MODES.has(requestedMode)
-    ) {
-      const target = await this.prisma.runner.findUnique({
-        where: { id: assignedRunnerId },
-        select: { name: true, runsAsRoot: true },
-      });
-      if (target?.runsAsRoot && dto.permissionMode) {
-        throw new BadRequestException(
-          `runner "${target.name}" runs as root, and Claude Code refuses "${dto.permissionMode}" ` +
-            `under root — the session would exit before its first turn. Use ` +
-            `"${ROOT_FALLBACK_PERMISSION_MODE}", which also runs without stopping for a person.`,
-        );
-      }
-      // Substituted into the stored column rather than only at dispatch, so the Mode pill reads
-      // what the session will really do. Narrowing only (Bypass -> Auto, or Default on a model with
-      // no Auto, which dispatch decides as for any Auto), which is why this is safe to persist where
-      // the general rule is to derive: the account's own default is untouched, and a session cannot
-      // move to a runner that would have honored it.
-      if (target?.runsAsRoot) rootRefusedFallback = ROOT_FALLBACK_PERMISSION_MODE;
     }
     // Linking to a task: it must belong to the same user (no cross-tenant linking). The same read
     // carries §4's inputs, so which code this run starts from is decided from the row this caller
@@ -1884,6 +1737,21 @@ export class SessionsService {
           }
           throw error;
         });
+    const input: SessionStartInput = {
+      ownerId, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
+      workspace: workspace ?? undefined, accountPermissionMode, accountEffort, anchor: opts?.anchor,
+      freeTrial, newWorkspaceTrialSeed: trialSeed, spawn: !!opts?.tree,
+      worktree: wikiChat ? 'wiki' : source.columns.sourceKind === 'SESSION_FORK' ? 'fork' : undefined,
+    };
+    const ownerPick = opts?.credential?.kind === 'LOGIN' || opts?.credential?.kind === 'PAT';
+    const start = selectMachine
+      ? await resolveWorkspaceMachineStart(this.prisma, this.engineProviderDeps(), input, {
+          assignedRunnerId: dto.assignedRunnerId, machineId: dto.machineId, ownerPick,
+          forkRunnerId: source.forkRunnerId, taskId: dto.taskId,
+        })
+      : await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!);
+    const assignedRunnerId = start.runnerId;
+    const { engine: runtime } = start.columns;
     // SR55's placement rule, at the door every run passes: a forked task's snapshot exists only in the
     // forking session's repository, on that session's machine, so a run placed anywhere else could only
     // be refused there later (or worse, find a same-named commit in some other repository). The create
@@ -1941,138 +1809,6 @@ export class SessionsService {
       || source.columns.sourceKind === 'SESSION_FORK'
       ? makeBranchName(title)
       : null;
-    // Refuse now if the machine this is bound for cannot start it at all, rather than creating a
-    // session (and, on the runner, a git checkout) that dies a second later with the same message.
-    // Only for a runtime signed out on an online runner — see signedOutEngineRefusal for
-    // everything this deliberately lets through.
-    const targetRunner = await this.prisma.runner.findFirst({
-      where: { id: assignedRunnerId, ownerId },
-      select: {
-        name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,
-        accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, capabilitiesReportedAt: true,
-        // The region check's verdict (docs/claude-region-check-contract.md §12, below).
-        region: true,
-        // Set on a managed runner, whose first session is held to the runtimes it has ready (below).
-        managedRunner: { select: { id: true } },
-      },
-    });
-    if (runtime === AgentProvider.DSH) {
-      if (!targetRunner?.capabilitiesReportedAt || !targetRunner.capabilities?.includes('provider:dsh')) {
-        throw new ConflictException(DSH_RUNNER_UPGRADE_ERROR);
-      }
-      // P4 has not yet verified an Orbit permission policy for Harness. The runner upgrade
-      // refusal comes first so an older machine receives the availability action it needs.
-      normalizeBuiltinPermissionMode(
-        runtime,
-        model ?? '',
-        resolvePermissionMode(dto.permissionMode ?? accountPermissionMode, null),
-      );
-      // Declaring dsh does not install it. Refused here like the upgrade, rather than creating a
-      // session the runner would claim only to fail at launch (dshRuntimeUnavailable).
-      const unavailable = dshRuntimeUnavailable(targetRunner.engines);
-      if (unavailable) throw new ConflictException(unavailable);
-    }
-    // Cursor CLI likewise only on a runner whose heartbeat declares it (migration 0426), refused here
-    // rather than left waiting for one. A mode the caller named has to be one it keeps; a session nobody
-    // named one for starts in one it does (cursorDefaultPermissionMode, below).
-    if (runtime === AgentProvider.GROK && (!targetRunner?.capabilitiesReportedAt ||
-        !targetRunner.capabilities?.includes('provider:grok'))) {
-      throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
-    }
-    if (runtime === AgentProvider.CURSOR) {
-      if (!targetRunner?.capabilitiesReportedAt || !targetRunner.capabilities?.includes('provider:cursor')) {
-        throw new ConflictException(cursorRunnerRefusal(targetRunner));
-      }
-      if (dto.permissionMode) normalizeBuiltinPermissionMode(runtime, model ?? '', dto.permissionMode as PermissionMode);
-    }
-    // The Codex, Claude, Antigravity, Kimi or Cursor CLI account this session runs on: the one picked
-    // for it — which pins it there — else, when its workspace leaves the account to Orbit, the runner's
-    // account whose quota resets soonest (automaticAccount), which Orbit may move it off when that
-    // account's usage limit stops it. Cursor CLI reports no quota yet, so Automatic starts it on Default,
-    // or on the first account signed in when Default is not (accountToStartOn). While the owner has
-    // removed Default from Orbit, Automatic picks among the accounts that remain, the only one too, and a
-    // workspace set to Default is on Automatic (automaticAccount). Stored here; a Codex,
-    // Claude or Kimi conversation lives in that account's directory. Null runs on the workspace's. An
-    // engine's account is the runner's sign-in to it, so it is read only for a session that runs on that
-    // sign-in: a key or a pool brings its own credential, and an account named beside one is not kept
-    // (docs/provider-engine-contract.md §8.2 4).
-    const signedInOn = (engine: AccountEngine) =>
-      resolved.credential.kind === 'login' && resolved.credential.engine === engine;
-    // Its runner's sessions are counted only when there is a pick to make, and the pick then keeps each
-    // account to its share of them. An account that account health takes out is passed over as a paused one is
-    // (withAccountHealth, docs/routing-account-health-design.md §7.6).
-    const automatic = async (engine: AccountEngine) => {
-      if (!signedInOn(engine) || !targetRunner) return null;
-      const workspace = { env: workspaceEnv, ...accountChoices };
-      const now = new Date();
-      const runner = await withAccountHealth(this.prisma, ownerId, assignedRunnerId, targetRunner, now);
-      const pick = automaticAccount(engine, workspace, runner, now);
-      return pick && assignedRunnerId
-        ? automaticAccount(engine, workspace, await withActiveSessions(this.prisma, assignedRunnerId, runner, now), now)
-        : pick;
-    };
-    const picked = (engine: AccountEngine, account: string | undefined) =>
-      signedInOn(engine) ? account : undefined;
-    const pickedCodexAccount = picked(AgentProvider.CODEX, dto.codexAccount);
-    const pickedClaudeAccount = picked(AgentProvider.CLAUDE, dto.claudeAccount);
-    const pickedAntigravityAccount = picked(AgentProvider.ANTIGRAVITY, dto.antigravityAccount);
-    const pickedKimiAccount = picked(AgentProvider.KIMI, dto.kimiAccount);
-    const pickedCursorAccount = picked(AgentProvider.CURSOR, dto.cursorAccount);
-    const codexAccount = pickedCodexAccount ?? (await automatic(AgentProvider.CODEX));
-    const claudeAccount = pickedClaudeAccount ?? (await automatic(AgentProvider.CLAUDE));
-    const antigravityAccount = pickedAntigravityAccount ?? (await automatic(AgentProvider.ANTIGRAVITY));
-    const kimiAccount = pickedKimiAccount ?? (await automatic(AgentProvider.KIMI));
-    const cursorAccount = pickedCursorAccount ?? (await automatic(AgentProvider.CURSOR));
-    // Claude Code on a credential that talks to Anthropic (its own sign-in, an Anthropic key, a Claude pool), bound for
-    // a runner whose Claude connection to Anthropic is in a region Anthropic does not offer Claude in: refused now with
-    // the code (docs/claude-region-check-contract.md §12) rather than created to wait in the queue from its first
-    // second (§11). Before the signed-out refusal, which a sign-in would not clear there either — Claude's sign-in is
-    // refused on that machine too. A runner that does not declare claude-region/v1 is never refused (⑤). A task's run
-    // starts here as well, and is refused as a signed-out engine refuses it.
-    const regionRefusal =
-      targetRunner && runtime === AgentProvider.CLAUDE && credentialIsAnthropicBound(regionCredentialOf(resolved.credential))
-        ? claudeRegionCreateRefusal(targetRunner, assignedRunnerId, new Date())
-        : null;
-    if (regionRefusal) throw new ClaudeRegionConflict(regionRefusal);
-    const refusal =
-      targetRunner &&
-      signedOutEngineRefusal({
-        runtime,
-        bringsOwnCredentials,
-        workspaceEnv,
-        // The account this session runs on is the one judged, whatever the workspace says.
-        accounts: {
-          ...accountChoices,
-          ...(codexAccount ? { codexAccount } : {}),
-          ...(claudeAccount ? { claudeAccount } : {}),
-          ...(antigravityAccount ? { antigravityAccount } : {}),
-          ...(kimiAccount ? { kimiAccount } : {}),
-          ...(cursorAccount ? { cursorAccount } : {}),
-        },
-        runner: targetRunner,
-      });
-    // Typed, not a bare 409: this is an availability condition — the engine is signed out on a
-    // machine that is up — and a caller that retries has to be able to tell it from a refusal that
-    // will never succeed. See `EngineSignedOutConflict`. It names the runner, and the sign-in that
-    // clears it where Orbit can start one, so a client can offer that as a button.
-    if (refusal && targetRunner) {
-      throw new EngineSignedOutConflict(runtime, refusal, assignedRunnerId, engineSignInAction(runtime, targetRunner));
-    }
-    // A managed runner installs no engine on demand, so its first session runs on a runtime it reported
-    // ready — the default derived above is the one it became READY with — or is refused MODEL_UNAVAILABLE
-    // here (docs/managed-runner-design.md, "Provisioning retry wake and sleep" 3). Keyed on the runner,
-    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md). A free-trial
-    // session counts OpenCode there only while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on.
-    if (targetRunner?.managedRunner) {
-      await assertManagedFirstSessionRuntime(this.prisma, {
-        runnerId: assignedRunnerId,
-        runtime,
-        bringsOwnCredentials,
-        freeTrial: onFreeTrial,
-        workspaceEnv,
-        runner: targetRunner,
-      });
-    }
     // §13.8: a conversation gets no worktree, nor does a session that asked for none (`worktree: false`, a
     // terminal's). Applied after the workspace's default is read, so it is a deliberate override rather than a
     // second source of the default.
@@ -2101,23 +1837,13 @@ export class SessionsService {
         prompt: dto.prompt,
         // Its first turn waits for a claim (plan §2.2 #18).
         turnState: 'QUEUED',
-        provider,
-        providerBuiltin,
-        // The engine it runs on for good (Session.engine): the runtime resolved above, which the
-        // claim, the reload, steer, move and meta all read from here on instead of deriving it
-        // from the credential again.
-        engine: runtime,
+        ...start.columns,
         // Pre-generate the Claude session id so the runner spawns with --session-id.
         // Codex/Kimi/OpenCode/Antigravity create and return their own thread id after process init.
         runtimeSessionId: runtime === AgentProvider.CLAUDE ? runtimeSessionId : null,
-        model,
         // Old replicas omit this post-0079 column and receive its false default. That lets claim
         // distinguish their legacy null-model inheritance from new Runtime-default semantics.
         usesRuntimeDefaultModel: true,
-        permissionMode: runtime === AgentProvider.CURSOR
-          ? (dto.permissionMode ?? cursorDefaultPermissionMode(accountPermissionMode))
-          : (rootRefusedFallback ?? dto.permissionMode ?? accountPermissionMode),
-        effort: normalizeEffortForProvider(runtime, dto.effort ?? accountEffort),
         // Stored as asked rather than clamped here, unlike effort above: whether this session
         // has a fast lane depends on the MODEL it ends up running (and for Codex on that model's
         // row in the runner's catalogue), and a request that named none inherits the runner's
@@ -2126,18 +1852,6 @@ export class SessionsService {
         // whose effective model has no fast lane simply dispatches without one instead of being
         // refused at create.
         fastMode: dto.fastMode === true,
-        // As picked or chosen above, `default` included: NULL is the one value that follows the
-        // workspace's choice. A pick by hand pins it.
-        codexAccount,
-        codexAccountPinned: pickedCodexAccount != null,
-        claudeAccount,
-        claudeAccountPinned: pickedClaudeAccount != null,
-        antigravityAccount,
-        antigravityAccountPinned: pickedAntigravityAccount != null,
-        kimiAccount,
-        kimiAccountPinned: pickedKimiAccount != null,
-        cursorAccount,
-        cursorAccountPinned: pickedCursorAccount != null,
         workspaceId: madeWorkspaceId ?? dto.workspaceId,
         // Made with its workspace: what a client draws "Created workspace …" from (docs/first-workspace-contract.md §3.3).
         createdWorkspace: madeWorkspaceId !== undefined,
@@ -2180,24 +1894,45 @@ export class SessionsService {
         ...(wikiChat ? { wikiChatSpaceId: wikiChat.spaceId } : {}),
         // An Ask for its whole life, from this statement (migration 0850); the guard refuses every later write of it.
         ...(opts?.helpAsk ? { helpAsk: opts.helpAsk as unknown as Prisma.InputJsonValue } : {}),
-        // What clients label it by ("<model> · Free trial"), from this statement.
-        ...(onFreeTrial ? { freeTrial: true } : {}),
       },
     });
     // The account's acceptance of the free-model trial, in the transaction that inserts its first trial session (every
     // path below runs this in one): kept from the first acceptance, never moved by a later one. Before the INSERT, so the
     // user row is taken before the session.
+    const attachmentId = start.machineId ?? await machineIdFor(this.prisma, dto.workspaceId, assignedRunnerId);
     const insertSession = async (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => {
-      if (recordTrialConsent) {
+      if (start.recordTrialConsent) {
         await client.user.updateMany({
           where: { id: ownerId, freeModelTrialConsentedAt: null },
           data: { freeModelTrialConsentedAt: new Date() },
         });
       }
-      // Its workspace's active machine row on the runner it is assigned to — never the legacy mirror, which a reorder
-      // moves. Read in the INSERT's own transaction, after a workspace made with it has its row (createInNewWorkspace).
-      const workspaceMachineId = await machineIdFor(client, madeWorkspaceId ?? dto.workspaceId, assignedRunnerId);
-      return insertSessionRow(client, madeWorkspaceId, workspaceMachineId);
+      // Lock the exact attachment evaluated above. A detach/re-attach cannot substitute a different checkout,
+      // and a concurrent change to MANUAL cannot authorize a runner or an automatic start.
+      let workspaceMachineId = attachmentId;
+      if (workspaceMachineId) {
+        const [active] = await client.$queryRaw<Array<{ schedulingMode: string }>>`
+          SELECT m.scheduling_mode AS "schedulingMode"
+            FROM (SELECT ws.id FROM workspace ws WHERE ws.id = ${dto.workspaceId}::uuid AND ws.owner_id = ${ownerId}::uuid
+                    AND ${driveChat ? Prisma.sql`ws.deleted_at IS NULL` : visibleWorkspaceSql('ws')} FOR KEY SHARE) w
+            JOIN workspace_machine m ON m.workspace_id = w.id
+           WHERE m.id = ${workspaceMachineId}::uuid AND m.runner_id = ${assignedRunnerId}::uuid
+             AND m.owner_id = ${ownerId}::uuid AND m.deleted_at IS NULL FOR SHARE OF m`;
+        if (!active) throw runnerNotAttached();
+        if (active.schedulingMode === 'MANUAL' && !(ownerPick && (dto.machineId || dto.assignedRunnerId))) {
+          throw machineManualOnly('This machine');
+        }
+      } else if (madeWorkspaceId) {
+        workspaceMachineId = await machineIdFor(client, madeWorkspaceId, assignedRunnerId);
+      }
+      if (selectMachine && opts?.tree && opts.parentSessionId === opts.tree.rootSessionId) {
+        await client.session.updateMany({
+          where: { id: opts.parentSessionId, ownerId, rootSessionId: null },
+          data: { rootSessionId: opts.tree.rootSessionId },
+        });
+      }
+      if (lostRun) lostRunReleased = await releaseLostRun(client as Prisma.TransactionClient, lostRun);
+      return insertSessionRow(client, madeWorkspaceId, workspaceMachineId ?? null);
     };
     // The run this one replaces, released in the insert's own transaction (`releasesLostRun`): only a task's run, on a
     // write that is that task's.
@@ -2228,12 +1963,7 @@ export class SessionsService {
           )
         : heldFrom
           ? this.createWithHeldOpening(insertSession, heldFrom)
-          : this.writeFenced(opts?.fence, async (client) => {
-            // The replaced run first, in this same transaction (`releasesLostRun`).
-            lostRunReleased = lostRun !== null
-              && await releaseLostRun(client as Prisma.TransactionClient, lostRun);
-            return insertSession(client);
-          }, { transaction: lostRun !== null || recordTrialConsent })
+          : this.writeFenced(opts?.fence, insertSession, { transaction: !!(lostRun || start.recordTrialConsent || attachmentId) })
     ).catch(async (e: unknown) => {
       // The same request twice at once: the other one's INSERT won the key's index, so this one answers with the
       // session that one made. Re-read rather than parsed out of the error, as below.
@@ -3073,6 +2803,8 @@ export class SessionsService {
       prompt: string;
       workspaceId?: string;
       workspaceName?: string;
+      machineId?: string;
+      assignedRunnerId?: string;
       /** @deprecated Pre-rename names, still sent by `orbit mcp` and every shipped runner. */
       agentId?: string;
       agentName?: string;
@@ -3223,10 +2955,11 @@ export class SessionsService {
     // one that is FAILED, fencing or being deleted never comes back by itself, so a child queued there
     // would wait for ever. Refused before anything is written, and named as a person's to repair. One
     // still coming up is fine — the child waits for it — and the answer says so below.
-    const targetRunnerId = workspaceId
+    const useMachinePool = multiMachineReads() || dto.machineId != null;
+    let targetRunnerId = !useMachinePool && workspaceId
       ? (await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId }, select: { runnerId: true } }))?.runnerId ?? null
       : null;
-    const targetManaged = targetRunnerId ? await this.wakeManagedRunner(targetRunnerId, 'session') : NOT_MANAGED;
+    let targetManaged = targetRunnerId ? await this.wakeManagedRunner(targetRunnerId, 'session') : NOT_MANAGED;
     if (targetRunnerId && targetManaged.managed && !targetManaged.comingBack) {
       throw managedRunnerFailedRefusal(targetRunnerId, { type: 'WORKSPACE', id: workspaceId! }, targetManaged);
     }
@@ -3234,7 +2967,7 @@ export class SessionsService {
     // (runner-disk-gate.ts): the claim would hold the child, and the agent that asked would wait on it with nothing to
     // say why. Refused, with the reason. A workspace not named is the parent's own.
     const spawnWorkspaceId = workspaceId ?? parent.workspaceId;
-    const spawnTarget = await this.prisma.workspace.findFirst({
+    const spawnTarget = useMachinePool ? null : await this.prisma.workspace.findFirst({
       where: { id: spawnWorkspaceId, ownerId },
       select: {
         workDirFreeBytes: true,
@@ -3253,7 +2986,8 @@ export class SessionsService {
     // A root joins its own tree the first time it spawns; before that it belongs to no tree
     // and must not be counted against one. Nothing else writes this column on the parent, so
     // an unconditional write of the same value is idempotent under concurrent spawns.
-    if (!parent.rootSessionId) {
+    // With machine selection, create initializes the root alongside the child after admission.
+    if (!parent.rootSessionId && !useMachinePool) {
       await this.prisma.session.update({
         where: { id: parentSessionId },
         data: { rootSessionId },
@@ -3271,7 +3005,9 @@ export class SessionsService {
       {
         prompt: dto.prompt,
         title: dto.title,
-        workspaceId,
+        workspaceId: spawnWorkspaceId,
+        assignedRunnerId: dto.assignedRunnerId,
+        machineId: dto.machineId,
         model: dto.model,
         engine: dto.engine,
         provider: dto.provider,
@@ -3292,6 +3028,14 @@ export class SessionsService {
         ...(dto.worktree === false ? { noWorktree: true } : {}),
       },
     );
+    if (useMachinePool && created.assignedRunnerId) {
+      const mapping = await this.prisma.managedRunner.findUnique({
+        where: { runnerId: created.assignedRunnerId },
+        select: { managementState: true, nextAttemptAt: true, lastError: true },
+      });
+      targetRunnerId = created.assignedRunnerId;
+      targetManaged = mapping ? demandAnswer(mapping) : NOT_MANAGED;
+    }
     // Surface the target workspace's name + provider so the web/native transcript can render a
     // rich "session created" card (title · workspace · provider) that links to the child.
     const targetWorkspace = created.workspaceId
@@ -3609,7 +3353,7 @@ export class SessionsService {
   async spawnForServiceToken(
     ownerId: string,
     scope: { assignedRunnerId: string; workspaceId: string; tokenId: string },
-    dto: { prompt: string; title?: string; model?: string; engine?: string; provider?: string; permissionMode?: string },
+    dto: { prompt: string; machineId?: string; title?: string; model?: string; engine?: string; provider?: string; permissionMode?: string },
   ) {
     if (!dto.prompt) throw new BadRequestException('prompt is required');
     assertKnownPermissionMode(dto.permissionMode);
@@ -3617,7 +3361,9 @@ export class SessionsService {
       where: {
         id: scope.workspaceId,
         ownerId,
-        runnerId: scope.assignedRunnerId,
+        ...(multiMachineReads()
+          ? { machines: { some: { runnerId: scope.assignedRunnerId, deletedAt: null } } }
+          : { runnerId: scope.assignedRunnerId }),
         deletedAt: null,
         enabled: true,
       },
@@ -3633,6 +3379,8 @@ export class SessionsService {
         prompt: dto.prompt,
         title: dto.title,
         workspaceId: workspace.id,
+        assignedRunnerId: scope.assignedRunnerId,
+        machineId: dto.machineId,
         model: dto.model,
         engine: dto.engine,
         provider: dto.provider,

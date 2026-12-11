@@ -231,6 +231,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // docs/feishu-bot-design.md §14.1): an address the owner picks, never a fence.
   'openWorkspaceId',
   'runnerId',
+  'machineId',
   'assignedRunnerId',
   'targetRunnerId',
   // A BROWSER_SIGN_IN owner request's Orbit Cloud runner (migration 1393): the card's Open browser

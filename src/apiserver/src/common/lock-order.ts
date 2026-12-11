@@ -86,7 +86,7 @@ export const LOCK_ORDER = [
   {
     rank: 18,
     relation: 'workspace_machine',
-    modes: 'FOR UPDATE (machine pool attach, reorder, detach, runner deletion, account purge) · FOR KEY SHARE (session.workspace_machine_id FK)',
+    modes: 'FOR UPDATE (machine pool attach, reorder, detach, runner deletion, account purge) · FOR SHARE (session placement) · FOR KEY SHARE (session.workspace_machine_id FK)',
     why:
       'Strictly after `workspace` (15) and before `session` (30). Machine pool writes (attach, '
       + 'reorder, detach) and runner deletion lock the parent `workspace` row(s) at rank 15 first '
