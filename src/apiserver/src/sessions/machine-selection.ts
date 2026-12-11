@@ -88,7 +88,7 @@ export type MachineAssessment<T> =
   | { machine: Machine; pass: 1 | 2 | 3; start: T }
   | { machine: Machine; refusal: HttpException };
 
-function refusalDetail({ machine, refusal }: { machine: Machine; refusal: HttpException }) {
+export function refusalDetail({ machine, refusal }: { machine: Machine; refusal: HttpException }) {
   const response = refusal.getResponse();
   const body = (typeof response === 'object' ? response : {}) as Record<string, unknown>;
   const action = body.action ?? body.signIn ?? body.requiredAction;

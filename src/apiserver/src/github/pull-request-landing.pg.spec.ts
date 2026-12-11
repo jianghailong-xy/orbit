@@ -69,6 +69,7 @@ import {
 import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
+import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
 import {
   IntegrationJobRefused,
@@ -1179,7 +1180,7 @@ test('(14) the landing setting: GitHub workspaces only, Push as me needs a live 
   const ownerId = await h.newOwner('landing-setting');
   const ws = await h.newWorkspace(ownerId, 'landing-setting', { github: true });
   const machine = await h.newWorkspace(ownerId, 'landing-setting-machine', { github: false });
-  const workspaces = new WorkspacesService(h.prisma as never);
+  const workspaces = new WorkspacesService(h.prisma as never, new SessionsService(h.prisma as never, {} as never, {} as never));
   const code = async (promise: Promise<unknown>) => {
     try { await promise; } catch (error) { return ((error as { getResponse?: () => { code?: string } }).getResponse?.())?.code ?? String(error); }
     return 'OK';
@@ -1862,7 +1863,9 @@ test('(16) every state the web board draws is read, with the pull request block 
   h.github.granted.set(unconnected.installationId, GRANTED);
 
   // What the clients read.
-  const workspaces = new WorkspacesService(h.prisma as never, undefined, undefined, h.grants);
+  const workspaces = new WorkspacesService(
+    h.prisma as never, new SessionsService(h.prisma as never, {} as never, {} as never), undefined, h.grants,
+  );
   const settings = async (ownerId: string, ws: { workspaceId: string }) => (await workspaces.getWithUsage(ownerId, ws.workspaceId)).landing;
   assert.equal((await settings(owner, a.cloud)).mode, 'PULL_REQUEST');
   assert.deepEqual((await settings(owner, a.cloud)).pushAsMe, { available: true });

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -14,10 +15,15 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
+import {
+  placementReason, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
+} from '../sessions/session-machine-start';
+import { accountDefaultPermissionMode } from '../common/permission-mode';
+import type { AccountWorkspace } from '../providers/plan-usage-accounts';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from './visible-workspace';
 import { lastActiveByWorkspace, workspaceSessionCount } from './workspace-usage';
-import { legacyGithubMachine, mirrorOntoWorkspace, reconcileMachineFromWorkspace } from './workspace-machine';
+import { legacyGithubMachine, mirrorOntoWorkspace, multiMachineReads, reconcileMachineFromWorkspace } from './workspace-machine';
 import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readiness';
 import { usedRunnerEngines } from '../common/runner-engines';
 import {
@@ -26,7 +32,7 @@ import {
   repoHealthForWorkspace,
 } from '../common/runner-repo-health';
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
-import { CreateWorkspaceDto, UpdateWorkspaceDto } from './dto';
+import { CreateWorkspaceDto, ResolveWorkspaceMachineDto, UpdateWorkspaceDto } from './dto';
 import { worktreeNeedsGit } from './worktree-needs-git';
 import { cloneRootOn, isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
 import { activeMachines, machineView, requireMultiMachine } from './workspace-machines.service';
@@ -34,6 +40,13 @@ import { demandAnswer, MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '.
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { workspaceLandingView } from '../projects/pull-request-landing';
 import { GithubInstallationGrants, installationReviewUrl, pullRequestPermissionsPending } from '../github/github-installation-grants';
+
+type PlacementWorkspace = AccountWorkspace & {
+  id: string;
+  enabled: boolean;
+  runnerId: string | null;
+  machines: { id: string; runnerId: string }[];
+};
 
 /** The engines a list names, each once and in the order the router weighs them. Absent stays absent:
  *  a patch that says nothing about the list leaves it as it is. */
@@ -47,7 +60,7 @@ export class WorkspacesService {
 
   constructor(
     private readonly prisma: PrismaService,
-    // Only `remove` needs it, to end the coordinator conversations a deleted workspace ran. Defaulted
+    // Placement reads use its provider dependencies, and remove uses it to end conversations. Defaulted
     // so the specs that construct this service by hand to exercise another path do not each have to
     // stub a session service they never reach; Nest injects the real one by type, not by position.
     private readonly sessions: SessionsService = undefined as unknown as SessionsService,
@@ -281,6 +294,49 @@ export class WorkspacesService {
     };
   }
 
+  async resolveMachine(ownerId: string, id: string, dto: ResolveWorkspaceMachineDto) {
+    const workspace = await this.prisma.workspace.findFirst({
+      where: { id, ownerId, ...VISIBLE_WORKSPACE },
+      include: { machines: activeMachines },
+    });
+    if (!workspace) throw new NotFoundException('workspace not found');
+    return this.machinePlacement(ownerId, workspace, dto, true);
+  }
+
+  private async machinePlacement(
+    ownerId: string, workspace: PlacementWorkspace, dto: ResolveWorkspaceMachineDto, explain: boolean,
+  ) {
+    if (!workspace.enabled) throw new ForbiddenException('workspace is disabled');
+    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
+    const input: SessionStartInput = {
+      ownerId, workspace, dto: { engine: dto.engine, provider: dto.provider, model: dto.model, workspaceId: workspace.id, prompt: '' },
+      freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(owner),
+    };
+    const deps = this.sessions.engineProviderDeps();
+    if (multiMachineReads()) {
+      const { machineId, runnerId, pass, machines } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
+      return { machineId: machineId ?? null, runnerId, reason: placementReason(pass), machines };
+    }
+    // Until the rollout flag flips, session creation still places on the legacy workspace runner.
+    if (!workspace.runnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
+    const start = await resolveSessionMachineStart(this.prisma, deps, input, workspace.runnerId);
+    const machineId = workspace.machines.find(machine => machine.runnerId === start.runnerId)?.id ?? null;
+    const reason = placementReason(start.pass);
+    return { machineId, runnerId: start.runnerId, reason, machines: explain && machineId
+      ? [{ machineId, runnerId: start.runnerId, pass: start.pass, reason }] : [] };
+  }
+
+  private async recommendedMachineId(ownerId: string, workspace: PlacementWorkspace) {
+    if (!workspace.enabled || !workspace.machines?.length) return null;
+    try {
+      return (await this.machinePlacement(ownerId, workspace, {}, false)).machineId;
+    } catch (error) {
+      // A workspace with no eligible start still belongs in both workspace reads.
+      if (error instanceof HttpException && [400, 409].includes(error.getStatus())) return null;
+      throw error;
+    }
+  }
+
   /** `only`: the workspaces a token confined to them may see (`workspaceConfinement`). */
   async list(ownerId: string, only?: readonly string[]) {
     const workspaces = await this.prisma.workspace.findMany({
@@ -298,7 +354,11 @@ export class WorkspacesService {
     const lastActive = await lastActiveByWorkspace(this.prisma, ids);
     return this.withAntigravityKeys(
       ownerId,
-      seeded.map((workspace) => ({ ...this.withRepoHealth(workspace), lastActiveAt: lastActive.get(workspace.id) ?? null })),
+      await Promise.all(seeded.map(async (workspace) => ({
+        ...this.withRepoHealth(workspace),
+        lastActiveAt: lastActive.get(workspace.id) ?? null,
+        recommendedMachineId: await this.recommendedMachineId(ownerId, workspace),
+      }))),
     );
   }
 
@@ -378,15 +438,17 @@ export class WorkspacesService {
    */
   async getWithUsage(ownerId: string, id: string) {
     const workspace = await this.get(ownerId, id);
-    const [lastActive, sessionCount, connected] = await Promise.all([
+    const [lastActive, sessionCount, connected, recommendedMachineId] = await Promise.all([
       lastActiveByWorkspace(this.prisma, [workspace.id]),
       workspaceSessionCount(this.prisma, workspace.id),
       this.githubConnected(ownerId),
+      this.recommendedMachineId(ownerId, workspace),
     ]);
     return {
       ...workspace,
       lastActiveAt: lastActive.get(workspace.id) ?? null,
       sessionCount,
+      recommendedMachineId,
       landing: { ...workspaceLandingView(workspace, connected), ...(await this.permissionsPending(workspace)) },
     };
   }

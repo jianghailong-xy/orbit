@@ -31,7 +31,7 @@ import type { AgentProviderSeed, SeedMachine } from '../workspaces/workspace-pro
 import type { CreateSessionDto } from './dto';
 import { ClaudeRegionConflict, EngineSignedOutConflict, engineSignInAction, signedOutEngineRefusal } from './engine-signin-preflight';
 import {
-  machineSelectionPass, selectWorkspaceMachine, workspaceMachineCandidates,
+  machineManualOnly, machineSelectionPass, refusalDetail, selectWorkspaceMachine, workspaceMachineCandidates,
   type MachineAssessment, type MachinePlacement,
 } from './machine-selection';
 import { managedRunnerFailedRefusal, spawnRunnerOfflineRefusal, spawnDiskBelowFloorRefusal } from './session-recovery';
@@ -204,7 +204,7 @@ export async function resolveSessionMachineStart(
 }
 
 export async function resolveWorkspaceMachineStart(
-  db: PrismaService, deps: EngineProviderDeps, input: SessionStartInput, placement: MachinePlacement,
+  db: PrismaService, deps: EngineProviderDeps, input: SessionStartInput, placement: MachinePlacement, explain = false,
 ) {
   const workspaceId = input.dto.workspaceId;
   if (!workspaceId) throw new BadRequestException('machine selection requires workspaceId');
@@ -218,7 +218,7 @@ export async function resolveWorkspaceMachineStart(
     try {
       const start = await resolveSessionMachineStart(db, deps, input, machine.runnerId, machine);
       assessed.push({ machine, start, pass: start.pass });
-      if (start.pass === 1) break;
+      if (start.pass === 1 && !explain) break;
     } catch (error) {
       if (!(error instanceof HttpException) || ![400, 409].includes(error.getStatus())) throw error;
       assessed.push({ machine, refusal: error });
@@ -226,5 +226,21 @@ export async function resolveWorkspaceMachineStart(
   }
   const excludedManual = placement.machineId || placement.assignedRunnerId || placement.forkRunnerId
     ? [] : active.filter(m => m.schedulingMode === 'MANUAL');
-  return selectWorkspaceMachine(assessed, excludedManual);
+  const start = selectWorkspaceMachine(assessed, excludedManual);
+  const machines = explain ? active.map(machine => {
+    const entry = assessed.find(row => row.machine.id === machine.id);
+    if (!entry) return excludedManual.includes(machine)
+      ? refusalDetail({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })
+      : null;
+    if ('refusal' in entry) return refusalDetail(entry);
+    return {
+      machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
+      pass: entry.pass, reason: placementReason(entry.pass),
+    };
+  }).filter(row => row !== null) : [];
+  return { ...start, machines };
+}
+
+export function placementReason(pass: 1 | 2 | 3) {
+  return pass === 1 ? 'Ready to start' : pass === 2 ? 'Waiting for the checkout to clone' : 'Waiting for the machine to be ready';
 }

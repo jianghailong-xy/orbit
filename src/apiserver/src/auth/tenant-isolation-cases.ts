@@ -351,6 +351,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   ...workspaceRoutes('workspaces', (t) => t.workspaceRuleId, (t) => t.spare.workspaceId),
   // A GitHub workspace's Retry (docs/github-workspace-design.md §5.3): read by (id, the caller, not deleted), so another
   // account's id is 404 with nothing written; the owner's own workspace, which has no failed clone, is 409.
+  'POST /workspaces/:id/resolve-machine': { request: of => ({ params: { id: of.workspaceId }, body: {} }) },
   'GET /workspaces/:id/machines': { request: of => ({ params: { id: of.workspaceId } }) },
   'POST /workspaces/:id/machines': { request: (of, mine) => ({ params: { id: of.workspaceId }, body: { runnerId: mine.runnerId } }) },
   'POST /workspaces/:id/machines/reorder': { request: of => ({ params: { id: of.workspaceId }, body: { machineIds: [of.machineId] } }) },

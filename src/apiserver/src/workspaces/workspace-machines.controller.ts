@@ -1,15 +1,30 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
-import { AttachMachineDto, PatchMachineDto, ReorderMachinesDto } from './dto';
+import { AttachMachineDto, PatchMachineDto, ReorderMachinesDto, ResolveWorkspaceMachineDto } from './dto';
 import { WorkspaceMachinesService } from './workspace-machines.service';
+import { WorkspacesService } from './workspaces.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('workspaces')
 export class WorkspaceMachinesController {
-  constructor(private readonly machines: WorkspaceMachinesService) {}
+  constructor(
+    private readonly machines: WorkspaceMachinesService,
+    private readonly workspaces: WorkspacesService,
+  ) {}
+
+  @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
+  @Post(':id/resolve-machine')
+  @HttpCode(200)
+  resolveMachine(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ResolveWorkspaceMachineDto,
+  ) {
+    return this.workspaces.resolveMachine(user.userId, id, dto);
+  }
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/machines')

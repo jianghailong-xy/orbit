@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 628 |
+| `user` | 629 |
 | `admin` | 45 |
 | `runner` | 286 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1011** |
+| **Total** | **1012** |
 
 ## Public routes
 
@@ -778,6 +778,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/workspaces/:id/permission-rules` | path `id` | `WorkspacesController.permissionRules` |
 | `DELETE` | `/api/workspaces/:id/permission-rules/:ruleId` | path `id`, `ruleId` | `WorkspacesController.removePermissionRule` |
 | `POST` | `/api/workspaces/:id/repo-cleanup` | path `id` | `WorkspacesController.cleanUpRepo` |
+| `POST` | `/api/workspaces/:id/resolve-machine` | body `ResolveWorkspaceMachineDto`; path `id` | `WorkspaceMachinesController.resolveMachine` |
 | `POST` | `/api/workspaces/reorder` | body `ReorderWorkspacesDto` | `WorkspacesController.reorder` |
 
 ## Admin routes

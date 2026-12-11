@@ -18,6 +18,12 @@ import { IsPublicId } from '../common/public-id';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
 
+export class ResolveWorkspaceMachineDto {
+  @IsOptional() @IsString() engine?: string;
+  @IsOptional() @IsString() provider?: string;
+  @IsOptional() @IsString() model?: string;
+}
+
 export class ProviderFallbackDto {
   @IsString() @MinLength(1) provider!: string;
   @IsOptional() @IsString() @MinLength(1) model?: string;

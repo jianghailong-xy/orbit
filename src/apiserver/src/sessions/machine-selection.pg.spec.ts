@@ -5,7 +5,7 @@ import test from 'node:test';
 import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { PermissionMode, toUuid } from '@orbit/shared';
+import { PermissionMode, toUuid, uuidToBase62 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -78,6 +78,9 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
   const body = (overrides: Record<string, unknown>) => ({ prompt: 'Work here', workspaceId: workspace.id, ...overrides });
   const post = (server: Apiserver, overrides: Record<string, unknown>) =>
     call(server, 'POST', '/api/sessions', login, body(overrides));
+  const workspaceRoute = '/api/workspaces/' + uuidToBase62(workspace.id);
+  const preview = (dto: Record<string, unknown> = {}, server = selected) =>
+    call(server, 'POST', workspaceRoute + '/resolve-machine', login, dto);
   const prisma = db as unknown as PrismaService;
   const sessionsOn = (Service = SessionsService, demand?: ManagedRunnerDemand) => new Service(prisma,
     { notifySessionQueued() {} } as unknown as QueueService, new Proxy({}, { get: () => () => undefined }) as RealtimeService, demand);
@@ -187,6 +190,13 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
   await t.test('sleeping Cloud with its own seed wins over a later online runner and receives demand', async sub => {
     await reset({ status: 'OFFLINE', engines: [{ engine: 'codex', installed: true, auth: 'yes' }] });
     await db.managedRunner.update({ where: { id: mapping.id }, data: { managementState: 'SLEEPING', initialProvider: 'codex' } });
+    const before = await db.managedRunner.findUniqueOrThrow({ where: { id: mapping.id } });
+    const resolved = await preview();
+    assert.equal(resolved.status, 200, resolved.text);
+    assert.equal(toUuid(resolved.json.machineId), first.id);
+    const after = await db.managedRunner.findUniqueOrThrow({ where: { id: mapping.id } });
+    assert.equal(after.managementState, before.managementState);
+    assert.deepEqual(after.lastDemandAt, before.lastDemandAt);
     const row = await placed({}, first);
     assert.equal(row.engine, 'codex');
     // The HTTP fixture has no Cloud backend. Drive the same create with the production demand writer
@@ -255,9 +265,38 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.workspaceMachine.update({ where: { id: second.id }, data: { env: { ANTHROPIC_API_KEY: 'local-env' } } });
     await placed({ engine: 'claude' }, second);
   });
+  await t.test('default preview and both workspace reads choose the later ready machine without starting a session', async () => {
+    const count = await db.session.count({ where: { ownerId } });
+    const resolved = await preview();
+    const list = await call(selected, 'GET', '/api/workspaces', login);
+    const detail = await call(selected, 'GET', workspaceRoute, login);
+    for (const reply of [resolved, list, detail]) assert.equal(reply.status, 200, reply.text);
+    const id = uuidToBase62(second.id);
+    assert.equal(resolved.json.machineId, id);
+    assert.equal(resolved.json.runnerId, uuidToBase62(b.id));
+    assert.deepEqual(resolved.json.machines.map((m: { pass: number }) => m.pass), [3, 1]);
+    assert.equal(list.json.find((w: { id: string }) => w.id === uuidToBase62(workspace.id)).recommendedMachineId, id);
+    assert.equal(detail.json.recommendedMachineId, id);
+    assert.equal(await db.session.count({ where: { ownerId } }), count);
+    await placed({}, second);
+
+    if (!baseline) {
+      const legacy = await preview({}, control);
+      assert.equal(legacy.status, 200, legacy.text);
+      assert.equal(legacy.json.runnerId, uuidToBase62(a.id));
+      const created = await post(control, {});
+      assert.equal(created.status, 201, created.text);
+      const session = await db.session.findUniqueOrThrow({ where: { id: toUuid(created.json.id) } });
+      assert.equal(session.assignedRunnerId, a.id);
+      assert.equal(toUuid(legacy.json.machineId), session.workspaceMachineId);
+    }
+  });
   await t.test('cloning alone beats offline, disk shortage and failed clone preserve the first queueable candidate', async () => {
     await db.workspaceMachine.update({ where: { id: second.id }, data: { cloneState: 'CLONING' } });
-    await placed({ engine: 'claude' }, second);
+    const cloning = await preview({ engine: 'claude' });
+    assert.equal(cloning.status, 200, cloning.text);
+    assert.deepEqual(cloning.json.machines.map((m: { pass: number }) => m.pass), [3, 2]);
+    assert.equal(toUuid(cloning.json.machineId), (await placed({ engine: 'claude' }, second)).workspaceMachineId);
     await db.runner.update({ where: { id: b.id }, data: { minFreeDiskMb: 100 } });
     await db.workspaceMachine.update({ where: { id: second.id }, data: { workDirFreeBytes: 1n } });
     await placed({ engine: 'claude' }, first);
@@ -282,8 +321,14 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await placed({ engine: 'codex' }, second);
     await reset({ planUsage: Prisma.DbNull, modelCatalog: { codex: [{ value: 'model-a' }] } });
     await db.runner.update({ where: { id: b.id }, data: { modelCatalog: { codex: [{ value: 'model-b' }] } } });
-    await placed({ engine: 'codex', model: 'model-b' }, second);
-    await placed({ engine: 'codex', model: 'absent-everywhere' }, first);
+    for (const [model, expected] of [['model-b', second], ['absent-everywhere', first]] as const) {
+      const dto = { engine: 'codex', provider: 'codex', model };
+      const reply = await preview(dto);
+      assert.equal(reply.status, 200, reply.text);
+      const session = await placed(dto, expected);
+      assert.equal(toUuid(reply.json.machineId), session.workspaceMachineId);
+      assert.equal(toUuid(reply.json.runnerId), session.assignedRunnerId);
+    }
   });
   await t.test('fork creation follows its snapshot runner and refuses a detached fork machine', async () => {
     const parent = await db.session.findFirstOrThrow({ where: { ownerId, assignedRunnerId: b.id } });
@@ -322,6 +367,7 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     const reply = await post(selected, { engine: 'claude' });
     assert.equal(reply.status, 409, reply.text);
     assert.equal(reply.json.error, 'NO_MATCHING_MACHINE');
+    assert.equal((await preview({ engine: 'claude' })).text, reply.text);
     assert.equal(reply.json.code, 'ENGINE_SIGNED_OUT');
     assert.ok(reply.json.recovery);
     assert.equal(reply.json.action, reply.json.requiredAction);
@@ -333,6 +379,12 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await reset();
     await db.workspaceMachine.updateMany({ where: { workspaceId: workspace.id }, data: { schedulingMode: 'MANUAL' } });
     assert.equal((await post(selected, { engine: 'codex' })).json.code, 'WORKSPACE_NO_MACHINE');
+    const unavailable = await preview({ engine: 'codex' });
+    assert.equal(unavailable.status, 409, unavailable.text);
+    assert.equal(unavailable.json.code, 'WORKSPACE_NO_MACHINE');
+    const detail = await call(selected, 'GET', workspaceRoute, login);
+    assert.equal(detail.status, 200, detail.text);
+    assert.equal(detail.json.recommendedMachineId, null);
     await placed({ machineId: second.id, engine: 'codex' }, second);
     await placed({ assignedRunnerId: a.id, engine: 'codex' }, first);
     const minted = await call(selected, 'POST', '/api/runner/service-tokens', secret + a.name, {
