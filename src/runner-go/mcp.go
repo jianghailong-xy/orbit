@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // orbit mcp — a minimal Model Context Protocol server (JSON-RPC 2.0 over stdio,
@@ -889,9 +888,6 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		} else if declined != "" {
 			return toolResult(declinedText("the human rejected this project", declined), false)
 		}
-		// The calling session goes with it, the same as it does on task_create — here so the
-		// server can bind THIS session as the new project's coordinator, which is what makes
-		// opening the project later come back to this conversation instead of starting another.
 		s.rec.sentBody(body)
 		// The request id names this call (create_request.go), so a repeat of it never makes a second project.
 		raw, err := s.t.createProject(s.sessionID, s.orchestrationToken, requestID, body)
@@ -2455,16 +2451,7 @@ func askBeforeCreate(t *Transport, sessionID, toolName string, input interface{}
 const maxProjectBriefChars = 10000
 
 func askBeforeProjectCreate(t *Transport, sessionID string, body map[string]interface{}) (string, error) {
-	if brief, ok := body["brief"]; ok {
-		text, valid := brief.(string)
-		if !valid || utf8.RuneCountInString(text) > maxProjectBriefChars {
-			return "", errors.New("brief must be a string of at most 10,000 characters")
-		}
-	}
-	newCoordinator, valid := body["newCoordinator"].(bool)
-	if _, present := body["newCoordinator"]; present && !valid {
-		return "", errors.New("newCoordinator must be a boolean")
-	}
+	newCoordinator, _ := body["newCoordinator"].(bool)
 	if newCoordinator && sessionID == "" {
 		return "", errors.New("newCoordinator requires an acting session")
 	}
@@ -2581,7 +2568,7 @@ func askCreateCard(t *Transport, sessionID, toolName string, input interface{}, 
 	card, err := t.registerApproval(context.Background(), sessionID, body)
 	if err != nil {
 		var refusal *transportHTTPError
-		if toolName == projectCreateApprovalToolName && errors.As(err, &refusal) && refusal.statusCode == http.StatusConflict && recoveryOf(err, false).Code == "ALREADY_COORDINATING" {
+		if toolName == projectCreateApprovalToolName && errors.As(err, &refusal) && refusal.statusCode == http.StatusConflict && refusal.code() == "ALREADY_COORDINATING" {
 			return nil, refusal
 		}
 		return nil, fmt.Errorf("could not register approval: %w", err)
