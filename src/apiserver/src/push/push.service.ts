@@ -157,7 +157,7 @@ const FEISHU_EVENT_KINDS: Readonly<Record<string, string>> = {
   'loop-missed': 'Wakeup loop missed',
   'wakeup-dropped': 'Scheduled wakeup dropped',
   'wiki-review-mode-manual': 'Wiki switched to Manual',
-  'wiki-review-mode-tiered': 'Wiki switched to Tiered',
+  'wiki-review-mode-tiered': 'Wiki extraction paused for cooldown',
   'wiki-maintenance-failing': 'Wiki maintenance needs attention',
   'project-orphan': 'Nobody has this',
   'held-message': 'Message not sent',
@@ -1825,13 +1825,10 @@ export class PushService {
   }
 
   /**
-   * Tell the owner an Automatic wiki space's verification sent it back to Tiered (wiki contract
-   * `reviewModes.verification.fallback`): too many of the latest proposals its verifier checked had
-   * no support in their own sources.
-   *
-   * Once per trip on the same terms as the spot checks' notice above: the switch is a compare-and-set
-   * on the space, and only the transaction that won it calls here, after it commits. No badge, and
-   * best-effort — the space is Tiered whether or not the phone rang.
+   * Tell the owner an Automatic wiki space's maintenance extraction entered a timed cooldown (wiki
+   * contract `reviewModes.verification.fallback`): too many of the latest maintenance add/amend
+   * proposals had no support in their own sources. The space stays in Automatic so verification
+   * and challenge triage remain active, and auto-probes recovery after the cooldown elapses.
    */
   async notifyWikiVerificationTripped(input: {
     ownerId: string;
@@ -1839,6 +1836,7 @@ export class PushService {
     title: string;
     unsupported: number;
     window: number;
+    cooldownUntil?: string;
   }): Promise<void> {
     if (!this.enabled) return;
     try {
@@ -1849,9 +1847,9 @@ export class PushService {
       const body = JSON.stringify({
         aps: {
           alert: {
-            title: 'Wiki switched to Tiered',
-            body: `${input.title}: ${input.unsupported} of the last ${input.window} verified proposals had no support in `
-              + 'their sources, so the space went back to Tiered until you switch it to Automatic again.',
+            title: 'Wiki extraction paused for cooldown',
+            body: `${input.title}: ${input.unsupported} of the last ${input.window} verified maintenance proposals had no support in `
+              + 'their sources, so maintenance extraction paused for cooldown while Automatic verification and challenge triage stay active.',
           },
           sound: 'default',
           'thread-id': `wiki-${input.spaceId}`,

@@ -174,7 +174,12 @@ export async function runWikiDocsBuildJob(context: WikiJobContext, deps: WikiDoc
       }
     },
     // Every section it writes over is kept as it stood, as replaced by the build of this version (docs.versions).
-    write: (slug, request) => write(deps, job.ownerId, job.spaceId, slug, request, { reason: 'build', jobId: job.id, planVersion: plan.version }),
+    write: (slug, request, options) => write(deps, job.ownerId, job.spaceId, slug, request, {
+      reason: 'build',
+      jobId: job.id,
+      planVersion: plan.version,
+      ...(options?.forceRewrite ? { forceRewrite: true } : {}),
+    }),
     ask: async (call) => {
       try {
         const row = await context.ask(call.step, call.unit, { system: call.system, prompt: call.prompt, maxTokens: WIKI_DOCS_BUILD_JOB.maxTokens });
