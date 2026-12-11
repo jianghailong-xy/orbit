@@ -269,10 +269,12 @@ test('the workspace mirror and its machine row agree after every writer', {
     );
     assert.equal((await pair(bare)).machine, null, 'no machine row yet');
     const dto = { agentDirProbes: [probe(bare, `/srv/${RUN}/bare`)] };
-    const written = await writeLinkBeatReports(prisma, {
-      runnerId: alpha.runnerId, leaseOwner: null, dto: dto as never, reports: ['agentDirProbes'],
+    const report = (runnerId: string) => writeLinkBeatReports(prisma, {
+      runnerId, leaseOwner: null, dto: dto as never, reports: ['agentDirProbes'],
       digests: linkBeatDigests(dto as never, {}), storedFacts: {}, storedPlanUsage: null, now: new Date(),
     });
+    assert.deepEqual((await report(bravo.runnerId)).machineDrift, [], 'another runner cannot request mirror repair');
+    const written = await report(alpha.runnerId);
     assert.deepEqual(written.machineDrift, [bare], 'the link statement names the drifted workspace');
     await reconcileMachineDrift(prisma, written.machineDrift);
     const made = await agrees(bare, 'N-1 insert, then a link probe');
