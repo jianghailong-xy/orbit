@@ -246,6 +246,15 @@ describe('open by default (board ②, owner Q1 A)', () => {
     expect(panel()?.classList.contains('is-docked')).toBe(true);
   });
 
+  it('keeps the file details between the list and docked chat on a wide window', async () => {
+    windowWidth(1920);
+    await open('/drive?file=scans&chat=new');
+    expect(document.querySelector('.files-list')).toBeTruthy();
+    expect(document.querySelector('.files-pane:not(.is-over) .files-pane-name')?.textContent).toBe('Scans');
+    expect(frame()?.classList.contains('is-columned')).toBe(true);
+    expect(panel()).toBeTruthy();
+  });
+
   it('continues the chat that needs the owner, else the most recent open one; never a completed one', async () => {
     chats.chats = [row({ sessionId: 'S-done', completed: true }), row({ sessionId: 'S-recent' }), row({ sessionId: 'S-asks', needsYou: 1 })];
     chats.fab = { needsYou: 1, working: false };
