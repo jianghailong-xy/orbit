@@ -586,18 +586,20 @@ enum Board {
     static func pressSidebarRow(_ title: String, dumpTo path: String) async -> Bool {
         guard let window = mainWindow else { log("settings: no window"); return false }
         // Where the search field is drawn, read from the field itself: the sidebar's top moved 39 pt up when main's
-        // sidebar header changed (e142a2cff4), and fixed 161/229 then missed every row (run 48238228449). The first
-        // row sits 68 pt under the field's middle, as it did at those two numbers.
+        // sidebar header changed (e142a2cff4), and fixed 161/229 then missed every row (run 48238228449). Since the
+        // web's group heads (task 35CVXGwW: 16 over a 32 pt head, then 36 pt rows), a filtered group's first row has
+        // its middle 81 pt under the field's middle (200 against 119 at 1100×720); the old 68 reached only its top
+        // edge, so "Storage" fell through to the Resources head and stayed on General (run 48694873056).
         let field = textField(placeholder: "Search settings", in: window.contentView?.superview ?? window.contentView)
-        let fieldY = field.map { window.frame.height - $0.convert($0.bounds, to: nil).midY } ?? 161
+        let fieldY = field.map { window.frame.height - $0.convert($0.bounds, to: nil).midY } ?? 119
         let searchY = CGFloat(Double(arg("-board.searchY") ?? "") ?? Double(fieldY))
-        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "") ?? Double(fieldY + 68))
+        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "") ?? Double(fieldY + 81))
         guard await typeInSearch(title, window: window, searchY: searchY) else { return false }
         try? await Task.sleep(for: .seconds(1))
         // Profile is the identity row on top (task 35CVXGwW, after the web's 12fb613cb4): its name sits 42 pt under
         // the field's middle (161 against 119 at 1100×720), above where a group's first row is found.
         let identityY = fieldY + 42
-        let at: CGFloat? = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12)) ? rowY
+        let at: CGFloat? = inked(window, x: 40...240, y: (rowY - 8)...(rowY + 8)) ? rowY
             : inked(window, x: 40...240, y: (identityY - 8)...(identityY + 8)) ? identityY : nil
         let found = at != nil
         if let at {
