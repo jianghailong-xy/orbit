@@ -364,7 +364,7 @@ export async function chooseSubagentWorkspace(
         `${able.length} workspaces of this repository whose runners report it`
       : `Needs ${needText}: ${pick.name} comes first in the Agents list of the ${able.length} workspaces of this ` +
         'repository whose runners report it, none of whose quota is known';
-  if (pick.id === args.parentWorkspaceId && (!args.parentRunnerId || pick.runnerId === args.parentRunnerId)) return { kind: 'local', reason };
+  if (pick.id === args.parentWorkspaceId) return { kind: 'local', reason };
   return {
     kind: 'remote',
     workspace: { id: pick.id, name: pick.name, runnerId: pick.runnerId!, workDir: pick.workDir, inPlace: pick.inPlace },

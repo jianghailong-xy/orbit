@@ -226,7 +226,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     const manual = await machine(e.ownerId, 'manual', { capabilities: darwin });
     const offline = await machine(e.ownerId, 'offline', { capabilities: darwin, online: false });
     const cloning = await machine(e.ownerId, 'cloning', { capabilities: darwin });
-    const signedOut = await machine(e.ownerId, 'signed-out', { capabilities: darwin, engines: [] });
+    const signedOut = await machine(e.ownerId, 'signed-out', { capabilities: darwin, engines: [{ engine: 'claude', installed: true, auth: 'no' }] });
     const first = await machine(e.ownerId, 'first', { capabilities: darwin, claudeUsed: 60 });
     const second = await machine(e.ownerId, 'second', { capabilities: darwin, claudeUsed: 5 });
     await e.attach(manual, 1, { schedulingMode: 'MANUAL' });
