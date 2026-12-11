@@ -47,13 +47,15 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"s
 // remoteStub is the control plane's side: it hands out one claim and records what the runner sends.
 type remoteStub struct {
 	*httptest.Server
-	mu      sync.Mutex
-	claim   map[string]interface{}
-	claims  int
-	events  []map[string]interface{}
-	ends    []map[string]interface{}
-	ended   chan map[string]interface{}
-	pathLog []string
+	mu        sync.Mutex
+	claim     map[string]interface{}
+	claims    int
+	fallbacks []map[string]interface{}
+	onFallback func(decoded map[string]interface{}) (int, map[string]interface{})
+	events    []map[string]interface{}
+	ends      []map[string]interface{}
+	ended     chan map[string]interface{}
+	pathLog   []string
 }
 
 func newRemoteStub(t *testing.T, workDir string) *remoteStub {
@@ -87,6 +89,18 @@ func newRemoteStub(t *testing.T, workDir string) *remoteStub {
 			stub.mu.Unlock()
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/fallback"):
+			stub.mu.Lock()
+			stub.fallbacks = append(stub.fallbacks, decoded)
+			handler := stub.onFallback
+			stub.mu.Unlock()
+			if handler == nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			status, reply := handler(decoded)
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(reply)
 		case r.Method == "PATCH" && strings.HasPrefix(r.URL.Path, "/api/runner/subagent-runs/"):
 			decoded["path"] = strings.TrimPrefix(r.URL.Path, "/api")
 			stub.mu.Lock()
@@ -685,6 +699,103 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"result":"Yo
 	}
 	if _, ok := end["admission"]; !ok {
 		t.Fatalf("no admission was reported: %v", end)
+	}
+}
+
+// When a remote SubAgent child fails with "Not logged in · Please run /login" (even with is_error: false), the target
+// runner re-probes auth (noteEngineSignedOut), asks POST /runner/subagent-runs/:runId/fallback with a structured
+// CREDENTIAL_REFUSED failure, and runs the next candidate to DONE.
+func TestRemoteSubagentMovesToNextCandidateAfterNotLoggedIn(t *testing.T) {
+	r := newRemoteRig(t)
+	var signedOutCalls int
+	var signedOutMu sync.Mutex
+	seen := func() {
+		signedOutMu.Lock()
+		signedOutCalls++
+		signedOutMu.Unlock()
+	}
+	previous := engineSignedOutSeen.Load()
+	engineSignedOutSeen.Store(&seen)
+	t.Cleanup(func() { engineSignedOutSeen.Store(previous) })
+
+	r.stub.mu.Lock()
+	r.stub.onFallback = func(decoded map[string]interface{}) (int, map[string]interface{}) {
+		return http.StatusOK, map[string]interface{}{
+			"runId":   "run-1",
+			"attempt": 2,
+			"reason":  "Moved to deepseek-flash on deepseek after claude-sonnet-5-5's login failed",
+			"exec": map[string]interface{}{
+				"provider":       "claude",
+				"model":          "deepseek-flash",
+				"permissionMode": "acceptEdits",
+				"env":            map[string]string{"ANTHROPIC_API_KEY": "sk-fallback"},
+			},
+		}
+	}
+	r.stub.mu.Unlock()
+
+	bin := t.TempDir()
+	script := `#!/bin/sh
+read -r frame
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"child"}'
+if [ -z "$ANTHROPIC_API_KEY" ]; then
+  printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Not logged in · Please run /login"}'
+  exit 0
+fi
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"fallback build passed","total_cost_usd":0.01}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusDone {
+		t.Fatalf("status = %v, want DONE (end = %v)", end["status"], end)
+	}
+	if got, _ := end["resultSummary"].(string); got != "fallback build passed" {
+		t.Fatalf("resultSummary = %q, want fallback build passed", got)
+	}
+	r.stub.mu.Lock()
+	fallbacks := append([]map[string]interface{}(nil), r.stub.fallbacks...)
+	r.stub.mu.Unlock()
+	if len(fallbacks) != 1 {
+		t.Fatalf("fallback calls = %d, want 1", len(fallbacks))
+	}
+	if failure, _ := fallbacks[0]["failure"].(map[string]interface{}); failure["kind"] != string(failureCredentialRefused) {
+		t.Fatalf("fallback failure = %v, want CREDENTIAL_REFUSED", fallbacks[0]["failure"])
+	}
+	signedOutMu.Lock()
+	calls := signedOutCalls
+	signedOutMu.Unlock()
+	if calls != 1 {
+		t.Fatalf("noteEngineSignedOut calls = %d, want 1", calls)
+	}
+}
+
+// Even when no fallback candidate is available (or on an older server returning 404), a "Not logged in" reply with
+// subtype: "success" / is_error: false ends FAILED with CREDENTIAL_REFUSED rather than DONE.
+func TestRemoteSubagentNotLoggedInWithSuccessStatusStillFails(t *testing.T) {
+	r := newRemoteRig(t)
+	bin := t.TempDir()
+	script := `#!/bin/sh
+read -r frame
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"child"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Not logged in · Please run /login"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusFailed {
+		t.Fatalf("status = %v, want FAILED (end = %v)", end["status"], end)
+	}
+	if failure, _ := end["failure"].(map[string]interface{}); failure["kind"] != string(failureCredentialRefused) {
+		t.Fatalf("failure = %v, want CREDENTIAL_REFUSED", end["failure"])
 	}
 }
 

@@ -161,7 +161,7 @@ private struct TaskAgentRow: View {
         switch TaskProgressCopy.lane(agent) {
         case .done:    Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .failed:  Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
-        case .running: ProgressView().controlSize(.small)
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
         case .queued:  Image(systemName: "circle").font(.orbitLabel).foregroundStyle(.tertiary)
         }
     }

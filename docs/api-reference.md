@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 48 |
 | `user` | 622 |
 | `admin` | 45 |
-| `runner` | 280 |
+| `runner` | 281 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **999** |
+| **Total** | **1000** |
 
 ## Public routes
 
@@ -1051,6 +1051,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/runner/subagent-runs/:runId` | body `SubagentRunUpdateDto`; path `runId` | `RunnerSubagentsController.endRemoteSubagentRun` |
 | `POST` | `/api/runner/subagent-runs/:runId/claim` | path `runId` | `RunnerSubagentsController.claimRemoteSubagentRun` |
 | `POST` | `/api/runner/subagent-runs/:runId/events` | body `Object`; path `runId` | `RunnerSubagentsController.relaySubagentEvents` |
+| `POST` | `/api/runner/subagent-runs/:runId/fallback` | body `SubagentFallbackDto`; path `runId` | `RunnerSubagentsController.nextRemoteSubagentCandidate` |
 | `GET` | `/api/runner/task-lists` | — | `RunnerTasksController.listLists` |
 | `POST` | `/api/runner/task-lists` | body `CreateTaskListDto` | `RunnerTasksController.createList` |
 | `DELETE` | `/api/runner/task-lists/:id` | path `id` | `RunnerTasksController.deleteList` |

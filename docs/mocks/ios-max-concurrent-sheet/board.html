@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>iOS Max Concurrent Sheet — Design Review Mockup</title>
+<style>
+  :root {
+    --studio-bg: #f3f4f6;
+    --card-bg: #ffffff;
+    --ink: #111827;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --blue: #0a84ff;
+    --amber: #f59e0b;
+    --amber-ios: #ff9f0a;
+    --green: #16a34a;
+
+    /* iOS Dark Palette */
+    --ios-bg: #000000;
+    --ios-sheet-bg: #111113;
+    --ios-card: #1c1c1e;
+    --ios-card-elev: #2c2c2e;
+    --ios-sep: rgba(255, 255, 255, 0.10);
+    --ios-text: #ffffff;
+    --ios-text-2: rgba(235, 235, 245, 0.62);
+    --ios-text-3: rgba(235, 235, 245, 0.36);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--studio-bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 36px 40px 44px;
+    width: 1680px;
+    overflow: hidden;
+  }
+
+  .board-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 28px;
+  }
+  .board-head h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .board-head p {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--muted);
+    max-width: 920px;
+    line-height: 1.45;
+  }
+  .board-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: #374151;
+    background: #e5e7eb;
+    padding: 6px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 380px);
+    gap: 26px;
+    align-items: start;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .col-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .pill-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .pill-bug { background: #fee2e2; color: #b91c1c; }
+  .pill-rec { background: #dcfce7; color: #15803d; }
+  .pill-alt { background: #e0f2fe; color: #0369a1; }
+
+  .col-sub {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.4;
+    min-height: 36px;
+  }
+
+  /* iPhone Frame */
+  .phone {
+    width: 380px;
+    height: 760px;
+    border-radius: 46px;
+    background: #000;
+    border: 6px solid #262629;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+    position: relative;
+    overflow: hidden;
+    color: var(--ios-text);
+  }
+
+  /* Status bar */
+  .status-bar {
+    height: 50px;
+    padding: 14px 26px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    position: relative;
+    z-index: 3;
+  }
+  .island {
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 30px;
+    border-radius: 16px;
+    background: #050506;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .battery {
+    background: #ef4444;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  /* Parent Settings Sheet */
+  .settings-sheet {
+    position: absolute;
+    top: 52px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #0e0e10;
+    border-top-left-radius: 26px;
+    border-top-right-radius: 26px;
+    overflow: hidden;
+  }
+  .settings-sheet.dimmed::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.36);
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  .nav-bar {
+    height: 56px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nav-circle {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: #fff;
+  }
+  .nav-title {
+    font-size: 15.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+  }
+
+  .page-body {
+    padding: 4px 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .ios-card {
+    background: var(--ios-card);
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+
+  .disk-label {
+    font-size: 13px;
+    color: var(--ios-text-2);
+    margin-bottom: 4px;
+  }
+  .disk-pct {
+    font-size: 30px;
+    font-weight: 700;
+    color: #e8902c;
+    line-height: 1.05;
+  }
+  .disk-pct span {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--ios-text-2);
+    margin-left: 2px;
+  }
+  .disk-sub {
+    font-size: 13px;
+    color: var(--ios-text-2);
+    margin-top: 4px;
+  }
+  .spark {
+    margin-top: 12px;
+    height: 44px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(232, 144, 44, 0.25) 0%, rgba(232, 144, 44, 0.14) 100%);
+    border-top: 2px solid #e8902c;
+  }
+
+  .section-head {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ios-text-2);
+    padding: 0 12px;
+    margin-bottom: 8px;
+  }
+
+  .cap-row-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cap-name {
+    font-size: 15.5px;
+    color: var(--ios-text);
+  }
+  .cap-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cap-running { color: var(--ios-text-2); }
+  .cap-edit { color: var(--blue); font-weight: 500; }
+
+  .meter-bar {
+    margin-top: 10px;
+    height: 7px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    border-radius: 4px;
+  }
+  .meter-fill.amber { width: 100%; background: var(--amber-ios); }
+  .meter-fill.blue { width: 50%; background: var(--blue); }
+
+  .divider {
+    height: 1px;
+    background: var(--ios-sep);
+    margin: 14px -16px;
+  }
+
+  .keep-free-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15.5px;
+  }
+  .keep-free-val { color: var(--blue); font-size: 15px; }
+
+  .section-foot {
+    font-size: 12px;
+    color: var(--ios-text-2);
+    line-height: 1.4;
+    padding: 8px 12px 0;
+  }
+
+  .engines-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    opacity: 0.72;
+  }
+  .eng-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .eng-ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
+  /* Liquid Glass Nested Sheet */
+  .glass-sheet {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    border-radius: 36px;
+    background: rgba(44, 44, 48, 0.86);
+    backdrop-filter: blur(26px) saturate(140%);
+    -webkit-backdrop-filter: blur(26px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.55);
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .glass-sheet.medium-bug {
+    height: 396px;
+  }
+  .glass-sheet.fitted-a1 {
+    height: 234px;
+  }
+  .glass-sheet.fitted-a2 {
+    height: 218px;
+  }
+
+  .grabber {
+    width: 36px;
+    height: 4.5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.28);
+    margin: 8px auto 0;
+  }
+
+  .sheet-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px 8px;
+  }
+  .sheet-toolbar.inline-bar {
+    padding: 10px 16px 12px;
+  }
+  .sheet-inline-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .glass-btn {
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 500;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .glass-btn.disabled {
+    color: rgba(255, 255, 255, 0.32);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  .glass-btn.primary {
+    background: var(--blue);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .sheet-large-title {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    padding: 4px 18px 10px;
+    color: #fff;
+  }
+
+  .sheet-content {
+    padding: 0 16px;
+  }
+
+  .form-row {
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 20px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.13);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    height: 32px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .stepper span {
+    width: 44px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 400;
+    color: #fff;
+  }
+  .stepper span.dis {
+    color: rgba(255, 255, 255, 0.28);
+  }
+  .stepper .sep {
+    width: 1px;
+    height: 16px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .bug-row-left { font-size: 15px; white-space: nowrap; }
+  .bug-row-mid {
+    font-size: 14px;
+    color: var(--ios-text-2);
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    width: 76px;
+  }
+
+  .clean-row-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .clean-val {
+    font-size: 16px;
+    font-weight: 500;
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+  }
+  .clean-running {
+    font-size: 12.5px;
+    color: var(--ios-text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sheet-hint {
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--ios-text-2);
+    padding: 10px 14px 0;
+  }
+  .sheet-hint.warn {
+    color: #ffb340;
+  }
+
+  /* Bug dead-space callout */
+  .dead-space {
+    margin: 18px 18px 20px;
+    flex: 1;
+    border: 1.5px dashed rgba(239, 68, 68, 0.72);
+    border-radius: 16px;
+    background: rgba(239, 68, 68, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fca5a5;
+  }
+
+  /* Red annotation badges on Today frame */
+  .anno {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--red);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    z-index: 20;
+  }
+
+  /* Option B inline editor */
+  .inline-editor {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--ios-sep);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .inline-step-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .inline-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .inline-btn {
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.10);
+    color: #fff;
+  }
+  .inline-btn.dis {
+    color: rgba(255, 255, 255, 0.32);
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  /* Callout list under each phone */
+  .notes {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: #374151;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .notes strong { color: var(--ink); }
+  .dot-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--red);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    margin-right: 5px;
+    vertical-align: 1px;
+  }
+
+  /* Bottom summary table */
+  .summary {
+    margin-top: 26px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 22px;
+  }
+  .summary h2 {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 12px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 12px;
+    border-top: 1px solid var(--border);
+    vertical-align: top;
+    line-height: 1.45;
+  }
+  th {
+    border-top: none;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  tr.rec-row td { background: #f0fdf4; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    background: rgba(17, 24, 39, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+</style>
+</head>
+<body>
+
+<div class="board-head">
+  <div>
+    <h1>iOS Runner Capacity · Max Concurrent Edit — Design Review</h1>
+    <p>
+      Comparing today’s half-screen <code>.medium</code> sheet against a content-fitted compact sheet (<strong>Option A</strong>, matching Web’s reworked dialog &amp; iOS’s <code>ProfileEditSheet</code>/<code>PromptOptimizationSheet</code> pattern) and an inline Capacity editor (<strong>Option B</strong>, eliminating sheet-over-sheet).
+    </p>
+  </div>
+  <div class="board-badge">iPhone 390pt · Dark · iOS 26 Glass</div>
+</div>
+
+<div class="grid">
+
+  <!-- COLUMN 1: TODAY -->
+  <div class="col">
+    <div class="col-label">
+      Today <span class="pill-tag pill-bug">Current bug</span>
+    </div>
+    <div class="col-sub">Fixed <code>.medium</code> detent + large title + duplicated row label + missing running state.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span>
+        <div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet dimmed">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span>
+                <span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Buggy medium sheet -->
+      <div class="glass-sheet medium-bug">
+        <div class="sheet-toolbar">
+          <div class="glass-btn">Cancel</div>
+          <div class="glass-btn">Save</div>
+        </div>
+        <div class="sheet-large-title">Max Concurrent</div>
+        <div class="sheet-content">
+          <div class="form-row">
+            <span class="bug-row-left">Max Concurrent</span>
+            <span class="bug-row-mid">1 sessions<br/>at once</span>
+            <div class="stepper">
+              <span class="dis">−</span>
+              <div class="sep"></div>
+              <span>+</span>
+            </div>
+          </div>
+          <div class="sheet-hint">Applies to the next session it picks up — no restart.</div>
+        </div>
+        <div class="dead-space">
+          ~220 pt of empty frosted glass<br/>(.presentationDetents([.medium]))
+        </div>
+      </div>
+
+      <!-- Callout pins -->
+      <div class="anno" style="top: 422px; left: 256px;">1</div>
+      <div class="anno" style="top: 446px; left: 214px;">2</div>
+      <div class="anno" style="top: 522px; left: 326px;">3</div>
+      <div class="anno" style="top: 632px; left: 326px;">4</div>
+    </div>
+
+    <div class="notes">
+      <div><span class="dot-num">1</span><strong>Large title in half-sheet:</strong> misses <code>.navigationBarTitleDisplayMode(.inline)</code>; scrolling/dragging fights title collapse vs dismiss.</div>
+      <div><span class="dot-num">2</span><strong>Wrapped &amp; ungrammatical:</strong> repeating <em>Max Concurrent</em> squishes <code>1 sessions\nat once</code> onto 2 lines.</div>
+      <div><span class="dot-num">3</span><strong>Missing Web parity:</strong> omits <em>2 running</em>, below-running amber warning, and keeps <em>Save</em> enabled when unchanged.</div>
+      <div><span class="dot-num">4</span><strong>Fixed <code>.medium</code> void:</strong> >50% empty translucent space; can’t shrink to fit or expand for Dynamic Type.</div>
+    </div>
+  </div>
+
+  <!-- COLUMN 2: OPTION A1 -->
+  <div class="col">
+    <div class="col-label">
+      Option A · State 1 <span class="pill-tag pill-rec">Recommended</span>
+    </div>
+    <div class="col-sub">Content-fitted sheet when opened at <code>1</code> while <code>2</code> are running (unchanged → Save disabled).</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span>
+        <div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet dimmed">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span>
+                <span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+            <div class="section-foot">
+              Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Content-fitted sheet A1 -->
+      <div class="glass-sheet fitted-a1">
+        <div class="grabber"></div>
+        <div class="sheet-toolbar inline-bar">
+          <div class="glass-btn">Cancel</div>
+          <div class="sheet-inline-title">Max Concurrent</div>
+          <div class="glass-btn disabled">Save</div>
+        </div>
+        <div class="sheet-content">
+          <div class="form-row">
+            <div class="clean-row-left">
+              <span class="clean-val">1 session at once</span>
+              <span class="clean-running">2 running</span>
+            </div>
+            <div class="stepper">
+              <span class="dis">−</span>
+              <div class="sep"></div>
+              <span>+</span>
+            </div>
+          </div>
+          <div class="sheet-hint warn">
+            The 2 running now carry on; new ones wait until fewer than 1 are running.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Fitted height (~234 pt):</strong> measured via <code>onGeometryChange</code> with <code>.presentationDetents([fitted, .large])</code> — zero empty void, expands cleanly for Dynamic Type.</div>
+      <div><strong>Inline header + grabber:</strong> single-line bar frees ~52 pt and removes large-title scroll/drag conflict.</div>
+      <div><strong>Single-line value + live count:</strong> drops duplicate row label, fixes singular <em>1 session</em>, shows <code>2 running</code> + amber warning when <code>draft &lt; active</code>.</div>
+    </div>
+  </div>
+
+  <!-- COLUMN 3: OPTION A2 -->
+  <div class="col">
+    <div class="col-label">
+      Option A · State 2 <span class="pill-tag pill-rec">After tapping +</span>
+    </div>
+    <div class="col-sub">Raised from <code>1</code> to <code>4</code> (above the <code>2</code> running) → amber warning clears, Save enables.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span>
+        <div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet dimmed">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                  <span class="cap-edit">Edit</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span>
+                <span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+            <div class="section-foot">
+              Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Content-fitted sheet A2 -->
+      <div class="glass-sheet fitted-a2">
+        <div class="grabber"></div>
+        <div class="sheet-toolbar inline-bar">
+          <div class="glass-btn">Cancel</div>
+          <div class="sheet-inline-title">Max Concurrent</div>
+          <div class="glass-btn primary">Save</div>
+        </div>
+        <div class="sheet-content">
+          <div class="form-row">
+            <div class="clean-row-left">
+              <span class="clean-val">4 sessions at once</span>
+              <span class="clean-running">2 running</span>
+            </div>
+            <div class="stepper">
+              <span>−</span>
+              <div class="sep"></div>
+              <span>+</span>
+            </div>
+          </div>
+          <div class="sheet-hint">
+            Applies to the next session it picks up — no restart.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Clear save affordance:</strong> <code>Save</code> activates only when <code>maxDraft != current</code>, matching Web’s <code>disabled={maxUnchanged}</code>.</div>
+      <div><strong>Smooth height adaptation:</strong> switching between the 2-line amber warning and 1-line hint adjusts the fitted detent cleanly without jarring jumps (pinned via <code>selection: $detent</code>).</div>
+      <div><strong>Parent context stays visible:</strong> the runner’s Disk card and Capacity meter stay readable above the compact sheet.</div>
+    </div>
+  </div>
+
+  <!-- COLUMN 4: OPTION B -->
+  <div class="col">
+    <div class="col-label">
+      Option B <span class="pill-tag pill-alt">Inline · No Sheet</span>
+    </div>
+    <div class="col-sub">Tapping <code>Edit</code> expands the row inside <code>Capacity</code> — avoids stacking a modal over Settings.</div>
+
+    <div class="phone">
+      <div class="status-bar">
+        <span>11:08</span>
+        <div class="island"></div>
+        <div class="status-right"><span>5G</span><span class="battery">14</span></div>
+      </div>
+
+      <div class="settings-sheet">
+        <div class="nav-bar">
+          <div class="nav-circle">‹</div>
+          <div class="nav-title">longdeMac-mini.local</div>
+          <div class="nav-circle">✕</div>
+        </div>
+        <div class="page-body">
+          <div class="ios-card">
+            <div class="disk-label">Disk</div>
+            <div class="disk-pct">92<span>%</span></div>
+            <div class="disk-sub">210 of 228 GB used · 19 GB free</div>
+            <div class="spark"></div>
+          </div>
+          <div>
+            <div class="section-head">Capacity</div>
+            <div class="ios-card">
+              <div class="cap-row-top">
+                <span class="cap-name">Max Concurrent</span>
+                <span class="cap-meta">
+                  <span class="cap-running">2 of 1 running</span>
+                </span>
+              </div>
+              <div class="meter-bar"><div class="meter-fill amber"></div></div>
+
+              <div class="inline-editor">
+                <div class="inline-step-row">
+                  <div class="clean-row-left">
+                    <span class="clean-val">1 session at once</span>
+                    <span class="clean-running">2 running</span>
+                  </div>
+                  <div class="stepper">
+                    <span class="dis">−</span>
+                    <div class="sep"></div>
+                    <span>+</span>
+                  </div>
+                </div>
+                <div class="sheet-hint warn" style="padding: 0;">
+                  The 2 running now carry on; new ones wait until fewer than 1 are running.
+                </div>
+                <div class="inline-actions">
+                  <div class="inline-btn">Cancel</div>
+                  <div class="inline-btn dis">Save</div>
+                </div>
+              </div>
+
+              <div class="divider"></div>
+              <div class="keep-free-row">
+                <span>Keep Free</span>
+                <span class="keep-free-val">20 GB ⌄</span>
+              </div>
+            </div>
+            <div class="section-foot">
+              Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div><strong>Zero nested modals:</strong> matches <em>Keep Free</em> right below it — no sheet stacked on top of the Settings sheet.</div>
+      <div><strong>Explicit Save preserved:</strong> avoids lost writes from debounced auto-save when leaving quickly.</div>
+      <div><strong>Tradeoff:</strong> diverges from Web/Android’s modal Edit dialog, pushes <em>Keep Free</em> down during edit, and requires updating the existing <code>.sheet(isPresented: $editingMax)</code> wiring test.</div>
+    </div>
+  </div>
+
+</div>
+
+<div class="summary">
+  <h2>Comparison &amp; Implementation Notes</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 170px;">Option</th>
+        <th style="width: 280px;">Sizing &amp; Presentation</th>
+        <th style="width: 280px;">Cross-Platform Parity</th>
+        <th>Details to Decide</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="rec-row">
+        <td><strong>Option A (Recommended)</strong><br/>Content-fitted sheet</td>
+        <td><code>.presentationDetents([fitted, .large], selection: $detent)</code> with <code>onGeometryChange</code> + <code>.navigationBarTitleDisplayMode(.inline)</code>. Hugs content (~220–240 pt), never clips on Dynamic Type.</td>
+        <td>Matches Web’s dialog and Android’s <code>AlertDialog</code>; keeps <code>.sheet(isPresented: $editingMax)</code> and existing wiring tests intact. Also fixes missing <code>.preferredColorScheme</code>.</td>
+        <td>Keep native <code>UIStepper</code> (cleanest, zero keyboard jump) or swap to a tap-to-type numeric field between <code>−</code> and <code>+</code> (matching Web’s <code>NumberInput</code>)?</td>
+      </tr>
+      <tr>
+        <td><strong>Option B</strong><br/>Inline expand in Capacity</td>
+        <td>No modal or detent at all — animates open/closed inside the Capacity grouped section right beneath the meter bar.</td>
+        <td>Matches iOS <em>Keep Free</em>’s sheetless feel, but differs from Web/Android and requires changing <code>MachinesAndModelsPageWiringTests</code>.</td>
+        <td>Requires scrolling if Capacity is near the bottom of the viewport, and needs a clean dismiss when navigating away.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+</body>
+</html>
