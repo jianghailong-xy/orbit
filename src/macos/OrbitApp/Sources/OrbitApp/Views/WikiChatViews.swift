@@ -969,7 +969,7 @@ private struct WikiChatOfflineNote: View {
     var body: some View {
         #if os(macOS)
         Text(text)
-            .font(.system(size: 12))
+            .font(.orbitLabel)
             .foregroundStyle(OrbitTokens.Menu.warningFg)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
@@ -1091,7 +1091,7 @@ private struct WikiChatEndedLine: View {
         // The web's `.wk-chat-ended`: a muted box where the composer stood, its New chat a small outlined button.
         HStack(spacing: 10) {
             Text(text)
-                .font(.system(size: 12.5))
+                .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -1100,7 +1100,7 @@ private struct WikiChatEndedLine: View {
                     Image(systemName: "plus")
                     Text(WikiChatCopy.newChat)
                 }
-                .font(.system(size: 12.5))
+                .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .padding(.horizontal, 10)
                 .frame(height: 26)
