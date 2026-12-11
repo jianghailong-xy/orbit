@@ -386,6 +386,33 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name, cwd string
+		wantCard  bool
+	}{
+		{"stored workspace Cwd", workDir, false},
+		{"stored outside Cwd", outside, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, seen, asked, _, _ := newEnv(t, nil)
+			d.handleToolUpdate(d.turn, map[string]interface{}{
+				"toolCallId": "tc-stored",
+				"name":       "run_command",
+				"rawInput":   map[string]interface{}{"CommandLine": "git status", "Cwd": tc.cwd},
+			})
+			d.handlePermissionRequest(agyACPPermReq{
+				id: 1, params: map[string]interface{}{
+					"toolCall": map[string]interface{}{"toolCallId": "tc-stored"},
+					"options":  options,
+				},
+			})
+			outcome, opt := agyACPReadPermOutcome(t, seen)
+			if outcome != "selected" || opt != "allow-1" || (len(asked) > 0) != tc.wantCard {
+				t.Fatalf("outcome = (%q, %q), cards = %d, want card = %v", outcome, opt, len(asked), tc.wantCard)
+			}
+		})
+	}
+
 	t.Run("routine command referencing uploads allowed without card", func(t *testing.T) {
 		d, seen, asked, _, _ := newEnv(t, nil)
 		d.handlePermissionRequest(agyACPPermReq{
