@@ -1,3 +1,4 @@
+import { useRightSlot } from '../lib/rightSlot';
 import type { ComponentProps, ReactNode } from 'react';
 import type { HtmlFileRequest } from '../lib/htmlFilePanel';
 import { HtmlFilePanel } from './HtmlFileView';
@@ -6,8 +7,8 @@ import { SidePanel } from './ui/SidePanel';
 import { Spinner } from './ui/Spinner';
 
 export interface SessionRightColumnProps {
+  setDetailHost: (el: HTMLDivElement | null) => void;
   html: {
-    shown: boolean;
     file: HtmlFileRequest | null;
     crowds: boolean;
     expanded: boolean;
@@ -15,11 +16,9 @@ export interface SessionRightColumnProps {
     width: number;
     resizing: boolean;
     handleProps: ComponentProps<'div'>;
-    back: { label: string; onBack: () => void } | null;
     onClose: () => void;
   };
   settings: {
-    shown: boolean;
     props: SessionSettingsDrawerProps | null;
     width: number;
     resizing: boolean;
@@ -34,8 +33,8 @@ export interface SessionRightColumnProps {
     width: number;
     resizing: boolean;
     handleProps: ComponentProps<'div'>;
-    taskColumnShown: boolean;
-    setTaskHost: (el: HTMLDivElement | null) => void;
+    canHostTask: boolean;
+    setSlotHost: (el: HTMLDivElement | null) => void;
     label: string;
     renderHead: () => ReactNode;
     renderItems: () => ReactNode;
@@ -56,55 +55,67 @@ function sessionResize(panel: { handleProps: ComponentProps<'div'>; resizing: bo
  * session list + conversation panel — HTML preview, session settings, or the project sessions list
  * (which also hosts a docked task panel via portal).
  */
-export function SessionRightColumn({ html, settings, project }: SessionRightColumnProps) {
-  if (html.shown && html.file) {
+export function SessionRightColumn({ html, settings, project, setDetailHost }: SessionRightColumnProps) {
+  const { top, below } = useRightSlot();
+  const active = top?.id;
+  const showingHtml = active === 'html';
+  const suspended = below?.id;
+  const settingsWidth = project.open ? project.width : settings.width;
+  const settingsResize = project.open ? sessionResize(project, 'Resize project column') : sessionResize(settings, 'Resize settings column');
+  const htmlInProject = project.open && !html.expanded;
+  const preview = html.file && (
+    <HtmlFilePanel file={html.file} onClose={html.onClose}
+      expanded={html.expanded} onExpandedChange={html.onExpandedChange} />
+  );
+  if ((showingHtml || suspended === 'html') && !htmlInProject && html.file) {
     const overlay = html.crowds && !html.expanded;
     return (
       <SidePanel
         mode={overlay ? 'over' : 'docked'}
-        onClose={html.onClose}
+        onClose={showingHtml ? html.onClose : undefined}
         resize={html.expanded ? undefined : sessionResize(html, 'Resize HTML preview')}
         className={`session-col session-project-column session-html-column${overlay ? ' session-project-column-over' : ''}${html.expanded ? ' is-expanded' : ''}`}
         width={html.expanded ? undefined : html.width}
         label={html.file.name}
       >
-        <HtmlFilePanel
-          file={html.file}
-          back={html.back}
-          onClose={html.onClose}
-          expanded={html.expanded}
-          onExpandedChange={html.onExpandedChange}
-        />
+        {showingHtml ? preview : <div ref={setDetailHost} style={{ flex: 1, minHeight: 0 }} />}
       </SidePanel>
     );
   }
 
-  if (settings.shown && settings.props) {
+  if (suspended === 'settings') {
+    return <SidePanel mode={settings.crowds ? 'over' : 'docked'} width={settingsWidth}
+      className="session-col" resize={settingsResize}>
+      <div ref={setDetailHost} style={{ flex: 1, minHeight: 0 }} />
+    </SidePanel>;
+  }
+  if (active === 'settings' && settings.props) {
     return (
       <SessionSettingsDrawer
         {...settings.props}
-        resize={sessionResize(settings, 'Resize settings column')}
+        resize={settingsResize}
         variant="column"
-        width={settings.width}
+        width={settingsWidth}
         overlay={settings.crowds}
       />
     );
   }
 
-  if (project.open && project.projectId) {
+  if (project.open && project.projectId && (active !== 'task' || project.canHostTask)) {
+    const hosting = active !== 'project';
     return (
       <SidePanel
         mode={project.onDemand ? 'over' : 'docked'}
-        onClose={project.onClose}
+        onClose={hosting ? undefined : project.onClose}
         resize={sessionResize(project, 'Resize project column')}
-        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${project.taskColumnShown ? ' is-task-host' : ''}`}
+        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting ? ' is-task-host' : ''}`}
         width={project.width}
-        label={project.taskColumnShown ? undefined : project.label}
+        label={hosting ? undefined : project.label}
       >
         {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
             portals into it): the column stays, its width and its divider with it, and its head leads back. */}
-        {project.taskColumnShown ? (
-          <div className="session-project-task-host" ref={project.setTaskHost} />
+        {showingHtml ? preview : hosting ? (
+          <div className="session-project-task-host" ref={project.setSlotHost} />
         ) : (
           <>
             {project.renderHead()}
