@@ -246,9 +246,10 @@ struct MacTasksTable<Banners: View>: View {
             (Text(words.lead + " ")
                 + Text(words.count).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text2)
                 + Text(" " + words.tail))
-                // Every line it needs, as the web's; never measured under 100pt wide, where a word a line once made
-                // the page taller than the window.
-                .frame(minWidth: 100, alignment: .leading)
+                // Every line it needs, as the web's; never measured under 72pt wide, where a word a line once made
+                // the page taller than the window. 72, not more: beside an open task at 1100 the web's note is ~75
+                // wide, and a wider floor pushes the whole header past the list's edge instead of wrapping.
+                .frame(minWidth: 72, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
             Button(TaskListCopy.projectsLink) {
