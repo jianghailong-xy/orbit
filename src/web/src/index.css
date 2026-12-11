@@ -8824,6 +8824,42 @@ button.toast--pill:focus-visible {
 .composer-pill:hover {
   background: var(--bg-hover);
 }
+.composer-machine-pill {
+  min-width: 0;
+  max-width: min(14rem, 32vw);
+}
+.composer-machine-pill .orbit-select {
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-machine-option {
+  display: grid;
+  gap: 2px;
+  max-width: min(22rem, 75vw);
+  white-space: normal;
+}
+.composer-machine-option small {
+  color: var(--text-3);
+}
+.composer-box:has(.composer-machine-pill) {
+  container: machine-composer / inline-size;
+}
+@container machine-composer (max-width: 30rem) {
+  .composer-toolbar {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .composer-toolbar > .composer-pill-spacer {
+    flex: 0 0 100%;
+    height: 0;
+  }
+  .composer-toolbar > .composer-model-pill {
+    margin-left: auto;
+  }
+  .composer-machine-pill {
+    max-width: 52cqw;
+  }
+}
 /* The Mode capsule while the mode running is not the one asked for (board
    docs/mocks/permission-mode-actual, A1): amber, with a spinner while it switches ("Default → Auto")
    and a dot while the gap lasts. */
