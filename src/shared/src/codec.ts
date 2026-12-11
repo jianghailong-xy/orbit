@@ -423,6 +423,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // echoes it, and the request id beside it is what a resend is matched by. A turn's address.
   'inboxRequestTurnId',
   'approvalId',
+  // Spin-off project provenance (migration 2275): the human-decided approval card that authorized
+  // the spin-off and the calling session that spun it off. Both are row addresses, never fences.
+  'createdByApprovalId',
+  'originSessionId',
   'decisionId',
   // The public links a caller turns off in one request (`POST /share-links/turn-off`, 0306): each
   // is a `share_link` row's own id, the one its list hands out and `DELETE /share-links/:id` takes.
