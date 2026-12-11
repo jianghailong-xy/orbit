@@ -206,7 +206,7 @@ describe('the card: a new workspace, from a folder and a name', () => {
 
   it('names a machine by its display name', async () => {
     const page = await open(machine({ displayName: 'Austin box' }));
-    expect(said(page.querySelector('option'))).toBe('Austin box');
+    expect(said(page.querySelector('option'))).toContain('Austin box · ');
   });
 
   it('a new account’s first machine is greeted instead', async () => {

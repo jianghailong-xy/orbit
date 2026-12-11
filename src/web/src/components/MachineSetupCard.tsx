@@ -59,7 +59,8 @@ import { probeReportsSignedIn } from './RunnerSignIn';
 import type { Runner } from './TasksSidePanel';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
-import { useMachineName } from '../lib/managedRunner';
+import { managedRowOf, useMachineName } from '../lib/managedRunner';
+import { runnerIsOffline } from '../lib/runnerAttention';
 import './MachineSetupCard.css';
 
 const TYPED_PATH_SETTLE_MS = 400;
@@ -261,7 +262,10 @@ export function MachineSetupCard({
               setTyped('');
               setEditedName(null);
             }}>
-              {runners.map(r => <option key={r.id} value={r.id}>{machineNameOf(r)}</option>)}
+              {runners.map(r => {
+                const status = managedRowOf(managed ?? null, r.id)?.label ?? (runnerIsOffline(r, Date.now()) ? 'Offline' : 'Online');
+                return <option key={r.id} value={r.id}>{machineNameOf(r)} · {status}</option>;
+              })}
             </select>
             <Link to="/runners/register">Connect a machine</Link>
           </div>
