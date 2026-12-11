@@ -333,6 +333,12 @@ public enum SettingsCopy {
     /// the row on iOS' Sessions page.
     public static let defaultPermissionHint = "The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."
 
+    // MARK: Card-free task creates (the web page's Orchestration card)
+
+    public static let cardFreeTaskCreatesTitle = "Tasks a session files without asking"
+    public static let cardFreeTaskCreatesShortHint = "After this many, each task a session creates waits for your OK on a card. 0 asks for every one."
+    public static let cardFreeTaskCreatesFullHint = "A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50."
+
     // MARK: Session orchestration (the web page's card)
 
     /// The account's one switch, where a form has room to label and explain it (macOS). On iOS' Sessions
