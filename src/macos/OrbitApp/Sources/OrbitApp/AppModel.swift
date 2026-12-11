@@ -1639,7 +1639,7 @@ final class AppModel {
     private func runControlPlane() async {
         guard let baseURL, let api else { return }
         let stream = URLSessionControlStream(baseURL: baseURL,
-                                             token: { [tokenStore] in tokenStore.token(for: baseURL) })
+                                             token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) })
         let loop = ControlPlaneLoop(stream: stream,
                                     refreshSession: { await api.refreshSession() },
                                     sleep: { [weak self] ms in await self?.sleepMs(ms) })

@@ -350,7 +350,18 @@ final class MacPerformanceWiringTests: XCTestCase {
 
         let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
         XCTAssertTrue(appModel.contains("@ObservationIgnored private var avatarImageKey: String?")
-                      && appModel.contains("if taskOverPageID != id { taskOverPageID = id }"),
-                      "AppModel must keep avatarImageKey @ObservationIgnored and guard unchanged taskOverPageID writes")
+                      && appModel.contains("if taskOverPageID != id { taskOverPageID = id }")
+                      && appModel.contains("token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) }"),
+                      "AppModel must keep avatarImageKey @ObservationIgnored, guard taskOverPageID writes, and read control-stream tokens via tokenAsync")
+
+        let controlStream = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Realtime/ControlStream.swift")
+        let eventStream = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Realtime/EventStream.swift")
+        XCTAssertTrue(controlStream.contains("if let t = await token()")
+                      && eventStream.contains("if let t = await token()"),
+                      "SSE stream transports must fetch auth tokens asynchronously so cooperative pool threads never block in SecItemCopyMatching")
+
+        let consoleModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertFalse(consoleModel.contains("URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })"),
+                       "ConsoleModel must pass tokenAsync to URLSessionEventStream instead of synchronous token(for:)")
     }
 }
