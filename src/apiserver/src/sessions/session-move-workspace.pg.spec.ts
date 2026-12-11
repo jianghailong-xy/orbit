@@ -428,7 +428,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       target(ws.old, 'old', runners.oldBox, 'old-box', { reason: 'Update old-box to move sessions here' }),
       target(ws.nap, 'nap', runners.sleepy, 'sleepy', { runnerOnline: false }),
       target(ws.off, 'off', runners.wikova, 'wikova', { reason: 'This workspace is disabled.' }),
-      target(ws.bare, 'bare', null, null, { reason: 'This workspace has no runner.' }),
+      target(ws.bare, 'bare', null, null, { workDir: null, reason: 'This workspace has no runner.' }),
     ]);
 
     // What the confirmation says about the code: merged work, and a merge target chosen for it.
