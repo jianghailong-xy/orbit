@@ -15,9 +15,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
-import { VISIBLE_WORKSPACE } from './visible-workspace';
+import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from './visible-workspace';
 import { lastActiveByWorkspace, workspaceSessionCount } from './workspace-usage';
-import { reconcileMachineFromWorkspace } from './workspace-machine';
+import { legacyGithubMachine, mirrorOntoWorkspace, reconcileMachineFromWorkspace } from './workspace-machine';
 import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readiness';
 import { usedRunnerEngines } from '../common/runner-engines';
 import {
@@ -472,7 +472,7 @@ export class WorkspacesService {
     return this.get(ownerId, id, VISIBLE_WORKSPACE);
   }
 
-  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto) {
+  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto, options?: { legacyRunnerDoor: boolean }) {
     const current = await this.editable(ownerId, id);
     const needsGit = worktreeNeedsGit(current, dto);
     if (needsGit) throw needsGit;
@@ -522,6 +522,25 @@ export class WorkspacesService {
     }
     // A change of runner, directory or git-init moves the mirror machine row with it (§3.3), in the same transaction.
     const workspace = await withTransactionRetry(this.prisma, async (tx) => {
+      if (options?.legacyRunnerDoor && current.source === 'GITHUB' && (dto.runnerId !== undefined || dto.workDir !== undefined)) {
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT w.id FROM workspace w
+          WHERE w.id = ${id}::uuid AND w.owner_id = ${ownerId}::uuid AND ${visibleWorkspaceSql('w')} FOR UPDATE`;
+        if (!locked.length) throw new NotFoundException('Workspace not found');
+        await legacyGithubMachine(tx, current, dto);
+        await reconcileMachineFromWorkspace(tx, id);
+        const machine = await legacyGithubMachine(tx, current, dto);
+        if (machine) {
+          if (machine.runnerId !== (dto.runnerId ?? machine.runnerId) || machine.workDir !== (dto.workDir ?? machine.workDir)) {
+            await tx.workspaceMachine.update({ where: { id: machine.id }, data: {
+              runnerId: dto.runnerId, workDir: dto.workDir, cloneState: 'PENDING',
+              cloneError: null, cloneStartedAt: null, cloneFinishedAt: null, cloneCredential: null,
+              workDirIsGit: null, workDirExists: null, workDirProbedAt: null, workDirFreeBytes: null, workDirTotalBytes: null,
+            } });
+            await mirrorOntoWorkspace(tx, id);
+          }
+          return tx.workspace.update({ where: { id }, data: { ...data, runner: undefined, workDir: undefined } });
+        }
+      }
       const written = await tx.workspace.update({ where: { id }, data });
       await reconcileMachineFromWorkspace(tx, id);
       return written;

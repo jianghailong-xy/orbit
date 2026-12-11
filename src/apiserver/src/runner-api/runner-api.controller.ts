@@ -299,7 +299,7 @@ import {
   reapApprovalsOfReturnedCalls,
   reapApprovalsOfReturnedCallsIn,
 } from '../sessions/abandoned-approvals';
-import { WORKSPACE_WRITE_APPROVAL_TOOL_NAMES, withoutEnvValuesInToolUse } from '../sessions/workspace-write-card-values';
+import { WORKSPACE_UPDATE_APPROVAL_TOOL_NAME, WORKSPACE_WRITE_APPROVAL_TOOL_NAMES, withoutEnvValuesInToolUse } from '../sessions/workspace-write-card-values';
 import {
   CURRENT_WORK_INTERRUPTED,
   CURRENT_WORK_INTERRUPTED_REASON,
@@ -631,7 +631,7 @@ import { storedBrowserState } from '../managed-runners/browser-state';
 import { deleteRunnerWithWorkspaces } from '../runners/runner-deletion';
 import { DELETE_APPROVAL_TOOL_NAMES, deleteCardInput } from './runner-delete-approval';
 import { BROWSER_CLEAR_APPROVAL_TOOL_NAME, browserClearCardInput } from './runner-browser-clear-approval';
-import { sanitizeWorkspaceWrite } from './runner-agents.controller';
+import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
@@ -7396,7 +7396,9 @@ export class RunnerApiController {
     if (clearing) return clearing as unknown as Prisma.InputJsonValue;
     // So does a workspace write's, and the write goes through only against it (runner-workspace-approval.ts).
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(toolName)) {
-      const write = sanitizeWorkspaceWrite(PublicIdPipe.forFields('runnerId').transform(input, { type: 'body' }));
+      const write = toolName === WORKSPACE_UPDATE_APPROVAL_TOOL_NAME && input.machineAction !== undefined
+        ? sanitizeMachineWrite(input.machineAction, input, input.machineId)
+        : sanitizeWorkspaceWrite(PublicIdPipe.forFields('runnerId').transform(input, { type: 'body' }));
       const writing = await workspaceWriteCardInput(this.prisma, { ownerId, runnerId: asker.runnerId }, toolName, input.agentId, write);
       return writing as unknown as Prisma.InputJsonValue;
     }
