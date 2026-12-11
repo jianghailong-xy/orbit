@@ -626,7 +626,7 @@ import {
   type SessionEngineFacts,
 } from '../providers/session-engine';
 import { storedBrowserState } from '../managed-runners/browser-state';
-import { refuseManagedRunnerDeletion } from '../managed-runners/managed-runner-delete';
+import { deleteRunnerWithWorkspaces } from '../runners/runner-deletion';
 import { DELETE_APPROVAL_TOOL_NAMES, deleteCardInput } from './runner-delete-approval';
 import { BROWSER_CLEAR_APPROVAL_TOOL_NAME, browserClearCardInput } from './runner-browser-clear-approval';
 import { sanitizeWorkspaceWrite } from './runner-agents.controller';
@@ -2143,8 +2143,7 @@ export class RunnerApiController {
   @Post('deregister')
   @HttpCode(200)
   async deregister(@CurrentRunner() runner: { id: string }) {
-    await refuseManagedRunnerDeletion(this.prisma, runner.id);
-    await this.prisma.runner.delete({ where: { id: runner.id } });
+    await deleteRunnerWithWorkspaces(this.prisma, runner.id);
     return { ok: true };
   }
 

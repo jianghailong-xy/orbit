@@ -71,6 +71,7 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'sessions/sessions.service.ts#openListProbe RAW': { sites: 1, why: 'a list row\'s freshness token hashes its own workspace; nothing is listed from it, and leaving it out would resend every Drive chat\'s row' },
   'workspaces/workspaces.service.ts#remove RAW': { sites: 1, why: 'the row re-read under its lock after `editable` already refused the hidden one as absent' },
   // Locks, counts and redaction.
+  'runners/runner-deletion.ts#deleteRunnerWithWorkspaces RAW': { sites: 1, why: 'locks every affected workspace for runner removal, not an owner-facing listing' },
   'feishu/feishu-open-limits.ts#reserveOpenSlot RAW': { sites: 1, why: 'a Feishu open-access slot locked by the workspace the door already resolved without the hidden one' },
   'providers/provider-engine-migration.ts#lockUnit RAW': { sites: 1, why: 'a migration\'s lock over every row it may rewrite, hidden ones included' },
   'providers/provider-engine-migration.ts#aliasReferenceLines RAW': { sites: 1, why: 'a migration report over every row, hidden ones included' },
@@ -94,7 +95,7 @@ const OWNER_FACING: readonly string[] = [
   'wiki/wiki-workspaces.ts#wikiWorkspacesOfSpaces READ',
   'feishu/feishu-direct.service.ts#offerWorkspaces READ',
   'runner-api/runner-runners.controller.ts#listRunners RELATION',
-  'runner-api/runner-delete-approval.ts#runnerToDelete RELATION',
+  'runner-api/runner-delete-approval.ts#runnerToDelete READ',
   'tasks/reference-expansion.ts#describeMachine RELATION',
   'github/github-connection.service.ts#view READ',
   // The name-taken read, so the owner's own "Drive" folder is not made "Drive 2".

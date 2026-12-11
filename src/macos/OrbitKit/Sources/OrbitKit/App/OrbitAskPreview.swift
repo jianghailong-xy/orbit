@@ -259,6 +259,7 @@ public struct DeleteApprovalPreview: Equatable, Sendable {
     public let workDir: String?
     /// The workspaces that go with a runner.
     public let workspaces: [Workspace]
+    public let workspaceImpact: String?
 
     public var noun: String { isRunner ? "runner" : "workspace" }
 
@@ -271,7 +272,7 @@ public struct DeleteApprovalPreview: Equatable, Sendable {
     public var declineName: String { name.isEmpty ? "this \(noun)" : name }
 
     /// What deleting means, under the facts.
-    public var note: String { isRunner ? Approvals.deleteRunnerNote : Approvals.deleteWorkspaceNote }
+    public var note: String { isRunner ? (workspaceImpact ?? Approvals.deleteRunnerNote) : Approvals.deleteWorkspaceNote }
 }
 
 /// What a workspace write would do, read off the card the server filed for it
@@ -412,7 +413,7 @@ public extension Approvals {
             let host = text(runner?["displayName"]) ?? text(runner?["name"])
             return DeleteApprovalPreview(isRunner: false, name: text(input["name"]) ?? "",
                                          status: host.map { "On \($0)" } ?? "On no runner",
-                                         workDir: text(input["workDir"]), workspaces: [])
+                                         workDir: text(input["workDir"]), workspaces: [], workspaceImpact: nil)
         }
         var workspaces: [DeleteApprovalPreview.Workspace] = []
         if case .array(let raw)? = input["workspaces"] {
@@ -431,7 +432,8 @@ public extension Approvals {
         }
         return DeleteApprovalPreview(isRunner: true,
                                      name: text(input["displayName"]) ?? text(input["name"]) ?? "",
-                                     status: status, workDir: nil, workspaces: workspaces)
+                                     status: status, workDir: nil, workspaces: workspaces,
+                                     workspaceImpact: text(input["workspaceImpact"]))
     }
 
     /// The body carried on an `orbit_task_create` / `orbit_project_create` approval, or nil for any
