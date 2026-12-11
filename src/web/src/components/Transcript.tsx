@@ -81,14 +81,14 @@ import {
 } from '@orbit/shared';
 import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentIsQueued, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
-import { fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
+import { contentDispositionFileName, fetchAttachment, fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
 import {
   EVIDENCE_FILE_EXPIRED,
   ExpiredAttachmentError,
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { isRasterImage, saveUserFile } from '../lib/userFile';
+import { isRasterImage, saveUserFile, userFileUrl } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -226,7 +226,7 @@ import { SessionReplyCards } from './SessionReplyCard';
 // How a surface fetches an attachment's bytes (as an object URL), defined in its own module so the
 // cards that draw attachments need not import the transcript. Re-exported here because the pages
 // and tests import it with the transcript's other contexts.
-import { AttachmentFolderContext, AttachmentResolverContext } from '../lib/attachmentResolver';
+import { AttachmentFolderContext, AttachmentResolverContext, defaultAttachmentResolver } from '../lib/attachmentResolver';
 export { AttachmentFolderContext, AttachmentResolverContext };
 
 export const ArtifactResolverContext =
@@ -4418,21 +4418,54 @@ function ResolvedAttachmentImage({
   return <ChatImage src={url} className={className} alt={alt} />;
 }
 
-// A non-image file the user sent: a chip that downloads the blob on click (the download
-// endpoint is bearer-guarded, so a plain <a href> would 401 — fetch with the token, then
-// trigger a download from the object URL). The bytes are fetched only when clicked. Sent with a
+const GENERIC_ATTACHMENT_NAMES = new Set(['attached file', 'file', 'untitled file', 'attachment', 'download']);
+
+function hasFileExtension(name: string | undefined): boolean {
+  if (!name) return false;
+  const clean = (name.split(/[?#]/)[0] ?? name).split(/[\\/]/).pop() ?? '';
+  const dot = clean.lastIndexOf('.');
+  return dot > 0 && /^[a-z0-9]{1,8}$/i.test(clean.slice(dot + 1));
+}
+
+function resolveAttachmentName(label: string, headerFileName: string | null): string {
+  const cleanHeader = headerFileName?.trim() || null;
+  if (!cleanHeader || GENERIC_ATTACHMENT_NAMES.has(cleanHeader.toLowerCase())) return label;
+  if (GENERIC_ATTACHMENT_NAMES.has(label.toLowerCase()) || hasFileExtension(cleanHeader)) return cleanHeader;
+  return label;
+}
+
+// A non-image file the user sent: a chip that previews previewable files in the right panel (or
+// dialog when no panel is available) and downloads everything else (the download endpoint is
+// bearer-guarded, so a plain <a href> would 401 — fetch with the token, then trigger a download
+// from the object URL). The bytes are fetched only when clicked. When neither the link's label
+// nor MIME type names a file kind (for example, bare `orbit-attachment:<id>` links rendered as
+// "Attached file" in coordinator questions), clicking probes the response headers once and opens
+// previewable files in the right panel rather than downloading an extensionless blob. Sent with a
 // message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
 // kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
 // text keeps the inline chip.
 export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
+  const panel = useHtmlFilePanelAvailable();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{ at: string | null } | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const label = name || (card ? UNTITLED_FILE : 'file');
-  const kind = card ? fileKind(name, mime) : null;
+  const [resolved, setResolved] = useState<{
+    id: string;
+    name: string;
+    label: string;
+    mime?: string;
+    previewKind: FilePreviewKind | null;
+    load: () => Promise<string>;
+  } | null>(null);
+  const hit = resolved?.id === id ? resolved : null;
+  const baseLabel = name || (card ? UNTITLED_FILE : 'file');
+  const label = hit ? hit.label : baseLabel;
+  const effectiveName = hit ? hit.name : baseLabel;
+  const effectiveMime = hit ? hit.mime : mime;
+  const kind = card ? fileKind(effectiveName, effectiveMime) : null;
   // The card's face: its badge, then the name over `line` (the kind, or what is happening to it).
   const cardFace = (line: ReactNode): ReactNode => kind && (
     <>
@@ -4469,36 +4502,83 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       </Tooltip>
     );
   }
-  const previewKind = previewFileKind(label, mime);
+  const handleError = (error: unknown): void => {
+    if (!(error instanceof ExpiredAttachmentError)) return;
+    setPreviewing(false);
+    closeHtmlFile();
+    setExpired({ at: error.expiredAt });
+  };
+  const previewKind = previewFileKind(baseLabel, mime) ?? hit?.previewKind ?? null;
   if (previewKind) {
     return (
       <PreviewFileChip
         fileKey={`attachment:${id}`}
-        name={label}
+        name={effectiveName}
         label={label}
         path={null}
-        mime={mime}
+        mime={effectiveMime}
         previewKind={previewKind}
         face={kind ? cardFace(kind.kind) : undefined}
         cardClass={cardClass}
         open={previewing}
         onOpenChange={setPreviewing}
-        load={() => resolveFileObjectUrl(resolve, id)}
-        onError={(error) => {
-          if (!(error instanceof ExpiredAttachmentError)) return;
-          setPreviewing(false);
-          closeHtmlFile();
-          setExpired({ at: error.expiredAt });
-        }}
+        load={hit ? hit.load : () => resolveFileObjectUrl(resolve, id)}
+        onError={handleError}
       />
     );
   }
+  const unknownKind = !hit && !mime && !hasFileExtension(name);
   const download = async (): Promise<void> => {
     if (busy) return;
     setFailed(false);
     setBusy(true);
     try {
-      saveUserFile(await resolveFileObjectUrl(resolve, id), label);
+      if (unknownKind) {
+        let blob: Blob;
+        let serverMime = '';
+        let headerFileName: string | null = null;
+        if (resolve === defaultAttachmentResolver) {
+          const fetched = await fetchAttachment(id);
+          blob = fetched.blob;
+          serverMime = fetched.mime;
+          headerFileName = fetched.fileName;
+        } else {
+          const url = await resolveFileObjectUrl(resolve, id);
+          try {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`attachment ${id}: ${res.status}`);
+            serverMime = (res.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+            headerFileName = contentDispositionFileName(res.headers.get('content-disposition'));
+            blob = await res.blob();
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+        const resolvedName = resolveAttachmentName(baseLabel, headerFileName);
+        const resolvedLabel = GENERIC_ATTACHMENT_NAMES.has(baseLabel.toLowerCase()) ? resolvedName : baseLabel;
+        const resolvedMime = serverMime || blob.type.split(';', 1)[0].trim().toLowerCase() || undefined;
+        const detected = previewFileKind(resolvedName, resolvedMime);
+        const load = (): Promise<string> => userFileUrl(blob);
+        setResolved({ id, name: resolvedName, label: resolvedLabel, mime: resolvedMime, previewKind: detected, load });
+        if (detected) {
+          if (panel) {
+            openHtmlFile({
+              key: `attachment:${id}`,
+              name: resolvedName,
+              path: null,
+              mime: resolvedMime,
+              load,
+              onError: handleError,
+            });
+          } else {
+            setPreviewing(true);
+          }
+          return;
+        }
+        saveUserFile(await userFileUrl(blob), resolvedName);
+        return;
+      }
+      saveUserFile(await resolveFileObjectUrl(resolve, id), effectiveName);
     } catch (error) {
       if (error instanceof ExpiredAttachmentError) {
         setExpired({ at: error.expiredAt });
@@ -4511,13 +4591,16 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       setBusy(false);
     }
   };
+  const actionLabel = unknownKind
+    ? (failed ? `Retry opening ${label}` : `Open ${label}`)
+    : (failed ? `Retry download ${label}` : `Download ${label}`);
   return (
-    <Tooltip content={failed ? `Retry download ${label}` : `Download ${label}`}>
+    <Tooltip content={actionLabel}>
       <button
         type="button"
         className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
         onClick={download}
-        aria-label={failed ? `Retry download ${label}` : `Download ${label}`}
+        aria-label={actionLabel}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
       >
         {kind ? cardFace(

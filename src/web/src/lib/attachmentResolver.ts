@@ -10,8 +10,11 @@ import { fetchAttachmentFolder, fetchAttachmentObjectUrl, type AttachmentFolder 
  * question attaches, and the card is imported by the transcript's own rows (an answered question is
  * drawn where its turn was), so the card must not import the transcript back.
  */
+/** The signed-in owner's attachment resolver; surfaces without a custom provider use this. */
+export const defaultAttachmentResolver = (id: string): Promise<string> => fetchAttachmentObjectUrl(id);
+
 export const AttachmentResolverContext =
-  createContext<(id: string) => Promise<string>>((id) => fetchAttachmentObjectUrl(id));
+  createContext<(id: string) => Promise<string>>(defaultAttachmentResolver);
 
 // A folder's files never change once it is made, so each id is asked once a page load. A read that fails is forgotten,
 // so the next link to it asks again.

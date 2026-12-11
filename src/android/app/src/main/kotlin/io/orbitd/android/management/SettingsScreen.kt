@@ -139,8 +139,10 @@ internal fun settingsAccessTokensValue(active: Int): String = if (active > 0) "$
  * web nav's label). The route keeps its old id, "sessions". */
 internal const val GENERAL = "General"
 
-/** SettingsHome.header(.personal): the one group with a header; Machines and Providers each hold the one row that says the name. */
+/** SettingsHome.header(.personal): Personal's header. */
 internal const val SETTINGS_PERSONAL = "Personal"
+/** SettingsHome.header(.resources): Storage and Sandboxes, shown only while Drive or Sandboxes is enabled. */
+internal const val SETTINGS_RESOURCES = "Resources"
 /** SettingsHome.title(.profile): the row opening the email and Change password, and that page's title. */
 internal const val SETTINGS_PROFILE = "Profile"
 internal const val SETTINGS_STORAGE = "Storage"
@@ -221,8 +223,9 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
     }
 }
 
-/** The account, then SettingsHome's groups — Personal, Machines (each machine listed, one tap from here, then Add machine), Integrations
- * (GitHub), then Providers — then About (Android only: its updates) and Sign out: iOS's Settings list. */
+/** The account, then SettingsHome's groups — Personal, Resources (Storage and Sandboxes when enabled), Machines (each machine listed,
+ * one tap from here, then Add machine), Integrations (GitHub), then Providers — then About (Android only: its updates) and Sign out:
+ * iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
     deviceAlerts: () -> Boolean?, driveStorage: String?) {
@@ -324,23 +327,27 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
                 Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
             SettingChangedLine("theme", user, preference)
-            // Drive's Storage, with Trash a step in, after Appearance as on the web and the iPhone; only while the server has Drive on
-            // (docs/mocks/drive-mac-android-files-native ⑱).
-            driveStorage?.let { value ->
-                SettingsLink(SETTINGS_STORAGE, R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
-            }
-            if (user?.flag("sandboxesAvailable") == true) {
-                val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes)
-                SettingsLink(
-                    AccountSandboxes.TITLE,
-                    R.drawable.ic_cloud,
-                    sbStatus?.text,
-                    valueColor = if (sbStatus?.active == true) Ink.green else null,
-                ) { page("sandboxes") }
-            }
             SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
             SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(AccessTokens.TITLE, R.drawable.ic_key, accessTokens) { page("access-tokens") }
+        }
+        val sandboxesAvailable = user?.flag("sandboxesAvailable") == true
+        if (driveStorage != null || sandboxesAvailable) {
+            SettingsGroup(SETTINGS_RESOURCES) {
+                // Drive's Storage, with Trash a step in, only while the server has Drive on (docs/mocks/drive-mac-android-files-native ⑱).
+                driveStorage?.let { value ->
+                    SettingsLink(SETTINGS_STORAGE, R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
+                }
+                if (sandboxesAvailable) {
+                    val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes)
+                    SettingsLink(
+                        AccountSandboxes.TITLE,
+                        R.drawable.ic_cloud,
+                        sbStatus?.text,
+                        valueColor = if (sbStatus?.active == true) Ink.green else null,
+                    ) { page("sandboxes") }
+                }
+            }
         }
         // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.

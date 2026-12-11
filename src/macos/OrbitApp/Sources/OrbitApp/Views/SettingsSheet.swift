@@ -125,17 +125,20 @@ struct SettingsHomeView: View {
                 if group == .machines {
                     SettingsMachinesSection()
                 } else {
-                    Section {
-                        // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
-                        ForEach(SettingsHome.rows(group).filter { row in
-                            if row == .storage { return model.drive?.shown == true }
-                            if row == .sandboxes { return model.user?.sandboxesAvailable == true }
-                            return true
-                        }, id: \.self) { row in
-                            self.row(row)
+                    // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
+                    let shownRows = SettingsHome.rows(group).filter { row in
+                        if row == .storage { return model.drive?.shown == true }
+                        if row == .sandboxes { return model.user?.sandboxesAvailable == true }
+                        return true
+                    }
+                    if !shownRows.isEmpty {
+                        Section {
+                            ForEach(shownRows, id: \.self) { row in
+                                self.row(row)
+                            }
+                        } header: {
+                            if let header = SettingsHome.header(group) { SettingsHeader(header) }
                         }
-                    } header: {
-                        if let header = SettingsHome.header(group) { SettingsHeader(header) }
                     }
                 }
             }
@@ -391,8 +394,6 @@ private struct EditBadge: View {
 /// where a Machines row and its page made it two — then Add machine. The header says what the old
 /// row did: how many of the machines' lines need a person, or with none how many are online. The
 /// managed runner's setup card leads the group while the server offers it, as it leads the page.
-/// Terminals waiting on approval sit in a Needs you section just above it — where the Settings-only
-/// Machines page had them, and where a terminal's push opens Settings (`AppModel.openTerminalRequests`).
 private struct SettingsMachinesSection: View {
     @Environment(AppModel.self) private var model
     @State private var addingRunner = false

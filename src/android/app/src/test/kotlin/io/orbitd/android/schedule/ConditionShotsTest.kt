@@ -259,7 +259,6 @@ class ConditionShotsTest {
                         "/api/owner-requests" -> json(buildJsonObject { put("requests",
                             if (request.requestUrl!!.queryParameter("state") in setOf("open", "all", null)) JsonArray(ownerRequests()) else JsonArray(emptyList())) })
                         "/api/projects" -> json("[]")
-                        "/api/terminals/requests" -> json("""{"requests":[]}""")
                         "/api/account-secrets" -> json("""{"secrets":[]}""")
                         "/api/sessions/S-cap/schedule-cards" -> json(buildJsonObject { put("run", JsonNull); put("cards", JsonArray(listOf(createCard()))); putJsonArray("records") {} })
                         "/api/sessions/S-cmd/schedule-cards" -> json(buildJsonObject { put("run", JsonNull); put("cards", JsonArray(listOf(widenCard()))); putJsonArray("records") {} })

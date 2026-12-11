@@ -14,6 +14,14 @@ import { HelpDrawer } from './HelpDrawer';
 import { ControlPlaneProvider } from '../lib/useControlPlane';
 import { LazyBoundary } from './ErrorBoundary';
 import { isTaskHome, useTaskLinksOpenInPlace, useTaskOverPage } from '../lib/taskInPlace';
+import { useHelpDrawer } from '../lib/helpDrawer';
+import {
+  closeHtmlFile,
+  registerShellHtmlFilePanel,
+  useOpenHtmlFile,
+  useShellHtmlFilePanelActive,
+} from '../lib/htmlFilePanel';
+import { useIsMobile } from '../lib/useMediaQuery';
 
 // A task open over the page its link was pressed on (lib/taskInPlace). Lazy, like the project
 // page's panel: the transcript and editors it carries stay off every page's import path.
@@ -22,17 +30,47 @@ const LazyTaskOverPagePanel = lazy(async () => {
   return { default: module.TaskOverPagePanel };
 });
 
+// Fallback right-hand file preview panel for pages that do not mount their own column (such as
+// ProjectDetailPage, where coordinator questions and project briefs link attachments). Lazy so
+// highlight.js stays off routes until a file is actually previewed.
+const LazyHtmlFilePanel = lazy(async () => {
+  const module = await import('./HtmlFileView');
+  return { default: module.HtmlFilePanel };
+});
+
 // The app shell: a persistent side nav plus a content region (the routed <Outlet/>).
 // The nav stays mounted across every route; only the region's view changes. On narrow
 // viewports the nav collapses into an off-canvas drawer (CSS, below the 768px breakpoint)
 // toggled by the top bar's hamburger; the top bar and backdrop are hidden on desktop.
 export function AppShell() {
   const loc = useLocation();
+  const isMobile = useIsMobile();
+  const help = useHelpDrawer();
   const [navOpen, setNavOpen] = useState(false);
+  const [htmlExpanded, setHtmlExpanded] = useState(false);
   const openNav = useCallback(() => setNavOpen(true), []);
   // Any navigation (nav item, session row, deep link) closes the drawer so the chosen
   // view isn't left sitting under the overlay.
   useEffect(() => setNavOpen(false), [loc.pathname]);
+  useEffect(() => (isMobile ? undefined : registerShellHtmlFilePanel()), [isMobile]);
+  const shellPanelActive = useShellHtmlFilePanelActive();
+  const htmlFile = useOpenHtmlFile();
+  const shellHtmlShown = shellPanelActive && htmlFile != null && !isMobile;
+  useEffect(() => {
+    if (shellPanelActive) closeHtmlFile();
+  }, [loc.pathname, shellPanelActive]);
+  useEffect(() => {
+    if (!htmlFile) setHtmlExpanded(false);
+  }, [htmlFile]);
+  const shellHtmlFileKey = shellHtmlShown ? htmlFile.key : null;
+  useEffect(() => {
+    if (shellHtmlFileKey && help.open) help.closeHelp();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shellHtmlFileKey]);
+  useEffect(() => {
+    if (help.open && shellPanelActive) closeHtmlFile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [help.open]);
   useTaskLinksOpenInPlace();
   const taskParam = useTaskOverPage();
   const overPage = taskParam && !isTaskHome(loc.pathname) ? taskParam : null;
@@ -44,7 +82,7 @@ export function AppShell() {
     {/* Over the shell, which it shortens rather than covers, while an administrator views Orbit as another user. */}
     <ImpersonationBanner />
     <WebPushOffer placement="bar" />
-    <div className="app-shell">
+    <div className={`app-shell${shellHtmlShown && htmlExpanded ? ' html-expanded' : ''}`}>
       <header className="app-topbar">
         <button
           type="button"
@@ -64,6 +102,22 @@ export function AppShell() {
       <MobileNavContext.Provider value={openNav}>
         <Outlet />
       </MobileNavContext.Provider>
+      {shellHtmlShown && htmlFile && (
+        <aside
+          className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}`}
+          aria-label={htmlFile.name}
+        >
+          <LazyBoundary fallback={null}>
+            <LazyHtmlFilePanel
+              file={htmlFile}
+              back={null}
+              onClose={closeHtmlFile}
+              expanded={htmlExpanded}
+              onExpandedChange={setHtmlExpanded}
+            />
+          </LazyBoundary>
+        </aside>
+      )}
       {/* Help, docked at the right: a column that narrows the page (lib/helpDrawer). */}
       <HelpDrawer />
       {overPage && (

@@ -16,13 +16,16 @@ import {
   isPdf,
   isText,
   PDF_PREVIEW_BYTES,
+  PICTURE_PREVIEW_BYTES,
+  pictureType,
   TEXT_PREVIEW_BYTES,
 } from '../lib/drive';
 import { fileKind } from '../lib/fileKind';
 import type { HtmlFileRequest } from '../lib/htmlFilePanel';
-import { inertObjectUrl, saveUserFile } from '../lib/userFile';
+import { inertObjectUrl, isRasterImage, saveUserFile } from '../lib/userFile';
 import Markdown from './Markdown';
 import { Button } from './ui/Button';
+import { Image } from './ui/Image';
 import { Segmented } from './ui/Segmented';
 import { Tooltip } from './ui/Tooltip';
 
@@ -37,11 +40,11 @@ const HTML_FRAME_URL = '/html-frame.html';
 /** Code longer than this is shown uncoloured: colouring a megabyte would hold the page up for seconds. */
 const COLOUR_CHARS = 200_000;
 
-export type FilePreviewKind = 'html' | 'markdown' | 'pdf' | 'text';
+export type FilePreviewKind = 'html' | 'markdown' | 'pdf' | 'text' | 'image';
 
 /**
- * How a non-image file in a conversation is previewed in-app, or null when it can only be downloaded.
- * Images are already drawn inline with their own lightbox, so this covers HTML, Markdown, PDF, and text/code.
+ * How a file in a conversation or question card is previewed in-app, or null when it can only be downloaded.
+ * Covers HTML, Markdown, PDF, text/code, and raster images (never SVG, which stays download-only here).
  */
 export function previewFileKind(name: string, mime?: string): FilePreviewKind | null {
   const clean = (name.split(/[?#]/)[0] ?? name).split(/[\\/]/).pop() ?? '';
@@ -49,11 +52,13 @@ export function previewFileKind(name: string, mime?: string): FilePreviewKind | 
   if (isMarkdown(clean)) return 'markdown';
   if (isPdf(clean)) return 'pdf';
   if (isText(clean)) return 'text';
+  if (pictureType(clean)) return 'image';
   const bare = mime?.split(';')[0].trim().toLowerCase() ?? '';
   if (bare === 'text/html') return 'html';
   if (bare === 'text/markdown') return 'markdown';
   if (bare === 'application/pdf') return 'pdf';
   if (bare.startsWith('text/') || bare === 'application/json' || bare === 'application/xml') return 'text';
+  if (isRasterImage(bare)) return 'image';
   return null;
 }
 
@@ -65,6 +70,8 @@ export interface LoadedPreviewFile {
   truncated: boolean;
   /** Object URL labelled application/pdf (for pdf, when within PDF_PREVIEW_BYTES). */
   pdfUrl: string | null;
+  /** Object URL for a raster image (for image, when within PICTURE_PREVIEW_BYTES). */
+  imageUrl: string | null;
   tooLarge: boolean;
 }
 
@@ -83,7 +90,7 @@ export function usePreviewFile(
   useEffect(() => {
     if (!active) return;
     let live = true;
-    let pdfUrlToRevoke: string | null = null;
+    let urlToRevoke: string | null = null;
     setLoaded(null);
     loadRef.current.load()
       .then(async (url) => {
@@ -94,12 +101,12 @@ export function usePreviewFile(
           if (!live) return;
           if (kind === 'html') {
             const text = await blob.text();
-            if (live) setLoaded({ key, kind, data: { kind, blob, text, truncated: false, pdfUrl: null, tooLarge: false } });
+            if (live) setLoaded({ key, kind, data: { kind, blob, text, truncated: false, pdfUrl: null, imageUrl: null, tooLarge: false } });
             return;
           }
           if (kind === 'pdf') {
             if (blob.size > PDF_PREVIEW_BYTES) {
-              setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl: null, tooLarge: true } });
+              setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl: null, imageUrl: null, tooLarge: true } });
               return;
             }
             const pdfUrl = inertObjectUrl(new Blob([blob], { type: 'application/pdf' }));
@@ -107,13 +114,27 @@ export function usePreviewFile(
               URL.revokeObjectURL(pdfUrl);
               return;
             }
-            pdfUrlToRevoke = pdfUrl;
-            setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl, tooLarge: false } });
+            urlToRevoke = pdfUrl;
+            setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl, imageUrl: null, tooLarge: false } });
+            return;
+          }
+          if (kind === 'image') {
+            if (blob.size > PICTURE_PREVIEW_BYTES) {
+              setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl: null, imageUrl: null, tooLarge: true } });
+              return;
+            }
+            const imageUrl = inertObjectUrl(blob);
+            if (!live) {
+              URL.revokeObjectURL(imageUrl);
+              return;
+            }
+            urlToRevoke = imageUrl;
+            setLoaded({ key, kind, data: { kind, blob, text: null, truncated: false, pdfUrl: null, imageUrl, tooLarge: false } });
             return;
           }
           const truncated = blob.size > TEXT_PREVIEW_BYTES;
           const text = await (truncated ? blob.slice(0, TEXT_PREVIEW_BYTES) : blob).text();
-          if (live) setLoaded({ key, kind, data: { kind, blob, text, truncated, pdfUrl: null, tooLarge: false } });
+          if (live) setLoaded({ key, kind, data: { kind, blob, text, truncated, pdfUrl: null, imageUrl: null, tooLarge: false } });
         } finally {
           URL.revokeObjectURL(url);
         }
@@ -125,7 +146,7 @@ export function usePreviewFile(
       });
     return () => {
       live = false;
-      if (pdfUrlToRevoke) URL.revokeObjectURL(pdfUrlToRevoke);
+      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
     };
   }, [key, kind, active, attempt]);
   return {
@@ -239,6 +260,20 @@ export function FilePreviewBody({
     }
     return <iframe className={frameClassName} src={data.pdfUrl} title={name} />;
   }
+  if (data.kind === 'image') {
+    if (data.tooLarge || !data.imageUrl) {
+      return (
+        <div className={stateClassName}>
+          Too large to preview ({formatSize(data.blob.size)}). Download it to open.
+        </div>
+      );
+    }
+    return (
+      <div className={`${docClassName} file-preview-image-wrap`}>
+        <Image className="file-preview-image" src={data.imageUrl} alt={name} />
+      </div>
+    );
+  }
   if (data.kind === 'markdown') {
     return (
       <div className={`${docClassName} file-preview-markdown-wrap`}>
@@ -304,7 +339,8 @@ export function HtmlFilePanel({
   const frameStyle: CSSProperties | undefined = scale < 1 && box
     ? { width: FIT_PAGE_WIDTH, height: box.height / scale, transform: `scale(${scale})`, transformOrigin: '0 0' }
     : undefined;
-  const kindLabel = fileKind(file.name, file.mime).kind;
+  const detectedKind = fileKind(file.name, file.mime).kind;
+  const kindLabel = kind === 'image' && detectedKind === 'File' ? 'Image' : detectedKind;
   const subtitle = file.path ? `${kindLabel} · ${file.path}` : `${kindLabel} · Attached to this conversation`;
   return (
     <div className="html-panel">

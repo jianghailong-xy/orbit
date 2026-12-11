@@ -7,8 +7,8 @@
  *       no route creates a schedule or changes one (no POST /schedules, no PATCH or PUT anywhere under it), except
  *       POST /schedules/:id/rename, the one door that changes a schedule, whose body is the title alone (§8.4,
  *       owner 2026-11-26). No other controller in the server serves a path under /schedules or /schedule-*.
- *   (b) The two card presses are owner channel only: closed to every access token (OWNER_INTERACTIVE), not open to
- *       `orbit` in a terminal (no @TerminalRoute), and refused to a request carrying an acting session.
+ *   (b) The two card presses are owner channel only: closed to every access token (OWNER_INTERACTIVE)
+ *       and refused to a request carrying an acting session.
  *   (c) Nothing under /runner answers a card, and `orbit mcp` has no tool that does: a session, a run, an MCP tool
  *       call and the Orbit CLI acting as an agent all reach the server only through /runner.
  *   (d) The tools say which of Orbit's four timers to use (§1).

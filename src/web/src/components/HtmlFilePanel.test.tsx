@@ -3,9 +3,17 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchAttachmentObjectUrl, fetchSessionArtifactObjectUrl } from '../api';
-import { PDF_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from '../lib/drive';
-import { closeHtmlFile, openHtmlFile, registerHtmlFilePanel, type HtmlFileRequest } from '../lib/htmlFilePanel';
+import { contentDispositionFileName, fetchAttachmentObjectUrl, fetchSessionArtifactObjectUrl } from '../api';
+import { PDF_PREVIEW_BYTES, PICTURE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from '../lib/drive';
+import {
+  closeHtmlFile,
+  openHtmlFile,
+  registerHtmlFilePanel,
+  registerShellHtmlFilePanel,
+  useHtmlFilePanelAvailable,
+  useShellHtmlFilePanelActive,
+  type HtmlFileRequest,
+} from '../lib/htmlFilePanel';
 import { saveUserFile } from '../lib/userFile';
 import { FIT_PAGE_WIDTH, HtmlFilePanel, previewFileKind } from './HtmlFileView';
 import { type RunEvent, Transcript } from './Transcript';
@@ -292,6 +300,39 @@ describe('the panel', () => {
     expect(container.querySelector('.html-panel-state')?.textContent).toContain('Too large to preview');
     expect(container.querySelector<HTMLButtonElement>('[aria-label="Download huge.pdf"]')?.disabled).toBe(false);
   });
+
+  it('previews raster images in the right panel and guards oversized images', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }))));
+    await renderPanel({
+      file: file({
+        key: 'attachment:img-1',
+        name: 'Attached file',
+        mime: 'image/png',
+        path: null,
+        load: async () => 'blob:img-1',
+      }),
+    });
+    expect(container.querySelector('.session-folder-workspace')?.textContent).toBe('Image · Attached to this conversation');
+    expect(container.querySelector('.html-panel-zoom')).toBeNull();
+    expect(container.querySelector('.html-panel-body')?.getAttribute('data-kind')).toBe('image');
+    const img = container.querySelector<HTMLImageElement>('img.file-preview-image');
+    expect(img?.getAttribute('src')).toBe('blob:created');
+    expect(img?.getAttribute('alt')).toBe('Attached file');
+
+    const oversized = { size: PICTURE_PREVIEW_BYTES + 1, type: 'image/png' } as Blob;
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, blob: async () => oversized } as Response)));
+    await renderPanel({
+      file: file({
+        key: 'attachment:img-big',
+        name: 'huge.png',
+        mime: 'image/png',
+        path: null,
+        load: async () => 'blob:img-big',
+      }),
+    });
+    expect(container.querySelector('img.file-preview-image')).toBeNull();
+    expect(container.querySelector('.html-panel-state')?.textContent).toContain('Too large to preview');
+  });
 });
 
 describe('non-HTML attachment chips', () => {
@@ -358,7 +399,43 @@ describe('non-HTML attachment chips', () => {
     expect(previewFileKind('go.mod')).toBe('text');
     expect(previewFileKind('.gitignore')).toBe('text');
     expect(previewFileKind('Untitled file', 'text/plain')).toBe('text');
+    expect(previewFileKind('board-1.png')).toBe('image');
+    expect(previewFileKind('Attached file', 'image/png')).toBe('image');
     expect(previewFileKind('archive.zip')).toBeNull();
     expect(previewFileKind('diagram.svg', 'image/svg+xml')).toBeNull();
+  });
+
+  it('shell fallback panel is available on document pages and yields to page-owned panels', async () => {
+    const snapshots: Array<{ available: boolean; shellActive: boolean }> = [];
+    function Probe() {
+      snapshots.push({
+        available: useHtmlFilePanelAvailable(),
+        shellActive: useShellHtmlFilePanelActive(),
+      });
+      return null;
+    }
+    await act(async () => root.render(<Probe />));
+    expect(snapshots.at(-1)).toEqual({ available: false, shellActive: false });
+
+    let releaseShell!: () => void;
+    act(() => { releaseShell = registerShellHtmlFilePanel(); });
+    expect(snapshots.at(-1)).toEqual({ available: true, shellActive: true });
+
+    let releasePage!: () => void;
+    act(() => { releasePage = registerHtmlFilePanel(); });
+    expect(snapshots.at(-1)).toEqual({ available: true, shellActive: false });
+
+    act(() => releasePage());
+    expect(snapshots.at(-1)).toEqual({ available: true, shellActive: true });
+
+    act(() => releaseShell());
+    expect(snapshots.at(-1)).toEqual({ available: false, shellActive: false });
+  });
+
+  it('parses ASCII and UTF-8 Content-Disposition filenames', () => {
+    expect(contentDispositionFileName('attachment; filename="board.html"')).toBe('board.html');
+    expect(contentDispositionFileName(`attachment; filename="r_sum_.html"; filename*=UTF-8''r%C3%A9sum%C3%A9.html`)).toBe('résumé.html');
+    expect(contentDispositionFileName('inline')).toBeNull();
+    expect(contentDispositionFileName(null)).toBeNull();
   });
 });
