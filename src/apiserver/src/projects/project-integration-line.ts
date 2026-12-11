@@ -10,7 +10,9 @@ import {
   type ProjectIntegrationRead,
   type ProjectIntegrationSettings as SharedProjectIntegrationSettings,
   type ProjectIntegrationView as SharedProjectIntegrationView,
+  type ProjectLandingCandidateState,
   type ProjectLastMainBranch,
+  type ProjectListActiveCandidate,
   type ProjectListIntegration,
   type ProjectIntegrationInFlight,
   type ProjectIntegrationJob,
@@ -59,10 +61,13 @@ import {
   readProjectLandTaskViews,
 } from './project-task-integration';
 import {
-  IN_FLIGHT_CANDIDATE_STATES_SQL,
   IN_FLIGHT_JOB_STATES,
   IN_FLIGHT_JOB_STATES_SQL,
+  LIVE_CANDIDATE_STATES_SQL,
+  MOVING_CANDIDATE_STATES,
+  MOVING_CANDIDATE_STATES_SQL,
 } from './in-flight-job-states';
+import { computeCandidateQuiet, isPolicySessionEnded } from './landing-candidate';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -269,23 +274,26 @@ export async function readProjectListBindings(
   // history reference with no foreign key (0423), so a job still in flight may name a task that was
   // deleted under it — and its line then says "a landing" rather than refusing to be drawn.
   const boundProjectIds = rows.map((row) => row.projectId);
-  const { jobs: inFlight, uncoveredCandidates: activeCandidates } =
+  const { jobs: inFlight, uncoveredCandidates: activeCandidates, candidatesByProject } =
     await readInFlightJobsForProjects(prisma, boundProjectIds);
   const bindings = new Map<string, ProjectListBinding>();
   for (const row of rows) {
     const binding: ProjectListBinding = { integration: null, mainBranch: branchName(row.upstreamRef) };
     bindings.set(row.projectId, binding);
     const extraCandidates = activeCandidates.get(row.projectId) ?? 0;
-    const line = decidedLine(row) ?? (extraCandidates > 0
+    const overlay = candidatesByProject.get(row.projectId);
+    const line = decidedLine(row) ?? ((extraCandidates > 0 || overlay != null)
       ? (row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH')
       : null);
     if (!line) continue;
     const lead = inFlight.get(row.projectId)?.[0];
+    const inFlightView = lead ? inFlightOf(lead) : overlay?.syntheticInFlight;
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
       activeJobCount: row._count.integrationJobs + extraCandidates,
-      ...(lead ? { inFlight: inFlightOf(lead) } : {}),
+      ...(inFlightView ? { inFlight: inFlightView } : {}),
+      ...(overlay ? { activeCandidate: overlay.activeCandidate } : {}),
     };
   }
   return bindings;
@@ -433,6 +441,7 @@ export async function readProjectIntegrationView(
   const inFlightWork = await readInFlightJobsForProjects(prisma, [projectId]);
   const jobs = inFlightWork.jobs.get(projectId) ?? [];
   const uncoveredCandidates = inFlightWork.uncoveredCandidates.get(projectId) ?? 0;
+  const overlay = inFlightWork.candidatesByProject.get(projectId);
   // Each current LAND_TASK through the task read model, so this page and the task's own describe
   // one landing in the same words (§2.7a).
   const landTasks = await readProjectLandTaskViews(prisma, projectId);
@@ -452,8 +461,9 @@ export async function readProjectIntegrationView(
     queuedCount: jobs.filter((job) => job.state === 'QUEUED').length,
     mergeCheckOnTip: lastLandingCheck(newest?.checks),
     landTasks,
-    inFlight: lead ? inFlightOf(lead) : null,
+    inFlight: lead ? inFlightOf(lead) : (overlay?.syntheticInFlight ?? null),
     inFlightJobs: jobs,
+    activeCandidate: overlay?.activeCandidate ?? null,
   };
 }
 
@@ -1018,6 +1028,72 @@ async function readTypicalCheckMs(
  * same order, so a reason never promises a claim the next heartbeat will not make; each blocker's
  * owner is read so that another account's job is named as the reason alone.
  */
+interface ProjectCandidateOverlay {
+  activeCandidate: ProjectListActiveCandidate<Date>;
+  syntheticInFlight: ProjectIntegrationInFlight<Date> | null;
+}
+
+function parseJsonDate(value: unknown): Date | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'string' && value.length > 0) {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  return null;
+}
+
+function syntheticCandidatePhase(state: string): IntegrationJobPhase {
+  switch (state) {
+    case 'PREPARING':
+      return 'FETCH';
+    case 'VERIFYING':
+      return 'VERIFY';
+    case 'LANDING':
+    case 'PULL_REQUEST':
+      return 'PUSH';
+    default:
+      return 'CHECK';
+  }
+}
+
+function syntheticCandidateStageTitle(
+  state: string,
+  shortUpstreamRef: string,
+  completedSteps: number,
+  totalSteps: number,
+): string {
+  switch (state) {
+    case 'PREPARING':
+      return 'Preparing landing candidate';
+    case 'PLANNING':
+      return 'Policy Gate planning checks';
+    case 'VERIFYING':
+      return totalSteps > 0
+        ? `Verifying landing (${completedSteps}/${totalSteps})`
+        : 'Verifying landing candidate';
+    case 'JUDGING':
+      return 'Policy Gate judging landing';
+    case 'LANDING':
+      return `Landing onto ${shortUpstreamRef}`;
+    case 'PULL_REQUEST':
+      return `Waiting on pull request for ${shortUpstreamRef}`;
+    default:
+      return 'Landing candidate';
+  }
+}
+
+function parseRunningSteps(raw: unknown): Array<{ status: string; outputMovedAt: Date | null; startedAt: Date | null }> {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => {
+    const obj = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {};
+    return {
+      status: typeof obj.status === 'string' ? obj.status : 'RUNNING',
+      outputMovedAt: parseJsonDate(obj.outputMovedAt),
+      startedAt: parseJsonDate(obj.startedAt),
+    };
+  });
+}
+
 async function readInFlightJobsForProjects(
   prisma: Pick<PrismaService, '$queryRaw'>,
   projectIds: readonly string[],
@@ -1030,13 +1106,38 @@ async function readInFlightJobsForProjects(
 ): Promise<{
   jobs: Map<string, ProjectIntegrationJob<Date>[]>;
   uncoveredCandidates: Map<string, number>;
+  candidatesByProject: Map<string, ProjectCandidateOverlay>;
 }> {
-  if (projectIds.length === 0) return { jobs: new Map(), uncoveredCandidates: new Map() };
+  if (projectIds.length === 0) {
+    return { jobs: new Map(), uncoveredCandidates: new Map(), candidatesByProject: new Map() };
+  }
   const ids = Prisma.join(projectIds.map((id) => Prisma.sql`${id}::uuid`));
   type InFlightWorkRow = Omit<InFlightJobRow, 'id' | 'projectId'> & {
     id: string | null;
     projectId: string;
     uncoveredCandidateCount?: number | null;
+    liveCandidateId?: string | null;
+    liveCandidateLandingId?: string | null;
+    liveCandidateState?: string | null;
+    liveCandidateUpstreamRef?: string | null;
+    liveCandidateTaskCount?: number | null;
+    liveCandidateCreatedAt?: Date | null;
+    liveCandidatePolicySessionId?: string | null;
+    liveCandidateLandingSessionId?: string | null;
+    liveCandidatePlanCreatedAt?: Date | null;
+    liveCandidatePolicySessionExists?: boolean | null;
+    liveCandidatePolicySessionFinishedAt?: Date | null;
+    liveCandidatePolicySessionCompletedAt?: Date | null;
+    liveCandidatePolicySessionDeletedAt?: Date | null;
+    liveCandidatePolicySessionLastTurnAt?: Date | null;
+    liveCandidatePolicySessionUpdatedAt?: Date | null;
+    liveCandidateTotalSteps?: number | null;
+    liveCandidateCompletedSteps?: number | null;
+    liveCandidateRunningStepsJson?: unknown;
+    liveCandidateActiveJobId?: string | null;
+    liveCandidateActiveJobHeartbeatAt?: Date | null;
+    liveCandidateActiveJobClaimedAt?: Date | null;
+    liveCandidateActiveJobCreatedAt?: Date | null;
   };
   const rows = await prisma.$queryRaw<InFlightWorkRow[]>(Prisma.sql`
     WITH in_flight_jobs AS (
@@ -1201,19 +1302,112 @@ async function readInFlightJobsForProjects(
       SELECT plc."project_id" AS "candidateProjectId", count(*)::int AS "uncoveredCandidateCount"
         FROM "project_landing_candidate" plc
        WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
-         AND plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}
+         AND plc."state" IN ${MOVING_CANDIDATE_STATES_SQL}
          AND NOT EXISTS (
            SELECT 1 FROM "project_integration_job" j
             WHERE j."landing_id" = plc."landing_id"
               AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
+              AND j."kind" <> 'OBSERVE_LANDING'
          )
        GROUP BY plc."project_id"
+    ),
+    live_candidates AS (
+      SELECT DISTINCT ON (plc."project_id")
+             plc."id" AS "liveCandidateId",
+             plc."project_id" AS "liveCandidateProjectId",
+             plc."landing_id" AS "liveCandidateLandingId",
+             plc."state" AS "liveCandidateState",
+             plc."upstream_ref" AS "liveCandidateUpstreamRef",
+             cardinality(plc."source_task_ids")::int AS "liveCandidateTaskCount",
+             plc."created_at" AS "liveCandidateCreatedAt",
+             plc."policy_session_id" AS "liveCandidatePolicySessionId",
+             pl."session_id" AS "liveCandidateLandingSessionId",
+             plan."created_at" AS "liveCandidatePlanCreatedAt",
+             (ps."id" IS NOT NULL) AS "liveCandidatePolicySessionExists",
+             ps."finished_at" AS "liveCandidatePolicySessionFinishedAt",
+             ps."completed_at" AS "liveCandidatePolicySessionCompletedAt",
+             ps."deleted_at" AS "liveCandidatePolicySessionDeletedAt",
+             ps."last_turn_at" AS "liveCandidatePolicySessionLastTurnAt",
+             ps."updated_at" AS "liveCandidatePolicySessionUpdatedAt",
+             step_agg."totalSteps"::int AS "liveCandidateTotalSteps",
+             step_agg."completedSteps"::int AS "liveCandidateCompletedSteps",
+             step_agg."runningStepsJson" AS "liveCandidateRunningStepsJson",
+             aj."activeJobId" AS "liveCandidateActiveJobId",
+             aj."activeJobHeartbeatAt" AS "liveCandidateActiveJobHeartbeatAt",
+             aj."activeJobClaimedAt" AS "liveCandidateActiveJobClaimedAt",
+             aj."activeJobCreatedAt" AS "liveCandidateActiveJobCreatedAt"
+        FROM "project_landing_candidate" plc
+        LEFT JOIN "project_landing" pl ON pl."id" = plc."landing_id"
+        LEFT JOIN "project_landing_plan" plan ON plan."candidate_id" = plc."id"
+        LEFT JOIN "session" ps ON ps."id" = plc."policy_session_id"
+        LEFT JOIN LATERAL (
+          SELECT count(*)::int AS "totalSteps",
+                 count(*) FILTER (
+                   WHERE lps."status" NOT IN ('PENDING', 'RUNNING')
+                     AND (lps."status" <> 'INCONCLUSIVE' OR lps."finished_at" IS NOT NULL)
+                 )::int AS "completedSteps",
+                 coalesce(
+                   jsonb_agg(
+                     jsonb_build_object(
+                       'status', lps."status",
+                       'outputMovedAt', lps."output_moved_at",
+                       'startedAt', lps."started_at"
+                     )
+                   ) FILTER (WHERE lps."status" = 'RUNNING'),
+                   '[]'::jsonb
+                 ) AS "runningStepsJson"
+            FROM "project_landing_plan_step" lps
+           WHERE lps."candidate_id" = plc."id"
+        ) step_agg ON true
+        LEFT JOIN LATERAL (
+          SELECT j."id" AS "activeJobId",
+                 j."heartbeat_at" AS "activeJobHeartbeatAt",
+                 j."claimed_at" AS "activeJobClaimedAt",
+                 j."created_at" AS "activeJobCreatedAt"
+            FROM "project_integration_job" j
+           WHERE j."landing_id" = plc."landing_id"
+             AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
+             AND j."kind" <> 'OBSERVE_LANDING'
+           ORDER BY (j."state" = 'RUNNING') DESC,
+                    COALESCE(j."heartbeat_at", j."claimed_at", j."created_at") DESC,
+                    j."id" ASC
+           LIMIT 1
+        ) aj ON true
+       WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
+         AND plc."state" IN ${LIVE_CANDIDATE_STATES_SQL}
+       ORDER BY plc."project_id" ASC,
+                (plc."state" <> 'AWAITING_OWNER') DESC,
+                plc."created_at" DESC,
+                plc."id" DESC
     )
     SELECT j.*,
-           COALESCE(j."jobProjectId", uc."candidateProjectId") AS "projectId",
-           COALESCE(uc."uncoveredCandidateCount", 0)::int AS "uncoveredCandidateCount"
+           COALESCE(j."jobProjectId", uc."candidateProjectId", lc."liveCandidateProjectId") AS "projectId",
+           COALESCE(uc."uncoveredCandidateCount", 0)::int AS "uncoveredCandidateCount",
+           lc."liveCandidateId",
+           lc."liveCandidateLandingId",
+           lc."liveCandidateState",
+           lc."liveCandidateUpstreamRef",
+           lc."liveCandidateTaskCount",
+           lc."liveCandidateCreatedAt",
+           lc."liveCandidatePolicySessionId",
+           lc."liveCandidateLandingSessionId",
+           lc."liveCandidatePlanCreatedAt",
+           lc."liveCandidatePolicySessionExists",
+           lc."liveCandidatePolicySessionFinishedAt",
+           lc."liveCandidatePolicySessionCompletedAt",
+           lc."liveCandidatePolicySessionDeletedAt",
+           lc."liveCandidatePolicySessionLastTurnAt",
+           lc."liveCandidatePolicySessionUpdatedAt",
+           lc."liveCandidateTotalSteps",
+           lc."liveCandidateCompletedSteps",
+           lc."liveCandidateRunningStepsJson",
+           lc."liveCandidateActiveJobId",
+           lc."liveCandidateActiveJobHeartbeatAt",
+           lc."liveCandidateActiveJobClaimedAt",
+           lc."liveCandidateActiveJobCreatedAt"
       FROM in_flight_jobs j
       FULL OUTER JOIN uncovered_candidates uc ON false
+      FULL OUTER JOIN live_candidates lc ON false
      ORDER BY (j."id" IS NULL) ASC,
               j."jobProjectId" ASC,
               (j."state" = 'RUNNING') DESC,
@@ -1222,7 +1416,7 @@ async function readInFlightJobsForProjects(
   const jobRows = rows.filter((row): row is InFlightJobRow => row.id != null);
   const uncoveredCandidates = new Map<string, number>();
   for (const row of rows) {
-    if (row.id == null && row.projectId && (row.uncoveredCandidateCount ?? 0) > 0) {
+    if (row.id == null && row.liveCandidateId == null && row.projectId && (row.uncoveredCandidateCount ?? 0) > 0) {
       uncoveredCandidates.set(row.projectId, row.uncoveredCandidateCount!);
     }
   }
@@ -1236,7 +1430,93 @@ async function readInFlightJobsForProjects(
     list.push(inFlightJobOf(row, typical));
     byProject.set(row.projectId, list);
   }
-  return { jobs: byProject, uncoveredCandidates };
+
+  const candidatesByProject = new Map<string, ProjectCandidateOverlay>();
+  if (!jobId) {
+    const now = new Date();
+    for (const row of rows) {
+      if (row.id != null || !row.liveCandidateId || !row.liveCandidateState || !row.liveCandidateCreatedAt) {
+        continue;
+      }
+      if (candidatesByProject.has(row.projectId)) continue;
+      const state = row.liveCandidateState;
+      const policySessionId = row.liveCandidatePolicySessionId ?? null;
+      const policySession =
+        policySessionId !== null && (state === 'PLANNING' || state === 'JUDGING')
+          ? row.liveCandidatePolicySessionExists
+            ? {
+                exists: true,
+                ended: isPolicySessionEnded({
+                  finishedAt: row.liveCandidatePolicySessionFinishedAt ?? null,
+                  completedAt: row.liveCandidatePolicySessionCompletedAt ?? null,
+                  deletedAt: row.liveCandidatePolicySessionDeletedAt ?? null,
+                }),
+                lastTurnAt: row.liveCandidatePolicySessionLastTurnAt ?? null,
+                updatedAt: row.liveCandidatePolicySessionUpdatedAt ?? null,
+                endedAt:
+                  row.liveCandidatePolicySessionDeletedAt
+                  ?? row.liveCandidatePolicySessionCompletedAt
+                  ?? row.liveCandidatePolicySessionFinishedAt
+                  ?? null,
+              }
+            : { exists: false, ended: true }
+          : null;
+      const activeJob = row.liveCandidateActiveJobId
+        ? {
+            heartbeatAt: row.liveCandidateActiveJobHeartbeatAt ?? null,
+            claimedAt: row.liveCandidateActiveJobClaimedAt ?? null,
+            createdAt: row.liveCandidateActiveJobCreatedAt ?? null,
+          }
+        : null;
+      const steps = state === 'VERIFYING' ? parseRunningSteps(row.liveCandidateRunningStepsJson) : [];
+      const { quiet, quietSeconds } = computeCandidateQuiet(
+        {
+          state,
+          createdAt: row.liveCandidateCreatedAt,
+          planCreatedAt: row.liveCandidatePlanCreatedAt ?? null,
+          policySessionId,
+          policySession,
+          activeJob,
+          steps,
+        },
+        now,
+      );
+      const shortUpstreamRef = branchName(row.liveCandidateUpstreamRef ?? '');
+      const totalSteps = Number(row.liveCandidateTotalSteps ?? 0);
+      const completedSteps = Number(row.liveCandidateCompletedSteps ?? 0);
+      const activeCandidate: ProjectListActiveCandidate<Date> = {
+        candidateId: row.liveCandidateId,
+        state: state as ProjectLandingCandidateState,
+        upstreamRef: shortUpstreamRef,
+        taskCount: Number(row.liveCandidateTaskCount ?? 0),
+        startedAt: row.liveCandidateCreatedAt,
+        stepProgress: totalSteps > 0 ? { completed: completedSteps, total: totalSteps } : null,
+        quiet,
+        quietSeconds,
+      };
+      const isMoving = (MOVING_CANDIDATE_STATES as readonly string[]).includes(state);
+      const isPr = state === 'PULL_REQUEST';
+      const syntheticInFlight: ProjectIntegrationInFlight<Date> | null =
+        isMoving && !row.liveCandidateActiveJobId
+          ? {
+              taskTitle: syntheticCandidateStageTitle(state, shortUpstreamRef, completedSteps, totalSteps),
+              kind: state === 'PREPARING' ? 'PREPARE_CANDIDATE' : 'LAND_CANDIDATE',
+              phase: syntheticCandidatePhase(state),
+              state: isPr ? 'PULL_REQUEST' : 'RUNNING',
+              startedAt: row.liveCandidateCreatedAt,
+              heartbeatAt: row.liveCandidatePolicySessionLastTurnAt ?? row.liveCandidatePolicySessionUpdatedAt ?? null,
+              landingSessionId: row.liveCandidateLandingSessionId ?? policySessionId,
+              taskId: null,
+              promotionId: null,
+              liveness: isPr ? null : (quiet ? 'LEASE_EXPIRED' : 'LIVE'),
+              blockingReason: null,
+            }
+          : null;
+      candidatesByProject.set(row.projectId, { activeCandidate, syntheticInFlight });
+    }
+  }
+
+  return { jobs: byProject, uncoveredCandidates, candidatesByProject };
 }
 
 /** Every job this project has RUNNING and QUEUED, in `inFlight`'s order (§1.6 `inFlightJobs`), its

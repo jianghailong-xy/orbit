@@ -1000,6 +1000,14 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     });
     assert.equal(p3Verdict.candidateState, 'AWAITING_OWNER', 'requiresOwnerReview must block approval inheritance (M7)');
 
+    await svcs.candidates.cancelCandidateForOwner({
+      ownerId: w.ownerId,
+      projectId: w.projectId,
+      candidateId: p3Judging.id,
+      actingSessionId: undefined,
+      reason: 'cleanup before Case D',
+    });
+
     // Case D: Policy revision bumped (1 -> 2) -> child MUST return to AWAITING_OWNER even if riskLevel LOW & requiresOwnerReview unset!
     const q0 = await svcs.candidates.createCandidate({
       ownerId: w.ownerId,
@@ -1053,5 +1061,35 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
       rawVerdict: { verdict: 'PASS', summary: 'Q1 green after policy edit' },
     });
     assert.equal(q1Verdict.candidateState, 'AWAITING_OWNER', 'policyRevision change must block approval inheritance (M7)');
+
+    // Smart Catch-Up lineage resolution: querying ancestor p0 exposes latestInLineage = p3Judging,
+    // and followLineage = true returns p3Judging directly in candidates.
+    const ancestorRead = await svcs.candidates.listLandings({
+      ownerId: w.ownerId,
+      projectId: w.projectId,
+      candidateId: p0.candidateId,
+    });
+    assert.deepEqual(ancestorRead.candidates.map((c) => c.id), [p0.candidateId]);
+    assert.equal(ancestorRead.latestInLineage?.id, p3Judging.id);
+    assert.equal(ancestorRead.latestInLineage?.state, 'CANCELLED');
+
+    const followedRead = await svcs.candidates.listLandings({
+      ownerId: w.ownerId,
+      projectId: w.projectId,
+      candidateId: p0.candidateId,
+      followLineage: true,
+    });
+    assert.deepEqual(followedRead.candidates.map((c) => c.id), [p3Judging.id]);
+    assert.equal(followedRead.latestInLineage?.id, p3Judging.id);
+
+    // Querying q0 resolves latestInLineage = q1Judging (active AWAITING_OWNER).
+    const qFollow = await svcs.candidates.listLandings({
+      ownerId: w.ownerId,
+      projectId: w.projectId,
+      candidateId: q0.candidateId,
+      followLineage: true,
+    });
+    assert.deepEqual(qFollow.candidates.map((c) => c.id), [q1Judging.id]);
+    assert.equal(qFollow.latestInLineage?.state, 'AWAITING_OWNER');
   });
 });

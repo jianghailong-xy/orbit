@@ -922,6 +922,7 @@ export class RunnerProjectsController {
     @Param('id', PublicIdPipe) id: string,
     @Query('candidateId', PublicIdPipe) candidateId?: string,
     @Query('state') state?: string,
+    @Query('followLineage') followLineage?: string,
   ) {
     if (!this.landingCandidates) {
       throw new HttpException('landing candidates are not available on this server', 503);
@@ -932,6 +933,7 @@ export class RunnerProjectsController {
       sessionId: sessionId?.trim(),
       candidateId,
       state: state?.trim() || undefined,
+      followLineage: followLineage === 'true' || followLineage === '1',
     });
   }
 

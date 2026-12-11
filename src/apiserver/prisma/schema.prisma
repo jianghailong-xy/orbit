@@ -5015,7 +5015,9 @@ model ProjectLandingCandidate {
   codebaseId         String    @map("codebase_id") @db.Uuid
   /// FK-free history reference to ProjectLanding (LANDING session container).
   landingId          String    @map("landing_id") @db.Uuid
-  /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique index WHERE state = 'LANDING'.
+  /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique indexes:
+  /// `project_landing_candidate_landing_serial_key` (WHERE state = 'LANDING', 2230) and
+  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274).
   serialKey          String    @map("serial_key")
   policyRevision     Int       @map("policy_revision")
   upstreamRef        String    @map("upstream_ref")

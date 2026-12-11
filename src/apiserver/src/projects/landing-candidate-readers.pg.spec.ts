@@ -53,7 +53,8 @@ import {
   readInFlightLandingJobs,
 } from './criterion-landing-reason';
 import {
-  IN_FLIGHT_CANDIDATE_STATES,
+  LIVE_CANDIDATE_STATES,
+  MOVING_CANDIDATE_STATES,
   isInFlightCandidateState,
 } from './in-flight-job-states';
 import { LandingCandidateService } from './landing-candidate.service';
@@ -61,6 +62,7 @@ import { ensureLandingSession } from './landing-session';
 import { readLandingTimeline, sectionTitle } from './landing-timeline';
 import { readLandingView } from './landing-view';
 import { ProjectOpenItemEscalationService } from './open-item-escalation.service';
+import { ProjectOpenItemService } from './project-open-item.service';
 import {
   readOwnerDecisionSignals,
   readOwnerDecisionsBySession,
@@ -319,8 +321,9 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
   // ── 1. in-flight-job-states.ts ────────────────────────────────────────────────────────────────
   assert.equal(isInFlightCandidateState('AWAITING_OWNER'), true);
   assert.equal(isInFlightCandidateState('LANDED'), false);
-  assert.ok(IN_FLIGHT_CANDIDATE_STATES.includes('PLANNING'));
-  assert.ok(IN_FLIGHT_CANDIDATE_STATES.includes('AWAITING_OWNER'));
+  assert.ok(LIVE_CANDIDATE_STATES.includes('PLANNING'));
+  assert.ok(LIVE_CANDIDATE_STATES.includes('AWAITING_OWNER'));
+  assert.equal((MOVING_CANDIDATE_STATES as readonly string[]).includes('AWAITING_OWNER'), false);
 
   // ── 2. criterion-landing-reason.ts ────────────────────────────────────────────────────────────
   const inFlightJobs = await readInFlightLandingJobs(db, projectId);
@@ -364,11 +367,20 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
 
   // ── 6. project-integration-line.ts ───────────────────────────────────────────────────────────
   const bindings = await readProjectListBindings(db, [projectId]);
-  assert.equal(bindings.get(projectId)?.integration?.activeJobCount, 1);
+  const listIntegration = bindings.get(projectId)?.integration;
+  assert.equal(listIntegration?.activeJobCount, 0, 'AWAITING_OWNER must count 0 active jobs so no spinner shows');
+  assert.equal(listIntegration?.inFlight, undefined, 'AWAITING_OWNER must not synthesize an inFlight spinner row');
+  assert.equal(listIntegration?.activeCandidate?.candidateId, candidateId);
+  assert.equal(listIntegration?.activeCandidate?.state, 'AWAITING_OWNER');
+  assert.equal(listIntegration?.activeCandidate?.taskCount, 1);
+  assert.equal(listIntegration?.activeCandidate?.quiet, false);
   const cbRow = await readProjectCodebase(db, projectId);
   const settingsView = projectIntegrationView(cbRow, 900, { id: projectId, title: 'Readers Project' });
   const integrationView = await readProjectIntegrationView(db, projectId, settingsView);
-  assert.equal(integrationView.integratingCount, 1);
+  assert.equal(integrationView.integratingCount, 0, 'AWAITING_OWNER counts 0 integrating jobs');
+  assert.equal(integrationView.inFlight, null);
+  assert.equal(integrationView.activeCandidate?.candidateId, candidateId);
+  assert.equal(integrationView.activeCandidate?.state, 'AWAITING_OWNER');
 
   // ── 7. project-panorama.ts (landing_candidate CTE unshadowed + integrating count) ────────────
   const panorama = await readProjectPanorama(db, ownerId, projectId);
@@ -387,14 +399,14 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
   const listRollups = await readProjectListRollups(db, ownerId, ProjectStatus.OPEN);
   const listRollup = listRollups.get(projectId);
   assert.ok(listRollup);
-  assert.equal(listRollup.activeLandingCandidates, 1);
+  assert.equal('activeLandingCandidates' in listRollup, false, 'unused activeLandingCandidates field removed');
   const bucketSum = Object.values(listRollup.buckets).reduce((a, b) => a + b, 0);
   assert.equal(bucketSum, listRollup.taskCount, 'bucket sum must remain equal to taskCount');
 
   const sidebarRollups = await readProjectSidebarRollups(db, ownerId);
   const sidebarRollup = sidebarRollups.get(projectId);
   assert.ok(sidebarRollup);
-  assert.equal(sidebarRollup.activeLandingCandidates, 1);
+  assert.equal('activeLandingCandidates' in sidebarRollup, false, 'unused activeLandingCandidates field removed');
   assert.deepEqual(Object.keys(sidebarRollup.buckets), ['running']);
 
   // ── 10. project-looks-finished.ts ────────────────────────────────────────────────────────────
@@ -511,7 +523,7 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
   assert.equal(landingView.subject, 'CANDIDATE');
   assert.ok(landingView.candidate);
   assert.equal(landingView.candidate.id, candidateId);
-  assert.equal(landingView.candidate.quiet, true);
+  assert.equal(landingView.candidate.quiet, false, 'AWAITING_OWNER candidate does not report quiet');
   assert.equal(landingView.candidate.plan?.steps[0]?.quiet, true);
   assert.ok(landingView.generations.length >= 1);
 
@@ -593,4 +605,303 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
   const agent = await landings.listLandingsForAgent({ ownerId, projectId, sessionId: coordinatorSessionId });
   assert.deepEqual(agent.landingPolicy, expectedPolicy);
   assert.ok(agent.candidates.some((c) => c.id === candidateId));
+
+  // ── 18. project-open-item.service.ts (read-only AWAITING_OWNER parity + legacy dedupe) ──────
+  const legacyPromotionId = randomUUID();
+  const legacyPromoOpenItemId = randomUUID();
+  await prisma.projectPromotion.create({
+    data: {
+      id: legacyPromotionId,
+      projectId,
+      ownerId,
+      codebaseId,
+      sourceKind: 'PROJECT_BRANCH',
+      sourceRef: 'refs/heads/project/readers',
+      sourceSha: SHA('a'),
+      upstreamRef: 'refs/heads/main',
+      includedTaskIds: [taskId],
+      state: 'READY',
+    },
+  });
+  await prisma.projectOpenItem.create({
+    data: {
+      id: legacyPromoOpenItemId,
+      projectId,
+      ownerId,
+      kind: 'PROMOTION_APPROVAL',
+      dedupeKey: `promo-approval:${legacyPromotionId}`,
+      title: 'Stale legacy PROMOTION_APPROVAL',
+      promotionId: legacyPromotionId,
+      payload: {},
+      assignee: 'OWNER',
+      assigneeReason: 'DEFAULT',
+      waitingSince: new Date(),
+      assignedAt: new Date(),
+      state: 'OPEN',
+    },
+  });
+  const openItemsSvc = new ProjectOpenItemService(db, { receiveBlockedReasonFor: async () => null } as never);
+  const openItemsView = await openItemsSvc.list(ownerId, projectId);
+  assert.equal(openItemsView.awaitingLandingCandidate?.id, candidateId);
+  const promoNeedsYou = openItemsView.needsYou.filter((row) => row.kind === 'PROMOTION_APPROVAL');
+  assert.equal(promoNeedsYou.length, 1, 'stale legacy PROMOTION_APPROVAL filtered when awaitingLandingCandidate exists');
+  assert.equal(promoNeedsYou[0]!.itemId, candidateId);
+  assert.equal(promoNeedsYou[0]!.landingCandidateId, candidateId);
+  assert.equal(promoNeedsYou[0]!.promotionId, null);
+  assert.deepEqual(promoNeedsYou[0]!.actions, ['REVIEW']);
+  assert.equal(promoNeedsYou[0]!.title, 'Approve landing into main (1 task)');
+  const openItemCount = await prisma.projectOpenItem.count({
+    where: { projectId, id: candidateId },
+  });
+  assert.equal(openItemCount, 0, 'synthesized open item must not write fake DB rows');
+
+  const signalsWithLegacy = await readOwnerDecisionSignals(db as unknown as Prisma.TransactionClient, ownerId);
+  const coordSignal = signalsWithLegacy.find((s) => s.sessionId === coordinatorSessionId);
+  assert.equal(
+    coordSignal?.items?.filter((i) => i.kind === 'PROMOTION_APPROVAL').length,
+    1,
+    'owner-decision-signal must filter legacy PROMOTION_APPROVAL when AWAITING_OWNER candidate exists',
+  );
+  const attentionWithLegacy = await readProjectListAttention(db, ownerId, ProjectStatus.OPEN);
+  const promoAttn = attentionWithLegacy.get(projectId)?.ownerItems.filter((i) => i.kind === 'PROMOTION_APPROVAL');
+  assert.deepEqual(promoAttn?.map((i) => i.count), [1], 'project-list-attention must not double-count legacy PROMOTION_APPROVAL');
+});
+
+test('Agent-First Landing Phase 1: MOVING_CANDIDATE_STATES synthesize inFlight, report activeCandidate, and support state=active', {
+  skip,
+  concurrency: 1,
+  timeout: 300_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const prisma: PrismaClient = prismaClientFor(url);
+  const db = prisma as unknown as PrismaService;
+
+  t.after(async () => {
+    await prisma.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+
+  const ownerId = randomUUID();
+  await prisma.user.create({
+    data: { id: ownerId, email: `moving-${RUN}-${ownerId}@test.invalid`, name: 'Moving Owner', passwordHash: 'x' },
+  });
+  const runnerId = randomUUID();
+  await prisma.runner.create({
+    data: {
+      id: runnerId,
+      ownerId,
+      name: `moving-runner-${RUN}`,
+      tokenHash: createHash('sha256').update(`tok-${runnerId}`).digest('hex'),
+      status: RunnerStatus.ONLINE,
+      capabilities: ['integration-job/v1', 'integration-progress/v2'],
+      capabilitiesReportedAt: new Date(),
+      lastHeartbeatAt: new Date(),
+    },
+  });
+  const workspaceId = randomUUID();
+  await prisma.workspace.create({
+    data: {
+      id: workspaceId,
+      ownerId,
+      runnerId,
+      name: `moving-ws-${RUN}`,
+      workDir: `/tmp/moving-${RUN}`,
+      repoUrl: `https://github.com/acme/moving-${RUN}`,
+      enabled: true,
+    },
+  });
+  const projectId = randomUUID();
+  await prisma.project.create({
+    data: { id: projectId, ownerId, title: 'Moving Project', status: ProjectStatus.OPEN, coordinatorWorkspaceId: workspaceId },
+  });
+  const codebaseId = randomUUID();
+  const serialKey = `https://github.com/acme/moving-${RUN}#refs/heads/main`;
+  await prisma.projectCodebase.create({
+    data: {
+      id: codebaseId,
+      ownerId,
+      projectId,
+      canonicalRepoUrl: `https://github.com/acme/moving-${RUN}`,
+      rootCommitSha: SHA('a'),
+      upstreamRef: 'refs/heads/main',
+      integrationRef: 'refs/heads/main',
+      integrationRefSource: 'EXPLICIT',
+      deliveryMode: 'PLATFORM',
+      refAuthority: 'REMOTE',
+      slot: 'primary',
+    },
+  });
+
+  // 1. PLANNING candidate without any active job + live policySession -> liveness: 'LIVE', quiet: false
+  const policySessionId = randomUUID();
+  await prisma.session.create({
+    data: {
+      id: policySessionId,
+      ownerId,
+      creatorId: ownerId,
+      workspaceId,
+      assignedRunnerId: runnerId,
+      title: 'Policy Gate Live',
+      prompt: 'Plan',
+      provider: AgentProvider.CLAUDE,
+      engine: AgentProvider.CLAUDE,
+      model: 'claude-opus-5-5',
+      dispatchOrigin: SessionDispatchOrigin.USER,
+      openedBy: 'POLICY_GATE',
+      lastTurnAt: new Date(),
+    },
+  });
+  const planningCandidateId = randomUUID();
+  const planningLandingId = randomUUID();
+  const planningLandingSessionId = randomUUID();
+  await prisma.projectLanding.create({
+    data: {
+      id: planningLandingId,
+      ownerId,
+      projectId,
+      codebaseId,
+      subject: 'CANDIDATE',
+      episode: 1,
+      sessionId: planningLandingSessionId,
+    },
+  });
+  await ensureLandingSession(db, planningLandingId);
+  await prisma.projectLandingCandidate.create({
+    data: {
+      id: planningCandidateId,
+      ownerId,
+      projectId,
+      codebaseId,
+      landingId: planningLandingId,
+      serialKey,
+      policyRevision: 1,
+      upstreamRef: 'refs/heads/main',
+      sourceTaskIds: [randomUUID()],
+      sourceCommits: [],
+      state: 'PLANNING',
+      policySessionId,
+    },
+  });
+
+  let binding = (await readProjectListBindings(db, [projectId])).get(projectId)?.integration;
+  assert.equal(binding?.activeJobCount, 1);
+  assert.equal(binding?.inFlight?.state, 'RUNNING');
+  assert.equal(binding?.inFlight?.liveness, 'LIVE');
+  assert.equal(binding?.activeCandidate?.candidateId, planningCandidateId);
+  assert.equal(binding?.activeCandidate?.state, 'PLANNING');
+  assert.equal(binding?.activeCandidate?.quiet, false);
+
+  const cbRow = await readProjectCodebase(db, projectId);
+  const settingsView = projectIntegrationView(cbRow, 900, { id: projectId, title: 'Moving Project' });
+  let intView = await readProjectIntegrationView(db, projectId, settingsView);
+  assert.equal(intView.integratingCount, 1);
+  assert.equal(intView.inFlight?.liveness, 'LIVE');
+  assert.equal(intView.activeCandidate?.candidateId, planningCandidateId);
+
+  // Mark policySession ended -> immediate quiet: true & synthesized inFlight.liveness: 'LEASE_EXPIRED'
+  await prisma.session.update({
+    where: { id: policySessionId },
+    data: { finishedAt: new Date(), endReason: 'natural' },
+  });
+  binding = (await readProjectListBindings(db, [projectId])).get(projectId)?.integration;
+  assert.equal(binding?.activeCandidate?.quiet, true);
+  assert.equal(binding?.inFlight?.liveness, 'LEASE_EXPIRED');
+
+  // 2. Move to VERIFYING with AGENT_CHECK only + outputMovedAt === null & old startedAt -> stepProgress + quiet
+  const staleStartedAt = new Date(Date.now() - 25 * 60_000);
+  await prisma.projectLandingCandidate.update({
+    where: { id: planningCandidateId },
+    data: { state: 'VERIFYING' },
+  });
+  const plan = await prisma.projectLandingPlan.create({
+    data: {
+      candidateId: planningCandidateId,
+      ownerId,
+      candidateCommitSha: SHA('a'),
+      candidateTreeSha: SHA('b'),
+      riskLevel: 'MEDIUM',
+      rationale: 'Agent verification plan',
+      staticDiffFindings: [],
+      wikiSourcesUsed: [],
+      explicitlySkipped: [],
+      requiresOwnerNote: 'Review diff',
+    },
+  });
+  await prisma.projectLandingPlanStep.createMany({
+    data: [
+      {
+        planId: plan.id,
+        candidateId: planningCandidateId,
+        ownerId,
+        stageIndex: 0,
+        kind: 'SHELL',
+        name: 'unit-tests',
+        why: 'Fast gate',
+        spec: { command: 'npm test' },
+        status: 'PASSED',
+        finishedAt: staleStartedAt,
+      },
+      {
+        planId: plan.id,
+        candidateId: planningCandidateId,
+        ownerId,
+        stageIndex: 1,
+        kind: 'AGENT_CHECK',
+        name: 'semantic-review',
+        why: 'Review behavior',
+        spec: { verifierKind: 'DIFF_REVIEW', prompt: 'Review diff' },
+        status: 'RUNNING',
+        startedAt: staleStartedAt,
+        outputMovedAt: null,
+      },
+    ],
+  });
+
+  intView = await readProjectIntegrationView(db, projectId, settingsView);
+  assert.equal(intView.integratingCount, 1);
+  assert.deepEqual(intView.activeCandidate?.stepProgress, { completed: 1, total: 2 });
+  assert.equal(intView.activeCandidate?.quiet, true);
+  assert.ok((intView.activeCandidate?.quietSeconds ?? 0) >= 24 * 60);
+  assert.equal(intView.inFlight?.phase, 'VERIFY');
+  assert.equal(intView.inFlight?.liveness, 'LEASE_EXPIRED');
+
+  // 3. state=active query returns active candidates and excludes settled ones
+  const settledCandidateId = randomUUID();
+  const settledLandingId = randomUUID();
+  const settledLandingSessionId = randomUUID();
+  await prisma.projectLanding.create({
+    data: {
+      id: settledLandingId,
+      ownerId,
+      projectId,
+      codebaseId,
+      subject: 'CANDIDATE',
+      episode: 2,
+      sessionId: settledLandingSessionId,
+    },
+  });
+  await ensureLandingSession(db, settledLandingId);
+  await prisma.projectLandingCandidate.create({
+    data: {
+      id: settledCandidateId,
+      ownerId,
+      projectId,
+      codebaseId,
+      landingId: settledLandingId,
+      serialKey,
+      policyRevision: 1,
+      upstreamRef: 'refs/heads/main',
+      sourceTaskIds: [randomUUID()],
+      sourceCommits: [],
+      state: 'LANDED',
+      settledAt: new Date(),
+    },
+  });
+  const landings = new LandingCandidateService(db, {} as never, {} as never);
+  const activeOnly = await landings.listLandings({ ownerId, projectId, state: 'active' });
+  assert.deepEqual(activeOnly.candidates.map((c) => c.id), [planningCandidateId]);
 });
