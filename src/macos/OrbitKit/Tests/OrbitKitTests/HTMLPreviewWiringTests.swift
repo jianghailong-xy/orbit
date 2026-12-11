@@ -43,7 +43,7 @@ final class HTMLPreviewWiringTests: XCTestCase {
         XCTAssertTrue(markdown.contains("previewKind: textPreview?.kind ?? .plain"))
 
         let attachments = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AttachmentViews.swift")
-        XCTAssertTrue(attachments.contains("TextFilePreview(data: data, fileName: name, mime: attachment.mime)"))
+        XCTAssertTrue(attachments.contains("TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime)"))
         XCTAssertTrue(attachments.contains("previewKind: textPreview?.kind ?? .plain"))
 
         let selectable = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")

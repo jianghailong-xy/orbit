@@ -231,6 +231,29 @@ struct FilePreviewPanel: View {
                     FilePreviewTruncatedNote(totalBytes: decoded.totalBytes)
                 }
             }
+        case .image:
+            if bytes.count > FilePreviewLogic.imagePreviewBytes {
+                stateView {
+                    Text(FilePreviewLogic.pdfTooLargeNote(totalBytes: bytes.count))
+                        .font(.orbitSubtext)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                }
+            } else if let image = NSImage(data: bytes) {
+                ScrollView([.vertical, .horizontal]) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(20)
+                        .frame(maxWidth: max(0, bodyWidth - 2), alignment: .center)
+                }
+            } else {
+                stateView {
+                    Text(FilePreviewLogic.loadFailedMessage(name: file.name))
+                        .font(.orbitSubtext)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                }
+            }
         }
     }
 
@@ -260,7 +283,11 @@ struct FilePreviewPanel: View {
         let fetched: Data?
         switch file.source {
         case .attachment(let id):
-            fetched = await store.data(for: id)
+            if attempt == 0, let cached = store.cachedAttachmentData(for: id) {
+                fetched = cached
+            } else {
+                fetched = await store.data(for: id)
+            }
             if fetched == nil, store.expiry(id) != nil {
                 onClose()
                 return
