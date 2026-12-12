@@ -324,6 +324,71 @@ public enum DriveLogic {
         return .none
     }
 
+    /// The words a text preview shows: a whole JSON file laid out one value per line, indented two spaces, its keys in
+    /// their own order (a minified file is otherwise one line too wide to read); any other text, or JSON that doesn't
+    /// parse (one cut at the preview's limit), as it is written.
+    public static func previewText(name: String, data: Data) -> String {
+        let text = String(decoding: data, as: UTF8.self)
+        guard ext(name) == "json", (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)) != nil
+        else { return text }
+        return indentedJSON(text)
+    }
+
+    /// Re-lays valid JSON out: whitespace outside strings is dropped and newlines and indents put back; strings,
+    /// numbers and key order stay exactly as written. An empty object or array stays `{}` / `[]`.
+    static func indentedJSON(_ text: String) -> String {
+        let chars = Array(text.unicodeScalars)
+        var out = String.UnicodeScalarView()
+        var depth = 0
+        var inString = false
+        var escaped = false
+        func newline() {
+            out.append("\n")
+            for _ in 0..<(depth * 2) { out.append(" ") }
+        }
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            i += 1
+            if inString {
+                out.append(c)
+                if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { inString = false }
+                continue
+            }
+            switch c {
+            case " ", "\t", "\n", "\r":
+                continue
+            case "\"":
+                inString = true
+                out.append(c)
+            case "{", "[":
+                out.append(c)
+                var j = i
+                while j < chars.count, " \t\n\r".unicodeScalars.contains(chars[j]) { j += 1 }
+                if j < chars.count, chars[j] == (c == "{" ? "}" : "]") {
+                    out.append(chars[j])
+                    i = j + 1
+                } else {
+                    depth += 1
+                    newline()
+                }
+            case "}", "]":
+                depth -= 1
+                newline()
+                out.append(c)
+            case ",":
+                out.append(c)
+                newline()
+            case ":":
+                out.append(":")
+                out.append(" ")
+            default:
+                out.append(c)
+            }
+        }
+        return String(out)
+    }
+
     /// How many bytes a preview reads: all of a picture or PDF, the start of a text.
     public static func previewBytes(_ preview: Preview, size: Int) -> Int? {
         switch preview {

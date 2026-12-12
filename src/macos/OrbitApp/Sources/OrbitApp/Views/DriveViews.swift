@@ -1325,7 +1325,7 @@ private struct DrivePreviewBox: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
         case .text:
             ScrollView {
-                Text(String(decoding: data, as: UTF8.self))
+                Text(model.previewText(for: entry, data: data))
                     .font(.orbitMono)
                     .textSelection(.enabled)
                     .multilineTextAlignment(.leading)
