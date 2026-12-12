@@ -461,6 +461,8 @@ test('a DONE task’s landing through the heartbeat and result routes: every que
       assert.equal((await read(stack, w, first)).landTask?.blockingReason?.summary,
         `Waiting for runner ${w.runnerName}: it is offline`);
       await stack.db.workspace.update({ where: { id: w.workspaceId }, data: { runnerId: null } });
+      // The machine goes with it: its workspace_machine row is what a landing is placed on (5c64148962).
+      await reconcileMachineFromWorkspace(stack.db, w.workspaceId);
       assert.equal((await read(stack, w, first)).landTask?.blockingReason?.summary,
         'Waiting for a runner: the work’s workspace has no runner to land it');
       await stack.db.workspace.update({ where: { id: w.workspaceId }, data: { runnerId: w.runnerId } });
