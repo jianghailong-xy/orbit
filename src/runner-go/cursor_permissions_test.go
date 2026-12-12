@@ -1512,27 +1512,120 @@ func TestCursorPermissionBridge(t *testing.T) {
 		}
 	})
 	t.Run("auto-classifier", func(t *testing.T) {
+		t.Setenv("ORBIT_HOME", "/orbit-runner-home")
 		const work = "/srv/work"
+		const uploads = "/orbit-runner-home/runs/own-session/uploads"
+		const scratch = "/orbit-runner-home/runs/own-session/antigravity/antigravity-cli/brain/conv/scratch"
+		askFor := func(command string) dshPermissionAsk {
+			return dshPermissionAsk{Name: "bash", Input: map[string]interface{}{
+				"command": command, "sandbox_permissions": "danger-full-access", "justification": "probe",
+			}}
+		}
 		for command, routine := range map[string]bool{
-			"touch auto.txt":                    true,
-			"echo shell-ok > probe-shell.txt":   true,
-			"mkdir -p build && go test ./...":   true,
-			"git status --short":                true,
-			"git add -A && git commit -m 'wip'": true,
-			"git push origin main":              false,
-			"curl -X POST https://example.com":  false,
-			"npm install left-pad":              false,
-			"rm -rf build":                      false,
-			"cat /etc/passwd":                   false,
-			"cat ~/.ssh/id_rsa":                 false,
-			"python3 -c 'print(1)'":             false,
-			"docker run --rm alpine true":       false,
-			"sudo true":                         false,
-			"cp out.txt ../elsewhere.txt":       false,
+			"echo ok # '\ncp ./sample /outside-workspace/report.txt # '": false,
+			"echo foo#bar": true,
+			"grep --color 'root' '/outside-workspace/report.txt'":  false,
+			"grep --colour 'root' '/outside-workspace/report.txt'": false,
+			"grep --color 'root' src/main.go":                      true,
+			"rg --color never 'foo' src/":                          true,
+			"cat .$'\\x2e\\x2fsample.txt'":                         false,
+			"cat $'/outside-workspace/report.txt'":                 false,
+			"cat $\"src/main.go\"":                                 false,
+			"echo \"literal $' text\"":                             true,
+
+			"cp {./a,/etc/evil}":            false,
+			"cat {,/etc/passwd}":            false,
+			"cat {../secret,a}":             false,
+			"cat /etc/{passwd,shadow}":      false,
+			"cat a/../../{secret,x}":        false,
+			"cat {.,..}/secret":             false,
+			`git log --format='{"h":"%h"}'`: true,
+			"rg -n 'foo{1,3}'":              true,
+
+			"touch auto.txt":                                                      true,
+			"echo shell-ok > probe-shell.txt":                                     true,
+			"mkdir -p build && go test ./...":                                     true,
+			"git status --short":                                                  true,
+			"git add -A && git commit -m 'wip'":                                   true,
+			"(cd src/web && npx vitest run src/App.test.tsx)":                     true,
+			"(cd src/shared && npm test)":                                         true,
+			"git show origin/main:src/runner-go/dsh_permissions.go":               true,
+			"git log --oneline -n 5":                                              true,
+			"git diff -C":                                                         true,
+			"git rev-parse --git-dir":                                             true,
+			"git add src/a.ts && git commit -m 's' -m 'GET /api/projects/:id'":    true,
+			`git grep -n -C 12 "<LandingLink\|/landings" origin/main -- src/web/`: true,
+			"'/orbit-runner-home/bin/orbit' task list --json":                     true,
+			"git push origin main":                                                false,
+			"curl -X POST https://example.com":                                    false,
+			"npm install left-pad":                                                false,
+			"rm -rf build":                                                        false,
+			"cat /etc/passwd":                                                     false,
+			"cat ~/.ssh/id_rsa":                                                   false,
+			"python3 -c 'print(1)'":                                               false,
+			"node -e 'console.log(1)'":                                            false,
+			"docker run --rm alpine true":                                         false,
+			"sudo true":                                                           false,
+			"ssh host ls":                                                         false,
+			"cp out.txt ../elsewhere.txt":                                         false,
+			"(cd /etc && cat passwd)":                                             false,
+			"(cd ../.. && ls)":                                                    false,
+			"(cd .. && ls)":                                                       false,
+			"(cd src/web && git push)":                                            false,
+			"(cd src/web && git fetch origin)":                                    false,
+			"(cd src/web && git pull)":                                            false,
+			"(cd src/web && git reset --hard HEAD)":                               false,
+			"(cd src/web && git clean -fd)":                                       false,
+			"(cd src/web && git worktree add ../wt)":                              false,
+			"(cd src/web && docker build .)":                                      false,
+			"(cd src/web && podman run alpine true)":                              false,
+			"(cd src/web && curl https://example.com)":                            false,
+			"LD_PRELOAD=./evil.so ls":                                             false,
+			"(cd src/web && LD_PRELOAD=./evil.so npm test)":                       false,
+			"echo x > /etc/motd":                                                  false,
+			"cat ~/.orbit/runs/other-session/bg.token":                            false,
+			"cat /orbit-runner-home/runs/other-session/meta.json":                 false,
 		} {
 			if got := cursorAutoAllows(command, work, false); got != routine {
 				t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, routine)
 			}
+			if dshGot := dshAutoRoutineEscalation(askFor(command), work); dshGot != routine {
+				t.Errorf("dshAutoRoutineEscalation(%q) = %v, want %v (parity mismatch)", command, dshGot, routine)
+			}
+		}
+		for _, tc := range []struct {
+			name, command string
+			want          bool
+		}{
+			{
+				name:    "writes to session uploads extraRoot",
+				command: "cp out.txt " + uploads + "/report.txt",
+				want:    true,
+			},
+			{
+				name:    "orbit cli reading scratch extraRoot",
+				command: `'/orbit-runner-home/bin/orbit' task create-batch --tasks "$(cat ` + scratch + `/tasks.json)"`,
+				want:    true,
+			},
+			{
+				name:    "sibling bg.token in own session dir stays carded",
+				command: "cat /orbit-runner-home/runs/own-session/bg.token",
+				want:    false,
+			},
+			{
+				name:    "other session runs path stays carded",
+				command: "cat /orbit-runner-home/runs/other-session/uploads/out.txt",
+				want:    false,
+			},
+		} {
+			got := cursorAutoAllows(tc.command, work, false, uploads, scratch)
+			dshGot := dshAutoRoutineEscalation(askFor(tc.command), work, uploads, scratch)
+			if got != tc.want || dshGot != tc.want {
+				t.Errorf("%s: cursorAutoAllows=%v, dshAutoRoutineEscalation=%v, want %v", tc.name, got, dshGot, tc.want)
+			}
+		}
+		if cursorAutoAllows("cp out.txt "+uploads+"/report.txt", work, false) {
+			t.Error("cursorAutoAllows allowed uploads path without extraRoots")
 		}
 		if cursorAutoAllows("touch x", "relative/work", false) || cursorAutoAllows("   ", work, false) {
 			t.Error("Auto allowed a command it cannot place")
@@ -2078,6 +2171,15 @@ func TestCursorAgentInstructions(t *testing.T) {
 			t.Fatalf("prompts = %q", texts)
 		}
 	})
+}
+
+func TestCursorWorkspaceConfinement(t *testing.T) {
+	t.Setenv("ORBIT_HOME", "/orbit-runner-home")
+	for command, want := range workspaceConfinementCases {
+		if got := cursorAutoAllows(command, "/srv/work", false); got != want {
+			t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, want)
+		}
+	}
 }
 
 // TestCursorAutoSandboxInline covers the sandbox switch independently of host sandbox availability.

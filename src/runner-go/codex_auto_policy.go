@@ -212,8 +212,34 @@ func codexAutoCommandNeedsApproval(command string, tempRoots []string) bool {
 	return codexAutoCommandNeedsApprovalWithInline(command, tempRoots, false)
 }
 
+var codexEnvAssignPattern = regexp.MustCompile("(?:^|[\\s;|&({'\"`])([A-Za-z_][A-Za-z0-9_]*)\\+?=")
+
+func codexHasDangerousEnvOverride(command string) bool {
+	for _, match := range codexEnvAssignPattern.FindAllStringSubmatch(command, -1) {
+		name := match[1]
+		if name == "ENV" {
+			return true
+		}
+		upper := strings.ToUpper(name)
+		if strings.HasPrefix(upper, "LD_") || strings.HasPrefix(upper, "DYLD_") {
+			return true
+		}
+		switch upper {
+		case "BASH_ENV", "ZDOTDIR", "NODE_OPTIONS", "PYTHONSTARTUP", "PYTHONPATH",
+			"RUBYOPT", "PERL5OPT", "GIT_SSH_COMMAND", "GIT_SSH", "GIT_EXEC_PATH",
+			"GIT_EXTERNAL_DIFF", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_CONFIG_PARAMETERS",
+			"GIT_CONFIG_COUNT":
+			return true
+		}
+	}
+	return false
+}
+
 // Inline code is only exempted when the caller enforces a command sandbox.
 func codexAutoCommandNeedsApprovalWithInline(command string, tempRoots []string, allowInline bool) bool {
+	if codexHasDangerousEnvOverride(command) {
+		return true
+	}
 	lower := strings.ToLower(command)
 	if !allowInline {
 		for _, phrase := range []string{"python -c", "python3 -c", "node -e", "perl -e", "ruby -e"} {
@@ -581,6 +607,7 @@ func codexAutoCommandTargetsOutsideRoots(command, cwd string, roots []string) bo
 		tokens, _ := codexShellWordsUntilOperator(command[suffixStart:])
 		gitDir := cwd
 		var paths []string
+		unknownGlobalOption := false
 		for i := 0; i < len(tokens); i++ {
 			token := tokens[i]
 			// Git's `--` ends its option list; a later `-C` is an argument, not a
@@ -589,29 +616,47 @@ func codexAutoCommandTargetsOutsideRoots(command, cwd string, roots []string) bo
 				break
 			}
 			path, needsNext, matched := codexGitPathOption(token)
-			if !matched {
+			if matched {
+				if needsNext {
+					if i+1 >= len(tokens) {
+						// There is no path to prove safe, so a malformed selector must not
+						// silently become an automatic approval.
+						return true
+					}
+					i++
+					path = tokens[i]
+				}
+				if !codexGitPathChangesDirectory(token) {
+					// Relative --git-dir/--work-tree values use the cwd after all -C
+					// options, regardless of where those options appeared.
+					paths = append(paths, path)
+					continue
+				}
+				resolved, ok := codexResolvePathFrom(path, gitDir)
+				if !ok || !codexPathWithinRoots(resolved, roots) {
+					return true
+				}
+				gitDir = resolved
 				continue
 			}
-			if needsNext {
+			if !strings.HasPrefix(token, "-") {
+				// Reached the Git subcommand (e.g. `show`, `diff`, `grep`), unless an
+				// unrecognized global option may have taken this token as its value.
+				if !unknownGlobalOption {
+					break
+				}
+				continue
+			}
+			switch {
+			case codexGitTakesValueGlobalOption(token):
 				if i+1 >= len(tokens) {
-					// There is no path to prove safe, so a malformed selector must not
-					// silently become an automatic approval.
 					return true
 				}
 				i++
-				path = tokens[i]
+			case (strings.HasPrefix(token, "-c") && len(token) > 2) || strings.Contains(token, "=") || codexGitBooleanGlobalOption(token):
+			default:
+				unknownGlobalOption = true
 			}
-			if !codexGitPathChangesDirectory(token) {
-				// Relative --git-dir/--work-tree values use the cwd after all -C
-				// options, regardless of where those options appeared.
-				paths = append(paths, path)
-				continue
-			}
-			resolved, ok := codexResolvePathFrom(path, gitDir)
-			if !ok || !codexPathWithinRoots(resolved, roots) {
-				return true
-			}
-			gitDir = resolved
 		}
 		for _, path := range paths {
 			if !codexPathWithinRootsFrom(path, gitDir, roots) {
@@ -619,6 +664,21 @@ func codexAutoCommandTargetsOutsideRoots(command, cwd string, roots []string) bo
 			}
 		}
 		search = at + len("git")
+	}
+	return false
+}
+
+func codexGitTakesValueGlobalOption(token string) bool {
+	return token == "-c" || token == "--namespace" || token == "--attr-source" || token == "--config-env"
+}
+
+func codexGitBooleanGlobalOption(token string) bool {
+	switch token {
+	case "-p", "-P", "--paginate", "--no-pager", "--bare", "--no-replace-objects",
+		"--no-lazy-fetch", "--no-optional-locks", "--no-advice",
+		"--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs",
+		"-v", "--version", "-h", "--help":
+		return true
 	}
 	return false
 }
@@ -697,7 +757,7 @@ func codexShellWordsUntilOperator(command string) ([]string, string) {
 			}
 		case ' ', '\t', '\r':
 			flush()
-		case ';', '&', '|', '\n':
+		case ';', '&', '|', '\n', ')':
 			flush()
 			return words, command[i+1:]
 		default:

@@ -3959,7 +3959,9 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 		{
 			"name": "bg_run",
 			"description": "Run a command in the background, hosted by the Orbit runner rather than by this" +
-				" coding-engine process. Use this instead of Bash with run_in_background: a shell started that" +
+				" coding-engine process. A command that finishes in seconds — a quick read, a single check, a" +
+				" version probe — belongs in the shell tool, not a background job. Use this instead of Bash with" +
+				" run_in_background: a shell started that" +
 				" way is a child of the engine, so recycling the engine (idle TTL, memory pressure) kills it" +
 				" mid-build. A job started here ends only when it exits, when the session ends, or when you" +
 				" kill it. A merge of this session neither waits for it nor stops it: a merge lands only what" +
@@ -3973,7 +3975,9 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				" accepts a message mid-turn; new output and silence always wait for your next turn. Whether a job" +
 				" may start follows this session's permission mode: Plan and Don't Ask refuse it, Default and Accept" +
 				" Edits show the owner a card first, in which case this may answer that the job is waiting for them" +
-				" (status waiting_for_owner), and Auto and Bypass start it.",
+				" (status waiting_for_owner), Bypass starts it, and Auto starts it — except on DeepSeek Harness," +
+				" Cursor, Grok and Antigravity, where Auto starts a routine command and puts anything else to the" +
+				" owner on a card.",
 			"inputSchema": obj(map[string]interface{}{
 				"command": map[string]interface{}{
 					"type":        "string",
