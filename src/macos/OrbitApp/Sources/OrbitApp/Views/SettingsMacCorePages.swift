@@ -1010,6 +1010,7 @@ struct SettingsMacAccessTokensPage: View {
             // The web's tabs sit 27 under its two-line head line, where its other pages' first section sits 28 under
             // theirs (parity run 48770795377: +1 at 1600, where the line is one, and +2 at 1100).
             .padding(.top, -1)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
         }
         .task { await model.accessTokens?.load() }
     }
@@ -1068,7 +1069,6 @@ struct SettingsMacAccessTokensPage: View {
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
     }
 
     /// One column's width: the share of the table the web's auto layout gives it (`columns`), inside its 1 pt frame.
