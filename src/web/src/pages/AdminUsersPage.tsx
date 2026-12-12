@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { MoreOutlined, SearchOutlined } from '@ant-design/icons';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { WikiPlanSupportBuildResult, WikiSupportSpace, WikiSupportSpaces } from '@orbit/shared';
 import { api, fetchUserAvatarDataUrl, listUserAccessTokens, revokeUserAccessToken, startImpersonation, type AccessToken } from '../api';
 import { AccessTokenTable } from '../components/AccessTokenTable';
@@ -23,6 +23,7 @@ import { fullDate } from '../lib/accessTokens';
 import { formatBinarySize } from '../lib/drive';
 import { attemptTime, emailSettingsQuery } from './AdminEmailPage';
 import { authMethodsQuery } from '../lib/googleLink';
+import { serverCapabilitiesQuery } from '../lib/managedRunner';
 import { meQuery, type SignInMethods } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
@@ -96,6 +97,14 @@ export const START_VIEWING = 'Start viewing';
 /** An account's Drive quota set by an administrator (docs/mocks/drive-account-quota): the menu's entry, and what saving says. */
 export const DRIVE_QUOTA = 'Drive quota…';
 export const DRIVE_QUOTA_UPDATED = 'Drive quota updated';
+/** An account's Cloud Runner size set by an administrator (/admin/users/:id/cloud-runner-size): the menu's entry, and what saving says. */
+export const CLOUD_RUNNER_SIZE = 'Cloud Runner size…';
+export const CLOUD_RUNNER_SIZE_SAVED = 'Cloud Runner size saved';
+export const CLOUD_RUNNER_SIZE_RESET = 'Cloud Runner back to the default size';
+export const RESET_TO_DEFAULT = 'Reset to default';
+/** What any change of size does to the runner, said before it is saved. */
+export const CLOUD_RUNNER_RESTART_NOTE =
+  'A new size restarts this account’s Cloud Runner once its running sessions finish. No running turn is stopped.';
 /** A row's menu of every other action, named for the account it acts on. */
 export const MORE_ACTIONS = 'More actions';
 /**
@@ -273,6 +282,8 @@ export function AdminUsersPage() {
   const meId = useQuery(meQuery()).data?.id;
   // A welcome email can be sent again only while this deployment's outgoing email is on.
   const emailOn = useQuery(emailSettingsQuery()).data?.on === true;
+  // A Cloud Runner size is offered only while this server runs Cloud Runners.
+  const cloudRunnersOn = useQuery(serverCapabilitiesQuery()).data?.managedRunners?.enabled === true;
   // On a phone a row keeps only its menu, which then starts with the row's own action.
   const phone = useMediaQuery(PHONE_QUERY);
 
@@ -284,6 +295,7 @@ export function AdminUsersPage() {
   const [tokensOf, setTokensOf] = useState<AdminUser | null>(null);
   const [wikiOf, setWikiOf] = useState<AdminUser | null>(null);
   const [quotaOf, setQuotaOf] = useState<AdminUser | null>(null);
+  const [runnerSizeOf, setRunnerSizeOf] = useState<AdminUser | null>(null);
   const [viewAs, setViewAs] = useState<AdminUser | null>(null);
   const [reason, setReason] = useState('');
   const [confirm, confirmation] = useConfirm();
@@ -478,6 +490,7 @@ export function AdminUsersPage() {
       { key: 'reset', label: RESET_PASSWORD, onSelect: () => void askReset(u) },
       { key: 'tokens', label: 'Access tokens', onSelect: () => setTokensOf(u) },
       ...(u.driveQuota ? [{ key: 'drive-quota', label: DRIVE_QUOTA, onSelect: () => setQuotaOf(u) }] : []),
+      ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: CLOUD_RUNNER_SIZE, onSelect: () => setRunnerSizeOf(u) }] : []),
       { key: 'wiki', label: UPDATE_WIKI_DOCS, onSelect: () => setWikiOf(u) },
       { key: 'feishu', label: REMOVE_FEISHU_APP, onSelect: () => askRemoveFeishu(u) },
       ...(u.signInMethods?.google ? [{ key: 'unlink', label: UNLINK_GOOGLE, onSelect: () => askUnlink(u) }] : []),
@@ -701,6 +714,7 @@ export function AdminUsersPage() {
       </Dialog>
       {wikiOf && <UserWikiDocs key={wikiOf.id} user={wikiOf} onClose={() => setWikiOf(null)} />}
       {quotaOf && <DriveQuotaDialog key={quotaOf.id} user={quotaOf} onClose={() => setQuotaOf(null)} />}
+      {runnerSizeOf && <CloudRunnerSizeDialog key={runnerSizeOf.id} user={runnerSizeOf} onClose={() => setRunnerSizeOf(null)} />}
     </div>
   );
 }
@@ -793,6 +807,131 @@ function DriveQuotaDialog({ user, onClose }: { user: AdminUser; onClose: () => v
             {nameOf(user)} already keeps {formatBinarySize(used)}. Nothing is deleted; new Drive writes are refused until
             they are under {formatBinarySize(limit)}.
           </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/** CPU in millicores and memory in MiB, as `GET|PUT|DELETE /admin/users/:id/cloud-runner-size` answers them. */
+interface RunnerSizeAmounts {
+  cpuMillis: number;
+  memoryMiB: number;
+}
+/** An account's Cloud Runner size: its own (null: the server profile's default), and the bounds a new one is held to. */
+interface CloudRunnerSize {
+  userId: string;
+  hasCloudRunner: boolean;
+  size: (RunnerSizeAmounts & { sizeSetBy: string; sizeSetAt: string }) | null;
+  default: RunnerSizeAmounts;
+  minimum: RunnerSizeAmounts;
+  maximum: RunnerSizeAmounts;
+}
+
+const cloudRunnerSizeQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ['admin', 'users', userId, 'cloud-runner-size'] as const,
+    queryFn: () => api<CloudRunnerSize>(`/admin/users/${userId}/cloud-runner-size`),
+  });
+
+/** "4 cores / 8 GiB", "0.5 cores / 1536 MiB": a size as the server's refusals say it. */
+export function runnerSizeText({ cpuMillis, memoryMiB }: RunnerSizeAmounts): string {
+  const cores = cpuMillis / 1000;
+  return `${cores} ${cores === 1 ? 'core' : 'cores'} / ${memoryMiB % 1024 === 0 ? `${memoryMiB / 1024} GiB` : `${memoryMiB} MiB`}`;
+}
+
+/**
+ * An account's Cloud Runner size set by an administrator (/admin/users/:id/cloud-runner-size): its own CPU in cores and
+ * memory in GiB, or the server profile's default. The server checks a size against its bounds and its refusal is shown
+ * here as it says it. Any change restarts the runner once its running sessions finish, which the dialog says first.
+ */
+function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const message = useToast();
+  const qc = useQueryClient();
+  const read = useQuery(cloudRunnerSizeQuery(user.id));
+  const own = read.data?.size ?? null;
+  // undefined: untouched, the field shows the account's own size.
+  const [cpuDraft, setCpu] = useState<number | null | undefined>(undefined);
+  const [memoryDraft, setMemory] = useState<number | null | undefined>(undefined);
+  const cpu = cpuDraft === undefined ? (own ? own.cpuMillis / 1000 : null) : cpuDraft;
+  const memory = memoryDraft === undefined ? (own ? own.memoryMiB / 1024 : null) : memoryDraft;
+  const write = useMutation({
+    mutationFn: (size: { cpu: string; memory: string } | null) =>
+      api<CloudRunnerSize>(`/admin/users/${user.id}/cloud-runner-size`, size ? { method: 'PUT', body: size } : { method: 'DELETE' }),
+    onSuccess: (saved) => {
+      qc.setQueryData(cloudRunnerSizeQuery(user.id).queryKey, saved);
+      message.success(saved.size ? CLOUD_RUNNER_SIZE_SAVED : CLOUD_RUNNER_SIZE_RESET, user.email);
+      onClose();
+    },
+  });
+  const changed = own ? cpu !== own.cpuMillis / 1000 || memory !== own.memoryMiB / 1024 : cpu !== null || memory !== null;
+  const canSave = read.data?.hasCloudRunner === true && cpu !== null && memory !== null && changed;
+  const save = () => {
+    if (canSave) write.mutate({ cpu: String(cpu), memory: `${memory}Gi` });
+  };
+  return (
+    <Dialog
+      className="admin-user-dialog"
+      title="Cloud Runner size"
+      open
+      onClose={onClose}
+      footer={
+        <>
+          {own && (
+            <Button disabled={write.isPending} onClick={() => write.mutate(null)}>
+              {RESET_TO_DEFAULT}
+            </Button>
+          )}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!canSave} loading={write.isPending && write.variables !== null} onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="admin-user-form admin-drive-quota">
+        <div className="admin-drive-quota-who">
+          {nameOf(user)} · {user.email}
+        </div>
+        {read.isPending ? (
+          <Spinner />
+        ) : read.isError ? (
+          <p className="admin-signin-error" role="alert">
+            Couldn’t load the Cloud Runner size: {read.error.message}
+          </p>
+        ) : (
+          <>
+            <div className="admin-drive-quota-use">
+              {read.data.size ? (
+                <>Current size: <strong>{runnerSizeText(read.data.size)}</strong>, set by an administrator.</>
+              ) : (
+                <>Current size: <strong>Default ({runnerSizeText(read.data.default)})</strong>, the server’s profile.</>
+              )}
+            </div>
+            {read.data.hasCloudRunner ? (
+              <>
+                <div className="admin-runner-size-fields">
+                  <NumberInput aria-label="CPU (cores)" value={cpu} min={0} placeholder={String(read.data.default.cpuMillis / 1000)} onValueChange={setCpu} style={{ width: 120 }} />
+                  <span className="admin-signin-hint">cores</span>
+                  <NumberInput aria-label="Memory (GiB)" value={memory} min={0} placeholder={String(read.data.default.memoryMiB / 1024)} onValueChange={setMemory} style={{ width: 120 }} />
+                  <span className="admin-signin-hint">GiB</span>
+                </div>
+                <span className="admin-signin-hint">
+                  From {runnerSizeText(read.data.minimum)} to {runnerSizeText(read.data.maximum)}.
+                </span>
+                {write.isError && (
+                  <p className="admin-signin-error" role="alert">
+                    {write.error.message}
+                  </p>
+                )}
+                <div className="admin-drive-quota-warning">{CLOUD_RUNNER_RESTART_NOTE}</div>
+              </>
+            ) : (
+              <div className="admin-drive-quota-warning">
+                This account has no Cloud Runner yet. It gets one when it first uses Orbit Cloud, and its size can be set then.
+              </div>
+            )}
+          </>
         )}
       </div>
     </Dialog>
