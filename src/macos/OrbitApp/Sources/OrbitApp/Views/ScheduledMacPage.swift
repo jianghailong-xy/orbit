@@ -212,7 +212,9 @@ struct ScheduledMacPage: View {
             }
             Spacer()
         }
-        .padding(.top, 20).padding(.bottom, 6)
+        // The web's 20 over its group sits under a 28pt tools row; the Mac's chips make that row 7 shorter, so the
+        // heading takes the 7 here and lands on the web's line.
+        .padding(.top, 27).padding(.bottom, 6)
         .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
     }
 
@@ -234,7 +236,9 @@ struct ScheduledMacPage: View {
         return Button(action: row.open) {
             HStack(alignment: .top, spacing: 10) {
                 ScheduleCircleGlyph(view: row.circle, size: 18).padding(.top, 1)
-                VStack(alignment: .leading, spacing: 2) {
+                // The web's row (`.sched-row`): a 21pt title line, 1 under it the 18pt line, 9 over and 9 under, and
+                // the rule: 59pt from row to row.
+                VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(row.title)
                             .font(.orbitControl)
@@ -260,6 +264,7 @@ struct ScheduledMacPage: View {
                                 .fixedSize()
                         }
                     }
+                    .frame(minHeight: 21)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         if row.repeats { Text("↻").accessibilityHidden(true) }
                         Text(row.line).truncationMode(.tail)
@@ -267,6 +272,7 @@ struct ScheduledMacPage: View {
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .frame(minHeight: 18)
                     // The planned end on its own line, so the 400 pt column never cuts it off.
                     if let end = row.end {
                         Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
@@ -274,7 +280,7 @@ struct ScheduledMacPage: View {
                     if let last = row.last { ScheduleLastRunText(line: last) }
                 }
             }
-            .padding(.vertical, 7).padding(.horizontal, 8)
+            .padding(.top, 9).padding(.bottom, 10).padding(.horizontal, 8)
             .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(alignment: .bottom) {
