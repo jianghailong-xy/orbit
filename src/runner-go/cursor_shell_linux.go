@@ -128,3 +128,38 @@ func cursorShellParent(pid int) int {
 	parent, _ := strconv.Atoi(fields[1])
 	return parent
 }
+
+// autoDirectPeer authenticates a direct Auto bash helper (internal-auto-bash):
+// same UID, exact pinned engine process generation as direct parent, helper
+// binary verified via /proc/<pid>/exe, and argv verified via /proc/<pid>/cmdline.
+func autoDirectPeer(conn net.Conn, b *autoGrantBroker) (string, string, string, bool) {
+	peer, err := hostdPeerCredential(conn)
+	if err != nil || int(peer.UID) != os.Getuid() {
+		return "", "", "", false
+	}
+	pid := int(peer.PID)
+	if b.cliPID <= 0 || b.cliStart == "" || cursorShellParent(pid) != b.cliPID || cursorShellStartIdentity(b.cliPID) != b.cliStart {
+		return "", "", "", false
+	}
+	path := filepath.Join("/proc", strconv.Itoa(pid))
+	start := cursorShellStartIdentity(pid)
+	actual, err := os.Stat(path + "/exe")
+	if err != nil {
+		return "", "", "", false
+	}
+	want, err := os.Stat(b.helper)
+	if err != nil || !os.SameFile(actual, want) {
+		return "", "", "", false
+	}
+	line, err := os.ReadFile(path + "/cmdline")
+	if err != nil {
+		return "", "", "", false
+	}
+	args := strings.Split(strings.TrimSuffix(string(line), "\x00"), "\x00")
+	cwd, err := os.Readlink(path + "/cwd")
+	if err != nil || !autoDirectArgs(args, b.configPath) || start == "" ||
+		start != cursorShellStartIdentity(pid) || cursorShellParent(pid) != b.cliPID || cursorShellStartIdentity(b.cliPID) != b.cliStart {
+		return "", "", "", false
+	}
+	return cwd, args[3], args[4], true
+}

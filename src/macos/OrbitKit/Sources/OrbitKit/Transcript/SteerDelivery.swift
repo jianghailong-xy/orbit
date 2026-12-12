@@ -125,9 +125,10 @@ public enum SteerDelivery {
     /// old. The twin of `runtimeTakesMidTurnSteer` in shared/src/providerTransport.ts: claude always,
     /// codex on a runner that declared `turn/steer`, antigravity on a runner that declared `agy acp`
     /// steering, kimi on a runner that declared `kimi server` steering, dsh on a runner that declared
-    /// DeepSeek Harness steering; OpenCode, Cursor and Grok Build never, a message sent there mid-turn queues.
+    /// DeepSeek Harness steering, pi on a runner that declared `pi --mode rpc` steering; OpenCode,
+    /// Cursor and Grok Build never, a message sent there mid-turn queues.
     public static func runtimeTakesMidTurnSteer(_ runtime: String) -> Bool {
-        runtime == "claude" || runtime == "codex" || runtime == "antigravity" || runtime == "kimi" || runtime == "dsh"
+        ProviderTransport.runtimeTakesMidTurnSteer(runtime)
     }
 
     /// Whether to offer taking a steer back: its runner said the engine can drop it unread

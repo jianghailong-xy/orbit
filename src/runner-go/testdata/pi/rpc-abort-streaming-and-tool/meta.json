@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_d231ca3536d8",
+  "stdinLines": 4,
+  "stdoutLines": 38,
+  "description": "abort during stalled SSE streaming (stopReason: aborted, agent_settled.aborted: true) and abort during running bash sleep 30 (child process killed, Command aborted tool_execution_end)."
+}

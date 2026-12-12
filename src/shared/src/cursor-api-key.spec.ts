@@ -65,14 +65,14 @@ describe('P2 a Cursor API key in the shared tables', () => {
     // Cursor CLI runs a Cursor key and its own sign-in; no other key runs on it, and they keep their engines.
     expect(credentialEngines({ kind: 'login', engine: 'cursor' })).toEqual([AgentProvider.CURSOR]);
     for (const [credential, engines] of [
-      [key('claude', 'glm', 'https://api.z.ai/api/anthropic'), ['claude', 'opencode']],
-      [key('claude', 'deepseek', 'https://api.deepseek.com/anthropic'), ['claude', 'opencode', 'dsh']],
-      [key('dsh', 'deepseek-harness', 'https://api.deepseek.com/anthropic'), ['dsh', 'claude', 'opencode']],
+      [key('claude', 'glm', 'https://api.z.ai/api/anthropic'), ['claude', 'opencode', 'pi']],
+      [key('claude', 'deepseek', 'https://api.deepseek.com/anthropic'), ['claude', 'opencode', 'dsh', 'pi']],
+      [key('dsh', 'deepseek-harness', 'https://api.deepseek.com/anthropic'), ['dsh', 'claude', 'opencode', 'pi']],
       [key('claude', 'anthropic', 'https://api.anthropic.com', true), ['claude']],
-      [key('codex', 'openai', 'https://api.openai.com/v1'), ['codex', 'opencode']],
-      [key('kimi', 'moonshot', 'https://api.moonshot.ai/v1'), ['kimi', 'opencode']],
-      [key('antigravity', 'gemini', 'https://generativelanguage.googleapis.com'), ['antigravity', 'opencode']],
-      [key('claude', 'cursor-api', 'https://api2.cursor.sh'), ['claude', 'opencode']],
+      [key('codex', 'openai', 'https://api.openai.com/v1'), ['codex', 'opencode', 'pi']],
+      [key('kimi', 'moonshot', 'https://api.moonshot.ai/v1'), ['kimi', 'opencode', 'pi']],
+      [key('antigravity', 'gemini', 'https://generativelanguage.googleapis.com'), ['antigravity', 'opencode', 'pi']],
+      [key('claude', 'cursor-api', 'https://api2.cursor.sh'), ['claude', 'opencode', 'pi']],
       [key('opencode', null, 'https://x.example'), []],
     ] as const) {
       expect(credentialEngines(credential)).toEqual(engines);

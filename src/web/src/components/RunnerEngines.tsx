@@ -144,21 +144,21 @@ import type { Runner } from './TasksSidePanel';
 import { useMachineName } from '../lib/managedRunner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
-/** An engine this page has a row for: one a runner signs in with, or OpenCode — which it does not. */
-type RowEngine = LoginEngine | 'opencode';
+/** An engine this page has a row for: one a runner signs in with, or OpenCode / PI — which it does not. */
+type RowEngine = LoginEngine | 'opencode' | 'pi';
 
 /** Every engine a card can draw a row for in the order it draws them: the CLIs a runner signs in with,
- *  and OpenCode — the one engine here with no sign-in to relay, whose row exists to be installed and
- *  kept current. DeepSeek Harness's line follows them, and Cursor CLI's row comes last
+ *  plus OpenCode and PI — the engines here with no sign-in to relay, whose rows exist to be installed
+ *  and kept current. DeepSeek Harness's line follows them, and Cursor CLI's row comes last
  *  (MachineEngines), where a machine draws it at all. */
-const ROW_ENGINES: RowEngine[] = [...ENGINE_SLUGS, 'opencode'];
+const ROW_ENGINES: RowEngine[] = [...ENGINE_SLUGS, 'opencode', 'pi'];
 
-/** The rows one card draws: those, minus OpenCode on a machine that never reports it. A runner
+/** The rows one card draws: those, minus OpenCode / PI on a machine that never reports them. A runner
  *  reports every CLI on the machine, so the row appearing is that report's doing — and one that has
- *  never mentioned OpenCode has nothing for the row to say. */
+ *  never mentioned OpenCode or PI has nothing for the row to say. */
 function rowEnginesOf(engines: RunnerEngineHealth[]): RowEngine[] {
   const reported = new Set(engines.map((health) => health.engine));
-  return ROW_ENGINES.filter((engine) => engine !== 'opencode' || reported.has('opencode'));
+  return ROW_ENGINES.filter((engine) => (engine !== 'opencode' && engine !== 'pi') || reported.has(engine));
 }
 
 /** What a row calls its engine: the CLI's own name (ENGINE_CLI_NAMES), the one every list of
@@ -772,7 +772,7 @@ function EngineRow({
   // relayable sign-in — it authenticates per provider, and the runner refuses a login it would
   // have to drive — so every sign-in affordance hangs off this, and what the row offers instead is
   // the command to run on the machine (openCodeHint below).
-  const loginEngine: LoginEngine | null = engine === 'opencode' ? null : engine;
+  const loginEngine: LoginEngine | null = engine === 'opencode' || engine === 'pi' ? null : engine;
   const antigravity = engine === 'antigravity' ? runner.antigravity : undefined;
   const googleLogin = engine === 'antigravity' ? (antigravity?.googleLogin ?? 'needs_update') : undefined;
   const envKey = engine === 'antigravity' && kind === 'in' && health?.authSource !== 'google';
@@ -792,18 +792,23 @@ function EngineRow({
   // Add account and Sign in would — the accounts stay as they are, and run again once a check passes.
   const regionBlocked = engine === 'claude' && claudeRegionBlocked(runner);
   const regionCheck = useClaudeRegionCheckAgain(runner);
-  // Nothing here signs OpenCode in, so the row explains how it runs. Hidden once local `opencode auth`
-  // is signed in, and before a CLI is installed on the machine.
+  // Nothing here signs OpenCode or PI in, so the row explains how each runs. Hidden once local config
+  // is authenticated, and before a CLI is installed on the machine.
   const openCodeHint = loginEngine === null && health?.installed && kind !== 'in'
-    ? health.openCodeOrbitKeys
+    ? engine === 'pi'
       ? <>
-          Runs on your configured API keys. For OpenCode&apos;s own providers, run{' '}
-          <code>opencode auth login</code> on that machine.
+          Runs on your configured API keys, or uses runner-local <code>~/.pi/agent</code> configuration
+          on that machine.
         </>
-      : <>
-          Add a provider API key, or run <code>opencode auth login</code> on that machine — OpenCode&apos;s
-          sign-in is provider-specific, so it can&apos;t be driven from here.
-        </>
+      : health.openCodeOrbitKeys
+        ? <>
+            Runs on your configured API keys. For OpenCode&apos;s own providers, run{' '}
+            <code>opencode auth login</code> on that machine.
+          </>
+        : <>
+            Add a provider API key, or run <code>opencode auth login</code> on that machine — OpenCode&apos;s
+            sign-in is provider-specific, so it can&apos;t be driven from here.
+          </>
     : null;
   const offline = !runner.online;
   const navigate = useNavigate();

@@ -451,6 +451,7 @@ import {
   DSH_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
   GROK_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -12658,6 +12659,10 @@ export class SessionsService {
           !current.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
       }
+      if (resumeRuntime === AgentProvider.PI && (!current.assignedRunner?.capabilitiesReportedAt ||
+          !current.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
+      }
       if (resumeRuntime === AgentProvider.CURSOR) {
         if (!current.assignedRunner?.capabilitiesReportedAt || !current.assignedRunner.capabilities?.includes('provider:cursor')) {
           throw new ConflictException(cursorRunnerRefusal(current.assignedRunner));
@@ -13374,6 +13379,10 @@ export class SessionsService {
       if (exec.provider === AgentProvider.GROK && (!session.assignedRunner?.capabilitiesReportedAt ||
           !session.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
+      if (exec.provider === AgentProvider.PI && (!session.assignedRunner?.capabilitiesReportedAt ||
+          !session.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
       }
       if (exec.provider === AgentProvider.CURSOR && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:cursor'))) {

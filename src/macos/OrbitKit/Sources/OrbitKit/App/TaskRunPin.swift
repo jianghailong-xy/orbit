@@ -67,6 +67,7 @@ public struct TaskRunPin: Equatable, Sendable {
         switch engine {
         case "dsh": return firstDeepSeekKey ?? "first DeepSeek key"
         case "opencode": return "OpenCode's own sign-in"
+        case "pi": return "PI's own config"
         default: return runnerName.map { "sign-in on \($0)" } ?? "runner sign-in"
         }
     }

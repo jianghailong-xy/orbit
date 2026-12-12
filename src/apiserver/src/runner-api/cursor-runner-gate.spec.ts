@@ -152,8 +152,8 @@ test('P1 the claim statement and the database guard are told whether the runner 
   assert.match(current.sql, /COALESCE\(s\."engine", s\.provider, 'claude'\) <> 'cursor'/);
   assert.match(current.sql, /'provider:cursor' = ANY\(r\.capabilities\)/);
   // Cursor CLI's own sign-in is a credential the claim can hand out, recorded or not.
-  assert.match(current.sql, /s\.provider IN \('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok'\)/);
-  assert.match(current.sql, /COALESCE\(s\.provider, 'claude'\) IN \('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok'\)/);
+  assert.match(current.sql, /s\.provider IN \('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok', 'pi'\)/);
+  assert.match(current.sql, /COALESCE\(s\.provider, 'claude'\) IN \('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok', 'pi'\)/);
   // A claim clears the notice it just disproved.
   assert.ok(current.values.includes(CURSOR_RUNNER_UPGRADE_ERROR), 'a claim keeps the Cursor CLI upgrade notice');
 });

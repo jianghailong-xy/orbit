@@ -350,17 +350,17 @@ test('a resolver failure is thrown as it is, not taken for a refusal', async () 
 test('with the flag on, a key whose host the gateway may not call is not offered the claude engine', () => {
   const key = (baseUrl: string) => ({ kind: 'key' as const, runtime: 'codex', presetSlug: 'openai', baseUrl, subscriptionToken: false });
   const engines = (baseUrl: string) => credentialEngines(key(baseUrl), engineTableOptions(baseUrl));
-  assert.deepEqual(engines('https://api.openai.com/v1'), [AgentProvider.CODEX, AgentProvider.CLAUDE, AgentProvider.OPENCODE]);
+  assert.deepEqual(engines('https://api.openai.com/v1'), [AgentProvider.CODEX, AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI]);
   for (const baseUrl of [KEYS.privateLiteral, KEYS.loopbackLiteral, KEYS.linkLocalLiteral, KEYS.unlisted, KEYS.plainHttp]) {
     assert.ok(!engines(baseUrl).includes(AgentProvider.CLAUDE), baseUrl);
-    assert.deepEqual(engines(baseUrl), [AgentProvider.CODEX, AgentProvider.OPENCODE], baseUrl);
+    assert.deepEqual(engines(baseUrl), [AgentProvider.CODEX, AgentProvider.OPENCODE, AgentProvider.PI], baseUrl);
   }
   // A listed public name is offered it; what it resolves to is checked at each request.
   assert.ok(engines(KEYS.redirect).includes(AgentProvider.CLAUDE));
   // With the flag off nothing changes, allowed host or not.
   process.env[ANTHROPIC_GATEWAY_FLAG] = 'false';
   try {
-    assert.deepEqual(engines('https://api.openai.com/v1'), [AgentProvider.CODEX, AgentProvider.OPENCODE]);
+    assert.deepEqual(engines('https://api.openai.com/v1'), [AgentProvider.CODEX, AgentProvider.OPENCODE, AgentProvider.PI]);
   } finally {
     process.env[ANTHROPIC_GATEWAY_FLAG] = 'true';
   }
