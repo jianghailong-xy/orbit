@@ -1758,6 +1758,14 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
       body: { workspaceId: of.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN },
     }),
   },
+  // A chat pinned to another account's machine: the workspace is the caller's own, but the runner is not one of its
+  // machines, so it is the refusal POST /sessions body assignedRunnerId gets (the chat is created through the same path).
+  'POST /wiki/spaces/:id/chats body assignedRunnerId': {
+    request: (of, mine) => ({
+      params: { id: mine.wikiSpaceId },
+      body: { workspaceId: mine.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN, assignedRunnerId: of.runnerId },
+    }),
+  },
   // A chat's first message sent with another account's upload (board 43): no such file for this one, as for a new
   // session (SessionsService.assertScopableAttachments).
   'POST /wiki/spaces/:id/chats body attachmentIds': {

@@ -945,6 +945,10 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + '(runner-api/runner-subagents.controller.ts:213), and the run is matched by (id, that session) only, '
     + 'on the read and on the write (runner-api/subagent-rating.ts:52, runner-api/subagent-rating.ts:60); subagent-rating.pg.spec.ts sends '
     + 'another session of the same runner and another account\'s runner, and finds the rating unchanged',
+  'GET /runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId':
+    'a read that answers only { eligible }: the run is matched by (id, session, workspace, the runner\'s owner) and its sync ref, '
+    + 'so another account\'s ids find no run and answer { eligible: false }, as ids that name nothing do, and nothing is written '
+    + '(runner-api/runner-subagents.controller.ts:260)',
   'POST /runner/subagent-runs/:runId/claim':
     'the run is read by id and refused 404 unless it is a remote run of the runner\'s own account, 403 '
     + 'SUBAGENT_RUN_NOT_TARGET unless this runner is its target_runner_id (runner-api/subagent-remote.ts:403); '
