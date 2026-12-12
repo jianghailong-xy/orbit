@@ -19,7 +19,7 @@ OUT="${OUT:-$HERE/out}"
 API_PORT="${API_PORT:-3300}"
 PG_PORT="${PG_PORT:-5544}"
 WEB_PORT="${WEB_PORT:-5180}"
-PAGES="${PAGES:-}"        # comma list of page keys; empty = all (pages.mjs)
+PAGES="${PAGES:-drive}"        # probe: the press probe's pages
 SIZES="${SIZES:-1100x720,1600x1000,1800x1000}"
 # The Following card pages (pages.mjs FOLLOWING_CARD_PAGES) are shot after their own seed, the Following state
 # pages (FOLLOWING_STATE_PAGES) after theirs, and the task panel pages (TASK_PANEL_PAGES) last of all: with no
@@ -76,7 +76,7 @@ WEBSRV=$!
 
 APP="$HERE/mac/.dd/Build/Products/Debug/BoardShots.app/Contents/MacOS/BoardShots"
 MAC_ARGS=(-board.server "http://127.0.0.1:$API_PORT" -board.seed "$OUT/seed.json" -board.out "$SHOTS"
-          -board.sizes "$SIZES" -ApplePersistenceIgnoreState YES -AppleLanguages "(en)" -AppleLocale en_US)
+          -board.sizes "$SIZES" -board.press on -ApplePersistenceIgnoreState YES -AppleLanguages "(en)" -AppleLocale en_US)
 # Settings' own pages: key → the Mac sidebar row the harness presses (pages.mjs SETTINGS_PAGES).
 node --input-type=module -e "import { SETTINGS_PAGES, STORAGE_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries([...SETTINGS_PAGES, ...STORAGE_PAGES].filter((p) => p.mac).map((p) => [p.key, p.mac]))))" > "$OUT/settings-pages.json" \
   && MAC_ARGS+=(-board.settingsPages "$OUT/settings-pages.json")
@@ -92,7 +92,7 @@ VIA_OPEN=""
 mac_shots() {
   local log="$1" proof="$2"; shift 2
   if [ -z "$VIA_OPEN" ]; then
-    perl -e 'alarm shift; exec @ARGV' "${MAC_TIMEOUT:-900}" "$APP" "${MAC_ARGS[@]}" "$@" > "$log" 2>&1 || { echo "mac app exit $?"; STATUS=1; }
+    perl -e 'alarm shift; exec @ARGV' "${MAC_TIMEOUT:-2400}" "$APP" "${MAC_ARGS[@]}" "$@" > "$log" 2>&1 || { echo "mac app exit $?"; STATUS=1; }
     tail -40 "$log"
   fi
   # A SwiftUI WindowGroup started as a bare executable can come up with no window on a CI Mac (wiki
@@ -105,7 +105,7 @@ mac_shots() {
     open -W -n --stdout "$log.open" --stderr "$log.open" \
       "$HERE/mac/.dd/Build/Products/Debug/BoardShots.app" --args "${MAC_ARGS[@]}" "$@" &
     OPEN=$!
-    ( sleep "${MAC_TIMEOUT:-900}"; kill $OPEN 2>/dev/null; pkill -f BoardShots.app ) &
+    ( sleep "${MAC_TIMEOUT:-2400}"; kill $OPEN 2>/dev/null; pkill -f BoardShots.app ) &
     wait $OPEN || STATUS=1
     tail -40 "$log.open"
     cp "$log.open" "$log"
