@@ -2119,6 +2119,9 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/projects/:id/owner-questions body clientQuestionId':
     'the coordinator\'s own key for one question, a dedupe key within the project the path names '
     + '(project-open-item.service.ts:686)',
+  'POST /runner/projects/:id/owner-questions body landingCandidateId':
+    'read by (id, the project the path names, the runner\'s owner) before the question is written; another account\'s '
+    + 'candidate answers 404 and nothing is written (project-open-item.service.ts:1963)',
   // ── the runner drive door: the writer's own keys ─────────────────────────────────────────────
   ...underEveryDoorPrefix({
     'POST /runner/drive/create body handleId':
