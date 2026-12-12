@@ -635,8 +635,9 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
               name: MANAGED_RUNNER_NAME,
               tokenHash: sha256(generateToken(32)),
               status: 'OFFLINE',
-              // The profile's seed, at most what the runner's memory allows (managed-runner-concurrency.ts).
-              maxConcurrent: clampManagedConcurrency(profile.runner.maxConcurrent, managedConcurrencyCeiling(runtime)),
+              // The profile's seed, at most what the runner's memory allows (managed-runner-concurrency.ts): a new
+              // mapping has no size of its own yet, so its memory is the profile's.
+              maxConcurrent: clampManagedConcurrency(profile.runner.maxConcurrent, managedConcurrencyCeiling(runtime, null)),
               // Not the column's 10 GB default: with no floor set, a managed runner keeps a share of its volume free
               // (managed-runner-storage.ts).
               minFreeDiskMb: null,
