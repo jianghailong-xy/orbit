@@ -253,13 +253,18 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(picker.contains("Text(managed.label).font(.orbitLabel).foregroundStyle(managed.ink)"))
     }
 
-    func testFolderBadgeSaysItsReasonOnHoverAsTheWebDoes() throws {
+    func testFolderBadgeSaysItsReasonOnHoverAndOnTap() throws {
         // The web sidebar's badge tooltips: "Low disk space", "<runner> is offline", "<state> · <detail>".
         let agents = code(try source("Views/AgentsView.swift"))
         let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
-        XCTAssertEqual(icon.components(separatedBy: ".help(badgeHelp)").count - 1, 4, "every corner badge has its hover")
+        XCTAssertEqual(icon.components(separatedBy: "explained(").count - 1, 5, "every corner badge says its reason")
         XCTAssertTrue(icon.contains("runnerLabel.isEmpty ? \"Runner offline\" : \"\\(runnerLabel) is offline\""))
         XCTAssertTrue(icon.contains("return QueuedDiskLow.title"))
+        // On iOS, where nothing hovers, a tap on the badge opens the same reason (board A).
+        let explained = try slice(icon, from: "private func explained(", to: "\n    }\n")
+        XCTAssertTrue(explained.contains(".help(badgeHelp)"))
+        XCTAssertTrue(explained.contains(".onTapGesture { showingReason = true }"))
+        XCTAssertTrue(explained.contains(".presentationCompactAdaptation(.popover)"))
         let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
         XCTAssertTrue(row.contains("managed: managedRow, runnerLabel: runnerLabel)"))
     }

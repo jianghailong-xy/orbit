@@ -43,11 +43,53 @@ struct WorkspaceFolderIcon: View {
     /// The runner's name, for the offline badge's hover ("orbit-ws01 is offline", as the web says it).
     var runnerLabel: String = ""
 
+    #if os(iOS)
+    @State private var showingReason = false
+    #endif
+
     /// What the corner badge says on hover, word for word the web sidebar's tooltip for the same mark.
     private var badgeHelp: String {
-        if let managed { return managed.detail.map { "\(managed.label) · \($0)" } ?? managed.label }
+        if let managed, let detail = managed.detail { return "\(managed.label) · \(detail)" }
+        return reasonTitle
+    }
+
+    private var reasonTitle: String {
+        if let managed { return managed.label }
         if offline { return runnerLabel.isEmpty ? "Runner offline" : "\(runnerLabel) is offline" }
         return QueuedDiskLow.title
+    }
+
+    private var reasonDetail: String? {
+        if let managed { return managed.detail }
+        return offline ? nil : QueuedDiskLow.workspaceWait
+    }
+
+    /// A corner badge says why it is there: on hover as the web's tooltip (Mac, iPad pointer), and on
+    /// iOS a tap on it opens a bubble with the same words, while the rest of the row still opens the
+    /// workspace (board badge-reason-ios-options, A). The tap target is 44pt, centred on the badge.
+    private func explained(_ badge: some View) -> some View {
+        badge
+            .help(badgeHelp)
+            #if os(iOS)
+            .overlay {
+                Color.clear
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .onTapGesture { showingReason = true }
+            }
+            .popover(isPresented: $showingReason) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reasonTitle).font(.headline)
+                    if let reasonDetail {
+                        Text(reasonDetail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 260, alignment: .leading)
+                .padding(14)
+                .presentationCompactAdaptation(.popover)
+            }
+            #endif
     }
 
     var body: some View {
@@ -57,36 +99,32 @@ struct WorkspaceFolderIcon: View {
             .overlay(alignment: .bottomTrailing) {
                 if let managed, managed.kind != .available {
                     if managed.tone == .progress {
-                        ProgressView()
+                        explained(ProgressView()
                             .controlSize(.mini)
                             .padding(1)
-                            .background(.background, in: Circle())
-                            .help(badgeHelp)
+                            .background(.background, in: Circle()))
                             .offset(x: 4, y: 4)
                     } else {
-                        Image(systemName: managed.asleep ? "moon.zzz.fill" : "exclamationmark.circle.fill")
+                        explained(Image(systemName: managed.asleep ? "moon.zzz.fill" : "exclamationmark.circle.fill")
                             .font(.orbitMeta.weight(.bold))
                             .foregroundStyle(managed.ink)
                             .padding(1)
-                            .background(.background, in: Circle())
-                            .help(badgeHelp)
+                            .background(.background, in: Circle()))
                             .offset(x: 4, y: 4)
                     }
                 } else if offline {
-                    Image(systemName: "wifi.slash")
+                    explained(Image(systemName: "wifi.slash")
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.secondary)
                         .padding(1)
-                        .background(.background, in: Circle())
-                        .help(badgeHelp)
+                        .background(.background, in: Circle()))
                         .offset(x: 4, y: 4)
                 } else if diskHeld {
-                    Image(systemName: "exclamationmark.circle.fill")
+                    explained(Image(systemName: "exclamationmark.circle.fill")
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.orange)
                         .padding(1)
-                        .background(.background, in: Circle())
-                        .help(badgeHelp)
+                        .background(.background, in: Circle()))
                         .offset(x: 4, y: 4)
                 } else if waiting > 0 {
                     Image(systemName: "clock")
