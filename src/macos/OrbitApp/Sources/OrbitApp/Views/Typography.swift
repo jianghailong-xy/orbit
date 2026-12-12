@@ -11,9 +11,12 @@ import AppKit
 //   • iOS values are all *semantic* text styles (body/subheadline/footnote/…), so every token
 //     tracks Dynamic Type for free. iOS body is 17pt — the pre-token ramp was inherited from the
 //     macOS design (fixed 11–14pt) and read one to two sizes too small on iPhone.
-//   • macOS values pin (approximately) the pre-token look: fixed sizes, body 14. macOS has no
-//     user-facing Dynamic Type, so fixed sizes lose nothing there. A few call sites moved ±1pt
-//     where the old ramp was internally inconsistent; anything larger is called out in the PR.
+//   • macOS values pin (approximately) the pre-token look: body 14 at actual size. macOS has no
+//     user-facing Dynamic Type; its tokens are computed instead, each size times the app's text
+//     size (`OrbitTextScale`, View ▸ Bigger/Smaller, ⌘+ ⌘−), so a new macOS token is a `static var`
+//     through `OrbitTextScale.points` too. Glyphs in fixed containers and the micro chips below stay
+//     put, as they do under Dynamic Type. A few call sites moved ±1pt where the old ramp was
+//     internally inconsistent; anything larger is called out in the PR.
 //
 // Token            role                                              iOS (semantic → pt)   macOS
 // orbitProse       transcript prose: assistant/user/approval text    .body        17       14
@@ -95,148 +98,148 @@ extension Font {
         }
     }
     #else
-    static let orbitProse: Font = .system(size: 14)
+    static var orbitProse: Font { .system(size: OrbitTextScale.points(14)) }
     /// Softened `**bold**` inside transcript prose (600 semibold instead of heavy 700 bold, matching web's calmer weight).
-    static let orbitProseStrong: Font = .system(size: 14, weight: .semibold)
+    static var orbitProseStrong: Font { .system(size: OrbitTextScale.points(14), weight: .semibold) }
     /// Softened `**bold**` inside bilingual English originals (500 medium so secondary lines stay quiet under Chinese prose).
-    static let orbitBilingualStrong: Font = .system(size: 12.5, weight: .medium)
+    static var orbitBilingualStrong: Font { .system(size: OrbitTextScale.points(12.5), weight: .medium) }
     /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
-    static let orbitProseAside: Font = .system(size: 13)
-    static let orbitTableCell: Font = .system(size: 13)
+    static var orbitProseAside: Font { .system(size: OrbitTextScale.points(13)) }
+    static var orbitTableCell: Font { .system(size: OrbitTextScale.points(13)) }
     /// `**bold**` inside a table cell: web's `<strong>` (700 bold) at 13pt, contrasting crisply against
     /// semibold (600) headers and regular body text.
-    static let orbitTableCellStrong: Font = .system(size: 13, weight: .bold)
-    static let orbitControl: Font = .system(size: 14)
-    static let orbitSubtext: Font = .system(size: 13)
+    static var orbitTableCellStrong: Font { .system(size: OrbitTextScale.points(13), weight: .bold) }
+    static var orbitControl: Font { .system(size: OrbitTextScale.points(14)) }
+    static var orbitSubtext: Font { .system(size: OrbitTextScale.points(13)) }
     // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
     // OrbitTokens.TypeSize's, read from index.css.
-    static let orbitListSubtitle: Font = .system(size: OrbitTokens.TypeSize.listSubtitle)
+    static var orbitListSubtitle: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.listSubtitle)) }
     /// A list row's title (session, task, project and watch rows): 14.
-    static let orbitListTitle: Font = .system(size: OrbitTokens.TypeSize.listTitle)
+    static var orbitListTitle: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.listTitle)) }
     /// A page's title in its header ("All tasks", "Projects"): 20 semibold.
-    static let orbitPageTitle: Font = .system(size: OrbitTokens.TypeSize.pageTitle, weight: .semibold)
+    static var orbitPageTitle: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.pageTitle), weight: .semibold) }
     /// A column's or a session's header (a workspace's name, a session's title): 17 semibold.
-    static let orbitHeader: Font = .system(size: OrbitTokens.TypeSize.header, weight: .semibold)
+    static var orbitHeader: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.header), weight: .semibold) }
     /// The composer's field: 15 (`.composer-input`).
-    static let orbitComposer: Font = .system(size: OrbitTokens.TypeSize.composer)
+    static var orbitComposer: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.composer)) }
     /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).
-    static let orbitInlineCode: Font = .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
+    static var orbitInlineCode: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), design: .monospaced) }
     /// Inline `code` inside `**bold**` prose: medium mono rather than heavy SF Mono Bold.
-    static let orbitInlineCodeMedium: Font = .system(size: OrbitTokens.TypeSize.inlineCode, weight: .medium, design: .monospaced)
+    static var orbitInlineCodeMedium: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), weight: .medium, design: .monospaced) }
     /// Inline `code` inside a bilingual original (`.chat-bilingual-original .md code`): 0.88em of 12.5.
-    static let orbitBilingualInlineCode: Font = .system(size: 11, design: .monospaced)
+    static var orbitBilingualInlineCode: Font { .system(size: OrbitTextScale.points(11), design: .monospaced) }
     /// Inline file reference chip in prose (`.chat-file`): 12 regular.
-    static let orbitFileChip: Font = .system(size: 12)
+    static var orbitFileChip: Font { .system(size: OrbitTextScale.points(12)) }
     /// Inline file reference chip inside a bilingual original: 11.5 regular.
-    static let orbitBilingualFileChip: Font = .system(size: 11.5)
+    static var orbitBilingualFileChip: Font { .system(size: OrbitTextScale.points(11.5)) }
     /// Fenced code block body (`.md pre code`): 12.5 mono.
-    static let orbitCodeBlock: Font = .system(size: 12.5, design: .monospaced)
+    static var orbitCodeBlock: Font { .system(size: OrbitTextScale.points(12.5), design: .monospaced) }
     /// The sidebar: a row's label, a group's head, the brand row, a row's icon and its shortcut hint.
-    static let orbitSidebarLabel: Font = .system(size: OrbitTokens.TypeSize.sidebarLabel)
-    static let orbitSidebarGroup: Font = .system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold)
-    static let orbitBrandName: Font = .system(size: OrbitTokens.TypeSize.brandName, weight: .semibold)
-    static let orbitBrandLogo: Font = .system(size: OrbitTokens.TypeSize.brandLogo)
-    static let orbitSidebarIcon: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
-    static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
+    static var orbitSidebarLabel: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.sidebarLabel)) }
+    static var orbitSidebarGroup: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.sidebarGroup), weight: .semibold) }
+    static var orbitBrandName: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.brandName), weight: .semibold) }
+    static var orbitBrandLogo: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.brandLogo)) }
+    static var orbitSidebarIcon: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.sidebarIcon)) }
+    static var orbitShortcutHint: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.shortcutHint)) }
     /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
-    static let orbitDisplayTitle: Font = .system(size: 30, weight: .bold)
+    static var orbitDisplayTitle: Font { .system(size: OrbitTextScale.points(30), weight: .bold) }
     /// A Settings page's title (General, Profile): 22 semibold.
-    static let orbitSettingsTitle: Font = .system(size: 22, weight: .semibold)
+    static var orbitSettingsTitle: Font { .system(size: OrbitTextScale.points(22), weight: .semibold) }
     /// A machine's name on its page: 24 semibold.
-    static let orbitMachineName: Font = .system(size: 24, weight: .semibold)
+    static var orbitMachineName: Font { .system(size: OrbitTextScale.points(24), weight: .semibold) }
     /// A card's small caps label (Following's WATCHING, PROGRESS): 11 semibold.
-    static let orbitCaps: Font = .system(size: 11, weight: .semibold)
+    static var orbitCaps: Font { .system(size: OrbitTextScale.points(11), weight: .semibold) }
     /// A watch card's target kind tag: 10 medium.
-    static let orbitTargetKind: Font = .system(size: 10, weight: .medium)
-    static let orbitLabel: Font = .system(size: 12)
+    static var orbitTargetKind: Font { .system(size: OrbitTextScale.points(10), weight: .medium) }
+    static var orbitLabel: Font { .system(size: OrbitTextScale.points(12)) }
     /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
     /// trailing chevron.
-    static let orbitCardTitle: Font = .system(size: 15, weight: .semibold)
-    static let orbitChevronFine: Font = .system(size: 9, weight: .semibold)
-    static let orbitChevron: Font = .system(size: 11, weight: .medium)
+    static var orbitCardTitle: Font { .system(size: OrbitTextScale.points(15), weight: .semibold) }
+    static var orbitChevronFine: Font { .system(size: OrbitTextScale.points(9), weight: .semibold) }
+    static var orbitChevron: Font { .system(size: OrbitTextScale.points(11), weight: .medium) }
     /// In-flight step head under `StepsRowView` (`.chat-steps-live`): 13.5 regular / 13.5 mono.
-    static let orbitStepLive: Font = .system(size: 13.5)
-    static let orbitStepLiveMono: Font = .system(size: 13.5, design: .monospaced)
+    static var orbitStepLive: Font { .system(size: OrbitTextScale.points(13.5)) }
+    static var orbitStepLiveMono: Font { .system(size: OrbitTextScale.points(13.5), design: .monospaced) }
     /// Tool names, commands, output, paths (`.chat-tool-row`, `.chat-pre`): 12.5 mono.
-    static let orbitMono: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)
+    static var orbitMono: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.mono), design: .monospaced) }
     /// Live step command and mono tool summary (`.chat-steps-live-cmd`, `.chat-tool-summary.mono`): 12 mono.
-    static let orbitMonoCompact: Font = .system(size: 12, design: .monospaced)
+    static var orbitMonoCompact: Font { .system(size: OrbitTextScale.points(12), design: .monospaced) }
     /// Diff body lines (`.chat-diff`): 12.5 mono.
-    static let orbitDiffLine: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)
+    static var orbitDiffLine: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.mono), design: .monospaced) }
     /// Diff line numbers, tool meta pills, subagent live activity (`.diff-ln`, `.chat-tool-meta`, `.chat-tool-live`): 11 mono.
-    static let orbitMonoFine: Font = .system(size: 11, design: .monospaced)
-    static let orbitCode: Font = .system(size: 20, weight: .semibold, design: .monospaced)
+    static var orbitMonoFine: Font { .system(size: OrbitTextScale.points(11), design: .monospaced) }
+    static var orbitCode: Font { .system(size: OrbitTextScale.points(20), weight: .semibold, design: .monospaced) }
     /// Tracked-out micro headers like `OUTPUT` / `ERROR` (`.chat-result-label`): 10.5.
-    static let orbitSectionLabel: Font = .system(size: 10.5)
-    static let orbitMeta: Font = .system(size: OrbitTokens.TypeSize.meta)
+    static var orbitSectionLabel: Font { .system(size: OrbitTextScale.points(10.5)) }
+    static var orbitMeta: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.meta)) }
     /// A row's one quiet line under its title (a held task's): 11pt.
-    static let orbitRowNote: Font = .system(size: 11)
-    static let orbitGlyph: Font = .system(size: 15)
+    static var orbitRowNote: Font { .system(size: OrbitTextScale.points(11)) }
+    static var orbitGlyph: Font { .system(size: OrbitTextScale.points(15)) }
     /// The composer toolbar's `+` icon (`.composer-attach-btn`, 16px `PlusOutlined`): light stroke matching web.
-    static let orbitComposerPlus: Font = .system(size: 16, weight: .light)
-    static let orbitHeroGlyph: Font = .system(size: 44)
-    static let orbitGraphTitle: Font = .system(size: 12, weight: .semibold)
-    static let orbitGraphMeta: Font = .system(size: 10.5)
-    static let orbitFigure: Font = .system(size: 28, weight: .semibold)
-    static let orbitFigureUnit: Font = .system(size: 16, weight: .medium)
+    static var orbitComposerPlus: Font { .system(size: OrbitTextScale.points(16), weight: .light) }
+    static var orbitHeroGlyph: Font { .system(size: OrbitTextScale.points(44)) }
+    static var orbitGraphTitle: Font { .system(size: OrbitTextScale.points(12), weight: .semibold) }
+    static var orbitGraphMeta: Font { .system(size: OrbitTextScale.points(10.5)) }
+    static var orbitFigure: Font { .system(size: OrbitTextScale.points(28), weight: .semibold) }
+    static var orbitFigureUnit: Font { .system(size: OrbitTextScale.points(16), weight: .medium) }
     /// Centerpiece numeral in a single-value adjustment sheet (Max Concurrent).
-    static let orbitHeroFigure: Font = .system(size: 44, weight: .bold)
+    static var orbitHeroFigure: Font { .system(size: OrbitTextScale.points(44), weight: .bold) }
     /// Settings → Sandboxes monthly core-hours hero figure and unit (`.sandbox-hero-figure`, `.sandbox-hero-unit`): 34 semi / 15.
-    static let orbitSandboxHeroFigure: Font = .system(size: 34, weight: .semibold)
-    static let orbitSandboxHeroUnit: Font = .system(size: 15)
+    static var orbitSandboxHeroFigure: Font { .system(size: OrbitTextScale.points(34), weight: .semibold) }
+    static var orbitSandboxHeroUnit: Font { .system(size: OrbitTextScale.points(15)) }
     // The web's Projects, project and Tasks pages (index.css sizes).
     /// A project page's title (`.project-detail-identity .page-title`): 33 at the Mac's widths.
-    static let orbitProjectTitle: Font = .system(size: 33, weight: .semibold)
+    static var orbitProjectTitle: Font { .system(size: OrbitTextScale.points(33), weight: .semibold) }
     /// A card's own title (Work overview, Coordinator, Open items): 16 semibold.
-    static let orbitProjectCardTitle: Font = .system(size: 16, weight: .semibold)
+    static var orbitProjectCardTitle: Font { .system(size: OrbitTextScale.points(16), weight: .semibold) }
     /// A row's goal, a scope note, a group head: 12.5.
-    static let orbitNote: Font = .system(size: 12.5)
+    static var orbitNote: Font { .system(size: OrbitTextScale.points(12.5)) }
     /// A group's note, a meter's figures: 11.5.
-    static let orbitFine: Font = .system(size: 11.5)
+    static var orbitFine: Font { .system(size: OrbitTextScale.points(11.5)) }
     /// A row's badge and its task count: 11.
-    static let orbitBadge: Font = .system(size: 11)
+    static var orbitBadge: Font { .system(size: OrbitTextScale.points(11)) }
     // Web `.orbit-menu` type ramp (`Floating.css` & `index.css`): 15pt labels, 16pt icons, 13pt trailing values.
-    static let orbitMenuItem: Font = .system(size: 15)
-    static let orbitMenuIcon: Font = .system(size: 16, weight: .regular)
-    static let orbitMenuTrailing: Font = .system(size: 13)
-    static let orbitMenuChevron: Font = .system(size: 12, weight: .regular)
-    static let orbitMenuCheck: Font = .system(size: 13, weight: .semibold)
-    static let orbitMenuGroupLabel: Font = .system(size: 12.5)
-    static let orbitMenuSubtitle: Font = .system(size: 12)
+    static var orbitMenuItem: Font { .system(size: OrbitTextScale.points(15)) }
+    static var orbitMenuIcon: Font { .system(size: OrbitTextScale.points(16), weight: .regular) }
+    static var orbitMenuTrailing: Font { .system(size: OrbitTextScale.points(13)) }
+    static var orbitMenuChevron: Font { .system(size: OrbitTextScale.points(12), weight: .regular) }
+    static var orbitMenuCheck: Font { .system(size: OrbitTextScale.points(13), weight: .semibold) }
+    static var orbitMenuGroupLabel: Font { .system(size: OrbitTextScale.points(12.5)) }
+    static var orbitMenuSubtitle: Font { .system(size: OrbitTextScale.points(12)) }
     /// `.session-scope-menu .anticon`: compact 10pt disclosure chevron beside the view label.
-    static let orbitScopeChevron: Font = .system(size: 10, weight: .regular)
+    static var orbitScopeChevron: Font { .system(size: OrbitTextScale.points(10), weight: .regular) }
     /// `.session-completed-mark`: Completed pill beside a completed session's title in `All`.
-    static let orbitCompletedMark: Font = .system(size: 10, weight: .semibold)
-    static let orbitCompletedMarkIcon: Font = .system(size: 9, weight: .semibold)
+    static var orbitCompletedMark: Font { .system(size: OrbitTextScale.points(10), weight: .semibold) }
+    static var orbitCompletedMarkIcon: Font { .system(size: OrbitTextScale.points(9), weight: .semibold) }
     // The web's desktop Wiki typography (index.css `.wk-*` sizes, macOS only).
     /// Directory column row label (`.wk-toc-item`): 13.5.
-    static let orbitWikiTocLabel: Font = .system(size: 13.5)
+    static var orbitWikiTocLabel: Font { .system(size: OrbitTextScale.points(13.5)) }
     /// Directory column icon (`.wk-toc-item .tp-ico`): 15.
-    static let orbitWikiTocIcon: Font = .system(size: 15)
+    static var orbitWikiTocIcon: Font { .system(size: OrbitTextScale.points(15)) }
     /// Directory column section/subtopic row (`.wk-toc-item.sec`, `.wk-toc-item.sub`): 12.5.
-    static let orbitWikiTocSub: Font = .system(size: 12.5)
+    static var orbitWikiTocSub: Font { .system(size: OrbitTextScale.points(12.5)) }
     /// Directory column document/category number (`.wk-toc-item .no`): 12 mono.
-    static let orbitWikiTocNum: Font = .system(size: 12, design: .monospaced)
+    static var orbitWikiTocNum: Font { .system(size: OrbitTextScale.points(12), design: .monospaced) }
     /// Document & plan row number (`.wk-pl-doc > .no`, `.wk-pl-cat-h .no`): 12.5 semibold mono.
-    static let orbitWikiRowNum: Font = .system(size: 12.5, weight: .semibold, design: .monospaced)
+    static var orbitWikiRowNum: Font { .system(size: OrbitTextScale.points(12.5), weight: .semibold, design: .monospaced) }
     /// Category header number on Home (`.wk-home .wk-pl-cat-h .no`): 13 semibold mono.
-    static let orbitWikiCatNum: Font = .system(size: 13, weight: .semibold, design: .monospaced)
+    static var orbitWikiCatNum: Font { .system(size: OrbitTextScale.points(13), weight: .semibold, design: .monospaced) }
     /// Reading page large title (`.wk-art-page .t-title`, `.wk-pl-titlerow .t-title`): 30 semibold.
-    static let orbitWikiDocTitle: Font = .system(size: 30, weight: .semibold)
+    static var orbitWikiDocTitle: Font { .system(size: OrbitTextScale.points(30), weight: .semibold) }
     /// Reading page section heading (`.wk-art h2`): 20 semibold.
-    static let orbitWikiSectionHeading: Font = .system(size: 20, weight: .semibold)
+    static var orbitWikiSectionHeading: Font { .system(size: OrbitTextScale.points(20), weight: .semibold) }
     /// Reading page browse/index group heading (`.wk-browse-cat > h2`, `.wk-az-g > h2`): 18 semibold.
-    static let orbitWikiGroupHeading: Font = .system(size: 18, weight: .semibold)
+    static var orbitWikiGroupHeading: Font { .system(size: OrbitTextScale.points(18), weight: .semibold) }
     /// Reading page subheading (`.wk-dc-body h3`): 16 semibold.
-    static let orbitWikiSubHeading: Font = .system(size: 16, weight: .semibold)
+    static var orbitWikiSubHeading: Font { .system(size: OrbitTextScale.points(16), weight: .semibold) }
     /// Reading page body prose (`.wk-art`): 15.5.
-    static let orbitWikiProse: Font = .system(size: 15.5)
+    static var orbitWikiProse: Font { .system(size: OrbitTextScale.points(15.5)) }
     /// Reading page inline code block (`.wk-dc-code`): 13 mono.
-    static let orbitWikiCode: Font = .system(size: 13, design: .monospaced)
+    static var orbitWikiCode: Font { .system(size: OrbitTextScale.points(13), design: .monospaced) }
     /// Entry/Run drawer title (`.wk-drawer .tdp-title`): 18 semibold.
-    static let orbitWikiDrawerTitle: Font = .system(size: 18, weight: .semibold)
+    static var orbitWikiDrawerTitle: Font { .system(size: OrbitTextScale.points(18), weight: .semibold) }
     /// The menu bar card's waiting count (`MenuBarContent`): 22 bold.
-    static let orbitCountFigure: Font = .system(size: 22, weight: .bold)
+    static var orbitCountFigure: Font { .system(size: OrbitTextScale.points(22), weight: .bold) }
     /// The hover tooltip's text and its monospaced variant. The sizes are the layout's
     /// (`OrbitTooltipMetrics`), which also measures the bubble, so the two can't drift apart.
     static let orbitTooltipText: Font = .system(size: OrbitTooltipMetrics.fontSize)
@@ -245,20 +248,20 @@ extension Font {
     static func orbitHeading(_ level: Int) -> Font {
         // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
         switch level {
-        case 1:  return .system(size: 18)
-        case 2:  return .system(size: 16.5)
-        case 3:  return .system(size: 15)
-        default: return .system(size: 14)
+        case 1:  return .system(size: OrbitTextScale.points(18))
+        case 2:  return .system(size: OrbitTextScale.points(16.5))
+        case 3:  return .system(size: OrbitTextScale.points(15))
+        default: return .system(size: OrbitTextScale.points(14))
         }
     }
 
     /// Inline `code` inside a Markdown heading: 0.88em of `orbitHeading(level)`, matching web `.md code`.
     static func orbitHeadingInlineCode(_ level: Int) -> Font {
         switch level {
-        case 1:  return .system(size: 16, design: .monospaced)
-        case 2:  return .system(size: 14.5, design: .monospaced)
-        case 3:  return .system(size: 13, design: .monospaced)
-        default: return .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
+        case 1:  return .system(size: OrbitTextScale.points(16), design: .monospaced)
+        case 2:  return .system(size: OrbitTextScale.points(14.5), design: .monospaced)
+        case 3:  return .system(size: OrbitTextScale.points(13), design: .monospaced)
+        default: return .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), design: .monospaced)
         }
     }
     #endif
@@ -269,45 +272,45 @@ extension Font {
 /// `SelectableText` / `MacAttributedSelectableText` (`NSTextView`) so multi-line selectable prose
 /// uses the exact same type ramp as SwiftUI `Text`.
 extension NSFont {
-    static let orbitProse: NSFont = .systemFont(ofSize: 14)
-    static let orbitProseStrong: NSFont = .systemFont(ofSize: 14, weight: .semibold)
-    static let orbitProseAside: NSFont = .systemFont(ofSize: 13)
-    static let orbitProseAsideStrong: NSFont = .systemFont(ofSize: 13, weight: .semibold)
-    static let orbitTableCellStrong: NSFont = .systemFont(ofSize: 13, weight: .bold)
-    static let orbitLabel: NSFont = .systemFont(ofSize: 12)
-    static let orbitLabelStrong: NSFont = .systemFont(ofSize: 12, weight: .semibold)
-    static let orbitBilingual: NSFont = .systemFont(ofSize: 12.5)
-    static let orbitBilingualStrong: NSFont = .systemFont(ofSize: 12.5, weight: .medium)
-    static let orbitInlineCode: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .regular)
-    static let orbitInlineCodeMedium: NSFont = .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .medium)
-    static let orbitCodeBlock: NSFont = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-    static let orbitBilingualInlineCode: NSFont = .monospacedSystemFont(ofSize: 11, weight: .regular)
-    static let orbitFileChip: NSFont = .systemFont(ofSize: 12)
-    static let orbitBilingualFileChip: NSFont = .systemFont(ofSize: 11.5)
-    static let orbitMeta: NSFont = .systemFont(ofSize: OrbitTokens.TypeSize.meta)
-    static let orbitBadge: NSFont = .systemFont(ofSize: 11)
-    static let orbitBadgeSemibold: NSFont = .systemFont(ofSize: 11, weight: .semibold)
-    static let orbitWikiProse: NSFont = .systemFont(ofSize: 15.5)
-    static let orbitWikiProseStrong: NSFont = .systemFont(ofSize: 15.5, weight: .semibold)
-    static let orbitWikiSubHeading: NSFont = .systemFont(ofSize: 16, weight: .semibold)
-    static let orbitWikiSectionHeading: NSFont = .systemFont(ofSize: 20, weight: .semibold)
-    static let orbitWikiCode: NSFont = .monospacedSystemFont(ofSize: 13, weight: .regular)
+    static var orbitProse: NSFont { .systemFont(ofSize: OrbitTextScale.points(14)) }
+    static var orbitProseStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(14), weight: .semibold) }
+    static var orbitProseAside: NSFont { .systemFont(ofSize: OrbitTextScale.points(13)) }
+    static var orbitProseAsideStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .semibold) }
+    static var orbitTableCellStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .bold) }
+    static var orbitLabel: NSFont { .systemFont(ofSize: OrbitTextScale.points(12)) }
+    static var orbitLabelStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(12), weight: .semibold) }
+    static var orbitBilingual: NSFont { .systemFont(ofSize: OrbitTextScale.points(12.5)) }
+    static var orbitBilingualStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(12.5), weight: .medium) }
+    static var orbitInlineCode: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), weight: .regular) }
+    static var orbitInlineCodeMedium: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), weight: .medium) }
+    static var orbitCodeBlock: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(12.5), weight: .regular) }
+    static var orbitBilingualInlineCode: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(11), weight: .regular) }
+    static var orbitFileChip: NSFont { .systemFont(ofSize: OrbitTextScale.points(12)) }
+    static var orbitBilingualFileChip: NSFont { .systemFont(ofSize: OrbitTextScale.points(11.5)) }
+    static var orbitMeta: NSFont { .systemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.meta)) }
+    static var orbitBadge: NSFont { .systemFont(ofSize: OrbitTextScale.points(11)) }
+    static var orbitBadgeSemibold: NSFont { .systemFont(ofSize: OrbitTextScale.points(11), weight: .semibold) }
+    static var orbitWikiProse: NSFont { .systemFont(ofSize: OrbitTextScale.points(15.5)) }
+    static var orbitWikiProseStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(15.5), weight: .semibold) }
+    static var orbitWikiSubHeading: NSFont { .systemFont(ofSize: OrbitTextScale.points(16), weight: .semibold) }
+    static var orbitWikiSectionHeading: NSFont { .systemFont(ofSize: OrbitTextScale.points(20), weight: .semibold) }
+    static var orbitWikiCode: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(13), weight: .regular) }
 
     static func orbitHeading(_ level: Int, weight: NSFont.Weight = .semibold) -> NSFont {
         switch level {
-        case 1:  return .systemFont(ofSize: 18, weight: weight)
-        case 2:  return .systemFont(ofSize: 16.5, weight: weight)
-        case 3:  return .systemFont(ofSize: 15, weight: weight)
-        default: return .systemFont(ofSize: 14, weight: weight)
+        case 1:  return .systemFont(ofSize: OrbitTextScale.points(18), weight: weight)
+        case 2:  return .systemFont(ofSize: OrbitTextScale.points(16.5), weight: weight)
+        case 3:  return .systemFont(ofSize: OrbitTextScale.points(15), weight: weight)
+        default: return .systemFont(ofSize: OrbitTextScale.points(14), weight: weight)
         }
     }
 
     static func orbitHeadingInlineCode(_ level: Int) -> NSFont {
         switch level {
-        case 1:  return .monospacedSystemFont(ofSize: 16, weight: .regular)
-        case 2:  return .monospacedSystemFont(ofSize: 14.5, weight: .regular)
-        case 3:  return .monospacedSystemFont(ofSize: 13, weight: .regular)
-        default: return .monospacedSystemFont(ofSize: OrbitTokens.TypeSize.inlineCode, weight: .regular)
+        case 1:  return .monospacedSystemFont(ofSize: OrbitTextScale.points(16), weight: .regular)
+        case 2:  return .monospacedSystemFont(ofSize: OrbitTextScale.points(14.5), weight: .regular)
+        case 3:  return .monospacedSystemFont(ofSize: OrbitTextScale.points(13), weight: .regular)
+        default: return .monospacedSystemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), weight: .regular)
         }
     }
 
