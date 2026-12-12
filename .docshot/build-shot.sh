@@ -49,5 +49,5 @@ let package = Package(
 )
 PKG
 cd "$P"
-swift build 2>&1 | tail -40
+swift build > build-full.log 2>&1 || { grep -n -B2 -A6 "error:" build-full.log | head -150; tail -20 build-full.log; exit 1; }
 test -x .build/debug/Shot
