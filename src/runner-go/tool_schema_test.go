@@ -103,3 +103,86 @@ func TestNearestFieldSuggestsOnlyAPlausibleName(t *testing.T) {
 		t.Error("the unknown-field message does not carry the suggestion")
 	}
 }
+
+// Wrong-type violations echo safe scalar values (numbers and booleans) so a caller whose payload
+// was collapsed in transit sees what actually arrived, while never echoing string contents.
+func TestWrongTypeMessageEchoesSafeScalarsOnly(t *testing.T) {
+	schema := closedObjectSchemas(map[string]interface{}{
+		"type": "object",
+		"properties": map[string]interface{}{
+			"count": map[string]interface{}{"type": "integer"},
+			"tasks": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "object"}},
+		},
+	})
+	op := &operation{Tool: "task_create_batch", MCP: &operationMCP{InputSchema: schema}}
+
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(`{"count":"top-secret-token","tasks":[-1,1.5,true,null,"secret-str"]}`), &args); err != nil {
+		t.Fatal(err)
+	}
+	byPath := map[string]string{}
+	for _, v := range validateToolArguments(op, args) {
+		byPath[v.Path] = v.Message
+	}
+	for path, want := range map[string]string{
+		"count":    `"count" must be an integer, not a string`,
+		"tasks[0]": `"tasks[0]" must be an object, not a number (-1)`,
+		"tasks[1]": `"tasks[1]" must be an object, not a fractional number (1.5)`,
+		"tasks[2]": `"tasks[2]" must be an object, not a boolean (true)`,
+		"tasks[3]": `"tasks[3]" must be an object, not null`,
+		"tasks[4]": `"tasks[4]" must be an object, not a string`,
+	} {
+		if byPath[path] != want {
+			t.Errorf("%s: got %q, want %q", path, byPath[path], want)
+		}
+	}
+	for path, msg := range byPath {
+		if strings.Contains(msg, "secret") {
+			t.Errorf("%s echoed string content: %q", path, msg)
+		}
+	}
+}
+
+// When an array of objects arrives holding only scalars (e.g. tasks: [-1]), the invalid-arguments
+// receipt tells the caller the transport dropped the payload and names the stdin CLI workaround.
+func TestInvalidArgumentsReceiptFlagsCollapsedObjectArray(t *testing.T) {
+	batchOp := catalogOperation("task_create_batch")
+	if batchOp == nil {
+		t.Fatal("task_create_batch not in catalogue")
+	}
+	var batchArgs map[string]interface{}
+	if err := json.Unmarshal([]byte(`{"tasks":[-1]}`), &batchArgs); err != nil {
+		t.Fatal(err)
+	}
+	r := invalidArgumentsReceipt(batchOp, batchArgs, validateToolArguments(batchOp, batchArgs))
+	if !strings.Contains(r.Error.Message, "not a number (-1)") {
+		t.Fatalf("error message = %q, want scalar echo", r.Error.Message)
+	}
+	if len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "--tasks-file -") || !strings.Contains(r.Notes[0], "transport dropped") {
+		t.Fatalf("notes = %v, want collapsed-payload CLI workaround note", r.Notes)
+	}
+
+	// Another tool expecting an array of objects gets the generic transport-drop note.
+	projOp := catalogOperation("project_create")
+	if projOp == nil {
+		t.Fatal("project_create not in catalogue")
+	}
+	var projArgs map[string]interface{}
+	if err := json.Unmarshal([]byte(`{"title":"x","goal":"y","acceptanceCriteriaItems":[1,2]}`), &projArgs); err != nil {
+		t.Fatal(err)
+	}
+	pr := invalidArgumentsReceipt(projOp, projArgs, validateToolArguments(projOp, projArgs))
+	if len(pr.Notes) != 1 || !strings.Contains(pr.Notes[0], `"acceptanceCriteriaItems"`) {
+		t.Fatalf("project_create notes = %v, want generic collapsed-array note", pr.Notes)
+	}
+
+	// Normal object validation failure does not trigger the collapsed-array note.
+	var normalArgs map[string]interface{}
+	if err := json.Unmarshal([]byte(`{"tasks":[{"title":"ok"}]}`), &normalArgs); err != nil {
+		t.Fatal(err)
+	}
+	nr := invalidArgumentsReceipt(batchOp, normalArgs, validateToolArguments(batchOp, normalArgs))
+	if len(nr.Notes) != 0 {
+		t.Fatalf("normal missing-field failure got unexpected notes: %v", nr.Notes)
+	}
+}

@@ -40,6 +40,7 @@ vi.mock('./components/AppShell', async () => {
     AppShell: () => <Outlet />,
     DocView: ({ children }: { children: ReactNode }) => children,
     FlushView: ({ children }: { children: ReactNode }) => children,
+    BareView: ({ children }: { children: ReactNode }) => children,
   };
 });
 vi.mock('./components/RunnerRegisterGuide', () => ({ RunnerRegisterGuide: () => <p>register a machine</p> }));

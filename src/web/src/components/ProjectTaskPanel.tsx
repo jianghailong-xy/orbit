@@ -61,6 +61,7 @@ export function ProjectTaskPanel({ projectId, taskId }: { projectId: string; tas
     <div className="project-task-panel">
       <TaskDetailPanel
         taskId={taskId}
+        floating
         onOpenTask={openTask}
         onClose={close}
         onDelete={() => remove.mutate(taskId)}

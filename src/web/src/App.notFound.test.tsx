@@ -26,6 +26,7 @@ vi.mock('./components/AppShell', async () => {
     AppShell: () => <div data-testid="shell"><Outlet /></div>,
     DocView: ({ children }: { children: ReactNode }) => children,
     FlushView: ({ children }: { children: ReactNode }) => children,
+    BareView: ({ children }: { children: ReactNode }) => children,
   };
 });
 vi.mock('./components/WorkspaceConsole', () => ({ WorkspaceConsole: () => <p>the console</p> }));

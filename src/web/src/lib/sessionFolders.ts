@@ -55,6 +55,16 @@ export const compareFolders = (a: { id: string; name: string }, b: { id: string;
 export const foldersByName = <F extends { id: string; name: string }>(folders: readonly F[]): F[] =>
   [...folders].sort(compareFolders);
 
+/** Folders in the workspace list's order: pinned folders first, then unpinned, each group sorted
+ *  by name as Finder orders names. */
+export const orderedFolders = <F extends { id: string; name: string; pinnedAt?: string | null }>(folders: readonly F[]): F[] =>
+  [...folders].sort((a, b) => {
+    const ap = a.pinnedAt != null;
+    const bp = b.pinnedAt != null;
+    if (ap !== bp) return ap ? -1 : 1;
+    return compareFolders(a, b);
+  });
+
 /**
  * Split one workspace's list for one view into folder rows and the sessions in no folder.
  *
@@ -83,7 +93,7 @@ export function sessionFolderListing<T extends { folderId?: string | null }>(
     }
   }
   const rows: SessionFolderRow[] = [];
-  for (const folder of foldersByName(folders)) {
+  for (const folder of orderedFolders(folders)) {
     const inside = filed.get(folder.id) ?? [];
     if (opts.view === 'completed' && inside.length === 0) continue;
     const motions = opts.runnerOffline ? [] : inside.map(opts.motion);
@@ -117,6 +127,9 @@ export const folderNameDraft = (draft: string): string | null => {
 
 export const FOLDER_COPY = {
   newFolder: 'New Folder…',
+  newSession: 'New Session',
+  pin: 'Pin',
+  unpin: 'Unpin',
   rename: 'Rename…',
   delete: 'Delete Folder…',
   deleteTitle: (name: string) => `Delete “${name}”?`,

@@ -381,11 +381,15 @@ export class DockerBackend implements ManagedRunnerBackend {
     if (!view) return null;
     const instance = instanceOf(view, await this.image());
     if (!instance.previousImage) return instance;
-    // Only the status reads it: a channel not reached, or not yet restarted on the profile's image, cannot name the
+    // A channel not reached, or not yet restarted on the profile's image, cannot name the
     // current build, which is no reason to fail the pass that read the container.
     const build = await this.imageBuild().catch(() => null);
-    if (!build?.revision) return instance;
-    return { ...instance, currentImageRevision: build.revision, ...(build.version ? { currentImageVersion: build.version } : {}) };
+    if (!build) return instance;
+    return {
+      ...instance,
+      ...(build.revision ? { currentImageRevision: build.revision } : {}),
+      ...(build.version ? { currentImageVersion: build.version } : {}),
+    };
   }
 
   /**

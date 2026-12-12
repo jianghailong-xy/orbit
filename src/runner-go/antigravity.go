@@ -628,6 +628,14 @@ func canonicalAgyTool(name string, params interface{}) (string, interface{}) {
 			return "mcp__" + server + "__" + tool, args
 		}
 	}
+	// An eagerly loaded tool on Orbit's own MCP server (e.g. _meta["antigravity/alwaysLoad"]) is
+	// declared and invoked directly as mcp_orbit_<tool> instead of through call_mcp_tool.
+	if tool := strings.TrimPrefix(name, "mcp_orbit_"); tool != name && tool != "" {
+		if params == nil {
+			params = map[string]interface{}{}
+		}
+		return "mcp__orbit__" + tool, params
+	}
 	if params == nil {
 		params = map[string]interface{}{}
 	}
@@ -646,6 +654,9 @@ func agyPermission(rawName string) string {
 	case "read_url_content", "search_web":
 		return "read_url"
 	case "call_mcp_tool":
+		return "mcp"
+	}
+	if strings.HasPrefix(rawName, "mcp_orbit_") && len(rawName) > len("mcp_orbit_") {
 		return "mcp"
 	}
 	return rawName

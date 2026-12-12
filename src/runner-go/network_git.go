@@ -161,11 +161,32 @@ func networkGit(dir string, timeout time.Duration, args ...string) (string, erro
 	return networkGitWith(dir, timeout, credential, args)
 }
 
+// pushSyncRef changes only the handoff ref, even with push.followTags enabled.
+// An empty expected tip requires the ref to be new. Cleanup compares with the
+// tip the parent fetched so it cannot discard a later write.
+func pushSyncRef(dir, ref, source, expected string) error {
+	_, err := networkGit(dir, networkGitTimeout, "push", "--porcelain", "--no-follow-tags",
+		"--force-with-lease="+ref+":"+expected, "origin", source+":"+ref)
+	return err
+}
+
 // networkGitWith is one network git command, with Orbit's credential for its helper to answer when there is one.
 func networkGitWith(dir string, timeout time.Duration, credential *orbitGitCredential, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", networkGitArgsWith(dir, credential, args)...)
+	return runNetworkGit(ctx, dir, credential, args, timeout)
+}
+
+func networkGitWithContext(ctx context.Context, dir string, credential *orbitGitCredential, args []string) (string, error) {
+	return runNetworkGit(ctx, dir, credential, args, 0)
+}
+
+func runNetworkGit(ctx context.Context, dir string, credential *orbitGitCredential, args []string, timeout time.Duration) (string, error) {
+	gitArgs := networkGitArgs(dir, args)
+	if credential != nil {
+		gitArgs = networkGitArgsWith(dir, credential, args)
+	}
+	cmd := exec.CommandContext(ctx, "git", gitArgs...)
 	cmd.Env = networkGitCommandEnv(credential)
 	// Stopped the way git cleans up after — a fetch holds ref locks — and not waited on past WaitDelay.
 	cmd.Cancel = func() error { return interruptGit(cmd.Process) }
@@ -184,6 +205,9 @@ func networkGitWith(dir string, timeout time.Duration, credential *orbitGitCrede
 		return out, failure
 	}
 	if ctx.Err() != nil {
+		if timeout == 0 {
+			return out, ctx.Err()
+		}
 		// Not wrapped: gitStderr would read only what git wrote before it was stopped, which is not why.
 		return out, fmt.Errorf("git %s did not finish within %s: %s", args[0], timeout, firstNonEmpty(stderr, err.Error()))
 	}

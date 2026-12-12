@@ -29,6 +29,7 @@ import {
   type DependencyPrerequisiteFact,
 } from '../tasks/task-dependencies';
 import { loadVerificationEpochGates } from '../tasks/verification-epoch-read';
+import { withTaskListRunner } from '../tasks/task-workspace-machine';
 import { TASK_LIST_SELECT } from '../tasks/tasks.service';
 import { CreateTaskListDto, UpdateTaskListDto } from './dto';
 
@@ -253,7 +254,7 @@ export class TaskListsService {
       tasks: tasks.map((t) => {
         const dependencyState = computeDependencyState(prerequisites.get(t.id) ?? []);
         return {
-          ...t,
+          ...withTaskListRunner(t),
           ...taskRunOverlay(carriers.get(t.id)),
           dependencyState,
           blocked: !canRun(dependencyState),

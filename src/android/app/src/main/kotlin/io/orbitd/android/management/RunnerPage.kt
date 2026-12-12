@@ -1784,6 +1784,8 @@ internal object RunnerPage {
         val version = runner.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val newest = latest?.trim()?.takeIf { it.isNotEmpty() } ?: return version
         if (compareRunnerVersions(version, newest) >= 0) return version + RunnerCopy.SEP + "Latest"
+        // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
+        if (RunnerBetaHeld.latest(runner) != null) return version
         // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`.
         val report = runner.obj("selfUpdate")
         val target = report?.str("targetVersion")

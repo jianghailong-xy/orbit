@@ -136,7 +136,7 @@ export function ManagedRunnerNotice({
 export function ManagedRunnerLanding({ managed }: { managed: ManagedRunner }) {
   return (
     <main className="app-main">
-      <div className="app-view app-view--doc managed-runner-landing">
+      <div className="app-view app-view--doc managed-runner-landing panel">
         <ManagedRunnerNotice managed={managed} />
         <Link className="managed-runner-landing-register" to="/runners/register">
           {MANAGED_RUNNER_COPY.registerOwn}

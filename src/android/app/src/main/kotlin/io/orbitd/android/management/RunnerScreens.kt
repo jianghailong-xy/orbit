@@ -509,6 +509,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     // The postponed Update card's Update Now… asks first.
     var confirmingUpdateNow by remember { mutableStateOf(false) }
     val updateVersion = runner.obj("selfUpdate")?.str("targetVersion")
+    // The newer beta the account's Beta updates holds this self-managed runner back from (GET /runners betaHeld).
+    val heldBeta = RunnerBetaHeld.latest(runner)
     var rotatedToken by remember(id) { mutableStateOf<String?>(null) }
     fun show(failure: String?) { failure?.let(notice::show) }
     fun keepFree(mb: Int?) {
@@ -534,7 +536,9 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
             RunnerHead(runner, now, managedRow)
             managed?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
             if (model.failed) model.error?.let { Text("⚠ $it", Modifier.padding(top = 8.dp), color = Ink.amber, style = MaterialTheme.typography.labelMedium) }
-            if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show)
+            if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show, open = open)
+            // Held back from a newer beta by the account's Beta updates: that line, in the Update card's place, with no Update Now.
+            else if (!managedWaiting && heldBeta != null) BetaHeldCardView(heldBeta, open)
             else if (!managedWaiting) RunnerPage.updateCard(runner, now)?.let { card ->
                 // Update Now… interrupts the turns in flight on a runner that takes it (available, draining, postponed); an older one's
                 // postponed card keeps the Update Now… that ends the postponement through Update Runner Now.
@@ -1836,7 +1840,7 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, enrollCo
     val model = remember(api) { RunnersModel(api) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var platform by rememberSaveable { mutableStateOf("macOS") }
+    var platform by rememberSaveable { mutableStateOf("Linux") }
     var copied by remember { mutableStateOf(false) }
     var baseline by remember { mutableStateOf<Set<String>?>(null) }
     var arrived by remember { mutableStateOf<JsonObject?>(null) }
@@ -1918,7 +1922,7 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, enrollCo
                     Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
+                        listOf("Linux", "macOS", "Windows").forEachIndexed { index, choice ->
                             SegmentedButton(selected = platform == choice, onClick = { platform = choice },
                                 shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
                         }

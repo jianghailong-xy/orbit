@@ -83,6 +83,7 @@ func TestAntigravityApprovalPolicyDecides(t *testing.T) {
 	}{
 		// Orbit's own MCP server runs without asking; another server is asked about.
 		{"orbit mcp", "default", "call_mcp_tool", map[string]interface{}{"ServerName": "orbit", "ToolName": "task_get", "Arguments": map[string]interface{}{}}, "allow", ""},
+		{"orbit eager mcp", "default", "mcp_orbit_task_create_batch", map[string]interface{}{"dryRun": true, "tasks": []interface{}{}}, "allow", ""},
 		{"orbit resources", "default", "list_resources", map[string]interface{}{"ServerName": "orbit"}, "allow", ""},
 		{"other mcp", "default", "call_mcp_tool", map[string]interface{}{"ServerName": "github", "ToolName": "create_issue"}, "ask", ""},
 		{"other mcp allowed by rule", "default", "call_mcp_tool", map[string]interface{}{"ServerName": "docs", "ToolName": "search"}, "allow", ""},
@@ -186,6 +187,7 @@ func TestAntigravityApprovalSubjectIsWhatTheCardShows(t *testing.T) {
 		{"view_file", map[string]interface{}{"AbsolutePath": "/w/a"}, "Read", map[string]interface{}{"file_path": "/w/a"}},
 		{"read_url_content", map[string]interface{}{"Url": "https://go.dev"}, "WebFetch", map[string]interface{}{"url": "https://go.dev"}},
 		{"call_mcp_tool", map[string]interface{}{"ServerName": "docs", "ToolName": "search", "Arguments": map[string]interface{}{"q": "x"}}, "mcp__docs__search", map[string]interface{}{"q": "x"}},
+		{"mcp_orbit_task_create_batch", map[string]interface{}{"dryRun": true}, "mcp__orbit__task_create_batch", map[string]interface{}{"dryRun": true}},
 		{"manage_task", map[string]interface{}{"Action": "send_input"}, "manage_task", map[string]interface{}{"Action": "send_input"}},
 		// agy 1.4.3's calls, as its PreToolUse hook is handed them.
 		{"run_command", map[string]interface{}{"CommandLine": "make", "WaitMsBeforeAsync": 5000, "toolSummary": "Build"}, "Bash", map[string]interface{}{"command": "make"}},

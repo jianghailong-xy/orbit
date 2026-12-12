@@ -640,7 +640,7 @@ private struct SandboxShareBar: View {
 
 /// A month's core-hours by UTC day: 3 round gridlines, peak & Today values printed, Today in lighter tint,
 /// and tap-to-inspect callout pill (since iOS has no hover).
-private struct SandboxDailyChart: View {
+struct SandboxDailyChart: View {
     let month: String
     let days: [SandboxDayUsage]
     let today: Int?
@@ -711,11 +711,12 @@ private struct SandboxDailyChart: View {
                                                 .foregroundStyle(.secondary)
                                                 .monospacedDigit()
                                                 .fixedSize()
+                                                .frame(width: 0)
                                         }
                                         if value > 0 {
                                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                                                 .fill(isToday ? Color.accentColor.opacity(0.45) : Color.accentColor)
-                                                .frame(height: h)
+                                                .frame(width: geo.size.width, height: h)
                                                 .overlay {
                                                     if isSelected {
                                                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
@@ -724,8 +725,9 @@ private struct SandboxDailyChart: View {
                                                 }
                                         }
                                     }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                                    .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
                                 }
+                                .zIndex(showLabel ? 1 : 0)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     guard !isFuture else { return }

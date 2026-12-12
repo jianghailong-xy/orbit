@@ -1,5 +1,9 @@
+import { useIsMobile } from '../lib/useMediaQuery';
+import { SidePanel } from '../components/ui/SidePanel';
+import { PANEL_BREAKPOINT, useRowWidth, useSideFit } from '../lib/panelLayout';
+import { PanelResizer } from '../components/ui/PanelResizer';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DownloadOutlined,
@@ -44,6 +48,7 @@ import {
   createDriveFolder,
   driveEntryQuery,
   driveFolderQuery,
+  driveItemCount,
   driveSearchQuery,
   useSettled,
   driveShareLinksQuery,
@@ -65,7 +70,7 @@ import {
   type DriveEntry,
   type DriveShareLink,
 } from '../lib/drive';
-import { driveDetailsOverlay, type DriveMark } from '../lib/driveChanges';
+import { type DriveMark } from '../lib/driveChanges';
 import { useDriveChanges } from '../lib/useDriveChanges';
 import { addUploads, useDriveUploads, type UploadRequest } from '../lib/driveUploads';
 import { showToast } from '../lib/toastStore';
@@ -168,7 +173,9 @@ function TreeFolder({
     if (mark) onShown([folder.id]);
   }, [mark, folder.id, onShown]);
   const isOpen = open.has(folder.id);
-  const listing = useQuery({ ...driveFolderQuery(folder.root ? null : folder.id), enabled: isOpen });
+  // The children are read once the row is shown, as the Mac app reads them, so a folder with no subfolders has no chevron.
+  const listing = useQuery(driveFolderQuery(folder.root ? null : folder.id));
+  const leaf = !folder.root && listing.data !== undefined && !listing.data.entries.some((entry) => entry.kind === 'FOLDER');
   const [over, setOver] = useState(false);
   const [dragging, setDragging] = useState(false);
   return (
@@ -212,6 +219,7 @@ function TreeFolder({
         <button
           type="button"
           className="files-tree-toggle"
+          hidden={leaf}
           aria-label={isOpen ? `Close ${folder.name}` : `Open ${folder.name}`}
           onClick={(event) => {
             event.stopPropagation();
@@ -337,18 +345,12 @@ function DetailsPane({
   onClose: () => void;
 }) {
   const toast = useToast();
-  useEffect(() => {
-    if (!overlay) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) onClose();
-    };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [overlay, onClose]);
+
   const detail = useQuery(driveEntryQuery(entry.id));
   const isFile = entry.kind === 'FILE';
-  return (
-    <aside className={`files-pane${overlay ? ' is-over' : ''}${inViewer ? ' in-viewer' : ''}`} aria-label={`${entry.name} details`}>
+  const label = `${entry.name} details`;
+  const content = (
+    <>
       {overlay && (
         <button type="button" className="files-pane-close" aria-label="Close details" onClick={onClose}>
           <CloseOutlined />
@@ -406,7 +408,15 @@ function DetailsPane({
         )}
         {menu}
       </div>
-    </aside>
+    </>
+  );
+  return inViewer ? (
+    <aside className="files-pane in-viewer" aria-label={label}>{content}</aside>
+  ) : (
+    <SidePanel mode={overlay ? 'over' : 'docked'} className={`files-pane${overlay ? ' is-over' : ''}`}
+      width={overlay ? 336 : undefined} label={label} onClose={onClose}>
+      {content}
+    </SidePanel>
   );
 }
 
@@ -436,18 +446,6 @@ const BATCH_DOWNLOAD_DELAY_MS = 150;
 export function DrivePage({ view = 'files' }: { view?: 'files' | 'trash' }) {
   if (view === 'trash') return <DriveTrash />;
   return <DriveBrowser />;
-}
-
-/** The window's width, kept as it is resized. */
-function useWindowWidth(): number {
-  const read = () => (typeof window === 'undefined' ? 1440 : window.innerWidth);
-  const [width, setWidth] = useState(read);
-  useEffect(() => {
-    const onResize = () => setWidth(read());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-  return width;
 }
 
 function DriveBrowser() {
@@ -555,6 +553,14 @@ function DriveBrowser() {
   };
 
   const entries = listing.data?.entries ?? [];
+  // Each subfolder's listing, read after its folder, for the Size column's "9 items" (the Mac app's folder counts).
+  const folderCounts = useQueries({
+    queries: entries.filter((entry) => entry.kind === 'FOLDER').map((entry) => driveFolderQuery(entry.id)),
+    combine: (results) => results.map((result) => result.data),
+  });
+  const countOf = new Map(
+    folderCounts.flatMap((read) => (read ? [[read.folder.id, read.entries.length] as const] : [])),
+  );
   // A file linked from the chat (?file=) is opened by the address: its mark clears like any opened row.
   useEffect(() => {
     if (selectedId) changes.opened(selectedId);
@@ -612,9 +618,13 @@ function DriveBrowser() {
     setPicked([]);
     select(null);
   };
-  const windowWidth = useWindowWidth();
+  const row = useRef<HTMLDivElement>(null);
+  const stackedDetails = useIsMobile();
+  const rowWidth = useRowWidth(row);
+  const withoutChat = useSideFit(rowWidth, { width: 336, keepMain: 360 });
+  const withChat = useSideFit(rowWidth, { width: 336, keepMain: 360, dockAt: PANEL_BREAKPOINT.driveWithChat });
   // The folder column's border drags its width, as the wiki directory's does; until dragged, the stylesheet's.
-  const [sideWidth, startSideResize] = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
+  const column = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
   // The search box looks through the whole drive; each result names the folder it is in.
   const searching = search.trim() !== '';
   const settled = useSettled(search.trim());
@@ -1015,12 +1025,14 @@ function DriveBrowser() {
   return (
     <DriveChatHost folderId={folder?.parentId ? folder.id : null} folderName={folder ? folderName : null} selection={selection}>
       {({ chatOpen, agents }) => {
-      const overlay = driveDetailsOverlay(chatOpen, windowWidth);
+      const overlay = chatOpen ? withChat === 'over' : !stackedDetails && withoutChat === 'over';
       return (
       <div
-        className={`files-page${overlay ? ' details-over' : ''}`}
-        style={sideWidth === null ? undefined : ({ '--files-side-w': `${sideWidth}px` } as CSSProperties)}
+        ref={row}
+        className={`files-page panel-row${overlay ? ' details-over' : ''}`}
+        style={!column.customized ? undefined : ({ '--files-side-w': `${column.width}px` } as CSSProperties)}
       >
+        <div className="files-main panel">
         <header className="files-head">
           <h1 className="files-title">
             {crumbs.length === 0 ? (
@@ -1094,7 +1106,7 @@ function DriveBrowser() {
                 />
               )}
             </nav>
-            <div className="files-side-resizer" role="separator" aria-orientation="vertical" aria-label="Resize folders" onMouseDown={startSideResize} />
+            <PanelResizer className="files-side-resizer" aria-label="Resize folders" {...column.handleProps} />
           </div>
           <section
             className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}
@@ -1269,7 +1281,9 @@ function DriveBrowser() {
                       <td className="files-col-writer">
                         <DriveWriterName writer={entry.lastWriter} glyph />
                       </td>
-                      <td className="files-col-size">{entry.kind === 'FILE' ? formatSize(entry.sizeBytes) : '—'}</td>
+                      <td className="files-col-size">{entry.kind === 'FILE'
+                          ? formatSize(entry.sizeBytes)
+                          : countOf.has(entry.id) ? driveItemCount(countOf.get(entry.id)!) : '—'}</td>
                       <td className="files-col-when">{formatWhen(entry.lastWriter.at)}</td>
                       <td className="files-col-more" onClick={(event) => event.stopPropagation()}>
                         <span className="files-row-actions">
@@ -1315,14 +1329,14 @@ function DriveBrowser() {
               </div>
             )}
           </section>
-          {paneEntry && (
+          {paneEntry && overlay && (
             <DetailsPane
               entry={paneEntry}
               link={linkOf(paneEntry)}
               menu={moreButton(paneEntry, 'files-pane-more')}
               onShare={(moveToCurrent) => setDialog({ kind: 'share', entry: paneEntry, moveToCurrent })}
               onOpenFolder={openFolder}
-              overlay={overlay}
+              overlay
               onClose={() => {
                 setPicked([]);
                 select(null);
@@ -1330,6 +1344,21 @@ function DriveBrowser() {
             />
           )}
         </div>
+        </div>
+        {paneEntry && !overlay && (
+          <DetailsPane
+            entry={paneEntry}
+            link={linkOf(paneEntry)}
+            menu={moreButton(paneEntry, 'files-pane-more')}
+            onShare={(moveToCurrent) => setDialog({ kind: 'share', entry: paneEntry, moveToCurrent })}
+            onOpenFolder={openFolder}
+            overlay={false}
+            onClose={() => {
+              setPicked([]);
+              select(null);
+            }}
+          />
+        )}
         {viewed && (
           <DriveViewer
             files={viewables}

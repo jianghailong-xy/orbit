@@ -1,3 +1,7 @@
+import { usePanelWidth } from '../lib/usePanelWidth';
+import { SidePanel } from './ui/SidePanel';
+import { useSideFit } from '../lib/panelLayout';
+import { useIsMobile } from '../lib/useMediaQuery';
 import {
   ArrowRightOutlined,
   CheckOutlined,
@@ -45,7 +49,7 @@ import { Spinner } from './ui/Spinner';
 import { Switch } from './ui/Switch';
 import { Textarea } from './ui/Textarea';
 import { Tooltip } from './ui/Tooltip';
-import { Fragment, lazy, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TaskAccountHoldNote, RelaxedRunNote } from './TaskAccountHold';
 import { Link, useNavigate } from 'react-router-dom';
 import Markdown from './Markdown';
@@ -835,6 +839,7 @@ export function TaskDetailPanel({
   onDelete,
   deleting,
   docked = false,
+  floating = false,
   compact = false,
   hereSessionId = null,
   backTo = null,
@@ -849,6 +854,7 @@ export function TaskDetailPanel({
   /** A column of fixed width beside the conversation it was opened from (docs/mocks/session-task-column):
    *  no drag handle, and the width the Tasks page stores is not applied. */
   docked?: boolean;
+  floating?: boolean;
   /** The task run sidebar's arrangement of the same panel (docs/task-run-sidebar-design.md): its blocks in the
    *  board's order, the rest one press away. TaskOverPagePanel asks for it while docked. */
   compact?: boolean;
@@ -873,13 +879,19 @@ export function TaskDetailPanel({
     enabled: menuOpen,
   });
   const liveLink = shareQ.data?.link != null && shareQ.data.link.state !== 'ENDED';
-  // Drag-resizable panel width (null until the user resizes — see TDP_WIDTH_* + startResize).
   const asideRef = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState<number | null>(() => {
-    const s = Number(localStorage.getItem(TDP_WIDTH_KEY));
-    return s >= TDP_WIDTH_MIN && s <= TDP_WIDTH_MAX ? s : null;
+  const { width, customized, resizing, handleProps } = usePanelWidth({
+    key: TDP_WIDTH_KEY, initial: TDP_WIDTH_DEFAULT, min: TDP_WIDTH_MIN, max: TDP_WIDTH_MAX, edge: 'left',
+    measure: () => asideRef.current?.getBoundingClientRect().width,
   });
-  const [resizing, setResizing] = useState(false);
+  const [row, setRow] = useState<HTMLElement | null>(null);
+  const attachPanel = useCallback((el: HTMLElement | null) => {
+    asideRef.current = el;
+    setRow(el?.parentElement ?? null);
+  }, []);
+  const fit = useSideFit(row, { width, keepMain: 360 });
+  const phone = useIsMobile();
+  const mode = phone ? 'phone' : floating ? 'over' : docked ? 'docked' : fit;
   // The folds and dialogs of the reorganised page: the envelope's fields, the brief, the plan's
   // graph, ⋯ → Add a prerequisite, ⋯ → Delete task, ⋯ → Follow task, and whom the composer writes to.
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
@@ -1200,13 +1212,13 @@ export function TaskDetailPanel({
 
   // Esc closes the overlay panel; docked in the right sidebar it does not respond to Esc.
   useEffect(() => {
-    if (docked) return;
+    if (docked || mode === 'over') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [docked, onClose]);
+  }, [docked, mode, onClose]);
 
   // Tell the user which mentioned workspaces got triggered (those bound to a runner can
   // actually run; the rest are recorded on the comment but not started).
@@ -1678,32 +1690,6 @@ export function TaskDetailPanel({
     const el = briefRef.current;
     if (el && !briefOpen) setBriefOverflows(el.scrollHeight > el.clientHeight + 4);
   }, [q.data?.description, briefOpen]);
-
-  // Drag the panel's left edge to resize; it sits on the right, so dragging left widens it.
-  // Listeners live on document so a fast drag keeps tracking past the 1px handle.
-  const startResize = (e: ReactMouseEvent): void => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = width ?? asideRef.current?.getBoundingClientRect().width ?? TDP_WIDTH_DEFAULT;
-    let latest = startW;
-    setResizing(true);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(TDP_WIDTH_MAX, Math.max(TDP_WIDTH_MIN, startW + startX - ev.clientX));
-      setWidth(latest);
-    };
-    const onUp = (): void => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      setResizing(false);
-      localStorage.setItem(TDP_WIDTH_KEY, String(latest));
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  };
 
   const runRow = (s: any) => {
     // With the facts, the row's dot is the state (`phase`) and a failure is its red mark (lib/sessionDisplay); from
@@ -2665,17 +2651,17 @@ export function TaskDetailPanel({
   );
 
   return (
-    <aside
-      ref={asideRef}
+    <SidePanel
+      ref={attachPanel}
+      mode={mode}
+      label="Task details"
+      onClose={onClose}
       className={`task-detail-panel${docked ? ' is-docked' : ''}${compact ? ' is-compact' : ''}`}
-      style={width != null && !docked ? { width } : undefined}
+      width={customized && !docked && !phone ? width : undefined}
+      resize={docked ? undefined : { handleProps: {
+        ...handleProps, 'aria-label': 'Resize task details', className: `tdp-resizer${resizing ? ' resizing' : ''}`,
+      } }}
     >
-      {!docked && (
-        <div
-          className={`tdp-resizer${resizing ? ' resizing' : ''}`}
-          onMouseDown={startResize}
-        />
-      )}
       {compact ? compactHead : (
       <div className="tdp-head has-toolbar">
         {/* The header's first row: the project on the left, the presses on the right. The title is
@@ -3201,6 +3187,6 @@ export function TaskDetailPanel({
         rootId={taskId}
         returnFocus={moreButton}
       />
-    </aside>
+    </SidePanel>
   );
 }

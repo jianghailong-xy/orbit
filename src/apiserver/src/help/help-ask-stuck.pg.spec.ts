@@ -115,10 +115,24 @@ test('Still stuck: Ask your admin is a task in an admin\'s list, and a report ca
   const memberAsk = await ask(memberToken);
   const adminAsk = await ask(adminToken);
   // The member's code, by the names a report must leave out.
+  const workspaceId = randomUUID();
   await sql.query(
     `INSERT INTO "workspace" (id, name, owner_id, work_dir, repo_url) VALUES ($1, $2, $3, $4, $5)`,
-    [randomUUID(), `payments-${RUN}`, member.id, `/srv/billing-worker-${RUN}`, `git@github.com:acme-corp/payments-api-${RUN}.git`],
+    [workspaceId, `payments-${RUN}`, member.id, `/srv/billing-worker-${RUN}`, `git@github.com:acme-corp/payments-api-${RUN}.git`],
   );
+
+  const workDirs = [`/srv/billing-worker-${RUN}`, `/other/payments-build-${RUN}`];
+  for (const [position, workDir] of workDirs.entries()) {
+    const runnerId = randomUUID();
+    await sql.query(
+      'INSERT INTO runner (id, owner_id, name, token_hash) VALUES ($1, $2, $3, $4)',
+      [runnerId, member.id, `report-machine-${position}-${RUN}`, runnerId],
+    );
+    await sql.query(
+      'INSERT INTO workspace_machine (id, workspace_id, owner_id, runner_id, position, work_dir) VALUES ($1, $2, $3, $4, $5, $6)',
+      [randomUUID(), workspaceId, member.id, runnerId, position, workDir],
+    );
+  }
 
   const tasksOf = async (ownerId: string) =>
     (await sql.query(`SELECT * FROM "task" WHERE "owner_id" = $1::uuid ORDER BY created_at`, [ownerId])).rows;
@@ -140,7 +154,7 @@ test('Still stuck: Ask your admin is a task in an admin\'s list, and a report ca
     assert.equal(reply.json.report.repository, REPOSITORY, 'the release repository as ORBIT_RELEASE_REPOSITORY names it');
     assert.equal('machine' in reply.json.report, false, 'no machine answered it');
     const names = reply.json.report.privateNames as string[];
-    for (const name of [`payments-${RUN}`, `billing-worker-${RUN}`, `acme-corp/payments-api-${RUN}`, `payments-api-${RUN}`]) {
+    for (const name of [`payments-${RUN}`, ...workDirs, ...workDirs.map((dir) => dir.split('/').pop()!), `acme-corp/payments-api-${RUN}`, `payments-api-${RUN}`]) {
       assert.ok(names.includes(name), `${name} in ${JSON.stringify(names)}`);
     }
   });

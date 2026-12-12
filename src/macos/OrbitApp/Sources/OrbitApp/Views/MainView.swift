@@ -823,10 +823,10 @@ struct SectionSidebar: View {
                 let configured = agents?.configuredProviders ?? []
                 WorkspaceNavigationRow(
                     agent: agent,
-                    runnerLabel: agents?.runnerLabel(agent.runnerId) ?? "",
+                    runnerLabel: agents?.runnerLabel(agent.recommendedRunnerID) ?? "",
                     // The selected row is drawn in the brand colour, its folder too.
                     selected: selection == .agent(agent.id),
-                    offline: agents?.runnerIsOffline(agent.runnerId) ?? false,
+                    offline: agents?.runnerIsOffline(agent.recommendedRunnerID) ?? false,
                     running: model.runningWorkspaceIDs.contains(agent.id),
                     diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,

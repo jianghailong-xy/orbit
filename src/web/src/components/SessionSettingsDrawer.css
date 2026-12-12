@@ -54,7 +54,6 @@
 .ss-column-title { flex: 1; font-size: 15px; font-weight: 600; color: var(--text-1); }
 .ss-column-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
 /* No room beside the conversation: over its right edge, as the project column unfolded on demand. */
-.ss-column-over { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; border-left: 1px solid var(--border-subtle); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08); }
 .ss-name { width: 100%; margin-top: 6px; font-weight: 600; }
 /* Phones: the drawer takes the whole screen (board r3 ⑤). */
 @media (max-width: 767px) {

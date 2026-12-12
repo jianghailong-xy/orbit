@@ -1,5 +1,20 @@
 import Foundation
 
+/// The quiet preview line under a folder's name on iOS/Android: the most relevant session inside
+/// (waiting on you first, then running, else most recently active) plus its timestamp for relative
+/// formatting. Nil when the folder holds no sessions in the list's scope.
+public struct SessionFolderPreview: Equatable, Sendable {
+    public let title: String
+    public let timestamp: String?
+    public let needsYou: Bool
+
+    public init(title: String, timestamp: String? = nil, needsYou: Bool = false) {
+        self.title = title
+        self.timestamp = timestamp
+        self.needsYou = needsYou
+    }
+}
+
 /// One folder's row at the top of a workspace's session list (docs/session-folders-move-design.md
 /// §3.3): the folder, how many of the list's sessions are in it, and the one state it reports for
 /// them in its trailing slot.
@@ -11,13 +26,17 @@ public struct SessionFolderRow: Identifiable, Equatable, Sendable {
     /// Workspace row's rule (`WorkspaceNavigationStatusLogic`): how many wait on you, else the
     /// spinner while one runs (a background job in flight included).
     public let status: WorkspaceNavigationStatus
+    /// Most relevant session preview for the rich 2-line mobile folder row; nil when empty.
+    public let preview: SessionFolderPreview?
 
     public var id: String { folder.id }
 
-    public init(folder: SessionFolder, sessionCount: Int, status: WorkspaceNavigationStatus) {
+    public init(folder: SessionFolder, sessionCount: Int, status: WorkspaceNavigationStatus,
+                preview: SessionFolderPreview? = nil) {
         self.folder = folder
         self.sessionCount = sessionCount
         self.status = status
+        self.preview = preview
     }
 }
 
@@ -72,11 +91,12 @@ public enum SessionFolderGrouping {
                 loose.append(session)
             }
         }
-        let rows = byName(folders).compactMap { folder -> SessionFolderRow? in
+        let rows = ordered(folders).compactMap { folder -> SessionFolderRow? in
             let inside = filed[folder.id] ?? []
             if view == .completed && inside.isEmpty { return nil }
             return SessionFolderRow(folder: folder, sessionCount: inside.count,
-                                    status: status(of: inside, runnerOffline: runnerOffline, watching: watching))
+                                    status: status(of: inside, runnerOffline: runnerOffline, watching: watching),
+                                    preview: preview(of: inside, runnerOffline: runnerOffline, watching: watching))
         }
         return SessionFolderListing(folders: rows, sessions: loose)
     }
@@ -101,6 +121,55 @@ public enum SessionFolderGrouping {
             waiting: sessions.filter(NeedsYouLogic.isCounted).count,
             running: sessions.contains { WorkspaceActivityLogic.isRunning($0, watching: watching[$0.id]) },
             runnerOffline: runnerOffline)
+    }
+
+    /// The single session a folder's second line previews: waiting on you first, then running,
+    /// otherwise the most recently active session in the folder.
+    static func preview(of sessions: [Session], runnerOffline: Bool,
+                        watching: [String: WatchSessionSummary] = [:]) -> SessionFolderPreview? {
+        guard !sessions.isEmpty else { return nil }
+        let waiting = sessions.filter(NeedsYouLogic.isCounted)
+        if let picked = mostRecent(in: waiting) {
+            return SessionFolderPreview(title: previewTitle(of: picked), timestamp: nil, needsYou: true)
+        }
+        if !runnerOffline {
+            let running = sessions.filter { WorkspaceActivityLogic.isRunning($0, watching: watching[$0.id]) }
+            if let picked = mostRecent(in: running) {
+                return SessionFolderPreview(title: previewTitle(of: picked),
+                                            timestamp: previewTimestamp(of: picked), needsYou: false)
+            }
+        }
+        guard let picked = mostRecent(in: sessions) else { return nil }
+        return SessionFolderPreview(title: previewTitle(of: picked),
+                                    timestamp: previewTimestamp(of: picked), needsYou: false)
+    }
+
+    private static func previewTitle(of session: Session) -> String {
+        let trimmed = session.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Untitled session" : trimmed
+    }
+
+    private static func previewTimestamp(of session: Session) -> String? {
+        session.listedAt ?? session.lastTurnAt ?? session.updatedAt ?? session.createdAt
+    }
+
+    private static func mostRecent(in sessions: [Session]) -> Session? {
+        sessions.max { a, b in
+            (previewTimestamp(of: a) ?? "") < (previewTimestamp(of: b) ?? "")
+        }
+    }
+
+    /// Folders in the workspace list's order: pinned folders first, then unpinned, each group sorted
+    /// by name as Finder orders names (`localizedStandardCompare`, id breaks ties).
+    static func ordered(_ folders: [SessionFolder]) -> [SessionFolder] {
+        folders.sorted { a, b in
+            if a.isPinned != b.isPinned { return a.isPinned }
+            switch a.name.localizedStandardCompare(b.name) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: return a.id < b.id
+            }
+        }
     }
 
     /// Folders by name as Finder orders names (`localizedStandardCompare`): case-insensitive, and

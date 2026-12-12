@@ -409,6 +409,9 @@ export interface LandTreeGatePreconditions {
  *   2. `candidate.policyRevision === policy.policyRevision`
  *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every plan step is `PASSED` or `REUSED`
  *   4. `gateVerdict === 'PASS'`
+ *   An owner `/approve` also accepts `NEEDS_OWNER` steps and a `NEEDS_OWNER` verdict: the Policy Gate
+ *   handed exactly that call to the owner (agent-first-landing.md, approval view), so refusing it here
+ *   left the candidate with no way to land.
  *   5. (`authority === 'AUTOMATIC'` with no `requiresOwnerNote`) OR owner `/approve` with matching
  *      `{ candidateTreeSha, policyRevision }` CAS.
  */
@@ -444,14 +447,18 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
       planTreeSha: plan?.candidateTreeSha ?? null,
     });
   }
-  const unpassed = steps.filter((step) => step.status !== 'PASSED' && step.status !== 'REUSED');
+  const ownerDecides = mode.kind === 'OWNER_APPROVE';
+  const unpassed = steps.filter((step) =>
+    step.status !== 'PASSED'
+    && step.status !== 'REUSED'
+    && !(ownerDecides && step.status === 'NEEDS_OWNER'));
   if (unpassed.length > 0) {
     throw new ConflictException({
       code: 'CANDIDATE_STEPS_NOT_PASSED',
       message: `Cannot land candidate: ${unpassed.length} verification step(s) are not PASSED or REUSED (${unpassed.map((s) => `${s.name}:${s.status}`).join(', ')}).`,
     });
   }
-  if (verdict !== 'PASS') {
+  if (verdict !== 'PASS' && !(ownerDecides && verdict === 'NEEDS_OWNER')) {
     throw new ConflictException({
       code: 'CANDIDATE_GATE_VERDICT_REQUIRED',
       message: `Cannot land candidate: Policy Agent gateVerdict must be PASS (got ${verdict ?? 'null'}).`,

@@ -86,7 +86,6 @@ private struct DriveListColumn: View {
                 VStack(spacing: 0) {
                     table
                     if dropTargeted { dropBand }
-                    statusBar
                 }
             }
         }
@@ -501,18 +500,6 @@ private struct DriveListColumn: View {
         .help("\(line) · \(DriveLogic.activityDetails)")
         .accessibilityLabel(DriveLogic.activityDetails)
         .accessibilityIdentifier("drive-activity-\(path)")
-    }
-
-    /// Finder's status bar under the list: what the folder holds and what the account uses (⑦), the iPhone's words.
-    private var statusBar: some View {
-        Text(DriveLogic.folderSummary(model.rows, usage: model.searching ? nil : model.usage))
-            .font(.orbitMeta)
-            .foregroundStyle(OrbitTokens.Palette.text3)
-            .monospacedDigit()
-            .frame(maxWidth: .infinity, minHeight: 26)
-            .background(OrbitTokens.Palette.canvas)
-            .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
-            .accessibilityIdentifier("drive-summary")
     }
 
     /// The right-click and ⋯ menu, the web's items in the web's order (board drive-mac-web-list ②): Open, Download,

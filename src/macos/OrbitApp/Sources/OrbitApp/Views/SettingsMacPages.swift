@@ -1066,7 +1066,7 @@ struct SettingsMacWorkspacePage: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.")
+                    Text(workspace.deleteMessage)
                 }
         } else {
             Text("This workspace doesn't exist, or isn't yours.")
@@ -1089,30 +1089,32 @@ struct SettingsMacWorkspacePage: View {
                             .frame(width: 260)
                             .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
                     }
-                    SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
-                        if let machine {
-                            Button {
-                                model.selectedRunnerID = machine.id
-                                model.selectedSection = .runners
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
-                                    Image(systemName: "chevron.right").font(.orbitChevronFine)
+                    if workspace.machines == nil {
+                        SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
+                            if let machine {
+                                Button {
+                                    model.selectedRunnerID = machine.id
+                                    model.selectedSection = .runners
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
+                                        Image(systemName: "chevron.right").font(.orbitChevronFine)
+                                    }
+                                    .foregroundStyle(OrbitTokens.Palette.text2)
+                                    .contentShape(Rectangle())
                                 }
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                            } else {
+                                Text("—").foregroundStyle(OrbitTokens.Palette.text2)
                             }
-                            .buttonStyle(.plain)
-                        } else {
-                            Text("—").foregroundStyle(OrbitTokens.Palette.text2)
                         }
-                    }
-                    SettingsMacRow(title: "Working directory") {
-                        TextField("/path/to/project on the runner", text: $workDir)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.orbitInlineCode)
-                            .frame(width: 260)
-                            .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
+                        SettingsMacRow(title: "Working directory") {
+                            TextField("/path/to/project on the runner", text: $workDir)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.orbitInlineCode)
+                                .frame(width: 260)
+                                .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
+                        }
                     }
                     SettingsMacRow(title: "Repository URL", description: "Used for project integration. Detected from origin when empty.") {
                         Text(workspace.repoUrl ?? "—")
@@ -1121,6 +1123,14 @@ struct SettingsMacWorkspacePage: View {
                             .lineLimit(1)
                             .frame(width: 260, alignment: .leading)
                             .textSelection(.enabled)
+                    }
+                }
+            }
+            if workspace.machines != nil {
+                SettingsMacSection(title: "Machines") {
+                    SettingsMacCard {
+                        WorkspaceMachinesSection(agents: agents, workspace: workspace)
+                            .padding(.vertical, 12)
                     }
                 }
             }
@@ -1185,6 +1195,7 @@ struct SettingsMacWorkspacePage: View {
 
     /// The line under the page's title, as the web's headline: "On mac-studio".
     static func headline(_ workspace: Agent, runners: [Runner]) -> String {
+        if let count = workspace.machineCountLabel { return count }
         let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }
         return machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine"
     }

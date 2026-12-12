@@ -24,6 +24,17 @@ registry_digest() {
   printf '%s@%s\n' "${1%:*}" "$digest"
 }
 
+# The commit an image in the registry is labelled with (org.opencontainers.image.revision), read from the pulled image.
+registry_revision() {
+  local out
+  if ! out="$(docker pull -q "$1" 2>&1 >/dev/null)"; then
+    echo "error: could not pull $1 from $REGISTRY to read its revision label: $out" >&2
+    exit 1
+  fi
+  out="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$1")"
+  printf '%s\n' "${out%% *}"
+}
+
 # A registry served over plain HTTP, as one reached only over a private network may be, takes a push from a Docker
 # daemon that lists it among its insecure-registries, and from no other. Checked before a build it would come too late for.
 push_preflight() {
@@ -68,4 +79,11 @@ managed_runner_of_tag() {
 # "Runner binaries come from the release tag"); empty when there is none.
 release_tag_at() {
   git describe --tags --abbrev=0 --match 'v[0-9]*' "$1" 2>/dev/null || true
+}
+
+# The newest stable release tag (vX.Y.Z, no prerelease) at or behind a commit, found as release_tag_at finds a release
+# tag: the release whose image an account without Beta updates has its hosted runners made from
+# (docs/runner-beta-updates-design.md §3). Empty when there is none.
+stable_release_tag_at() {
+  git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' "$1" 2>/dev/null || true
 }

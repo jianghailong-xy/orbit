@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -9,16 +10,19 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { toUuid } from '@orbit/shared';
 import { PublicIdPipe } from '../common/public-id';
 import { Workspace, Runner } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { WorkspaceMachinesService } from '../workspaces/workspace-machines.service';
 import { CreateWorkspaceDto, UpdateWorkspaceDto } from '../workspaces/dto';
 import { RealtimeService } from '../realtime/realtime.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { namesWorkspaceCardField, requireWorkspaceWriteApproval } from './runner-workspace-approval';
+import { legacyGithubMachine } from '../workspaces/workspace-machine';
 import { worktreeNeedsGit } from '../workspaces/worktree-needs-git';
 
 // The exact create contract shared by the runner HTTP route, MCP agent_create and
@@ -54,6 +58,7 @@ export const HUMAN_ONLY_WORKSPACE_FIELDS = [
   'workflowsEnabled',
   // docs/design/protected-branch-landing.md §12: only the owner, in a client, lends a workspace their GitHub identity.
   'landingMode',
+  'schedulingMode',
 ] as const;
 
 export type OrchestratorWorkspaceInput = {
@@ -99,6 +104,7 @@ export class RunnerAgentsController {
     private readonly orchestration: RunnerOrchestrationAuthorizer,
     private readonly realtime: RealtimeService,
     private readonly prisma: PrismaService,
+    private readonly machines: WorkspaceMachinesService = new WorkspaceMachinesService(prisma, realtime),
   ) {}
 
   // Both paths are live on purpose: `workspaces` is the name, `agents` is what every already-
@@ -153,14 +159,90 @@ export class RunnerAgentsController {
       // Another account's workspace is not found, card or no card, before anything is said about one.
       const current = await this.workspaces.editable(runner.ownerId, id);
       // Refused before the owner is asked to approve a write that would be refused anyway.
+      await legacyGithubMachine(this.prisma, current, sanitized);
       const needsGit = worktreeNeedsGit(current, sanitized);
       if (needsGit) throw needsGit;
       await requireWorkspaceWriteApproval(this.prisma, scope, id, sanitized);
     }
-    const workspace = await this.workspaces.update(runner.ownerId, id, sanitized as UpdateWorkspaceDto);
+    const workspace = await this.workspaces.update(runner.ownerId, id, sanitized as UpdateWorkspaceDto, { legacyRunnerDoor: true });
     // Name/model/runner changes are rendered through Task.assignee, so existing rows may move.
     this.realtime.publishWorkspaceChanged(scope, id, true);
     return this.toOrchestrationView(workspace);
+  }
+
+  @Get('workspaces/:id/machines')
+  async listMachines(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Headers('x-orbit-session-token') token: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+  ) {
+    await this.orchestration.assert(runner, sessionId, token);
+    return (await this.machines.list(runner.ownerId, id)).map(withoutMachineEnv);
+  }
+
+  @Post('workspaces/:id/machines')
+  async attachMachine(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Headers('x-orbit-session-token') token: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body(PublicIdPipe.forFields('runnerId')) body: unknown,
+  ) {
+    const scope = await this.orchestration.assert(runner, sessionId, token);
+    const write = sanitizeMachineWrite('attach', body);
+    await this.workspaces.editable(runner.ownerId, id);
+    await requireWorkspaceWriteApproval(this.prisma, scope, id, write);
+    return withoutMachineEnv(await this.machines.attach(runner.ownerId, id, write));
+  }
+
+  @Patch('workspaces/:id/machines/:machineId')
+  async updateMachine(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Headers('x-orbit-session-token') token: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('machineId', PublicIdPipe) machineId: string,
+    @Body(PublicIdPipe.forFields()) body: unknown,
+  ) {
+    const scope = await this.orchestration.assert(runner, sessionId, token);
+    const write = sanitizeMachineWrite('update', body, machineId);
+    await this.workspaces.editable(runner.ownerId, id);
+    await requireWorkspaceWriteApproval(this.prisma, scope, id, write);
+    return withoutMachineEnv(await this.machines.patch(runner.ownerId, id, machineId, write));
+  }
+
+  @Delete('workspaces/:id/machines/:machineId')
+  async detachMachine(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Headers('x-orbit-session-token') token: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('machineId', PublicIdPipe) machineId: string,
+    @Body(PublicIdPipe.forFields()) body: unknown,
+  ) {
+    const scope = await this.orchestration.assert(runner, sessionId, token);
+    const write = sanitizeMachineWrite('detach', body, machineId);
+    await this.workspaces.editable(runner.ownerId, id);
+    await requireWorkspaceWriteApproval(this.prisma, scope, id, write);
+    return this.machines.detach(runner.ownerId, id, machineId);
+  }
+
+  @Post('workspaces/:id/machines/reorder')
+  async reorderMachines(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Headers('x-orbit-session-token') token: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body(PublicIdPipe.forFields('machineIds')) body: unknown,
+  ) {
+    await this.orchestration.assert(runner, sessionId, token);
+    const input = workspaceBody(body);
+    refuseHumanOnlyFields(input);
+    if (!Array.isArray(input.machineIds) || input.machineIds.some(value => typeof value !== 'string' || !value.trim())) {
+      throw new BadRequestException('machineIds must be an array of machine ids');
+    }
+    return (await this.machines.reorder(runner.ownerId, id, input.machineIds.map(value => machinePublicId(value, 'machineIds')))).map(withoutMachineEnv);
   }
 
   /** Never expose engine credentials or policy prompts to the model invoking MCP. */
@@ -198,18 +280,8 @@ export class RunnerAgentsController {
  *  machine protocol), and unconverted that string reached `prisma.runner.findFirst` as a bare
  *  P2023 500. */
 export function sanitizeWorkspaceWrite(body: unknown): OrchestratorWorkspaceInput {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException('workspace body must be an object');
-  }
-  const input = body as Record<string, unknown>;
-  const humanOnly = HUMAN_ONLY_WORKSPACE_FIELDS.filter((field) => input[field] !== undefined);
-  if (humanOnly.length > 0) {
-    throw new BadRequestException({
-      code: 'HUMAN_ONLY_WORKSPACE_FIELD',
-      message: `${humanOnly.join(', ')} can only be set by the owner, in the Agent's settings`,
-      fields: humanOnly,
-    });
-  }
+  const input = workspaceBody(body);
+  refuseHumanOnlyFields(input);
   const sanitized: Record<string, unknown> = {};
   for (const field of ORCHESTRATOR_WORKSPACE_CREATE_FIELDS) {
     if (field === 'enableWorktree') {
@@ -258,4 +330,62 @@ function normalizeEnv(env: unknown): Record<string, string> | undefined {
     out[k] = v;
   }
   return out;
+}
+
+type MachinePatch = Pick<OrchestratorWorkspaceInput, 'workDir' | 'env'>;
+export type MachineWrite =
+  | ({ machineAction: 'attach'; runnerId: string; folder?: string } & MachinePatch)
+  | ({ machineAction: 'update'; machineId: string } & MachinePatch)
+  | { machineAction: 'detach'; machineId: string };
+
+export function sanitizeMachineWrite(action: 'attach', body: unknown): Extract<MachineWrite, { machineAction: 'attach' }>;
+export function sanitizeMachineWrite(action: 'update', body: unknown, machineId: unknown): Extract<MachineWrite, { machineAction: 'update' }>;
+export function sanitizeMachineWrite(action: 'detach', body: unknown, machineId: unknown): Extract<MachineWrite, { machineAction: 'detach' }>;
+export function sanitizeMachineWrite(action: unknown, body: unknown, machineId: unknown): MachineWrite;
+export function sanitizeMachineWrite(action: unknown, body: unknown, machineId?: unknown): MachineWrite {
+  const input = workspaceBody(body === undefined ? {} : body);
+  refuseHumanOnlyFields(input);
+  if (action === 'detach') return { machineAction: action, machineId: machinePublicId(machineId, 'machineId') };
+  const workDir = optionalString(input, 'workDir');
+  const env = normalizeEnv(input.env);
+  const fields = { ...(workDir === undefined ? {} : { workDir }), ...(env === undefined ? {} : { env }) };
+  if (action === 'attach') {
+    const folder = optionalString(input, 'folder');
+    return { machineAction: action, runnerId: machinePublicId(input.runnerId, 'runnerId'), ...fields,
+      ...(folder === undefined ? {} : { folder }) };
+  }
+  if (action === 'update') {
+    if (workDir === undefined && env === undefined) throw new BadRequestException('Send workDir or env to update a machine');
+    return { machineAction: action, machineId: machinePublicId(machineId, 'machineId'), ...fields };
+  }
+  throw new BadRequestException('Unknown machine action');
+}
+
+function machinePublicId(value: unknown, field: string): string {
+  if (typeof value === 'string' && value.trim()) {
+    try { return toUuid(value.trim()); } catch { /* report the field below */ }
+  }
+  throw new BadRequestException(`Invalid ${field}`);
+}
+
+function withoutMachineEnv<T extends { env: unknown }>({ env: _env, ...view }: T): Omit<T, 'env'> {
+  return view;
+}
+
+function workspaceBody(body: unknown): Record<string, unknown> {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new BadRequestException('workspace body must be an object');
+  }
+  return body as Record<string, unknown>;
+}
+
+function refuseHumanOnlyFields(input: Record<string, unknown>) {
+  const humanOnly = HUMAN_ONLY_WORKSPACE_FIELDS.filter((field) => input[field] !== undefined);
+  if (humanOnly.length > 0) {
+    throw new BadRequestException({
+      code: 'HUMAN_ONLY_WORKSPACE_FIELD',
+      message: `${humanOnly.join(', ')} can only be set by the owner, in the Agent's settings`,
+      fields: humanOnly,
+    });
+  }
 }

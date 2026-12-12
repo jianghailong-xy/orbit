@@ -551,4 +551,28 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let app = code(try appSource("AppModel.swift"))
         XCTAssertTrue(app.contains("var sessionListShowsFolders = true"))
     }
+
+    /// Folder rows on iOS support swipe-right (Pin/Unpin with in-place full-swipe, then New Session)
+    /// and swipe-left (Rename, then Delete outermost with no full-swipe), using Option C's shared
+    /// `circleSwipeActions` on iOS 26 compact width and native `.swipeActions` elsewhere.
+    func testFolderRowsSupportSwipeRightAndSwipeLeftOnIOS() throws {
+        let agents = code(try appSource("Views/AgentsView.swift"))
+        let swipeable = try slice(agents, from: "private func folderSwipeable<Row: View>(_ row: SessionFolderRow, content: Row) -> some View {",
+                                  to: "\n    }")
+        XCTAssertEqual(try branches(of: ".circleSwipeActions(id: \"folder:\\(row.folder.id)\"", in: agents), ["os(iOS)"])
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.pin"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.unpin"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.newSessionSwipe"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.renameSwipe"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.deleteSwipe"))
+        XCTAssertTrue(swipeable.contains("leadingFullSwipe: true, fullSwipeRemovesRow: false"))
+        XCTAssertTrue(swipeable.contains(".swipeActions(edge: .trailing, allowsFullSwipe: false)"))
+
+        let row = try slice(agents, from: "private func folderRow(_ row: SessionFolderRow)", to: "\n    }")
+        XCTAssertTrue(row.contains("return folderSwipeable(row, content: content)"))
+        let menu = try slice(row, from: ".contextMenu {", to: "\n        }")
+        XCTAssertTrue(menu.contains("SessionFolderCopy.newSession"))
+        XCTAssertTrue(menu.contains("SessionFolderCopy.pin"))
+        XCTAssertTrue(menu.contains("SessionFolderCopy.unpin"))
+    }
 }
