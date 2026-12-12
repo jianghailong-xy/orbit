@@ -159,6 +159,23 @@ struct OrbitApp: App {
             }
         }
 
+        // A session's Worktree changes and a workspace's Main checkout, each in a window of its own beside the
+        // session window (board docs/mocks/macos-worktree-review-window). One window per session or workspace.
+        WindowGroup("Worktree changes", id: ReviewWindows.worktreeWindowID, for: String.self) { $sessionID in
+            if let sessionID {
+                reviewWindow(WorktreeChangesWindow(sessionID: sessionID))
+            }
+        }
+        .defaultSize(width: 1200, height: 820)
+        .commands { WorktreeReviewMenuCommands() }
+
+        WindowGroup(MainCheckoutCopy.label, id: ReviewWindows.mainCheckoutWindowID, for: String.self) { $workspaceID in
+            if let workspaceID {
+                reviewWindow(MainCheckoutWindow(workspaceID: workspaceID))
+            }
+        }
+        .defaultSize(width: 980, height: 640)
+
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —
         // so the menu-bar tray's "Manage…" can open it whether or not the main window is around.
         Window("This Mac", id: Self.runnerWindowID) {
@@ -178,14 +195,26 @@ struct OrbitApp: App {
         .menuBarExtraStyle(.window)
     }
 
+    /// The session window, not the runner manager or a review window (each of those is a window of its own too).
+    static func isMainWindow(_ window: NSWindow) -> Bool {
+        window.canBecomeMain && !(window is NSPanel)
+            && ![runnerWindowID, ReviewWindows.worktreeWindowID, ReviewWindows.mainCheckoutWindowID]
+                .contains { window.identifier?.rawValue.hasPrefix($0) ?? false }
+    }
+
+    /// A review window gets what the main window's views read: the app model, the theme, and Orbit links.
+    private func reviewWindow(_ content: some View) -> some View {
+        content
+            .environment(model)
+            .preferredColorScheme(model.preferredColorScheme)
+            .environment(\.openURL, OpenURLAction { url in
+                model.openOrbitLink(url) ? .handled : .leaving(url)
+            })
+    }
+
     private func summonMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let main = NSApp.windows.first(where: {
-            ($0.isVisible || $0.isMiniaturized)
-                && $0.canBecomeMain
-                && !($0 is NSPanel)
-                && !($0.identifier?.rawValue.hasPrefix(Self.runnerWindowID) ?? false)
-        }) {
+        if let main = NSApp.windows.first(where: { ($0.isVisible || $0.isMiniaturized) && Self.isMainWindow($0) }) {
             main.deminiaturize(nil)
             main.makeKeyAndOrderFront(nil)
         } else {

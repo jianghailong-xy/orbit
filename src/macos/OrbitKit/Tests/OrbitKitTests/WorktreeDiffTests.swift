@@ -124,24 +124,6 @@ final class WorktreeDiffTests: XCTestCase {
         XCTAssertTrue(WorktreeDiff.showsMoreThanCommit(commits[0], among: commits, path: "a", worktreeDirty: true))
     }
 
-    // MARK: sheet size
-
-    func testTheSheetOpensSmallerThanItsWindowAndKeepsTheSizeItWasGiven() {
-        let big = CGSize(width: 1800, height: 1600)
-        XCTAssertEqual(WorktreeDiff.sheetSize(room: big, remembered: nil), CGSize(width: 1200, height: 820),
-                       "a big window gets the default, not the whole window")
-        XCTAssertEqual(WorktreeDiff.sheetSize(room: CGSize(width: 1100, height: 700), remembered: nil),
-                       CGSize(width: 990, height: 630), "a smaller window: 90% of it")
-        XCTAssertEqual(WorktreeDiff.sheetSize(room: CGSize(width: 800, height: 500), remembered: nil),
-                       WorktreeDiff.sheetMinimum, "never under the minimum")
-        XCTAssertEqual(WorktreeDiff.sheetSize(room: big, remembered: CGSize(width: 1500, height: 1000)),
-                       CGSize(width: 1500, height: 1000), "the size the person dragged it to comes back")
-        XCTAssertEqual(WorktreeDiff.sheetSize(room: CGSize(width: 1200, height: 800), remembered: CGSize(width: 1500, height: 1000)),
-                       CGSize(width: 1140, height: 760), "a remembered size still fits a smaller window")
-        XCTAssertEqual(WorktreeDiff.sheetSize(room: big, remembered: CGSize(width: 10, height: 10)),
-                       CGSize(width: 1200, height: 820), "a stored size under the minimum is ignored")
-    }
-
     // MARK: syntax
 
     private func runs(_ line: String, _ path: String) -> [String] {
