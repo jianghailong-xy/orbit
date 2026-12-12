@@ -177,12 +177,12 @@ export function SandboxesSettingsPage() {
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
   const queued = activeRows.filter((row) => row.state === 'QUEUED').length;
   // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
-  // Each with its share of this month; the running ones first, then the largest share. A queued one is here only with a
-  // share this month already, which a queued wake has (§16.8); every queued one is under All sandboxes.
+  // Each with its share of this month; the running ones first, then the largest share. Every queued one is here too, waiting
+  // for room (§16.8), with no share until it runs.
   const shareOf = new Map((current?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
   const totalOf = new Map((usage.data?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
   const active = activeRows
-    .filter((row) => groupRank(row) === 0 && (row.state !== 'QUEUED' || shareOf.has(row.id)))
+    .filter((row) => groupRank(row) === 0)
     .map((row) => ({ row, coreHours: shareOf.get(row.id) ?? 0 }))
     .sort((a, b) => Number(METERED.has(b.row.state)) - Number(METERED.has(a.row.state)) || b.coreHours - a.coreHours);
   const largest = Math.max(0, ...active.map((share) => share.coreHours));

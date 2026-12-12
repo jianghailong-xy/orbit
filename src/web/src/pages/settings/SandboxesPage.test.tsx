@@ -590,12 +590,13 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
     );
   });
 
-  it('lists a waiting one on this month\'s bill only with a share already, as "Queued · position 2", with no Stop', async () => {
+  it('lists every waiting one under Running and pending, with or without a share, as "Queued · position N", with no Stop', async () => {
     expect(queue.usageQueued.months[0].sandboxes.map((share) => share.sandboxId)).not.toContain(create.id);
     await mount();
     expect(text(billOf(wake).querySelector('.sandbox-account-facts'))).toBe('Queued · position 2 · for Fix the flaky migration test');
     expect(offered(billOf(wake))).toEqual([]);
-    expect(billOf(create)).toBeNull();
+    expect(text(billOf(create).querySelector('.sandbox-bill-hours'))).toBe('0 core-hours');
+    expect(offered(billOf(create))).toEqual([]);
     act(() => root.unmount());
     root = createRoot(container);
     serve(queue.accountRunningAndQueued, queue.usageRunningAndQueued);
