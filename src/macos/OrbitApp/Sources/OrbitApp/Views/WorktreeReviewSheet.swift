@@ -122,7 +122,12 @@ struct WorktreeReviewSheet: View {
         HStack(spacing: 10) {
             Text("Worktree changes").font(.headline)
             if let branch = branch(detail) {
+                // The Mac way to copy it: select the text, or right-click › Copy Branch Name.
                 BranchLabelView(branch: branch).font(.orbitMono).foregroundStyle(OrbitTokens.Palette.text3)
+                    .textSelection(.enabled)
+                    .contextMenu {
+                        Button("Copy Branch Name") { PlatformPasteboard.copyString(branch) }
+                    }
             }
             Spacer(minLength: 0)
             CloseButton { dismiss() }
