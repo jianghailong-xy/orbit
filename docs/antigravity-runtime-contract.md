@@ -677,6 +677,7 @@ PreToolUse hook 能拿到完整问题再接 Orbit 的问答卡；1.2.16 实测 `
   `orbit mcp` 要读真 HOME 下的 runner 配置，这也是不改 HOME 的另一个理由。
 - 工具是**按需加载**的：系统提示词里列出服务器和工具名，schema 写到 `<gd>/antigravity-cli/mcp/<server>/<tool>.json`，
   模型通过 `call_mcp_tool` 调用；`tools/call` 的 `_meta` 里带 `antigravity.google/conversation_id`。
+  1.5.28 支持在 `tools/list` 的单个工具描述上附加 `_meta: {"antigravity/alwaysLoad": true}`，将工具提升到 `Eager:` 并作为带完整类型 schema 的原生函数 `mcp_<server>_<tool>` 声明给模型（Orbit 仅在 Antigravity 会话下对 `task_create_batch` 启用该标记，避免大数组在 `call_mcp_tool` 无类型 `Arguments` 中被截断；`canonicalAgyTool` 与 `agyOrbitMCPCall` 同步识别 `mcp_orbit_*`，由 `TestAntigravityContractAlwaysLoadTaskCreateBatch` 验证）。
 - 默认模式下 MCP 调用需要审批：被软拒绝，`denied_actions` 是 `{"action":"mcp","display_name":"CallMcpTool"}`，本轮结束（实验 `mc_default`）。
   `permissions.allow` 里加 `mcp(orbit/*)` 就放行（实验 `mc_allow`，`--mode accept-edits` 下同样有效，实验 `mc_allow_accept`）；skip 模式下直接执行。所以 Orbit 在默认模式下要把
   自己的 MCP 服务器写进 allow，否则 agent 连 Orbit 工具都用不了。
