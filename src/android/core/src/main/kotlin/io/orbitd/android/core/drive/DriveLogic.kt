@@ -356,6 +356,51 @@ object DriveLogic {
         }
     }
 
+    /**
+     * The words a text preview shows: a whole JSON file laid out one value per line, indented two spaces, its keys in
+     * their own order (a minified file is otherwise one line too wide to read); any other text, or JSON that doesn't
+     * parse (one cut at the preview's limit), as it is written.
+     */
+    fun previewText(name: String, text: String): String {
+        if (ext(name) != "json") return text
+        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) }.getOrElse { return text }
+        return indentedJson(text)
+    }
+
+    /** Re-lays valid JSON out; strings, numbers and key order stay exactly as written, and `{}` / `[]` stay empty. */
+    internal fun indentedJson(text: String): String {
+        val out = StringBuilder(text.length * 2)
+        var depth = 0
+        var inString = false
+        var escaped = false
+        fun newline() { out.append('\n'); repeat(depth * 2) { out.append(' ') } }
+        var i = 0
+        while (i < text.length) {
+            val c = text[i++]
+            if (inString) {
+                out.append(c)
+                if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') inString = false
+                continue
+            }
+            when (c) {
+                ' ', '\t', '\n', '\r' -> {}
+                '"' -> { inString = true; out.append(c) }
+                '{', '[' -> {
+                    out.append(c)
+                    var j = i
+                    while (j < text.length && text[j] in " \t\n\r") j++
+                    if (j < text.length && text[j] == (if (c == '{') '}' else ']')) { out.append(text[j]); i = j + 1 }
+                    else { depth++; newline() }
+                }
+                '}', ']' -> { depth--; newline(); out.append(c) }
+                ',' -> { out.append(c); newline() }
+                ':' -> out.append(": ")
+                else -> out.append(c)
+            }
+        }
+        return out.toString()
+    }
+
     /** How many bytes a preview reads: all of a picture, the start of a text. */
     fun previewBytes(preview: Preview, size: Long): Int? = when (preview) {
         Preview.MARKDOWN, Preview.TEXT -> if (size > TEXT_PREVIEW_BYTES) TEXT_PREVIEW_BYTES else null
