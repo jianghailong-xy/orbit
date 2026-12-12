@@ -119,7 +119,7 @@ test('an administrator\'s PUT and DELETE round-trip through managed_runner, and 
       { provide: JwtService, useValue: jwt },
       { provide: PrismaService, useValue: db },
       { provide: MANAGED_RUNNER_GATE, useValue: { enabled: true, problem: null } },
-      { provide: MANAGED_RUNNER_RUNTIME, useValue: { available: true, profile } },
+      { provide: MANAGED_RUNNER_RUNTIME, useValue: { available: true, profile, worker: { kick: () => undefined } } },
     ],
   })
   class SizeModule {}

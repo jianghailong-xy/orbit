@@ -115,7 +115,7 @@ async function boot(t: { after: (fn: () => Promise<void>) => void }) {
       { provide: JwtService, useValue: jwt },
       { provide: PrismaService, useValue: db.prisma },
       { provide: MANAGED_RUNNER_GATE, useValue: { enabled: true, problem: null } },
-      { provide: MANAGED_RUNNER_RUNTIME, useValue: { available: true, profile: kubernetesProfile } },
+      { provide: MANAGED_RUNNER_RUNTIME, useValue: { available: true, profile: kubernetesProfile, worker: { kick: () => undefined } } },
     ],
   })
   class SizeModule {}
