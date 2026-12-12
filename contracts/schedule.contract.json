@@ -893,6 +893,19 @@
         "who": "Run"
       },
       {
+        "board": "change line, a long prompt",
+        "changedBy": "SESSION",
+        "before": {
+          "prompt": "check the tiers table"
+        },
+        "after": {
+          "prompt": "Goal: keep the tiers table on this server up to date with newly released models.\n\nYou add rows with the MCP tool called model_tier_add. You edit no code."
+        },
+        "text": "Prompt: Goal: keep the tiers table on this server up to date with newly released models. You add rows with the MCP tool called…",
+        "who": "Session",
+        "line": "Changed Codex stable check: prompt: Goal: keep the tiers table on this server up to date with newly released models. You add rows with the MCP tool called…"
+      },
+      {
         "board": "2/2 ② change line",
         "changedBy": "SESSION",
         "before": {
