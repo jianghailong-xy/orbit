@@ -221,17 +221,17 @@ test('T3 resolution: incompatible pairs are refused, naming the engines the prov
   const pair = (engine: string | undefined, provider: string) =>
     resolveEngineProvider(deps, { ownerId: OWNER, engine, provider, door: 'session' });
   await assert.rejects(pair('dsh', 'glm'), refusal('PROVIDER_ENGINE_INCOMPATIBLE',
-    'provider "glm" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode'));
+    'provider "glm" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, PI'));
   await assert.rejects(pair('opencode', 'claude-sub'), refusal('PROVIDER_ENGINE_INCOMPATIBLE',
     'provider "claude-sub" cannot run on OpenCode; it runs on Claude Code'));
   await assert.rejects(pair('claude', 'gemini'), refusal('PROVIDER_ENGINE_INCOMPATIBLE',
-    'provider "gemini" cannot run on Claude Code; it runs on Antigravity CLI, OpenCode'));
+    'provider "gemini" cannot run on Claude Code; it runs on Antigravity CLI, OpenCode, PI'));
   await assert.rejects(pair('claude', 'codex'), refusal('PROVIDER_ENGINE_INCOMPATIBLE',
     'provider "codex" cannot run on Claude Code; it runs on Codex'));
   await assert.rejects(pair(undefined, 'nowhere'), refusal('PROVIDER_ENGINE_INCOMPATIBLE',
     'provider "nowhere" cannot run on any engine'));
   await assert.rejects(pair('gpt', 'glm'), refusal('ENGINE_UNKNOWN',
-    'engine "gpt" is not one of claude, codex, kimi, antigravity, opencode, dsh, cursor, grok'));
+    'engine "gpt" is not one of claude, codex, kimi, antigravity, opencode, dsh, cursor, grok, pi'));
 });
 
 test('T3 resolution: an old OpenCode model naming a key is written as that key on OpenCode', async () => {
@@ -291,7 +291,7 @@ test('T3 switch: a session engine never changes, and its credential moves only w
   await assert.rejects(resolveSessionSwitch(deps, session(), { engine: 'claude' }), refusal('ENGINE_IMMUTABLE',
     "this session runs on DeepSeek Harness, and a session's engine never changes; start a new session to use Claude Code"));
   await assert.rejects(resolveSessionSwitch(deps, session(), { provider: 'glm' }), refusal('PROVIDER_ENGINE_INCOMPATIBLE',
-    'provider "glm" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode'));
+    'provider "glm" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, PI'));
   await assert.rejects(resolveSessionSwitch(deps, session({ engine: 'claude' }), { provider: 'codex' }), refusal('PROVIDER_ENGINE_INCOMPATIBLE'));
   // The same engine named again is no change.
   assert.equal((await resolveSessionSwitch(deps, session(), { engine: 'dsh' })).changed, false);
@@ -447,16 +447,16 @@ test('T3 providers: /providers, /providers/mine and /runner/providers carry the 
   const service = new ProvidersService(prisma as never, {} as never, { snapshot: () => null } as never);
   const listed = await service.listPublic(OWNER);
   assert.deepEqual(listed.map((row) => [row.slug, row.engines, row.runsOnOpenCode, row.runtime]), [
-    ['deepseek', ['claude', 'opencode', 'dsh'], true, 'claude'],
+    ['deepseek', ['claude', 'opencode', 'dsh', 'pi'], true, 'claude'],
     ['claude-sub', ['claude'], false, 'claude'],
-    ['gemini', ['antigravity', 'opencode'], true, 'antigravity'],
+    ['gemini', ['antigravity', 'opencode', 'pi'], true, 'antigravity'],
   ]);
   const mine = await service.listMine(OWNER);
-  assert.deepEqual(mine.map((row) => row.engines), [['claude', 'opencode', 'dsh'], ['claude'], ['antigravity', 'opencode']]);
+  assert.deepEqual(mine.map((row) => row.engines), [['claude', 'opencode', 'dsh', 'pi'], ['claude'], ['antigravity', 'opencode', 'pi']]);
   assert.ok(mine.every((row) => !('apiKeyEnc' in row)));
   const usable = await service.listUsable(OWNER);
   assert.deepEqual(usable.find((row) => row.slug === 'dsh')?.engines, ['dsh']);
-  assert.deepEqual(usable.find((row) => row.slug === 'deepseek')?.engines, ['claude', 'opencode', 'dsh']);
+  assert.deepEqual(usable.find((row) => row.slug === 'deepseek')?.engines, ['claude', 'opencode', 'dsh', 'pi']);
   assert.deepEqual(usable.find((row) => row.slug === 'team-codex')?.engines, ['codex']);
   assert.ok(usable.every((row) => !('apiKeyEnc' in row) && !('baseUrl' in row)));
 });
@@ -507,7 +507,7 @@ test('T3 providers: an older client connecting DeepSeek Harness gets a DeepSeek 
     assert.equal(created.presetSlug, 'deepseek');
     assert.equal(created.runtime, 'claude');
     assert.ok((created.models as Array<{ value: string }>).every((model) => model.value !== 'guess'));
-    assert.deepEqual(created.engines, ['claude', 'opencode', 'dsh']);
+    assert.deepEqual(created.engines, ['claude', 'opencode', 'dsh', 'pi']);
   }
   // The vendor's name, numbered past the DeepSeek keys already there: `DeepSeek 2`, then `DeepSeek 3`.
   assert.deepEqual(rows.slice(1).map((row) => [row.label, row.slug]), [['DeepSeek 2', 'deepseek-2'], ['DeepSeek 3', 'deepseek-3']]);

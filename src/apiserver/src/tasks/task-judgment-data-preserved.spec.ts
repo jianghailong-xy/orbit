@@ -3972,7 +3972,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2278 adds nullable sync metadata and a write lock that defaults to false.
       '2278_subagent_machine_sync',
       // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
-      '2279_subagent_received_sha'],
+      '2279_subagent_received_sha',
+      // 2280 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
+      // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
+      // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
+      '2280_pi_engine'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

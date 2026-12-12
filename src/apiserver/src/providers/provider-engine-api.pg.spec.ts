@@ -219,7 +219,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     await ranAndFailed(session.id);
     const refused = await refusal(resume(owner, session.id, { provider: glm.slug }));
     assert.equal(refused.code, 'PROVIDER_ENGINE_INCOMPATIBLE');
-    assert.equal(refused.message, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode`);
+    assert.equal(refused.message, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, PI`);
     assert.deepEqual(await stored(session.id), { engine: AgentProvider.DSH, provider: second.slug, providerBuiltin: false });
   });
 
@@ -249,7 +249,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     // An engine nobody has heard of is refused by name.
     const unknown = await refusal(create(at, { engine: 'gpt' }));
     assert.equal(unknown.code, 'ENGINE_UNKNOWN');
-    assert.equal(unknown.message, 'engine "gpt" is not one of claude, codex, kimi, antigravity, opencode, dsh, cursor, grok');
+    assert.equal(unknown.message, 'engine "gpt" is not one of claude, codex, kimi, antigravity, opencode, dsh, cursor, grok, pi');
   });
 
   await t.test('T3 incompatible pairs are refused and write nothing: DeepSeek Harness on a GLM key, OpenCode on a subscription token, Claude Code on a Gemini key', async () => {
@@ -259,12 +259,12 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     const subscription = await connect(owner, 'anthropic', { apiKey: SUBSCRIPTION_TOKEN });
     const gemini = await connect(owner, 'gemini');
     for (const [engine, key, message, engines] of [
-      [AgentProvider.DSH, glm.slug, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode`,
-        [AgentProvider.CLAUDE, AgentProvider.OPENCODE]],
+      [AgentProvider.DSH, glm.slug, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, PI`,
+        [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI]],
       [AgentProvider.OPENCODE, subscription.slug, `provider "${subscription.slug}" cannot run on OpenCode; it runs on Claude Code`,
         [AgentProvider.CLAUDE]],
-      [AgentProvider.CLAUDE, gemini.slug, `provider "${gemini.slug}" cannot run on Claude Code; it runs on Antigravity CLI, OpenCode`,
-        [AgentProvider.ANTIGRAVITY, AgentProvider.OPENCODE]],
+      [AgentProvider.CLAUDE, gemini.slug, `provider "${gemini.slug}" cannot run on Claude Code; it runs on Antigravity CLI, OpenCode, PI`,
+        [AgentProvider.ANTIGRAVITY, AgentProvider.OPENCODE, AgentProvider.PI]],
     ] as const) {
       const refused = await refusal(create(at, { engine, provider: key }));
       assert.equal(refused.status, 400);
@@ -291,7 +291,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     assert.deepEqual(await stored(session.id), { engine: AgentProvider.CLAUDE, provider: AgentProvider.CLAUDE, providerBuiltin: true });
     // A key, or a sign-in, of another engine: refused, the session where it was.
     const onCodexKey = await refusal(sessions.updateConfig(owner, session.id, { provider: codexKey.slug } as never));
-    assert.equal(onCodexKey.message, `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode`);
+    assert.equal(onCodexKey.message, `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode, PI`);
     const onCodexLogin = await refusal(sessions.updateConfig(owner, session.id, { provider: AgentProvider.CODEX } as never));
     assert.equal(onCodexLogin.message, 'provider "codex" cannot run on Claude Code; it runs on Codex');
     // Another engine, however it is asked for.
@@ -409,7 +409,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     assert.equal(refused.code, 'PROVIDER_ENGINE_INCOMPATIBLE');
     // An update: the engine alone is checked against the provider kept; null clears one pin only.
     assert.equal((await refusal(tasks.update(owner, providerOnly.id, { engine: AgentProvider.CLAUDE } as never))).message,
-      `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode`);
+      `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode, PI`);
     await tasks.update(owner, providerOnly.id, { engine: AgentProvider.OPENCODE } as never);
     assert.deepEqual(await pins(providerOnly.id), { engine: AgentProvider.OPENCODE, provider: codexKey.slug, model: null });
     await tasks.update(owner, providerOnly.id, { engine: null } as never);
@@ -425,7 +425,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     const unpinned = await make({ listId: list.id });
     const batch = await refusal(tasks.pinMany(owner, { listId: list.id, engine: AgentProvider.DSH } as never));
     assert.equal(batch.code, 'PROVIDER_ENGINE_INCOMPATIBLE');
-    assert.deepEqual(batch.body.incompatible, [{ provider: codexKey.slug, tasks: 1, engines: [AgentProvider.CODEX, AgentProvider.OPENCODE] }]);
+    assert.deepEqual(batch.body.incompatible, [{ provider: codexKey.slug, tasks: 1, engines: [AgentProvider.CODEX, AgentProvider.OPENCODE, AgentProvider.PI] }]);
     assert.deepEqual((await pins(onDeepSeek.id)).engine, AgentProvider.CLAUDE, 'a refused batch wrote a row');
     assert.deepEqual(await tasks.pinMany(owner, { listId: list.id, engine: AgentProvider.OPENCODE } as never), { changed: 3 });
     for (const [id, provider] of [[onCodex.id, codexKey.slug], [onDeepSeek.id, ds.slug], [unpinned.id, null]] as const) {
@@ -597,13 +597,13 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     } });
     const pool = await db.providerPool.create({ data: { slug: `pool-${randomUUID().slice(0, 8)}`, label: 'Pool', ownerId: owner, engine: 'codex' } });
     const want = new Map<string, AgentProvider[]>([
-      [ds.slug, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH]],
-      [glm.slug, [AgentProvider.CLAUDE, AgentProvider.OPENCODE]],
+      [ds.slug, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH, AgentProvider.PI]],
+      [glm.slug, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI]],
       [subscription.slug, [AgentProvider.CLAUDE]],
-      [codexKey.slug, [AgentProvider.CODEX, AgentProvider.OPENCODE]],
-      [gemini.slug, [AgentProvider.ANTIGRAVITY, AgentProvider.OPENCODE]],
-      [kimi.slug, [AgentProvider.KIMI, AgentProvider.OPENCODE]],
-      [legacy.slug, [AgentProvider.DSH, AgentProvider.CLAUDE, AgentProvider.OPENCODE]],
+      [codexKey.slug, [AgentProvider.CODEX, AgentProvider.OPENCODE, AgentProvider.PI]],
+      [gemini.slug, [AgentProvider.ANTIGRAVITY, AgentProvider.OPENCODE, AgentProvider.PI]],
+      [kimi.slug, [AgentProvider.KIMI, AgentProvider.OPENCODE, AgentProvider.PI]],
+      [legacy.slug, [AgentProvider.DSH, AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI]],
     ]);
     // The picker's list, and the management one: runtime and runsOnOpenCode stay for older clients.
     const picker = await providers.listPublic(owner) as unknown as Array<{ slug: string; engines: string[]; runsOnOpenCode: boolean }>;
@@ -623,7 +623,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     // The shared list, an admin's own keys.
     const shared = await connect(null, 'deepseek');
     const listed = await providers.listPublic(admin) as unknown as Array<{ slug: string; engines: string[] }>;
-    assert.deepEqual(listed.find((r) => r.slug === shared.slug)?.engines, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH]);
+    assert.deepEqual(listed.find((r) => r.slug === shared.slug)?.engines, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH, AgentProvider.PI]);
   });
 
   await t.test('T3 /providers/mine says when each key last ran a session: a turn on the key, a pool’s chosen member, and nothing for a key nobody spent', async () => {

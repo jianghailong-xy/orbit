@@ -21,7 +21,7 @@ import { withActiveSessions } from '../providers/active-sessions';
 import { resolveEngineProvider, type EngineProviderDeps } from '../providers/engine-provider';
 import { automaticAccount, runAccount, type AccountWorkspace } from '../providers/plan-usage-accounts';
 import {
-  cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR,
+  cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { claudeRegionCreateRefusal, regionCredentialOf } from '../runners/runner-region';
@@ -77,7 +77,7 @@ export function chatWorktreeRequired(): ConflictException {
 function startMode(runner: Runner | null, engine: AgentProvider, dto: CreateSessionDto, accountMode?: PermissionMode) {
   const mode = dto.permissionMode ?? accountMode;
   if (engine === AgentProvider.CURSOR) return dto.permissionMode ?? cursorDefaultPermissionMode(accountMode);
-  if (engine === AgentProvider.DSH || engine === AgentProvider.GROK || !mode ||
+  if (engine === AgentProvider.DSH || engine === AgentProvider.GROK || engine === AgentProvider.PI || !mode ||
       !ROOT_REFUSED_PERMISSION_MODES.has(mode) || !runner?.runsAsRoot) return mode;
   if (!dto.permissionMode) return ROOT_FALLBACK_PERMISSION_MODE;
   throw new BadRequestException(
@@ -96,6 +96,10 @@ function assertRuntime(runner: Runner | null, runtime: AgentProvider, model: str
     if (unavailable) throw new ConflictException(unavailable);
   }
   if (runtime === AgentProvider.GROK && !declares('provider:grok')) throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+  if (runtime === AgentProvider.PI) {
+    if (!declares('provider:pi')) throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
+    if (dto.permissionMode) normalizeBuiltinPermissionMode(runtime, model ?? '', dto.permissionMode as PermissionMode);
+  }
   if (runtime === AgentProvider.CURSOR) {
     if (!declares('provider:cursor')) throw new ConflictException(cursorRunnerRefusal(runner));
     if (dto.permissionMode) normalizeBuiltinPermissionMode(runtime, model ?? '', dto.permissionMode as PermissionMode);

@@ -21,10 +21,10 @@ class ProviderEnginesTest {
     // describe('engines')
 
     @Test fun listsEveryEngineOnceEachUnderItsCliName() {
-        assertEquals(setOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok"), ProviderEngines.ALL_ENGINES.toSet())
-        assertEquals(8, ProviderEngines.ALL_ENGINES.size)
+        assertEquals(setOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok", "pi"), ProviderEngines.ALL_ENGINES.toSet())
+        assertEquals(9, ProviderEngines.ALL_ENGINES.size)
         assertEquals(mapOf("claude" to "Claude Code", "codex" to "Codex", "kimi" to "Kimi Code", "antigravity" to "Antigravity CLI",
-            "opencode" to "OpenCode", "dsh" to "DeepSeek Harness", "cursor" to "Cursor CLI", "grok" to "Grok Build"), ProviderEngines.ENGINE_CLI_NAMES)
+            "opencode" to "OpenCode", "dsh" to "DeepSeek Harness", "cursor" to "Cursor CLI", "grok" to "Grok Build", "pi" to "PI"), ProviderEngines.ENGINE_CLI_NAMES)
         ProviderEngines.ALL_ENGINES.forEach { assertTrue(ProviderEngines.isEngine(it)) }
         assertFalse(ProviderEngines.isEngine("deepseek-harness"))
         assertFalse(ProviderEngines.isEngine(""))
@@ -38,27 +38,28 @@ class ProviderEnginesTest {
         assertEquals(listOf("claude"), ProviderEngines.credentialEngines(Credential.Pool("claude")))
         assertEquals(listOf("codex"), ProviderEngines.credentialEngines(Credential.Pool("codex")))
         assertEquals(listOf("opencode"), ProviderEngines.credentialEngines(Credential.OpenCode))
+        assertEquals(listOf("pi"), ProviderEngines.credentialEngines(Credential.Pi))
     }
 
     @Test fun runsAKeyOnItsDialectsOwnEngineFirstThenOpenCode() {
-        assertEquals(listOf("claude", "opencode"), ProviderEngines.credentialEngines(glm))
-        assertEquals(listOf("codex", "opencode"), ProviderEngines.credentialEngines(key("codex", "openai", "https://api.openai.com/v1")))
-        assertEquals(listOf("kimi", "opencode"), ProviderEngines.credentialEngines(key("kimi", "moonshot", "https://api.moonshot.ai/v1")))
-        assertEquals(listOf("antigravity", "opencode"),
+        assertEquals(listOf("claude", "opencode", "pi"), ProviderEngines.credentialEngines(glm))
+        assertEquals(listOf("codex", "opencode", "pi"), ProviderEngines.credentialEngines(key("codex", "openai", "https://api.openai.com/v1")))
+        assertEquals(listOf("kimi", "opencode", "pi"), ProviderEngines.credentialEngines(key("kimi", "moonshot", "https://api.moonshot.ai/v1")))
+        assertEquals(listOf("antigravity", "opencode", "pi"),
             ProviderEngines.credentialEngines(key("antigravity", "gemini", "https://generativelanguage.googleapis.com")))
     }
 
     @Test fun addsDeepSeekHarnessForADeepSeekKeyPresetOrCustomHostAlike() {
-        assertEquals(listOf("claude", "opencode", "dsh"), ProviderEngines.credentialEngines(deepSeek))
-        assertEquals(listOf("claude", "opencode", "dsh"), ProviderEngines.credentialEngines(key("claude", null, "https://api.deepseek.com/anthropic")))
-        assertEquals(listOf("claude", "opencode"), ProviderEngines.credentialEngines(key("claude", null, "https://api.deepseek.com.evil.example/anthropic")))
+        assertEquals(listOf("claude", "opencode", "dsh", "pi"), ProviderEngines.credentialEngines(deepSeek))
+        assertEquals(listOf("claude", "opencode", "dsh", "pi"), ProviderEngines.credentialEngines(key("claude", null, "https://api.deepseek.com/anthropic")))
+        assertEquals(listOf("claude", "opencode", "pi"), ProviderEngines.credentialEngines(key("claude", null, "https://api.deepseek.com.evil.example/anthropic")))
     }
 
     @Test fun keepsARowStillOnTheDshRuntimeOnDeepSeekHarnessByDefault() {
-        assertEquals(listOf("dsh", "claude", "opencode"),
+        assertEquals(listOf("dsh", "claude", "opencode", "pi"),
             ProviderEngines.credentialEngines(key("dsh", "deepseek-harness", "https://api.deepseek.com/anthropic")))
         // A custom endpoint chosen for Harness (a mock, a proxy) ran on it whatever its host.
-        assertEquals(listOf("dsh", "claude", "opencode"), ProviderEngines.credentialEngines(key("dsh", null, "http://127.0.0.1:8787/anthropic")))
+        assertEquals(listOf("dsh", "claude", "opencode", "pi"), ProviderEngines.credentialEngines(key("dsh", null, "http://127.0.0.1:8787/anthropic")))
     }
 
     @Test fun runsAClaudeSubscriptionTokenOnClaudeCodeAlone() {
@@ -82,6 +83,7 @@ class ProviderEnginesTest {
         assertEquals("kimi", ProviderEngines.defaultEngineOf(Credential.Login("kimi")))
         assertEquals("codex", ProviderEngines.defaultEngineOf(Credential.Pool("codex")))
         assertEquals("opencode", ProviderEngines.defaultEngineOf(Credential.OpenCode))
+        assertEquals("pi", ProviderEngines.defaultEngineOf(Credential.Pi))
         assertEquals("claude", ProviderEngines.defaultEngineOf(deepSeek))
         assertEquals("dsh", ProviderEngines.defaultEngineOf(key("dsh", "deepseek-harness", "https://api.deepseek.com/anthropic")))
         assertEquals("antigravity", ProviderEngines.defaultEngineOf(key("antigravity", "gemini", "https://generativelanguage.googleapis.com")))
@@ -132,14 +134,14 @@ class ProviderEnginesTest {
         // Cursor CLI runs a Cursor key and its own sign-in; no other key runs on it, and they keep their engines.
         assertEquals(listOf("cursor"), ProviderEngines.credentialEngines(Credential.Login("cursor")))
         for ((credential, engines) in listOf(
-            key("claude", "glm", "https://api.z.ai/api/anthropic") to listOf("claude", "opencode"),
-            key("claude", "deepseek", "https://api.deepseek.com/anthropic") to listOf("claude", "opencode", "dsh"),
-            key("dsh", "deepseek-harness", "https://api.deepseek.com/anthropic") to listOf("dsh", "claude", "opencode"),
+            key("claude", "glm", "https://api.z.ai/api/anthropic") to listOf("claude", "opencode", "pi"),
+            key("claude", "deepseek", "https://api.deepseek.com/anthropic") to listOf("claude", "opencode", "dsh", "pi"),
+            key("dsh", "deepseek-harness", "https://api.deepseek.com/anthropic") to listOf("dsh", "claude", "opencode", "pi"),
             key("claude", "anthropic", "https://api.anthropic.com", true) to listOf("claude"),
-            key("codex", "openai", "https://api.openai.com/v1") to listOf("codex", "opencode"),
-            key("kimi", "moonshot", "https://api.moonshot.ai/v1") to listOf("kimi", "opencode"),
-            key("antigravity", "gemini", "https://generativelanguage.googleapis.com") to listOf("antigravity", "opencode"),
-            key("claude", "cursor-api", "https://api2.cursor.sh") to listOf("claude", "opencode"),
+            key("codex", "openai", "https://api.openai.com/v1") to listOf("codex", "opencode", "pi"),
+            key("kimi", "moonshot", "https://api.moonshot.ai/v1") to listOf("kimi", "opencode", "pi"),
+            key("antigravity", "gemini", "https://generativelanguage.googleapis.com") to listOf("antigravity", "opencode", "pi"),
+            key("claude", "cursor-api", "https://api2.cursor.sh") to listOf("claude", "opencode", "pi"),
             key("opencode", null, "https://x.example") to emptyList(),
         )) {
             assertEquals("$credential", engines, ProviderEngines.credentialEngines(credential))
@@ -172,6 +174,7 @@ class ProviderEnginesTest {
         assertEquals(listOf("codex"), ProviderEngines.providerEngines("pool", list))
         assertEquals(listOf("kimi"), ProviderEngines.providerEngines("kimi", list))
         assertEquals(listOf("opencode"), ProviderEngines.providerEngines("opencode", list))
+        assertEquals(listOf("pi"), ProviderEngines.providerEngines("pi", list))
         assertEquals(listOf("dsh"), ProviderEngines.providerEngines("dsh", list))
         assertEquals(emptyList<String>(), ProviderEngines.providerEngines("deleted", list))
         assertEquals(emptyList<String>(), ProviderEngines.providerEngines(null, list))
@@ -196,7 +199,7 @@ class ProviderEnginesTest {
         val xai = key("grok", "xai", "https://api.x.ai/v1")
         assertEquals("openai", ProviderEngines.keyDialect("grok"))
         assertEquals("grok", ProviderEngines.nativeEngine("grok"))
-        assertEquals(listOf("grok", "codex", "opencode"), ProviderEngines.credentialEngines(xai))
+        assertEquals(listOf("grok", "codex", "opencode", "pi"), ProviderEngines.credentialEngines(xai))
         assertEquals("grok", ProviderEngines.defaultEngineOf(xai))
         assertTrue(ProviderEngines.isEngineCompatible("grok", xai))
         assertTrue(ProviderEngines.isEngineCompatible("codex", xai))
@@ -221,7 +224,7 @@ class ProviderEnginesTest {
         val source = shared("providerEngines.ts")
         val order = Regex("ALL_ENGINES: readonly AgentProvider\\[] = \\[(.*?)];", RegexOption.DOT_MATCHES_ALL).find(source)!!.groupValues[1]
         val enums = mapOf("CLAUDE" to "claude", "CODEX" to "codex", "KIMI" to "kimi", "ANTIGRAVITY" to "antigravity", "OPENCODE" to "opencode", "DSH" to "dsh",
-            "CURSOR" to "cursor", "GROK" to "grok")
+            "CURSOR" to "cursor", "GROK" to "grok", "PI" to "pi")
         assertEquals(Regex("AgentProvider\\.(\\w+)").findAll(order).map { enums.getValue(it.groupValues[1]) }.toList(), ProviderEngines.ALL_ENGINES)
         val names = Regex("\\[AgentProvider\\.(\\w+)]: '([^']+)'").findAll(source).associate { enums.getValue(it.groupValues[1]) to it.groupValues[2] }
         assertEquals(names, ProviderEngines.ENGINE_CLI_NAMES)
@@ -265,6 +268,14 @@ class ProviderEnginesTest {
         val values = mapOf("DEFAULT" to "default", "AUTO" to "auto", "DONT_ASK" to "dontAsk", "ACCEPT_EDITS" to "acceptEdits", "PLAN" to "plan",
             "BYPASS" to "bypassPermissions")
         assertEquals(Regex("PermissionMode\\.(\\w+)").findAll(modes).map { values.getValue(it.groupValues[1]) }.toList(), ProviderEngines.GROK_PERMISSION_MODES)
+    }
+
+    @Test fun pisPermissionModesAreTheSharedEnumsOwn() {
+        val source = shared("enums.ts")
+        val modes = Regex("PI_PERMISSION_MODES: readonly PermissionMode\\[] = \\[(.*?)];", RegexOption.DOT_MATCHES_ALL).find(source)!!.groupValues[1]
+        val values = mapOf("DEFAULT" to "default", "AUTO" to "auto", "DONT_ASK" to "dontAsk", "ACCEPT_EDITS" to "acceptEdits", "PLAN" to "plan",
+            "BYPASS" to "bypassPermissions")
+        assertEquals(Regex("PermissionMode\\.(\\w+)").findAll(modes).map { values.getValue(it.groupValues[1]) }.toList(), ProviderEngines.PI_PERMISSION_MODES)
     }
 
     /** A signed-out Mac mini's runner reported no Claude list, and the chip read `claude-opus-5-5`: a Claude id the catalogue has no

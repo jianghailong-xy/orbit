@@ -19,6 +19,10 @@ export const CURSOR_RUNNER_UPGRADE_ERROR =
   `${ENGINE_CLI_NAMES[AgentProvider.CURSOR]} requires a newer Orbit runner with ${ENGINE_CLI_NAMES[AgentProvider.CURSOR]} ` +
   'support; update this runner first';
 
+export const PI_RUNNER_UPGRADE_ERROR =
+  `${ENGINE_CLI_NAMES[AgentProvider.PI]} requires a newer Orbit runner with ${ENGINE_CLI_NAMES[AgentProvider.PI]} ` +
+  'support; update this runner first';
+
 /**
  * Whether a runner, as its persisted heartbeat describes it, knows Cursor CLI: it declares
  * provider:cursor, or it reports Cursor CLI among its engines, which a release that knows it does for
@@ -30,7 +34,7 @@ export function runnerKnowsEngine(runner: {
   capabilities?: readonly string[] | null;
   capabilitiesReportedAt?: Date | null;
   engines?: unknown;
-}, engine: 'cursor' | 'grok'): boolean {
+}, engine: 'cursor' | 'grok' | 'pi'): boolean {
   if (runner.capabilitiesReportedAt && runner.capabilities?.includes(`provider:${engine}`)) return true;
   return !!sanitizeRunnerEngines(runner.engines)?.some((entry) => entry.engine === engine);
 }
@@ -108,6 +112,7 @@ export const ADVERTISED_RUNTIMES: ReadonlyArray<{
   { provider: AgentProvider.DSH, upgradeError: DSH_RUNNER_UPGRADE_ERROR },
   { provider: AgentProvider.GROK, upgradeError: GROK_RUNNER_UPGRADE_ERROR },
   { provider: AgentProvider.CURSOR, upgradeError: CURSOR_RUNNER_UPGRADE_ERROR },
+  { provider: AgentProvider.PI, upgradeError: PI_RUNNER_UPGRADE_ERROR },
 ];
 
 /**

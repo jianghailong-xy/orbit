@@ -92,7 +92,15 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 	case "auto", "":
 		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). DeepSeek Harness
 		// keeps a file sandbox in Auto, and a job outside it is an escalation, judged by Auto's own rule.
-		return bgGateVerdict{ask: s.engine == providerDsh && !s.routineOnDsh(spec)}
+		switch s.engine {
+		case providerDsh:
+			return bgGateVerdict{ask: !s.routineOnDsh(spec)}
+		case providerPi:
+			// PI's commands run in Auto's sandbox (pi_session.go); a job runs outside it, so it starts unasked only
+			// when Auto's rule for an unsandboxed command calls it routine.
+			return bgGateVerdict{ask: s.requestSetsEnv(spec) || !autoRoutineCommand(spec.Command, s.execDir, false)}
+		}
+		return bgGateVerdict{}
 	}
 	return bgGateVerdict{ask: true}
 }

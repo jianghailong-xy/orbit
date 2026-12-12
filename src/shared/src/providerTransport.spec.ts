@@ -7,6 +7,7 @@ import {
   SESSION_CURRENT_WORK_ROUTING_V1,
   SESSION_DSH_STEER_V1,
   SESSION_KIMI_STEER_V1,
+  SESSION_PI_STEER_V1,
   runtimeTakesMidTurnSteer,
   supportsMidTurnSteer,
   supportsTargetBoundCurrentWorkSteer,
@@ -26,6 +27,7 @@ const DECLARED = [
   SESSION_ANTIGRAVITY_STEER_V1,
   SESSION_KIMI_STEER_V1,
   SESSION_DSH_STEER_V1,
+  SESSION_PI_STEER_V1,
 ];
 
 describe('runtimeTakesMidTurnSteer', () => {
@@ -36,6 +38,7 @@ describe('runtimeTakesMidTurnSteer', () => {
     expect(runtimeTakesMidTurnSteer(AgentProvider.ANTIGRAVITY)).toBe(true);
     expect(runtimeTakesMidTurnSteer(AgentProvider.KIMI)).toBe(true);
     expect(runtimeTakesMidTurnSteer(AgentProvider.DSH)).toBe(true);
+    expect(runtimeTakesMidTurnSteer(AgentProvider.PI)).toBe(true);
   });
 
   it('never offers it where a mid-turn message can only queue', () => {
@@ -103,6 +106,15 @@ describe('supportsMidTurnSteer', () => {
     expect(supportsMidTurnSteer(AgentProvider.ANTIGRAVITY, [` ${SESSION_ANTIGRAVITY_STEER_V1.toUpperCase()} `])).toBe(true);
   });
 
+  it('lets pi steer only on a runner that has declared session-pi-steer-v1', () => {
+    expect(PROVIDER_TRANSPORTS[AgentProvider.PI]).toBe('json-rpc');
+    expect(supportsMidTurnSteer(AgentProvider.PI)).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.PI, [])).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.PI, [SESSION_CODEX_STEER_V1])).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.PI, [SESSION_PI_STEER_V1])).toBe(true);
+    expect(supportsMidTurnSteer(AgentProvider.PI, [` ${SESSION_PI_STEER_V1.toUpperCase()} `])).toBe(true);
+  });
+
   it('says no to a runtime it has never heard of', () => {
     // A configured (BYOK) slug reaches here only through execRuntime; anything else is a
     // runtime this build does not know, and an unknown engine cannot be written to mid-turn.
@@ -154,6 +166,14 @@ describe('supportsTargetBoundCurrentWorkSteer', () => {
     expect(supportsTargetBoundCurrentWorkSteer(
       AgentProvider.DSH,
       [...ROUTING, SESSION_DSH_STEER_V1],
+    )).toBe(true);
+  });
+
+  it('requires both routing-v1 and session-pi-steer-v1 for PI', () => {
+    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.PI, ROUTING)).toBe(false);
+    expect(supportsTargetBoundCurrentWorkSteer(
+      AgentProvider.PI,
+      [...ROUTING, SESSION_PI_STEER_V1],
     )).toBe(true);
   });
 

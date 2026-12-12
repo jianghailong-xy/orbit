@@ -71,6 +71,7 @@ export const COMPATIBILITY_GUARD_SLUGS: string[] = [
   AgentProvider.ANTIGRAVITY,
   AgentProvider.CURSOR,
   AgentProvider.GROK,
+  AgentProvider.PI,
   // 0436: the LANDING session's provider, reserved like a built-in engine's name.
   LANDING_PROVIDER_SLUG,
 ];
