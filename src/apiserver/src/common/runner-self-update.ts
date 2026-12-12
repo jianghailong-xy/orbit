@@ -6,6 +6,7 @@ import {
   type RunnerSelfUpdatePhase,
   type RunnerSelfUpdateState,
 } from '@orbit/shared';
+import { RUNNER_RELEASE_BETA_DECLINED } from '../runner-api/runner-release';
 
 /** Caps on what a runner may store here: enough for a real reason or path, bounded so a runaway
  *  report can't be stored as one. */
@@ -33,6 +34,12 @@ export function sanitizeRunnerSelfUpdate(value: unknown): RunnerSelfUpdate | nul
   const state = raw.state;
   if (typeof state !== 'string' || !RUNNER_SELF_UPDATE_STATES.includes(state as RunnerSelfUpdateState)) {
     return null;
+  }
+  // A runner before it knew the answer reports Beta updates off (GET /api/runner/release's 409) as a failed
+  // check. That is a hold, not a failure, and such a runner can't update to learn it: it is up to date with
+  // what it is offered, and clients say why from the runner's betaHeld.
+  if (state === 'failed' && typeof raw.reason === 'string' && raw.reason.includes(RUNNER_RELEASE_BETA_DECLINED)) {
+    return sanitizeRunnerSelfUpdate({ ...raw, state: 'enabled', reason: undefined });
   }
   const reason = text(raw.reason, REASON_MAX);
   const installDir = text(raw.installDir, DIR_MAX);
