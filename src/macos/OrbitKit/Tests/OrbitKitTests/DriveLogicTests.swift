@@ -581,13 +581,15 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertFalse(cloud.agentGlyph)
     }
 
-    func testViewerStepsThroughTheFoldersVideos() {
-        func entry(_ id: String, _ name: String, kind: String = "FILE") -> DriveEntry {
-            DriveEntry(id: id, parentId: "r", kind: kind, name: name, mtime: "2026-12-04T10:00:00.000Z")
+    /// The counter counts every file the viewer can show, as the web's: not only the videos.
+    func testViewerStepsThroughTheFoldersViewableFiles() {
+        func entry(_ id: String, _ name: String, kind: String = "FILE", size: Int = 0) -> DriveEntry {
+            DriveEntry(id: id, parentId: "r", kind: kind, name: name, sizeBytes: size, mtime: "2026-12-04T10:00:00.000Z")
         }
         let rows = [entry("f", "Extras", kind: "FOLDER"), entry("1", "a.mkv"), entry("2", "notes.txt"),
-                    entry("3", "b.MP4"), entry("4", "c.mov.txt")]
-        XCTAssertEqual(DriveLogic.viewerVideos(rows).map(\.id), ["1", "3"])
+                    entry("3", "b.MP4"), entry("4", "c.png", size: 90 * 1024 * 1024), entry("5", "d.pdf"),
+                    entry("6", "README.md"), entry("7", "e.zip"), entry("8", "f.mp3")]
+        XCTAssertEqual(DriveLogic.viewerFiles(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
         XCTAssertTrue(DriveLogic.isVideo("x.webm"))
         XCTAssertFalse(DriveLogic.isVideo("x.mp3"))
         XCTAssertEqual(DriveLogic.viewerCounter(index: 2, total: 6), "3 / 6")

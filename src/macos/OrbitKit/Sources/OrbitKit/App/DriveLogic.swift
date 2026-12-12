@@ -297,9 +297,11 @@ public enum DriveLogic {
     /// Whether this file is a video: a click opens it in the full-window viewer (board drive-mac-video-play, Q2 A).
     public static func isVideo(_ name: String) -> Bool { videos.contains(ext(name)) }
 
-    /// The viewer's run: the folder's videos in the list's order, which ‹ and › step through.
-    public static func viewerVideos(_ rows: [DriveEntry]) -> [DriveEntry] {
-        rows.filter { $0.isFile && isVideo($0.name) }
+    /// The viewer's run, as the web's (`isViewableDriveEntry`): the folder's files Drive can show — pictures, videos,
+    /// Markdown, PDFs, web pages, text and code — in the list's order, which the counter counts and ‹ › step through.
+    /// Size doesn't take a file out: one too large to draw says so in the viewer, as on the web.
+    public static func viewerFiles(_ rows: [DriveEntry]) -> [DriveEntry] {
+        rows.filter { $0.isFile && preview(name: $0.name, size: 0) != .none }
     }
 
     /// The viewer's counter, as the web's: "3 / 6".

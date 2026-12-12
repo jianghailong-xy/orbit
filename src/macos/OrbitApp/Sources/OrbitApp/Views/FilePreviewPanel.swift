@@ -936,7 +936,7 @@ private struct MacPdfFileView: View {
     }
 }
 
-private struct MacPdfKitRepresentable: NSViewRepresentable {
+struct MacPdfKitRepresentable: NSViewRepresentable {
     let document: PDFDocument
 
     func makeNSView(context: Context) -> PDFView {

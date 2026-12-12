@@ -194,19 +194,21 @@ final class DriveChatWiringTests: XCTestCase {
     /// click, a double click, Space and the menu's Open all open it, and Esc closes it before anything under it.
     func testMacVideoPlaysInTheFullWindowViewer() throws {
         let mac = code(try source("Views/DriveViews.swift"))
-        XCTAssertTrue(mac.contains("clickToPlay.armed { model.play(entry) }"), "a plain click")
+        XCTAssertTrue(mac.contains("clickToPlay.armed { model.view(entry) }"), "a plain click")
         let primary = try slice(mac, from: "} primaryAction: { ids in", to: ".onKeyPress(.space) {")
-        assertOrder(primary, ["} else if DriveLogic.isVideo(entry.name) {", "model.play(entry)"], "double click")
+        assertOrder(primary, ["} else if DriveLogic.isVideo(entry.name) {", "model.view(entry)"], "double click")
         let space = try slice(mac, from: ".onKeyPress(.space) {", to: ".onKeyPress(.return)")
-        assertOrder(space, ["DriveLogic.isVideo(entry.name)", "model.play(entry)"], "Space")
+        assertOrder(space, ["DriveLogic.isVideo(entry.name)", "model.view(entry)"], "Space")
         let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
-        XCTAssertTrue(open.contains("model.play(entry)"), "the menu's Open")
-        let viewer = try slice(mac, from: "struct DriveVideoViewer: View {", to: "private func step(")
-        assertOrder(viewer, ["Button { model.viewing = nil }", ".keyboardShortcut(.cancelAction)",
+        XCTAssertTrue(open.contains("model.view(entry)"), "the menu's Open")
+        let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
+        assertOrder(viewer, ["DriveLogic.viewerFiles(model.rows)", "Button { model.viewing = nil }",
+                             ".keyboardShortcut(.cancelAction)",
                              "DriveVideoBox(model: model, entry: entry, inViewer: true)",
+                             "DriveViewerPage(model: model, entry: entry)",
                              "DriveLogic.viewerCounter(", "pill(entry)"], "the viewer")
         let main = code(try source("Views/MainView.swift"))
-        XCTAssertTrue(main.contains("DriveVideoViewer(model: drive)"), "over the whole window")
+        XCTAssertTrue(main.contains("DriveFileViewer(model: drive)"), "over the whole window")
     }
 
     /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,

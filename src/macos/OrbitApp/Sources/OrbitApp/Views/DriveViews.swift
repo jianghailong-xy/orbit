@@ -2,6 +2,7 @@
 import SwiftUI
 import AppKit
 import AVKit
+import PDFKit
 import Combine
 import UniformTypeIdentifiers
 import OrbitKit
@@ -122,7 +123,7 @@ private struct DriveListColumn: View {
             // A plain click on a video plays it, as the web's; a drag, a ⇧ or ⌘ click, or the arrow keys only select.
             if selection.count == 1, let id = selection.first,
                let entry = model.rows.first(where: { $0.id == id }), entry.isFile, DriveLogic.isVideo(entry.name) {
-                clickToPlay.armed { model.play(entry) }
+                clickToPlay.armed { model.view(entry) }
             }
             // A row's details open: its mark is seen.
             if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }
@@ -335,7 +336,7 @@ private struct DriveListColumn: View {
             if entry.isFolder {
                 model.open(folder: entry.id)
             } else if DriveLogic.isVideo(entry.name) {
-                model.play(entry)
+                model.view(entry)
             } else if model.searching {
                 model.reveal(entry)
             }
@@ -344,7 +345,7 @@ private struct DriveListColumn: View {
         .onKeyPress(.space) {
             guard renaming == nil, selectedEntries.count == 1, let entry = selectedEntries.first, entry.isFile,
                   DriveLogic.isVideo(entry.name) else { return .ignored }
-            model.play(entry)
+            model.view(entry)
             return .handled
         }
         .onKeyPress(.return) {
@@ -557,7 +558,7 @@ private struct DriveListColumn: View {
         if entry.isFolder {
             model.open(folder: entry.id)
         } else if DriveLogic.isVideo(entry.name) {
-            model.play(entry)
+            model.view(entry)
         } else if model.searching {
             model.reveal(entry)
         } else {
@@ -1299,7 +1300,7 @@ private struct DrivePreviewBox: View {
         Group {
             if kind == .video, DriveLogic.playsHere(entry.name) {
                 // The video plays in the full-window viewer; here, the button that opens it.
-                Button { model.play(entry) } label: {
+                Button { model.view(entry) } label: {
                     Image(systemName: "play.circle.fill")
                         .font(.system(size: 44))
                         .foregroundStyle(.white.opacity(0.9))
@@ -1512,19 +1513,19 @@ final class DriveClickToPlay {
     }
 }
 
-/// A video opened from the list (board drive-mac-video-play, Q2 A): the whole window, as the web's `VideoPage` in
-/// `DriveViewer`. The player plays at once; ‹ › (and ← →) step through the folder's videos under the counter, the name
-/// and who wrote it; the pill holds Download, Share Link… and the details. Esc or ✕ closes it and the row stays
-/// selected. A video this Mac's player can't open (.mkv, .webm) shows its card here: the owner's 12-12 ruling keeps the
-/// Mac to the formats it plays itself.
-struct DriveVideoViewer: View {
+/// A video opened from the list (board drive-mac-video-play, Q2 A): the whole window, as the web's `DriveViewer`. The
+/// player plays at once; ‹ › (and ← →) step through every file of the folder the viewer can show, as the web's do, and
+/// the counter counts them all; under it, the name and who wrote it; the pill holds Download, Share Link… and the
+/// details. Esc or ✕ closes it and the row stays selected. A video this Mac's player can't open (.mkv, .webm) shows its
+/// card here: the owner's 12-12 ruling keeps the Mac to the formats it plays itself.
+struct DriveFileViewer: View {
     let model: DriveModel
     @State private var details = false
     @State private var sharing: DriveEntry?
 
     var body: some View {
-        let videos = DriveLogic.viewerVideos(model.rows)
-        let index = videos.firstIndex { $0.id == model.viewing }
+        let files = DriveLogic.viewerFiles(model.rows)
+        let index = files.firstIndex { $0.id == model.viewing }
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack {
@@ -1545,22 +1546,28 @@ struct DriveVideoViewer: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
                 if let index {
-                    let entry = videos[index]
+                    let entry = files[index]
                     ZStack {
-                        DriveVideoBox(model: model, entry: entry, inViewer: true)
-                            .id("\(entry.id):\(entry.currentVersionId ?? "")")
-                            .padding(.horizontal, 72)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Group {
+                            if DriveLogic.isVideo(entry.name) {
+                                DriveVideoBox(model: model, entry: entry, inViewer: true)
+                            } else {
+                                DriveViewerPage(model: model, entry: entry)
+                            }
+                        }
+                        .id("\(entry.id):\(entry.currentVersionId ?? "")")
+                        .padding(.horizontal, 72)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         HStack {
-                            step(-1, from: index, in: videos)
+                            step(-1, from: index, in: files)
                             Spacer()
-                            step(1, from: index, in: videos)
+                            step(1, from: index, in: files)
                         }
                         .padding(.horizontal, 16)
                     }
                     .padding(.top, 8)
                     VStack(spacing: 4) {
-                        Text(DriveLogic.viewerCounter(index: index, total: videos.count))
+                        Text(DriveLogic.viewerCounter(index: index, total: files.count))
                             .font(.orbitLabel)
                             .foregroundStyle(.white.opacity(0.7))
                         Text(entry.name)
@@ -1590,16 +1597,16 @@ struct DriveVideoViewer: View {
         }
         .background(Color(red: 17 / 255, green: 17 / 255, blue: 20 / 255).opacity(0.96))
         .contentShape(Rectangle())
-        // The video left the list (moved, deleted, another folder opened): the viewer closes.
+        // The file left the list (moved, deleted, another folder opened): the viewer closes.
         .onChange(of: index == nil, initial: true) { _, gone in if gone { model.viewing = nil } }
         .sheet(item: $sharing) { entry in DriveShareSheet(model: model, entry: entry, moveToCurrent: false) }
         .accessibilityIdentifier("drive-viewer")
     }
 
-    private func step(_ by: Int, from index: Int, in videos: [DriveEntry]) -> some View {
+    private func step(_ by: Int, from index: Int, in files: [DriveEntry]) -> some View {
         let target = index + by
-        let possible = videos.indices.contains(target)
-        return Button { if possible { model.play(videos[target]) } } label: {
+        let possible = files.indices.contains(target)
+        return Button { if possible { model.view(files[target]) } } label: {
             Image(systemName: by < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 36, height: 36)
@@ -1635,6 +1642,81 @@ struct DriveVideoViewer: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+/// A file other than a video in the full-window viewer, as the web's `DocumentPage`: a picture fills the stage, a
+/// Markdown, text or web page reads on a white page, a PDF in PDFKit. One too large to draw says so, as on the web.
+private struct DriveViewerPage: View {
+    let model: DriveModel
+    let entry: DriveEntry
+
+    var body: some View {
+        let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
+        Group {
+            if kind == .none {
+                note("Too large to preview (\(DriveLogic.formatSize(entry.sizeBytes))). Download it to open.")
+            } else {
+                switch model.preview(for: entry) {
+                case .data(let data)?:
+                    content(kind, data)
+                case .failed?:
+                    note("Couldn't load the preview.")
+                case .loading?, nil:
+                    ProgressView().controlSize(.large).tint(.white)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task { await model.loadPreview(entry) }
+    }
+
+    @ViewBuilder
+    private func content(_ kind: DriveLogic.Preview, _ data: Data) -> some View {
+        switch kind {
+        case .picture:
+            if let image = NSImage(data: data) {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else {
+                note("Couldn't load the picture.")
+            }
+        case .pdf:
+            if let document = PDFDocument(data: data) {
+                MacPdfKitRepresentable(document: document).clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                note("Couldn't load the preview.")
+            }
+        case .html:
+            HTMLPreviewWebView(html: String(decoding: data, as: UTF8.self), allowsScripts: false)
+                .frame(maxWidth: 960)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        case .markdown, .text:
+            ScrollView {
+                Group {
+                    if kind == .markdown {
+                        MarkdownView(source: String(decoding: data, as: UTF8.self))
+                    } else {
+                        Text(String(decoding: data, as: UTF8.self))
+                            .font(.orbitMono)
+                            .textSelection(.enabled)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .padding(.horizontal, 40)
+                .padding(.vertical, 32)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .frame(maxWidth: 860)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
+            .foregroundStyle(Color.black)
+            .environment(\.colorScheme, .light)
+        case .video, .none:
+            EmptyView()
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.orbitLabel).foregroundStyle(.white.opacity(0.75))
     }
 }
 
