@@ -82,6 +82,9 @@ func (f *fakeStepSandbox) run(ctx context.Context, _ string, argv []string, dir 
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Dir = f.path(dir)
 	c.Stdout, c.Stderr = stdout, stderr
+	// Kill ends the shell only; on Windows its child (the `sleep`) lives on and holds the output pipes open, so
+	// Wait stops waiting for them a moment after the shell is gone.
+	c.WaitDelay = time.Second
 	if err := c.Start(); err != nil {
 		return 255, nil
 	}
