@@ -29,7 +29,10 @@ open(p, 'w').write(s)
 PY
 cp "$H/Shot.swift" "$P/Sources/Shot/Shot.swift"
 cp "$TREE/src/macos/OrbitApp/Package.resolved" "$P/Package.resolved" 2>/dev/null || true
-DEFINE=""; [ "$VARIANT" = after ] && DEFINE=', swiftSettings: [.define("AFTER")]'
+# The runner's Xcode gives up type-checking one long settings body in its time limit; Shot raises the limit.
+SLOW='.unsafeFlags(["-Xfrontend", "-solver-expression-time-threshold=600"])'
+DEFINE=", swiftSettings: [$SLOW]"; [ "$VARIANT" = after ] && DEFINE=", swiftSettings: [.define(\"AFTER\"), $SLOW]"
+
 cat > "$P/Package.swift" <<PKG
 // swift-tools-version: 5.9
 import PackageDescription
