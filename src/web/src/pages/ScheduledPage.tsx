@@ -1,3 +1,7 @@
+import { usePanelWidth } from '../lib/usePanelWidth';
+import { SidePanel } from '../components/ui/SidePanel';
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -99,7 +103,7 @@ const C = SCHEDULE_COPY;
 const K = CONDITION_COPY;
 const REPEAT = '↻';
 /** Below this width the chat slides over the page (design §6). */
-const SLIDE_OVER_BELOW = 1200;
+const SLIDE_OVER_BELOW = PANEL_BREAKPOINT.chatDock;
 const LAST_WORKSPACE_KEY = 'orbit:scheduled-quick-add-workspace';
 
 interface WorkspaceRow {
@@ -554,7 +558,16 @@ export function ScheduledPage(): JSX.Element {
   };
 
   const [quickText, setQuickText] = useState('');
-  const [inspectorWidth, startInspectorResize, inspectorResizing] = useInspectorWidth();
+  const measureInspector = (handle: HTMLDivElement | null) => handle?.nextElementSibling?.getBoundingClientRect().width;
+  const inspectorPanel = usePanelWidth({
+    key: INSPECTOR_WIDTH_KEY, initial: 400, ...INSPECTOR_WIDTH, edge: 'left', measure: measureInspector,
+    keepBeside: handle => {
+      const inspectorWidth = measureInspector(handle);
+      const listWidth = handle?.previousElementSibling?.getBoundingClientRect().width;
+      if (!inspectorWidth || !listWidth) return INSPECTOR_WIDTH.max;
+      return inspectorWidth + Math.max(0, listWidth - INSPECTOR_WIDTH.listMin);
+    },
+  });
   // The page's chat (docs/scheduled-chat-design.md §2, §3): docked on the right, opened by the tools row's Chat button.
   // A change the chat made flashes its row once (board scheduled-chat 01 ①); a name or Open in a change line selects the
   // row and opens the inspector, and below 1200 px, where the chat slides over the page, closes the slide-over.
@@ -606,12 +619,20 @@ export function ScheduledPage(): JSX.Element {
     />
   );
 
+  const row = useRef<HTMLDivElement>(null);
+  const fit = useSideFit(row, { width: inspectorPanel.width, keepMain: INSPECTOR_WIDTH.listMin });
+  const stacked = useMediaQuery(NARROW);
+  const inspectorKind = selectedSchedule
+    ? selectedRun ? 'run' : selection?.kind === 'schedule' && !selection.schedule ? 'not-started' : 'schedule'
+    : selectedDraft ? 'draft' : selectedPending ? 'pending' : null;
+  const handleProps = { ...inspectorPanel.handleProps, 'aria-label': 'Resize schedule inspector', className: 'sched-resizer', 'data-schedule-resizer': '' };
   return chat.render(
     <div
-      className={`sched-page${inspectorResizing ? ' is-resizing' : ''}`}
-      style={inspectorWidth != null ? ({ '--sched-inspector-width': `${inspectorWidth}px` } as CSSProperties) : undefined}
+      ref={row}
+      className={`sched-page panel-row${inspectorPanel.resizing ? ' is-resizing' : ''}`}
+      style={inspectorPanel.customized ? ({ '--sched-inspector-width': `${inspectorPanel.width}px` } as CSSProperties) : undefined}
     >
-      <div className="sched-list">
+      <div className="sched-list panel">
         <header className="sched-head">
           <h1>{C.page.title}</h1>
           <span className="sched-total" data-schedule-total="">{schedules.length + waitingTasks.length}</span>
@@ -671,48 +692,54 @@ export function ScheduledPage(): JSX.Element {
           </>
         )}
       </div>
-      {selectedSchedule || selectedDraft || selectedPending ? (
-        <div className="sched-resizer" data-schedule-resizer="" onMouseDown={startInspectorResize} />
-      ) : null}
-      {selectedSchedule && selectedRun ? (
-        <RunPane
-          key={selectedRun.id}
-          schedule={selectedSchedule}
-          run={selectedRun}
-          onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
-        />
-      ) : selectedSchedule && selection?.kind === 'schedule' && !selection.schedule ? (
-        <NotStartedPane
-          key={selectedSchedule.id}
-          schedule={selectedSchedule}
-          run={pickedRun}
-          onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: pickedRun?.id, schedule: true })}
-          onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
-          onRan={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
-        />
-      ) : selectedSchedule ? (
-        <ScheduleInspector
-          key={selectedSchedule.id}
-          schedule={selectedSchedule}
-          ask={ask && sameResourceId(ask.id, selectedSchedule.id) ? ask : null}
-          onAsked={() => setAsk(null)}
-          onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
-        />
-      ) : selectedDraft ? (
-        <DraftInspector
-          card={selectedDraft}
-          onOpenConversation={() => selectedDraft.askedBySessionId && navigate(`/sessions/${encodeURIComponent(selectedDraft.askedBySessionId)}`)}
-        />
-      ) : selectedPending ? (
-        <aside className="sched-inspector" data-schedule-inspector="pending">
-          <div className="sched-block sched-card-sub">{`“${selectedPending.text}”`}</div>
-          <div className="sched-buttons">
-            <Button onClick={() => navigate(`/sessions/${encodeURIComponent(selectedPending.sessionId)}`)}>
-              {C.actions.openConversation}
-            </Button>
-          </div>
-        </aside>
-      ) : null}
+      {inspectorKind && <SidePanel
+        mode={stacked ? 'phone' : fit}
+        label="Schedule inspector"
+        className={`sched-inspector${inspectorKind === 'run' || inspectorKind === 'not-started' ? ' sched-run-pane' : ''}`}
+        data-schedule-inspector={inspectorKind}
+        resize={{ handleProps }}
+        onClose={() => select(null)}
+      >
+        {selectedSchedule && selectedRun ? (
+          <RunPane
+            key={selectedRun.id}
+            schedule={selectedSchedule}
+            run={selectedRun}
+            onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
+          />
+        ) : selectedSchedule && selection?.kind === 'schedule' && !selection.schedule ? (
+          <NotStartedPane
+            key={selectedSchedule.id}
+            schedule={selectedSchedule}
+            run={pickedRun}
+            onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: pickedRun?.id, schedule: true })}
+            onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
+            onRan={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
+          />
+        ) : selectedSchedule ? (
+          <ScheduleInspector
+            key={selectedSchedule.id}
+            schedule={selectedSchedule}
+            ask={ask && sameResourceId(ask.id, selectedSchedule.id) ? ask : null}
+            onAsked={() => setAsk(null)}
+            onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
+          />
+        ) : selectedDraft ? (
+          <DraftInspector
+            card={selectedDraft}
+            onOpenConversation={() => selectedDraft.askedBySessionId && navigate(`/sessions/${encodeURIComponent(selectedDraft.askedBySessionId)}`)}
+          />
+        ) : selectedPending ? (
+          <>
+            <div className="sched-block sched-card-sub">{`“${selectedPending.text}”`}</div>
+            <div className="sched-buttons">
+              <Button onClick={() => navigate(`/sessions/${encodeURIComponent(selectedPending.sessionId)}`)}>
+                {C.actions.openConversation}
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </SidePanel>}
       {rowMenu ? (
         <Menu
           open
@@ -742,48 +769,6 @@ export function ScheduledPage(): JSX.Element {
 // The inspector's width is dragged by its left edge and kept in this browser; null until the first drag (CSS default).
 const INSPECTOR_WIDTH_KEY = 'orbit.scheduleInspectorWidth';
 const INSPECTOR_WIDTH = { min: 320, max: 1400, listMin: 360 } as const;
-
-function useInspectorWidth(): [number | null, (event: ReactMouseEvent<HTMLElement>) => void, boolean] {
-  const [width, setWidth] = useState<number | null>(() => {
-    const stored = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY));
-    return stored > 0 && Number.isFinite(stored) ? Math.min(INSPECTOR_WIDTH.max, Math.max(INSPECTOR_WIDTH.min, stored)) : null;
-  });
-  const [resizing, setResizing] = useState(false);
-  const startResize = (event: ReactMouseEvent<HTMLElement>) => {
-    event.preventDefault();
-    const startX = event.clientX;
-    const inspector = event.currentTarget.nextElementSibling;
-    const list = event.currentTarget.previousElementSibling;
-    const startWidth = inspector?.getBoundingClientRect().width ?? 400;
-    // The list beside it keeps at least listMin; a list already narrower than that never shrinks further.
-    const listWidth = list?.getBoundingClientRect().width ?? Infinity;
-    const max = Math.max(startWidth, Math.min(INSPECTOR_WIDTH.max, startWidth + listWidth - INSPECTOR_WIDTH.listMin));
-    let latest = startWidth;
-    const onMove = (ev: MouseEvent) => {
-      // It sits on the right: dragging left widens it.
-      latest = Math.round(Math.min(max, Math.max(INSPECTOR_WIDTH.min, startWidth + startX - ev.clientX)));
-      setWidth(latest);
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      setResizing(false);
-      try {
-        localStorage.setItem(INSPECTOR_WIDTH_KEY, String(latest));
-      } catch {
-        // Storage unavailable: the width lasts this page.
-      }
-    };
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    setResizing(true);
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  };
-  return [width, startResize, resizing];
-}
 
 /** The line at the end of the list: one sentence and the workspace it goes to (board 1/2 ③ ⑤). Not a form. */
 function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into, onSent }: {
@@ -854,14 +839,14 @@ function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into,
 /** A draft's inspector (board 1/2 ④): what was typed, the create card, and its conversation. */
 function DraftInspector({ card, onOpenConversation }: { card: ScheduleCreateCard; onOpenConversation: () => void }): JSX.Element {
   return (
-    <aside className="sched-inspector" data-schedule-inspector="draft">
+    <>
       <h2 className="sched-inspector-title is-draft">{card.title}</h2>
       <div className="sched-inspector-meta">
         {scheduleFill(C.inspector.draftMeta, { workspace: card.runsIn.workspaceName ?? card.runsIn.text })}
       </div>
       <div className="sched-block sched-card-sub">{`“${card.intent}”`}</div>
       <ScheduleCreateCardView card={card} layout="panel" onOpenConversation={card.askedBySessionId ? onOpenConversation : undefined} />
-    </aside>
+    </>
   );
 }
 
@@ -954,7 +939,7 @@ function capitalFirst(text: string): string {
 const LATE_MS = 15 * 60_000;
 
 /** Scheduled.css's width under which the inspector stacks under the list. */
-const NARROW = '(max-width: 900px)';
+const NARROW = `(max-width: ${PANEL_BREAKPOINT.scheduledColumn - 1}px)`;
 
 /**
  * A run's session in the inspector's column (docs/mocks/schedule-run-session ①–④, owner 2026-12-03): a title bar with
@@ -986,7 +971,7 @@ function RunPane({ schedule, run, onSchedule }: {
   const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
   const gone = Boolean(sessionId) && (session.isError || Boolean((session.data as { deletedAt?: string | null } | undefined)?.deletedAt));
   return (
-    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="run">
+    <>
       <div className="sched-run-pane-head">
         <div className="sched-run-pane-top">
           <h2 className="sched-inspector-title">{schedule.title}</h2>
@@ -1010,7 +995,7 @@ function RunPane({ schedule, run, onSchedule }: {
           <div>{scheduleRunLine(run)}</div>
         </div>
       )}
-    </aside>
+    </>
   );
 }
 
@@ -1057,7 +1042,7 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
     />
   );
   return (
-    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="not-started">
+    <>
       <div className="sched-run-pane-head">
         <div className="sched-run-pane-top">
           <h2 className="sched-inspector-title">{s.title}</h2>
@@ -1092,7 +1077,7 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
           }}
         />
       ) : null}
-    </aside>
+    </>
   );
 }
 
@@ -1347,7 +1332,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   });
 
   return (
-    <aside className="sched-inspector" data-schedule-inspector="schedule">
+    <>
       {renaming !== null ? (
         <RenameField
           label={C.history.fields.title}
@@ -1577,6 +1562,6 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
           );
         })}
       </div>
-    </aside>
+    </>
   );
 }

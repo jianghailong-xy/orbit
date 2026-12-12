@@ -167,6 +167,10 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public let maxBudgetUsd: Double?
     public let targetRunnerId: String?
     public let targetLabels: [String]?
+    public let source: String?
+    /// Nil on older servers. An empty array is an authoritative machine count.
+    public let machines: [WorkspaceMachine]?
+    public let recommendedMachineId: String?
     public let runnerId: String?
     public let env: [String: String]?
     /// Server-resolved key availability on each runner. No Gemini key value is carried here.
@@ -213,6 +217,7 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         case id, name, position, createdAt, lastProvider, lastEngine, lastModel, provider, model, permissionMode, effort, workDir, repoUrl
         case description, appendSystemPrompt, systemPrompt, allowedTools, disallowedTools
         case maxTurns, maxBudgetUsd, targetRunnerId, targetLabels, runnerId, env, enabled
+        case source, machines, recommendedMachineId
         case antigravityKeyAvailableByRunner
         case autoInitGit, codexAccount, claudeAccount, antigravityAccount, kimiAccount, cursorAccount
         case enableWorktree, subagentsEnabled, workflowsEnabled
@@ -244,6 +249,9 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         maxBudgetUsd = try c.decodeIfPresent(Double.self, forKey: .maxBudgetUsd)
         targetRunnerId = try c.decodeIfPresent(String.self, forKey: .targetRunnerId)
         targetLabels = try c.decodeIfPresent([String].self, forKey: .targetLabels)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        machines = try c.decodeIfPresent([WorkspaceMachine].self, forKey: .machines)
+        recommendedMachineId = try c.decodeIfPresent(String.self, forKey: .recommendedMachineId)
         runnerId = try c.decodeIfPresent(String.self, forKey: .runnerId)
         env = try c.decodeIfPresent([String: String].self, forKey: .env)
         antigravityKeyAvailableByRunner = try c.decodeIfPresent([String: Bool].self,

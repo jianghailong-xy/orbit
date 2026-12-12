@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 622 |
+| `user` | 629 |
 | `admin` | 45 |
-| `runner` | 281 |
+| `runner` | 286 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1000** |
+| **Total** | **1012** |
 
 ## Public routes
 
@@ -170,9 +170,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/agents/:id` | path `id` | `WorkspacesController.remove` |
 | `GET` | `/api/agents/:id` | path `id` | `WorkspacesController.get` |
 | `PATCH` | `/api/agents/:id` | body `UpdateWorkspaceDto`; path `id` | `WorkspacesController.update` |
-| `GET` | `/api/agents/:id/main-checkout` | path `id`; query `commit`, `diff` | `WorkspacesController.mainCheckoutRead` |
-| `POST` | `/api/agents/:id/main-checkout/actions` | body `Object`; path `id` | `WorkspacesController.mainCheckoutAct` |
-| `POST` | `/api/agents/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId` | `WorkspacesController.mainCheckoutCancel` |
+| `GET` | `/api/agents/:id/main-checkout` | path `id`; query `commit`, `diff`, `machineId` | `WorkspacesController.mainCheckoutRead` |
+| `POST` | `/api/agents/:id/main-checkout/actions` | body `Object`; path `id`; query `machineId` | `WorkspacesController.mainCheckoutAct` |
+| `POST` | `/api/agents/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId`; query `machineId` | `WorkspacesController.mainCheckoutCancel` |
 | `GET` | `/api/agents/:id/permission-rules` | path `id` | `WorkspacesController.permissionRules` |
 | `DELETE` | `/api/agents/:id/permission-rules/:ruleId` | path `id`, `ruleId` | `WorkspacesController.removePermissionRule` |
 | `POST` | `/api/agents/:id/repo-cleanup` | path `id` | `WorkspacesController.cleanUpRepo` |
@@ -766,12 +766,19 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/workspaces/:id` | path `id` | `WorkspacesController.get` |
 | `PATCH` | `/api/workspaces/:id` | body `UpdateWorkspaceDto`; path `id` | `WorkspacesController.update` |
 | `POST` | `/api/workspaces/:id/clone/retry` | path `id` | `GithubWorkspaceController.retry` |
-| `GET` | `/api/workspaces/:id/main-checkout` | path `id`; query `commit`, `diff` | `WorkspacesController.mainCheckoutRead` |
-| `POST` | `/api/workspaces/:id/main-checkout/actions` | body `Object`; path `id` | `WorkspacesController.mainCheckoutAct` |
-| `POST` | `/api/workspaces/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId` | `WorkspacesController.mainCheckoutCancel` |
+| `GET` | `/api/workspaces/:id/machines` | path `id` | `WorkspaceMachinesController.list` |
+| `POST` | `/api/workspaces/:id/machines` | body `AttachMachineDto`; path `id` | `WorkspaceMachinesController.attach` |
+| `DELETE` | `/api/workspaces/:id/machines/:machineId` | path `id`, `machineId` | `WorkspaceMachinesController.detach` |
+| `PATCH` | `/api/workspaces/:id/machines/:machineId` | body `PatchMachineDto`; path `id`, `machineId` | `WorkspaceMachinesController.patch` |
+| `POST` | `/api/workspaces/:id/machines/:machineId/clone/retry` | path `id`, `machineId` | `WorkspaceMachinesController.retry` |
+| `POST` | `/api/workspaces/:id/machines/reorder` | body `ReorderMachinesDto`; path `id` | `WorkspaceMachinesController.reorder` |
+| `GET` | `/api/workspaces/:id/main-checkout` | path `id`; query `commit`, `diff`, `machineId` | `WorkspacesController.mainCheckoutRead` |
+| `POST` | `/api/workspaces/:id/main-checkout/actions` | body `Object`; path `id`; query `machineId` | `WorkspacesController.mainCheckoutAct` |
+| `POST` | `/api/workspaces/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId`; query `machineId` | `WorkspacesController.mainCheckoutCancel` |
 | `GET` | `/api/workspaces/:id/permission-rules` | path `id` | `WorkspacesController.permissionRules` |
 | `DELETE` | `/api/workspaces/:id/permission-rules/:ruleId` | path `id`, `ruleId` | `WorkspacesController.removePermissionRule` |
 | `POST` | `/api/workspaces/:id/repo-cleanup` | path `id` | `WorkspacesController.cleanUpRepo` |
+| `POST` | `/api/workspaces/:id/resolve-machine` | body `ResolveWorkspaceMachineDto`; path `id` | `WorkspaceMachinesController.resolveMachine` |
 | `POST` | `/api/workspaces/reorder` | body `ReorderWorkspacesDto` | `WorkspacesController.reorder` |
 
 ## Admin routes
@@ -1109,6 +1116,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/workspaces` | body `Object` | `RunnerAgentsController.createWorkspace` |
 | `DELETE` | `/api/runner/workspaces/:id` | path `id` | `RunnerDeleteController.deleteWorkspace` |
 | `PATCH` | `/api/runner/workspaces/:id` | body `Object`; path `id` | `RunnerAgentsController.updateWorkspace` |
+| `GET` | `/api/runner/workspaces/:id/machines` | path `id` | `RunnerAgentsController.listMachines` |
+| `POST` | `/api/runner/workspaces/:id/machines` | body `Object`; path `id` | `RunnerAgentsController.attachMachine` |
+| `DELETE` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.detachMachine` |
+| `PATCH` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.updateMachine` |
+| `POST` | `/api/runner/workspaces/:id/machines/reorder` | body `Object`; path `id` | `RunnerAgentsController.reorderMachines` |
 
 ## Channel routes
 

@@ -1238,6 +1238,7 @@ final class AppModel {
         libraryRefreshQueue = CoalescedRefreshQueue()
         // The reads owed while hidden were this account's.
         VisibilityGate.app.forgetOwedReads()
+        ownerRequests?.cancel()
         sessionsLoadGeneration &+= 1
         sessionsLoadTask?.cancel()
         sessionsLoadTask = nil
@@ -1447,7 +1448,7 @@ final class AppModel {
         // remote lifecycle change or permanent deletion cannot leave a ghost console.
         await refreshFocusedSessionDetailIfNeeded()
         await watches?.refreshIfDue(live: controlPlaneLive)
-        await refreshOwnerRequestsIfDue()
+        await ownerRequests?.refreshIfDue(live: controlPlaneLive)
         await refreshScheduledIfDue()
         await projects?.refreshIfDue(live: controlPlaneLive)
         await managedRunner?.refreshIfDue()
@@ -1471,18 +1472,7 @@ final class AppModel {
     /// (`WatchesModel.refreshIfDue`, whose floor counts from its last read, nudged or not).
     private static let watchesRefreshInterval: TimeInterval = 30
 
-    /// The owner requests' floor: no event names them, so they ride the watches' cadence — a minute
-    /// apart with the control stream live, 30 s without it — and every press reads its answer back.
-    private var ownerRequestsRefreshNotBefore = Date.distantPast
-
-    private func refreshOwnerRequestsIfDue(now: Date = Date()) async {
-        guard now >= ownerRequestsRefreshNotBefore, let ownerRequests else { return }
-        ownerRequestsRefreshNotBefore = now.addingTimeInterval(
-            controlPlaneLive ? PollSchedule.liveFallback : Self.watchesRefreshInterval)
-        await ownerRequests.load()
-    }
-
-    /// The schedules' floor: no event names them, so they ride the owner requests' cadence; the drawer's count
+    /// The schedules' floor: no event names them, so they ride the watches' cadence; the drawer's count
     /// is what it keeps true while the page is not showing.
     private var scheduledRefreshNotBefore = Date.distantPast
 
@@ -1586,6 +1576,30 @@ final class AppModel {
         consoleRegistry?.model(for: sessionID, agentID: agentID(for: sessionID))
             .focus(ownerRequestID: ownerRequest.id)
         route(to: .session(sessionID))
+    }
+
+    /// Arm the console to scroll to one pending owner request and fetch it right away if the account's
+    /// list does not hold it yet, so opening a session row or toast that says it is waiting on a key or
+    /// decision never lands on an empty transcript waiting for the next poll floor.
+    private func focusConsoleOnOwnerRequest(sessionID: String, agentID: String?, requestID: String) {
+        consoleRegistry?.model(for: sessionID, agentID: agentID)
+            .focus(ownerRequestID: requestID)
+        if let ownerRequests, ownerRequests.request(requestID) == nil {
+            Task { @MainActor [weak ownerRequests] in
+                _ = await ownerRequests?.read(requestID)
+            }
+        }
+    }
+
+    /// When a conversation opens and its session row says an owner request is pending that this client
+    /// has not loaded yet, read the owner-requests list now rather than waiting for the safety floor.
+    func ensureOwnerRequestsLoaded(for sessionID: String) async {
+        guard let ownerRequests, let session = session(id: sessionID) else { return }
+        let missingNamed = session.ownerRequests?.contains(where: { ownerRequests.request($0.ownerRequestId) == nil }) == true
+        let missingWaiting = session.waitingKind == .ownerRequest
+            && OwnerRequests.oldestPending(ownerRequests.known, sessionID: sessionID) == nil
+        guard missingNamed || missingWaiting else { return }
+        await ownerRequests.load()
     }
 
     /// The runners a page just read (`RunnersModel.onRead`) are the tick's runner snapshot too, so the
@@ -1894,6 +1908,15 @@ final class AppModel {
                     scheduleTaskRefresh([taskID])
                     nudgeCreatedTasks(taskID: taskID)
                 }
+                // A session row announcing an owner request this device does not hold yet: refresh
+                // promptly even before `owner_requests.changed` ticks (or on an older server).
+                if let requests = summary.ownerRequests.flatMap({ $0 }),
+                   requests.contains(where: { ownerRequests?.request($0.ownerRequestId) == nil }) {
+                    ownerRequests?.changed()
+                } else if summary.waitingKind == .ownerRequest,
+                          ownerRequests.map({ OwnerRequests.oldestPending($0.known, sessionID: summary.id) == nil }) == true {
+                    ownerRequests?.changed()
+                }
                 if mergeSessionSummary(summary) { return }
             }
             scheduleControlRefresh()
@@ -1940,6 +1963,10 @@ final class AppModel {
                     if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me) }
                 }
             }
+        // One of the account's owner requests was filed, answered, declined, withdrawn or expired
+        // (docs/realtime-control-plane-stream.md §4.9): re-read the requests, never the Open list.
+        case .ownerRequests(let version):
+            ownerRequests?.changed(version: version)
         // The reserved `notification` channel, and any type this client does not know: nothing to read.
         case .nothing:
             break
@@ -2958,11 +2985,10 @@ final class AppModel {
     /// The setup card's Create workspace (owner 2026-11-16): the workspace alone, in the folder and under the
     /// name the card was given (POST /workspaces). The list then says the machine has one, and the page moves
     /// on to the new workspace's new session page. Why it was refused, or nil.
-    func createMachineWorkspace(runnerID: String, folder: PickedFolder, name: String) async -> String? {
+    func createMachineWorkspace(runnerID: String, request: CreateAgentRequest) async -> String? {
         guard let api else { return "Not signed in." }
         do {
-            let made = try await api.createAgent(MachineSetup.createRequest(folder: folder, name: name,
-                                                                            runnerID: runnerID))
+            let made = try await api.createAgent(request)
             await agents?.load()
             machineSetups[PublicID.storageKey(runnerID)] = nil
             newWorkspaceRunners.remove(PublicID.storageKey(runnerID))
@@ -3119,9 +3145,15 @@ final class AppModel {
         guard let target = notice.target else { return }
         if let item = notice.ownerItem {
             openNeedsYouItem(target, item, projectInColumn: projectInColumn)
-        } else if target.waitingKind == .ownerRequest, let requests = ownerRequests,
-                  let request = OwnerRequests.oldestPending(requests.known, sessionID: target.id) {
-            openOwnerRequest(request.id)
+        } else if target.waitingKind == .ownerRequest {
+            if let requestID = target.ownerRequests?.first?.ownerRequestId
+                ?? ownerRequests.flatMap({ OwnerRequests.oldestPending($0.known, sessionID: target.id)?.id }) {
+                focusConsoleOnOwnerRequest(sessionID: target.id, agentID: target.agent?.id ?? target.agentId,
+                                           requestID: requestID)
+            } else {
+                Task { @MainActor [weak ownerRequests] in await ownerRequests?.load() }
+            }
+            openNeedsYouSession(target)
         } else {
             openNeedsYouSession(target)
         }
@@ -3178,10 +3210,21 @@ final class AppModel {
     /// (`openSessionRow`, and the selection setter the three-column shells write) have already
     /// decided which frame goes up.
     private func focusConsoleOnOwnerItem(_ sessionID: String) {
-        guard let session = sessions.first(where: { $0.id == sessionID }),
-              let item = NeedsYouLogic.oldestOwnerItem([session])?.item else { return }
-        consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
-            .focus(ownerItem: item)
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return }
+        if let item = NeedsYouLogic.oldestOwnerItem([session])?.item {
+            consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
+                .focus(ownerItem: item)
+            return
+        }
+        if session.waitingKind == .ownerRequest {
+            if let requestID = session.ownerRequests?.first?.ownerRequestId
+                ?? ownerRequests.flatMap({ OwnerRequests.oldestPending($0.known, sessionID: sessionID)?.id }) {
+                focusConsoleOnOwnerRequest(sessionID: sessionID, agentID: session.agent?.id ?? session.agentId,
+                                           requestID: requestID)
+            } else {
+                Task { @MainActor [weak ownerRequests] in await ownerRequests?.load() }
+            }
+        }
     }
 
     /// ⌘1…⌘9: select the agent at `index` (0-based) in sidebar order, navigating into the Agents
@@ -5051,6 +5094,30 @@ final class AppModel {
             let workspace = sessionFolders.first { $0.id == id }
                 .flatMap { folder in agents?.agent(folder.workspaceId)?.name } ?? "this workspace"
             return SessionFolderCopy.renameFailure(error, name: name, workspace: workspace)
+        }
+    }
+
+    /// Pin or unpin a folder at the top of its workspace's list. Updates the local list immediately
+    /// and reconciles with the server's response (or restores the prior copy on failure).
+    func setSessionFolderPinned(_ folder: SessionFolder, pinned: Bool) {
+        guard let api else { return }
+        let prior = sessionFolders.first { $0.id == folder.id } ?? folder
+        let optimistic = SessionFolder(id: folder.id, workspaceId: folder.workspaceId, name: folder.name,
+                                       pinnedAt: pinned ? ISO8601DateFormatter().string(from: Date()) : nil)
+        if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+            sessionFolders[index] = optimistic
+        }
+        Task { @MainActor in
+            do {
+                let updated = try await api.setSessionFolderPinned(folder.id, pinned: pinned)
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = updated
+                }
+            } catch {
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = prior
+                }
+            }
         }
     }
 

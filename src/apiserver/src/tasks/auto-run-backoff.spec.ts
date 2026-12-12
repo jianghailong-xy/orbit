@@ -11,6 +11,7 @@ import { encryptSecret } from '../providers/provider-crypto';
 import { QueueService } from '../queue/queue.service';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { recordingQueryRaw } from './query-raw-test-helper';
+import { manualRunnableTaskSql } from './manual-runnable-task-sql';
 import { failureClauseOf, matchesFailureFilter } from '../test-support/failure-kind-filter-double';
 
 interface FailureHistory {
@@ -640,6 +641,29 @@ test('a runner that reports no disk figure is not gated on disk', async () => {
   });
   await sweep(service);
   assert.deepEqual(executed, ['task-unmeasured']);
+});
+
+test('multi-machine runnable and clone gates read active AUTO attachments', async t => {
+  const previous = process.env.ORBIT_MULTI_MACHINE_READS;
+  process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+  t.after(() => {
+    if (previous === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+    else process.env.ORBIT_MULTI_MACHINE_READS = previous;
+  });
+  const raw = recordingQueryRaw();
+  await sweep(new TasksService({ $queryRaw: raw.$queryRaw } as never, {} as never, {} as never));
+  const scans = raw.statements.filter(s => s.text.includes('AS "cloneHeld"'));
+  assert.equal(scans.length, 2, 'dependency and independent sweeps');
+  for (const { text } of scans) {
+    const sql = text.replace(/--[^\n]*/g, '');
+    assert.match(sql, /NOT EXISTS \(SELECT 1 FROM workspace_machine wm[\s\S]*?wm\.deleted_at IS NULL AND wm\.scheduling_mode = 'AUTO'\s+AND \(wm\.clone_state IS NULL OR wm\.clone_state = 'READY'\)\) AS "cloneHeld"/);
+    for (const [, alias] of sql.matchAll(/(?:FROM|JOIN) "?workspace"?\s+(\w+)/gi)) {
+      assert.doesNotMatch(sql, new RegExp(`\\b${alias}\\."?(runner_id|clone_state|work_dir\\w*)\\b`, 'i'));
+    }
+  }
+  const manual = manualRunnableTaskSql();
+  assert.match(manual, /wm\.workspace_id = a\.id\s+AND wm\.deleted_at IS NULL AND wm\.scheduling_mode = 'AUTO'/);
+  assert.doesNotMatch(manual, /a\.runner_id/);
 });
 
 test('a held task is filtered out of the candidate scan, without reading its list', async () => {

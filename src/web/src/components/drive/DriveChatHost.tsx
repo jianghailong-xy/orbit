@@ -86,6 +86,7 @@ export function DriveChatHost({
     fixedWidth: DRIVE_CHAT_PANEL_WIDTH,
     frameClass: 'is-drive',
     ownEntry: true,
+    bareHost: true,
   });
   const agents: DriveAgents = {
     open: host.open,

@@ -1,4 +1,5 @@
 {
   "rolloutPercent": 100,
-  "rollback": null
+  "rollback": null,
+  "minimumVersion": null
 }

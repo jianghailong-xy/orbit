@@ -15,10 +15,10 @@ test('the release repository: ORBIT_RELEASE_REPOSITORY as owner/repo or its GitH
 
 test('the names a report leaves out: each workspace, its folder and its repository, longest first', () => {
   const names = privateNamesOf([
-    { name: 'payments', workDir: '/srv/billing-worker/', repoUrl: 'git@github.com:acme-corp/payments-api.git' },
-    { name: 'ab', workDir: null, repoUrl: 'https://gitlab.com/acme-corp/infra/terraform-live' },
+    { name: 'payments', machines: [{ workDir: '/srv/billing-worker/' }], repoUrl: 'git@github.com:acme-corp/payments-api.git' },
+    { name: 'ab', machines: [], repoUrl: 'https://gitlab.com/acme-corp/infra/terraform-live' },
   ]);
-  assert.deepEqual(new Set(names), new Set(['payments', 'billing-worker', 'acme-corp/payments-api', 'payments-api', 'infra/terraform-live', 'terraform-live']));
+  assert.deepEqual(new Set(names), new Set(['payments', '/srv/billing-worker/', 'billing-worker', 'acme-corp/payments-api', 'payments-api', 'infra/terraform-live', 'terraform-live']));
   assert.equal(names[0].length, Math.max(...names.map((n) => n.length)));
   assert.ok(!names.includes('ab'), 'two letters would cut ordinary words');
 });

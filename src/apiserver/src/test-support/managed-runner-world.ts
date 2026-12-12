@@ -109,7 +109,8 @@ export function managedRunnerWorld(db: PrismaClient, options: WorldOptions = {})
   }
 
   async function makeUser(label: string): Promise<string> {
-    return (await db.user.create({ data: { email: `${label}-${randomUUID()}@example.invalid`, name: label } })).id;
+    // This world's upgrade scenarios follow every published image, including prereleases.
+    return (await db.user.create({ data: { preferences: { acceptBetaUpdates: true }, email: `${label}-${randomUUID()}@example.invalid`, name: label } })).id;
   }
 
   /** A new owner whose managed runner is READY. */

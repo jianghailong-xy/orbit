@@ -1406,7 +1406,7 @@ test('phase 2A · closeAnsweredChallenge (amend/retire/supersede, answered_by=re
     const supersededPitfall = await machineEntry(h, owner.id, space, 'pitfall', 'Pitfall superseded by automated run', { trust: 'auto', sourceSession: proposer });
 
     // Record one changeset retiring the convention & decision and superseding the pitfall,
-    // then mark its ops applied_by_mode = 'automatic' (admitted by migration 2275).
+    // then mark its ops applied_by_mode = 'automatic' (admitted by migration 2280).
     const run = await h.service.submitChangeset(systemResearch(), space, {
       rationale: 'automated lifecycle maintenance run',
       ops: [

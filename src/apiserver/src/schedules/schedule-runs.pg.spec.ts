@@ -28,6 +28,7 @@ import { PermissionMode, SCHEDULE_COPY } from '@orbit/shared';
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import {
@@ -161,6 +162,7 @@ async function world(label: string, opts: { runnerStatus?: RunnerStatus; repo?: 
       ...(opts.repo === false ? {} : { repoUrl: 'https://github.com/example/repo.git' }),
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { ownerId, runnerId, workspaceId, owner: { kind: 'OWNER', ownerId } };
 }
 
@@ -428,9 +430,13 @@ const CHECKS: Array<{ reason: string; over?: Partial<ScheduleCreateInput>; repo?
     breaks: async (w) => {
       const other = randomUUID();
       await db.user.create({ data: { id: other, email: `other-${other}@schedule-runs.invalid`, name: 'other', passwordHash: 'x' } });
+      await db.workspaceMachine.deleteMany({ where: { workspaceId: w.workspaceId } });
       await db.workspace.update({ where: { id: w.workspaceId }, data: { ownerId: other } });
     },
-    mends: async (w) => void (await db.workspace.update({ where: { id: w.workspaceId }, data: { ownerId: w.ownerId } })),
+    mends: async (w) => {
+      await db.workspace.update({ where: { id: w.workspaceId }, data: { ownerId: w.ownerId } });
+      await reconcileMachineFromWorkspace(db, w.workspaceId);
+    },
   },
   {
     reason: 'WORKSPACE_DELETED',
@@ -473,7 +479,7 @@ const CHECKS: Array<{ reason: string; over?: Partial<ScheduleCreateInput>; repo?
     reason: 'NO_REPOSITORY',
     over: { accessLevel: 'OPEN_PR' },
     breaks: async (w) => void (await db.workspace.update({ where: { id: w.workspaceId }, data: { repoUrl: null, workDirIsGit: false } })),
-    mends: async (w) => void (await db.workspace.update({ where: { id: w.workspaceId }, data: { workDirIsGit: true } })),
+    mends: async (w) => void (await db.workspaceMachine.updateMany({ where: { workspaceId: w.workspaceId }, data: { workDirIsGit: true } })),
   },
   {
     reason: 'ACCESS_NOT_ENFORCEABLE',
@@ -1186,6 +1192,17 @@ test('§5.2 a runner offline at the start is a missed slot: the run waits withou
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('offline', { runnerStatus: RunnerStatus.OFFLINE });
+  const manual = randomUUID();
+  const later = randomUUID();
+  await db.runner.createMany({ data: [manual, later].map((id) => ({
+    id, ownerId: w.ownerId, name: id, tokenHash: id, status: 'ONLINE', lastHeartbeatAt: FUTURE,
+  })) });
+  await db.workspace.update({ where: { id: w.workspaceId }, data: { runnerId: manual } });
+  await db.workspaceMachine.updateMany({ where: { workspaceId: w.workspaceId }, data: { position: 1 } });
+  await db.workspaceMachine.createMany({ data: [
+    { ownerId: w.ownerId, workspaceId: w.workspaceId, runnerId: manual, position: 0, schedulingMode: 'MANUAL', workDir: '/manual' },
+    { ownerId: w.ownerId, workspaceId: w.workspaceId, runnerId: later, position: 2, workDir: '/later' },
+  ] });
   const s = await created(w);
   at('2026-11-14T02:00:00Z');
   const { started } = await fireAndStart(s.id);
@@ -1201,6 +1218,7 @@ test('§5.2 a runner offline at the start is a missed slot: the run waits withou
   advance(MINUTE);
   assert.deepEqual((await runs.startDue(25, s.id)).map((r) => r.outcome), ['STARTED'], 'back: the slot runs, late');
   run = await runOf(run.id);
+  assert.equal((await db.session.findUniqueOrThrow({ where: { id: run.sessionId! } })).assignedRunnerId, w.runnerId, 'only the first AUTO runner was selected');
   assert.equal(run.state, 'RUNNING');
   assert.equal(run.plannedAt.toISOString(), '2026-11-14T02:00:00.000Z');
 

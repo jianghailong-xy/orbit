@@ -1556,7 +1556,7 @@ describe('wiki contract', () => {
     expect(challenge.answeredBy).toEqual([...WIKI_ANSWERED_BY]);
     expect(challenge.answersChallenge).toMatch(/refused WIKI_SCHEMA/u);
     expect(challenge.answer).toMatch(/an amend that names none leaves it pending/u);
-    // The field belongs to amend, retire, and supersede (2275), and answers one pending challenge of the same entry.
+    // The field belongs to amend, retire, and supersede (2280), and answers one pending challenge of the same entry.
     for (const op of ['amend', 'retire', 'supersede'] as const) {
       expect(keysOf(CONTRACT.ops[op].keys), `${op} carries answersChallenge`).toContain('answersChallenge');
     }

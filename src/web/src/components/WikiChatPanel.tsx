@@ -1,11 +1,10 @@
+import { SidePanel } from './ui/SidePanel';
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type Dispatch,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -92,6 +91,9 @@ import { materializeReferences, type ReferenceMap } from '../lib/composerRefs';
 import { CURSOR_QUEUE_NOTE, cursorModelPick, cursorSettingRows } from '../lib/cursorRuntime';
 import { encodeId, routeId } from '../lib/idCodec';
 import { useMachineName } from '../lib/managedRunner';
+import { hasNoWorkspaceMachine, useComposerMachine, workspaceUsesRunner } from '../lib/composerMachine';
+import { ComposerMachinePicker } from './ComposerMachinePicker';
+import { EmptyMachineComposer } from './EmptyMachineWorkspace';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
 import { poolsAsProviders, providerPoolsQuery } from '../lib/providerPools';
 import { DRIVE_CHAT_CLOUD_COPY, driveChatEngineSupported } from '@orbit/shared';
@@ -135,7 +137,6 @@ import {
   WIKI_CHAT_RUNS_IN,
   WIKI_CHAT_TRASHED,
   WIKI_CHAT_WORKSPACE,
-  WIKI_CHAT_WIDTH,
   sendChatTurn,
   sendWikiChatTurn,
   wikiChatCapped,
@@ -144,7 +145,6 @@ import {
   wikiChatHistoryGroups,
   wikiChatHistoryLine,
   wikiChatOffline,
-  wikiChatPanelMax,
   wikiChatQuoteCounts,
   wikiChatRemove,
   wikiChatRunsIn,
@@ -154,7 +154,6 @@ import {
   wikiChatShownSchedule,
   wikiChatWorkspaceName,
   type ChatHostList,
-  type ChatPanelRange,
   type WikiChatAttachAction,
   type WikiChatAttachments,
   type WikiChatCreate,
@@ -269,7 +268,7 @@ export function WikiChatPanel({
   list,
   layout,
   width,
-  range = null,
+  handleProps,
   top,
   attachments,
   dispatch,
@@ -277,7 +276,6 @@ export function WikiChatPanel({
   focus = null,
   onChat,
   onClose,
-  onResize,
   activity = null,
   view = null,
 }: {
@@ -288,8 +286,7 @@ export function WikiChatPanel({
   list: ChatHostList | null | undefined;
   layout: WikiChatLayout;
   width: number | null;
-  /** Where a wide panel is dragged between; absent, 320 to half the window. */
-  range?: ChatPanelRange | null;
+  handleProps: React.HTMLAttributes<HTMLDivElement>;
   /** Where the panel's top is, in the window: under the Wiki's head until that scrolls away. */
   top: number;
   attachments: WikiChatAttachments;
@@ -300,7 +297,6 @@ export function WikiChatPanel({
   focus?: string | null;
   onChat: (chat: string) => void;
   onClose: () => void;
-  onResize: (width: number, done: boolean) => void;
   /** Drive's activity: the first row of the history, and what waits on the owner as a count beside the title. */
   activity?: { label: string; count: number; onOpen: () => void } | null;
   /** A view the host shows in place of the chat, under its own title (Drive's activity); the chat stays mounted behind it.
@@ -330,12 +326,16 @@ export function WikiChatPanel({
   const [opening, setOpening] = useState<{ sessionId: string; message: ChatOpening } | null>(null);
 
   // A column stands from the window's top (board wiki-rail 03 Ⓑ); only a panel over the page keeps under the head.
-  const style: CSSProperties = layout === 'sheet' ? {} : layout === 'over' ? { top, width: width ?? undefined } : { width: width ?? undefined };
   return (
-    <aside
+    <SidePanel
+      mode={layout === 'sheet' ? 'phone' : layout === 'over' ? 'over' : 'docked'}
+      phone="sheet"
+      width={width ?? undefined}
+      onClose={onClose}
+      resize={layout === 'wide' ? { handleProps: { ...handleProps, className: 'wk-chat-resizer', 'aria-label': WIKI_CHAT_RESIZE } } : undefined}
       className={`wk-chat-panel is-${layout}${layout === 'sheet' && sheetFull ? ' is-full' : ''}`}
-      style={style}
-      aria-label={chatTitle}
+      style={layout === 'over' ? { top } : undefined}
+      label={chatTitle}
       onKeyDown={(event) => {
         // Esc leaves the history for the chat it was opened over (board 45 ④ ①).
         if (history && event.key === 'Escape' && !event.defaultPrevented) {
@@ -344,7 +344,6 @@ export function WikiChatPanel({
         }
       }}
     >
-      {layout === 'wide' && <WikiChatResizer width={width ?? WIKI_CHAT_WIDTH.panel.initial} range={range} onResize={onResize} />}
       {layout === 'sheet' && (
         <button type="button" className="wk-chat-grab" aria-label={WIKI_CHAT_RESIZE} onClick={() => setSheetFull((full) => !full)}>
           <span />
@@ -436,7 +435,7 @@ export function WikiChatPanel({
         />
       )}
       </div>
-    </aside>
+    </SidePanel>
   );
 }
 
@@ -526,40 +525,6 @@ export function SessionChatNew({ workspace, placeholder, lead, create, onCreated
 }
 
 /** The left edge of a wide panel, dragged between 320 and 560 (design §4.1). */
-function WikiChatResizer({
-  width,
-  range,
-  onResize,
-}: {
-  width: number;
-  range: ChatPanelRange | null;
-  onResize: (width: number, done: boolean) => void;
-}) {
-  const start = useRef<{ x: number; width: number } | null>(null);
-  const move = (event: ReactPointerEvent<HTMLDivElement>, done: boolean) => {
-    if (!start.current) return;
-    onResize(start.current.width + (start.current.x - event.clientX), done);
-    if (done) start.current = null;
-  };
-  return (
-    <div
-      className="wk-chat-resizer"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={WIKI_CHAT_RESIZE}
-      aria-valuemin={range?.min ?? WIKI_CHAT_WIDTH.panel.min}
-      aria-valuemax={range?.max ?? wikiChatPanelMax(typeof window === 'undefined' ? WIKI_CHAT_WIDTH.wide : window.innerWidth)}
-      aria-valuenow={width}
-      onPointerDown={(event) => {
-        start.current = { x: event.clientX, width };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-      }}
-      onPointerMove={(event) => move(event, false)}
-      onPointerUp={(event) => move(event, true)}
-    />
-  );
-}
-
 /**
  * The space's chats, as the title opens them over the whole panel (board 45 ④, owner 11-11: Q3 A, Q4 A; contract
  * `chat.panel.history`): a search over titles, Open — the ones that need the owner, then the working ones, then the
@@ -1167,24 +1132,27 @@ function WikiChatNew({
   const workspace = runsIn?.kind === 'chosen' ? runsIn.workspace : null;
   // Where a message may be typed and sent: a chosen workspace, or Orbit Cloud awake or asleep (the first message wakes it).
   const open = cloud ? frame?.kind === 'composer' : runsIn !== null && runsIn.kind !== 'none';
-  const canStart = cloud ? open : !!workspace;
   // The model, mode, effort and speed a chat on `workspace` starts with unless the owner picks others, read as a new
   // session of that workspace reads them: the workspace's provider and model, the runner's catalogue, the account's
   // mode and effort.
   const workspaces = useQuery(workspacesQuery());
   const me = useQuery(meQuery());
-  const row = (
-    cloud
-      ? seed && { provider: seed.provider, model: seed.model, effort: seed.effort, runnerId: cloud.runnerId }
-      : (workspaces.data ?? []).find((w) => w.id === workspace?.id)
-  ) as { provider?: string | null; model?: string | null; effort?: string | null; runnerId?: string | null } | undefined;
-  const machine = useChatMachine(row?.runnerId);
+  const workspaceRow = cloud ? undefined : workspaces.data?.find(w => w.id === workspace?.id);
+  const row = cloud ? seed : workspaceRow;
+  const [picks, setPicks] = useState<ChatConfigChange>({});
+  const placement = useComposerMachine(origin.space ? workspaceRow : undefined, {
+    engine: row?.lastEngine, provider: row?.lastProvider ?? row?.provider, model: picks.model,
+  });
+  const detached = hasNoWorkspaceMachine(workspaceRow);
+  const canStart = cloud ? open : !!workspace && !detached &&
+    !(origin.space && placement.machines.length > 1 && placement.refusal && !placement.override);
+  const machine = useChatMachine(cloud?.runnerId ?? placement.runnerId ?? workspaceRow?.runnerId);
+  const machineNameOf = useMachineName();
   const catalog = machine.runner?.modelCatalog ?? null;
-  const engine = sessionEngineOf(seed?.engine, row?.provider, machine.configured);
-  const provider = row?.provider ?? engine;
+  const engine = sessionEngineOf(seed?.engine ?? row?.lastEngine, row?.lastProvider ?? row?.provider, machine.configured);
+  const provider = row?.lastProvider ?? row?.provider ?? engine;
   const resolved = providerIdentityResolved(provider, machine.loaded);
   // The owner's picks, which alone go with the create: what is not picked starts as the workspace's sessions do.
-  const [picks, setPicks] = useState<ChatConfigChange>({});
   const models = modelOptionsFor(engine, provider, catalog, machine.configured);
   const model =
     picks.model ??
@@ -1225,6 +1193,7 @@ function WikiChatNew({
       origin.create(
         {
           ...(workspace ? { workspaceId: workspace.id } : {}),
+          ...(origin.space && placement.override && { assignedRunnerId: placement.override.runnerId }),
           content: vars.content,
           ...(vars.images.length > 0 ? { attachmentIds: vars.images.map((image) => image.id!) } : {}),
           // Named only when the owner picked them; otherwise the chat starts as a session of its workspace does.
@@ -1259,7 +1228,7 @@ function WikiChatNew({
         ...previous.slice(-4),
         statusCard({
           surface: 'Web',
-          runnerName: (cloud ? cloud.runner : workspace?.runner) ?? undefined,
+          runnerName: (machine.runner ? machineNameOf(machine.runner) : cloud?.runner ?? workspace?.runner) ?? undefined,
           runnerOnline: online,
           sessionTitle: null,
           sessionStatus: null,
@@ -1297,7 +1266,7 @@ function WikiChatNew({
           <WikiChatPick
             label={WIKI_CHAT_WORKSPACE}
             value={runsIn.workspace.id}
-            shown={wikiChatWorkspaceName(runsIn.workspace)}
+            shown={placement.machines.length > 1 || detached ? runsIn.workspace.name : wikiChatWorkspaceName(runsIn.workspace)}
             options={runsIn.choices.map((choice) => ({ value: choice.id, label: wikiChatWorkspaceName(choice) }))}
             onChange={(id) => {
               setPicked(id);
@@ -1306,8 +1275,8 @@ function WikiChatNew({
           />
         </div>
       )}
-      {runsIn?.kind === 'chosen' && !runsIn.workspace.online && runsIn.workspace.runner && (
-        <div className="wk-chat-note">{wikiChatOffline(runsIn.workspace.runner)}</div>
+      {runsIn?.kind === 'chosen' && !detached && !online && runsIn.workspace.runner && (
+        <div className="wk-chat-note">{wikiChatOffline(machine.runner ? machineNameOf(machine.runner) : runsIn.workspace.runner)}</div>
       )}
       {runsIn?.kind === 'choose' && <WikiChatChoose title={origin.copy.chooseWorkspace ?? ''} choices={runsIn.choices} onPick={setPicked} />}
       {frame?.kind === 'composer' && !origin.quiet && (
@@ -1373,7 +1342,7 @@ function WikiChatNew({
           <SessionStatusCard card={card} key={card.id} />
         ))}
       </div>
-      {open && (
+      {detached ? <EmptyMachineComposer workspaceId={workspaceRow.id} /> : open && (
         <div className="wk-chat-composer">
           {frame?.kind === 'composer' && frame.asleep && <div className="wk-chat-asleep">{DRIVE_CHAT_CLOUD_COPY.asleep}</div>}
           {failed && (
@@ -1391,7 +1360,11 @@ function WikiChatNew({
             acceptSuggestion={() => undefined}
             slashItems={slashItems}
             runner={machine.runner ?? { online }}
-            workspacesForRunner={(workspaces.data ?? []).filter((w) => w.runnerId === row?.runnerId)}
+            workspacesForRunner={(workspaces.data ?? []).filter(w => machine.runner && workspaceUsesRunner(w, machine.runner.id))}
+            machinePicker={origin.space && placement.machines.length > 1 && <ComposerMachinePicker placement={placement} onChange={id => {
+              placement.choose(id);
+              setPicks(previous => ({ ...previous, model: undefined }));
+            }} />}
             shellOffered={false}
             shellUnavailable
             live={false}
@@ -1604,9 +1577,7 @@ export function WikiChatSession({
   const engine = session ? sessionEngineOf(session.engine, session.provider, machine.configured) : AgentProvider.CLAUDE;
   const provider = session?.provider ?? engine;
   const resolved = providerIdentityResolved(provider, machine.loaded);
-  const workspaceRow = (workspaces.data ?? []).find((w) => w.id === session?.workspace?.id) as
-    | { model?: string | null; effort?: string | null; runnerId?: string | null }
-    | undefined;
+  const workspaceRow = workspaces.data?.find(w => w.id === session?.workspace?.id);
   const model = effectiveSessionModel(engine, provider, session?.model, workspaceRow?.model, catalog, machine.configured, runner?.runtimeDefaultModels);
   const me = useQuery(meQuery());
   // A session that stored no mode runs in the account's, else Auto, as the server resolves it.
@@ -2071,7 +2042,7 @@ export function WikiChatSession({
           <SessionStatusCard card={card} key={card.id} />
         ))}
       </div>
-      {ended ? (
+      {hasNoWorkspaceMachine(workspaceRow) ? <EmptyMachineComposer workspaceId={workspaceRow.id} /> : ended ? (
         <div className="wk-chat-ended" role="status">
           <span className="t">{endedText ?? (session?.deletedAt ? WIKI_CHAT_TRASHED : WIKI_CHAT_ENDED)}</span>
           {onNewChat && (
@@ -2099,7 +2070,7 @@ export function WikiChatSession({
             acceptSuggestion={acceptSuggestion}
             slashItems={slashItems}
             runner={runner ?? { online: false }}
-            workspacesForRunner={(workspaces.data ?? []).filter((w) => w.runnerId === session?.assignedRunnerId)}
+            workspacesForRunner={(workspaces.data ?? []).filter(w => runner && workspaceUsesRunner(w, runner.id))}
             shellUnavailable={!live}
             live={live}
             configMut={configMut}

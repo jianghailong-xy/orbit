@@ -22,6 +22,7 @@
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -112,6 +113,7 @@ test('the runner dispatch pause holds new work, lets running work finish, and ha
       workDir: mkdtempSync(path.join(tmpdir(), 'dispatch-pause-')),
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   /** A Claude session on the machine; `lease` is the engine process holding its inbox, registered as one. */
   async function session(
@@ -207,6 +209,7 @@ test('the runner dispatch pause holds new work, lets running work finish, and ha
         repoUrl: `https://git.invalid/${name}-${RUN}.git`, workDir: mkdtempSync(path.join(tmpdir(), `dispatch-pause-${name}-`)),
       },
     });
+    await reconcileMachineFromWorkspace(prisma, projectWorkspaceId);
     await prisma.project.create({ data: { id: projectId, ownerId: owner.id, title: `${name} project`, coordinatorWorkspaceId: projectWorkspaceId } });
     await prisma.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
     await prisma.$transaction((tx) => configureProjectIntegration(tx, {

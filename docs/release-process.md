@@ -57,17 +57,19 @@ from `main` between releases without publishing new runner code under the last r
 
 The Orbit Cloud (managed) runners run `10.66.0.3:30500/orbit-cloud-runner:<version>`, published when the tag is
 created, not by a deploy. Right after /release pushes `vX.Y.Z[-beta.N]`, it publishes the image on the build host
-(workspace orbit-ws04, the only host that reaches the registry, over WireGuard; GitHub Actions cannot):
+(workspace orbit-ws03, which reaches the registry over WireGuard; GitHub Actions cannot):
 
 ```bash
-ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z-beta.N
+ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z
 ```
 
 - The image is built from the tag's commit (`deploy/managed-runner/image/Dockerfile`, with `ORBIT_SOURCE_SHA` the
   tag's commit and `ORBIT_RELEASE_VERSION` the version), so its runner reports the release version, as every other
   runner of the release does. Its labels carry `org.opencontainers.image.revision` (the commit) and
   `org.opencontainers.image.version` (the version), which the script checks, with the version the runner reports,
-  before it pushes.
+  before it pushes. It refuses a local tag whose commit differs from the tag on `origin` (or when `origin` lacks it), and a
+  registry image whose `org.opencontainers.image.revision` label differs from the tag's commit. When it refuses a tag, run
+  `git fetch origin 'refs/tags/<tag>:refs/tags/<tag>' --force` on the build host, then publish again.
 - The sandboxes' two images are published the same way, right after it:
   `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh vX.Y.Z-beta.N` builds `orbit-sandbox`
   (`deploy/managed-runner/sandbox-image`: toolchains, PostgreSQL and Redis) and `orbit-sandbox-base`
@@ -82,6 +84,8 @@ ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z
   writing `runner.image` (by digest), `runner.imageRevision` and `runner.imageVersion` into the hosted runners'
   profile, and stops before changing anything when that image is not in the registry, naming the command above. So
   hosted runners move only when a release is tagged and deployed, like the downloadable runner.
+- Publish stable tags with the same command. A later beta deploy uses the newest reachable stable tag's image
+  for `runner.stableImage`. If that image is missing, deploy warns and leaves the existing stable pin alone.
 - A tag from before release-built images (its Dockerfile takes no `ORBIT_RELEASE_VERSION`) has no image: the deploy
   leaves the hosted runners' image as it is and says so.
 - A single host that builds its own managed runner image (`orbit-cloud-runner:local`, upgrade skill) still builds it
@@ -417,11 +421,13 @@ once for the same reason. From then on the answers survive updates. After the ne
   at one nor rolled back to one.
 
 A registered runner asks `GET /api/runner/release` with its runner token at startup and at every update check
-(every 10 minutes), naming both versions. The apiserver answers with the release that runner is to run,
-following the release pointer, `runner-release.json` at the repository root:
+(every 10 minutes), naming both versions (and over the runner link, Welcome and HeartbeatAck state the same
+assignment via `RunnerReleaseFeed`). The apiserver answers with the release that runner is to run,
+following the release pointer, `runner-release.json` at the repository root, and the account's **Beta updates**
+setting (`User.preferences.acceptBetaUpdates`, absent = off):
 
 ```json
-{ "rolloutPercent": 100, "rollback": null }
+{ "rolloutPercent": 100, "rollback": null, "minimumVersion": null }
 ```
 
 - `rolloutPercent` (0–100): the share of runners the latest release goes to. A runner's place is fixed by its
@@ -432,6 +438,21 @@ following the release pointer, `runner-release.json` at the repository root:
   previous one: every runner is assigned the previous release, marked as a rollback. Naming the previous
   release withdraws it: every runner gets the latest, and none is held on the withdrawn one. Any other
   version is ignored.
+- `minimumVersion`: `null`, or a release version. A floor the operator owns: a runner whose last reported
+  version (`Runner.version`) is below `minimumVersion` takes the rollout/rollback assignment even when its
+  account has **Beta updates** off, so a runner held off betas for months can still be moved across a breaking
+  server change.
+- **Beta updates hold:** after rollout and rollback pick a release, if the account has `acceptBetaUpdates: true`,
+  or the assigned release is stable (no prerelease suffix), or it is a rollback, or the runner's version is below
+  `minimumVersion`, the server answers it unchanged. Otherwise the server holds the self-managed runner off the
+  beta and answers, in order:
+  1. the newest published stable release `/dl` carries, if any;
+  2. else the newest published release not newer than the runner's own version (so the runner does not move);
+  3. else `409 RUNNER_RELEASE_BETA_DECLINED` over HTTPS (and no release over the runner link), leaving the runner
+     on its current version until a stable release ships or the owner turns Beta updates on in Settings → General.
+  When this hold applies, the answer adds `betaDeclined: true` and `heldFrom: <latest>` (older runners ignore
+  unknown fields). `GET /api/runners` and `GET /api/runners/:id` compute `betaHeld: { latest }` on a held
+  self-managed runner from the same rule, so clients can show the held card without changing the runner.
 
 A runner installs a newer assigned release as it always did. It installs an older one only when the answer is
 marked as a rollback, and only if that release's `version.json` carries `runsAssignedRelease`. A release

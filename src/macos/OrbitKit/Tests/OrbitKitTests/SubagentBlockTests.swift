@@ -354,6 +354,22 @@ final class SubagentBlockTests: XCTestCase {
         try JSONDecoder().decode([SubagentRunView].self, from: Data(json.utf8))
     }
 
+    func testCrossMachineSyncBadgesFollowTheCheckpointAndReturnReceipts() throws {
+        func block(_ fields: String) throws -> SubagentBlock {
+            let json = #"""
+            [{"toolUseId":"d","type":"general","background":true,"status":"DONE","costUsd":0,"reasons":[],
+              "createdAt":"2026-12-11T00:00:00Z"\#(fields)}]
+            """#
+            return SubagentBlock.describe(input: call, run: try XCTUnwrap(decode(json).first), status: .ok)
+        }
+        XCTAssertNil(try block("").synced)
+        let synced = #","targetMachineName":"Lab Mac","syncBaseSha":"8f3a1c2abcdef""#
+        XCTAssertEqual(try block(synced).synced, "Lab Mac · synced 8f3a1c2")
+        XCTAssertNil(try block(synced).returned)
+        XCTAssertEqual(try block(synced + #","syncResultSha":"9d0e4b1abcdef""#).returned, "returned 9d0e4b1")
+        XCTAssertEqual(try block(#","syncBaseSha":"8f3a1c2abcdef""#).synced, "Removed machine · synced 8f3a1c2")
+    }
+
     func testTheServersWhyIsDecodedAndIsTheWhyLine() throws {
         let rows = try decode(#"""
         [{"toolUseId":"toolu_sa","type":"explore","background":false,"status":"DONE","level":"S",

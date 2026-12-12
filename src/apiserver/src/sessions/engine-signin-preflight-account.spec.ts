@@ -89,6 +89,8 @@ function makeService(f: Fixture) {
       findFirst: async ({ where }: { where: { slug: string } }) =>
         where.slug === 'openai-proxy' ? { runtime: 'codex' } : null,
     },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       findMany: async () => [],
       create: async ({ data }: { data: Record<string, unknown> }) => {

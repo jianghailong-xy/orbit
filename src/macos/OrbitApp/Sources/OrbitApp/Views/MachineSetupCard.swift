@@ -1,14 +1,6 @@
 import SwiftUI
 import OrbitKit
 
-// A machine with no workspace (docs/mocks/new-folder-in-home/workspace-card-with-name, owner 2026-11-16):
-// its own new session page, which the setup card fills alone. The card makes the machine's first
-// workspace from a folder and a name, with Create workspace beside the name; signing in a coding CLI is
-// left to the new workspace's sessions. The web's MachineSetupCard, iOS-ized: capsule buttons. The rules
-// are OrbitKit's (`MachineSetup`, `WorkspaceNameField`). From GitHub (docs/github-workspace-design.md §8, board 04 A):
-// under the folder and its Name, an "or" rule and a row that swaps the folder field for P2's repository picker
-// (`GithubFolderOption`); "Type a folder name instead" swaps it back.
-
 /// The setup card's colours, shared with the welcome card that grows out of it (`WelcomeCard`).
 enum SetupInk {
     /// The card, off the page behind it in both appearances.
@@ -132,18 +124,8 @@ struct MachineDraftPage: View {
 
     #if os(iOS)
     private var title: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(addsWorkspace ? NewWorkspaceCopy.NEW_WORKSPACE : MachineSetupCopy.SETUP_PAGE_TITLE)
-                .font(.headline)
-                .lineLimit(1)
-            if let runner {
-                Text(RunnerPageFormat.displayName(runner))
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .fixedSize()
+        Text("Create workspace")
+            .font(.headline)
     }
     #endif
 
@@ -189,10 +171,7 @@ private struct MachineDraftContent: View {
     }
 }
 
-/// The card (docs/mocks/new-folder-in-home/workspace-card-with-name): the machine's first workspace, made
-/// from one folder name in the machine's home (its Repos Folder on an older runner), which the machine checks
-/// as it is typed, and a name that follows the folder's until it is edited. Signing in a coding CLI is not
-/// asked here: the new workspace's sessions ask for it where they need it.
+/// Creates a workspace from a GitHub repository or a folder checked on the selected machine.
 private struct MachineSetupCard: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
@@ -204,25 +183,47 @@ private struct MachineSetupCard: View {
     /// hint says a full path is taken too, and on iOS, whose title bar names the machine, the card draws no head.
     var addsWorkspace = false
 
-    /// What the machine said about where the folder would go, for the path it was asked.
+    @State private var addingRunner = false
+    /// The selected machine's answer for the path it was asked to check.
     @State private var answer: Answer?
     /// Check again: the same path asked once more.
     @State private var attempt = 0
 
     private struct Answer: Equatable {
+        let runnerID: String
         let path: String
         let outcome: DirProbeRelay.Outcome
     }
 
     private struct Question: Equatable {
+        let runnerID: String
         let path: String?
         let attempt: Int
     }
 
-    private var runner: Runner { setup.runner }
-    private var machine: String { RunnerPageFormat.displayName(runner) }
-    private var offline: Bool { !setup.online }
-    private var checksFolders: Bool { MachineSetup.checksFolders(runner) }
+    private var runners: [Runner] {
+        app.agents?.runnerRows ?? [setup.runner]
+    }
+
+    private var githubRunnerIDs: [String] {
+        if runners.count == 1 { return runners.map(\.id) }
+        return setup.githubRunnerIDs.filter { id in runners.contains { $0.id == id } }
+    }
+
+    private var runner: Runner {
+        let id = fromGithub ? githubRunnerIDs.first : setup.localRunnerID
+        return runners.first { $0.id == id } ?? setup.runner
+    }
+
+    private var machine: String { machineLabel(runner) }
+    private func machineLabel(_ runner: Runner) -> String {
+        RunnerPageFormat.displayName(runner, managedRunnerID: app.managedRunner?.status?.runnerId)
+    }
+
+    private var offline: Bool { managedState == nil && !AgentListLogic.isOnline(runner) }
+    private var checksFolders: Bool {
+        fullPath ? MachineSetup.answersDirProbe(runner) : MachineSetup.checksFolders(runner)
+    }
     /// Nothing can be checked or made here yet: the notice says why.
     private var managedState: ManagedSetupState? { ManagedRunnerLogic.managedSetupState(runnerID: runner.id, status: app.managedRunner?.status) }
     private var disabled: Bool { managedState == nil && (offline || !checksFolders) }
@@ -232,13 +233,14 @@ private struct MachineSetupCard: View {
     /// A full path is asked about as typed; a name where it would go, as it is typed: a folder, or a file, may be
     /// there already (docs/mocks/new-workspace-form, decision 2 A).
     private var question: String? {
-        MachineSetup.folderQuestion(folder: folder, root: root, canAsk: managedState == nil && !disabled)
+        guard !fromGithub, !setup.existingFolder || MachineSetup.isFolderPath(folder) else { return nil }
+        return MachineSetup.folderQuestion(folder: folder, root: root, canAsk: managedState == nil && !disabled)
     }
 
     /// The folder field holds a whole path: no home prefix before it.
-    private var fullPath: Bool { MachineSetup.isFolderPath(folder) }
+    private var fullPath: Bool { setup.existingFolder || MachineSetup.isFolderPath(folder) }
 
-    /// The card's own head: not on iOS's New workspace page, whose title bar names the machine.
+    /// The iOS workspace page already has a navigation title.
     private var headless: Bool {
         #if os(iOS)
         addsWorkspace
@@ -249,7 +251,7 @@ private struct MachineSetupCard: View {
 
     /// The answer to the question standing now; one to an earlier name is no answer to this one.
     private var current: DirProbeRelay.Outcome? {
-        guard let answer, let question, answer.path == question else { return nil }
+        guard let answer, let question, answer.runnerID == runner.id, answer.path == question else { return nil }
         return answer.outcome
     }
 
@@ -263,10 +265,17 @@ private struct MachineSetupCard: View {
     /// The folder field is the repository picker.
     private var fromGithub: Bool { github != nil && setup.githubOpen }
     /// The folder the Name follows: the typed one (a full path's last segment), or the picked repository's.
-    private var followed: String { fromGithub ? setup.followed : MachineSetup.followedName(folder: folder) }
+    private var followed: String {
+        if fromGithub {
+            if case .github(let pick)? = setup.repository { return pick.name }
+            return ""
+        }
+        return MachineSetup.followedName(folder: folder)
+    }
 
     private var candidate: PickedFolder? {
-        if fromGithub { return setup.repository }
+        if fromGithub { return github?.usable == true && !githubRunnerIDs.isEmpty ? setup.repository : nil }
+        if setup.existingFolder && !MachineSetup.isFolderPath(folder) { return nil }
         // A managed runner that isn't up takes a name unchecked, but a full path only once it is checked.
         return MachineSetup.typedPick(folder: folder, found: found, root: root, machine: machine, managedState: managedState)
     }
@@ -276,31 +285,43 @@ private struct MachineSetupCard: View {
         // says when it can't. A managed runner that isn't up takes a typed folder unchecked.
         MachineSetup.canCreate(pick: candidate, name: setup.name.name(folder: followed), online: !offline,
                                checksFolders: fromGithub || checksFolders, creating: setup.creating,
-                               managedState: fromGithub ? nil : managedState)
+                               managedState: managedState)
     }
 
     private func create() {
         guard canCreate, let candidate else { return }
-        Task { await setup.create(candidate, in: app) }
+        Task { await setup.create(candidate, name: setup.name.name(folder: followed), on: runner.id,
+                                  githubRunnerIDs: githubRunnerIDs, in: app) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if welcome { WelcomeHead() } else if !headless { head }
+            if let github {
+                Picker("Workspace source", selection: Binding(get: { setup.githubOpen }, set: {
+                    setup.githubOpen = $0
+                    setup.repository = nil
+                })) {
+                    Text(MachineSetupCopy.SETUP_FROM_GITHUB).tag(true)
+                    Text("From a machine").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .padding(.vertical, 10)
+                meta(fromGithub ? "Clone from GitHub. You can attach more machines to this workspace later."
+                                : "Uses a folder on this machine. Stays on this machine.")
+                if fromGithub {
+                    githubField(github)
+                    if github.usable { githubMachines }
+                } else { localFields }
+            } else { localFields }
             if let notice { noticeLine(notice) }
-            if !headless { Divider().padding(.top, 12) }
-            Group {
-                if let github, setup.githubOpen { githubField(github) } else { folderField }
-            }
-            .padding(.top, 11)
-            nameField
-                .padding(.vertical, 11)
-            if github != nil, !setup.githubOpen {
-                githubRow
-                    .padding(.bottom, 11)
+            if !fromGithub || github?.usable == true {
+                nameField.padding(.vertical, 11)
             }
         }
+        .disabled(setup.creating)
         .setupCardSurface()
+        .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         // Whether the deployment has a GitHub App, and the account's connection; again on the way back from
         // GitHub's sign-in in the browser.
         .task { await app.loadGithub() }
@@ -308,30 +329,60 @@ private struct MachineSetupCard: View {
             if phase == .active { Task { await app.loadGithub() } }
         }
         // As it is typed, once it has settled.
-        .task(id: Question(path: question, attempt: attempt)) {
+        .task(id: Question(runnerID: runner.id, path: question, attempt: attempt)) {
             guard let asked = question else { return }
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             let outcome = await app.probeDir(runnerID: runner.id, path: asked, ask: true)
-            if !Task.isCancelled { answer = Answer(path: asked, outcome: outcome) }
+            if !Task.isCancelled { answer = Answer(runnerID: runner.id, path: asked, outcome: outcome) }
         }
     }
 
     private var head: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "desktopcomputer")
-                .font(.orbitGlyph)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 30, height: 30)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(MachineSetupCopy.setupNewWorkspaceTitle(machine: machine))
-                    .font(.headline)
-                Text(MachineSetupCopy.setupNewWorkspaceLead(machine: machine))
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        Text("Create workspace").font(.headline)
+    }
+
+    private var localFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Machine", selection: Binding(get: { runner.id }, set: {
+                setup.localRunnerID = $0
+                setup.typed = ""
+                setup.name = WorkspaceNameField()
+            })) {
+                ForEach(runners) { row in
+                    let presence = ManagedRunnerLogic.row(runnerID: row.id, status: app.managedRunner?.status)?.label
+                        ?? (AgentListLogic.isOnline(row) ? "Online" : "Offline")
+                    Text("\(machineLabel(row)) · \(presence)").tag(row.id)
+                }
             }
+            Button("Connect a machine") { addingRunner = true }
+                .buttonStyle(.borderless)
+            Picker("Folder type", selection: Binding(get: { fullPath }, set: {
+                setup.existingFolder = $0
+                setup.typed = ""
+            })) {
+                Text("Existing folder").tag(true)
+                Text("New folder").tag(false)
+            }
+            .pickerStyle(.segmented)
+            folderField
+        }
+        .padding(.top, 10)
+    }
+
+    @ViewBuilder private var githubMachines: some View {
+        if runners.count > 1 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Run on").fontWeight(.semibold)
+                ForEach(runners) { row in
+                    Toggle(machineLabel(row), isOn: Binding(get: { githubRunnerIDs.contains(row.id) }, set: { selected in
+                        setup.githubRunnerIDs = githubRunnerIDs.filter { $0 != row.id }
+                        if selected { setup.githubRunnerIDs.append(row.id) }
+                    }))
+                }
+                meta("Add more anytime in workspace settings.")
+            }
+            .padding(.top, 10)
         }
     }
 
@@ -339,13 +390,14 @@ private struct MachineSetupCard: View {
     /// from is a machine still coming up, not one gone away, nor one too old to check folders.
     private var notice: String? {
         if let state = managedState {
+            if fromGithub && state == .preparing { return "Orbit Cloud is getting ready. You can choose a repository while your machine starts." }
             return state == .preparing ? ManagedRunnerCopy.Setup.Notice.preparing : ManagedRunnerCopy.Setup.Notice.asleep
         }
         if offline {
             return MachineSetup.isConnecting(runner) ? MachineSetupCopy.setupConnectingCreate(machine: machine)
                 : MachineSetupCopy.setupOfflineCreate(machine: machine)
         }
-        guard !checksFolders else { return nil }
+        guard !fromGithub, !checksFolders else { return nil }
         return MachineSetup.updatesItself(runner)
             ? MachineSetupCopy.setupUpdatingCreate(machine: machine)
             : MachineSetupCopy.setupNeedsUpdate(machine: machine)
@@ -385,7 +437,7 @@ private struct MachineSetupCard: View {
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
-                TextField(MachineSetupCopy.SETUP_NEW_FOLDER_NAME,
+                TextField(setup.existingFolder ? "/path/to/folder" : MachineSetupCopy.SETUP_NEW_FOLDER_NAME,
                           text: Binding(get: { setup.typed }, set: { setup.typed = $0 }))
                     .textFieldStyle(.roundedBorder)
                     .font(.orbitMono)
@@ -397,7 +449,9 @@ private struct MachineSetupCard: View {
                     .accessibilityLabel(MachineSetupCopy.SETUP_FOLDER)
             }
             .disabled(disabled || setup.creating)
-            folderLine
+            if setup.existingFolder && !MachineSetup.isFolderPath(folder) {
+                meta("Enter the full path to an existing folder.")
+            } else { folderLine }
         }
     }
 
@@ -453,59 +507,11 @@ private struct MachineSetupCard: View {
         }
     }
 
-    // MARK: From GitHub
-
-    /// Under the folder and its Name (board 04 A): the "or" rule, then the row that opens the repository picker.
-    @ViewBuilder private var githubRow: some View {
-        HStack(spacing: 8) {
-            VStack { Divider() }
-            Text(MachineSetupCopy.SETUP_OR)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-            VStack { Divider() }
-        }
-        .padding(.bottom, 6)
-        Button { setup.githubOpen = true } label: {
-            HStack(alignment: .top, spacing: 10) {
-                GithubMark()
-                    .padding(.top, 2)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 5) {
-                        Text(MachineSetupCopy.SETUP_FROM_GITHUB)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.primary)
-                        SetupNewTag()
-                    }
-                    Text(MachineSetupCopy.SETUP_GITHUB_META)
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .contentShape(Rectangle())
-            .background(SetupInk.options, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(offline || setup.creating)
-    }
-
-    /// The folder field on From GitHub (P2's picker): the repository and the folder it is cloned into, what it makes,
-    /// and the way back to a folder's name.
     private func githubField(_ integration: GithubIntegration) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(MachineSetupCopy.SETUP_FOLDER).fontWeight(.semibold)
-            HStack(spacing: 5) {
-                GithubMark()
-                Text(MachineSetupCopy.SETUP_FROM_GITHUB).fontWeight(.semibold)
-                SetupNewTag()
-            }
-            .padding(.top, 2)
-            GithubFolderOption(runner: runner, integration: integration, disabled: offline || setup.creating,
+            GithubFolderOption(runner: runner, integration: integration, queued: managedState != nil && !AgentListLogic.isOnline(runner),
+                               disabled: setup.creating || (offline && integration.usable),
                                onCandidate: { setup.repository = $0 }, onEnter: { create() })
-                .padding(.top, 2)
             if let why = setup.createError {
                 verdictLine(MachineSetupCopy.setupCreateFailed(why: why), tone: .bad)
             } else if case .github(let pick)? = setup.repository {
@@ -518,16 +524,8 @@ private struct MachineSetupCard: View {
                     meta(MachineSetupCopy.SETUP_GITHUB_DONE)
                 }
             }
-            Button(MachineSetupCopy.SETUP_FOLDER_NAME_INSTEAD) {
-                setup.githubOpen = false
-                setup.repository = nil
-            }
-            .buttonStyle(.plain)
-            .font(.orbitLabel)
-            .foregroundStyle(Color.accentColor)
-            .disabled(setup.creating)
-            .padding(.top, 4)
         }
+        .padding(.top, 10)
     }
 
     // MARK: lines
@@ -555,18 +553,6 @@ private struct MachineSetupCard: View {
             .font(.orbitLabel)
             .foregroundStyle(tone == .ok ? SetupInk.found : tone == .warn ? SetupInk.warn : Color.red)
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// From GitHub's NEW tag (board 01, board 04 A).
-private struct SetupNewTag: View {
-    var body: some View {
-        Text(MachineSetupCopy.SETUP_NEW_TAG)
-            .font(.orbitMeta.weight(.semibold))
-            .foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .background(Color.accentColor.opacity(0.12), in: Capsule())
     }
 }
 

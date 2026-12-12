@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -461,15 +462,15 @@ function observingRunnerAvailableSql(alias: string): Prisma.Sql {
 export function observationSourcesSql(jobAlias: string): Prisma.Sql {
   const job = Prisma.raw(jobAlias);
   return Prisma.sql`(
-      SELECT array_agg(DISTINCT source_workspace."runner_id")
-               FILTER (WHERE source_workspace."runner_id" IS NOT NULL) AS "runnerIds",
-             array_agg(DISTINCT source_workspace."id")
-               FILTER (WHERE source_workspace."id" IS NOT NULL) AS "workspaceIds",
+      SELECT array_agg(DISTINCT source_machine."runner_id")
+               FILTER (WHERE source_machine."runner_id" IS NOT NULL) AS "runnerIds",
+             array_agg(DISTINCT source_machine."id")
+               FILTER (WHERE source_machine."id" IS NOT NULL) AS "machineIds",
              COALESCE(bool_or(${observingRunnerAvailableSql('source_runner')}), false) AS "runnerAvailable"
         FROM "task" pending_task
         LEFT JOIN "session" source_session ON source_session."id" = pending_task."delivered_session_id"
-        LEFT JOIN "workspace" source_workspace ON source_workspace."id" = source_session."workspace_id"
-        LEFT JOIN "runner" source_runner ON source_runner."id" = source_workspace."runner_id"
+        LEFT JOIN "workspace_machine" source_machine ON source_machine."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`source_session`)}
+        LEFT JOIN "runner" source_runner ON source_runner."id" = source_machine."runner_id"
        WHERE pending_task."project_id" = ${job}."project_id"
          AND ${Prisma.raw(landingPendingObservationSql('pending_task'))}
     )`;
@@ -491,18 +492,19 @@ export function observationWorkspaceSql(
 ): Prisma.Sql {
   const job = Prisma.raw(jobAlias);
   const sources = Prisma.raw(sourcesAlias);
-  const sourceWorkspace = Prisma.sql`w."id" = ANY(COALESCE(${sources}."workspaceIds", '{}'::uuid[]))`;
+  const sourceMachine = Prisma.sql`wm."id" = ANY(COALESCE(${sources}."machineIds", '{}'::uuid[]))`;
   return Prisma.sql`(
-      SELECT w."work_dir" AS "workDir"
+      SELECT wm."work_dir" AS "workDir"
         FROM "workspace" w
-       WHERE w."runner_id" = ${runnerId}::uuid
+       JOIN "workspace_machine" wm ON wm."workspace_id" = w."id" AND wm."deleted_at" IS NULL
+       WHERE wm."runner_id" = ${runnerId}::uuid
          AND w."owner_id" = ${job}."owner_id"
          AND w."deleted_at" IS NULL
-         AND w."work_dir" IS NOT NULL
+         AND wm."work_dir" <> ''
          AND (${Prisma.raw(canonicalRepoUrlSql('w."repo_url"'))}
                 = ${Prisma.raw(canonicalRepoUrlSql(`${codebaseAlias}."canonical_repo_url"`))}
-              OR (w."repo_url" IS NULL AND ${sourceWorkspace}))
-       ORDER BY (${sourceWorkspace}) DESC, w."created_at", w."id"
+              OR (w."repo_url" IS NULL AND ${sourceMachine}))
+       ORDER BY (${sourceMachine}) DESC, w."created_at", w."id"
        LIMIT 1
     )`;
 }

@@ -374,8 +374,8 @@ export async function clearDispatchRefusal(
  *
  * A forked task is pinned to the forking session's machine and may not live in a project with a code
  * binding. The task's own writes refuse both (`assertForkPlacement`), but two changes made elsewhere
- * still reach it: a code binding added to its project, and its workspace moved to another machine.
- * Then only the session create door refuses (409 FORK_IN_BOUND_PROJECT / FORK_SOURCE_NOT_REACHABLE),
+ * still reach it: a code binding added to its project, and its fork runner detached from the workspace.
+ * Then the session create door refuses (409 FORK_IN_BOUND_PROJECT / FORK_RUNNER_NOT_ATTACHED),
  * and the automatic starters used to log that and offer the task again on every sweep, with nothing on
  * the task saying so.
  *
@@ -390,7 +390,7 @@ export async function clearDispatchRefusal(
 export async function recordForkDispatchRefusal(
   prisma: PrismaService,
   taskId: string,
-  refused: { code: 'FORK_SOURCE_NOT_REACHABLE' | 'FORK_IN_BOUND_PROJECT'; message: string },
+  refused: { code: 'FORK_SOURCE_NOT_REACHABLE' | 'FORK_IN_BOUND_PROJECT'; message: string; detached?: boolean },
   at: Date,
 ): Promise<TaskDispatchRefusal | null> {
   return withTransactionRetry(prisma, async (tx) => {
@@ -400,7 +400,7 @@ export async function recordForkDispatchRefusal(
       where: { id: taskId },
       select: {
         assigneeId: true, projectId: true, creatorType: true, creatorId: true, dispatchRefusal: true,
-        assignee: { select: { runnerId: true } },
+        forkRunnerId: true,
       },
     });
     if (!task) return null;
@@ -410,9 +410,16 @@ export async function recordForkDispatchRefusal(
           select: { id: true },
         })
       : null;
+    const machine = task.assigneeId && task.forkRunnerId
+      ? await tx.workspaceMachine.findFirst({
+          where: { workspaceId: task.assigneeId, runnerId: task.forkRunnerId, deletedAt: null },
+          select: { runnerId: true },
+        })
+      : null;
+    if (refused.detached && machine) return null; // Reattached since placement refused.
     const placement: TaskForkRefusalPlacement = {
       assigneeId: task.assigneeId,
-      runnerId: task.assignee?.runnerId ?? null,
+      runnerId: machine?.runnerId ?? null,
       projectId: task.projectId,
       codebaseId: codebase?.id ?? null,
     };
@@ -456,7 +463,7 @@ const logger = new Logger('TaskDispatchRefusal');
 function forkDispatchRefusalComment(refusal: TaskDispatchRefusal): string {
   const fix = refusal.code === 'FORK_IN_BOUND_PROJECT'
     ? 'Move the task to a project without a code binding (or out of any project), or remove the binding.'
-    : "Assign the task to a workspace on the forking session's machine, or move its workspace back to that machine.";
+    : "Assign the task to a workspace on the forking session's machine, or reattach that machine to its workspace.";
   return (
     `<!-- orbit:${DISPATCH_REFUSED_SIGNAL_CODE} -->\n`
     + '**Start refused (recorded by Orbit)**\n\n'
@@ -480,7 +487,8 @@ export const FORK_REFUSAL_STANDS_SQL = Prisma.sql`COALESCE(
   AND (t.dispatch_refusal -> 'placement' ->> 'assigneeId') IS NOT DISTINCT FROM t.assignee_id::text
   AND (t.dispatch_refusal -> 'placement' ->> 'projectId') IS NOT DISTINCT FROM t.project_id::text
   AND (t.dispatch_refusal -> 'placement' ->> 'runnerId') IS NOT DISTINCT FROM
-      (SELECT fw.runner_id::text FROM workspace fw WHERE fw.id = t.assignee_id)
+      (SELECT wm.runner_id::text FROM workspace_machine wm
+       WHERE wm.workspace_id = t.assignee_id AND wm.runner_id = t.fork_runner_id AND wm.deleted_at IS NULL)
   AND (t.dispatch_refusal -> 'placement' ->> 'codebaseId') IS NOT DISTINCT FROM
       (SELECT fc.id::text FROM project_codebase fc WHERE fc.project_id = t.project_id AND fc.slot = 'primary'),
   false)`;

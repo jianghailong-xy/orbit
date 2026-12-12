@@ -1,11 +1,14 @@
 import { Logger } from '@nestjs/common';
+import type { RunnerBetaHeld } from '@orbit/shared';
 
 import {
   announceRunnerRelease,
   assignRunnerRelease,
+  betaHeldRelease,
   currentRunnerReleasePolicy,
   isRunnerReleaseVersion,
   type PublishedRunnerReleases,
+  type RunnerReleaseAccount,
   type RunnerReleasePolicy,
 } from './runner-release';
 
@@ -49,17 +52,31 @@ export class RunnerReleaseFeed {
 
   /**
    * The release runnerId is assigned, as GET /runner/release would answer it now, or null when none can be stated: /dl
-   * not known, a pointer that cannot be read, or a rollback with no release to go back to. In each of those the route
-   * assigns nothing either (it answers 409).
+   * not known, a pointer that cannot be read, a rollback with no release to go back to, or Beta updates off with no
+   * stable or non-newer release to assign (409 RUNNER_RELEASE_BETA_DECLINED). In each of those the route assigns
+   * nothing either (it answers 409).
    */
-  assignedTo(runnerId: string): { version: string; rollback: boolean } | null {
+  assignedTo(runnerId: string, account: RunnerReleaseAccount = {}): { version: string; rollback: boolean } | null {
     const published = this.published();
     if (!published) return null;
     const read = (this.deps.policy ?? currentRunnerReleasePolicy)();
     if ('problems' in read) return null;
     announceRunnerRelease(published, read.policy);
-    const assignment = assignRunnerRelease(runnerId, published, read.policy);
-    return assignment && { version: assignment.version, rollback: assignment.rollback };
+    const assignment = assignRunnerRelease(runnerId, published, read.policy, account);
+    if (!assignment || assignment.version === null) return null;
+    return { version: assignment.version, rollback: assignment.rollback };
+  }
+
+  /**
+   * Whether Beta updates off is holding this self-managed runner back from a newer beta release published at /dl,
+   * for GET /runners and GET /runners/:id (`betaHeld`). Never waits; returns null when /dl or the pointer is unknown.
+   */
+  betaHeldFor(runnerId: string, account: RunnerReleaseAccount = {}): RunnerBetaHeld | null {
+    const published = this.published();
+    if (!published) return null;
+    const read = (this.deps.policy ?? currentRunnerReleasePolicy)();
+    if ('problems' in read) return null;
+    return betaHeldRelease(runnerId, published, read.policy, account);
   }
 
   /** The read in flight, if there is one, once it has ended. */

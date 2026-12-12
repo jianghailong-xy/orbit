@@ -95,6 +95,17 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
             // Board 03's narrow-screen line: type (or Background), tier, model and, once ended, duration and cost.
             Text(block.detailLine, Modifier.padding(start = 30.dp).testTag("subagent-detail"), color = grey,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Where a cross-machine run went and what it synced (board `sync` frame): the target and checkpoint, then what came back.
+            run?.syncBadges?.takeIf { it.isNotEmpty() }?.let { badges ->
+                FlowRow(Modifier.padding(start = 30.dp).testTag("subagent-sync"), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    badges.forEachIndexed { i, badge ->
+                        val tone = if (i == 0) MaterialTheme.colorScheme.primary else io.orbitd.android.management.Ink.green
+                        Text(badge, Modifier.background(tone.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                            color = tone, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
+                    }
+                }
+            }
             // Folded and queued for a runner slot, or actively running with a live activity line.
             if (!open && block.queued && block.slotWait != null) {
                 SubagentQueuedLine(block.slotWait, Modifier.padding(start = 30.dp))
