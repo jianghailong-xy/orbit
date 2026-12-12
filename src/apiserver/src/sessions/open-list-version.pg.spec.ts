@@ -414,7 +414,10 @@ test('every counter source has its table triggers', { skip }, async (t) => {
       FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%open_list_epoch%'`;
   const actual = new Set(rows.map(({ tbl, def }) => {
     const table = tbl.replace(/^public\./, '');
-    const source = /open_list_bump_(?:owner|via_project|via_session|watch)\('([^']+)'\)/.exec(def)?.[1];
+    // Migration 2277's two argument-less functions bump the workspace source: workspace's update trigger and
+    // the triggers on a workspace's machine rows.
+    const source = /open_list_bump_(?:owner|via_project|via_session|watch)\('([^']+)'\)/.exec(def)?.[1]
+      ?? (/open_list_bump_workspace_(?:update|machine)\(\)/.test(def) ? 'workspace' : undefined);
     return `${table}:${source ?? (table === 'session' ? 'session' : '?')}`;
   }));
   const expected = new Set([
@@ -452,6 +455,7 @@ test('every counter source has its table triggers', { skip }, async (t) => {
     'task_owner_decision:owner_decision',
     'watch:watch',
     'workspace:workspace',
+    'workspace_machine:workspace',
   ]);
   assert.deepEqual([...actual].sort(), [...expected].sort());
 });

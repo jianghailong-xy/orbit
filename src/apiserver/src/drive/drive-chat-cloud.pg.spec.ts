@@ -577,11 +577,16 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
     // Keep Free (common/runner-disk-gate.ts) on a reading a server before this release wrote: a first run on the
     // owner's own workspace below its runner's floor is held; a Drive chat is not.
     await sql.query(`UPDATE "workspace" SET "work_dir_free_bytes" = 1 WHERE "id" = $1::uuid`, [drive.id]);
+    // Keep Free reads the reading off the session's machine row (26d74b9de9): plant it there too.
+    const planted = await sql.query(`UPDATE "workspace_machine" SET "work_dir_free_bytes" = 1
+                                      WHERE "workspace_id" = $1::uuid AND "runner_id" = $2::uuid AND "deleted_at" IS NULL`, [drive.id, c.runnerId]);
+    assert.equal(planted.rowCount, 1, "the drive's machine on this runner carries the reading");
     await sql.query(`UPDATE "runner" SET "min_free_disk_mb" = 10240 WHERE "id" = $1::uuid`, [c.runnerId]);
     const held = async (workspaceId: string) => (await db.$queryRaw<Array<{ held: boolean }>>`
       SELECT ${sessionDiskHoldSql('s')} AS "held"
         FROM (SELECT NULL::timestamptz AS "started_at", NULL::timestamptz AS "disk_floor_waived_at",
-                     ${c.runnerId}::uuid AS "assigned_runner_id", ${workspaceId}::uuid AS "workspace_id") s`)[0].held;
+                     ${c.runnerId}::uuid AS "assigned_runner_id", ${workspaceId}::uuid AS "workspace_id",
+                     NULL::uuid AS "workspace_machine_id") s`)[0].held;
     assert.deepEqual([await held(control.id), await held(drive.id)], [true, false], 'held on the owner\'s own workspace, never on the drive');
     const claimed = await claim(c, [DRIVE_CHAT_CWD_V1]);
     assert.equal(toUuid(claimed?.sessionId ?? randomUUID()), chat, 'the runner claims the chat with the drive\'s reading below the floor');

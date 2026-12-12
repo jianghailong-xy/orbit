@@ -594,6 +594,8 @@ async function integratingWorld(
     where: { id: w.workspaceId },
     data: { repoUrl: `https://git.invalid/orbit/${label}.git`, workDir },
   });
+  // The workspace's machine carries the directory its sessions run in: mirror the new one onto it.
+  await reconcileMachineFromWorkspace(stack.db, w.workspaceId);
   await stack.db.$transaction((tx) => configureProjectIntegration(tx, {
     ownerId: w.ownerId,
     projectId: w.projectId,
