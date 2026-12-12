@@ -228,10 +228,17 @@ internal fun RowSpinner(modifier: Modifier = Modifier) {
 @Composable
 internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: Int, runnerOffline: Boolean, watching: Map<String, WatchSessionSummary>,
     onOpen: () -> Unit, onOptions: () -> Unit) {
+    val waiting = sessions.filter { it.countsAsNeedsYou() }
+    val running = if (runnerOffline) emptyList() else sessions.filter { it.isRunning() || it.isRunningJob(watching[watchKey(it.id)]) }
+    val picked = (waiting.takeIf { it.isNotEmpty() } ?: running.takeIf { it.isNotEmpty() } ?: sessions)
+        .maxByOrNull { it.listedAt ?: it.lastTurnAt ?: it.createdAt ?: "" }
     FolderRow(folder.id, folder.name, FolderRowSummary(
         count = count,
-        needsYou = sessions.folderNeedsYouCount(),
-        running = !runnerOffline && sessions.any { it.isRunning() || it.isRunningJob(watching[watchKey(it.id)]) },
+        needsYou = waiting.size,
+        running = running.isNotEmpty(),
+        previewTitle = picked?.name,
+        previewTimestamp = if (waiting.isNotEmpty()) null else picked?.let { it.listedAt ?: it.lastTurnAt ?: it.createdAt },
+        previewNeedsYou = waiting.isNotEmpty(),
     ), onOpen, onOptions, isPinned = folder.isPinned)
 }
 
@@ -239,7 +246,7 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
 @Composable
 internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null, isPinned: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (count, waiting, running) = summary
+    val (count, waiting, running, previewTitle, previewTimestamp, previewNeedsYou) = summary
     val statusWords = when {
         waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}"
         running -> SessionListCopy.FOLDER_RUNNING
@@ -249,20 +256,49 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
     val openFolder = if (onOptions == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
         else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Options for $name",
             onLongClick = onOptions, onClick = onOpen)
-    Row(Modifier.fillMaxWidth().heightIn(min = 74.dp)
+    val folderTint = when {
+        waiting > 0 -> SwipePalette.orange()
+        count == 0 -> muted.copy(alpha = 0.7f)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp)
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
-        .padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_folder), null,
-                Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_folder_filled), null,
+                Modifier.size(28.dp), tint = folderTint)
             if (isPinned) {
-                Box(Modifier.align(Alignment.TopEnd).size(12.dp).background(SwipePalette.indigo(), androidx.compose.foundation.shape.CircleShape),
+                Box(Modifier.align(Alignment.TopEnd).size(14.dp).background(SwipePalette.indigo(), CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(7.dp), tint = androidx.compose.ui.graphics.Color.White)
+                    Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(8.dp), tint = Color.White)
                 }
             }
         }
-        Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (previewTitle != null) {
+                if (previewNeedsYou) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Needs you", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = SwipePalette.orange())
+                        Text("·", style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.6f))
+                        Text(previewTitle, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = muted)
+                    }
+                } else {
+                    val time = previewTimestamp?.let { WikiDate.relative(it) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(previewTitle, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = muted)
+                        if (time != null) {
+                            Text("·", style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.6f))
+                            Text(time, style = MaterialTheme.typography.bodySmall, color = muted)
+                        }
+                    }
+                }
+            } else {
+                Text("No sessions", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+        }
         when {
             waiting > 0 -> NeedsYouCount(waiting)
             running -> RowSpinner()

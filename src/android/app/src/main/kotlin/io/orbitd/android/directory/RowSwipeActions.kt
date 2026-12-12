@@ -658,7 +658,7 @@ internal fun SwipeableFolderRow(
         ),
         RowSwipeAction(
             id = "new-session",
-            title = "New Session",
+            title = "New",
             icon = R.drawable.ic_compose,
             tint = blue,
             testTag = "folder-swipe-action:new-session",

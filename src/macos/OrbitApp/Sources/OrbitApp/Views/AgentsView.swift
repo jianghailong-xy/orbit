@@ -1610,7 +1610,7 @@ struct AgentPanes: View {
                            systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
                 app.setSessionFolderPinned(row.folder, pinned: !pinned)
             },
-            RowSwipeAction(title: SessionFolderCopy.newSession,
+            RowSwipeAction(title: SessionFolderCopy.newSessionSwipe,
                            systemImage: "square.and.pencil", tint: .blue) {
                 app.startComposingSession(inFolder: row.folder.id, of: agent.id)
             },
