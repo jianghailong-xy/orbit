@@ -796,7 +796,7 @@ struct ComposerView: View {
                             #if os(iOS)
                             PromptSuggestionLine(text: suggestion)
                             #else
-                            PromptSuggestionLine(text: suggestion, accept: acceptSuggestion)
+                            PromptSuggestionLine(text: suggestion, tabTakesIt: boxFocused)
                             #endif
                         }
                     }
@@ -2800,55 +2800,49 @@ struct ComposerView: View {
 }
 
 /// The engine's guess at the next message, drawn on the empty field's first line where the
-/// placeholder would be (docs/prompt-suggestions-design.md §4.1). On a Mac, Use at its end (or Tab)
-/// takes it, and only Use takes the click. A touch screen has no button: a double-tap on the line
-/// takes it (`GrowingTextEditor`), and the words are followed by
-/// "Double-tap". Either way a tap anywhere else lands in the field, to type something else.
+/// placeholder would be (docs/prompt-suggestions-design.md §4.1). Neither platform draws a button:
+/// the words are followed by how to take them, as on the web. On a Mac that is a Tab key, shown
+/// while the caret is in the box (anywhere else Tab moves focus). A touch screen has no Tab: a
+/// double-tap on the line takes it (`GrowingTextEditor`), and the words are followed by
+/// "Double-tap". Either way a tap anywhere on the line lands in the field, to type something else.
 private struct PromptSuggestionLine: View {
     let text: String
     #if !os(iOS)
-    let accept: () -> Void
+    /// The box has the caret, so Tab takes the guess.
+    let tabTakesIt: Bool
     #endif
 
     var body: some View {
-        #if os(iOS)
         // The words give way before the hint does, and the hint is smaller, so the line keeps the
         // field's own line height and the words sit exactly where typed ones would.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             words
+            #if os(iOS)
             Text("Double-tap")
                 .font(.orbitLabel)
                 .foregroundStyle(Self.placeholderColor)
                 .fixedSize()
+            #else
+            if tabTakesIt {
+                // The key the sidebar's Search row draws for ⌘K (`AgentsView`), as the web does.
+                Text("Tab")
+                    .font(.orbitMeta)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                    .fixedSize()
+            }
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .allowsHitTesting(false)
+        #if os(iOS)
         // VoiceOver hears the guess from the field itself, with its "Use suggestion" action.
         .accessibilityHidden(true)
         #else
-        words
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Room for Use, which hangs over the line's end instead of setting its height: the line
-            // keeps the field's own line height, so the words sit exactly where typed ones would.
-            .padding(.trailing, 64)
-            .allowsHitTesting(false)
-            .overlay(alignment: .trailing) {
-                Button(action: accept) {
-                    HStack(spacing: 5) {
-                        Text("Use")
-                        Text("⇥").foregroundStyle(.secondary)
-                    }
-                    .font(.orbitLabel.weight(.semibold))
-                    .padding(.horizontal, 11)
-                    .frame(height: 26)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .accessibilityLabel("Use suggestion: \(text)")
-                .help("Use this suggestion")
-            }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Suggested reply: \(text). Press Tab to use it.")
         #endif
     }
 
