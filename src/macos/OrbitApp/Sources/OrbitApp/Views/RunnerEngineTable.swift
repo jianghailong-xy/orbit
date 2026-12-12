@@ -297,7 +297,7 @@ struct RunnerEngineTableRow: View {
 
     /// An account's ⋯ (web `RunnerAccountMenu`, the engine page's `accountMenu`): Rename…, its sign-in,
     /// Pause… or Resume, Set as default, Default's Sign out…, and Remove….
-    @OrbitMenuBuilder private func accountItems(_ line: RunnerPageFormat.AccountLine) -> [OrbitMenuNode] {
+    @OrbitMenuBuilder func accountItems(_ line: RunnerPageFormat.AccountLine) -> [OrbitMenuNode] {
         let pending = removal(line)?.pending == true
         let paused = AccountPause.isPaused(line.pausedUntil, now: now)
         OrbitMenuAction("Rename…", systemImage: "pencil") {
