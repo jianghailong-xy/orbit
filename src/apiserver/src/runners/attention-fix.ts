@@ -158,19 +158,25 @@ export async function mostRecentWorkspaces(
   const out = new Map<string, FixWorkspace>();
   if (runnerIds.length === 0) return out;
   const rows = await prisma.$queryRaw<Array<{ runner_id: string; id: string }>>(Prisma.sql`
-    SELECT DISTINCT ON (w.runner_id) w.runner_id::text AS runner_id, w.id::text AS id
+    SELECT DISTINCT ON (m.runner_id) m.runner_id::text AS runner_id, w.id::text AS id
       FROM "workspace" w
+      JOIN LATERAL (
+        SELECT wm.runner_id FROM "workspace_machine" wm
+         WHERE wm.workspace_id = w.id AND wm.deleted_at IS NULL AND wm.scheduling_mode = 'AUTO'
+         ORDER BY wm.position, wm.created_at, wm.id
+         LIMIT 1
+      ) m ON true
       LEFT JOIN LATERAL (
         SELECT s.created_at FROM "session" s
          WHERE s.workspace_id = w.id
          ORDER BY s.created_at DESC
          LIMIT 1
       ) last ON true
-     WHERE w.runner_id = ANY(${runnerIds}::uuid[])
+     WHERE m.runner_id = ANY(${runnerIds}::uuid[])
        AND w.owner_id = ${ownerId}::uuid
        AND ${visibleWorkspaceSql('w')}
        AND w.enabled
-     ORDER BY w.runner_id, last.created_at DESC NULLS LAST, w.created_at DESC, w.id`);
+     ORDER BY m.runner_id, last.created_at DESC NULLS LAST, w.created_at DESC, w.id`);
   if (rows.length === 0) return out;
   const workspaces = await prisma.workspace.findMany({ where: { id: { in: rows.map((r) => r.id) } }, select: WORKSPACE_SELECT });
   const byId = new Map(workspaces.map((w) => [w.id, w]));

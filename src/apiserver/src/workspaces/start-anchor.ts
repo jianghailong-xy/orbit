@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { EngineProviderSeedAnchor } from '../providers/engine-provider';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
-import { agentProviderSeed, type AgentProviderSeed } from './workspace-provider';
+import { agentProviderSeed, type AgentProviderSeed, type SeedMachine } from './workspace-provider';
 
 /**
  * The anchor an unattended start follows when neither the request nor a task pin names an engine or
@@ -114,8 +114,9 @@ export async function taskRunSeed(
   db: Prisma.TransactionClient,
   taskId: string | null | undefined,
   workspaceId: string,
+  machine?: SeedMachine,
 ): Promise<AgentProviderSeed & { anchor?: EngineProviderSeedAnchor }> {
-  return (taskId ? await taskRunAnchor(db, taskId) : null) ?? agentProviderSeed(db, workspaceId);
+  return (taskId ? await taskRunAnchor(db, taskId) : null) ?? agentProviderSeed(db, workspaceId, machine);
 }
 
 /**
@@ -144,9 +145,10 @@ export function anchoredSeed(
   db: Prisma.TransactionClient,
   anchor: (() => Promise<AnchorSeed | null>) | undefined,
   workspaceId: string | null | undefined,
+  machine?: SeedMachine,
 ): (() => Promise<AgentProviderSeed | null>) | undefined {
   if (!anchor && !workspaceId) return undefined;
-  return async () => (anchor ? await anchor() : null) ?? (workspaceId ? agentProviderSeed(db, workspaceId) : null);
+  return async () => (anchor ? await anchor() : null) ?? (workspaceId ? agentProviderSeed(db, workspaceId, machine) : null);
 }
 
 /**

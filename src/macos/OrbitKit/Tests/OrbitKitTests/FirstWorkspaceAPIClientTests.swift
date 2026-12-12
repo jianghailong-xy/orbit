@@ -87,6 +87,78 @@ final class FirstWorkspaceAPIClientTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
     }
 
+    func testWorkspacePlacementReadsLegacyRowsEmptyPoolsAndAttachmentIDs() throws {
+        func workspace(_ fields: String) throws -> Agent {
+            try JSONDecoder().decode(Agent.self, from: Data(("{\"id\":\"w\",\"name\":\"Project\"," + fields + "}").utf8))
+        }
+        let legacy = try workspace(#""runnerId":"legacy""#)
+        XCTAssertFalse(legacy.hasNoMachines)
+        XCTAssertNil(legacy.machineRoutingWarning(wakeableRunnerID: nil))
+        XCTAssertEqual(legacy.recommendedRunnerID, "legacy")
+        let empty = try workspace(#""source":"GITHUB","machines":[],"runnerId":"stale""#)
+        XCTAssertTrue(empty.hasNoMachines)
+        XCTAssertEqual(empty.machineRoutingWarning(wakeableRunnerID: nil), "No machines attached")
+        XCTAssertNil(empty.recommendedRunnerID)
+        let pool = #"""
+        "source":"GITHUB","runnerId":"legacy","machines":[
+          {"id":"a","runnerId":"primary","schedulingMode":"MANUAL"},
+          {"id":"b","runnerId":"secondary","schedulingMode":"AUTO"}]
+        """#
+        XCTAssertEqual(try workspace(pool).recommendedRunnerID, "primary")
+        let placed = try workspace(pool + #","recommendedMachineId":"b""#)
+        XCTAssertEqual(placed.recommendedRunnerID, "secondary")
+        XCTAssertEqual(placed.attachedRunnerIDs, ["primary", "secondary"])
+        XCTAssertEqual(placed.machineCountLabel, "2 machines")
+        XCTAssertNil(placed.machineRoutingWarning(wakeableRunnerID: nil))
+        let asleep = try workspace(pool.replacingOccurrences(of: #""schedulingMode":"AUTO""#,
+            with: #""schedulingMode":"AUTO","runner":{"id":"secondary","name":"Cloud","online":false}"#)
+            + #","recommendedMachineId":"b""#)
+        XCTAssertEqual(asleep.machineRoutingWarning(wakeableRunnerID: nil), "No machine available for Auto routing")
+        XCTAssertNil(asleep.machineRoutingWarning(wakeableRunnerID: "secondary"))
+    }
+
+    func testPlacementPreviewSendsComposerSelectionAndReadsPerMachineReasons() async throws {
+        let seen = SeenRequests()
+        FirstWorkspaceURLProtocol.handler = { request in
+            seen.record(request)
+            return (200, Data(#"{"machineId":"m2","machines":[{"machineId":"m1","reason":"Manual only"}]}"#.utf8))
+        }
+        let preview = try await client().previewMachine(in: "w", parameters: ["engine": "codex", "model": "gpt"])
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/resolve-machine")
+        XCTAssertEqual(try json(seen.lastBody) as? [String: String], ["engine": "codex", "model": "gpt"])
+        XCTAssertEqual(preview.machineId, "m2")
+        XCTAssertEqual(preview.machines?.first?.reason, "Manual only")
+    }
+
+    func testWorkspaceMachineMutationsAddressAttachmentsAndPreservePriority() async throws {
+        let seen = SeenRequests()
+        FirstWorkspaceURLProtocol.handler = { request in
+            seen.record(request)
+            return (200, Data("{}".utf8))
+        }
+        let api = client()
+        try await api.changeMachine(in: "w", .attach(runnerID: "r2", workDir: nil))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines")
+        XCTAssertEqual(seen.last?.httpMethod, "POST")
+        XCTAssertEqual(try json(seen.lastBody) as? [String: String], ["runnerId": "r2"])
+        try await api.changeMachine(in: "w", .attach(runnerID: "r3", workDir: "/home/orbit/app"))
+        XCTAssertEqual(try json(seen.lastBody)["workDir"] as? String, "/home/orbit/app")
+        try await api.changeMachine(in: "w", .reorder(machineIDs: ["m3", "m1", "m2"]))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/reorder")
+        XCTAssertEqual(try json(seen.lastBody)["machineIds"] as? [String], ["m3", "m1", "m2"])
+        for automatic in [false, true] {
+            try await api.changeMachine(in: "w", .scheduling(machineID: "m3", automatic: automatic))
+            XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/m3")
+            XCTAssertEqual(seen.last?.httpMethod, "PATCH")
+            XCTAssertEqual(try json(seen.lastBody)["schedulingMode"] as? String, automatic ? "AUTO" : "MANUAL")
+        }
+        try await api.changeMachine(in: "w", .retryClone(machineID: "m2"))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/m2/clone/retry")
+        try await api.changeMachine(in: "w", .detach(machineID: "m2"))
+        XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/machines/m2")
+        XCTAssertEqual(seen.last?.httpMethod, "DELETE")
+    }
+
     func testAskingPostsThePathAsTyped() async throws {
         let seen = SeenRequests()
         FirstWorkspaceURLProtocol.handler = { request in

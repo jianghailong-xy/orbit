@@ -68,7 +68,8 @@ import { ENGINE_LABELS } from '../sessions/engine-signin-preflight';
 import { ACCOUNT_ID_PATTERN, CreateEnrollmentTokenDto, StartLoginDto, UpdateRunnerDto } from './dto';
 import { runnerSettingsData } from './runner-settings';
 import { accountPauseUntil } from '../common/account-pause';
-import { refuseManagedRunnerDeletion, refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
+import { refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
+import { deleteRunnerWithWorkspaces } from './runner-deletion';
 import { clampManagedConcurrency, managedConcurrencyCeiling, managedConcurrencyClampNotice } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
@@ -1650,10 +1651,7 @@ export class RunnersService {
   }
 
   async removeRunner(ownerId: string, id: string) {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
-    if (!runner) throw new NotFoundException('runner not found');
-    await refuseManagedRunnerDeletion(this.prisma, id);
-    await this.prisma.runner.delete({ where: { id } });
+    await deleteRunnerWithWorkspaces(this.prisma, id, ownerId);
     return { ok: true };
   }
 }

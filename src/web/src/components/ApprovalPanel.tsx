@@ -433,6 +433,7 @@ const isWorkspaceDelete = (a: ApprovalInfo): boolean => a.toolName === 'orbit_ag
 
 interface DeleteInput {
   noun: 'runner' | 'workspace';
+  workspaceImpact?: string;
   name: string;
   /** Where it stands: a runner online or last seen, the runner a workspace is on. */
   status: string;
@@ -451,6 +452,7 @@ function deleteInput(a: ApprovalInfo, now: number): DeleteInput | null {
     const seen = text(obj.lastHeartbeatAt);
     return {
       noun: 'runner',
+      workspaceImpact: text(obj.workspaceImpact) || undefined,
       name: text(obj.displayName) || text(obj.name),
       status: obj.online === true ? RUNNER_ONLINE : seen ? runnerOfflineLastSeen(ago(seen, now)) : RUNNER_OFFLINE,
       workDir: null,
@@ -1218,11 +1220,11 @@ function DeleteBody({ input }: { input: DeleteInput }): JSX.Element {
           </ul>
         </>
       ) : (
-        <p className="dag-approval-foot">No workspaces are bound to it.</p>
+        !input.workspaceImpact && <p className="dag-approval-foot">No workspaces are bound to it.</p>
       ))}
       <p className="create-criteria-note">
         {input.noun === 'runner'
-          ? 'This removes the runner and its workspaces from your account. Re-register the machine to add it back.'
+          ? input.workspaceImpact ?? 'This removes the runner and its workspaces from your account. Re-register the machine to add it back.'
           : 'The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it.'}
       </p>
     </div>

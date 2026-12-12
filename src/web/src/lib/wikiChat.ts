@@ -705,6 +705,7 @@ export function wikiChatContext(state: WikiChatAttachments): WikiChatContext | u
  */
 export interface WikiChatCreate {
   workspaceId?: string;
+  assignedRunnerId?: string;
   content: string;
   wikiContext?: WikiChatContext;
   attachmentIds?: string[];

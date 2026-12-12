@@ -247,7 +247,7 @@ private struct ScheduleChangeStart: View {
                 configuredProviders: agents.configuredProviders,
                 configuredProvidersLoaded: agents.configuredProvidersLoaded,
                 providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
                 accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
             draft = made
             await made.prepareDraft()

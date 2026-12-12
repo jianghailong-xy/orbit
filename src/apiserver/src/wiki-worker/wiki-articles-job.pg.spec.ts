@@ -41,6 +41,7 @@ import type { PrismaClient } from '@prisma/client';
 import { WIKI_ARTICLE_RULES, WIKI_ARTICLES_JOB, WIKI_REPO_OP_CAPABILITY, type WikiArticleView } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -241,6 +242,7 @@ async function owner(h: Harness, options: { topicless?: boolean } = {}): Promise
       settings: { maintenance: { workspaceId } },
     },
   });
+  await reconcileMachineFromWorkspace(h.prisma, workspaceId);
   if (!options.topicless) await h.prisma.wikiTopic.createMany({ data: orbitSpaceTopicRows(id, spaceId) });
   return { id, spaceId, workspaceId, runnerId };
 }

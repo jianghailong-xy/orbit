@@ -2224,6 +2224,10 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		if !s.orchestrationEnabled() {
 			return toolResult(orchestrationOffMsg, true)
 		}
+		if _, named := args["schedulingMode"]; named {
+			return toolResult("HUMAN_ONLY_WORKSPACE_FIELD: schedulingMode can only be set by the owner", true)
+		}
+
 		name := getString(args, "name")
 		if name == "" {
 			return toolResult("name is required", true)
@@ -2242,10 +2246,27 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		}
 		return toolResult(prettyJSON(raw), false)
 
+	case "agent_machine_list", "agent_machine_attach", "agent_machine_update", "agent_machine_detach", "agent_machine_reorder":
+		if !s.orchestrationEnabled() {
+			return toolResult(orchestrationOffMsg, true)
+		}
+		raw, declined, err := agentMachine(s.t, s.sessionID, s.orchestrationToken, strings.TrimPrefix(name, "agent_machine_"), args)
+		if err != nil {
+			return toolResult(err.Error(), true)
+		}
+		if declined != "" {
+			return toolResult(declinedText("the human rejected this write, and nothing was written", declined), false)
+		}
+		return toolResult(prettyJSON(raw), false)
+
 	case "agent_update":
 		if !s.orchestrationEnabled() {
 			return toolResult(orchestrationOffMsg, true)
 		}
+		if _, named := args["schedulingMode"]; named {
+			return toolResult("HUMAN_ONLY_WORKSPACE_FIELD: schedulingMode can only be set by the owner", true)
+		}
+
 		id := getString(args, "agentId")
 		if id == "" {
 			return toolResult("agentId is required", true)
@@ -2353,6 +2374,7 @@ var ownerWaitTools = map[string]bool{
 	"tasklist_propose_dag": true, "provider_create": true, "provider_update": true, "provider_delete": true,
 	"integration_skip_merge_check": true, "runner_delete": true, "agent_delete": true,
 	"browser_clear_logins": true,
+	"agent_machine_attach": true, "agent_machine_update": true, "agent_machine_detach": true,
 	// The owner signing in to a site in the Orbit Cloud browser (browser_tools.go).
 	browserRequestSignInTool: true,
 }

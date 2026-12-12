@@ -145,6 +145,7 @@ function prismaFor(s: Scenario) {
     modelProvider: { findFirst: async () => s.customRow ?? null },
   };
   return {
+    workspaceMachine: { findMany: async () => [{ workspaceId: WORKSPACE_ID, workDir: '/srv/repo', env: null }] },
     session: {
       findUniqueOrThrow: async () => row,
       findMany: async () => [row],
@@ -452,6 +453,8 @@ test('a workspace stores the slot id or Default, never a path', async () => {
     },
     user: { findUnique: async () => null },
     $queryRaw: async () => [],
+    // The workspace and its machine row in one transaction (workspace-machine.ts); `$queryRaw` reads no row here.
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
   };
   const workspaces = new WorkspacesService(prisma as never);
   const update = async (raw: object) => {

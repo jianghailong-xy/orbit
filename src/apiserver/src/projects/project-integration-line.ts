@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma, TaskStatus } from '@prisma/client';
 import {
@@ -1228,8 +1229,8 @@ async function readInFlightJobsForProjects(
                (${PROMOTION_AUTOMATIC_LAND} = ANY(runner."capabilities")) AS "landsAutomatically"
           FROM (SELECT 1) queued
           LEFT JOIN "session" source_session ON source_session."id" = j."session_id"
-          LEFT JOIN "workspace" source_workspace ON source_workspace."id" = source_session."workspace_id"
-          LEFT JOIN "runner" runner ON runner."id" = source_workspace."runner_id"
+          LEFT JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`source_session`)}
+          LEFT JOIN "runner" runner ON runner."id" = wm."runner_id"
          WHERE j."state" = 'QUEUED'
            -- An observation names no session: any observing runner that reaches the repository
            -- may claim it (§10.6), so no one runner's absence is its wait.
