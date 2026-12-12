@@ -1757,7 +1757,7 @@ private struct TaskDetailContent: View {
         .padding(.top, (overPage ? 0 : OrbitTokens.Space.panelGap) + 12)
         .padding(.leading, 20)
         .padding(.trailing, 12)
-        .padding(.bottom, 2)
+        .padding(.bottom, -1)
         .background(OrbitTokens.Palette.bgBase)
     }
 
@@ -1911,7 +1911,9 @@ private struct TaskDetailContent: View {
             // How this row is judged, which nothing else on the page said.
             if let chip = TaskJudgment.chip(task) { judgmentChip(chip) }
         }
-        .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+        // In the Mac's panel the title follows its head row as closely as the web's (`.tdp-title`): with the inset
+        // list's own top margin, the 4 over it and the bar's 2 under it put it 7pt under the web's.
+        .listRowInsets(EdgeInsets(top: macPanel ? 0 : 4, leading: 4, bottom: 4, trailing: 4))
     }
 
     private func projectLine(_ project: TaskProjectRef) -> some View {
