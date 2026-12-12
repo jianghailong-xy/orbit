@@ -17,6 +17,8 @@ func TestProviderRuntimesDeclareOneTransportPerEngine(t *testing.T) {
 		providerCursor: transportJSONRPC,
 		// One resident `grok agent stdio`, a session/prompt per turn.
 		providerGrok: transportJSONRPC,
+		// One resident `pi --mode rpc`, a prompt per turn.
+		providerPi: transportJSONRPC,
 	}
 	if len(providerRuntimes) != len(want) {
 		t.Fatalf("providerRuntimes has %d entries, want %d — a new engine needs a transport here", len(providerRuntimes), len(want))

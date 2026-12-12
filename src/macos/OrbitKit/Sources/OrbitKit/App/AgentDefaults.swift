@@ -48,6 +48,7 @@ public struct Effort: RawRepresentable, CaseIterable, Hashable, Sendable, Identi
     public init?(rawValue: String) { self.rawValue = rawValue }
 
     public static let `default` = Effort(rawValue: "")!
+    public static let off = Effort(rawValue: "off")!
     public static let minimal = Effort(rawValue: "minimal")!
     public static let low = Effort(rawValue: "low")!
     public static let medium = Effort(rawValue: "medium")!
@@ -211,6 +212,7 @@ public enum AgentDefaults {
         // Cursor CLI's are its catalogue's too; naming none runs Auto.
         case "cursor":   return ""
         case "grok":     return "default"
+        case "pi":       return ""
         default:         return defaultModelID
         }
     }
@@ -262,6 +264,11 @@ public enum AgentDefaults {
         }
         // OpenCode picks the model itself when none is passed; "" is the choice, not a missing value.
         if engine == "opencode" { return runtimeDefaults?["opencode"] ?? "" }
+        // PI picks its configured default when none is passed; "" is the choice when no catalog is reported.
+        if engine == "pi" {
+            if let saved = runtimeDefaults?["pi"], !saved.isEmpty { return saved }
+            return catalog?.models(for: "pi")?.first?.id ?? ""
+        }
         // Antigravity resolves like the other engines — the runner's reported default, then its
         // catalogue's first row — except that with neither the answer is agy's own pick (""), which is
         // what dispatch sends too. The generic chain below would read "" as missing and land on Claude.
@@ -288,6 +295,7 @@ public enum AgentDefaults {
         guard let model else { return nil }
         if engine == "opencode" { return model }
         let row = ProviderEngines.configuredRow(provider, configured)
+        if engine == "pi", row == nil { return model.isEmpty ? nil : model }
         // Antigravity's "" is not a pick that outlives anything: it stood in for a catalogue not reported
         // yet, and dispatch runs a model-less session on the reported default — so the caller falls
         // through to that default, which is what the pill must say.
@@ -335,6 +343,14 @@ public enum AgentDefaults {
         providers.contains { $0.id == provider }
     }
 
+    /// Whether the client can safely derive model capabilities for a persisted provider identity
+    /// (`web` `providerIdentityResolved`).
+    public static func isProviderIdentityResolved(_ provider: String?, configuredLoaded: Bool) -> Bool {
+        guard let provider, !provider.isEmpty else { return true }
+        return isBuiltInProvider(provider) || ProviderEngines.isLoginProvider(provider)
+            || provider == "pi" || configuredLoaded
+    }
+
     /// The quota to show for a session on `engine` spending `provider` (mirrors web's
     /// `sessionPlanUsage`).
     ///
@@ -348,7 +364,7 @@ public enum AgentDefaults {
     public static func planUsage(engine: String, provider: String, runner: PlanUsage?,
                                  configured: [ConfiguredProvider]?) -> PlanUsageSnapshot? {
         if provider == engine { return runner?.snapshot(for: engine) }
-        guard !isBuiltInProvider(provider), provider != "dsh" else { return nil }
+        guard !isBuiltInProvider(provider), provider != "dsh", provider != "pi" else { return nil }
         return configuredProvider(provider, in: configured)?.planUsage
     }
 
@@ -369,7 +385,8 @@ public enum AgentDefaults {
                                 runtimeDefaults: runtimeDefaults)
         }
         guard runnerSnapshotLoaded else { return currentModel }
-        if !isBuiltInProvider(provider), row == nil, !configuredProvidersLoaded {
+        if !isBuiltInProvider(provider), !ProviderEngines.isLoginProvider(provider), provider != "pi",
+           row == nil, !configuredProvidersLoaded {
             return currentModel
         }
         return defaultModel(engine: engine, provider: provider, catalog: catalog, configured: configured,
@@ -388,7 +405,7 @@ public enum AgentDefaults {
     /// optional chains blows up combinatorially — and started failing every Swift job outright with
     /// "unable to type-check this expression in reasonable time". Same provider order, same result.
     public static func friendlyName(_ id: String, catalog: RunnerModelCatalog?) -> String {
-        for provider in ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "cursor", "grok"] {
+        for provider in ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "cursor", "grok", "pi"] {
             let models: [ModelOption] = catalog?.models(for: provider) ?? []
             if let name = models.first(where: { $0.id == id })?.name { return name }
             // A Cursor CLI variant is named by its model.
@@ -467,6 +484,7 @@ public enum AgentDefaults {
         case "kimi":     return [.default, .low, .high, .max]
         case "opencode": return [.default, .minimal, .low, .medium, .high, .xhigh, .max]
         case "antigravity": return [.default, .low, .medium, .high]
+        case "pi":       return [.default, .off, .minimal, .low, .medium, .high]
         default:         return [.default, .low, .medium, .high, .xhigh, .max, .ultra]
         }
     }
@@ -572,7 +590,7 @@ public enum AgentDefaults {
             }
         }
         guard engine == "codex" || engine == "opencode" || engine == "kimi"
-                || engine == "antigravity" else {
+                || engine == "antigravity" || engine == "pi" else {
             return efforts(for: engine)
         }
         guard let row = catalog?.modelInfo(for: engine, model: model) else {
@@ -601,7 +619,7 @@ public enum AgentDefaults {
             }
             return (row.reasoningLevels ?? []).contains(effort.rawValue)
         }
-        if engine == "opencode" || engine == "kimi" {
+        if engine == "opencode" || engine == "kimi" || engine == "pi" {
             guard let row = catalog?.modelInfo(for: engine, model: model) else { return true }
             return (row.reasoningLevels ?? []).contains(effort.rawValue)
         }
@@ -623,7 +641,7 @@ public enum AgentDefaults {
         if let declared = declaredEfforts(engine: engine, provider: provider, model: model, configured: configured) {
             return nearestDeclaredEffort(effort, in: declared)
         }
-        if engine == "codex" || engine == "opencode" {
+        if engine == "codex" || engine == "opencode" || engine == "pi" {
             return supportsEffort(effort, for: engine, model: model, catalog: catalog)
                 ? effort : .default
         }

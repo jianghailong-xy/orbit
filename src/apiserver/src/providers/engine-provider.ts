@@ -52,6 +52,8 @@ export type ResolvedCredential =
   | { kind: 'login'; engine: LoginEngine }
   /** OpenCode's own provider configuration on the runner. */
   | { kind: 'opencode' }
+  /** PI's own runner-local provider configuration (`~/.pi/agent`). */
+  | { kind: 'pi' }
   /** A configured key — named by its own slug, or by a retired name (`alias`) that resolves to it.
    *  `slug` is the key's own, which is what a session or a task stores. */
   | { kind: 'key'; row: KeyRow; slug: string; alias: { slug: string; engine: AgentProvider } | null }
@@ -69,6 +71,8 @@ export function resolvedCredentialEngines(credential: ResolvedCredential): Agent
       return [credential.engine as AgentProvider];
     case 'opencode':
       return [AgentProvider.OPENCODE];
+    case 'pi':
+      return [AgentProvider.PI];
     case 'pool':
       return credentialEngines({ kind: 'pool', engine: credential.engine, ownLogin: credential.ownLogin }, poolTableOptions());
     case 'legacy-dsh':
@@ -85,6 +89,8 @@ export function storedSlug(credential: ResolvedCredential): { provider: string; 
       return { provider: credential.engine, providerBuiltin: true };
     case 'opencode':
       return { provider: AgentProvider.OPENCODE, providerBuiltin: true };
+    case 'pi':
+      return { provider: AgentProvider.PI, providerBuiltin: true };
     case 'legacy-dsh':
       return { provider: AgentProvider.DSH, providerBuiltin: true };
     case 'pool':
@@ -231,6 +237,7 @@ export async function classifyProvider(
   }
   if (slug === AgentProvider.KIMI && builtin !== false) return { kind: 'login', engine: AgentProvider.KIMI };
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
+  if (slug === AgentProvider.PI) return { kind: 'pi' };
   if (slug === AgentProvider.DSH && builtin === true) return { kind: 'legacy-dsh' };
   // An enabled row is what a slug names; under the `dsh` keyword a disabled one is looked for too, so a
   // configured `dsh` that is turned off is refused rather than read as the built-in engine (0377).
@@ -418,7 +425,11 @@ async function engineOnly(
 ): Promise<EngineProviderResolution> {
   if (engine === AgentProvider.DSH) return dshOnDefaultKey(db, ownerId, model);
   const credential: ResolvedCredential =
-    engine === AgentProvider.OPENCODE ? { kind: 'opencode' } : { kind: 'login', engine: engine as LoginEngine };
+    engine === AgentProvider.OPENCODE
+      ? { kind: 'opencode' }
+      : engine === AgentProvider.PI
+        ? { kind: 'pi' }
+        : { kind: 'login', engine: engine as LoginEngine };
   return { engine, ...storedSlug(credential), credential, model };
 }
 
@@ -626,6 +637,7 @@ export async function storedCredential(
     return { kind: 'login', engine: slug };
   }
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
+  if (slug === AgentProvider.PI) return { kind: 'pi' };
   if (slug === AgentProvider.KIMI && builtin) return { kind: 'login', engine: AgentProvider.KIMI };
   if (slug === AgentProvider.DSH && builtin) return { kind: 'legacy-dsh' };
   const row = await db.modelProvider.findFirst({ where: { slug, ...(await usableProviderScope(db, session.ownerId)) } });
@@ -687,6 +699,7 @@ export async function taskPinCredential(
     return { kind: 'login', engine: slug };
   }
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
+  if (slug === AgentProvider.PI) return { kind: 'pi' };
   const row = await db.modelProvider.findFirst({ where: { slug, ...(await usableProviderScope(db, ownerId)) } });
   if (row) return { kind: 'key', row, slug, alias: null };
   const poolEngine = await accountPoolRuntime(db, ownerId, slug);

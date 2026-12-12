@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_0c202f400068",
+  "stdinLines": 8,
+  "stdoutLines": 74,
+  "description": "Switching via set_model across anthropic-messages, openai-responses, openai-completions, and google-generative-ai dialects with reasoning and normalized usage/cost output."
+}

@@ -575,7 +575,7 @@ export function MachineSettingsPage() {
         // Signed in where the engine is listed, below: its row's sign-in opens — under Default, in
         // its group of accounts opened for it — and the row comes into view.
         const engine = action.engine;
-        return engine && engine !== 'opencode' && engine !== 'dsh' ? (
+        return engine && engine !== 'opencode' && engine !== 'dsh' && engine !== 'pi' ? (
           <Button
             size="small"
             onClick={() => {

@@ -23,13 +23,14 @@ object ProviderEngines {
     const val DSH = "dsh"
     const val CURSOR = "cursor"
     const val GROK = "grok"
+    const val PI = "pi"
 
     /** Every engine a session can run on, in the order a picker lists them. */
-    val ALL_ENGINES = listOf(CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR, GROK)
+    val ALL_ENGINES = listOf(CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR, GROK, PI)
 
     /** Each engine's CLI by its own product name: what every engine list, title and pin says. */
     val ENGINE_CLI_NAMES = mapOf(CLAUDE to "Claude Code", CODEX to "Codex", KIMI to "Kimi Code", ANTIGRAVITY to "Antigravity CLI",
-        OPENCODE to "OpenCode", DSH to "DeepSeek Harness", CURSOR to "Cursor CLI", GROK to "Grok Build")
+        OPENCODE to "OpenCode", DSH to "DeepSeek Harness", CURSOR to "Cursor CLI", GROK to "Grok Build", PI to "PI")
 
     /** The name Claude Code gives a Claude api id — `claude-opus-5-5` is "Opus 5.5", `claude-haiku-4-5` "Haiku 4.5" (web
      *  `claudeModelName`, the runner's claudeModelID in reverse) — for a model the runner's catalogue has no row for: a runner whose
@@ -66,6 +67,9 @@ object ProviderEngines {
     /** The permission modes Grok Build enforces (@orbit/shared `GROK_PERMISSION_MODES`). */
     val GROK_PERMISSION_MODES = listOf("default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan")
 
+    /** The permission modes PI enforces (@orbit/shared `PI_PERMISSION_MODES`). */
+    val PI_PERMISSION_MODES = listOf("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
+
     fun isEngine(value: String?) = value in ALL_ENGINES
     fun cliName(engine: String) = ENGINE_CLI_NAMES[engine] ?: engine
 
@@ -80,6 +84,8 @@ object ProviderEngines {
         data class Key(val runtime: String?, val presetSlug: String?, val baseUrl: String, val subscriptionToken: Boolean = false) : Credential
         /** OpenCode's own provider configuration on the runner. */
         data object OpenCode : Credential
+        /** PI's own runner-local provider configuration (`~/.pi/agent`). */
+        data object Pi : Credential
     }
 
     /** The dialect a key's endpoint speaks, from the runtime its row borrows (@orbit/shared `keyDialect`). DeepSeek Harness rows
@@ -115,18 +121,19 @@ object ProviderEngines {
         is Credential.Login -> if (isEngine(credential.engine)) listOf(credential.engine) else emptyList()
         is Credential.Pool -> if (isEngine(credential.engine)) listOf(credential.engine) else emptyList()
         Credential.OpenCode -> listOf(OPENCODE)
+        Credential.Pi -> listOf(PI)
         is Credential.Key -> keyEngines(credential)
     }
 
     private fun keyEngines(key: Credential.Key): List<String> {
         val dialect = keyDialect(key.runtime) ?: return emptyList()
         if (key.subscriptionToken) return if (dialect == "anthropic") listOf(CLAUDE) else emptyList()
-        // A Cursor key is spent by Cursor CLI alone: it is no model API OpenCode could call.
+        // A Cursor key is spent by Cursor CLI alone: it is no model API OpenCode or PI could call.
         if (dialect == "cursor") return listOf(CURSOR)
         // A row still on the retired `dsh` runtime ran on DeepSeek Harness, and keeps doing so by default.
         val legacyDsh = key.runtime == DSH
         val native = if (legacyDsh) DSH else if (key.runtime == GROK) GROK else NATIVE_ENGINE.getValue(dialect)
-        val runs = mutableSetOf(NATIVE_ENGINE.getValue(dialect), OPENCODE)
+        val runs = mutableSetOf(NATIVE_ENGINE.getValue(dialect), OPENCODE, PI)
         if (dialect == "anthropic" && (legacyDsh || isDeepSeekKey(key.presetSlug, key.baseUrl))) runs += DSH
         return listOf(native) + ALL_ENGINES.filter { it != native && it in runs }
     }
@@ -152,6 +159,7 @@ object ProviderEngines {
         if (provider.isNullOrEmpty()) return emptyList()
         if (provider in LOGIN_ENGINES) return listOf(provider)
         if (provider == OPENCODE) return listOf(OPENCODE)
+        if (provider == PI) return listOf(PI)
         val row = rows.firstOrNull { it.text("slug") == provider }
         if (row != null) {
             if (row["engines"] is JsonArray) return row.strings("engines").filter(::isEngine)

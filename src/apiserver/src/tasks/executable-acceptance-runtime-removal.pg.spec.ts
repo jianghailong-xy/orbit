@@ -763,7 +763,9 @@ suite('(q) the core tables keep every trigger that predates this project', async
   // for Cursor CLI and writes no other relation either.
   // `session` 29 since 2246 added `session_schedule_chat_guard`, which refuses an UPDATE that would make a session the
   // Scheduled page chat or not, and writes nothing.
-  assert.deepEqual(counts, { run_event: 1, session: 29, task: 37 });
+  // `session` 30 since 2280 added `session_pi_runner_acquisition_guard`, which does for PI what 0426's and 2227's do
+  // for Cursor CLI and Grok Build and writes no other relation either.
+  assert.deepEqual(counts, { run_event: 1, session: 30, task: 37 });
 
   // And every one that went is named, so a reader can tell a removal from an accident.
   for (const trigger of [

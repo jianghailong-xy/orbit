@@ -249,7 +249,7 @@ public enum RunnerPageFormat {
     /// after DeepSeek Harness (board iOS 2 ②), once a runner of the account knows it
     /// (`ProviderEngines.appleShowsEngine`, `fleet` — this runner alone without one). A runner predating
     /// Antigravity, or Cursor CLI, keeps its row too, so the page can explain that it needs an update.
-    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "grok"]
+    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "grok", "pi"]
 
     public static func engines(_ runner: Runner, fleet: [Runner]? = nil) -> [RunnerEngineHealth] {
         var reported = runner.engines ?? []
@@ -408,7 +408,7 @@ public enum RunnerPageFormat {
         guard health.installed == true else {
             return Status(text: RunnerPageCopy.RUNNER_ENGINE_NOT_INSTALLED, tone: .muted)
         }
-        if health.engine == "opencode" {
+        if health.engine == "opencode" || health.engine == "pi" {
             if health.auth == "yes" { return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok) }
             if health.openCodeOrbitKeys == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
             if health.openCodeNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }

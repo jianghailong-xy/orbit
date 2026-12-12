@@ -73,6 +73,7 @@ test('Auto and Bypass are honored by supported runtimes; DeepSeek Harness honors
     [AgentProvider.GROK]: { u: 'allow', h: true },
     // Cursor CLI's Bypass is `--force`; its Auto is the runner's own review of each request.
     [AgentProvider.CURSOR]: { u: 'allow', h: true },
+    [AgentProvider.PI]: { u: 'allow', h: true },
   };
   for (const mode of [PermissionMode.AUTO, PermissionMode.BYPASS]) {
     for (const provider of Object.values(AgentProvider)) {
