@@ -2,6 +2,7 @@ import type { ManagedRunner } from '@prisma/client';
 
 import type { CapacityBudget, ComputeAmounts, StorageAmounts } from './managed-runner-capacity';
 import type { FencingReceiptVerdict, ManagedRunnerPredecessor, ObservedStopProof } from './managed-runner-fencing';
+import type { ManagedRunnerSized } from './managed-runner-size';
 import type { VolumeFigures } from './managed-runner-storage';
 
 /**
@@ -328,8 +329,9 @@ export interface ManagedRunnerBackend {
   // ── capacity ──
   /** The pool's totals: from configuration, or (Docker) derived from the host where it does not say. */
   capacityBudget(): CapacityBudget | Promise<CapacityBudget>;
-  /** What one running instance reserves from the pool. */
-  computeShare(): ComputeAmounts;
+  /** What one running instance reserves from the pool: one of `mapping`'s size (managed-runner-size.ts), or with no
+   *  mapping, one of the profile's. */
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts;
   /** What one data volume reserves from the pool, for as long as it exists. */
   storageShare(): StorageAmounts;
 
