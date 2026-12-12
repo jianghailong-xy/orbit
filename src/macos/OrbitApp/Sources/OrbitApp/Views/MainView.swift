@@ -597,7 +597,7 @@ struct SectionSidebar: View {
                     // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
                     // head's trailing edge, a menu of machines or the one machine's page.
                     SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
-                                 expanded: $workspacesExpanded) {
+                                 expanded: $workspacesExpanded, first: true) {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
                         NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
@@ -1296,11 +1296,13 @@ private struct MacPulsingDotView: NSViewRepresentable {
 }
 
 /// A sidebar group (`.tp-group`): its head — the name, how many, a caret on hover — and its rows, folded by a
-/// click on the head as the web's are.
+/// click on the head as the web's are. The first group sits right under the fixed rows' line; each later one is set
+/// off from the group above by the web's transparent `.tp-divider` (8 + 1 + 8 pt).
 private struct SidebarGroup<Rows: View, Trailing: View>: View {
     let title: String
     let count: Int?
     @Binding var expanded: Bool
+    var first = false
     @ViewBuilder let rows: Rows
     @ViewBuilder let trailing: (Bool) -> Trailing
     @State private var hovering = false
@@ -1336,7 +1338,7 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
             }
         }
         .padding(.horizontal, OrbitTokens.Space.sidebarInset)
-        .padding(.top, 8)
+        .padding(.top, first ? 0 : OrbitTokens.Space.sidebarDividerV * 2 + 1)
     }
 }
 
