@@ -998,7 +998,9 @@ final class MacOrbitMenuController {
         let visible = (parentLevel.panel.screen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let maxSubWidth = min(submenu.maxWidth, max(visible.width - 32, 160))
-        let maxSubHeight = max(140, min(440, visible.height - 24))
+        // As tall as the screen allows, as the web's nested `.orbit-menu` (max-height: --available-height): a fixed
+        // cap scrolled the account menu's Machines level and cut off its last rows (Add a machine).
+        let maxSubHeight = max(140, visible.height - 24)
 
         let subState = MacOrbitMenuLevelState(entries: children)
         if highlightFirst {
