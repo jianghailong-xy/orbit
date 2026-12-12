@@ -1783,6 +1783,7 @@ struct SelectableText: NSViewRepresentable {
     // MARK: - Attributed string builder (macOS)
 
     private static let markerGap: CGFloat = 6
+    private static let listGutter: CGFloat = 22
     private static let quoteBarInset: CGFloat = 11   // 3pt bar + 8pt gap
 
     /// Builds the unified `NSAttributedString` for a list of `ProseSegment`s. Exposed internally so
@@ -1857,8 +1858,11 @@ struct SelectableText: NSViewRepresentable {
         }
 
         if let markerRun = markerRun(for: seg, font: base, ink: color, dark: dark) {
+            // Web's `.md ol, .md ul { padding-left: 22px }`: an item's text starts 22pt in whatever its
+            // marker, and the marker hangs right-aligned in that gutter like a browser's outside marker.
             let markerWidth = ceil(markerRun.size().width) + markerGap
-            let tabLocation = textIndentBase + markerWidth
+            let tabLocation = textIndentBase + max(markerWidth, listGutter)
+            para.firstLineHeadIndent = tabLocation - markerWidth
             para.headIndent = tabLocation
             lastMarkerIndent = tabLocation
             para.tabStops = [NSTextTab(textAlignment: .left, location: tabLocation, options: [:])]
