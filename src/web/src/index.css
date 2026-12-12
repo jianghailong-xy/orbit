@@ -33700,3 +33700,12 @@ td > .routing-report-tier + .model-routing-flag {
   z-index: 2;
   cursor: col-resize;
 }
+
+/* A session held by its paused account (AccountPausedCard): the Keep Free note's look, its presses wrapping on the
+   right — a switch to each account that can take it, and Resume. */
+.chat-account-paused-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}

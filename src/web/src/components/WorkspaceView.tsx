@@ -594,6 +594,7 @@ import { SessionRightColumn } from './SessionRightColumn';
 import type { Runner } from './TasksSidePanel';
 import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
+import { AccountPausedCard } from './AccountPausedCard';
 import { RenameField } from './RenameField';
 import { Button } from './ui/Button';
 import { Checkbox } from './ui/Checkbox';
@@ -691,6 +692,7 @@ import {
   isSessionTerminal,
   SESSION_ACTIVITY_WORD,
   sessionActivityOf,
+  sessionHoldReasonOf,
   sessionWaitingOnOf,
   sessionEndedBanner,
   sessionIsStarting,
@@ -709,6 +711,7 @@ import {
   sessionReleasedByMove,
   sessionRowIcons,
   sessionRowMarks,
+  ACCOUNT_PAUSED_WORD,
   sessionRunnerStopped,
   RUNNER_STOPPED_LINE,
   type SessionRowIcon,
@@ -1515,8 +1518,12 @@ const parkedWorkLabel = (s: any): ParkedWork | null => {
 
 // A queued turn the server says is on hold (`waitingOn` HOLD: the dispatch pause, a paused account, an
 // unavailable provider) where the queue would otherwise say only "Queued": no gate of a runner names it.
-const holdWord = (s: any): string | null =>
-  sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+// A paused account names itself (`holdReason`), whatever gate the runner reports beside it: only switching the
+// account or resuming it lets the session start.
+const holdWord = (s: any): string | null => {
+  if (sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED') return ACCOUNT_PAUSED_WORD;
+  return sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+};
 const ON_HOLD_LABEL = 'On hold';
 
 // The line shown under a session title. For a LIVE (openable) session that's working we
@@ -1717,8 +1724,9 @@ export const sessionLine = (
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
     if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
     // Keep Free's hold takes the warning colour too: only the owner can free the space (board
-    // workspace-disk-low-mark, S2).
-    const owners = !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor');
+    // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
+    const owners =
+      !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
     return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
@@ -11779,6 +11787,35 @@ export function WorkspaceView({
       switching,
     };
   })();
+  // A queued session its paused account holds (`holdReason` ACCOUNT_PAUSED): the card that says so in place of the
+  // queued note, with a switch to each of the engine's other accounts that can take it now (signed in, not paused) —
+  // the Plan usage popover's Switch — and Resume for the paused one where it is one of the runner's own accounts.
+  // The queued note gives way at once; the card waits for the session's detail, which says the account it is on.
+  const accountPausedHold =
+    !!selected && !selectedTrashed && selectedIsQueued && sessionHoldReasonOf(selectedSession ?? selected) === 'ACCOUNT_PAUSED';
+  const accountPausedCard = ((): ComponentProps<typeof AccountPausedCard> | null => {
+    if (!selected || !accountPausedHold || !detailForSelected) return null;
+    const engine = shownAccountEngine;
+    const pausedOf = (id: string) => accountIsPaused(shownAccountsHere.find((entry) => entry.id === id)?.pausedUntil);
+    const current = engine ? (shownAccountsHere.find((entry) => entry.id === shownAccount) ?? null) : null;
+    const rows = engine ? (providerSwitchChoices.find((choice) => choice.slug === engine)?.accounts ?? []) : [];
+    return {
+      account: current ? accountNameOf(current) : null,
+      others: rows
+        .filter((row) => row.id !== shownAccount && !row.unavailable && !pausedOf(row.id))
+        .map((row) => ({ id: row.id, label: row.label })),
+      onSwitch: engine && accountsMove(engine) && !cursorMoveBlocked ? (id: string) => pickAccount(id, false) : undefined,
+      switching: accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined,
+      resume: engine && current && accountIsPaused(current.pausedUntil)
+        ? {
+            name: accountNameOf(current),
+            until: current.pausedUntil ?? null,
+            endpoint: `/runners/${runner.id}/accounts/${engine}/${current.id}/pause`,
+          }
+        : null,
+      onOpenSettings: engine ? () => navigate(`/settings/machines/${encodeId(runner.id)}?engine=${engine}`) : undefined,
+    };
+  })();
   // Another built-in engine's accounts, listed under it as the engine's own are: a switch
   // onto that engine can land on any of them. For a session, on a runner that carries a conversation
   // between them.
@@ -13506,7 +13543,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
-              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && (
+              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -13757,6 +13794,7 @@ export function WorkspaceView({
                 !scheduleRunCard &&
                 showQueuedNotice &&
                 !neverStarted &&
+                !accountPausedHold &&
                 // The foot row of the waiting message says it instead (board 2 ⑤).
                 !queuedFoot &&
                 !tailHeld &&
@@ -13780,6 +13818,8 @@ export function WorkspaceView({
                   <span>{slotWaitDescription}</span>
                 </div>
               )}
+              {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}
+              {accountPausedCard && !neverStarted && !scheduleRunCard && <AccountPausedCard {...accountPausedCard} />}
               {/* The one-line form for a transcript that already has content. A run whose engine
                   never spoke has none, so this is only ever the other waits — but the gate is
                   shared with the pane above rather than left to that coincidence. */}
