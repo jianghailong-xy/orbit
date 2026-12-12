@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 48 |
 | `user` | 629 |
 | `admin` | 45 |
-| `runner` | 286 |
+| `runner` | 287 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1012** |
+| **Total** | **1013** |
 
 ## Public routes
 
@@ -540,7 +540,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
-| `PATCH` | `/api/session-folders/:id` | body `RenameSessionFolderDto`; path `id` | `SessionFoldersController.rename` |
+| `PATCH` | `/api/session-folders/:id` | body `UpdateSessionFolderDto`; path `id` | `SessionFoldersController.update` |
 | `GET` | `/api/session-requests/:id` | path `id` | `SessionRequestsController.get` |
 | `GET` | `/api/session-tags` | — | `SessionTagsController.list` |
 | `POST` | `/api/session-tags` | body `CreateSessionTagDto` | `SessionTagsController.create` |
@@ -1121,6 +1121,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.detachMachine` |
 | `PATCH` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.updateMachine` |
 | `POST` | `/api/runner/workspaces/:id/machines/reorder` | body `Object`; path `id` | `RunnerAgentsController.reorderMachines` |
+| `GET` | `/api/runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId` | path `runId`, `sessionId`, `workspaceId` | `RunnerSubagentsController.syncRefSweepEligibility` |
 
 ## Channel routes
 

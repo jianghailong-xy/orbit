@@ -865,6 +865,10 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'Checks the calling owner and a card for this machine (runner-api/runner-agents.controller.ts:208); the transaction finds the child only among the active machines of that workspace (workspaces/workspace-machines.service.ts:47).',
   'DELETE /runner/workspaces/:id/machines/:machineId':
     'Checks the calling owner and a card for this machine (runner-api/runner-agents.controller.ts:224); the transaction finds the child only among the active machines of that workspace (workspaces/workspace-machines.service.ts:47).',
+  // A read: its one query is the whole route, and it writes nothing. Standing a case up needs a run ended over a day
+  // ago with its sync ref recorded; subagent-remote.pg.spec.ts sends the route on such a run.
+  'GET /runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId':
+    "finds the run only by (runId, sessionId, workspaceId, runner.ownerId) (runner-api/runner-subagents.controller.ts:262), so another account's ids answer { eligible: false }, exactly as ids that name nothing do, and nothing is written",
   // Agent-First Landing Phase 1 (§6, §10.3): internal POLICY_GATE and LANDING_VERIFIER submission doors.
   // Each verifies the calling X-Orbit-Session-Id is a live POLICY_GATE / LANDING_VERIFIER session of the
   // runner's owner and locks the candidate/step strictly under (id, project_id, owner_id), so another
