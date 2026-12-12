@@ -119,6 +119,18 @@ const web = await workspace('storefront-web', studio, '/Users/alex/code/storefro
 const apiWs = await workspace('payments-api', build, '/srv/code/payments-api', 'Go payments service', 1);
 const docsWs = await workspace('docs-site', laptop, '/Users/alex/code/docs', 'Product documentation', 2);
 
+// ── a personal access token, through the owner's own Settings door ────────────────────────────────
+// Settings → Access tokens (task 35D6ZFlVrYL7GsFJXx6DW): one active token confined to a workspace, so both
+// clients draw every column of its row. The hint is made deterministic after issuing: the server mints a random
+// token, and the last four characters are drawn, so a random hint would make every parity run read as drift.
+const pat = await http('POST', '/access-tokens', {
+  name: 'Release script',
+  scopes: ['tasks:read', 'projects:read', 'sessions:read', 'workspaces:read', 'runners:read', 'wiki:read', 'events:read'],
+  workspaceIds: [uuidToBase62(web.id)],
+  expiresInDays: 90,
+});
+await db.personalAccessToken.update({ where: { id: toUuid(pat.id) }, data: { tokenHint: 'K3Fq' } });
+
 // ── sessions with transcripts, through the claim, the inbox, /events and /turn-complete ─────────
 let seq = 1;
 const evt = (type, payload) => ({ seq: seq++, type, ts: new Date().toISOString(), payload });

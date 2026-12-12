@@ -77,6 +77,13 @@ struct BoardRoot: View {
 /// MenuBarContent opens the runner window by this id (OrbitApp.swift, which the harness replaces).
 enum OrbitApp {
     static let runnerWindowID = "runner-manager"
+
+    /// MenuBarContent judges the main window through this (main 44221a587b's `OrbitApp.isMainWindow`,
+    /// which the replaced OrbitApp.swift holds). The harness opens no review windows, so the app's
+    /// extra exclusions do not apply here; the base test is the two the menu bar made before that commit.
+    static func isMainWindow(_ window: NSWindow) -> Bool {
+        window.canBecomeMain && !(window is NSPanel)
+    }
 }
 
 /// Whether the window is drawn dark: the page being shot is marked `dark` (../pages.mjs FOLLOWING_STATE_PAGES).
