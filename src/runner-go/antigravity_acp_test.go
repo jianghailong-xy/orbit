@@ -103,6 +103,12 @@ func TestAntigravityACPAllowsOrbitMCP(t *testing.T) {
 	if !agyACPAllowsOrbitMCP("mcp__orbit__session_get", nil, "mcp__orbit__session_get", nil, nil) {
 		t.Fatal("canonical mcp__orbit__* must be auto-allowed")
 	}
+	if !agyACPAllowsOrbitMCP("mcp_orbit_task_create_batch", map[string]interface{}{"dryRun": true}, "mcp__orbit__task_create_batch", map[string]interface{}{"dryRun": true}, nil) {
+		t.Fatal("eager mcp_orbit_* tool must be auto-allowed")
+	}
+	if agyACPAllowsOrbitMCP("mcp_orbit_task_create_batch", nil, "mcp__orbit__task_create_batch", nil, []string{"mcp__orbit__task_create_batch"}) {
+		t.Fatal("disallowed eager Orbit MCP tool must not be auto-allowed")
+	}
 	if agyACPAllowsOrbitMCP("call_mcp_tool", docsCall, "mcp__docs__search", map[string]interface{}{}, nil) {
 		t.Fatal("third-party MCP call must not be auto-allowed")
 	}

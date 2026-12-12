@@ -225,6 +225,7 @@ private struct MacSessionRowHighlight: ViewModifier {
     let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     @State private var hovering = false
     @State private var menuOpen = false
+    @State private var hoverID = UUID()
 
     init(sessionID: String, projectID: String?, menu: @escaping () -> AnyView,
          hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?) {
@@ -265,7 +266,11 @@ private struct MacSessionRowHighlight: ViewModifier {
                 }
             }
             .contentShape(Rectangle())
-            .onHover { hovering = $0 }
+            .onHover { inside in
+                hovering = inside
+                let hovering = $hovering
+                OrbitExclusiveRowHover.set(hoverID, hovering: inside) { hovering.wrappedValue = false }
+            }
             .onChange(of: hoverProbeID) { _, id in
                 if let id { hovering = (id == sessionID) } else if hovering { hovering = false }
             }

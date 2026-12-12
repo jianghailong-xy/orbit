@@ -1224,7 +1224,7 @@ private struct OptionRow: View {
     // (`--bg-sunken`, `--border`) and tight padding. The phone keeps its 44pt rows.
     // The label is web's 12.5/600 and the description its 12 in `--text-2` at a 1.55 line height.
     #if os(macOS)
-    private static let labelFont: Font = .orbitNote.weight(.semibold)
+    private static var labelFont: Font { .orbitNote.weight(.semibold) }
     private static let padH: CGFloat = 10
     private static let padV: CGFloat = 6
     private static let glyphGap: CGFloat = 8

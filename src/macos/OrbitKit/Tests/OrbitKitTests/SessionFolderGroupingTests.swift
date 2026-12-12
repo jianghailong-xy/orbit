@@ -134,6 +134,32 @@ final class SessionFolderGroupingTests: XCTestCase {
                        ["iOS", "Wiki", "Alpha", "Beta"])
     }
 
+    /// A folder's preview line prioritizes waiting-on-you sessions, then running, then latest by
+    /// recency; an empty folder has a nil preview.
+    func testFolderRowPreviewPrioritizesNeedsYouThenRunningThenLatest() {
+        let emptySplit = listing([], folders: [folder("f0", "Empty")])
+        XCTAssertNil(emptySplit.folders.first?.preview)
+
+        let idleSessions = [
+            session("Older", folder: "f1", listedAt: "2026-10-01T10:00:00Z"),
+            session("Latest", folder: "f1", listedAt: "2026-10-02T11:00:00Z"),
+        ]
+        let idleRow = listing(idleSessions, folders: [folder("f1", "Work")]).folders.first
+        XCTAssertEqual(idleRow?.preview, SessionFolderPreview(title: "Latest", timestamp: "2026-10-02T11:00:00Z", needsYou: false))
+
+        let runningSessions = idleSessions + [
+            session("Running now", folder: "f1", state: .running, listedAt: "2026-10-02T09:00:00Z"),
+        ]
+        let runningRow = listing(runningSessions, folders: [folder("f1", "Work")]).folders.first
+        XCTAssertEqual(runningRow?.preview, SessionFolderPreview(title: "Running now", timestamp: "2026-10-02T09:00:00Z", needsYou: false))
+
+        let waitingSessions = runningSessions + [
+            session("Approve deploy", folder: "f1", approvals: 1, listedAt: "2026-10-01T08:00:00Z"),
+        ]
+        let waitingRow = listing(waitingSessions, folders: [folder("f1", "Work")]).folders.first
+        XCTAssertEqual(waitingRow?.preview, SessionFolderPreview(title: "Approve deploy", timestamp: nil, needsYou: true))
+    }
+
     /// A session whose folder isn't among the workspace's folders — deleted since the list was
     /// fetched, or the folders not loaded yet — stays in the list instead of disappearing.
     func testASessionInAnUnknownFolderStaysInTheList() {

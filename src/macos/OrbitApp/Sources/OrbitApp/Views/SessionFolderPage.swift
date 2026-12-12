@@ -25,12 +25,14 @@ struct SessionFolderRowView: View {
     private let sessionCount: Int
     private let status: WorkspaceNavigationStatus
     private let isPinned: Bool
+    private let preview: SessionFolderPreview?
 
     init(row: SessionFolderRow) {
         name = row.folder.name
         sessionCount = row.sessionCount
         status = row.status
         isPinned = row.folder.isPinned
+        preview = row.preview
     }
 
     var body: some View {
@@ -87,28 +89,36 @@ struct SessionFolderRowView: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(folderStatusWords)
         #else
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
+            // Style B (Apple Files standalone gradient-filled folder): blue active, amber when
+            // waiting on you, muted gray when empty, with the indigo pin badge seated top-right.
             ZStack(alignment: .topTrailing) {
-                Image(systemName: "folder")
-                    .font(.orbitGlyph)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 24, height: 24)
+                Image(systemName: "folder.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 30, height: 26)
+                    .foregroundStyle(folderIconGradient)
                 if isPinned {
                     Image(systemName: "pin.fill")
                         .font(.orbitMicroLabel)
                         .foregroundStyle(.white)
                         .scaleEffect(0.7)
-                        .frame(width: 13, height: 13)
+                        .frame(width: 15, height: 15)
                         .background(Circle().fill(Color.indigo))
-                        .offset(x: 4, y: -3)
+                        .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                        .offset(x: 5, y: -3)
                 }
             }
-            .frame(width: 24, height: 24)
+            .frame(width: 30, height: 26)
             .accessibilityHidden(true)
-            Text(name)
-                .lineLimit(1)
-                .foregroundStyle(.primary)
-                .layoutPriority(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
+                previewLine
+            }
+            .layoutPriority(2)
             Spacer(minLength: 6)
             // The same three marks, in the same order and the same words, as the drawer's Workspace
             // row (`WorkspaceNavigationRow`): the folder stands in for the sessions it hides, so it
@@ -136,9 +146,6 @@ struct SessionFolderRowView: View {
                 .opacity(folderRowHovered ? 0 : 1)
                 .accessibilityHidden(true)
         }
-        // 44pt content height + CircleSwipeRow's 15pt vertical inset = 74pt, matching Option C's
-        // session-row swipe circles (47pt circle + 13pt title) without clipping.
-        .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(folderStatusWords)
@@ -149,6 +156,57 @@ struct SessionFolderRowView: View {
     private var waitsOnYou: Bool {
         if case .needsYou = status { return true }
         return false
+    }
+
+    private var folderIconGradient: LinearGradient {
+        let colors: [Color]
+        if waitsOnYou {
+            colors = [Color(red: 1.0, green: 0.70, blue: 0.25), Color(red: 0.96, green: 0.62, blue: 0.04)]
+        } else if sessionCount == 0 {
+            colors = [Color(red: 0.68, green: 0.68, blue: 0.70), Color(red: 0.56, green: 0.56, blue: 0.58)]
+        } else {
+            colors = [Color(red: 0.24, green: 0.63, blue: 1.0), Color.accentColor]
+        }
+        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    }
+
+    @ViewBuilder
+    private var previewLine: some View {
+        if let preview {
+            if preview.needsYou {
+                HStack(spacing: 4) {
+                    Text(SessionFolderCopy.needsYouPreview)
+                        .fontWeight(.medium)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("·")
+                        .foregroundStyle(.tertiary)
+                    Text(preview.title)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .font(.orbitLabel)
+            } else {
+                HStack(spacing: 4) {
+                    Text(preview.title)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let time = preview.timestamp.flatMap({ RelativeTime.format($0) }) {
+                        Text("·")
+                            .foregroundStyle(.tertiary)
+                        Text(time)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .font(.orbitLabel)
+            }
+        } else {
+            Text(SessionFolderCopy.emptyPreview)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
     #endif
 
@@ -218,6 +276,7 @@ private struct MacFolderRowHighlight: ViewModifier {
     @State private var hovering = false
     @State private var hoveringMore = false
     @State private var menuOpen = false
+    @State private var hoverID = UUID()
 
     func body(content: Content) -> some View {
         content
@@ -260,6 +319,11 @@ private struct MacFolderRowHighlight: ViewModifier {
             .onHover { inside in
                 hovering = inside
                 if !inside { hoveringMore = false }
+                let hovering = $hovering, hoveringMore = $hoveringMore
+                OrbitExclusiveRowHover.set(hoverID, hovering: inside) {
+                    hovering.wrappedValue = false
+                    hoveringMore.wrappedValue = false
+                }
             }
             .orbitListRow(selected: false, hovered: hovering || menuOpen)
             .environment(\.orbitListRowHorizontalInset, 0)

@@ -20,8 +20,10 @@ import (
 //   - verifier_report_step_result   (System LANDING_VERIFIER session only → runtime AGENT_CHECK result)
 //
 // Runner-side MCP allowlists (enforced on BOTH tools/list and tools/call):
-//   - POLICY_GATE:      wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, policy_gate_record_verdict
-//     (plus Claude Code's permission_prompt bridge when ORBIT_MCP_PERMISSION_PROMPT is enabled)
+//   - POLICY_GATE:      read-only system/resource/project/task/wiki/storage/runner/sandbox tools,
+//     policy_gate_submit_plan, and policy_gate_record_verdict (plus Claude Code's permission_prompt
+//     bridge when ORBIT_MCP_PERMISSION_PROMPT is enabled). Blocks all mutations, compute execution,
+//     orchestration, cross-session reads, and owner channels.
 //   - LANDING_VERIFIER: file_upload, file_list, file_fetch, browser_* (excluding browser_request_sign_in),
 //     sandbox_*, bg_*, verifier_report_step_result (plus permission_prompt when enabled for Claude Code)
 //   - Ordinary sessions: cannot list or invoke policy_gate_submit_plan, policy_gate_record_verdict,
@@ -61,6 +63,48 @@ func isLandingInternalTool(name string) bool {
 	}
 }
 
+// policyGateAllowedMCPTools is the exact set of Orbit MCP tools a POLICY_GATE session may list
+// and invoke (excluding Claude Code's internal permission_prompt bridge). Kept in exact parity with
+// POLICY_GATE_MCP_TOOLS in src/apiserver/src/runner-api/landing-mcp-allowlist.guard.ts.
+var policyGateAllowedMCPTools = map[string]bool{
+	// Gate actions (Turn 1 PLANNING + Turn 2 JUDGING).
+	policyGateSubmitPlanTool:    true,
+	policyGateRecordVerdictTool: true,
+	// Read-only Repo Wiki.
+	"wiki_search": true,
+	"wiki_read":   true,
+	"wiki_get":    true,
+	// Read-only system, runner, sandbox, browser, model-tier & account discovery.
+	"runner_list":                  true,
+	"runner_engine_install_status": true,
+	"agent_list":                   true,
+	"model_tier_list":              true,
+	"sandbox_list":                 true,
+	"browser_status":               true,
+	"settings_get":                 true,
+	"guide":                        true,
+	// Read-only storage (session files & Drive).
+	"file_list":  true,
+	"file_fetch": true,
+	"drive_list": true,
+	"drive_get":  true,
+	// Read-only project, landing, task, task-list & condition context.
+	"project_get":             true,
+	"project_integration_get": true,
+	projectLandingGetTool:     true,
+	"project_crossings":       true,
+	"merge_receipts":          true,
+	"task_list":               true,
+	"task_get":                true,
+	"task_labels":             true,
+	"task_evidence_list":      true,
+	"task_attribution":        true,
+	"task_dependency_graph":   true,
+	"tasklist_list":           true,
+	"tasklist_get":            true,
+	"condition_get":           true,
+}
+
 // landingRoleAllowsTool reports whether a session with role (POLICY_GATE, LANDING_VERIFIER, or "")
 // is allowed to list and invoke the Orbit MCP tool named by name.
 //
@@ -72,12 +116,7 @@ func landingRoleAllowsTool(role, name string) bool {
 	name = canonicalToolName(name)
 	switch role {
 	case openedByPolicyGate:
-		switch name {
-		case "permission_prompt", "wiki_search", "wiki_read", "wiki_get", policyGateSubmitPlanTool, policyGateRecordVerdictTool:
-			return true
-		default:
-			return false
-		}
+		return name == "permission_prompt" || policyGateAllowedMCPTools[name]
 	case openedByLandingVerifier:
 		switch name {
 		case "permission_prompt", "file_upload", "file_list", "file_fetch", verifierReportStepResultTool:
@@ -160,7 +199,7 @@ func landingRoleToolRefusal(role, name string) string {
 	}
 	switch role {
 	case openedByPolicyGate:
-		return name + " is not allowed in a POLICY_GATE session (allowed MCP tools: wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, policy_gate_record_verdict)"
+		return name + " is not allowed in a POLICY_GATE session (POLICY_GATE allows read-only system/resource/project/task/wiki/storage tools plus policy_gate_submit_plan and policy_gate_record_verdict)"
 	case openedByLandingVerifier:
 		return name + " is not allowed in a LANDING_VERIFIER session (allowed MCP tools: file_upload, file_list, file_fetch, browser_status, browser_open, browser_clear_logins, sandbox_*, bg_*, verifier_report_step_result)"
 	default:

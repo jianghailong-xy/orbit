@@ -1021,23 +1021,32 @@ final class AppModel {
     /// that fails is tried again by the next `user`.
     private func refreshAvatar() {
         guard let user, let version = user.avatarUpdatedAt else {
-            avatarImage = nil
+            if avatarImage != nil { avatarImage = nil }
             avatarImageKey = nil
             return
         }
         let key = "\(user.id)|\(version)"
         guard key != avatarImageKey, let api else { return }
         // Never another account's photo under this one's name while the new one loads.
-        if avatarImageKey?.hasPrefix("\(user.id)|") != true { avatarImage = nil }
+        if avatarImageKey?.hasPrefix("\(user.id)|") != true, avatarImage != nil { avatarImage = nil }
         avatarImageKey = key
         Task {
             do {
                 let data = try await api.avatar()
-                if avatarImageKey == key { avatarImage = PlatformImage(data: data) }
+                // Decode image bytes off `@MainActor` so ImageIO reader initialization
+                // (`IIO_ReaderHandler::GetReaderHandler`) never stalls startup on the main thread.
+                let decoded = await Task.detached(priority: .utility) {
+                    DecodedPlatformImage(image: PlatformImage(data: data))
+                }.value
+                if avatarImageKey == key { avatarImage = decoded.image }
             } catch {
                 if avatarImageKey == key { avatarImageKey = nil }
             }
         }
+    }
+
+    private struct DecodedPlatformImage: @unchecked Sendable {
+        let image: PlatformImage?
     }
 
     /// Returns nil on success, else a message. Wrong current password is a 400 (not a 401, so it

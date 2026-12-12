@@ -285,7 +285,14 @@ internal fun compareNatural(a: String, b: String): Int {
 
 internal fun List<DirectorySession>.withoutScheduledRuns() = filterNot { it.isScheduledRun || it.isScheduleChange }
 
-internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean)
+internal data class FolderRowSummary(
+    val count: Int,
+    val needsYou: Int,
+    val running: Boolean,
+    val previewTitle: String? = null,
+    val previewTimestamp: String? = null,
+    val previewNeedsYou: Boolean = false,
+)
 
 /** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
  *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting

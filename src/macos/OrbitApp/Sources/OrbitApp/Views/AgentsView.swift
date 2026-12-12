@@ -1221,7 +1221,12 @@ struct AgentPanes: View {
         return Binding(
             get: { picked.count > 1 ? picked : Set(selectedSessionID.map { [$0] } ?? []) },
             set: { next in
-                if next.count > 1 {
+                // A click on the list's empty space (or ⌘-click on the only selected row) clears
+                // the List's selection. That must not close the open session — no selection is the
+                // New session page — so it only drops a multi-row pick.
+                if next.isEmpty {
+                    picked = []
+                } else if next.count > 1 {
                     picked = next
                 } else {
                     picked = []
@@ -1632,7 +1637,7 @@ struct AgentPanes: View {
                            systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
                 app.setSessionFolderPinned(row.folder, pinned: !pinned)
             },
-            RowSwipeAction(title: SessionFolderCopy.newSession,
+            RowSwipeAction(title: SessionFolderCopy.newSessionSwipe,
                            systemImage: "square.and.pencil", tint: .blue) {
                 app.startComposingSession(inFolder: row.folder.id, of: agent.id)
             },

@@ -290,7 +290,7 @@ private struct MonospaceOutputViewer: View {
             MacCodeScrollView(
                 text: text,
                 wrapLines: wrapLines,
-                font: NSFont.monospacedSystemFont(ofSize: OrbitTokens.TypeSize.mono, weight: .regular),
+                font: NSFont.monospacedSystemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.mono), weight: .regular),
                 actions: macActions
             )
             #endif

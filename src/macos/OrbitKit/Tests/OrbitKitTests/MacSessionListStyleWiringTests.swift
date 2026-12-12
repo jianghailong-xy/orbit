@@ -145,7 +145,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
     func testMacProjectRightSidebarMatchesWebPanelHeaderSectionsAndRows() throws {
         let main = code(try appSource("Views/MainView.swift"))
         let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
-        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480)"),
+        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange)"),
                       "project right sidebar docks through the shared MacRightSidebarDocked shell with the 8pt canvas gap divider")
         XCTAssertTrue(panel.contains("MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,\n                                       onDismiss: { model.setMacProjectColumnFolded(true) })"),
                       "overlay project sidebar uses the shared MacRightSidebarOverlay floating rounded panel surface")

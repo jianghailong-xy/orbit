@@ -451,9 +451,12 @@ export function MachineSettingsPage() {
           full: (runner.activeSessions ?? 0) >= runner.maxConcurrent,
         }
       : null;
+  // A managed runner's memory ceiling: the stepper stops there, as the server would lower anything above it.
+  const maxCeiling = runner.maxConcurrentCeiling ?? undefined;
   const openMaxConcurrent = () => {
-    maxTyped.current = runner.maxConcurrent ?? 1;
-    setMaxDraft(runner.maxConcurrent ?? 1);
+    const start = Math.min(maxCeiling ?? Infinity, runner.maxConcurrent ?? 1);
+    maxTyped.current = start;
+    setMaxDraft(start);
     setMaxOpen(true);
   };
   const saveMaxConcurrent = () => {
@@ -462,7 +465,7 @@ export function MachineSettingsPage() {
     if (next !== null && next !== runner.maxConcurrent) capacityMut.mutate({ maxConcurrent: next });
   };
   const stepMaxConcurrent = (by: number) => {
-    const next = Math.max(1, (maxTyped.current ?? runner.maxConcurrent ?? 1) + by);
+    const next = Math.min(maxCeiling ?? Infinity, Math.max(1, (maxTyped.current ?? runner.maxConcurrent ?? 1) + by));
     maxTyped.current = next;
     setMaxDraft(next);
   };
@@ -1208,6 +1211,7 @@ export function MachineSettingsPage() {
               className="rd-max-concurrent"
               aria-label={RUNNER_MAX_CONCURRENT}
               min={1}
+              max={maxCeiling}
               precision={0}
               value={maxDraft}
               onValueChange={(v) => {
@@ -1216,7 +1220,11 @@ export function MachineSettingsPage() {
               }}
               onPressEnter={saveMaxConcurrent}
             />
-            <Button aria-label={RUNNER_MAX_CONCURRENT_INCREASE} onClick={() => stepMaxConcurrent(1)}>
+            <Button
+              aria-label={RUNNER_MAX_CONCURRENT_INCREASE}
+              disabled={maxCeiling !== undefined && (maxDraft ?? 1) >= maxCeiling}
+              onClick={() => stepMaxConcurrent(1)}
+            >
               +
             </Button>
           </div>

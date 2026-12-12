@@ -1296,6 +1296,9 @@ const storedSessionView = (): SessionView => {
 // Narrower than this, the conversation does not take the column beside it: the column folds by itself,
 // and unfolds again once the window is wide enough (owner 2026-11-11, board 4).
 const PROJECT_COLUMN_MIN_CONVERSATION = 480;
+// The project column may be dragged to half the window, but never so wide that the conversation drops under
+// PROJECT_COLUMN_MIN_CONVERSATION, and never capped below 480px (as on the Mac).
+const PROJECT_COL_MAX_FLOOR = 480;
 // Session settings as a column in the project column's slot (docs/mocks/session-settings-column): its own width.
 const SETTINGS_COL_KEY = 'orbit.settingsColWidth';
 const SETTINGS_COL_MIN = 300;
@@ -3987,16 +3990,18 @@ export function WorkspaceView({
   const { width: colWidth, resizing: listResizing, handleProps: listHandle } = usePanelWidth({
     key: SESSION_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: SESSION_COL_MAX, edge: 'right',
   });
+  // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
+  // (no layout yet), the window counts as wide enough.
+  const splitWidth = useRowWidth(splitEl);
+  const projectColRoom = splitWidth === null ? Infinity : splitWidth - colWidth - 2 - PROJECT_COLUMN_MIN_CONVERSATION;
+  const projectColMax = Math.max(PROJECT_COL_MAX_FLOOR, Math.floor(Math.min(projectColRoom, window.innerWidth / 2)));
   const { width: projectColWidth, resizing: projectResizing, handleProps: projectHandle } = usePanelWidth({
-    key: PROJECT_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: SESSION_COL_MAX, edge: 'left',
+    key: PROJECT_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: projectColMax, edge: 'left',
   });
   const { width: settingsColWidth, resizing: settingsResizing, handleProps: settingsHandle } = usePanelWidth({
     key: SETTINGS_COL_KEY, initial: SETTINGS_COL_DEFAULT, min: SETTINGS_COL_MIN, max: SESSION_COL_MAX, edge: 'left',
   });
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
-  // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
-  // (no layout yet), the window counts as wide enough.
-  const splitWidth = useRowWidth(splitEl);
   const projectColumnCrowds = useSideFit(splitWidth, {
     width: projectColWidth, keepMain: colWidth + 2 + PROJECT_COLUMN_MIN_CONVERSATION,
   }) === 'over';

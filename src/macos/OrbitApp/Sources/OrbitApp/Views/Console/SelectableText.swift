@@ -1648,6 +1648,8 @@ struct SelectableText: NSViewRepresentable {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    /// ⌘+ / ⌘−: read so the view is updated, and its baked fonts rebuilt, when the text size changes.
+    @Environment(\.orbitTextScale) private var textScale
     @Environment(\.openURL) private var openURL
     @Environment(AttachmentImageStore.self) private var attachments: AttachmentImageStore?
     @Environment(AppModel.self) private var app: AppModel?
@@ -1663,6 +1665,7 @@ struct SelectableText: NSViewRepresentable {
         hasher.combine(ink)
         hasher.combine(tail)
         hasher.combine(colorScheme)
+        hasher.combine(textScale)   // the fonts are baked at the text size of the build
         hasher.combine(sessionPreview?.sessionID)
         hasher.combine(findHighlight)
         return hasher.finalize()
@@ -2083,6 +2086,61 @@ struct SelectableText: NSViewRepresentable {
         return clip
     }
 
+    /// Thread-safe cache of configured SF Symbol `NSImage` glyphs keyed by resolved sRGB color,
+    /// point size, and appearance so repeated inline paperclip and checkbox attachments skip
+    /// `NSImageSymbolRepProvider` work on the main thread while still creating a fresh
+    /// `NSTextAttachment` per range.
+    private final class MacSymbolGlyphCache: @unchecked Sendable {
+        static let shared = MacSymbolGlyphCache()
+        private struct Key: Hashable {
+            let name: String
+            let pointSizeMilli: Int
+            let dark: Bool
+            let red: UInt16
+            let green: UInt16
+            let blue: UInt16
+            let alpha: UInt16
+        }
+        private let lock = NSLock()
+        private var cache: [Key: NSImage] = [:]
+
+        func glyph(name: String, pointSize: CGFloat, resolved: NSColor, dark: Bool) -> NSImage? {
+            let key: Key?
+            if let srgb = resolved.usingColorSpace(.sRGB) {
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                srgb.getRed(&r, green: &g, blue: &b, alpha: &a)
+                key = Key(
+                    name: name,
+                    pointSizeMilli: Int((pointSize * 1000).rounded()),
+                    dark: dark,
+                    red: UInt16((min(max(r, 0), 1) * 65535).rounded()),
+                    green: UInt16((min(max(g, 0), 1) * 65535).rounded()),
+                    blue: UInt16((min(max(b, 0), 1) * 65535).rounded()),
+                    alpha: UInt16((min(max(a, 0), 1) * 65535).rounded())
+                )
+            } else {
+                key = nil
+            }
+            if let key {
+                lock.lock()
+                let hit = cache[key]
+                lock.unlock()
+                if let hit { return hit }
+            }
+            let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [resolved]))
+            guard let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(cfg) else { return nil }
+            if let key {
+                lock.lock()
+                if cache.count >= 128 { cache.removeAll(keepingCapacity: true) }
+                cache[key] = glyph
+                lock.unlock()
+            }
+            return glyph
+        }
+    }
+
     private static func symbolAttachment(name: String, font: NSFont, tint: NSColor, dark: Bool) -> NSTextAttachment {
         let attachment = NSTextAttachment()
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -2090,9 +2148,12 @@ struct SelectableText: NSViewRepresentable {
         appearance?.performAsCurrentDrawingAppearance {
             resolved = tint.usingColorSpace(.sRGB) ?? tint
         }
-        let cfg = NSImage.SymbolConfiguration(pointSize: font.pointSize, weight: .regular)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [resolved]))
-        if let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+        if let glyph = MacSymbolGlyphCache.shared.glyph(
+            name: name,
+            pointSize: font.pointSize,
+            resolved: resolved,
+            dark: dark
+        ) {
             attachment.image = glyph
             let y = round((font.capHeight - glyph.size.height) / 2)
             attachment.bounds = CGRect(x: 0, y: y, width: glyph.size.width, height: glyph.size.height)

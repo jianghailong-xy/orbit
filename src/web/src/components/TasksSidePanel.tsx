@@ -106,23 +106,13 @@ import {
   sidebarProjects,
   type SidebarProject,
 } from '../lib/projectAttention';
-import { WIKI_PATH, wikiShown, wikiSpacePath, wikiWaitingOnYou, type WikiSpaceRow } from '../lib/wiki';
+import { wikiShown, wikiWaitingOnYou } from '../lib/wiki';
 import { useScheduledNeedsCount } from '../lib/schedules';
-import { WIKI_SETTINGS_TITLE, WIKI_TRASH_OPEN, wikiSettingsPath } from '../lib/wikiReviewMode';
-import {
-  readWikiFromWorkspace,
-  readWikiLastSpace,
-  wikiDefaultSpace,
-  wikiSpaceNames,
-  wikiWaiting,
-  wikiWaitingIn,
-  writeWikiFromWorkspace,
-} from '../lib/wikiSpace';
+import { wikiWaiting, writeWikiFromWorkspace } from '../lib/wikiSpace';
 import { SidebarNavIcon } from './SidebarNavIcon';
 import { Avatar } from './ui/Avatar';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Menu, type MenuItem } from './ui/Menu';
-import { useMoveWikiToTrash } from './WikiTrashDialog';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { OPTIMIZE_LABELS } from '../lib/settingsChange';
@@ -262,6 +252,8 @@ export interface Runner {
   displayName?: string | null;
   online?: boolean;
   maxConcurrent?: number;
+  // The most maxConcurrent may be set to: a managed runner's memory ceiling. null/absent = no ceiling.
+  maxConcurrentCeiling?: number | null;
   // Persisted order of Infrastructure's machine cards; null until assigned by migration or a reorder.
   position?: number | null;
   // Live sessions currently occupying this runner's slots (of maxConcurrent).
@@ -424,11 +416,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // Nor a Files row on a server without Drive (ORBIT_DRIVE_ENABLED), nor while that is still being read.
   const drive = useDriveEnabled();
   const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));
-  // The wikis the Wiki group lists, in the server's order, each called what the Wiki's own head calls it.
-  const wikiRows = wikiSpaces.data ?? [];
-  const wikiNames = useMemo(() => wikiSpaceNames(wikiSpaces.data ?? []), [wikiSpaces.data]);
-  const [wikiOpen, setWikiOpen] = useState(true);
-  // New wiki… (docs/wiki-explicit-creation-design.md §3.4): the Create wiki form, opened from the group's last row.
 
   // The open workspace comes from /workspaces/<id>; behind a /sessions/<id> link, resolve
   // it from that session so its row highlights there too. The session query reuses
@@ -509,18 +496,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   useEffect(() => {
     if (!onWiki) writeWikiFromWorkspace(hereWorkspaceId);
   }, [onWiki, hereWorkspaceId]);
-  // The wiki on screen lights its row in the Wiki group rather than the Wiki entry, a project's rule:
-  // the one its URL names, or on `/wiki` the one that page opens, by the same reads. A page of no wiki
-  // the group shows — Review across all of them, a name that is none of them's, the group folded —
-  // keeps the entry lit instead, so the rail still says where you are.
-  const wikiAsked = useMatch('/wiki/:space/*')?.params.space;
-  const wikiOnScreen = !onWiki
-    ? null
-    : wikiAsked
-      ? wikiRows.find((space) => space.slug === wikiAsked)
-      : wikiDefaultSpace(wikiRows, { workspaceId: readWikiFromWorkspace(), lastSlug: readWikiLastSpace() });
-  const wikiRowKey = wikiOpen && wikiOnScreen ? `wiki:${wikiOnScreen.slug}` : null;
-
   // Workspace/session routes have no proxy parent in TOP: a resolved Workspace highlights its own
   // row, while an unresolved deep link briefly leaves the fixed nav unselected. Machines & models and
   // the pages under it (a machine's, a key's, a pool's) light nothing, as Settings lights nothing.
@@ -535,7 +510,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       : loc.pathname.startsWith('/projects/')
           ? (projectRowKey ?? 'projects')
           : onWiki
-            ? (wikiRowKey ?? 'wiki')
+            ? 'wiki'
             // The Drive page and its Trash are Drive.
             : loc.pathname === '/drive' || loc.pathname.startsWith('/drive/')
               ? 'drive'
@@ -546,8 +521,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               : loc.pathname.slice(1);
   const [sel, setSel] = useState(routeKey);
   useEffect(() => setSel(routeKey), [routeKey]);
-  // The collapsed rail has no Wiki group to light, so there every wiki route is its one Wiki icon's.
-  const railSel = onWiki ? 'wiki' : sel;
 
   const [projectsOpen, setProjectsOpen] = useState(true);
   // The Workspaces group folds like the Projects group. Rows with a runner drag directly to reorder.
@@ -716,34 +689,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       },
     ];
   };
-  // A wiki's row has the same two ways to its actions (docs/mocks/wiki-trash). Moving the wiki on screen to Trash leaves
-  // for the one `/wiki` opens; moving another leaves the reader where they are.
-  const [askMoveWikiToTrash, wikiTrashConfirmation] = useMoveWikiToTrash((space) => {
-    if (wikiOnScreen?.id !== space.id) return;
-    onNavigate?.();
-    navigate(WIKI_PATH);
-  });
-  const wikiMenu = (space: WikiSpaceRow): MenuItem[] => [
-    {
-      key: 'settings',
-      icon: <SettingOutlined />,
-      label: WIKI_SETTINGS_TITLE,
-      onSelect: () => {
-        onNavigate?.();
-        navigate(wikiSettingsPath(space.slug));
-      },
-    },
-    { type: 'separator' as const, key: 'divider' },
-    {
-      key: 'trash',
-      icon: <DeleteOutlined />,
-      label: WIKI_TRASH_OPEN,
-      danger: true,
-      onSelect: () => askMoveWikiToTrash(space, wikiNames.get(space.id) ?? space.title),
-    },
-  ];
   const hasWorkspaceRows = orderedWorkspaces.length > 0 || bareMachines.length > 0;
-  const hasWikis = wikiRows.length > 0;
   const hasProjects = openProjects.length > 0;
 
   const workspaceSensors = useSensors(
@@ -870,12 +816,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     return () => window.removeEventListener('keydown', onKey);
   }, [activeWorkspaceId, orderedWorkspaces, openWorkspace]);
 
-  // A Workspace reached by ⌘↑/↓ or ⌘1‒9, or a wiki opened by the Wiki entry, while its row is scrolled
+  // A Workspace reached by ⌘↑/↓ or ⌘1‒9, while its row is scrolled
   // out of the shared list scrolls into view there, or nothing lit would say where you are. Only the
   // list moves: scrollIntoView would also move the off-canvas drawer's ancestors.
   useEffect(() => {
     const lists = listsRef.current;
-    const row = lists?.querySelector<HTMLElement>('.tp-group-workspaces .tp-item.active, .tp-group-wiki .tp-item.active');
+    const row = lists?.querySelector<HTMLElement>('.tp-group-workspaces .tp-item.active');
     if (!lists || !row) return;
     const list = lists.getBoundingClientRect();
     const box = row.getBoundingClientRect();
@@ -910,13 +856,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       return;
     }
     navigate(over ? `/workspaces/${encodeId(over)}?project=${key}` : `/projects/${key}`);
-  };
-
-  // A wiki's row opens its home, where the picker in the Wiki's own head goes.
-  const openWiki = (slug: string) => {
-    onNavigate?.();
-    if (sel === `wiki:${slug}`) return;
-    navigate(wikiSpacePath(slug));
   };
 
   return (
@@ -962,12 +901,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
         {topItems.map((t) => (
           <Tooltip key={t.key} content={`${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`} side="right">
             <div
-              className={`tp-rail-item ${railSel === t.key ? 'active' : ''}`}
-              onClick={() => openTopNav(t.key, railSel)}
-              onKeyDown={(event) => handleNavActivation(event, () => openTopNav(t.key, railSel))}
+              className={`tp-rail-item ${sel === t.key ? 'active' : ''}`}
+              onClick={() => openTopNav(t.key)}
+              onKeyDown={(event) => handleNavActivation(event, () => openTopNav(t.key))}
               role="link"
               tabIndex={0}
-              aria-current={railSel === t.key ? 'page' : undefined}
+              aria-current={sel === t.key ? 'page' : undefined}
               aria-label={(t.key === 'scheduled' && scheduledNeeds > 0) || (t.key === 'wiki' && wikiWaitingCount > 0) ? undefined : `${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`}
             >
               <span className="tp-ico">{t.icon}</span>
@@ -1161,36 +1100,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                 </div>
               ))}
             {confirmation}
-            {wikiTrashConfirmation}
           </div>
 
-          {hasWorkspaceRows && hasWikis && <div className="tp-divider" />}
-
-          {/* The wikis, in the Projects group's grammar. They stand above the Projects because those
-              are the long list and these a short one that hardly changes: under Projects they would
-              sit past every project, and here the rail's scrolling stays the one rule it was. */}
-          {hasWikis && (
-            <div className="tp-group tp-group-wiki">
-              <div className="tp-group-head" onClick={() => setWikiOpen((o) => !o)}>
-                <span className="tp-group-name">Wiki</span>
-                <span className="tp-count">{wikiRows.length}</span>
-                <CaretDownOutlined className={`tp-caret ${wikiOpen ? '' : 'collapsed'}`} />
-              </div>
-              {wikiOpen &&
-                wikiRows.map((space) => (
-                  <WikiRow
-                    key={space.id}
-                    name={wikiNames.get(space.id) ?? space.title}
-                    waiting={wikiWaitingIn(space)}
-                    active={sel === `wiki:${space.slug}`}
-                    onOpen={() => openWiki(space.slug)}
-                    menu={wikiMenu(space)}
-                  />
-                ))}
-            </div>
-          )}
-
-          {(hasWorkspaceRows || hasWikis) && hasProjects && <div className="tp-divider" />}
+          {hasWorkspaceRows && hasProjects && <div className="tp-divider" />}
 
           {/* The open projects close the rail, as they close the iPhone drawer: the ones waiting on
               you first, then by the newest activity (lib/projectAttention `sidebarProjects`). The
@@ -1499,70 +1411,6 @@ export function ProjectRow({
           </span>
         </Tooltip>
       )}
-    </div>
-  );
-}
-
-/**
- * One wiki in the rail's Wiki group. The book stands in the icon column, where a Workspace draws its
- * folder, so the name lines up with theirs; what waits on you in this wiki is the amber count at the
- * far end, the pill a Project row counts with. The Wiki entry's count is these added up.
- */
-export function WikiRow({
-  name,
-  waiting,
-  active,
-  onOpen,
-  menu,
-}: {
-  name: string;
-  waiting: number;
-  active: boolean;
-  onOpen: () => void;
-  menu: MenuItem[];
-}) {
-  const waitingOnYou = wikiWaitingOnYou(waiting);
-  const [menuOpen, setMenuOpen] = useState(false);
-  return (
-    <div
-      className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}`}
-      onClick={onOpen}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        setMenuOpen(true);
-      }}
-      onKeyDown={(event) => handleNavActivation(event, onOpen)}
-      role="link"
-      tabIndex={0}
-      aria-current={active ? 'page' : undefined}
-    >
-      <span className="tp-ico">
-        <SidebarNavIcon name="wiki" />
-      </span>
-      <span className="tp-label">{name}</span>
-      {waiting > 0 && (
-        <Tooltip content={waitingOnYou} delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="tp-count needs-you" aria-label={waitingOnYou}>
-            {waiting}
-          </span>
-        </Tooltip>
-      )}
-      {/* Inside the row's link: a press or an Enter on the menu is the menu's, and opens no wiki. */}
-      <span className="tp-workspace-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <Menu
-          side="bottom"
-          align="end"
-          items={menu}
-          open={menuOpen}
-          onOpenChange={setMenuOpen}
-          tooltip="Actions"
-          trigger={
-            <button type="button" className="tp-workspace-more" aria-label={`${name} actions`}>
-              <MoreOutlined />
-            </button>
-          }
-        />
-      </span>
     </div>
   );
 }

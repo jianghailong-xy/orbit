@@ -97,6 +97,15 @@ public enum SessionProjectSheet {
     /// `PROJECT_COLUMN_MIN_CONVERSATION`).
     public static let minConversationWidthForColumn: Double = 480
 
+    /// Drag range of the docked project sessions column: from 240 pt up to half the window, but
+    /// never so wide that the conversation in a `detailWidth` (conversation + column) pane drops under
+    /// `minConversationWidthForColumn`, and never capped below 480 pt; 240...480 before it is measured.
+    public static func columnDragRange(detailWidth: Double?, windowWidth: Double?) -> ClosedRange<Double> {
+        let room = (detailWidth ?? 0) - minConversationWidthForColumn - 1
+        let half = (windowWidth ?? 0) / 2
+        return 240...Swift.max(480, Swift.min(room, half).rounded(.down))
+    }
+
     /// The window frame that gives a crowded conversation room to dock the project column beside it
     /// (owner 2026-12-09: opening the column widens the window rather than floating over the
     /// conversation). Grows by the shortfall to the right, sliding left where the screen ends; nil

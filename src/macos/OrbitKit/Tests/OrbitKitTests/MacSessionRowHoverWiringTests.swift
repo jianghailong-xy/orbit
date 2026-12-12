@@ -9,7 +9,9 @@ import XCTest
 ///    with a lazy menu builder (`LazyContextMenu(build: menu)`), matching web's `.session-right`.
 /// 3. Folder rows (`orbitFolderRow`), Scheduled runs, and `TerminalNeedsYouRow` take the same hover
 ///    surface, and user folders swap their trailing chevron for `⋯` on hover.
-/// 4. Session column header controls (`MacSessionSearchButton`, `MacScopeMenuLabel`) take web's
+/// 4. Every one of those rows registers with `OrbitExclusiveRowHover`, so a missed `.onHover` exit
+///    can never leave more than one row hovered.
+/// 5. Session column header controls (`MacSessionSearchButton`, `MacScopeMenuLabel`) take web's
 ///    hover tints, and `SessionProjectPage` disables AppKit's table selection highlight.
 final class MacSessionRowHoverWiringTests: XCTestCase {
     private struct SourceMissing: Error, CustomStringConvertible {
@@ -51,8 +53,10 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
 
         let hoverModifier = try slice(platform, from: "private struct OrbitListRowHoverModifier: ViewModifier {",
                                       to: "private struct OrbitListRowBackgroundModifier")
-        XCTAssertTrue(hoverModifier.contains(".onHover { hovering = $0 }"),
-                      "orbitListRow(selected:minHeight:) must track hover automatically")
+        XCTAssertTrue(hoverModifier.contains("OrbitExclusiveRowHover.set(hoverID, hovering: inside)"),
+                      "orbitListRow(selected:minHeight:) must track hover through the one-row-at-a-time owner")
+        XCTAssertTrue(platform.contains("if let owner, owner.id != id { owner.clear() }"),
+                      "a row gaining hover must clear the previous row, so a missed .onHover exit can't leave several rows hovered")
 
         let tokens = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitTokens.swift")
         XCTAssertTrue(tokens.contains("static let bgHoverStrong ="),
@@ -62,7 +66,8 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
     func testSessionListRowRevealsLazyKebabMenuOnHover() throws {
         let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
         let highlight = try slice(row, from: "private struct MacSessionRowHighlight: ViewModifier {", to: "#endif")
-        XCTAssertTrue(highlight.contains(".onHover { hovering = $0 }"))
+        XCTAssertTrue(highlight.contains("OrbitExclusiveRowHover.set(hoverID, hovering: inside)"),
+                      "session rows must share the one-row-at-a-time hover owner")
         XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)"))
         XCTAssertTrue(highlight.contains("if activeHover {"),
                       "the hover ⋯ menu must only mount while the row is hovered or its menu is open")
@@ -79,6 +84,8 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
                       "folder chevron must hide while hovered so the trailing ⋯ replaces it")
         let folderMod = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertTrue(folderMod.contains(".orbitListRow(selected: false, hovered: hovering || menuOpen)"))
+        XCTAssertTrue(folderMod.contains("OrbitExclusiveRowHover.set(hoverID, hovering: inside)"),
+                      "folder rows must share the one-row-at-a-time hover owner with session rows")
         XCTAssertTrue(folderMod.contains("OrbitTokens.Palette.bgHoverStrong"))
 
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")

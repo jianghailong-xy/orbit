@@ -507,7 +507,6 @@ struct SectionSidebar: View {
     @AppStorage("sidebar.workspacesExpanded") private var workspacesExpanded = true
     @AppStorage("sidebar.projectsExpanded") private var projectsExpanded = true
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
-    @AppStorage("sidebar.wikiExpanded") private var wikiExpanded = true
     /// The workspace whose settings its row's menu opened.
     @State private var editingWorkspace: Agent?
     /// The Shared with me row whose Leave… is asking first, and why the last leave failed.
@@ -563,8 +562,6 @@ struct SectionSidebar: View {
         let openProjects = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
         let projects = AgentListLogic.sidebarProjects(openProjects, coordinators: model.projectCoordinators)
         let shortcutIndex = model.agentShortcutIndex   // agentID → ⌘N slot, computed once per render
-        // The Wiki group (the web's rail): the spaces, each with what waits on you in it.
-        let spaces: [WikiSpace] = model.wiki?.shown == true ? (model.wiki?.spaces ?? []) : []
         // The web's rail (board docs/mocks/macos-web-alignment, Shared foundation: sidebar rows and group heads): the
         // brand row, the fixed rows, a line, then the groups, on the window's canvas. Drawn rather than a source list,
         // so a row is 36 tall and a selected one wears the brand tint; each area is still one ForEach over its rows.
@@ -601,14 +598,6 @@ struct SectionSidebar: View {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
                         NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
-                    }
-
-                    if !spaces.isEmpty {
-                        SidebarGroup(title: WikiCopy.title, count: spaces.count, expanded: $wikiExpanded) {
-                            ForEach(spaces) { space in
-                                wikiSpaceRow(space)
-                            }
-                        } trailing: { _ in EmptyView() }
                     }
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
@@ -761,29 +750,6 @@ struct SectionSidebar: View {
         .padding(.leading, 14)
         .sidebarRow(tag, selection: $selection)
         .accessibilityIdentifier("sidebar-drive-\(place.rawValue)")
-    }
-
-    /// A wiki space under the Wiki group (the web's rail): its name and what waits on you in it. Opens the Wiki on it.
-    private func wikiSpaceRow(_ space: WikiSpace) -> some View {
-        let selected = model.selectedSection == .wiki && model.wiki?.currentSpace?.slug == space.slug
-        let waiting = WikiSpaceLogic.waitingIn(space)
-        return HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
-            SidebarIcon(systemImage: AppSection.wiki.systemImage, selected: selected)
-            Text(space.title ?? space.slug).lineLimit(1)
-            Spacer(minLength: 6)
-            if waiting > 0 {
-                Text("\(waiting)")
-                    .font(.orbitMeta.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(OrbitTokens.Palette.warningSolid)
-                    .accessibilityLabel("\(waiting) waiting on you")
-            }
-        }
-        .modifier(SidebarRowChrome(selected: selected) {
-            model.selectedSection = .wiki
-            model.wiki?.selectedSlug = space.slug
-        })
-        .accessibilityIdentifier("sidebar-wiki-\(space.slug)")
     }
 
     /// ↑ or ↓ on the rail: the row before or after the selected one becomes the selection (and `onChange(of: selection)`
@@ -1376,8 +1342,7 @@ private extension View {
 }
 
 /// The rail's rows in drawn order, for the keyboard: the work rows, Trash and Storage, the workspaces and machines
-/// to set up, the open projects, then Shared with me. A wiki space row is not a selection of the rail (it picks a
-/// space inside the Wiki), so the keyboard passes it, as it passes the group heads.
+/// to set up, the open projects, then Shared with me.
 enum SidebarKeyboardOrder {
     static func rows(sections: [AppSection], drivePlaces: [DrivePlace], workspaces: [SidebarWorkspaceRow],
                      projects: [String], sharedWithMe: [String]) -> [SidebarSelection] {
@@ -1655,6 +1620,8 @@ struct MacPagePanel: View {
     /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay or
     /// right-hand file preview is visible, so ordinary window resizing does not re-evaluate `MacPagePanel.body`.
     @State private var overlayDetailWidth: CGFloat?
+    /// Window width, measured for the project sessions column's drag limit (half the window).
+    @State private var projectColWindowWidth: CGFloat?
     /// Measured outer panel width tracked ONLY while a floating right-sidebar overlay is visible.
     @State private var overlayContainerWidth: CGFloat?
     /// Measured outer panel width tracked ONLY on chat-hosted sections (Wiki, Scheduled, Drive)
@@ -1679,8 +1646,14 @@ struct MacPagePanel: View {
         let availableWidth: Double
     }
 
+    private var projectColRange: ClosedRange<CGFloat> {
+        let range = SessionProjectSheet.columnDragRange(detailWidth: model.macProjectColumnLastDetailWidth,
+                                                         windowWidth: projectColWindowWidth.map(Double.init))
+        return CGFloat(range.lowerBound)...CGFloat(range.upperBound)
+    }
+
     private var projectColWidthBinding: Binding<CGFloat> {
-        Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
+        Binding(get: { min(max(CGFloat(projectColWidth), projectColRange.lowerBound), projectColRange.upperBound) },
                 set: { next in
                     projectColWidth = Double(next)
                     if let detailWidth = model.macProjectColumnLastDetailWidth, detailWidth > 0 {
@@ -1960,7 +1933,7 @@ struct MacPagePanel: View {
                     TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
                 }
             } else if openFilePreview == nil, let address = dockedProjectAddress {
-                MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480),
+                MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange),
                                       radius: panelRadius) {
                     SessionProjectPage(address: address, rowNavigation: .selection,
                                        onClose: { model.setMacProjectColumnFolded(true) })
@@ -2075,6 +2048,11 @@ struct MacPagePanel: View {
                 return
             }
             applyDetailWidth(detailWidth)
+        }
+        .onGeometryChange(for: CGFloat?.self) { proxy in
+            section == .agents ? proxy.frame(in: .global).maxX.rounded() : nil
+        } action: { windowWidth in
+            if let windowWidth, projectColWindowWidth != windowWidth { projectColWindowWidth = windowWidth }
         }
         .onGeometryChange(for: CGFloat?.self) { proxy in
             hasRightSidebarOverlay ? proxy.size.width.rounded() : nil

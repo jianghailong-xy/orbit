@@ -477,6 +477,7 @@ struct MacWikiDocPage: View {
         hasher.combine("wiki-code")
         hasher.combine(text)
         hasher.combine(colorScheme)
+        hasher.combine(OrbitTextScale.shared.factor)
         return hasher.finalize()
     }
 
@@ -498,6 +499,7 @@ struct MacWikiDocPage: View {
         hasher.combine(quoted)
         hasher.combine(added[sectionKey])
         hasher.combine(colorScheme)
+        hasher.combine(OrbitTextScale.shared.factor)
         for item in items {
             hasher.combine(item.index)
             hasher.combine(item.block.kind.rawValue)
@@ -1098,6 +1100,7 @@ struct MacWikiArticlePage: View {
         hasher.combine(open?.sentence)
         hasher.combine(open?.n)
         hasher.combine(colorScheme)
+        hasher.combine(OrbitTextScale.shared.factor)
         for block in article.blocks {
             hasher.combine(block.heading)
             for s in block.sentences {

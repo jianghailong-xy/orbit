@@ -5,10 +5,11 @@ import OrbitKit
 /// shown in the inline Coordinator chat card (§11.3) and candidate receipts.
 struct LandingStageStripView: View {
     let stages: [InlineLandingCopy.StagePill]
+    var compact: Bool = false
 
     var body: some View {
         HorizontalScrollView(showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: compact ? 3 : 4) {
                 ForEach(Array(stages.enumerated()), id: \.element.id) { index, pill in
                     if index > 0 {
                         Image(systemName: "arrow.right")
@@ -49,7 +50,7 @@ struct LandingStageStripView: View {
             bg = Color.secondary.opacity(0.07)
             border = Color.secondary.opacity(0.20)
         }
-        return HStack(spacing: 4) {
+        return HStack(spacing: compact ? 3 : 4) {
             switch pill.state {
             case .done:
                 Image(systemName: "checkmark").font(.orbitMicro.weight(.bold))
@@ -67,8 +68,8 @@ struct LandingStageStripView: View {
                 .lineLimit(1)
         }
         .foregroundStyle(fg)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
+        .padding(.horizontal, compact ? 6 : 8)
+        .padding(.vertical, compact ? 2.5 : 3)
         .background(bg, in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(border, lineWidth: 1))
     }
@@ -91,6 +92,20 @@ struct LandingCandidateReceiptView: View {
     var onCancel: (() -> Void)? = nil
 
     @Environment(\.openURL) private var openURL
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSize
+    #endif
+    @State private var passedStepsExpanded = false
+    @State private var queuedStepsExpanded = false
+    @State private var auditSheetTab: InlineLandingCompact.AuditTab?
+
+    private var isCompactPhone: Bool {
+        #if os(iOS)
+        return hSize == .compact
+        #else
+        return false
+        #endif
+    }
 
     private var branch: String { InlineLandingCopy.shortBranch(candidate.upstreamRef) }
     private var steps: [ProjectLandingPlanStep] { candidate.plan?.steps ?? [] }
@@ -116,6 +131,35 @@ struct LandingCandidateReceiptView: View {
     }
 
     var body: some View {
+        Group {
+            if isCompactPhone {
+                compactCardBody
+            } else {
+                fullCardBody
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(cardBorder, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("landing-candidate-card-\(candidate.id)")
+        .sheet(item: $auditSheetTab) { initialTab in
+            LandingCandidateAuditSheet(
+                candidate: candidate,
+                now: now,
+                acting: acting,
+                actionError: actionError,
+                routedTaskTitle: routedTaskTitle,
+                routedTaskSessionId: routedTaskSessionId,
+                initialTab: initialTab,
+                onApprove: onApprove,
+                onDecline: onDecline,
+                onCancel: onCancel,
+                onOpenSession: openSession)
+        }
+    }
+
+    private var fullCardBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if showStageStrip {
@@ -151,11 +195,424 @@ struct LandingCandidateReceiptView: View {
             footer
         }
         .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardFill, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(cardBorder, lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("landing-candidate-card-\(candidate.id)")
+    }
+
+    // MARK: - Compact iOS Hybrid Inline Layout
+
+    private var hasAuditSheetContent: Bool {
+        candidate.plan != nil
+            || !steps.isEmpty
+            || candidate.pullRequest != nil
+            || (candidate.gateSummary?.isEmpty == false && candidate.gateVerdict != nil)
+    }
+
+    private var defaultAuditTab: InlineLandingCompact.AuditTab {
+        if !steps.isEmpty || candidate.pullRequest != nil { return .steps }
+        return InlineLandingCompact.availableTabs(for: candidate).first ?? .policy
+    }
+
+    private var compactCardBody: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            compactHeader
+            if showStageStrip {
+                LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate), compact: true)
+            }
+            if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
+                smartCatchUpBanner
+            }
+            if !steps.isEmpty || candidate.pullRequest != nil {
+                compactStepListBox
+            }
+            if !evidenceItems.isEmpty {
+                LandingEvidenceThumbnailGrid(items: evidenceItems)
+            }
+            if let gateSummary = candidate.gateSummary, !gateSummary.isEmpty, candidate.gateVerdict != nil {
+                compactTurn2Box(summary: gateSummary, verdict: candidate.gateVerdict)
+            }
+            if let plan = candidate.plan {
+                compactPolicyDrillInRow(plan)
+            }
+            if let skipped = candidate.plan?.explicitlySkipped, !skipped.isEmpty {
+                compactSkippedDrillInRow(skipped)
+            }
+            if isBlocked, let routedTaskTitle {
+                routedToAuthorBanner(taskTitle: routedTaskTitle, sessionId: routedTaskSessionId)
+            }
+            if let actionError, !actionError.isEmpty {
+                Text(actionError)
+                    .font(.orbitMeta)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            footer
+        }
+        .padding(12)
+    }
+
+    private var compactHeader: some View {
+        let count = max(candidate.sourceTaskIds.count, candidate.sourceCommits.count)
+        let title = InlineLandingCompact.compactTitle(
+            branch: branch, taskCount: count, state: candidate.state, agentCheckFailed: agentCheckFailed)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 7) {
+                headerGlyph
+                Text(title)
+                    .font(.orbitSubtext.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+                Spacer(minLength: 6)
+                Text(headerPillText)
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(headerPillColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(headerPillColor.opacity(0.13), in: Capsule())
+                    .lineLimit(1)
+            }
+            HStack(alignment: .center, spacing: 6) {
+                if !compactSubtitleMeta.isEmpty {
+                    Text(compactSubtitleMeta)
+                        .font(.orbitMono)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if hasAuditSheetContent {
+                    Button("\(InlineLandingCompact.fullReceiptLink) ›") {
+                        auditSheetTab = defaultAuditTab
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.orbitMeta.weight(.semibold))
+                    .accessibilityIdentifier("landing-compact-full-receipt")
+                }
+            }
+        }
+    }
+
+    private var compactSubtitleMeta: String {
+        var parts: [String] = []
+        if candidate.state == .landed, let landed = candidate.landedSha {
+            parts.append("commit \(InlineLandingCopy.shortSha(landed))")
+            if let elapsed = InlineLandingCopy.candidateElapsed(candidate, now: now) {
+                parts.append(elapsed)
+            }
+        } else {
+            if let tree = candidate.candidateTreeSha {
+                parts.append("tree \(InlineLandingCopy.shortSha(tree))")
+            }
+            if isBlocked {
+                parts.append("\(InlineLandingCopy.nothingPushedPrefix) \(branch)")
+            } else if let base = candidate.baseSha {
+                parts.append("base \(InlineLandingCopy.shortSha(base))")
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var compactStepListBox: some View {
+        let groups = InlineLandingCompact.groupSteps(steps)
+        let hasPassedSection = !groups.passed.isEmpty
+        let hasActiveSection = !groups.active.isEmpty
+        let hasQueuedSection = !groups.queued.isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasPassedSection {
+                if groups.foldsPassed {
+                    compactPassedFoldSection(groups.passed)
+                } else {
+                    ForEach(Array(groups.passed.enumerated()), id: \.element.id) { idx, step in
+                        if idx > 0 { Divider() }
+                        compactStepRow(step, isActiveHighlight: false)
+                    }
+                }
+            }
+            if hasActiveSection {
+                if hasPassedSection { Divider() }
+                ForEach(Array(groups.active.enumerated()), id: \.element.id) { idx, step in
+                    if idx > 0 { Divider() }
+                    compactStepRow(step, isActiveHighlight: step.status == .running)
+                }
+            }
+            if hasQueuedSection {
+                if hasPassedSection || hasActiveSection { Divider() }
+                if groups.foldsQueued {
+                    compactQueuedFoldSection(groups.queued)
+                } else {
+                    ForEach(Array(groups.queued.enumerated()), id: \.element.id) { idx, step in
+                        if idx > 0 { Divider() }
+                        compactStepRow(step, isActiveHighlight: false)
+                    }
+                }
+            }
+            if let pr = candidate.pullRequest {
+                if !steps.isEmpty { Divider() }
+                githubPrStepRow(pr)
+            }
+        }
+        .background(Color.primary.opacity(0.02), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder
+    private func compactPassedFoldSection(_ passed: [ProjectLandingPlanStep]) -> some View {
+        let label = InlineLandingCompact.passedFoldLabel(passed)
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { passedStepsExpanded.toggle() }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark")
+                    .font(.orbitMeta.weight(.bold))
+                    .foregroundStyle(.green)
+                    .frame(width: 16, alignment: .center)
+                Text(label.primary)
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if let detail = label.detail {
+                    Text(detail)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: passedStepsExpanded ? "chevron.up" : "chevron.down")
+                    .font(.orbitMicro.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(passedStepsExpanded ? Color.green.opacity(0.05) : Color.secondary.opacity(0.03))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("landing-compact-passed-fold")
+        if passedStepsExpanded {
+            ForEach(passed) { step in
+                Divider()
+                compactStepRow(step, isActiveHighlight: false)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func compactQueuedFoldSection(_ queued: [ProjectLandingPlanStep]) -> some View {
+        let label = InlineLandingCompact.queuedFoldLabel(queued)
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { queuedStepsExpanded.toggle() }
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .strokeBorder(Color.secondary, lineWidth: 1.2)
+                    .frame(width: 8, height: 8)
+                    .frame(width: 16, alignment: .center)
+                Text(label.primary)
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if let detail = label.detail {
+                    Text(detail)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: queuedStepsExpanded ? "chevron.up" : "chevron.down")
+                    .font(.orbitMicro.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color.secondary.opacity(0.03))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("landing-compact-queued-fold")
+        if queuedStepsExpanded {
+            ForEach(queued) { step in
+                Divider()
+                compactStepRow(step, isActiveHighlight: false)
+            }
+        }
+    }
+
+    private func compactStepRow(_ step: ProjectLandingPlanStep, isActiveHighlight: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            stepStatusGlyph(step.status)
+                .frame(width: 16, alignment: .center)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(step.name)
+                        .font(.orbitSubtext.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 6) {
+                        if step.status == .reused {
+                            Text(InlineLandingCompact.reusedTag)
+                                .font(.orbitMeta)
+                                .foregroundStyle(.secondary)
+                        } else if let dur = InlineLandingCopy.stepDuration(step, now: now) {
+                            Text(dur)
+                                .font(.orbitMeta)
+                                .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
+                                .monospacedDigit()
+                        }
+                        stepTrailingLink(step)
+                    }
+                }
+                HStack(spacing: 5) {
+                    Text(step.kind == .agentCheck ? InlineLandingCopy.badgeAgent : InlineLandingCopy.badgeShell)
+                        .font(.orbitMicroLabel.weight(.bold))
+                        .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: 4))
+                    if step.fromHardGuardrail {
+                        Text(InlineLandingCopy.hardGuardrailBadge)
+                            .font(.orbitMicro.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
+                    if step.quiet {
+                        Text(InlineLandingCopy.quietLabel(seconds: step.quietSeconds))
+                            .font(.orbitMicroLabel.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.orange.opacity(0.14), in: Capsule())
+                    }
+                    if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty,
+                       !step.status.isRed, !step.fromHardGuardrail && !step.quiet {
+                        Text(detail)
+                            .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitMeta)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty,
+                   (step.status.isRed || step.fromHardGuardrail || step.quiet) {
+                    Text(detail)
+                        .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
+                        .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
+                        .lineLimit(step.status.isRed ? 3 : 1)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(isActiveHighlight ? Color.accentColor.opacity(0.04) : Color.clear)
+    }
+
+    private func compactTurn2Box(summary: String, verdict: GateVerdict?) -> some View {
+        Button {
+            auditSheetTab = .policy
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
+                    Text(InlineLandingCopy.policyAgentTurn2SignOff)
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.purple)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text("\(InlineLandingCompact.reviewLink) ›")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.purple)
+                }
+                Text(summary + (verdict.map { " Verdict: \($0.rawValue)." } ?? ""))
+                    .font(.orbitLabel)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.purple.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.purple.opacity(0.24), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("landing-policy-turn2-box")
+    }
+
+    private func compactPolicyDrillInRow(_ plan: ProjectLandingPlan) -> some View {
+        let verifiedWiki = plan.wikiSourcesUsed.filter(\.verified)
+        let findingsCount = plan.staticDiffFindings.count
+        return Button {
+            auditSheetTab = .policy
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
+                    Text(isHighRisk ? InlineLandingCopy.policyAgentEscalatedDepth : InlineLandingCopy.policyAgentIndependentGate)
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.purple)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    if isHighRisk && !verifiedWiki.isEmpty {
+                        Text(InlineLandingCompact.wikiTrapShort)
+                            .font(.orbitMicroLabel.weight(.semibold))
+                            .foregroundStyle(.purple)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Color.purple.opacity(0.12), in: Capsule())
+                    }
+                }
+                HStack(spacing: 6) {
+                    if findingsCount > 0 {
+                        Text(InlineLandingCompact.findingsCountLabel(findingsCount))
+                            .font(.orbitLabel.weight(.semibold))
+                            .foregroundStyle(.purple)
+                            .lineLimit(1)
+                    } else if !plan.rationale.isEmpty {
+                        Text(plan.rationale)
+                            .font(.orbitLabel)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(InlineLandingCompact.policyReviewSummary)
+                            .font(.orbitLabel)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Text("\(InlineLandingCompact.reviewLink) ›")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.purple)
+                }
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.purple.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.purple.opacity(0.22), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("landing-compact-policy-row")
+    }
+
+    private func compactSkippedDrillInRow(_ skipped: [LandingSkippedCheck]) -> some View {
+        Button {
+            auditSheetTab = .skipped
+        } label: {
+            HStack(spacing: 6) {
+                Text(InlineLandingCompact.skippedRowLabel(skipped.count))
+                    .font(.orbitLabel.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.orbitMicro.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.16), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("landing-intentionally-skipped")
     }
 
     private var cardFill: Color {
@@ -477,7 +934,7 @@ struct LandingCandidateReceiptView: View {
                 .foregroundStyle(.blue)
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-            Text("PR #\(pr.number)")
+            Text(pr.number.map { "PR #\($0)" } ?? "PR")
                 .font(.orbitSubtext.weight(.semibold))
             Spacer(minLength: 6)
             if let urlStr = pr.url, let url = URL(string: urlStr) {
@@ -580,5 +1037,485 @@ struct LandingCandidateReceiptView: View {
         if let url = URL(string: "orbit-session:\(PublicID.toPublic(id))") {
             openURL(url)
         }
+    }
+}
+
+/// Tabbed native audit sheet opened from the compact iOS Hybrid Landing card.
+/// Keeps long Policy Agent rationale, static diff findings, full step receipts, and skipped check
+/// justifications readable at full sheet width without hijacking chat transcript scrollback.
+private struct LandingCandidateAuditSheet: View {
+    let candidate: ProjectLandingCandidate
+    let now: Date
+    let acting: Bool
+    let actionError: String?
+    let routedTaskTitle: String?
+    let routedTaskSessionId: String?
+    let onApprove: (() -> Void)?
+    let onDecline: (() -> Void)?
+    let onCancel: (() -> Void)?
+    let onOpenSession: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var selectedTab: InlineLandingCompact.AuditTab
+
+    init(candidate: ProjectLandingCandidate,
+         now: Date,
+         acting: Bool,
+         actionError: String?,
+         routedTaskTitle: String?,
+         routedTaskSessionId: String?,
+         initialTab: InlineLandingCompact.AuditTab,
+         onApprove: (() -> Void)?,
+         onDecline: (() -> Void)?,
+         onCancel: (() -> Void)?,
+         onOpenSession: @escaping (String) -> Void) {
+        self.candidate = candidate
+        self.now = now
+        self.acting = acting
+        self.actionError = actionError
+        self.routedTaskTitle = routedTaskTitle
+        self.routedTaskSessionId = routedTaskSessionId
+        self.onApprove = onApprove
+        self.onDecline = onDecline
+        self.onCancel = onCancel
+        self.onOpenSession = onOpenSession
+        let tabs = InlineLandingCompact.availableTabs(for: candidate)
+        let resolved = tabs.contains(initialTab) ? initialTab : (tabs.first ?? .steps)
+        _selectedTab = State(initialValue: resolved)
+    }
+
+    private var branch: String { InlineLandingCopy.shortBranch(candidate.upstreamRef) }
+    private var steps: [ProjectLandingPlanStep] { candidate.plan?.steps ?? [] }
+    private var tabs: [InlineLandingCompact.AuditTab] { InlineLandingCompact.availableTabs(for: candidate) }
+    private var isHighRisk: Bool { candidate.plan?.riskLevel == .high }
+    private var isBlocked: Bool { candidate.state == .failed || candidate.state == .conflict }
+
+    private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
+        steps.flatMap { step in
+            step.evidenceFileIds.enumerated().map { idx, fileId in
+                LandingEvidenceThumbnailGrid.Item(
+                    fileId: fileId,
+                    title: step.evidenceFileIds.count == 1 ? step.name : "\(step.name) #\(idx + 1)",
+                    subtitle: step.summary,
+                    isFailure: step.status.isRed)
+            }
+        }
+    }
+
+    private var sheetSubtitle: String {
+        var parts: [String] = []
+        let count = max(candidate.sourceTaskIds.count, candidate.sourceCommits.count)
+        if count > 0 {
+            parts.append(InlineLandingCopy.taskCountLabel(count))
+        }
+        parts.append(InlineLandingCopy.stateBadge(candidate, now: now))
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            sheetHeader
+            Divider()
+            if tabs.count > 1 {
+                Picker("", selection: $selectedTab) {
+                    ForEach(tabs) { tab in
+                        Text(InlineLandingCompact.tabTitle(tab, candidate: candidate))
+                            .tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    switch selectedTab {
+                    case .policy:
+                        policyTabContent
+                    case .steps:
+                        stepsTabContent
+                    case .skipped:
+                        skippedTabContent
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            Divider()
+            sheetFooter
+        }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        #endif
+        .accessibilityIdentifier("landing-candidate-audit-sheet")
+    }
+
+    private var sheetHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(InlineLandingCompact.auditSheetTitle(candidate: candidate, branch: branch))
+                    .font(.orbitSubtext.weight(.bold))
+                    .lineLimit(1)
+                Text(sheetSubtitle)
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button(InlineLandingCompact.doneButton) {
+                dismiss()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityIdentifier("landing-audit-sheet-done")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var policyTabContent: some View {
+        if let gateSummary = candidate.gateSummary, !gateSummary.isEmpty, candidate.gateVerdict != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
+                    Text(InlineLandingCopy.policyAgentTurn2SignOff)
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.purple)
+                    Spacer(minLength: 6)
+                    transcriptButton
+                }
+                Text(gateSummary + (candidate.gateVerdict.map { " Verdict: \($0.rawValue)." } ?? ""))
+                    .font(.orbitSubtext)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.purple.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.purple.opacity(0.24), lineWidth: 1))
+        }
+
+        if let plan = candidate.plan {
+            let verifiedWiki = plan.wikiSourcesUsed.filter(\.verified)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
+                    Text(isHighRisk ? InlineLandingCopy.policyAgentEscalatedDepth : InlineLandingCopy.policyAgentIndependentGate)
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.purple)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    transcriptButton
+                }
+                if isHighRisk && !verifiedWiki.isEmpty {
+                    Text(InlineLandingCopy.wikiTrapMatched)
+                        .font(.orbitMicroLabel.weight(.semibold))
+                        .foregroundStyle(.purple)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.purple.opacity(0.12), in: Capsule())
+                }
+                if !plan.rationale.isEmpty {
+                    Text(plan.rationale)
+                        .font(.orbitSubtext)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.purple.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.purple.opacity(0.22), lineWidth: 1))
+
+            if !plan.staticDiffFindings.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(InlineLandingCompact.staticDiffFindingsHeader(plan.staticDiffFindings.count))
+                        .font(.orbitMicroLabel.weight(.bold))
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(plan.staticDiffFindings, id: \.self) { finding in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("•").foregroundStyle(.purple).font(.orbitLabel.weight(.bold))
+                                Text(finding)
+                                    .font(.orbitLabel)
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var stepsTabContent: some View {
+        LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate), compact: true)
+        if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.orbitSubtext)
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(InlineLandingCopy.smartCatchUpTitle)
+                        .font(.orbitLabel.weight(.semibold))
+                    Text(InlineLandingCopy.smartCatchUpSummary(attempt: max(1, candidate.catchUpAttempt)))
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.24), lineWidth: 1))
+        }
+        if !steps.isEmpty || candidate.pullRequest != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                    if index > 0 { Divider() }
+                    sheetStepRow(step)
+                }
+                if let pr = candidate.pullRequest {
+                    if !steps.isEmpty { Divider() }
+                    HStack(spacing: 8) {
+                        Image(systemName: pr.state == "MERGED" ? "checkmark" : "arrow.triangle.pull")
+                            .font(.orbitMeta.weight(.bold))
+                            .foregroundStyle(pr.state == "MERGED" ? .green : .accentColor)
+                            .frame(width: 16)
+                        Text(InlineLandingCopy.badgeGithub)
+                            .font(.orbitMicroLabel.weight(.bold))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                        Text(pr.number.map { "PR #\($0)" } ?? "PR")
+                            .font(.orbitSubtext.weight(.semibold))
+                        Spacer(minLength: 6)
+                        if let urlStr = pr.url, let url = URL(string: urlStr) {
+                            Button("\(InlineLandingCopy.prLink) ›") { openURL(url) }
+                                .buttonStyle(.borderless)
+                                .font(.orbitMeta.weight(.semibold))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                }
+            }
+            .background(Color.primary.opacity(0.02), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        if !evidenceItems.isEmpty {
+            LandingEvidenceThumbnailGrid(items: evidenceItems)
+        }
+        if isBlocked, let routedTaskTitle {
+            VStack(alignment: .leading, spacing: 6) {
+                (Text("\(InlineLandingCopy.autoRoutedPrefix) “\(routedTaskTitle)”: ").fontWeight(.semibold)
+                 + Text(InlineLandingCopy.autoRoutedSuffix))
+                    .font(.orbitLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let sessionId = routedTaskSessionId, !sessionId.isEmpty {
+                    Button("\(InlineLandingCopy.openTaskSession) ›") {
+                        dismiss()
+                        onOpenSession(sessionId)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.orbitLabel.weight(.semibold))
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.28), lineWidth: 1))
+        }
+    }
+
+    @ViewBuilder
+    private var skippedTabContent: some View {
+        if let skipped = candidate.plan?.explicitlySkipped, !skipped.isEmpty {
+            Text(InlineLandingCopy.intentionallySkippedHeader)
+                .font(.orbitMicroLabel.weight(.bold))
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(skipped.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { Divider() }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.checkName)
+                            .font(.orbitSubtext.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(item.reason)
+                            .font(.orbitLabel)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1))
+        }
+    }
+
+    private func sheetStepRow(_ step: ProjectLandingPlanStep) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            sheetStepGlyph(step.status)
+                .frame(width: 16, alignment: .center)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(step.name)
+                        .font(.orbitSubtext.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 6) {
+                        if step.status == .reused {
+                            Text(InlineLandingCompact.reusedTag)
+                                .font(.orbitMeta)
+                                .foregroundStyle(.secondary)
+                        } else if let dur = InlineLandingCopy.stepDuration(step, now: now) {
+                            Text(dur)
+                                .font(.orbitMeta)
+                                .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
+                                .monospacedDigit()
+                        }
+                        if step.kind == .agentCheck, let verifierId = step.verifierSessionId, !verifierId.isEmpty {
+                            let label = step.status == .running
+                                ? InlineLandingCopy.watchLink
+                                : (step.status.isRed && !step.evidenceFileIds.isEmpty
+                                   ? InlineLandingCopy.screenshotLink
+                                   : InlineLandingCopy.reportLink)
+                            Button("\(label) ›") {
+                                dismiss()
+                                onOpenSession(verifierId)
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.orbitMeta.weight(.semibold))
+                        }
+                    }
+                }
+                HStack(spacing: 5) {
+                    Text(step.kind == .agentCheck ? InlineLandingCopy.badgeAgent : InlineLandingCopy.badgeShell)
+                        .font(.orbitMicroLabel.weight(.bold))
+                        .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 1.5)
+                        .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: 4))
+                    if step.fromHardGuardrail {
+                        Text(InlineLandingCopy.hardGuardrailBadge)
+                            .font(.orbitMicro.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
+                    if step.quiet {
+                        Text(InlineLandingCopy.quietLabel(seconds: step.quietSeconds))
+                            .font(.orbitMicroLabel.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.orange.opacity(0.14), in: Capsule())
+                    }
+                }
+                if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty {
+                    Text(detail)
+                        .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
+                        .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(step.status == .running ? Color.accentColor.opacity(0.04) : Color.clear)
+    }
+
+    @ViewBuilder
+    private func sheetStepGlyph(_ status: LandingPlanStepStatus) -> some View {
+        switch status {
+        case .passed, .reused:
+            Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
+        case .running:
+            ProgressView().controlSize(.mini)
+        case .failed, .inconclusive:
+            Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
+        case .needsOwner:
+            Image(systemName: "diamond.fill").font(.orbitMicro).foregroundStyle(.purple)
+        default:
+            Circle().strokeBorder(Color.secondary, lineWidth: 1.2).frame(width: 8, height: 8)
+        }
+    }
+
+    @ViewBuilder
+    private var transcriptButton: some View {
+        if let sessionId = candidate.policySessionId, !sessionId.isEmpty {
+            Button("\(InlineLandingCopy.transcriptLink) ›") {
+                dismiss()
+                onOpenSession(sessionId)
+            }
+            .buttonStyle(.borderless)
+            .font(.orbitMeta.weight(.semibold))
+            .foregroundStyle(.purple)
+            .accessibilityIdentifier("landing-policy-transcript-link")
+        }
+    }
+
+    private var sheetFooter: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let actionError, !actionError.isEmpty {
+                Text(actionError)
+                    .font(.orbitMeta)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                if candidate.state == .landed, let tree = candidate.candidateTreeSha {
+                    Label(InlineLandingCopy.verifiedEqualsLanded(tree), systemImage: "checkmark")
+                        .font(.orbitMono)
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                } else if candidate.state == .awaitingOwner, let tree = candidate.candidateTreeSha {
+                    Label(InlineLandingCopy.allChecksVerified(count: steps.count, treeSha: tree), systemImage: "checkmark")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                } else {
+                    Text(candidate.quiet
+                         ? InlineLandingCopy.quietLabel(seconds: candidate.quietSeconds)
+                         : InlineLandingCopy.livenessHealthyReceipt)
+                        .font(.orbitMeta)
+                        .foregroundStyle(candidate.quiet ? .orange : .secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if candidate.state == .awaitingOwner {
+                    if let onDecline {
+                        Button(InlineLandingCopy.notNow, action: onDecline)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(acting)
+                    }
+                    if let onApprove {
+                        Button(InlineLandingCopy.mergeInto(branch), action: onApprove)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(acting)
+                    }
+                } else if candidate.state.isCancellable, let onCancel {
+                    Button(InlineLandingCopy.cancelLanding, role: .destructive, action: onCancel)
+                        .buttonStyle(.borderless)
+                        .font(.orbitLabel.weight(.semibold))
+                        .disabled(acting)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 }
