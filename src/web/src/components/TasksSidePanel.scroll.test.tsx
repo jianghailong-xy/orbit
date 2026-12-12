@@ -46,24 +46,24 @@ const PROJECTS: SidebarProject[] = [
   },
 ];
 
-function serve(projects: SidebarProject[] = PROJECTS, wikis: Array<{ id: string; slug: string; title: string }> = []) {
+function serve(projects: SidebarProject[] = PROJECTS) {
   vi.mocked(api).mockImplementation((async (path: string) => {
     if (path === '/runners') return [{ id: RUNNER, name: 'wikova', online: true }];
     if (path === '/workspaces') return WORKSPACES;
     if (path === '/projects/sidebar') return projects;
     if (path === '/sessions/counts') return [];
     if (path === '/users/me') return { id: 'me', name: 'Me', email: 'me@example.com', role: 'USER' };
-    if (path === '/wiki/spaces') return wikis;
+    if (path === '/wiki/spaces') return [];
     throw new Error(`unstubbed ${path}`);
   }) as never);
 }
 
 /**
  * The boxes the panel reads, in px from the list's top: the list's height; the Workspaces head's
- * height (held at the top); and where the first Workspace or wiki row starts, each row 36 tall,
+ * height (held at the top); and where the first Workspace row starts, each row 36 tall,
  * moved up by however far the list is scrolled.
  */
-const geometry = { list: 0, head: 0, firstRow: 0, firstWikiRow: 0 };
+const geometry = { list: 0, head: 0, firstRow: 0 };
 const rect = (top: number, height: number) =>
   ({ x: 0, y: top, top, bottom: top + height, left: 0, right: 280, width: 280, height, toJSON: () => ({}) }) as DOMRect;
 function boxOf(el: Element): DOMRect {
@@ -74,8 +74,6 @@ function boxOf(el: Element): DOMRect {
   const rows = [...document.querySelectorAll('.tp-group-workspaces .tp-item')];
   const index = rows.indexOf(el);
   if (index >= 0) return rect(geometry.firstRow + index * 36 - scrolled, 36);
-  const wikiIndex = [...document.querySelectorAll('.tp-group-wiki .tp-item')].indexOf(el);
-  if (wikiIndex >= 0) return rect(geometry.firstWikiRow + wikiIndex * 36 - scrolled, 36);
   return rect(0, 0);
 }
 
@@ -120,7 +118,7 @@ const lists = () => container!.querySelector<HTMLElement>('.tp-lists')!;
 
 beforeEach(() => {
   serve();
-  Object.assign(geometry, { list: 0, head: 0, firstRow: 0, firstWikiRow: 0 });
+  Object.assign(geometry, { list: 0, head: 0, firstRow: 0 });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return boxOf(this);
   });
@@ -149,17 +147,6 @@ describe('the rail scrolls its groups as one under the fixed entries', () => {
       'tp-group tp-group-projects',
     ]);
     expect(middle.classList.contains('autohide-scrollbar')).toBe(false);
-  });
-
-  it('scrolls the wiki `/wiki` lit into the list, or nothing lit would say where you are', async () => {
-    Object.assign(geometry, { list: 550, firstWikiRow: 600 });
-    serve(PROJECTS, [
-      { id: 'wiki-1', slug: 'cbai', title: 'cbai' },
-      { id: 'wiki-2', slug: 'orbit', title: 'orbit' },
-    ]);
-    await visit('/wiki/orbit/activity');
-    // The second row ends at 600 + 36 + 36, in a list 550 tall.
-    expect(lists().scrollTop).toBe(122);
   });
 
   it('scrolls a Workspace reached with ⌘↓ or ⌘↑ into the shared list, moving the list alone', async () => {

@@ -1711,11 +1711,6 @@ button.toast--pill:focus-visible {
   .app-shell .app-nav:not(.collapsed) .tp-item.menu-open .tp-workspace-label ~ .tp-count.needs-you {
     display: none;
   }
-  /* A wiki's row, the same way. */
-  .app-shell .app-nav:not(.collapsed) .tp-group-wiki .tp-item:hover .tp-count.needs-you,
-  .app-shell .app-nav:not(.collapsed) .tp-group-wiki .tp-item.menu-open .tp-count.needs-you {
-    display: none;
-  }
   .app-shell .app-nav:not(.collapsed) .tp-nav-shortcut {
     display: inline;
   }
