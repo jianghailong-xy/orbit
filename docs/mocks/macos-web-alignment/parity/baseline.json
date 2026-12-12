@@ -30,15 +30,15 @@
     "*-*-mac": [
       [
         244,
-        516,
+        434,
         28,
-        30
+        34
       ]
     ],
     "*-*-web": [
       [
         14,
-        530,
+        445,
         22,
         22
       ]
@@ -188,6 +188,12 @@
         590,
         94,
         260,
+        24
+      ],
+      [
+        536,
+        88,
+        22,
         24
       ]
     ],
@@ -408,6 +414,12 @@
         918,
         220,
         22
+      ],
+      [
+        355,
+        522,
+        190,
+        22
       ]
     ],
     "task-panel-over-1600x1000-mac": [
@@ -416,6 +428,12 @@
         236,
         100,
         20
+      ],
+      [
+        832,
+        88,
+        22,
+        24
       ]
     ],
     "following-attention-1600x1000-mac": [
@@ -425,9 +443,49 @@
         240,
         20
       ]
+    ],
+    "task-panel-over-1100x720-mac": [
+      [
+        536,
+        88,
+        22,
+        24
+      ]
+    ],
+    "task-panel-project-1600x1000-mac": [
+      [
+        832,
+        88,
+        22,
+        24
+      ]
+    ],
+    "task-panel-run-card-1100x720-mac": [
+      [
+        536,
+        88,
+        22,
+        24
+      ]
+    ],
+    "task-panel-run-card-1600x1000-mac": [
+      [
+        832,
+        88,
+        22,
+        24
+      ]
+    ],
+    "following-withdrawn-1100x720-mac": [
+      [
+        355,
+        541,
+        190,
+        24
+      ]
     ]
   },
-  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time. Task panel pages (task 358ZIbjt, measured on parity run 48250536099): the session list's and the run card head's loading spinners, caught at a different frame each run; the transcript line naming the seed's watch, whose id is new every seed (the web's x 518–544 y 389–399, the Mac's x 486–545 y 376–404, measured again on run 48259417844); the conversation head's spinner on the Mac at 1800 (x 1227–1243 y 45–60); the sidebar's spinner beside storefront-web while its run works (x 235–245 y 327–340); task-panel-project-1100x720-mac: the watch card's line the window cuts at its bottom edge (\"Then notify you · 0 met · checked 52s ago\"), too little of it for ocr.swift to read as a time. Re-measured for main’s 44pt band and the 54pt session rows on parity run 48499033717 (task 35BppJGi): the web’s watch line is the whole preview of “Upgrade React Router to 7.9” (x 337–573 y 361–379); on the Mac the Working row’s spinner (x 305–325 y 204–224), the session times the window’s age changes (x 490–560, y 186–208 and 270–344), the watch line (x 320–565 y 352–374) and the sidebar’s spinner beside storefront-web (x 236–256 y 298–318). Widened on parity run 48518483392 (task 35BppJGi), where each of these moved between runs with nothing changed: the Working row’s spinner also draws at x 300–304, so that mask starts at x 298; at 1800 the conversation head’s spinner now sits at y 32–39 under main’s band, so its mask spans y 26–65; on task-panel-project-1100x720-mac the session row’s age (“1m” against “<1m”) moves the storefront-web chip beside it (x 590–850 y 94–118); on both clients the session rows’ ages (“11m ago” against “12m ago”, “2m” against “3m”) cut each title one letter earlier or later, so the end of the three rows’ titles is masked on shell and session (x 440–506, y 194–212, 248–266, 302–320; seen on the web at 1600 in run 48518483392 and on the Mac at 1100 and 1600 in run 48536619341). Moved for the Mac sidebar opening at the web’s 280 pt and the 64 pt session rows (task 35CVXGwW, parity run 48667881239): the Mac sidebar’s spinners 16 pt right (beside Checkout v2 x 244, beside storefront-web x 252–272 y 298–318); on shell and session the three rows’ title ends at y 198–220, 262–284 and 326–348 (x 440–510) on both clients; on the run card page the Mac’s Working spinner (x 314–341 y 204–224), the session times’ column (x 500–575 y 186–426) and the watch line (x 336–581 y 316–346). Task 35CVXGwW, after parity run 48694873056: the online dots of mac-studio and build-linux in the Settings sidebar's Machines group (x 241, y 758/794 at 1000 tall) follow the seeded runners' heartbeats, so they are masked on every Settings page; the run card's spinner (x 305-341) turns between shots; the web's run card quotes a watch id minted per run (x 504, y 388 at every size); Drive's nearly-full list at 1800 shows the minute it was seeded (08:40/08:41); the traffic lights on Storage and Storage > Trash (every size) are drawn at 25.5 or 29.5 pt from run to run (70 accepted Mac pictures have 29.5, 26 have 25.5). Run 48703366743 added the relative times (“6m ago”/“7m ago”) of following-withdrawn at 1600, cut by the window's bottom edge so the OCR missed them as times. Run 48719296394 added the spinner beside the run panel’s “Running” at 1800 (x 1400, y 98). Run 48756694904 added the Now box’s “Started Dec 2, 8:44 AM” on task-panel-over at 1600 (x 979–1067, y 240–251): the clock time is the seed’s run-to-run minute (8:41 against 8:44), and the line holds other words, so the OCR does not mask it as a time. Task 35D6ZFim (parity run 48933912402 at 4b8b48b7cd): the Workspaces group now sits on the web’s line, 9 pt higher, so the sidebar’s spinner beside storefront-web moved from [252, 298] to x 251–264 y 293–306 and its rectangle to [248, 290, 20, 20]; following-attention-1600x1000-mac: the Updated row of the second Needs attention card, which the Mac draws only 7 pt tall (y 566, “Last change 1m ago · checked just now”), too little of it for ocr.swift to read as a time.",
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time. Task panel pages (task 358ZIbjt, measured on parity run 48250536099): the session list's and the run card head's loading spinners, caught at a different frame each run; the transcript line naming the seed's watch, whose id is new every seed (the web's x 518–544 y 389–399, the Mac's x 486–545 y 376–404, measured again on run 48259417844); the conversation head's spinner on the Mac at 1800 (x 1227–1243 y 45–60); the sidebar's spinner beside storefront-web while its run works (x 235–245 y 327–340); task-panel-project-1100x720-mac: the watch card's line the window cuts at its bottom edge (\"Then notify you · 0 met · checked 52s ago\"), too little of it for ocr.swift to read as a time. Re-measured for main’s 44pt band and the 54pt session rows on parity run 48499033717 (task 35BppJGi): the web’s watch line is the whole preview of “Upgrade React Router to 7.9” (x 337–573 y 361–379); on the Mac the Working row’s spinner (x 305–325 y 204–224), the session times the window’s age changes (x 490–560, y 186–208 and 270–344), the watch line (x 320–565 y 352–374) and the sidebar’s spinner beside storefront-web (x 236–256 y 298–318). Widened on parity run 48518483392 (task 35BppJGi), where each of these moved between runs with nothing changed: the Working row’s spinner also draws at x 300–304, so that mask starts at x 298; at 1800 the conversation head’s spinner now sits at y 32–39 under main’s band, so its mask spans y 26–65; on task-panel-project-1100x720-mac the session row’s age (“1m” against “<1m”) moves the storefront-web chip beside it (x 590–850 y 94–118); on both clients the session rows’ ages (“11m ago” against “12m ago”, “2m” against “3m”) cut each title one letter earlier or later, so the end of the three rows’ titles is masked on shell and session (x 440–506, y 194–212, 248–266, 302–320; seen on the web at 1600 in run 48518483392 and on the Mac at 1100 and 1600 in run 48536619341). Moved for the Mac sidebar opening at the web’s 280 pt and the 64 pt session rows (task 35CVXGwW, parity run 48667881239): the Mac sidebar’s spinners 16 pt right (beside Checkout v2 x 244, beside storefront-web x 252–272 y 298–318); on shell and session the three rows’ title ends at y 198–220, 262–284 and 326–348 (x 440–510) on both clients; on the run card page the Mac’s Working spinner (x 314–341 y 204–224), the session times’ column (x 500–575 y 186–426) and the watch line (x 336–581 y 316–346). Task 35CVXGwW, after parity run 48694873056: the online dots of mac-studio and build-linux in the Settings sidebar's Machines group (x 241, y 758/794 at 1000 tall) follow the seeded runners' heartbeats, so they are masked on every Settings page; the run card's spinner (x 305-341) turns between shots; the web's run card quotes a watch id minted per run (x 504, y 388 at every size); Drive's nearly-full list at 1800 shows the minute it was seeded (08:40/08:41); the traffic lights on Storage and Storage > Trash (every size) are drawn at 25.5 or 29.5 pt from run to run (70 accepted Mac pictures have 29.5, 26 have 25.5). Run 48703366743 added the relative times (“6m ago”/“7m ago”) of following-withdrawn at 1600, cut by the window's bottom edge so the OCR missed them as times. Run 48719296394 added the spinner beside the run panel’s “Running” at 1800 (x 1400, y 98). Run 48756694904 added the Now box’s “Started Dec 2, 8:44 AM” on task-panel-over at 1600 (x 979–1067, y 240–251): the clock time is the seed’s run-to-run minute (8:41 against 8:44), and the line holds other words, so the OCR does not mask it as a time. Task 35D6ZFim (parity run 48933912402 at 4b8b48b7cd): the Workspaces group now sits on the web’s line, 9 pt higher, so the sidebar’s spinner beside storefront-web moved from [252, 298] to x 251–264 y 293–306 and its rectangle to [248, 290, 20, 20]; following-attention-1600x1000-mac: the Updated row of the second Needs attention card, which the Mac draws only 7 pt tall (y 566, “Last change 1m ago · checked just now”), too little of it for ocr.swift to read as a time. Moved and added by task 35D6ZFkX on parity run 48997600042: main 2d3981a50c took the Wiki group out of both sidebars, so the project’s pulsing dot (web) and spinner (Mac) beside Checkout v2 sit 85 pt higher (the web’s dot at y 452–461, the Mac’s row at 448–466); the task panel head’s Running pill spinner, caught at a different frame each run (the Mac’s x 839–850 y 95–104 at 1600×1000, x 540–552 at 1100×720), on task-panel-over, -project and -run-card; following-withdrawn’s line naming the seed’s watch, whose id is new every seed (the Mac’s x 412–534 y 526–537 at 1600×1000, y 545–562 at 1100×720).",
   "accepted": [
     {
       "page": "shell",
