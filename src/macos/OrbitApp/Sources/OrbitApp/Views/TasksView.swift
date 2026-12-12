@@ -1912,8 +1912,9 @@ private struct TaskDetailContent: View {
             if let chip = TaskJudgment.chip(task) { judgmentChip(chip) }
         }
         // In the Mac's panel the title follows its head row as closely as the web's (`.tdp-title`): with the inset
-        // list's own top margin, the 4 over it and the bar's 2 under it put it 7pt under the web's.
-        .listRowInsets(EdgeInsets(top: macPanel ? 0 : 4, leading: 4, bottom: 4, trailing: 4))
+        // list's own top margin, the 4 over it and the bar's 2 under it put it 7pt under the web's. Under the head the
+        // panel's first section (Now, or Done means) keeps the web's distance with 3pt more than the list's 4.
+        .listRowInsets(EdgeInsets(top: macPanel ? 0 : 4, leading: 4, bottom: macPanel ? 7 : 4, trailing: 4))
     }
 
     private func projectLine(_ project: TaskProjectRef) -> some View {
@@ -4175,8 +4176,7 @@ extension TaskDetailContent {
             // The web's 41 pt from Now to its card; the Form row gives 38.
             .padding(.top, 3)
         } header: {
-            // The web's 52 pt from Judged by down to Now; the Form section gives 49.
-            sectionHeader(TaskDetailCopy.nowHeading).padding(.top, 3)
+            sectionHeader(TaskDetailCopy.nowHeading)
         }
     }
 
