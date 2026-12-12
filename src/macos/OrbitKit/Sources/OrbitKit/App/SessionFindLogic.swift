@@ -15,6 +15,9 @@ public enum SessionFindCopy {
     public static let clear = "Clear search"
     public static let emptyHint = "Search messages, tool calls, and thinking across the entire session."
     public static let searchFailed = "Couldn't search this session."
+    /// What a matching message is called on the guest view, where it may be the owner's, another
+    /// guest's or the reader's own (board docs/mocks/guest-session-find, Q2).
+    public static let guestMessageHit = "Message"
 }
 
 /// Pure, UI-free logic for in-session find (`GET /sessions/:id/events/search`), shared between iOS
@@ -28,10 +31,12 @@ public enum SessionFindLogic {
     public static let searchLimit = 200
 
     /// What kind of event matched, for the result row (web parity: `SessionFind.hitLabel`).
-    public static func hitLabel(type: String, toolName: String?) -> String {
+    /// `userLabel` is what a matching message is called: `You` in the owner's console,
+    /// `SessionFindCopy.guestMessageHit` on the guest view.
+    public static func hitLabel(type: String, toolName: String?, userLabel: String = "You") -> String {
         if let toolName, !toolName.isEmpty { return toolName }
         switch type {
-        case "user": return "You"
+        case "user": return userLabel
         case "assistant": return "Reply"
         case "thinking": return "Thinking"
         case "error": return "Error"
@@ -118,6 +123,13 @@ public enum SessionFindLogic {
                 match: false))
         }
         return out
+    }
+
+    /// Whether a jump to `seq` must read one more older page first: the hit is older than the oldest
+    /// event loaded and the server still holds older ones (web parity: `SessionFind.jumpTo`'s loop).
+    public static func needsOlderPage(seq: Int, oldestSeq: Int?, hasMoreOlder: Bool) -> Bool {
+        guard let oldestSeq else { return false }
+        return seq < oldestSeq && hasMoreOlder
     }
 
     /// Wrap-around cursor step matching web `SessionFind.step`: from nothing selected (`nil`),

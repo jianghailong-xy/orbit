@@ -1,6 +1,21 @@
 import SwiftUI
 import OrbitKit
 
+/// What in-session find needs of the conversation it searches: the owner's console (`ConsoleModel`,
+/// `GET /sessions/:id/events/search`) or the guest view (`GuestConversationModel`, the guest door's
+/// search and paging).
+@MainActor
+protocol SessionFindHost: AnyObject {
+    /// The server's hits over the whole session history.
+    func searchEvents(query: String) async throws -> EventSearchResponse
+    /// Page back (or forward) until `seq` is loaded, scroll to it, and return its row id.
+    func jumpToSeq(_ seq: Int) async -> String?
+    /// The oldest seq loaded, for a hit's "older history" tag.
+    var findOldestSeq: Int? { get }
+    /// What a matching message is called in the result list.
+    var findUserHitLabel: String { get }
+}
+
 /// UI state and orchestration for in-session find (`GET /sessions/:id/events/search`), shared by
 /// iOS (Option A: full search/list sheet-like overlay collapsing to a floating top pill bar) and
 /// macOS / iPadOS (floating top-right find bar matching web's `SessionFind.tsx`).
@@ -66,7 +81,7 @@ final class SessionFindState {
 
     /// Debounced server search invoked from `.task(id: state.query)`. SwiftUI cancels the previous
     /// task automatically on every keystroke.
-    func runSearch(using console: ConsoleModel) async {
+    func runSearch(using console: any SessionFindHost) async {
         guard isOpen else { return }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -108,7 +123,7 @@ final class SessionFindState {
         }
     }
 
-    func jump(to index: Int, using console: ConsoleModel, collapseList: Bool) {
+    func jump(to index: Int, using console: any SessionFindHost, collapseList: Bool) {
         guard hits.indices.contains(index) else { return }
         let hit = hits[index]
         cursor = index
@@ -124,7 +139,7 @@ final class SessionFindState {
         }
     }
 
-    func step(_ delta: Int, using console: ConsoleModel, collapseList: Bool) {
+    func step(_ delta: Int, using console: any SessionFindHost, collapseList: Bool) {
         guard let next = SessionFindLogic.stepIndex(current: cursor, delta: delta, count: hits.count) else {
             return
         }
@@ -138,7 +153,7 @@ final class SessionFindState {
 /// - Wide (macOS / iPad): floating top-right card matching web's `SessionFind.tsx`.
 struct SessionFindOverlay: View {
     @Bindable var state: SessionFindState
-    let console: ConsoleModel
+    let console: any SessionFindHost
     /// True on iPhone (`hSize == .compact`), false on macOS and iPad regular width.
     let compact: Bool
     @FocusState private var fieldFocused: Bool
@@ -505,11 +520,11 @@ struct SessionFindOverlay: View {
     private func hitRow(_ hit: EventSearchHit, index: Int, collapseList: Bool) -> some View {
         let isSelected = state.cursor == index
         let isOlder: Bool = {
-            guard let oldest = console.state.oldestSeq else { return false }
+            guard let oldest = console.findOldestSeq else { return false }
             return hit.seq < oldest
         }()
         let isTool = SessionFindLogic.isToolHit(type: hit.type, toolName: hit.toolName)
-        let label = SessionFindLogic.hitLabel(type: hit.type, toolName: hit.toolName)
+        let label = SessionFindLogic.hitLabel(type: hit.type, toolName: hit.toolName, userLabel: console.findUserHitLabel)
         let time = RelativeTime.format(hit.ts)
 
         return Button {

@@ -116,7 +116,7 @@ struct QuestionReply: Equatable, Sendable {
 /// UI-facing state.
 @MainActor
 @Observable
-final class ConsoleModel {
+final class ConsoleModel: SessionFindHost {
     let sessionID: String
     /// The owning agent's id. Seeded at init (always for a draft; when threaded through `focus`
     /// for a live console) and re-adopted from the session payload in `loadContext`; it scopes
@@ -2506,6 +2506,10 @@ final class ConsoleModel {
         guard !sessionID.isEmpty else { return EventSearchResponse(q: query, total: 0, hits: []) }
         return try await api.searchSessionEvents(sessionID: sessionID, q: query, limit: SessionFindLogic.searchLimit)
     }
+
+    /// SessionFindHost: the hit tag's oldest loaded seq, and the owner's own word for their messages.
+    var findOldestSeq: Int? { reducer.state.oldestSeq }
+    var findUserHitLabel: String { "You" }
 
     /// Jump to an event by its durable `seq` (in-session find): pages older (or newer, when detached)
     /// until `seq` sits inside the loaded window, opens any folded row containing it, scrolls to it,

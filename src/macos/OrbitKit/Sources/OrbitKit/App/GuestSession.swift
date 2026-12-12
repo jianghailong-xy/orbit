@@ -413,10 +413,13 @@ public enum GuestTranscriptListRow: Equatable, Sendable, Identifiable {
     public var id: String {
         switch self {
         case .loadOlder: "load-older"
-        case .item(let item): "item:\(item.id)"
+        case .item(let item): Self.itemRowID(item.id)
         case .bottom(let id): "bottom:\(id)"
         }
     }
+
+    /// The row id of the item `itemID`: where the guest view's find scrolls to a hit.
+    public static func itemRowID(_ itemID: String) -> String { "item:\(itemID)" }
 }
 
 public enum GuestTranscriptListLogic {

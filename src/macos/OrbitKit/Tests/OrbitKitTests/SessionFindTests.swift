@@ -127,6 +127,45 @@ final class SessionFindTests: XCTestCase {
         XCTAssertEqual(TranscriptRecordAnchor.itemID(forSeq: 12, in: items), items[2].id)
     }
 
+    func testGuestFindCallsAMessageMessageAndPagesBackOnlyWhileTheHitIsOlder() {
+        XCTAssertEqual(SessionFindLogic.hitLabel(type: "user", toolName: nil,
+                                                 userLabel: SessionFindCopy.guestMessageHit), "Message")
+        XCTAssertEqual(SessionFindLogic.hitLabel(type: "assistant", toolName: nil,
+                                                 userLabel: SessionFindCopy.guestMessageHit), "Reply")
+        XCTAssertEqual(SessionFindLogic.hitLabel(type: "tool_use", toolName: "Bash",
+                                                 userLabel: SessionFindCopy.guestMessageHit), "Bash")
+        XCTAssertTrue(SessionFindLogic.needsOlderPage(seq: 10, oldestSeq: 300, hasMoreOlder: true))
+        XCTAssertFalse(SessionFindLogic.needsOlderPage(seq: 10, oldestSeq: 300, hasMoreOlder: false))
+        XCTAssertFalse(SessionFindLogic.needsOlderPage(seq: 300, oldestSeq: 300, hasMoreOlder: true))
+        XCTAssertFalse(SessionFindLogic.needsOlderPage(seq: 10, oldestSeq: nil, hasMoreOlder: true))
+        // The guest list's row ids are what the find jump scrolls to.
+        let bubble = UserBubble(id: "u1", text: "hi", ts: nil, pending: false, queued: false)
+        XCTAssertEqual(GuestTranscriptListRow.item(.user(bubble)).id, GuestTranscriptListRow.itemRowID("u1"))
+    }
+
+    func testTheGuestViewWiresInTheOwnersFindOverTheGuestDoor() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let guest = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/GuestSessionView.swift"))
+        let bar = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionFindBar.swift"))
+        let api = try String(contentsOf: root.appendingPathComponent("OrbitKit/Sources/OrbitKit/Net/APIClient.swift"))
+
+        XCTAssertTrue(bar.contains("protocol SessionFindHost"), "the find bar searches any host, not only the owner's console")
+        XCTAssertTrue(guest.contains("final class GuestConversationModel: SessionFindHost"), "the guest model is a find host")
+        XCTAssertTrue(guest.contains("SessionFindOverlay(state: findState, console: conversation"),
+                      "the guest view mounts the owner's find overlay")
+        XCTAssertTrue(guest.contains("Button(SessionFindCopy.menuItem, systemImage: \"magnifyingglass\")"),
+                      "the guest view's ⋯ menu offers Find in session")
+        XCTAssertTrue(guest.contains(".keyboardShortcut(\"f\", modifiers: .command)"), "⌘F opens it")
+        XCTAssertTrue(guest.contains("api.searchGuestSessionEvents("), "it searches through the guest door")
+        XCTAssertFalse(guest.contains("api.searchSessionEvents("), "never through the owner's search")
+        XCTAssertTrue(guest.contains("await loadOlder()"), "a jump pages back through the guest door's own paging")
+        XCTAssertTrue(api.contains("\"guest-sessions/\\(sessionID)/events/search\""), "the guest search route")
+    }
+
     func testConsoleViewAndModelWireInSessionFindAcrossPlatforms() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

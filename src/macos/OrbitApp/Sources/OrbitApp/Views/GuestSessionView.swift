@@ -13,7 +13,7 @@ import PhotosUI
 /// the guest's messages: text, images, or both. Web parity: `GuestConversation` in GuestSessionPage.tsx.
 @MainActor
 @Observable
-final class GuestConversationModel {
+final class GuestConversationModel: SessionFindHost {
     enum Phase: Equatable {
         case loading
         case ready
@@ -640,6 +640,37 @@ final class GuestConversationModel {
         return stagedUploadingImages[att.id]
     }
 
+    // MARK: Find in session (SessionFindHost)
+
+    /// The row the find bar last jumped to, with a tick so a second jump to the same row scrolls again.
+    private(set) var findScroll: ConsoleModel.ScrollRequest?
+
+    /// Find through the guest door (`GET /guest-sessions/:id/events/search`): only what the guest's pages show.
+    func searchEvents(query: String) async throws -> EventSearchResponse {
+        try await api.searchGuestSessionEvents(sessionID: sessionID, q: query, limit: SessionFindLogic.searchLimit)
+    }
+
+    /// Page back through the guest door (`loadOlder`) until `seq` is loaded, then scroll to the row that
+    /// shows it. Returns that row's id, which the find bar paints as the current match.
+    func jumpToSeq(_ seq: Int) async -> String? {
+        for _ in 0..<SessionFindLogic.maxLoadPages {
+            // A tap on Load earlier messages may already be reading the next page: wait for it.
+            while loadingOlder { try? await Task.sleep(for: .milliseconds(50)) }
+            let oldest = reducer.state.oldestSeq
+            guard SessionFindLogic.needsOlderPage(seq: seq, oldestSeq: oldest,
+                                                  hasMoreOlder: reducer.state.hasMoreOlder) else { break }
+            await loadOlder()
+            if reducer.state.oldestSeq == oldest { break }
+        }
+        guard let itemID = TranscriptRecordAnchor.itemID(forSeq: seq, in: items) else { return nil }
+        let rowID = GuestTranscriptListRow.itemRowID(itemID)
+        findScroll = ConsoleModel.ScrollRequest(rowID: rowID, tick: (findScroll?.tick ?? 0) + 1)
+        return rowID
+    }
+
+    var findOldestSeq: Int? { reducer.state.oldestSeq }
+    var findUserHitLabel: String { SessionFindCopy.guestMessageHit }
+
     /// A tool card the door clipped, fetched whole when it is opened.
     func fullPayload(_ seq: Int) async -> JSONValue? {
         try? await api.guestEventFull(sessionID, seq: seq).payload
@@ -722,6 +753,11 @@ private struct GuestConversationPage: View {
     @Environment(AppModel.self) private var app
     @Bindable var conversation: GuestConversationModel
     @FocusState private var composerFocused: Bool
+    /// Find in session (board docs/mocks/guest-session-find): the owner's find bar over the guest door.
+    @State private var findState = SessionFindState()
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSize
+    #endif
     private let bottomID = "guest-bottom"
     @Namespace private var composerPreviewNS
     @State private var composerPreviewTarget: ImagePreviewTarget?
@@ -748,15 +784,50 @@ private struct GuestConversationPage: View {
                 head
                 Divider()
                 transcript
-                composer
+                    .overlay(alignment: .top) {
+                        if findState.isOpen {
+                            SessionFindOverlay(state: findState, console: conversation, compact: findIsCompact)
+                        }
+                    }
+                // On a phone the find list takes the screen, as on the owner's console.
+                if !(findIsCompact && findState.isOpen) {
+                    composer
+                }
             }
             // An image dropped anywhere on the conversation is staged for the next message.
             .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in dropImages(providers) }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button(SessionFindCopy.menuItem, systemImage: "magnifyingglass") { findState.open() }
+                    } label: {
+                        Label("More", systemImage: "ellipsis")
+                    }
+                }
+            }
+            .background {
+                // ⌘F opens in-session find on macOS and iPadOS hardware keyboards, as on the owner's console.
+                Button("") { findState.open() }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+            .onChange(of: conversation.sessionID) { _, _ in findState.close() }
             #if os(macOS)
             // The window's title; the phone's bar carries the drawer's button only, the head says it.
             .navigationTitle(SharedWithMe.firstLine(conversation.title))
             #endif
         }
+    }
+
+    /// The phone's find: a full-screen list collapsing to the top pill; elsewhere the floating card.
+    private var findIsCompact: Bool {
+        #if os(iOS)
+        hSize == .compact
+        #else
+        false
+        #endif
     }
 
     // MARK: Head
@@ -888,6 +959,9 @@ private struct GuestConversationPage: View {
                         loadOlderRow
                     case .item(let item):
                         transcriptItemRow(item)
+                            .environment(\.sessionFindHighlight, findState.activeHighlightQuery.map {
+                                SessionFindHighlightContext(query: $0, isCurrentRow: row.id == findState.currentRowID)
+                            })
                     case .bottom(let id):
                         Color.clear.frame(height: 1).id(id)
                             .listRowSeparator(.hidden)
@@ -901,7 +975,16 @@ private struct GuestConversationPage: View {
             // chip, or its failure line with Retry · Send as written · Cancel.
             .environment(\.translationActions, translationActions)
             .onChange(of: conversation.tailRevision, initial: true) { _, _ in
+                // While Find is open the reader is at a match: what the conversation adds does not pull them away.
+                guard !findState.isOpen else { return }
                 DispatchQueue.main.async { proxy.scrollTo(bottomID, anchor: .bottom) }
+            }
+            // A find jump: the guest door has paged back to the hit; bring its row into view.
+            .onChange(of: conversation.findScroll) { _, request in
+                guard let request else { return }
+                DispatchQueue.main.async {
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(request.rowID, anchor: .center) }
+                }
             }
         }
     }
