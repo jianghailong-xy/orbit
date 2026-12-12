@@ -185,6 +185,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'landingCandidateId',
   'sourceTaskIds',
   'catchUpFromId',
+  // The candidate that resubmitted a DECLINED candidate's work (read-derived, never a column).
+  'replacedByCandidateId',
   'policySessionId',
   'verifierSessionId',
   'reusedStepId',
@@ -549,6 +551,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'updatedById',
   // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
   'addedById',
+  // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
+  // `addedById` names one.
+  'sizeSetBy',
   // The signed-in user a Google LINK flow would link to (`oauth_login_flow`, migration 0391).
   'linkUserId',
   'actorId',

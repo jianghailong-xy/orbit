@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 /**
  * "Does this project move" is started and not paused — asserted against real PostgreSQL.
@@ -207,6 +208,7 @@ async function world(db: PrismaClient, label: string): Promise<World> {
       enabled: true,
     },
   });
+  await reconcileMachineFromWorkspace(db, ids.workspaceId);
   return ids;
 }
 
@@ -864,6 +866,7 @@ async function lineWorld(stack: Stack, label: string): Promise<LineWorld> {
       enabled: true, repoUrl: `https://git.invalid/orbit/${label}.git`, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, ids.workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId, ownerId: ids.ownerId, creatorId: ids.ownerId,

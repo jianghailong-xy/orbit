@@ -58,6 +58,7 @@ import { readWikiSystemModel } from '../wiki-worker/wiki-system-model';
 import { appendWikiChatNotes } from './wiki-chat-notes';
 import { WikiDocs } from './wiki-docs';
 import { WikiService } from './wiki.service';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import '../test-support/daemon-routes-over-http';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -219,6 +220,8 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
     `INSERT INTO "workspace" (id, name, owner_id, runner_id, work_dir, repo_url, enable_worktree) VALUES ($1, 'orbit-develop', $2, $3, '/srv/orbit-develop', $4, true)`,
     [workspaceId, ownerId, hpc.runnerId, REPO_URL],
   );
+  // The build's repository operations run in the directory of the workspace's machine on that runner.
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   const pub = (id: string) => uuidToBase62(id);
   const made = await api('POST', '/api/wiki/spaces', ownerToken, { title: `Orbit ${RUN}`, repoUrl: REPO_URL });
   assert.equal(made.status, 201, made.text);

@@ -95,6 +95,45 @@ class InlineLandingCardViewTest {
             ),
         )
 
+    @Test fun sandboxedShellStepsCarryTheSandboxBadgeAndASandboxFailureSaysSo() {
+        val steps = listOf(
+            sampleSteps()[0],
+            sampleSteps()[1].copy(spec = InspectionStepSpec(kind = "SHELL", command = "npm test", sandbox = ShellStepSandboxSpec())),
+            sampleSteps()[1].copy(
+                id = "s4",
+                name = "Integration tests",
+                status = LandingPlanStepStatuses.FAILED,
+                summary = "SANDBOX_PROVISION_FAILED: the sandbox was not running after 25m0s (last PROVISIONING)",
+                spec = InspectionStepSpec(
+                    kind = "SHELL",
+                    command = "npm run test:integration",
+                    sandbox = ShellStepSandboxSpec(image = "ghcr.io/acme/ci-node:22-bookworm", cpu = 2.0),
+                ),
+            ),
+        )
+        val base = sampleCandidate(LandingCandidateStates.FAILED)
+        val candidate = base.copy(failureCode = "STEP_SANDBOX_FAILED", plan = base.plan!!.copy(steps = steps))
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(candidate = candidate, onOpenSession = {}, now = now)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title").assertTextEquals("✕ Landing blocked · Sandbox couldn't run a check")
+        compose.onNodeWithTag("$tag:steps:s1:sandbox").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:steps:s2:sandbox").assertTextEquals("Sandbox")
+        compose.onNodeWithTag("$tag:steps:s4:sandbox").assertTextEquals("Sandbox · ci-node:22-bookworm · 2 CPU")
+        assertEquals("0.5 CPU", LandingCandidateCopy.sandboxCpu(0.5))
+        assertEquals("Landing blocked · CHECK_FAILED", LandingCandidateCopy.blockedTitle("CHECK_FAILED", "Failed"))
+    }
+
     @Test fun inFlightCardShowsFiveStageStripTurn1PlanLiveStepsAndCancel() {
         val opened = mutableListOf<String>()
         var cancelled = false

@@ -115,7 +115,7 @@ internal fun CandidateReceiptCard(
         ) {
             val heading = when {
                 isLanded -> "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, null, candidate.taskCount)}"
-                isFailed -> "✕ ${LandingCandidateCopy.landingBlocked(if (hasFailedAgentStep) "Agent check failed" else candidate.failureCode ?: "Check failed")}"
+                isFailed -> "✕ ${if (candidate.failureCode == "STEP_SANDBOX_FAILED") LandingCandidateCopy.landingBlockedSandbox else LandingCandidateCopy.landingBlocked(if (hasFailedAgentStep) "Agent check failed" else candidate.failureCode ?: "Check failed")}"
                 isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, 0)}"
                 else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
             }

@@ -634,6 +634,15 @@ public enum RunnerPageFormat {
         return CodexAccounts.snapshot(usage, account: account)?.rows ?? []
     }
 
+    /// The one window an open Engines group's account row shows (web `AccountRow`'s QuotaCell): the one
+    /// that stops this login first (`bindingRow`). None for an account signed out, or no reading.
+    public static func accountWindow(_ runner: Runner, engine: String, account: String,
+                                     now: Date = Date()) -> PlanUsageRow? {
+        guard !claudeRegionBlocked(runner, engine: engine) else { return nil }
+        let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
+        return CodexAccounts.snapshot(usage, account: account)?.bindingRow(at: now)
+    }
+
     /// Whether this account's quota was read and its plan carries no quota limit — Kimi only (web's
     /// `kimiNoQuotaLimit`): a windowless kimi snapshot is a plan with nothing to gauge, said as
     /// "No quota limit", never as "No quota reported" (a read that failed or never ran). The read must

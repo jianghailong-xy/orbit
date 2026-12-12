@@ -23,6 +23,39 @@ final class LandingPolicyTests: XCTestCase {
 
     // MARK: 1. Models & Decoding
 
+    func testShellStepSandboxDecodesAndDrivesBadgeCopyAndFailureTitle() throws {
+        let custom = try JSONDecoder().decode(LandingPlanStepSpec.self, from: Data("""
+        {"kind":"SHELL","id":"s1","name":"Integration tests","command":"npm run test:integration",
+         "sandbox":{"image":"ghcr.io/acme/ci-node:22-bookworm","cpu":2}}
+        """.utf8))
+        let sandbox = try XCTUnwrap(custom.sandbox)
+        XCTAssertEqual(sandbox, LandingStepSandbox(image: "ghcr.io/acme/ci-node:22-bookworm", cpu: 2))
+        XCTAssertEqual(InlineLandingCopy.sandboxDetail(sandbox), "ci-node:22-bookworm · 2 CPU")
+        XCTAssertEqual(InlineLandingCopy.sandboxHelp(sandbox),
+                       "Runs in a fresh Orbit sandbox: ghcr.io/acme/ci-node:22-bookworm · 2 CPU")
+
+        let plain = try JSONDecoder().decode(LandingPlanStepSpec.self, from: Data("""
+        {"kind":"SHELL","name":"Unit tests","command":"npm test","sandbox":{}}
+        """.utf8))
+        XCTAssertEqual(plain.sandbox, LandingStepSandbox())
+        XCTAssertNil(InlineLandingCopy.sandboxDetail(LandingStepSandbox()))
+        XCTAssertEqual(InlineLandingCopy.sandboxHelp(LandingStepSandbox()), "Runs in a fresh Orbit sandbox (default image).")
+        XCTAssertEqual(InlineLandingCopy.sandboxDetail(LandingStepSandbox(cpu: 0.5)), "0.5 CPU")
+
+        let host = try JSONDecoder().decode(LandingPlanStepSpec.self, from: Data("""
+        {"kind":"SHELL","name":"Typecheck","command":"npm run typecheck"}
+        """.utf8))
+        XCTAssertNil(host.sandbox)
+
+        XCTAssertEqual(InlineLandingCopy.blockedTitle(agentCheckFailed: false, failureCode: "STEP_SANDBOX_FAILED"),
+                       "Landing blocked · Sandbox couldn't run a check")
+        XCTAssertEqual(InlineLandingCopy.blockedTitle(agentCheckFailed: false, failureCode: "CHECK_FAILED"), "Landing blocked")
+        XCTAssertEqual(InlineLandingCompact.compactTitle(branch: "main", taskCount: 1, state: .failed,
+                                                        agentCheckFailed: false, failureCode: "STEP_SANDBOX_FAILED"),
+                       "Landing blocked · Sandbox couldn't run a check")
+    }
+
+
     func testProjectLandingPolicyDecodesSealedAndLegacyGuardrail() throws {
         let json = """
         {

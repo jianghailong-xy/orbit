@@ -2,24 +2,110 @@
 import SwiftUI
 import OrbitKit
 
-/// The Mac's Worktree changes sheet, drawn as the web's review drawer (`SessionOutputs.tsx` `WorktreeDiffDrawer`):
-/// a rail on the left — Commits / All changes, the branch's commits, the shown files as a folder tree — and on the
-/// right the open commit's head, the file's head (‹ › position, path, +/−, Unified / Split) and its diff with line
-/// numbers, change backgrounds and code colours. The rail's width and the diff's view are remembered, as on the web.
-struct WorktreeReviewSheet: View {
-    let console: ConsoleModel
-    /// Specific commit picked from the expanded worktree bar; nil falls back to the newest commit.
-    var initialCommitSha: String? = nil
-    /// Opened from somewhere that names no commit (the main checkout's changed-files link, or
-    /// "All changes" / "Uncommitted changes" in the expanded bar): the whole branch.
-    var startOnAllChanges = false
+// The Mac's review windows (board docs/mocks/macos-worktree-review-window): a session's Worktree changes and a
+// workspace's Main checkout each open in a window of their own, not a sheet, so the session window stays usable
+// beside them. One window per session (per workspace); opening it again brings it to the front.
 
-    @Environment(\.dismiss) private var dismiss
+/// What the review windows open on. A window is keyed by its session (workspace) id alone, so opening it again
+/// finds the same window; what it should show when it comes forward travels here.
+@MainActor
+@Observable
+final class ReviewWindows {
+    static let shared = ReviewWindows()
+
+    static let worktreeWindowID = "worktree-changes"
+    static let mainCheckoutWindowID = "main-checkout"
+
+    struct WorktreeStart: Equatable {
+        /// The commit picked in the bar's commit list; nil opens on All changes or the newest commit.
+        var commitSha: String?
+        var allChanges: Bool
+        /// A new value each time the window is asked for, so asking again for the same commit still selects it.
+        var nonce = UUID()
+    }
+
+    struct MainCheckoutOpener {
+        let model: MainCheckoutModel
+        /// The session it was opened from: Ask the agent writes into its composer. Nil from a workspace's settings.
+        let console: ConsoleModel?
+    }
+
+    private(set) var worktreeStarts: [String: WorktreeStart] = [:]
+    /// Read by `MainCheckoutWindow`; a window restored at launch, with no opener, files its own here.
+    var mainCheckoutOpeners: [String: MainCheckoutOpener] = [:]
+
+    func openWorktree(_ openWindow: OpenWindowAction, sessionID: String, commitSha: String?, allChanges: Bool) {
+        worktreeStarts[sessionID] = WorktreeStart(commitSha: commitSha, allChanges: allChanges)
+        openWindow(id: Self.worktreeWindowID, value: sessionID)
+    }
+
+    func openMainCheckout(_ openWindow: OpenWindowAction, workspaceID: String, model: MainCheckoutModel,
+                          console: ConsoleModel?) {
+        mainCheckoutOpeners[workspaceID] = MainCheckoutOpener(model: model, console: console)
+        openWindow(id: Self.mainCheckoutWindowID, value: workspaceID)
+    }
+}
+
+// MARK: - Worktree changes window
+
+/// A session's Worktree changes window. It reads through that session's console, whichever session the main
+/// window has open, and keeps the detail fresh itself while it is open.
+struct WorktreeChangesWindow: View {
+    @Environment(AppModel.self) private var app
+    let sessionID: String
+    @State private var console: ConsoleModel?
+
+    var body: some View {
+        Group {
+            if let console {
+                WorktreeReviewView(console: console)
+            } else {
+                Text(app.signedIn ? "Loading…" : "Sign in to Orbit to see these changes.")
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("Worktree changes")
+            }
+        }
+        .frame(minWidth: WorktreeDiff.sheetMinimum.width, minHeight: WorktreeDiff.sheetMinimum.height)
+        .task(id: app.signedIn) {
+            guard app.signedIn, console == nil else { return }
+            console = app.consoleRegistry?.model(for: sessionID)
+        }
+    }
+}
+
+/// A workspace's Main checkout window: the review the sheet showed, with the model of whoever opened it.
+struct MainCheckoutWindow: View {
+    @Environment(AppModel.self) private var app
+    let workspaceID: String
+
+    var body: some View {
+        Group {
+            if let opener = ReviewWindows.shared.mainCheckoutOpeners[workspaceID] {
+                MainCheckoutReviewSheet(model: opener.model, workspaceID: workspaceID, console: opener.console)
+            } else {
+                Text(app.signedIn ? "Loading…" : "Sign in to Orbit to see this checkout.")
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle(MainCheckoutCopy.label)
+            }
+        }
+        .task(id: app.signedIn) {
+            // Restored at launch, nobody opened it: read the checkout with a model of its own.
+            guard app.signedIn, ReviewWindows.shared.mainCheckoutOpeners[workspaceID] == nil,
+                  let model = app.makeMainCheckoutModel() else { return }
+            ReviewWindows.shared.mainCheckoutOpeners[workspaceID] = .init(model: model, console: nil)
+        }
+    }
+}
+
+/// The three columns (board ①): All changes and the branch's commits, then the picked one's files as a folder
+/// outline, then the file's diff. Previous / Next File and Unified / Split are in the toolbar and the View menu.
+struct WorktreeReviewView: View {
+    @Environment(AppModel.self) private var app
+    let console: ConsoleModel
+
     @AppStorage("wt-diff-mode") private var modeRaw = WorktreeDiff.Mode.default.rawValue
-    /// 0 is the default width; a drag stores the new one, a double-click on the handle clears it.
-    @AppStorage("wt-diff-list-width") private var storedListWidth: Double = 0
-    @State private var dragFrom: CGFloat?
-    @State private var dragWidth: CGFloat?
     /// The commit shown; nil is All changes.
     @State private var openCommit: String?
     @State private var openPath: String?
@@ -27,12 +113,10 @@ struct WorktreeReviewSheet: View {
     /// Folder rows opened or shut by hand, by path; the rest follow `Folder.binaryOnly`.
     @State private var shut: [String: Bool] = [:]
 
-    static let listWidthDefault: CGFloat = 248
-    static let listWidthMin: CGFloat = 160
-    static let paneMin: CGFloat = 320
-
-    /// Where the size the sheet was last dragged to is kept (the web keeps its drawer's width the same way).
-    static let sizeKey = "wt-diff-sheet-size"
+    private enum Pick: Hashable {
+        case all
+        case commit(String)
+    }
 
     var body: some View {
         let detail = console.worktree.detail
@@ -49,32 +133,39 @@ struct WorktreeReviewSheet: View {
         let tree = WorktreeDiff.tree(shown)
         let order = WorktreeDiff.treeOrder(tree).map(\.path)
         let active = shown.first { $0.path == openPath }
+        let nav = WorktreeDiff.navigation(order: order, active: active?.path)
+        let branch = branch(detail)
+        let start = ReviewWindows.shared.worktreeStarts[console.sessionID]
 
-        VStack(spacing: 0) {
-            header(detail)
-            Divider()
-            GeometryReader { geo in
-                HStack(spacing: 0) {
-                    rail(commits: commits, commit: commit, files: files, tree: tree, active: active?.path)
-                        .frame(width: listWidth(in: geo.size.width))
-                    resizer(total: geo.size.width)
-                    pane(commit: commit, commits: commits, file: active, order: order,
-                         worktreeDirty: detail?.worktreeDirty == true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+        NavigationSplitView {
+            changesColumn(commits: commits, files: files, branch: branch)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 380)
+        } content: {
+            filesColumn(tree: tree, count: shown.count)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 270, max: 440)
+        } detail: {
+            if detail != nil, branch == nil, files.isEmpty {
+                placeholder("This session's worktree is no longer available.")
+            } else {
+                pane(commit: commit, commits: commits, file: active, nav: nav,
+                     worktreeDirty: detail?.worktreeDirty == true)
             }
         }
-        .frame(minWidth: WorktreeDiff.sheetMinimum.width, maxWidth: .infinity,
-               minHeight: WorktreeDiff.sheetMinimum.height, maxHeight: .infinity)
-        .background(SheetWindowSizing(
-            remembered: UserDefaults.standard.string(forKey: Self.sizeKey).map { NSSizeFromString($0) },
-            minimum: WorktreeDiff.sheetMinimum
-        ) { size in
-            UserDefaults.standard.set(NSStringFromSize(size), forKey: Self.sizeKey)
-        })
-        .background(OrbitTokens.Palette.bgBase)
+        .navigationTitle("Worktree changes — \(app.session(id: console.sessionID)?.title ?? "Untitled")")
+        .navigationSubtitle(branch ?? "")
+        .toolbar { toolbar(nav: nav, showsMode: active.map { !Self.isBinary($0) } ?? false) }
+        .focusedSceneValue(\.worktreeReview, WorktreeReviewCommands(
+            previous: nav.previous.map { path in { openPath = path } },
+            next: nav.next.map { path in { openPath = path } },
+            mode: mode,
+            setMode: { modeRaw = $0.rawValue }))
         .onAppear { openFirst(commits: commits, files: files) }
         .onChange(of: commits.map(\.sha)) { _, _ in openFirst(commits: commits, files: files) }
+        .onChange(of: start?.nonce) { _, _ in
+            // Asked for again from the bar: show what was picked there.
+            opened = false
+            openFirst(commits: commits, files: files)
+        }
         .onChange(of: order) { _, order in
             // The list moved under the shown file (a heartbeat, a commit): show the first file again.
             if let openPath, !order.contains(openPath) { self.openPath = order.first }
@@ -84,8 +175,11 @@ struct WorktreeReviewSheet: View {
             guard let path else { return }
             for folder in WorktreeDiff.folders(toReveal: path, in: tree) { shut[folder] = false }
         }
-        // Re-run when a heartbeat changes the file summary while this sheet stays open. The model's
-        // generation fence cancels stale polling and lets the newest file set own the refresh.
+        // This window keeps the detail fresh itself: the console's own poll runs only while the main window shows
+        // this session.
+        .task { await console.worktree.startPolling() }
+        // Re-run when a heartbeat changes the file summary while the window stays open. The model's generation
+        // fence cancels stale polling and lets the newest file set own the refresh.
         .task(id: files) { await console.worktree.loadDiff() }
     }
 
@@ -94,9 +188,10 @@ struct WorktreeReviewSheet: View {
     private func openFirst(commits: [BranchCommit], files: [SessionChangedFile]) {
         guard !opened, console.worktree.detail != nil else { return }
         opened = true
-        if startOnAllChanges {
+        let start = ReviewWindows.shared.worktreeStarts[console.sessionID]
+        if start?.allChanges == true {
             openAll(files)
-        } else if let sha = initialCommitSha, let picked = commits.first(where: { $0.sha == sha }) {
+        } else if let sha = start?.commitSha, let picked = commits.first(where: { $0.sha == sha }) {
             open(commit: picked)
         } else if let first = commits.first {
             open(commit: first)
@@ -115,120 +210,118 @@ struct WorktreeReviewSheet: View {
         openPath = WorktreeDiff.firstViewableFile(files)
     }
 
-    // MARK: header
-
-    /// The web drawer's header: the title and branch, then the close × at the far end. No bottom bar.
-    private func header(_ detail: SessionDetail?) -> some View {
-        HStack(spacing: 10) {
-            Text("Worktree changes").font(.headline)
-            if let branch = branch(detail) {
-                BranchLabelView(branch: branch).font(.orbitMono).foregroundStyle(OrbitTokens.Palette.text3)
-            }
-            Spacer(minLength: 0)
-            CloseButton { dismiss() }
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 12)
-        .padding(.vertical, 14)
-    }
-
     private func branch(_ detail: SessionDetail?) -> String? {
         detail?.projectMembership?.role == .coordinator
             ? (detail?.projectIntegrationRef ?? detail?.branch)
             : detail?.branch
     }
 
-    // MARK: rail
+    private var mode: WorktreeDiff.Mode { WorktreeDiff.Mode(rawValue: modeRaw) ?? .default }
 
-    private func listWidth(in total: CGFloat) -> CGFloat {
-        let stored = CGFloat(storedListWidth)
-        let wanted: CGFloat = dragWidth ?? (stored >= Self.listWidthMin ? stored : Self.listWidthDefault)
-        return min(max(Self.listWidthMin, wanted), max(Self.listWidthMin, total - Self.paneMin))
-    }
+    private static func isBinary(_ file: SessionChangedFile) -> Bool { file.additions < 0 || file.deletions < 0 }
 
-    /// The line between the rail and the diff: drag it to widen the rail, double-click to reset.
-    private func resizer(total: CGFloat) -> some View {
-        Rectangle()
-            .fill(OrbitTokens.Palette.borderSubtle)
-            .frame(width: 1)
-            .padding(.horizontal, 3)
-            .contentShape(Rectangle())
-            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { value in
-                    let from = dragFrom ?? listWidth(in: total)
-                    dragFrom = from
-                    dragWidth = min(max(Self.listWidthMin, from + value.translation.width), total - Self.paneMin)
-                }
-                .onEnded { _ in
-                    if let dragWidth { storedListWidth = Double(dragWidth.rounded()) }
-                    dragFrom = nil
-                    dragWidth = nil
-                })
-            .onTapGesture(count: 2) { storedListWidth = 0 }
-            .help("Drag to resize · double-click to reset")
-            .padding(.horizontal, -3)
-    }
+    // MARK: columns
 
-    private func rail(commits: [BranchCommit], commit: BranchCommit?, files: [SessionChangedFile],
-                      tree: [WorktreeDiff.TreeNode], active: String?) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                if !commits.isEmpty {
-                    MacSegmented(options: [.init(value: true, label: tabTitle(commits.count)),
-                                           .init(value: false, label: "All changes \(files.count)")],
-                                 selection: commit != nil, equalWidths: true) { commitsTab in
-                        if commitsTab { open(commit: commits[0]) } else { openAll(files) }
-                    }
-                    .padding(.bottom, 6)
+    /// All changes, then the branch's commits, newest first. The branch name sits at the foot: select it to copy.
+    private func changesColumn(commits: [BranchCommit], files: [SessionChangedFile], branch: String?) -> some View {
+        let pick = Binding<Pick?>(
+            get: { openCommit.map(Pick.commit) ?? .all },
+            set: { picked in
+                switch picked {
+                case .commit(let sha): if let c = commits.first(where: { $0.sha == sha }) { open(commit: c) }
+                case .all: openAll(files)
+                case nil: break
                 }
-                if let commit {
-                    VStack(spacing: 0) {
-                        ForEach(commits) { c in
-                            ReviewRailRow(active: c.sha == commit.sha) { open(commit: c) } label: {
-                                BranchCommitRow(commit: c)
-                            }
-                        }
-                    }
-                    .padding(.bottom, 6)
-                    Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1).padding(.bottom, 6)
+            })
+        return List(selection: pick) {
+            Section("Changes") {
+                HStack {
+                    Label("All changes", systemImage: "square.stack")
+                    Spacer(minLength: 4)
+                    Text("\(files.count)").foregroundStyle(.secondary).monospacedDigit()
                 }
-                treeRows(tree, depth: 0, active: active)
+                .tag(Pick.all)
             }
-            .padding(8)
+            if !commits.isEmpty {
+                Section(commits.count >= WorktreeBarLogic.commitsMax
+                        ? "Commits \(WorktreeBarLogic.commitsMax)+" : "Commits") {
+                    ForEach(commits) { c in
+                        BranchCommitRow(commit: c).tag(Pick.commit(c.sha))
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let branch {
+                VStack(spacing: 0) {
+                    Divider()
+                    BranchLabelView(branch: branch)
+                        .font(.orbitMono).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .contextMenu {
+                            Button("Copy Branch Name") { PlatformPasteboard.copyString(branch) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                }
+            }
         }
     }
 
-    private func tabTitle(_ n: Int) -> String {
-        n >= WorktreeBarLogic.commitsMax ? "Commits \(WorktreeBarLogic.commitsMax)+" : "Commits \(n)"
+    /// The picked change's files as a folder outline; a folder of binaries alone starts shut.
+    private func filesColumn(tree: [WorktreeDiff.TreeNode], count: Int) -> some View {
+        List(selection: $openPath) {
+            Section(count == 1 ? "1 file" : "\(count) files") {
+                treeRows(tree)
+            }
+        }
     }
 
     private func isShut(_ folder: WorktreeDiff.Folder) -> Bool { shut[folder.path] ?? folder.binaryOnly }
 
-    private func treeRows(_ nodes: [WorktreeDiff.TreeNode], depth: Int, active: String?) -> AnyView {
+    private func treeRows(_ nodes: [WorktreeDiff.TreeNode]) -> AnyView {
         AnyView(ForEach(nodes) { node in
             switch node {
             case .folder(let folder):
-                ReviewRailRow(active: false) { shut[folder.path] = !isShut(folder) } label: {
-                    FolderRowLabel(folder: folder, open: !isShut(folder))
-                        .padding(.leading, CGFloat(depth) * 16)
+                DisclosureGroup(isExpanded: Binding(get: { !isShut(folder) }, set: { shut[folder.path] = !$0 })) {
+                    treeRows(folder.children)
+                } label: {
+                    FolderRowLabel(folder: folder).help(folder.path)
                 }
-                .help(folder.path)
-                if !isShut(folder) { treeRows(folder.children, depth: depth + 1, active: active) }
             case .file(let file):
-                ReviewRailRow(active: file.path == active) { openPath = file.path } label: {
-                    TreeFileRowLabel(file: file).padding(.leading, CGFloat(depth) * 16)
-                }
-                .help("View diff · \(file.path)")
+                TreeFileRowLabel(file: file).help(file.path).tag(file.path)
             }
         })
+    }
+
+    // MARK: toolbar
+
+    @ToolbarContentBuilder
+    private func toolbar(nav: WorktreeDiff.Navigation, showsMode: Bool) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            ControlGroup {
+                Button { if let p = nav.previous { openPath = p } } label: { Label("Previous File", systemImage: "chevron.up") }
+                    .disabled(nav.previous == nil)
+                    .help("Previous File (⌥⌘↑)")
+                Button { if let p = nav.next { openPath = p } } label: { Label("Next File", systemImage: "chevron.down") }
+                    .disabled(nav.next == nil)
+                    .help("Next File (⌥⌘↓)")
+            }
+            Picker("View", selection: Binding(get: { mode }, set: { modeRaw = $0.rawValue })) {
+                ForEach(WorktreeDiff.Mode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .disabled(!showsMode)
+            .help("Unified (⌥⌘1) or Split (⌥⌘2)")
+        }
     }
 
     // MARK: pane
 
     @ViewBuilder
-    private func pane(commit: BranchCommit?, commits: [BranchCommit], file: SessionChangedFile?, order: [String],
-                      worktreeDirty: Bool) -> some View {
+    private func pane(commit: BranchCommit?, commits: [BranchCommit], file: SessionChangedFile?,
+                      nav: WorktreeDiff.Navigation, worktreeDirty: Bool) -> some View {
         VStack(spacing: 0) {
             if let commit {
                 ReviewCommitHead(commit: commit, mixed: file.map {
@@ -237,9 +330,8 @@ struct WorktreeReviewSheet: View {
                 Divider()
             }
             if let file {
-                let nav = WorktreeDiff.navigation(order: order, active: file.path)
-                let binary = file.additions < 0 || file.deletions < 0
-                paneHead(file, nav: nav, binary: binary)
+                let binary = Self.isBinary(file)
+                paneHead(file, position: nav.position, binary: binary)
                 Divider()
                 if binary {
                     WorktreeFilePreview(worktree: console.worktree, file: file).id(file.path)
@@ -250,18 +342,11 @@ struct WorktreeReviewSheet: View {
                 placeholder("Select a file to view its diff")
             }
         }
+        .background(OrbitTokens.Palette.bgBase)
     }
 
-    private func paneHead(_ file: SessionChangedFile, nav: WorktreeDiff.Navigation, binary: Bool) -> some View {
+    private func paneHead(_ file: SessionChangedFile, position: String, binary: Bool) -> some View {
         HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                NavArrow(symbol: "‹", help: "Previous file", target: nav.previous) { openPath = $0 }
-                Text(nav.position)
-                    .font(.orbitBadge).monospacedDigit()
-                    .foregroundStyle(OrbitTokens.Palette.text4)
-                    .frame(minWidth: 40)
-                NavArrow(symbol: "›", help: "Next file", target: nav.next) { openPath = $0 }
-            }
             Text(file.path)
                 .font(.orbitCodeBlock)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -274,15 +359,16 @@ struct WorktreeReviewSheet: View {
                     Text("−\(file.deletions)").foregroundStyle(ReviewColors.error)
                 }
                 .font(.orbitCodeBlock)
-                MacSegmented(options: WorktreeDiff.Mode.allCases.map { .init(value: $0, label: $0.label) },
-                             selection: mode) { modeRaw = $0.rawValue }
+            }
+            if !position.isEmpty {
+                Text(position.replacingOccurrences(of: "/", with: " of "))
+                    .font(.orbitBadge).monospacedDigit()
+                    .foregroundStyle(OrbitTokens.Palette.text4)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
     }
-
-    private var mode: WorktreeDiff.Mode { WorktreeDiff.Mode(rawValue: modeRaw) ?? .default }
 
     @ViewBuilder
     private func diffBody(_ file: SessionChangedFile) -> some View {
@@ -306,68 +392,47 @@ struct WorktreeReviewSheet: View {
     }
 }
 
-// MARK: - window
+// MARK: - View menu
 
-/// A SwiftUI sheet's window is not resizable on its own: this makes it so, opens it at the size
-/// `WorktreeDiff.sheetSize` gives inside the window it is attached to, holds it above `minimum`, and hands back the
-/// size each time a drag of its edge ends.
-private struct SheetWindowSizing: NSViewRepresentable {
-    let remembered: CGSize?
-    let minimum: CGSize
-    let remember: (CGSize) -> Void
+/// What the View menu's Previous / Next File and Unified / Split act on: the Worktree changes window in front.
+struct WorktreeReviewCommands {
+    var previous: (() -> Void)?
+    var next: (() -> Void)?
+    var mode: WorktreeDiff.Mode
+    var setMode: (WorktreeDiff.Mode) -> Void
+}
 
-    func makeNSView(context: Context) -> NSView { SizingView(remembered: remembered, minimum: minimum, remember: remember) }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+private struct WorktreeReviewCommandsKey: FocusedValueKey {
+    typealias Value = WorktreeReviewCommands
+}
 
-    final class SizingView: NSView {
-        private let remembered: CGSize?
-        private let minimum: CGSize
-        private let remember: (CGSize) -> Void
-        private var sized = false
-        private var observers: [NSObjectProtocol] = []
+extension FocusedValues {
+    var worktreeReview: WorktreeReviewCommands? {
+        get { self[WorktreeReviewCommandsKey.self] }
+        set { self[WorktreeReviewCommandsKey.self] = newValue }
+    }
+}
 
-        init(remembered: CGSize?, minimum: CGSize, remember: @escaping (CGSize) -> Void) {
-            self.remembered = remembered
-            self.minimum = minimum
-            self.remember = remember
-            super.init(frame: .zero)
-        }
+/// The View menu's file and diff-view commands, enabled while a Worktree changes window is in front.
+struct WorktreeReviewMenuCommands: Commands {
+    @FocusedValue(\.worktreeReview) private var review
 
-        required init?(coder: NSCoder) { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            observers.forEach { NotificationCenter.default.removeObserver($0) }
-            observers = []
-            guard let window else { return }
-            window.styleMask.insert(.resizable)
-            if !sized {
-                sized = true
-                // SwiftUI sizes the sheet's window itself once it has laid out (at the minimum width) and only then
-                // attaches it to its parent, so this waits for that pass instead of being undone by it.
-                let (remembered, minimum) = (remembered, minimum)
-                DispatchQueue.main.async { [weak window] in
-                    guard let window else { return }
-                    let room = (window.sheetParent ?? NSApp.mainWindow)?.contentLayoutRect.size
-                    window.contentMinSize = minimum
-                    window.setContentSize(WorktreeDiff.sheetSize(room: room, remembered: remembered))
-                }
-            }
-            let (minimum, remember) = (minimum, remember)
-            let center = NotificationCenter.default
-            // SwiftUI resets the window's minimum as it lays out, so it is set again as each drag of an edge starts.
-            observers.append(center.addObserver(forName: NSWindow.willStartLiveResizeNotification,
-                                                object: window, queue: .main) { [weak window] _ in
-                window?.contentMinSize = minimum
-            })
-            observers.append(center.addObserver(forName: NSWindow.didEndLiveResizeNotification,
-                                                object: window, queue: .main) { [weak window] _ in
-                if let size = window?.contentView?.frame.size { remember(size) }
-            })
-        }
-
-        deinit {
-            observers.forEach { NotificationCenter.default.removeObserver($0) }
+    var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            Divider()
+            Button("Previous File") { review?.previous?() }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(review?.previous == nil)
+            Button("Next File") { review?.next?() }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(review?.next == nil)
+            Divider()
+            Button("Unified Diff") { review?.setMode(.unified) }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+                .disabled(review == nil)
+            Button("Split Diff") { review?.setMode(.split) }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+                .disabled(review == nil)
         }
     }
 }
@@ -399,40 +464,13 @@ private enum ReviewColors {
     }
 }
 
-// MARK: - rail rows
-
-/// A rail row: hover and the shown one tinted, as the web's `.session-file-btn` and `.wt-commit-row`.
-private struct ReviewRailRow<Label: View>: View {
-    let active: Bool
-    let action: () -> Void
-    @ViewBuilder let label: () -> Label
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            label()
-                .padding(.horizontal, 6).padding(.vertical, 3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private var fill: Color {
-        active ? OrbitTokens.Palette.brandTint : (hovering ? OrbitTokens.Palette.bgHover : .clear)
-    }
-}
+// MARK: - list rows
 
 private struct FolderRowLabel: View {
     let folder: WorktreeDiff.Folder
-    let open: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(open ? "▾" : "▸").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3).frame(width: 10)
             Text(folder.name + "/").lineLimit(1).truncationMode(.middle).foregroundStyle(OrbitTokens.Palette.text2)
             Spacer(minLength: 4)
             Text("\(folder.fileCount)").foregroundStyle(OrbitTokens.Palette.text4)
@@ -476,53 +514,6 @@ private struct TreeFileRowLabel: View {
         case "R": return OrbitTokens.Palette.brand
         default: return OrbitTokens.Palette.warningSolid
         }
-    }
-}
-
-/// The drawer's close × (`.orbit-overlay-close`): 24 points, quiet until hovered; Esc presses it.
-private struct CloseButton: View {
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.orbitSubtext.weight(.medium))
-                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
-                .frame(width: 24, height: 24)
-                .background(hovering ? OrbitTokens.Palette.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.cancelAction)
-        .onHover { hovering = $0 }
-        .help("Close")
-        .accessibilityLabel("Close")
-    }
-}
-
-private struct NavArrow: View {
-    let symbol: String
-    let help: String
-    let target: String?
-    let go: (String) -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button { if let target { go(target) } } label: {
-            Text(symbol).font(.orbitGlyph)
-                .foregroundStyle(hovering && target != nil ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
-                .frame(width: 22, height: 22)
-                .background(hovering && target != nil ? OrbitTokens.Palette.bgHover : .clear,
-                            in: RoundedRectangle(cornerRadius: 5))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(target == nil)
-        .opacity(target == nil ? 0.3 : 1)
-        .onHover { hovering = $0 }
-        .help(help)
-        .accessibilityLabel(help)
     }
 }
 

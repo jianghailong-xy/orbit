@@ -3,12 +3,14 @@ import {
   MANAGED_RUNNER_CONTRACT_VERSION,
   MANAGED_RUNNER_UNAVAILABLE,
   type ManagedRunnerReason,
+  type ManagedRunnerResize,
   type ManagedRunnerStatus,
   type ManagedRunnerUpdate,
 } from '@orbit/shared';
 
 import { managedRunnerAccountDisabledReason, managedRunnerNotEligibleReason } from './managed-runner-eligibility';
 import { managedRunnerDisabledReason } from './managed-runner-gate';
+import { MANAGED_RUNNER_UNSCHEDULABLE, pendingResize, sizeText, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { managedFirstSessionProvider, type ManagedEngine, type ManagedSupplyRunner } from './managed-runner-supply';
 import { runnerLastBeatAt, type RunnerBeats } from '../runners/runner-presence';
 
@@ -39,6 +41,11 @@ export interface ManagedRunnerStatusInput {
    *  owner's Update Now of a busy runner interrupts its turns rather than waiting for idle. Absent: unknown, and nothing
    *  is said. */
   stopsInstances?: boolean;
+  /** The size the mapping's backend builds a runner at when it has none of its own (`standardSize`). Absent: unknown,
+   *  and no resize is said. */
+  standardSize?: ManagedRunnerSizeAmounts;
+  /** The sessions with a turn running on the runner now, counted only while a resize waits for them. Absent: 0. */
+  runningSessions?: number;
 }
 
 export function managedRunnerUnavailableReason(): ManagedRunnerReason {
@@ -55,6 +62,18 @@ function storedReason(value: unknown): ManagedRunnerReason | null {
   const { code, message, retryable } = value as Record<string, unknown>;
   if (typeof code !== 'string' || typeof message !== 'string') return null;
   return { code, message, retryable: retryable === true };
+}
+
+/**
+ * The notice of a runner waiting for room, or null: refused by the environment's budget (WAITING_CAPACITY), or its
+ * instance made and no machine with room for its size (STARTING with MANAGED_RUNNER_UNSCHEDULABLE, the way a sandbox's
+ * unschedulable Pod queues it). The owner's status reads both as WAITING_CAPACITY, and the administrator's size answer
+ * carries the same sentence (managed-runner-size-admin.controller.ts).
+ */
+export function managedRunnerRoomWait(mapping: Pick<ManagedRunner, 'managementState' | 'lastError'>): ManagedRunnerReason | null {
+  const reason = storedReason(mapping.lastError);
+  if (mapping.managementState === 'WAITING_CAPACITY') return reason;
+  return mapping.managementState === 'STARTING' && reason?.code === MANAGED_RUNNER_UNSCHEDULABLE ? reason : null;
 }
 
 /** The build a managed runner image's runner reports as its version (deploy/managed-runner/image/Dockerfile): `managed-<sha>`
@@ -130,6 +149,27 @@ function managedRunnerUpdate(mapping: ManagedRunner, version: string | null | un
 }
 
 /**
+ * `resize`: the mapping's running instance was built at another size than the one it has now (managed-runner-size.ts
+ * `pendingResize`), and the manager recreates it at the new one once it is idle (ManagedRunnerManager.resizeWhenIdle).
+ * READY and wanted running, it is `waiting` for its work — the sessions with a turn running on it, when there are any;
+ * DRAINING as a roll, it is `restarting`. Nothing otherwise: an asleep runner, or one on its way up, is built at its
+ * size when it starts.
+ */
+export function managedRunnerResize(mapping: ManagedRunner, standard: ManagedRunnerSizeAmounts, runningSessions: number): ManagedRunnerResize | undefined {
+  const waiting = mapping.managementState === 'READY' && mapping.desiredState === 'RUNNING';
+  const restarting = mapping.managementState === 'DRAINING' && mapping.imageRollTo !== null;
+  if (!waiting && !restarting) return undefined;
+  const size = pendingResize(standard, mapping);
+  if (!size) return undefined;
+  const at = `Restarting at ${sizeText(size)}`;
+  if (restarting) return { size, phase: 'restarting', runningSessions: 0, message: `${at}.` };
+  const message = runningSessions === 0 ? `${at} once its work is done.`
+    : runningSessions === 1 ? `${at} after 1 running session finishes.`
+    : `${at} after ${runningSessions} running sessions finish.`;
+  return { size, phase: 'waiting', runningSessions, message };
+}
+
+/**
  * The owner's status, derived from what is stored. Pure: reading it allocates nothing and writes
  * nothing, which is what lets the capability and status reads be side-effect free.
  */
@@ -170,11 +210,13 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
   const beat = runnerLastBeatAt(runner);
   const fresh = !!beat && now.getTime() - beat.getTime() <= input.heartbeatFreshMs;
   const update = disabled ? undefined : managedRunnerUpdate(mapping, runner?.version, input.stopsInstances);
+  const resize = disabled || !input.standardSize ? undefined : managedRunnerResize(mapping, input.standardSize, input.runningSessions ?? 0);
   return {
     contractVersion: MANAGED_RUNNER_CONTRACT_VERSION,
     enabled,
     revision: mapping.revision,
-    managementState: mapping.managementState,
+    // An instance no machine has room for is waiting for capacity, as one the budget refused is.
+    managementState: !disabled && managedRunnerRoomWait(mapping) ? 'WAITING_CAPACITY' : mapping.managementState,
     desiredState: mapping.desiredState,
     runnerId: mapping.runnerId,
     // Always null since 0930: a managed runner has no default workspace. Kept for clients that still read it.
@@ -197,6 +239,7 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
       input.firstSessionTrial,
     ),
     ...(update ? { update } : {}),
+    ...(resize ? { resize } : {}),
     actions: {
       ...actions,
       canRetry: operable && mapping.managementState === 'FAILED' && reason?.retryable === true,

@@ -257,8 +257,8 @@ public enum AccountSandboxes {
         }.map(\.element)
     }
 
-    /// Running and pending rows (board 05 / SandboxesPage.tsx): running or on their way (a queued one is included
-    /// only if it already has a share this month, as a queued wake does), running first, then largest share.
+    /// Running and pending rows (board 05 / SandboxesPage.tsx): running or on their way, queued ones included,
+    /// running first, then largest share.
     public struct ActiveRow: Identifiable, Equatable, Sendable {
         public let row: AccountSandbox
         public let coreHours: Double
@@ -268,7 +268,7 @@ public enum AccountSandboxes {
     public static func activeRows(_ rows: [AccountSandbox], currentMonth: SandboxMonthUsage?) -> [ActiveRow] {
         let shareOf = Dictionary(uniqueKeysWithValues: (currentMonth?.sandboxes ?? []).map { ($0.sandboxId, $0.coreHours) })
         return rows
-            .filter { groupRank($0.state) == 0 && ($0.state != "QUEUED" || shareOf[$0.id] != nil) }
+            .filter { groupRank($0.state) == 0 }
             .map { ActiveRow(row: $0, coreHours: shareOf[$0.id] ?? 0) }
             .sorted { a, b in
                 let am = meteredStates.contains(a.row.state) ? 1 : 0

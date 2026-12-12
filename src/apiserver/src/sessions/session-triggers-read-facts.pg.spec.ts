@@ -22,6 +22,7 @@
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/sessions/session-triggers-read-facts.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -174,6 +175,7 @@ test('the session triggers and functions read the facts and answer as before (16
     },
   });
   await db.workspace.create({ data: { id: w.workspaceId, ownerId: w.ownerId, runnerId: w.runnerId, name: 't6', enabled: true } });
+  await reconcileMachineFromWorkspace(db, w.workspaceId);
   const project = await db.project.create({ data: { ownerId: w.ownerId, title: 't6 project' } });
   const codebase = await db.projectCodebase.create({
     data: {
@@ -341,6 +343,13 @@ test('the session triggers and functions read the facts and answer as before (16
     assert.equal(Object.keys(after).length, ENGINES.length * SETTINGS.length * MOVES.length);
   });
 
+  // Since migration 2277 the free-space probe a runner reports lives on the workspace's machine row, and the
+  // bump that a queued session's disk floor crossing makes is open_list_bump_workspace_machine's, which reads the
+  // turn state the way 1641's open_list_bump_owner did (session_held_turn_state(s) = 'QUEUED'); a workspace's own
+  // work_dir_free_bytes no longer bumps anything. So the probe is written where it now lives, and the case holds
+  // it to the answers open_list_bump_owner gave before 1641 on the stored word (status = 'PENDING', never started):
+  // the run with 1641's earlier definitions installed no longer reaches the probe, so it alone cannot be the
+  // reference.
   await t.test('(4) open_list_bump_owner: the same workspace probes bump the workspace scope', async () => {
     const STARTS: Array<{ name: string; cols: Record<string, string> }> = [
       { name: 'queued, never started', cols: held('PENDING', { started_at: 'NULL' }) },
@@ -354,7 +363,7 @@ test('the session triggers and functions read the facts and answer as before (16
       { name: 'free space moves above the floor', from: 500, to: 400 },
     ];
     const cases = STARTS.flatMap((start) => PROBES.map((probe) => ({
-      name: `${start.name} / ${probe.name}`, start, probe, workspaceId: randomUUID(), sessionId: randomUUID(),
+      name: `${start.name} / ${probe.name}`, start, probe, workspaceId: randomUUID(), machineId: randomUUID(), sessionId: randomUUID(),
     })));
     const { before, after } = await beforeAndAfter(async () => {
       const seen: Record<string, number> = {};
@@ -362,20 +371,25 @@ test('the session triggers and functions read the facts and answer as before (16
         await sql.query(`INSERT INTO "workspace" ("id", "owner_id", "runner_id", "name", "work_dir_free_bytes")
                          VALUES ($1::uuid, $2::uuid, $3::uuid, 'probe', $4::bigint * 1048576)`,
         [c.workspaceId, w.ownerId, w.runnerId, c.probe.from]);
+        await sql.query(`INSERT INTO "workspace_machine" ("id", "workspace_id", "runner_id", "owner_id", "work_dir", "work_dir_free_bytes")
+                         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, '/probe', $5::bigint * 1048576)`,
+        [c.machineId, c.workspaceId, w.runnerId, w.ownerId, c.probe.from]);
         await insertSession({ ...c.start.cols, workspace_id: lit(c.workspaceId) }, c.sessionId);
         const epoch = async () => Number((await sql.query(`
           SELECT COALESCE(sum(e.epoch), 0) AS n FROM open_list_epoch e
            WHERE e.owner_id = $1::uuid AND starts_with(e.source, open_list_scope_key('workspace', $2::uuid, true))`,
         [w.ownerId, c.workspaceId])).rows[0].n);
         const was = await epoch();
-        await sql.query(`UPDATE "workspace" SET "work_dir_free_bytes" = $2::bigint * 1048576 WHERE "id" = $1::uuid`,
-          [c.workspaceId, c.probe.to]);
+        await sql.query(`UPDATE "workspace_machine" SET "work_dir_free_bytes" = $2::bigint * 1048576 WHERE "id" = $1::uuid`,
+          [c.machineId, c.probe.to]);
         seen[c.name] = (await epoch()) - was;
       }
       return seen;
     });
     assert.deepEqual(after, before);
-    assert.equal(after['queued, never started / free space falls below the floor'], 1);
+    // Only a queued, never-started session crossing its runner's floor bumps, either way across it.
+    assert.deepEqual(after, Object.fromEntries(cases.map((c) => [c.name,
+      c.start.name === 'queued, never started' && c.probe.name !== 'free space moves above the floor' ? 1 : 0])));
   });
 
   await t.test('(5) session_listed_at_on_settle moves listed_at on the same writes, but for a failed import over C1', async () => {

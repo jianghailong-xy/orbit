@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -88,6 +89,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }): Promise
     },
   });
   await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'olv-workspace', enabled: true } });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   for (const [id, status] of [[sessionId, RunStatus.RUNNING], [otherId, RunStatus.SUCCEEDED]] as const) {
     await db.session.create({
       data: {
@@ -412,7 +414,10 @@ test('every counter source has its table triggers', { skip }, async (t) => {
       FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%open_list_epoch%'`;
   const actual = new Set(rows.map(({ tbl, def }) => {
     const table = tbl.replace(/^public\./, '');
-    const source = /open_list_bump_(?:owner|via_project|via_session|watch)\('([^']+)'\)/.exec(def)?.[1];
+    // Migration 2277's two argument-less functions bump the workspace source: workspace's update trigger and
+    // the triggers on a workspace's machine rows.
+    const source = /open_list_bump_(?:owner|via_project|via_session|watch)\('([^']+)'\)/.exec(def)?.[1]
+      ?? (/open_list_bump_workspace_(?:update|machine)\(\)/.test(def) ? 'workspace' : undefined);
     return `${table}:${source ?? (table === 'session' ? 'session' : '?')}`;
   }));
   const expected = new Set([
@@ -450,6 +455,7 @@ test('every counter source has its table triggers', { skip }, async (t) => {
     'task_owner_decision:owner_decision',
     'watch:watch',
     'workspace:workspace',
+    'workspace_machine:workspace',
   ]);
   assert.deepEqual([...actual].sort(), [...expected].sort());
 });
@@ -602,6 +608,7 @@ test('two transactions taking the session and turn keys of two workspaces in opp
   const f = await fixture(t);
   const otherWorkspace = randomUUID();
   await f.db.workspace.create({ data: { id: otherWorkspace, ownerId: f.ownerId, runnerId: f.runnerId, name: 'olv-other', enabled: true } });
+  await reconcileMachineFromWorkspace(f.db, otherWorkspace);
   await f.db.session.update({ where: { id: f.otherId }, data: { workspaceId: otherWorkspace } });
   const turnOf = async (sessionId: string) => (await f.db.conversationTurn.create({
     data: { sessionId, seq: 1, clientTurnId: `olv-${randomUUID()}`, kind: 'message', content: 'x', status: 'PENDING' },

@@ -12,6 +12,7 @@ import {
   type ProjectLandingPolicyDto,
   type ProjectLandingsResponse,
   type ProjectListActiveCandidate,
+  type ProjectOpenItemRow,
   type SubmitLandingCandidateResponse,
   type UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
@@ -187,6 +188,61 @@ export const INLINE_LANDING_COPY = {
   },
 } as const;
 
+/**
+ * The landing card's words for a NEEDS_OWNER review and a decline (board
+ * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Web only for now (Q5):
+ * kept apart from `INLINE_LANDING_COPY`, whose every literal `landingPolicy.parity.test.ts` locks across
+ * OrbitKit and Android, until iPhone/Mac and Android port these states with their own boards.
+ */
+export const OWNER_REVIEW_LANDING_COPY = {
+  COORDINATOR_SORTING: 'Coordinator is sorting out one check',
+  COORDINATOR_HANDLING: 'Coordinator handling',
+  WHY_IT_STOPPED: 'Why it stopped:',
+  COORDINATOR: 'Coordinator',
+  COORDINATOR_WORKING: "Reading the reviewer's report · will fix the plan or ask you one question",
+  OPEN_CONVERSATION: 'Open conversation',
+  NOTHING_TO_DO_YET: 'Nothing for you to do yet',
+  DECIDE_MYSELF: 'Decide myself',
+  NEEDS_A_DECISION: 'Needs a decision',
+  WAITS_FOR_CHECK_ABOVE: 'Waits for the check above',
+  SHELL_CHECKS_PASSED: (count: number): string => `${count} shell ${count === 1 ? 'check' : 'checks'} passed`,
+  SHOW: 'Show',
+  HIDE: 'Hide',
+  REVIEWER_PLAN_AND_SIGN_OFF: "Reviewer's plan and sign-off",
+  ONE_QUESTION_BEFORE_LANDING: (branch: string = DEFAULT_MAIN_BRANCH): string => `One question before landing into ${branch}`,
+  NEEDS_YOU: 'Needs you',
+  COORDINATOR_ASKS: 'Coordinator asks',
+  RECOMMENDED: 'Recommended',
+  APPLIES_TO_TREE: (sha7: string): string => `Applies to tree ${sha7} only`,
+  ANSWER: 'Answer',
+  YOUR_ANSWER_STAGE: 'Your answer',
+  YOUR_DECISION_STAGE: 'Your decision',
+  REVIEW_YOURSELF: 'Review this landing yourself',
+  UNTRUSTED_LEAD: 'The diff tried to steer the reviewer.',
+  UNTRUSTED_TAIL: "Agents don't handle this one; only you decide.",
+  DECLINE_ELLIPSIS: 'Decline…',
+  DECLINE_TITLE: 'Decline this landing?',
+  DECLINE_LEAD: (branch: string = DEFAULT_MAIN_BRANCH): string => `Nothing is pushed to ${branch}. The coordinator is told your reason.`,
+  DECLINE_NEEDS_CHANGES: 'Needs changes',
+  DECLINE_NEEDS_CHANGES_HINT: 'The coordinator revises it and submits a new landing.',
+  DECLINE_DO_NOT_LAND: "Don't land this work",
+  DECLINE_DO_NOT_LAND_HINT: "The coordinator stops and won't resubmit.",
+  DECLINE_NOTE: 'Add a note (optional)',
+  DECLINE: 'Decline',
+  YOU_DECLINED: 'You declined this landing',
+  DECLINED: 'Declined',
+  COORDINATOR_STOPPED: 'Coordinator stopped.',
+  COORDINATOR_STOPPED_TAIL: "It won't resubmit this work.",
+  COORDINATOR_REVISING: 'Coordinator is revising',
+  COORDINATOR_REVISING_TAIL: 'the plan after your “Needs changes”.',
+  NEW_LANDING: 'New landing',
+  COORDINATOR_NOTIFIED: 'Coordinator notified.',
+  COORDINATOR_NOTIFIED_TAIL: 'It has your reason and decides what to do next.',
+  SHOW_CHECKS: 'Show checks',
+  HIDE_CHECKS: 'Hide checks',
+  TREE_NOTHING_PUSHED: (sha7: string, branch: string = DEFAULT_MAIN_BRANCH): string => `tree ${sha7} · nothing pushed to ${branch}`,
+} as const;
+
 // ── Pure helpers ──────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -338,12 +394,82 @@ export function shortSha(sha: string | null | undefined): string | null {
   return trimmed.length >= 7 ? trimmed.slice(0, 7) : trimmed || null;
 }
 
-export type StagePillState = 'done' | 'active' | 'pending' | 'failed' | 'awaiting';
+/** `decision` is the amber ◆ of a step or stage that needs a person's judgment, never a failure;
+ *  `decision-urgent` is the red one of untrusted content the owner has to review themselves (frame E). */
+export type StagePillState = 'done' | 'active' | 'pending' | 'failed' | 'awaiting' | 'decision' | 'decision-urgent';
 
 export interface CandidateStagePill {
   key: 'prepare' | 'plan' | 'verify' | 'judge' | 'land';
   label: string;
   state: StagePillState;
+}
+
+/**
+ * Who an `AWAITING_OWNER` candidate is in front of, as the card draws it (board
+ * `docs/mocks/landing-card-needs-owner`, "Who handles what"):
+ *
+ *   * `coordinator` (C) — the server's `reviewHolder` is COORDINATOR and it has asked nothing yet;
+ *   * `question` (D) — the coordinator holds it and a question bound to it (`landingApproval`) is open;
+ *   * `untrusted` (E) — the owner holds it because the gate saw untrusted content (`PROMPT_INJECTION`);
+ *   * `owner-review` — the owner holds a NEEDS_OWNER verdict for any other reason (the coordinator's
+ *     hold ran out, or the gate named no reason): E's doors without its red banner;
+ *   * null — anything else, including a PASS that waits on the owner's approval as before.
+ */
+export type OwnerReviewMode = 'coordinator' | 'question' | 'untrusted' | 'owner-review';
+
+export function ownerReviewMode(
+  candidate: ProjectLandingCandidateDto,
+  boundQuestion: ProjectOpenItemRow | null,
+): OwnerReviewMode | null {
+  if (candidate.state !== 'AWAITING_OWNER') return null;
+  if (candidate.reviewHolder === 'COORDINATOR') return boundQuestion ? 'question' : 'coordinator';
+  if (candidate.needsOwnerReason === 'PROMPT_INJECTION') return 'untrusted';
+  if (candidate.gateVerdict === 'NEEDS_OWNER') return 'owner-review';
+  return null;
+}
+
+/** The open coordinator question bound to this candidate (`landingApproval.candidateId`), if any. */
+export function boundLandingQuestion(
+  rows: readonly ProjectOpenItemRow[] | null | undefined,
+  candidateId: string,
+): ProjectOpenItemRow | null {
+  return (rows ?? []).find((row) =>
+    row.kind === 'COORDINATOR_QUESTION'
+    && row.question != null
+    && row.landingApproval?.candidateId === candidateId) ?? null;
+}
+
+/** A step that stopped for a person's judgment rather than failing: drawn amber, never red. */
+export function stepNeedsDecision(step: Pick<ProjectLandingPlanStepDto, 'status'>): boolean {
+  return step.status === 'NEEDS_OWNER' || step.status === 'INCONCLUSIVE';
+}
+
+/** A step that never ran because one before it stopped: "Waits for the check above". */
+export function stepWaitsUpstream(step: Pick<ProjectLandingPlanStepDto, 'status'>): boolean {
+  return step.status === 'SKIPPED_UPSTREAM_FAIL';
+}
+
+/**
+ * The stage strip of a NEEDS_OWNER candidate in one of the owner-review modes: Judge is the amber ◆
+ * that stopped it, and the last stage says what it waits on — nothing yet (C), your answer (D), or
+ * your decision (E, red for untrusted content).
+ */
+export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mode: OwnerReviewMode): CandidateStagePill[] {
+  const pills = candidateStagePills(candidate);
+  return pills.map((pill) => {
+    if (pill.key === 'judge') return { ...pill, label: INLINE_LANDING_COPY.STAGES.JUDGE, state: 'decision' };
+    if (pill.key !== 'land') return pill;
+    switch (mode) {
+      case 'coordinator':
+        return { ...pill, label: INLINE_LANDING_COPY.STAGES.LAND, state: 'pending' };
+      case 'question':
+        return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_ANSWER_STAGE, state: 'decision' };
+      case 'untrusted':
+        return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_DECISION_STAGE, state: 'decision-urgent' };
+      case 'owner-review':
+        return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_DECISION_STAGE, state: 'decision' };
+    }
+  });
 }
 
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */

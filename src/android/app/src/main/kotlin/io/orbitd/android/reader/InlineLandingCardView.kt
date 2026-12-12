@@ -14,9 +14,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -385,7 +389,7 @@ internal fun InlineLandingCandidateCard(
             ) {
                 val heading = when {
                     isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
-                    isFailed -> "✕ ${LandingCandidateCopy.landingBlocked(candidate.failureCode ?: LandingCandidateCopy.statePill(candidate.state))}"
+                    isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
                     else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
                 }
                 Text(
@@ -685,13 +689,23 @@ internal fun CandidateStepRow(
             color = badgeInk,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                step.name,
-                Modifier.testTag("$tag:name"),
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    step.name,
+                    Modifier.testTag("$tag:name"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sandbox = step.spec?.sandbox
+                if (step.isShell && sandbox != null) {
+                    SandboxBadge(sandbox, Modifier.align(Alignment.CenterVertically).testTag("$tag:sandbox"))
+                }
+            }
             val sub = when {
                 step.isQuiet -> LandingCandidateCopy.quietFor(((step.quietSeconds ?: 900) / 60).coerceAtLeast(1))
                 !step.summary.isNullOrBlank() -> step.summary
@@ -732,6 +746,31 @@ internal fun CandidateStepRow(
             }
         }
     }
+}
+
+/** The teal Sandbox badge on a SHELL step that runs in its own Orbit sandbox (§6.4.1); text only, like the other chips. */
+@Composable
+private fun SandboxBadge(sandbox: ShellStepSandboxSpec, modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val ink = if (dark) Color(0xFF67E8F9) else Color(0xFF0E7490)
+    val fill = if (dark) Color(0xFF22D3EE).copy(alpha = 0.18f) else Color(0xFF0891B2).copy(alpha = 0.13f)
+    val detail = LandingCandidateCopy.sandboxDetail(sandbox)
+    Text(
+        buildAnnotatedString {
+            append(LandingCandidateCopy.badgeSandbox)
+            if (detail != null) {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)) { append(" · $detail") }
+            }
+        },
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(fill)
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = ink,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable

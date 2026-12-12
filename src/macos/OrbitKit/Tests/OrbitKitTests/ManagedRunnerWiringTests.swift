@@ -242,7 +242,8 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("Text(managedRow.label)"))
         let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
         XCTAssertTrue(icon.contains("managed.asleep ? \"moon.zzz.fill\""))
-        XCTAssertTrue(icon.contains(".accessibilityLabel(managed?.label ?? (offline ? \"Runner offline\" : QueuedDiskLow.title))"))
+        // Asleep still speaks before offline; the disk hold and (724736648f) the waiting clock follow.
+        XCTAssertTrue(icon.contains(".accessibilityLabel(managed?.label ?? (offline ? \"Runner offline\" : diskHeld ? QueuedDiskLow.title : waitingHint))"))
         // Board docs/mocks/workspace-machine-icon, B: a workspace on Orbit Cloud wears its cloud, every other the folder.
         XCTAssertTrue(icon.contains("Image(systemName: cloud ? \"cloud\" : \"folder\")"))
         XCTAssertTrue(row.contains("cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId)"))

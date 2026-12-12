@@ -153,6 +153,13 @@ data class ProjectLandingPolicy(
     val effectiveGuardrailCount: Int get() = hardGuardrails.size + (if (legacyMergeCheckGuardrail != null) 1 else 0)
 }
 
+/** Where a sandboxed SHELL step runs (§6.4.1): no image means the default image, no cpu the default size. */
+@Serializable
+data class ShellStepSandboxSpec(
+    val image: String? = null,
+    val cpu: Double? = null,
+)
+
 /** Specification of one step inside `ProjectLandingPlanStep.spec` (§6.4). */
 @Serializable
 data class InspectionStepSpec(
@@ -168,6 +175,8 @@ data class InspectionStepSpec(
     val expectedEvidence: String? = null,
     val why: String = "",
     val fromHardGuardrail: Boolean = false,
+    /** Present when the step runs in its own Orbit sandbox rather than on the runner host. */
+    val sandbox: ShellStepSandboxSpec? = null,
 )
 
 @Serializable
@@ -594,6 +603,15 @@ object LandingCandidateCopy {
     fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
     fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
     fun landingBlocked(reason: String) = "Landing blocked · $reason"
+    /** A failed candidate's title: a sandbox that never ran its step says so instead of the bare code. */
+    fun blockedTitle(failureCode: String?, fallback: String) =
+        if (failureCode == "STEP_SANDBOX_FAILED") landingBlockedSandbox else landingBlocked(failureCode ?: fallback)
+    /** "2 CPU", "0.5 CPU" — the way web prints a step sandbox's cpu. */
+    fun sandboxCpu(cpu: Double) = if (cpu % 1.0 == 0.0) "${cpu.toLong()} CPU" else "$cpu CPU"
+    /** The Sandbox badge's detail: a custom image's last path segment and a set cpu; null for the defaults. */
+    fun sandboxDetail(sandbox: ShellStepSandboxSpec): String? =
+        listOfNotNull(sandbox.image?.substringAfterLast('/'), sandbox.cpu?.let { sandboxCpu(it) })
+            .joinToString(" · ").ifEmpty { null }
     fun autoRoutedToTaskSession(title: String) = "Auto-routed to task session “$title”: Fixing on its own branch with the failing evidence attached. Orbit will re-verify once it commits."
     fun screenshotsCount(count: Int) = "$count ${if (count == 1) "screenshot" else "screenshots"}"
     fun catchUpBanner(attempt: Int, branch: String) =

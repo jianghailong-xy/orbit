@@ -102,12 +102,16 @@ struct MainView: View {
             // card), beside one white rounded panel holding the section's list and detail (`MacPagePanel`, which keeps
             // the page mounted under a task opened over it).
             //
-            // When collapsed, the left drawer glides smoothly to 0pt while `MacPagePanel` stays an invariant
-            // 8pt-framed, 12pt-rounded card (gliding only its leading margin 0 -> 8pt). When open (or peeking),
-            // `[◧]` sits at the sidebar's top-right edge beside `[🔍]`; when collapsed and not peeking, `[◧]`
-            // anchors beside the traffic lights (or at x=20pt in fullscreen) on the universal center_y = 30pt horizon.
+            // When collapsed, the left drawer glides to the web's icon rail (`CollapsedSidebarRail`, board
+            // docs/mocks/macos-collapsed-rail Ⓐ): 80pt while the traffic lights show, so they sit on canvas above the
+            // rail, and the web's 56pt in fullscreen. Settings has no rail on the web: there the drawer glides to 0pt
+            // while `MacPagePanel` stays an invariant 8pt-framed, 12pt-rounded card (gliding only its leading margin
+            // 0 -> 8pt), and `[◧]` anchors beside the traffic lights (or at x=20pt in fullscreen) on the universal
+            // center_y = 30pt horizon unless the drawer is peeking.
             let sidebarOpen = columnVisibility == .all
-            let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0
+            let railShown = !sidebarOpen && !inSettings
+            let railWidth = MacChromeLayout.railWidth(fullScreen: macWindowFullScreen)
+            let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : railShown ? railWidth : 0
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     ZStack(alignment: .topLeading) {
@@ -119,6 +123,9 @@ struct MainView: View {
                                                         range: OrbitTokens.Sidebar.minWidth...OrbitTokens.Sidebar.maxWidth)
                                 }
                                 .transition(.opacity)
+                        } else if railShown {
+                            CollapsedSidebarRail(width: railWidth, onToggleSidebar: toggleMacSidebar)
+                                .transition(.opacity)
                         }
                     }
                     .frame(width: sidebarContainerWidth, alignment: .leading)
@@ -126,14 +133,14 @@ struct MainView: View {
 
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
                                  taskSidebarRoomy: $macTaskSidebarRoomy,
-                                 sidebarVisible: sidebarOpen,
+                                 sidebarVisible: sidebarOpen || railShown,
                                  sidebarAnimating: macSidebarAnimating || macWindowFullScreenTransition)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .ignoresSafeArea(.container, edges: .top)
 
-                if !sidebarOpen {
+                if !sidebarOpen && !railShown {
                     // Hovering the leading edge below the 52pt chrome band peeks the collapsed drawer
                     // as a floating overlay without pushing the workspace.
                     Color.clear
@@ -168,7 +175,7 @@ struct MainView: View {
                 // when expanded or peeking, `[◧]` lives at the sidebar's top-right edge beside `[🔍]`.
                 // Windowed: x = 78..106pt beside the traffic lights (center_y = 30pt).
                 // Fullscreen (no traffic lights): x = 20..48pt at the leading edge (center_y = 30pt).
-                if !sidebarOpen && !macSidebarPeek {
+                if !sidebarOpen && !railShown && !macSidebarPeek {
                     SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
                         .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen))
                         .padding(.top, MacChromeLayout.toggleTopY)
@@ -185,7 +192,7 @@ struct MainView: View {
             }
             .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
             .environment(\.macWindowFullScreen, macWindowFullScreen)
-            .environment(\.macSidebarCollapsed, !sidebarOpen)
+            .environment(\.macSidebarCollapsed, !sidebarOpen && !railShown)
             .onChange(of: model.selectedSection) { old, now in
                 // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
                 let was = old == .settings || old == .runners
@@ -939,6 +946,14 @@ enum MacChromeLayout {
     /// `< folderName  Open ⌄  ⋯` has comfortable room beside `● ● ●  [◧]` without truncating.
     /// Not needed in fullscreen, where no traffic lights exist and collapsed leading clearance is only 48pt.
     static let collapsedAgentsListExtraWidth: CGFloat = 64
+    /// Width of the collapsed icon rail while the traffic lights show (x 14…66pt): wide enough that they sit on canvas
+    /// 14pt clear of the panel, the middle light over the rail's icon column (board macos-collapsed-rail Ⓐ). In
+    /// fullscreen there are no lights and the rail is the web's 56pt (`.app-nav.collapsed`).
+    static let railWidthWindowed: CGFloat = 80
+
+    static func railWidth(fullScreen: Bool) -> CGFloat {
+        fullScreen ? OrbitTokens.Sidebar.collapsedWidth : railWidthWindowed
+    }
 
     static func toggleLeading(fullScreen: Bool) -> CGFloat {
         fullScreen ? toggleLeadingFullScreen : toggleLeadingWindowed
@@ -1091,7 +1106,8 @@ private struct MacSidebarCollapsedKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// True while the macOS left sidebar is collapsed to 0pt while `MacPagePanel` remains an 8pt rounded card.
+    /// True while the macOS left sidebar is collapsed to 0pt (Settings; elsewhere the icon rail replaces it) while
+    /// `MacPagePanel` remains an 8pt rounded card.
     /// Leftmost column headers use this (paired with `macWindowFullScreen`) to slide Row 1 clear of the stationary
     /// `[◧]` toggle (and `● ● ●` when windowed) on the unified `center_y = 30pt` horizon with 0pt vertical shift.
     var macSidebarCollapsed: Bool {

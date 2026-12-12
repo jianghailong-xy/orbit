@@ -6162,6 +6162,33 @@ export interface ProjectLandingCandidateDto {
   policyRetryCount: number;
   gateVerdict: import('./enums').GateVerdict | null;
   gateSummary: string | null;
+  /**
+   * Who holds an `AWAITING_OWNER` candidate now (2287): `COORDINATOR` while the project's coordinator
+   * works on a NEEDS_OWNER verdict first, `OWNER` when it waits on the owner's approval card; null in
+   * every other state.
+   */
+  reviewHolder?: 'COORDINATOR' | 'OWNER' | null;
+  /**
+   * The reason kind the Policy Gate recorded with a `NEEDS_OWNER` verdict (2287): `PROMPT_INJECTION`
+   * when untrusted content tried to steer the gate (the owner reviews it; the coordinator never
+   * handles it), `OWNER_JUDGMENT` for a decision the coordinator may work on first. Null for every
+   * other verdict, for a NEEDS_OWNER that named no kind, and from a server that predates it.
+   */
+  needsOwnerReason?: 'PROMPT_INJECTION' | 'OWNER_JUDGMENT' | null;
+  /** The owner's decline reason as recorded with the decline (2293): trimmed, null when none was given or not DECLINED. */
+  declineReason?: string | null;
+  /**
+   * What the owner's decline means for the work (2293): `DO_NOT_LAND` (the coordinator stops) or
+   * `NEEDS_CHANGES` (it may revise and resubmit; also what "Not now", no kind or an unknown kind is
+   * recorded as). Null on a candidate that is not DECLINED, and on one declined before 2293.
+   */
+  declineReasonKind?: LandingDeclineReasonKind | null;
+  /**
+   * On a DECLINED candidate: the newest candidate submitted after it for the same project and target
+   * (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the coordinator's resubmission of
+   * that work. Derived at read time. Null when there is none, and in every state but DECLINED.
+   */
+  replacedByCandidateId?: string | null;
   pullRequestId: string | null;
   pullRequest?: import('./pull-request-landing').LandingPullRequestView | null;
   landedSha: string | null;
@@ -6183,7 +6210,16 @@ export interface ApproveLandingCandidateBody {
 /** Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3). */
 export interface DeclineOrCancelLandingCandidateBody {
   reason?: string;
+  /**
+   * Decline only: what the owner's decline means for the work. `DO_NOT_LAND` tells the coordinator not
+   * to submit this work again; `NEEDS_CHANGES` (the default, and what any other value reads as) lets
+   * it revise and resubmit. Never inferred from `reason`.
+   */
+  reasonKind?: LandingDeclineReasonKind;
 }
+
+/** What an owner's decline of a landing candidate means for the work (see `DeclineOrCancelLandingCandidateBody`). */
+export type LandingDeclineReasonKind = 'DO_NOT_LAND' | 'NEEDS_CHANGES';
 
 /** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
 export interface ProjectLandingsResponse {

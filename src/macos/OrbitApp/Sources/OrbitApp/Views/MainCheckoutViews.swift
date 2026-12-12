@@ -230,6 +230,9 @@ struct MainCheckoutResultRow: View {
     /// This line's own place in the transcript, to tell whether a later set_identity answered it.
     var item: MainCheckoutNoticeItem? = nil
     @State private var showingDiff = false
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     /// The form shows until a set_identity written after this line saved an identity.
     private func asksIdentity(_ ctx: MainCheckoutContext) -> Bool {
@@ -270,7 +273,9 @@ struct MainCheckoutResultRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
         .sheet(isPresented: $showingDiff) { DiffSheet(console: console, startOnAllChanges: true) }
+        #endif
     }
 
     private func attributed(_ line: MainCheckoutCopy.ResultLine) -> AttributedString {
@@ -292,7 +297,11 @@ struct MainCheckoutResultRow: View {
         let paths = result.paths ?? []
         switch action {
         case .viewChanges:
+            #if os(macOS)
+            ReviewWindows.shared.openWorktree(openWindow, sessionID: console.sessionID, commitSha: nil, allChanges: true)
+            #else
             showingDiff = true
+            #endif
         case .push:
             guard let workspaceID else { return }
             Task { await model.push(workspaceID: workspaceID); app.refreshMainCheckoutSoon() }
@@ -412,16 +421,19 @@ struct MainCheckoutReviewSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(MainCheckoutCopy.label)
                 #if os(iOS)
+                .navigationTitle(MainCheckoutCopy.label)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
                             .accessibilityLabel("Close")
                     }
                 }
+                #else
+                // A window of its own on the Mac (`MainCheckoutWindow`): it closes like any window.
+                .navigationTitle(windowTitle)
+                #endif
         }
         #if os(macOS)
         .frame(minWidth: 760, idealWidth: 900, minHeight: 520, idealHeight: 620)
@@ -429,19 +441,18 @@ struct MainCheckoutReviewSheet: View {
         .task(id: workspaceID) { if model.read == nil { await model.load(workspaceID: workspaceID) } }
     }
 
+    #if os(macOS)
+    private var windowTitle: String {
+        guard let name = app.agents?.agent(workspaceID)?.name, !name.isEmpty else { return MainCheckoutCopy.label }
+        return "\(MainCheckoutCopy.label) — \(name)"
+    }
+    #endif
+
     @ViewBuilder
     private var content: some View {
         if let read = model.read {
             VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    header(read.snapshot)
-                    #if os(macOS)
-                    // A Mac sheet draws no toolbar ✕: a visible Close, which Esc presses too.
-                    Button("Close") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
-                        .padding(.trailing, 14)
-                    #endif
-                }
+                header(read.snapshot)
                 Divider()
                 // The ways out sit with the files they act on: under the list, never under the diff.
                 let actions = read.actionsSupported && !read.snapshot.files.isEmpty
@@ -586,8 +597,8 @@ struct MainCheckoutReviewSheet: View {
     /// past-the-cap line with the rows. Otherwise a long unfolded list scrolls inside the group.
     private func notPushedGroup(_ group: MainCheckoutNotPushed, fillsSheet: Bool = false) -> some View {
         let rows = VStack(spacing: 0) {
+            // One flat row per commit (ListRowShapeTests): the divider above every row but the first is an overlay.
             ForEach(Array(group.shown.enumerated()), id: \.element.id) { index, commit in
-                if index > 0 { Divider().padding(.leading, 32) }
                 NavigationLink {
                     MainCheckoutCommitView(model: model, workspaceID: workspaceID, commit: commit,
                                            onDone: { dismiss() })
@@ -595,6 +606,7 @@ struct MainCheckoutReviewSheet: View {
                     notPushedRow(commit)
                 }
                 .buttonStyle(.plain)
+                .overlay(alignment: .top) { Divider().padding(.leading, 32).opacity(index > 0 ? 1 : 0) }
             }
             if group.hidden > 0 {
                 if !group.shown.isEmpty { Divider().padding(.leading, 32) }
@@ -970,6 +982,9 @@ struct WorktreeIsolationSwitch: View {
     @State private var dialog: WorktreeIsolationDialog?
     @State private var asking = false
     @State private var reviewing: MainCheckoutModel?
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     var body: some View {
         Toggle(isOn: Binding(get: { on }, set: { request($0) })) {
@@ -1033,7 +1048,12 @@ struct WorktreeIsolationSwitch: View {
 
     private func review() {
         guard let model = app.makeMainCheckoutModel() else { return }
+        #if os(macOS)
+        Task { await model.load(workspaceID: workspace.id) }
+        ReviewWindows.shared.openMainCheckout(openWindow, workspaceID: workspace.id, model: model, console: nil)
+        #else
         reviewing = model
         model.openReview(workspaceID: workspace.id)
+        #endif
     }
 }

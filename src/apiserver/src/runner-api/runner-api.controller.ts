@@ -3170,9 +3170,10 @@ export class RunnerApiController {
     // pressure, and that has to be the floor the owner set here, not a second number. A managed
     // runner's floor is the owner's too when set; otherwise its storage answer's default. A managed runner's
     // max-concurrent is at most what its memory allows (managed-runners/managed-runner-concurrency.ts), whatever the
-    // row says: a row stored before the ceiling, or above it, is not what its daemon runs. Only while the switch is on,
-    // as for its storage.
-    const memoryCeiling = managedSleepOn ? managedConcurrencyCeiling(this.managedRuntime) : null;
+    // row says: a row stored before the ceiling, or above it, is not what its daemon runs. Its own memory: the size its
+    // mapping holds, read with the sleep state above, or the profile's, and never more than the size its running instance
+    // was built at, which a raised size reaches only when the instance is recreated. Only while the switch is on, as for its storage.
+    const memoryCeiling = managedSleepOn ? managedConcurrencyCeiling(this.managedRuntime, managedBeat.size ?? null) : null;
     const managedCeiling = managedBeat.concurrencyCap === undefined
       ? memoryCeiling?.ceiling
       : Math.min(managedBeat.concurrencyCap, memoryCeiling?.ceiling ?? Infinity);

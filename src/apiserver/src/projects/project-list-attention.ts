@@ -1,4 +1,5 @@
 import { Prisma, type ProjectStatus } from '@prisma/client';
+import { OWNER_HELD_CANDIDATE_SQL } from './landing-owner-review';
 import {
   COORDINATOR_LEAD_KINDS,
   type CoordinatorLeadKind,
@@ -275,6 +276,7 @@ async function readOpenItems(
              FROM project_landing_candidate plc
             WHERE plc.project_id = item.project_id
               AND plc.state = 'AWAITING_OWNER'
+              AND ${OWNER_HELD_CANDIDATE_SQL}
          )
        )
      GROUP BY item.project_id, item.kind, item.assignee, item.assignee_reason
@@ -291,5 +293,7 @@ async function readOpenItems(
       FROM project_landing_candidate plc
       JOIN scoped proj ON proj.id = plc.project_id
      WHERE plc.state = 'AWAITING_OWNER'
+       -- A candidate its coordinator holds (NEEDS_OWNER, coordinator first) is not the owner's yet.
+       AND ${OWNER_HELD_CANDIDATE_SQL}
      GROUP BY plc.project_id`);
 }
