@@ -1452,6 +1452,8 @@ private struct DriveVideoBox: View {
             }
             .controlSize(.small)
         }
+        // The viewer's words are white on the dark; the card's own are the page's, light or dark.
+        .foregroundStyle(inViewer ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
         .padding(inViewer ? 20 : 12)
         .frame(maxWidth: inViewer ? 460 : .infinity, alignment: .leading)
         .background(inViewer ? AnyShapeStyle(Color.white) : AnyShapeStyle(.quaternary.opacity(0.4)),
