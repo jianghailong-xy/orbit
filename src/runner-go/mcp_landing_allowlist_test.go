@@ -38,11 +38,12 @@ func callMCPJSONRPC(srv *mcpServer, method string, params interface{}) rpcRespon
 	return resp
 }
 
-// TestMCPPolicyGateAllowlistEnforced verifies that POLICY_GATE sessions ONLY list and execute
-// wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, and policy_gate_record_verdict (plus
-// Claude Code's permission_prompt bridge when ORBIT_MCP_PERMISSION_PROMPT is enabled, and never for
-// non-Claude engines with ORBIT_MCP_PERMISSION_PROMPT=0), and that read-only git credentials refuse
-// push attempts.
+// TestMCPPolicyGateAllowlistEnforced verifies that POLICY_GATE sessions list and execute ONLY
+// read-only system/resource/project/task/wiki/storage tools plus policy_gate_submit_plan and
+// policy_gate_record_verdict (plus Claude Code's permission_prompt bridge when
+// ORBIT_MCP_PERMISSION_PROMPT is enabled, and never for non-Claude engines with
+// ORBIT_MCP_PERMISSION_PROMPT=0), block all mutations/execution/orchestration/owner/cross-session
+// tools locally, and refuse push attempts via read-only git credentials.
 func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	var hits atomic.Int32
 	var lastMethod, lastPath, lastSession string
@@ -65,13 +66,15 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	t.Setenv(envSandbox, "on")
 	t.Setenv(envWiki, "on")
 
+	expectedNoPrompt := expectedPolicyGateMCPToolNames(false)
+	expectedWithPrompt := expectedPolicyGateMCPToolNames(true)
+
 	// Claude Code default (ORBIT_MCP_PERMISSION_PROMPT enabled): permission_prompt is listed and
-	// callable alongside ONLY the 5 allowlisted POLICY_GATE tools.
+	// callable alongside ONLY the allowlisted POLICY_GATE tools.
 	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 	listed := sortedMCPToolNames(srv.listedToolDescriptors())
-	want := []string{"permission_prompt", "policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
-	if strings.Join(listed, ",") != strings.Join(want, ",") {
-		t.Fatalf("POLICY_GATE (Claude) tools/list = %v, want %v", listed, want)
+	if strings.Join(listed, ",") != strings.Join(expectedWithPrompt, ",") {
+		t.Fatalf("POLICY_GATE (Claude) tools/list = %v, want %v", listed, expectedWithPrompt)
 	}
 
 	// Non-Claude engines spawn with ORBIT_MCP_PERMISSION_PROMPT=0: permission_prompt is omitted
@@ -80,9 +83,8 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 		t.Setenv(envMCPPermissionPrompt, "0")
 		nonClaude := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 		got := sortedMCPToolNames(nonClaude.listedToolDescriptors())
-		wantNoPrompt := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
-		if strings.Join(got, ",") != strings.Join(wantNoPrompt, ",") {
-			t.Fatalf("POLICY_GATE (non-Claude) tools/list = %v, want %v", got, wantNoPrompt)
+		if strings.Join(got, ",") != strings.Join(expectedNoPrompt, ",") {
+			t.Fatalf("POLICY_GATE (non-Claude) tools/list = %v, want %v", got, expectedNoPrompt)
 		}
 		resp := callMCPJSONRPC(nonClaude, "tools/call", map[string]interface{}{
 			"name":      "permission_prompt",
@@ -94,11 +96,22 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 		}
 	})
 
-	// Disallowed tools must be refused locally with ZERO control-plane requests.
+	// Disallowed tools (mutations, compute/execution, orchestration, cross-session reads, owner
+	// channels) must be refused locally with ZERO control-plane requests.
 	for _, disallowed := range []string{
-		"session_send", "task_create", "wiki_propose", "merge_receipt",
-		"delegate", "subagent_send", "bg_run", "file_upload",
-		"browser_open", "sandbox_create", "verifier_report_step_result",
+		"session_send", "session_list", "session_search", "session_get", "session_turns",
+		"task_create", "task_update", "task_delete", "task_start",
+		"project_create", "project_update", "project_delete", "project_merge_evidence",
+		"wiki_propose", "wiki_note", "wiki_draft",
+		"merge_receipt", "delegate", "subagent_send",
+		"bg_run", "bg_kill", "file_upload", "file_pin",
+		"drive_put", "drive_move", "drive_delete", "drive_sync",
+		"browser_open", "browser_clear_logins", "browser_request_sign_in",
+		"sandbox_create", "sandbox_wake", "sandbox_stop", "sandbox_delete", "sandbox_mount", "sandbox_unmount", "sandbox_extend",
+		"runner_delete", "runner_engine_install", "agent_create", "agent_update", "agent_delete",
+		"provider_create", "provider_list", "settings_propose",
+		"ask_owner", "request_owner_action", "notify",
+		"verifier_report_step_result",
 		"landing_submit_candidate", "landing_policy_propose_change",
 	} {
 		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
@@ -119,6 +132,18 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 		claudeToolName("wiki_search"),
 		claudeToolName("wiki_read"),
 		claudeToolName("wiki_get"),
+		claudeToolName("runner_list"),
+		claudeToolName("agent_list"),
+		claudeToolName("sandbox_list"),
+		claudeToolName("browser_status"),
+		claudeToolName("settings_get"),
+		claudeToolName("file_list"),
+		claudeToolName("file_fetch"),
+		claudeToolName("drive_list"),
+		claudeToolName("drive_get"),
+		claudeToolName("project_get"),
+		claudeToolName(projectLandingGetTool),
+		claudeToolName("task_list"),
 		claudeToolName(policyGateSubmitPlanTool),
 		claudeToolName(policyGateRecordVerdictTool),
 	} {
@@ -143,6 +168,10 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 		claudeToolName("task_create"),
 		claudeToolName("session_send"),
 		claudeToolName("wiki_propose"),
+		claudeToolName("drive_put"),
+		claudeToolName("drive_delete"),
+		claudeToolName("sandbox_create"),
+		claudeToolName("runner_delete"),
 		claudeToolName(verifierReportStepResultTool),
 	} {
 		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
@@ -160,6 +189,32 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	}
 	if hits.Load() != 0 {
 		t.Fatalf("disallowed POLICY_GATE tool calls or permission prompts reached the server %d times", hits.Load())
+	}
+
+	// Allowed read-only system & storage tools reach their expected runner endpoints.
+	for _, tc := range []struct {
+		tool       string
+		args       map[string]interface{}
+		wantMethod string
+		wantPath   string
+	}{
+		{tool: "runner_list", args: map[string]interface{}{}, wantMethod: http.MethodGet, wantPath: "/api/runner/runners"},
+		{tool: "agent_list", args: map[string]interface{}{}, wantMethod: http.MethodGet, wantPath: "/api/runner/agents"},
+		{tool: "sandbox_list", args: map[string]interface{}{}, wantMethod: http.MethodGet, wantPath: "/api/runner/sandboxes/page"},
+		{tool: "browser_status", args: map[string]interface{}{}, wantMethod: http.MethodGet, wantPath: "/api/runner/browser"},
+		{tool: "settings_get", args: map[string]interface{}{}, wantMethod: http.MethodGet, wantPath: "/api/runner/settings"},
+		{tool: "file_list", args: map[string]interface{}{}, wantMethod: http.MethodGet, wantPath: "/api/runner/files"},
+		{tool: "drive_list", args: map[string]interface{}{"path": "/"}, wantMethod: http.MethodGet, wantPath: "/api/runner/drive/list"},
+		{tool: projectLandingGetTool, args: map[string]interface{}{"projectId": "proj-1"}, wantMethod: http.MethodGet, wantPath: "/api/runner/projects/proj-1/landings"},
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{"name": tc.tool, "arguments": tc.args})
+		res, _ := resp.Result.(map[string]interface{})
+		if res["isError"] == true {
+			t.Fatalf("POLICY_GATE allowed tool %s failed: %+v", tc.tool, res)
+		}
+		if lastMethod != tc.wantMethod || lastPath != tc.wantPath {
+			t.Fatalf("POLICY_GATE %s hit %s %s, want %s %s", tc.tool, lastMethod, lastPath, tc.wantMethod, tc.wantPath)
+		}
 	}
 
 	// Allowed: policy_gate_submit_plan.
@@ -585,5 +640,52 @@ func TestMCPPolicyGateSubmitPlanStepSchemaMatchesServerValidator(t *testing.T) {
 	modes := strings.Join(props["mode"].(map[string]interface{})["enum"].([]string), ",")
 	if modes != serverModes {
 		t.Errorf("mode enum = %q, server AGENT_INSPECTION_STEP_MODES = %q", modes, serverModes)
+	}
+}
+
+func expectedPolicyGateMCPToolNames(includePermissionPrompt bool) []string {
+	names := make([]string, 0, len(policyGateAllowedMCPTools)+1)
+	for name := range policyGateAllowedMCPTools {
+		names = append(names, name)
+	}
+	if includePermissionPrompt {
+		names = append(names, "permission_prompt")
+	}
+	sort.Strings(names)
+	return names
+}
+
+// TestMCPPolicyGateAllowlistMatchesServerGuard keeps policyGateAllowedMCPTools in runner-go
+// strictly aligned with POLICY_GATE_MCP_TOOLS in src/apiserver/src/runner-api/landing-mcp-allowlist.guard.ts.
+func TestMCPPolicyGateAllowlistMatchesServerGuard(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "apiserver", "src", "runner-api", "landing-mcp-allowlist.guard.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	start := strings.Index(text, "const POLICY_GATE_MCP_TOOLS")
+	if start < 0 {
+		t.Fatal("POLICY_GATE_MCP_TOOLS not found in landing-mcp-allowlist.guard.ts")
+	}
+	end := strings.Index(text[start:], "]);")
+	if end < 0 {
+		t.Fatal("end of POLICY_GATE_MCP_TOOLS not found in landing-mcp-allowlist.guard.ts")
+	}
+	serverSet := map[string]bool{}
+	for _, m := range regexp.MustCompile(`'([a-z0-9_]+)'`).FindAllStringSubmatch(text[start:start+end], -1) {
+		serverSet[m[1]] = true
+	}
+	if len(serverSet) == 0 {
+		t.Fatal("parsed zero tools from POLICY_GATE_MCP_TOOLS")
+	}
+	for name := range serverSet {
+		if !policyGateAllowedMCPTools[name] {
+			t.Errorf("server POLICY_GATE_MCP_TOOLS allows %q but runner policyGateAllowedMCPTools omits it", name)
+		}
+	}
+	for name := range policyGateAllowedMCPTools {
+		if !serverSet[name] {
+			t.Errorf("runner policyGateAllowedMCPTools allows %q but server POLICY_GATE_MCP_TOOLS omits it", name)
+		}
 	}
 }

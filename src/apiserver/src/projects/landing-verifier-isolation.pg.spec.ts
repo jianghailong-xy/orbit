@@ -368,9 +368,12 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
     for (const [method, path, body] of [
       ['POST', '/runner/tasks', { title: 'sneaky task' }],
       ['POST', '/runner/sessions', { prompt: 'sneaky session', workspaceId }],
+      ['GET', '/runner/sessions', undefined],
       ['POST', '/runner/wiki/notes', { body: 'poison note' }],
       ['POST', '/runner/projects', { title: 'sneaky project' }],
       ['POST', '/runner/owner-requests', { kind: 'DECISION', title: 'sneaky' }],
+      ['POST', '/runner/settings-proposals', { changes: [] }],
+      ['POST', '/runner/drive/delete', { path: '/important.txt' }],
       ['POST', `/runner/projects/${uuidToBase62(projectId)}/landings/${uuidToBase62(randomUUID())}/steps/${uuidToBase62(randomUUID())}/verifier-result`, { result: 'PASS', summary: 'forged' }],
     ] as const) {
       const res = await callRunner(method, path, policyGateSessionId, body);
@@ -379,9 +382,18 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
       assert.equal(json.code, LANDING_SESSION_TOOL_FORBIDDEN);
     }
 
-    // POLICY_GATE allowed read-only project & wiki routes pass the allowlist guard (not LANDING_SESSION_TOOL_FORBIDDEN).
+    // POLICY_GATE allowed read-only project, storage, settings & resource routes pass the allowlist guard (not LANDING_SESSION_TOOL_FORBIDDEN).
     const pgProjRes = await callRunner('GET', `/runner/projects/${uuidToBase62(projectId)}`, policyGateSessionId);
     assert.equal(pgProjRes.status, 200);
+    for (const readPath of [
+      `/runner/files?sessionId=${uuidToBase62(policyGateSessionId)}`,
+      '/runner/settings',
+      '/runner/tasks',
+      '/runner/drive/list?path=%2F',
+    ]) {
+      const res = await callRunner('GET', readPath, policyGateSessionId);
+      assert.notEqual(res.status, 403, `POLICY_GATE must not get 403 on GET ${readPath}`);
+    }
 
     // LANDING_VERIFIER disallowed routes -> 403 LANDING_SESSION_TOOL_FORBIDDEN.
     for (const [method, path, body] of [
