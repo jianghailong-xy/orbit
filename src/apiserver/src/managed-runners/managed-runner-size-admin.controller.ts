@@ -6,6 +6,7 @@ import {
   Delete,
   Get,
   Inject,
+  Logger,
   NotFoundException,
   Param,
   Put,
@@ -18,6 +19,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { ManagedRunnerSizeDto } from './dto';
@@ -41,7 +43,7 @@ export interface ManagedRunnerSizeAnswer {
   userId: string;
   /** Whether the account has a Cloud Runner a size can be stored on. */
   hasCloudRunner: boolean;
-  size: (ManagedRunnerSizeAmounts & { setBy: string; setAt: Date }) | null;
+  size: (ManagedRunnerSizeAmounts & { sizeSetBy: string; sizeSetAt: Date }) | null;
   default: ManagedRunnerSizeAmounts;
   minimum: ManagedRunnerSizeAmounts;
   maximum: ManagedRunnerSizeAmounts;
@@ -61,6 +63,8 @@ type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
 @PatForbidden('ADMIN')
 @Controller('admin/users')
 export class ManagedRunnerSizeAdminController {
+  private readonly log = new Logger(ManagedRunnerSizeAdminController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(MANAGED_RUNNER_RUNTIME) private readonly runtime: ManagedRunnerRuntime | null,
@@ -90,7 +94,7 @@ export class ManagedRunnerSizeAdminController {
   private async write(adminId: string, userId: string, size: ManagedRunnerSizeAmounts | null, profile: AnyManagedRunnerProfile) {
     const email = await this.account(userId);
     const now = new Date();
-    const row = await this.prisma.$transaction(async (tx) => {
+    const row = await withTransactionRetry(this.prisma, async (tx) => {
       const before = await tx.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null }, select: SIZE_SELECT });
       if (!before) throw new ConflictException('This account has no Cloud Runner yet, so it has no size to set. It gets one when it first uses Orbit Cloud.');
       const data = size
@@ -110,7 +114,7 @@ export class ManagedRunnerSizeAdminController {
         },
       });
       return { ...before, ...data };
-    });
+    }, loggedRetry(this.log, 'managedRunners.size'));
     return answer(userId, row, profile);
   }
 
@@ -137,7 +141,7 @@ function answer(userId: string, row: SizeRow | null, profile: AnyManagedRunnerPr
   return {
     userId,
     hasCloudRunner: row !== null,
-    size: amounts && row?.sizeSetBy && row.sizeSetAt ? { ...amounts, setBy: row.sizeSetBy, setAt: row.sizeSetAt } : null,
+    size: amounts && row?.sizeSetBy && row.sizeSetAt ? { ...amounts, sizeSetBy: row.sizeSetBy, sizeSetAt: row.sizeSetAt } : null,
     default: profileDefaultSize(profile),
     minimum: profileMinimumSize(profile),
     maximum: MANAGED_RUNNER_SIZE_MAX,

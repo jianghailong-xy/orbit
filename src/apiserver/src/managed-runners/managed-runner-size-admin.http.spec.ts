@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { uuidToBase62 } from '@orbit/shared';
+import { toUuid, uuidToBase62 } from '@orbit/shared';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
@@ -147,6 +147,7 @@ test('an administrator sets the most a Cloud Runner can have, 8 cores and 64 GiB
   assert.equal(set.status, 200, JSON.stringify(set.body));
   assert.equal(set.body.size.cpuMillis, 8000);
   assert.equal(set.body.size.memoryMiB, 65536);
+  assert.equal(toUuid(set.body.size.sizeSetBy), admin.id, 'the answer names who set it');
   const [row] = mappings;
   assert.equal(row.sizeCpuMillis, 8000);
   assert.equal(row.sizeMemoryMiB, 65536);
