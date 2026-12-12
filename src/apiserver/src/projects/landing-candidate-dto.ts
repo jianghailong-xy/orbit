@@ -8,6 +8,7 @@ import type {
   ProjectLandingPlanDto,
   ProjectLandingPlanStepDto,
 } from '@orbit/shared';
+import { ownerReviewHolderOf } from './landing-owner-review';
 import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
@@ -37,6 +38,7 @@ export interface LandingCandidateHydrationRow {
   policyRetryCount: number;
   gateVerdict: string | null;
   gateSummary: string | null;
+  ownerReviewHolder?: string | null;
   pullRequestId: string | null;
   landedSha: string | null;
   createdAt: Date;
@@ -312,6 +314,7 @@ export async function hydrateLandingCandidateDtos(
       policyRetryCount: c.policyRetryCount,
       gateVerdict: (c.gateVerdict as GateVerdict | null) ?? null,
       gateSummary: c.gateSummary,
+      reviewHolder: c.state === 'AWAITING_OWNER' ? ownerReviewHolderOf(c.ownerReviewHolder) : null,
       pullRequestId: c.pullRequestId,
       pullRequest: c.pullRequestId ? (prById.get(c.pullRequestId) ?? null) : null,
       landedSha: c.landedSha,

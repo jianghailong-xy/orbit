@@ -5139,6 +5139,12 @@ model ProjectLandingCandidate {
   /// PASS | FAIL | NEEDS_OWNER (signed by Policy Agent in JUDGING, D2).
   gateVerdict        String?   @map("gate_verdict")
   gateSummary        String?   @map("gate_summary")
+  /// NEEDS_OWNER reason kind (2287): PROMPT_INJECTION | OWNER_JUDGMENT; null otherwise.
+  needsOwnerReason   String?   @map("needs_owner_reason")
+  /// Who holds an AWAITING_OWNER candidate (2287): COORDINATOR | OWNER; null reads as OWNER.
+  ownerReviewHolder  String?   @map("owner_review_holder")
+  /// When a COORDINATOR-held candidate surfaces to the owner (2287).
+  ownerReviewEscalateAt DateTime? @map("owner_review_escalate_at") @db.Timestamptz(3)
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)

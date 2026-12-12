@@ -18,6 +18,7 @@ import {
   type LandingFixReturnReason,
 } from './project-open-item';
 import { runLastWords } from './run-last-words';
+import { NEEDS_OWNER_FAILURE_CODE, needsOwnerItemDedupeKey } from './landing-owner-review';
 
 /**
  * Phase 2 Attribution-Based Candidate Failure Routing & W7 Author Re-Entry
@@ -699,6 +700,93 @@ export async function openCandidateFailureItemInTx(
     workSessionId: workSessionId ?? exhausted?.sessionId ?? null,
     roundsExhausted: Boolean(exhausted),
   };
+}
+
+/**
+ * Open the coordinator's NEEDS_OWNER item for one candidate, in the verdict's transaction.
+ *
+ * The payload is a `CandidateFailureOpenItemPayload`, so every reader of candidate items (cards, facts,
+ * the coordinator message) reads it, and `failureCode: NEEDS_OWNER` is what tells the message to say
+ * "waiting on a decision" rather than "failed". `taskId` stays NULL: the item is about the candidate, not
+ * one task, so no task fact closes it — the candidate's own transitions do (`settleOwnerReviewItemsInTx`).
+ * No work session is offered and no `escalate_at` is set: the hold's clock is the candidate's own
+ * `owner_review_escalate_at`, because the item-level automatic escalation is retired.
+ */
+export async function openCandidateNeedsOwnerItemInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    ownerId: string;
+    projectId: string;
+    candidateId: string;
+    summary: string;
+    now: Date;
+  },
+): Promise<{ itemId: string }> {
+  const dedupeKey = needsOwnerItemDedupeKey(input.candidateId);
+  const existing = await tx.projectOpenItem.findFirst({
+    where: { projectId: input.projectId, dedupeKey, state: 'OPEN' },
+    select: { id: true },
+  });
+  if (existing) return { itemId: existing.id };
+
+  const [candidate, stepReceipts] = await Promise.all([
+    tx.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: input.candidateId },
+      select: {
+        landingId: true,
+        upstreamRef: true,
+        baseSha: true,
+        candidateCommitSha: true,
+        candidateTreeSha: true,
+        catchUpAttempt: true,
+        sourceTaskIds: true,
+      },
+    }),
+    freezeCandidateStepReceiptsInTx(tx, input.candidateId),
+  ]);
+  const landing = await tx.projectLanding.findUnique({
+    where: { id: candidate.landingId },
+    select: { sessionId: true },
+  });
+  const evidenceFiles = await freezeVerifierEvidenceFilesInTx(tx, input.ownerId, stepReceipts);
+  const payload: CandidateFailureOpenItemPayload = {
+    candidateId: input.candidateId,
+    landingId: candidate.landingId,
+    landingSessionId: landing?.sessionId ?? null,
+    failureCode: NEEDS_OWNER_FAILURE_CODE,
+    failureMode: 'ERROR',
+    detail: input.summary,
+    upstreamRef: candidate.upstreamRef,
+    baseSha: candidate.baseSha,
+    candidateCommitSha: candidate.candidateCommitSha,
+    candidateTreeSha: candidate.candidateTreeSha,
+    catchUpAttempt: candidate.catchUpAttempt,
+    sourceTaskIds: candidate.sourceTaskIds,
+    conflicts: [],
+    stepReceipts,
+    evidenceFiles,
+  };
+  const created = await tx.projectOpenItem.create({
+    data: {
+      projectId: input.projectId,
+      ownerId: input.ownerId,
+      kind: 'INTEGRATION_CHECK_FAILED',
+      state: 'OPEN',
+      assignee: 'COORDINATOR',
+      assigneeReason: 'DEFAULT',
+      taskId: null,
+      sessionId: null,
+      integrationJobId: null,
+      dedupeKey,
+      title: 'Landing candidate needs a decision',
+      payload: payload as unknown as Prisma.InputJsonValue,
+      waitingSince: input.now,
+      assignedAt: input.now,
+      escalateAt: null,
+    },
+    select: { id: true },
+  });
+  return { itemId: created.id };
 }
 
 /**
