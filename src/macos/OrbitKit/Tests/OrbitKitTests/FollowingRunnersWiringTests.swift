@@ -1,18 +1,14 @@
 import Foundation
 import XCTest
 
-/// SwiftUI doesn't exist on Linux, so nothing here compiles the app shells. These hold the three
-/// single-layer sections — Following, Runners, Admin — to the source they now *are*: **each
+/// SwiftUI doesn't exist on Linux, so nothing here compiles the app shells. These hold the two
+/// single-layer sections — Following, Runners — to the source they now *are*: **each
 /// section's stack in `NavState` is the only copy of what is showing**. The compact shell binds a
 /// `NavigationStack(path:)` to that stack and every row carries its own destination value; the
 /// three-column shells keep their `List(selection:)`, but it is a projection onto the same stack, so
-/// selecting swaps the page the detail pane shows.
-///
-/// This step's one behaviour change is here too: compact Admin had no detail column and no push, so
-/// a selected user went nowhere and the section answered "at root" whatever the selection said. The
-/// account's record is a page of that section's stack now, and a row tap pushes it. Each check reads
-/// the slice of the file it is about, so a match somewhere else can't pass it.
-final class FollowingRunnersAdminWiringTests: XCTestCase {
+/// selecting swaps the page the detail pane shows. Each check reads the slice of the file it is
+/// about, so a match somewhere else can't pass it.
+final class FollowingRunnersWiringTests: XCTestCase {
     private struct SourceMissing: Error, CustomStringConvertible {
         let path: String
         var description: String {
@@ -63,8 +59,6 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
              "RunnerDetailView(runnerID: runnerID)"),
             ("Following", "case .following:", "// SKILLS", "FollowingListView(rowNavigation: .push)",
              "WatchDetailView(watchID: watchID)"),
-            ("Admin", "case .admin:", "/// The drawer surface color", "AdminUsersView(rowNavigation: .push)",
-             "AdminUserDetailView(userID: userID)"),
         ]
         for c in cases {
             let section = code(try slice(shell, from: c.from, to: c.to))
@@ -87,7 +81,7 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
         XCTAssertTrue(runners.contains("case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)"))
     }
 
-    /// One row, two containers — for each of the three lists. The row view is built once; what
+    /// One row, two containers — for each of the two lists. The row view is built once; what
     /// differs is who moves the screen: the three-column `List`'s selection, or the compact row's own
     /// destination value. Both read the same stack, so neither shape draws a row it cannot open.
     func testEveryListBuildsOneRowAndOnlyTheCompactContainerPushes() throws {
@@ -100,10 +94,6 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
              "@ViewBuilder private func row(_ r: Runner, isManaged: Bool = false, separates: Bool = false) -> some View {",
              "#if os(iOS)", ".tag(r.id)",
              "Button { model.push(.runnerDetail(runnerID: r.id)) } label: {"),
-            ("Views/SettingsAdminView.swift",
-             "@ViewBuilder private func row(_ u: User) -> some View {",
-             "struct AdminUserDetailView: View {", ".tag(u.id)",
-             "Button { model.push(.userDetail(userID: u.id)) } label: {"),
         ]
         for c in cases {
             let row = code(try slice(try appSource(c.view), from: c.start, to: c.end))
@@ -128,15 +118,13 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
         // shell takes the default — it reaches every list through `SectionContent`, which passes
         // nothing, so those lists keep the `List`'s selection.
         let compact = code(try appSource("Views/CompactShell.swift"))
-        for call in ["FollowingListView(rowNavigation: .push)", "RunnersListView(rowNavigation: .push)",
-                     "AdminUsersView(rowNavigation: .push)"] {
+        for call in ["FollowingListView(rowNavigation: .push)", "RunnersListView(rowNavigation: .push)"] {
             XCTAssertTrue(compact.contains(call), "the compact shell pushes rows through \(call)")
         }
         let main = code(try appSource("Views/MainView.swift"))
         XCTAssertFalse(main.contains("rowNavigation: .push"),
                        "the three-column shell keeps the List's selection")
-        XCTAssertTrue(main.contains("FollowingListView()") && main.contains("RunnersListView()")
-                        && main.contains("AdminUsersView()"),
+        XCTAssertTrue(main.contains("FollowingListView()") && main.contains("RunnersListView()"),
                       "reaching each list with its default shape")
     }
 
@@ -166,11 +154,6 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
         XCTAssertTrue(runners.contains("switch runnerID == nil ? model.nav.path.last : nil {"))
         XCTAssertTrue(runners.contains("RunnerEnginePage(runnerID: id, engine: engine)"))
         XCTAssertTrue(runners.contains("RunnerNamePage(runnerID: id)"))
-
-        let admin = code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                                   from: "struct AdminUserDetailView: View {", to: "struct NewUserSheet: View {"))
-        XCTAssertTrue(admin.contains("var userID: String? = nil"))
-        XCTAssertTrue(admin.contains("let id = userID ?? model.selectedUserID"))
     }
 
     /// Every fact these sections read is a read of their stack, and every write is a stack
@@ -180,18 +163,15 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
         let model = code(app)
 
         // The projections — the old names, now reads and writes of the section's stack.
-        for projection in ["get { nav.selectedWatchID }", "get { nav.selectedRunnerID }",
-                           "get { nav.selectedUserID }"] {
+        for projection in ["get { nav.selectedWatchID }", "get { nav.selectedRunnerID }"] {
             XCTAssertTrue(model.contains(projection), "\(projection)")
         }
         for write in ["nav.replaceTop(with: .watchDetail(watchID: id))",
-                      "nav.replaceTop(with: .runnerDetail(runnerID: id))",
-                      "nav.replaceTop(with: .userDetail(userID: id))"] {
+                      "nav.replaceTop(with: .runnerDetail(runnerID: id))"] {
             XCTAssertTrue(model.contains(write), "selecting writes \(write)")
         }
         // ... and no flat optional left beside them.
-        for stored in ["var selectedWatchID: String?\n", "var selectedRunnerID: String?\n",
-                       "var selectedUserID: String?\n"] {
+        for stored in ["var selectedWatchID: String?\n", "var selectedRunnerID: String?\n"] {
             XCTAssertFalse(model.contains(stored),
                            "a flat optional is back beside the stack: \(stored.trimmingCharacters(in: .whitespaces))")
         }
@@ -199,10 +179,8 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
         // At root is an empty stack, for every section that pushes.
         let root = code(try slice(app, from: "var sectionAtRoot: Bool {",
                                   to: "/// ⌘D: complete the open"))
-        XCTAssertTrue(root.contains("case .skills, .runners, .following, .admin, .settings: return nav.sectionAtRoot"),
+        XCTAssertTrue(root.contains("case .skills, .runners, .following, .settings: return nav.sectionAtRoot"),
                       "Settings joined the stack-reading arm when both of its pushes became frames")
-        XCTAssertFalse(root.contains("case .skills, .admin: return true"),
-                       "Admin is no longer unconditionally at its root: it has a page to push")
         XCTAssertFalse(root.contains("selectedRunnerID == nil") || root.contains("selectedWatchID == nil"))
 
         // The entries. A runner deep link is the same "select this runner" act a row is.
@@ -225,35 +203,12 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
         XCTAssertTrue(watch.contains("self.selectedWatchID = watch.id"),
                       "then the frame takes the spelling, in place")
 
-        // Signing out drops every section's stack, which is where these three now live.
+        // Signing out drops every section's stack, which is where these two now live.
         let reset = code(try slice(app, from: "private func resetNavigation() {",
                                    to: "/// Wire up notifications."))
         XCTAssertTrue(reset.contains("nav = NavState()"))
-        for gone in ["selectedWatchID", "selectedRunnerID", "selectedUserID"] {
+        for gone in ["selectedWatchID", "selectedRunnerID"] {
             XCTAssertFalse(reset.contains(gone), "\(gone) is its stack, cleared by `nav = NavState()`")
         }
-    }
-
-    /// The one behaviour change of this step, from the shell's side: compact Admin gets a page to
-    /// push, and the section yields the left screen edge to the back-swipe once it is up. The
-    /// three-column shell is untouched — it always had the detail, and `MainView` still hands the
-    /// same view nothing.
-    func testCompactAdminGainsThePageItNeverHad() throws {
-        let shell = try appSource("Views/CompactShell.swift")
-        let admin = code(try slice(shell, from: "case .admin:", to: "/// The drawer surface color"))
-        XCTAssertTrue(admin.contains("NavigationStack(path: $model.nav.path)"),
-                      "Admin's record is a frame of its own stack, so the shell can push one")
-        XCTAssertTrue(admin.contains("AdminUsersView(rowNavigation: .push)"),
-                      "and its rows are the shape that pushes")
-        XCTAssertTrue(admin.contains("AdminUserDetailView(userID: userID)"),
-                      "the pushed record is the page it lands on")
-        // A row tap has somewhere to go now — the gap was that nothing rendered the selection.
-        let users = code(try slice(try appSource("Views/SettingsAdminView.swift"),
-                                   from: "struct AdminUsersView: View {", to: "struct AdminUserDetailView: View {"))
-        XCTAssertTrue(users.contains("Button { model.push(.userDetail(userID: u.id)) } label: {"))
-        // Three-column unchanged: same view, still handed nothing by the shell that has the detail.
-        let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertTrue(main.contains("case .admin:\n            AdminUserDetailView()"),
-                      "the three-column detail still reads the account off the stack")
     }
 }

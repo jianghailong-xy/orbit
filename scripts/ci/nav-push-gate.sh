@@ -132,7 +132,7 @@ if [ -n "$selection_hits" ]; then
 
   Write instead: bind the section's own stack, as a projection — a computed property on AppModel
   whose getter reads \`nav\` and whose setter moves the stack (\`replaceTop\` / \`pop\` / \`push\`), the
-  shape of \`selectedWatchID\` / \`selectedRunnerID\` / \`selectedUserID\` / \`selectedTaskID\` in
+  shape of \`selectedWatchID\` / \`selectedRunnerID\` / \`selectedTaskID\` in
   AppModel.swift. The three-column shells bind \`List(selection:)\` to it; the compact shell ignores
   it and lets the rows carry their own destinations.
 

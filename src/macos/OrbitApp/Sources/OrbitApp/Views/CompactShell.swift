@@ -529,25 +529,6 @@ private struct CompactSections: View {
         // whatever is showing (`AppModel.settingsPresented`, `settingsSheet`), with a stack of its own.
         case .settings:
             EmptyView()
-
-        // ADMIN — a single-pane section, a first-class drawer destination, reachable only for admins
-        // (the drawer hides it otherwise), so it needs no extra role gate. It used to be a bare
-        // `NavigationStack` with no detail column and no push, so a selected user had nowhere to go —
-        // the section was always "at root" whatever the selection said. The account's record is a
-        // page of this section's stack now, so a row tap pushes it like every other section's row
-        // does. The three-column shell is unaffected: it always had the detail.
-        case .admin:
-            NavigationStack(path: $model.nav.path) {
-                AdminUsersView(rowNavigation: .push)
-                    .drawerToggle(open: openDrawer)
-                    .refreshable { await model.admin?.load() }
-                    .navigationDestination(for: NavNode.self) { node in
-                        switch node {
-                        case .userDetail(let userID): AdminUserDetailView(userID: userID)
-                        default:                      EmptyView()
-                        }
-                    }
-            }
         }
     }
 }
@@ -819,7 +800,7 @@ struct NavigationDrawer: View {
                 // The work leads the rail — projects and tasks — ABOVE the Workspaces and set apart
                 // from them by a rule; the open projects themselves close it, where the task lists
                 // and Recents used to be. Machines & models lives under Settings, Settings is the action bar's
-                // gear below, Admin sits inside Settings, and Following has no row (see its section).
+                // gear below, and Following has no row (see its section).
                 // The rows are one array (`DrawerWorkLogic`), drawn by one ForEach: an `if` or a
                 // second ForEach under it is the shape the source list's reload aborted on.
                 ForEach(DrawerWorkLogic.rows(
@@ -995,7 +976,7 @@ struct NavigationDrawer: View {
     /// The drawer's floating action bar, mirroring ChatGPT's: a prominent "New session" capsule with a
     /// circular Settings button trailing it, laid over the rail instead of docked under a divider.
     /// It replaces the account footer that used to sit here — Settings already shows the signed-in
-    /// account and now carries the actions that footer's menu owned (Admin, Sign out), so the avatar
+    /// account and now carries the action that footer's menu owned (Sign out), so the avatar
     /// row is redundant. Settings opens as a sheet over the page the drawer closes onto, the way
     /// ChatGPT's does. "New session" starts a draft with the current agent (`currentAgentID`, the
     /// same target as macOS ⌘N), which is the compact shell's only entry point that doesn't first
