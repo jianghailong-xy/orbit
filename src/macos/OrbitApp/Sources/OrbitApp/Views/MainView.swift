@@ -573,7 +573,10 @@ struct SectionSidebar: View {
             projects: projectsExpanded ? projects.map(\.id) : [],
             sharedWithMe: sharedWithMeExpanded && SharedWithMe.showsGroup(model.sharedWithMe) ? model.sharedWithMe.map(\.id) : [])
         return VStack(spacing: 0) {
+            // Above the list: in a window (not fullscreen) the toolbar lets the rows draw up into this band, and the
+            // later sibling won the clicks, so ◧ and 🔍 landed on the first row instead.
             SidebarBrandRow(onToggleSidebar: onToggleSidebar)
+                .zIndex(1)
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -624,6 +627,7 @@ struct SectionSidebar: View {
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.never)
+            .clipped()
             .rememberMacScrollPosition(key: "sidebar")
             // The source list's keyboard (owner ruling 4, the Mac's conventions): a click on a row gives the rail the
             // keyboard, and ↑/↓ move the selection through the rows in order, opening each row's page.
