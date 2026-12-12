@@ -283,6 +283,7 @@ export class RunnersService {
             (await this.prisma.user.findUnique({ where: { id: where.ownerId }, select: { preferences: true } }))?.preferences,
           )
         : false;
+    const concurrencyCeiling = managedConcurrencyCeiling(this.managedRuntime);
     return runners.map(({
       availableCommands,
       availableSkills,
@@ -316,6 +317,9 @@ export class RunnersService {
     }, index) => ({
       ...r,
       managed: !!managedRunner,
+      // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
+      // ceiling (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with no profile loaded.
+      maxConcurrentCeiling: managedRunner ? (concurrencyCeiling?.ceiling ?? null) : null,
       // When it was last present — a beat from either record of it, or heard over the link: what every client reads
       // "last seen", and offline, from.
       lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),

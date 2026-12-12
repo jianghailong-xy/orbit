@@ -111,3 +111,15 @@ test('with no managed runner runtime (the switch off) nothing is clamped, and no
   assert.equal((await w.service.updateRunner(OWNER_ID, RUNNER_ID, { maxConcurrent: 8 })).maxConcurrent, 8);
   assert.deepEqual(w.mappingReads, []);
 });
+
+test('the runners list hands every client the managed runner\'s ceiling, so its stepper stops there', async () => {
+  const rows = [
+    { id: 'cloud', capabilities: [], engines: null, managedRunner: { id: 'mapping' } },
+    { id: 'own', capabilities: [], engines: null, managedRunner: null },
+  ];
+  const prisma = { runner: { findMany: async () => rows }, session: { groupBy: async () => [] }, $queryRaw: async () => [] };
+  const listed = await new RunnersService(prisma as never, undefined, runtimeWith('4Gi')).listRunners(OWNER_ID);
+  assert.deepEqual(listed.map((r) => [r.id, r.maxConcurrentCeiling]), [['cloud', 4], ['own', null]]);
+  const noProfile = await new RunnersService(prisma as never).listRunners(OWNER_ID);
+  assert.deepEqual(noProfile.map((r) => r.maxConcurrentCeiling), [null, null], 'no profile, no ceiling');
+});
