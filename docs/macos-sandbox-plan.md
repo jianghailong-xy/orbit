@@ -7,16 +7,28 @@ The owner's decisions in §9 come before any phase starts.
 
 ## 1. Shape
 
-macOS is **Windows with a Mac in place of the KVM node and a host channel in place of Kubernetes.**
+macOS is **Windows with a Mac in place of the KVM node, a host channel in place of Kubernetes, and Tart in place
+of QEMU** (owner, 2026-12-12: wrap Tart/Lume rather than write a VM layer).
 
 ```text
 runner: orbit sandbox exec / cp / screenshot / reset, bg_run {sandbox}
   → WSS /api/sandboxes/:id/exec?op=…                          unchanged (W§7), kind-aware
   → apiserver ExecRelay → MacChannelClient.exec(argv, stdio)   instead of kube.exec(pod, argv, stdio)
   → Mac host channel (HTTPS + WebSocket, bearer, WireGuard)    one per Mac, like docker-channel
-  → orbit-mac-init ctl <verb>  → orbit-mac-init serve (one per VM)  = win-init with vz in place of QEMU
-  → virtio-vsock → orbit-mac-agent in the guest                = win-init's agent package, vsock transport
+  → VmDriver: tart exec -i <vm> /usr/local/bin/orbit-mac-agent ctl <verb>      Tart's guest agent is the transport
+  → orbit-mac-agent ctl  ⇄ unix socket ⇄  orbit-mac-agent serve (LaunchAgent in the guest)
+                                           = win-init's agent package and its ctl/agentlink client half
 ```
+
+**The driver.** The channel drives VMs through one small interface, `VmDriver`: `clone`, `run`, `suspend`, `exec`,
+`stop`, `delete`, `screenshot`, `ip`. v1's driver shells out to Tart 2.43+, which the spike proved for clone, headless
+boot, `exec -i` (stdin, stdout, exit code), suspend and repeated restore. A Lume driver (MIT, `lume serve` HTTP API)
+is evaluated in M1 against the same interface.
+
+**Licence.** Tart is FSL-1.1-ALv2: internal use is allowed, "making the Software available to others in a commercial
+product or service" that substitutes for it is not. The owner-only posture (M4) is internal use. **Before any other
+account gets macOS sandboxes, the channel moves to the Lume driver** (or to a Tart release old enough to be Apache-2.0:
+each turns Apache-2.0 two years after it ships). That switch is a driver change, not a design change.
 
 What is reused, and from where:
 
@@ -24,23 +36,26 @@ What is reused, and from where:
 | --- | --- | --- |
 | Agent wire and multiplexing (`stream:u32 \| kind:u8 \| len:u32`, credit flow control, W§7) | `src/win-init/internal/{wire,mux}` | Same code. |
 | Guest agent: run/attach/kill/status/tar, command store, offsets | `src/win-init/internal/agent` (already `//go:build !windows` for Unix) | Same package, built for darwin/arm64; transport is a vsock listener instead of a serial port. |
-| Supervisor: `serve`, `canary`, `ctl status/run/attach/kill/tar-in/tar-out/screenshot/reset`, watchdog reasons | `src/win-init/cmd/orbit-win-init` (`ctl.go`, `control.go`, `agentlink.go`, `supervisor.go`) | Same, with `vm.go` (QEMU, QMP, passt, swtpm) replaced by a `vm_darwin.go` on [Code-Hex/vz](https://github.com/Code-Hex/vz) v4 (MIT, Go 1.26): `MacPlatformConfiguration`, `SaveMachineStateToPath` / restore, `VirtioSocketDevice`, `FileHandleNetworkDeviceAttachment`, `NewMACAddress`, `NewMacMachineIdentifier`. |
+| `ctl` verbs and their framing: `status/run/attach/kill/tar-in/tar-out` | `src/win-init/cmd/orbit-win-init` (`ctl.go`, `agentlink.go`) | The client half runs **inside the guest** as `orbit-mac-agent ctl`, talking to the guest's `serve` over a unix socket. QEMU, QMP, passt, swtpm and PID 1's watchdog are not needed: the channel and Tart take those roles. |
+| VM lifecycle, watchdog reasons, screenshot, reset | `orbit-win-init` `supervisor.go`, `vm.go` | The channel, through `VmDriver` (Tart). Reasons as W§6 where they apply (`BOOT_TIMEOUT`, `RESTORE_FAILED`, `AGENT_OFFLINE`, `DISK_FULL`, `NETWORK_UNCONFINED`), plus `CONSOLE_LOCKED`. |
 | Exec relay, kind/op matrix, refusals, record format | `sandbox-exec.ts`, `sandbox-exec-protocol.ts` | Same, with `MACOS` added to the matrix and the transport switched by kind (§4). |
 | Profile, admission, capacity, queue, readiness canary | `windows-sandbox-profile.ts`, `managed-sandbox-capacity.ts`, `sandbox-readiness.ts` | Mirrored for `sandbox.macos`; capacity comes from the channels' slots, not a quota (§5). |
 | Runner CLI, `bg_run`, seed, copy | `sandbox_win.go`, `sandbox_cli.go`, `sandbox_seed.go`, `sandbox_copy.go` | Kind `macos`: POSIX paths as on Linux, `bash -lc` instead of `pwsh`, seed into `/Users/orbit/work`. |
 | Clients | sandbox rows and Settings in web, macOS, iOS, Android | "macOS · macos26-dev"; a mock board first. |
 
-**Dependency.** All of the above is on the Windows project branch, not on main. macOS starts after that branch lands, or
-branches from it; it must not fork `win-init`. The shared Go code moves once to a neutral module (`src/vm-init`), with
-`cmd/orbit-win-init` and `cmd/orbit-mac-init` beside each other. That move is the first macOS change (M2).
+**Dependency.** All of the above is on the Windows project branch, not on main. macOS code starts after that branch
+lands; it must not fork `win-init`. The agent, wire, mux and `ctl` client code move once to a neutral module
+(`src/vm-init`), with `cmd/orbit-win-agent`, `cmd/orbit-win-init` and `cmd/orbit-mac-agent` beside each other. That
+move is the first macOS code change (M2).
 
 ## 2. Lifetime (W§1 D1, proven in the research §5)
 
 - **Bake, once per Mac:** boot the image's disk fresh, wait for the agent's hello, save the `clean` state. The state
   file is encrypted to a Secure Enclave key of the channel's user on that Mac, so it is made on the Mac that uses it
   and never shipped. A new image digest or a new channel user means a new bake.
-- **Create:** APFS-clone the bundle (`clonefile`: disk, NVRAM, config, state; 0.02–0.03 s), give the clone its own
-  MAC address and machine identifier, restore (6–10 s measured), `set-time`, post-restore hook, readiness checks.
+- **Create:** APFS-clone the bundle (`cp -c` of disk, NVRAM, config, state; 0.02–0.03 s), give the clone its own
+  MAC address (Tart `set --random-mac`) and machine identifier, `tart run --suspendable` restores it (6–10 s measured),
+  then `set-time`, the post-restore hook and the readiness checks.
 - **Reset:** stop, discard the clone, clone and restore again; the Pod-UID rule of W§6 becomes "same row, same channel
   machine name".
 - **Stop:** stop the VM and delete the clone. No wake, no kept storage (W§8: `SANDBOX_MACOS_ACTION_UNSUPPORTED`).
@@ -60,10 +75,10 @@ it caps how many machines run at once.
 | --- | --- |
 | `GET /v1/info` | Instance, host model, macOS version, CPU, memory, free disk, slots (`maxMachines` ≤ 2), console locked or not, the images it has baked (digest, bake time, `clean` present). |
 | `GET /v1/machines` | Every machine of this instance: name, row id, state, image digest, started at. |
-| `PUT /v1/machines/<name>` | Create from a profile name and a row id: clone, restore, start `orbit-mac-init serve`. `429 MACHINE_LIMIT` past `maxMachines`; `409 CONSOLE_LOCKED`; `412 IMAGE_NOT_BAKED`. |
+| `PUT /v1/machines/<name>` | Create from a profile name and a row id: clone, restore, wait for the agent's hello. `429 MACHINE_LIMIT` past `maxMachines`; `409 CONSOLE_LOCKED`; `412 IMAGE_NOT_BAKED`. |
 | `GET /v1/machines/<name>` | State and the supervisor's termination reason (W§6 table, plus `CONSOLE_LOCKED`). |
 | `DELETE /v1/machines/<name>?uid=` | Stop and delete the clone. |
-| `GET /v1/machines/<name>/exec` (WebSocket) | Runs `orbit-mac-init ctl <argv…>` for that machine, nothing else: stdin, stdout, stderr, resize and exit status framed as Kubernetes' `pods/exec` v5 channels. `MacChannelClient.exec` then satisfies the existing `KubeExec` interface, so `ExecRelay` is unchanged. |
+| `GET /v1/machines/<name>/exec` (WebSocket) | Runs `tart exec -i <vm> /usr/local/bin/orbit-mac-agent ctl <argv…>` for that machine, nothing else: stdin, stdout, stderr, resize and exit status framed as Kubernetes' `pods/exec` v5 channels. `MacChannelClient.exec` then satisfies the existing `KubeExec` interface, so `ExecRelay` is unchanged. |
 | `POST /v1/images/<digest>/bake` | Operator only: fetch the image bundle from the registry (OCI, as Tart's layout), boot, save `clean`. |
 
 Its argv allowlist is the `ctl` verbs alone; a request cannot reach a shell on the host. The apiserver reaches it over
@@ -92,9 +107,11 @@ apiserver plans with; there is no per-account cap beyond the existing one.
 ## 6. Network
 
 The default Virtualization NAT reached the host, the LAN router and the k3s node (research §5). That is never shipped.
-The guest NIC is a `FileHandleNetworkDeviceAttachment` whose other end is a userspace stack in `orbit-mac-init`,
-[gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock) (Apache-2.0, v0.9.1), dialling out from the host
-user's sockets. Every outbound dial passes one check: public addresses only. 10/8, 172.16/12, 192.168/16, 100.64/10,
+Two ways through Tart, settled in M1 by the canary matrix: **Softnet** (`--net-softnet` with `--net-softnet-block`
+for the private ranges below; Tart's own userspace filter, but it needs a one-time root install of its helper), or
+**`--net-fd`**: the guest NIC's frames go to a socket the channel owns, served by
+[gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock) (Apache-2.0, v0.9.1) dialling out from the host
+user's sockets, no root. Every outbound dial passes one check: public addresses only. 10/8, 172.16/12, 192.168/16, 100.64/10,
 169.254/16, 127/8, the host's own addresses, multicast and IPv6 ULA/link-local are refused. DNS goes to a fixed
 public resolver, and nothing listens toward the guest. The canary proves the same matrix as W§5: public HTTPS works,
 and 0 of the private targets connect.
@@ -114,9 +131,9 @@ and 0 of the private targets connect.
 | # | Phase | Depends on | Done when | Size |
 | --- | --- | --- | --- | --- |
 | M0 | Owner decisions (§9) | — | §9 answered | — |
-| M1 | **Spikes on 10.66.0.5** with a Go program on vz: (a) boot, vsock echo and 1 GiB copy; (b) save, then restore into two clones **at once** with their own MAC and machine identifier, and a third refused; (c) gvisor-tap-vsock with the dial filter, proving §6's matrix; (d) screenshot: a guest-side `screencapture` from the LaunchAgent vs. the host framebuffer | M0 | Each with numbers in the research doc | M |
+| M1 | **Spikes on 10.66.0.5** with Tart: (a) 1 GiB copy in and out through `tart exec -i` (tar on stdin/stdout); (b) one `clean` state restored into two clones **at once** with their own MAC and machine identifier, and a third refused; (c) the network filter, Softnet vs. `--net-fd` + gvisor-tap-vsock, proving §6's matrix; (d) screenshot: guest-side `screencapture` from the LaunchAgent vs. a frame from `--vnc-experimental`; (e) the Lume driver: does `lume serve` cover `VmDriver` (exec, suspend, restore into clones)? | M0 | Each with numbers in the research doc | M |
 | M2 | Move win-init's shared code to `src/vm-init`; Windows unchanged and green | Windows branch landed | Windows tests pass on the new layout | M |
-| M3 | `orbit-mac-init`: vz backend, vsock transport, reset, watchdog, `CONSOLE_LOCKED`; fake-VM tests on Linux, real tests on 10.66.0.5 | M1, M2 | serve/canary/ctl pass on a real VM | L |
+| M3 | `orbit-mac-agent` (serve + ctl over a unix socket, darwin/arm64) and the channel's Tart `VmDriver` (clone, restore, reset, watchdog, `CONSOLE_LOCKED`); fake-driver tests on Linux, real tests on 10.66.0.5 | M1, M2 | Every `ctl` verb passes through `tart exec -i` on a real VM | L |
 | M4 | Guest image pipeline and `image.lock`; publish `macos26-dev` | M1 | Image boots, agent says hello, no admin SSH | L |
 | M5 | Mac host channel and its tests | M3 | Rules of §3 under test; runs as a launchd agent | M |
 | M6 | apiserver `MACOS` (§4), migrations, pg specs | M5 | Create → exec → reset → stop on the lab host from a pg spec stack | L |
@@ -131,8 +148,8 @@ and 0 of the private targets connect.
 | --- | --- | --- |
 | M1 | Lab host | 10.66.0.5, VMs on its internal SSD, one at a time (research §6 M1). |
 | M2 | Production host | A dedicated Mac: M4, ≥ 32 GB, ≥ 512 GB, automatic login, screen never locks, FileVault off, no personal files. |
-| M3 | VM layer | **Go on Code-Hex/vz inside a shared `vm-init`** (this plan), replacing the research's "own Swift helper": it reuses the Windows supervisor, agent and wire whole. Tart stays a lab tool. |
+| M3 | VM layer | **Decided 2026-12-12: wrap Tart/Lume.** Tart driver for v1 (proven); Lume evaluated in M1 and required before any other account gets macOS (licence, §1). Code-Hex/vz (MIT Go binding) stays the fallback if neither covers `VmDriver`. |
 | M4 | Accounts | Owner-only, as Windows O1. |
 | M5 | Lifetime | Ephemeral, restored from a per-Mac `clean` state (§2). |
 | M6 | First profile | `macos26-dev`: macOS 26, Command Line Tools, Go, Node, Python. Xcode and Simulator later, as a second profile. |
-| M7 | Order against Windows | Start after the Windows branch lands (M2 of §8 moves its code); M1's spikes and the mock board can start now. |
+| M7 | Order against Windows | **Decided 2026-12-12:** M1's spikes and the client mock board start now; code waits for the Windows branch to land. |

@@ -168,7 +168,7 @@ two VMs at once (clones need their own MAC), and the network filter.
 | --- | --- | --- |
 | M1 | Host for the lab | 10.66.0.5, VMs on the internal SSD (one VM; 21 GiB left free). A USB4/Thunderbolt NVMe SSD for a second VM or an Xcode image. The spinning disk holds image archives only. |
 | M2 | Host for production | A **dedicated** Mac (M4, ≥ 32 GB, ≥ 512 GB, FileVault off or `authrestart`, automatic login, **screen never locked** (save/restore needs it), no desktop apps, no personal files): the guest is untrusted code beside the host, and 16 GiB already swaps under the desktop load. |
-| M3 | VM manager | Superseded by the [integration plan](macos-sandbox-plan.md): Go on Code-Hex/vz inside a `vm-init` shared with Windows, not a separate Swift helper. Tart for the lab now. |
+| M3 | VM manager | Decided 2026-12-12: wrap Tart (v1, owner-only) with Lume (MIT) as the driver before other accounts; see the [integration plan](macos-sandbox-plan.md). |
 | M4 | Accounts | Owner-only, recorded as for Windows O1, until Apple's terms for serving others are settled. |
 | M5 | Lifetime | Ephemeral with a `clean` checkpoint, as Windows D1. |
 | M6 | First profile | macOS 26 + CLT (`macos26-dev`); an Xcode + Simulator profile after the first is proven (~60–90 GB each). |
