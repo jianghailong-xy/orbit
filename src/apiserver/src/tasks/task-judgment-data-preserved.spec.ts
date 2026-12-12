@@ -3977,7 +3977,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // spelling kept, and adds three nullable, CHECK-constrained columns to `project_landing_candidate`
       // (needs_owner_reason, owner_review_holder, owner_review_escalate_at). No row is written, and no task, preserved
       // relation, trigger, function, or DONE fence is named.
-      '2287_landing_candidate_coordinator_first'],
+      '2287_landing_candidate_coordinator_first',
+      // 2293 adds two nullable columns to `project_landing_candidate` (decline_reason, and decline_reason_kind with
+      // its CHECK). No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2293_landing_candidate_decline_reason'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

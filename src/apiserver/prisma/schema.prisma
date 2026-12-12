@@ -5137,6 +5137,10 @@ model ProjectLandingCandidate {
   ownerReviewHolder  String?   @map("owner_review_holder")
   /// When a COORDINATOR-held candidate surfaces to the owner (2287).
   ownerReviewEscalateAt DateTime? @map("owner_review_escalate_at") @db.Timestamptz(3)
+  /// The owner's decline reason (2293), as the decline wake carries it; null unless declined with one.
+  declineReason      String?   @map("decline_reason")
+  /// What the decline means (2293): DO_NOT_LAND | NEEDS_CHANGES; null unless DECLINED.
+  declineReasonKind  String?   @map("decline_reason_kind")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
