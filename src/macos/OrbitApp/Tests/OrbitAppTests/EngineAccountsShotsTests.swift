@@ -76,7 +76,7 @@ final class EngineAccountsShotsTests: XCTestCase {
         return Form {
             Section {
                 ForEach(runner.engines ?? [], id: \.engine) { health in
-                    row(runners, runner, health)
+                    self.row(runners, runner, health)
                 }
             } header: {
                 Text("Engines")
@@ -136,7 +136,7 @@ final class EngineAccountsShotsTests: XCTestCase {
                              onOpenSubmenu: { _, _ in }, onHoverCard: { _ in })
         }
         let scene = HStack(alignment: .top, spacing: 24) {
-            table(runner).frame(width: 960)
+            self.table(runner).frame(width: 960)
             VStack(alignment: .leading, spacing: 12) {
                 Text("⋯ of “Work”").font(.headline)
                 menu(work)
