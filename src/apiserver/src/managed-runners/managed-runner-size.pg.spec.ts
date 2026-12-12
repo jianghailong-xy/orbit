@@ -91,7 +91,11 @@ test('the size CHECK takes a row with no size or a whole one, and refuses a part
   await refusedBy('size_memory_mib = $1', [8192], 'memory alone');
   await refusedBy('size_cpu_millis = $1, size_memory_mib = $2', [4000, 8192], 'a size without who set it');
   await refusedBy('size_cpu_millis = $1, size_memory_mib = $2, size_set_by = $3', [4000, 8192, admin.id], 'a size without when');
+  // With an amount NULL, `amount > 0` is NULL rather than false; these three passed a CHECK that compared before it
+  // tested for NULL.
   await refusedBy('size_set_by = $1, size_set_at = now()', [admin.id], 'who and when without a size');
+  await refusedBy('size_memory_mib = $1, size_set_by = $2, size_set_at = now()', [8192, admin.id], 'a size without CPU');
+  await refusedBy('size_cpu_millis = $1, size_set_by = $2, size_set_at = now()', [4000, admin.id], 'a size without memory');
   await refusedBy('size_cpu_millis = $1, size_memory_mib = $2, size_set_by = $3, size_set_at = now()', [0, 8192, admin.id], 'no CPU');
   await refusedBy('size_cpu_millis = $1, size_memory_mib = $2, size_set_by = $3, size_set_at = now()', [4000, -1, admin.id], 'negative memory');
 });
