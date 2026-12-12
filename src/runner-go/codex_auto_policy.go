@@ -125,9 +125,8 @@ func codexAutoApproval(request codexApprovalRequest, params map[string]interface
 		return false, false
 	}
 	if kind, _, _ := codexWindowsShellCommand(command); kind == windowsShellNone && !codexCommandInPowerShellHere(command) {
-		var ok bool
-		command, ok = dshStripQuotedHeredocs(command)
-		if !ok {
+		// Keep the original text visible to the independent high-impact command rules.
+		if _, ok := dshStripQuotedHeredocs(command); !ok {
 			return false, false
 		}
 	}
