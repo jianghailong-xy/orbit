@@ -158,6 +158,11 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // that session is gone; no branch compares it, and it grants or refuses nothing.
   'src/apiserver/src/projects/landing-view.ts':
     'renders the landing attempt source session as evidence; decides nothing',
+  // A landing candidate's `source_task_ids` (the tasks whose work it carries) only contains the provenance name
+  // `source_task_id` as a substring. The read finds which later candidate replaced a declined one, for display;
+  // it never reads Task provenance and decides nothing.
+  'src/apiserver/src/projects/landing-candidate-dto.ts':
+    'reads a candidate\'s source_task_ids to name its replacement; no task provenance, decides nothing',
   // The runner's bounded task view copies an evidence revision's `sourceSessionId` (the N10
   // completion-evidence fact above, not Task.sourceSessionId) into its summary; nothing compares it.
   'src/runner-go/bounded_views.go':
