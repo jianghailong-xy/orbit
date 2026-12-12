@@ -4172,8 +4172,11 @@ extension TaskDetailContent {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // The web's 41 pt from Now to its card; the Form row gives 38.
+            .padding(.top, 3)
         } header: {
-            sectionHeader(TaskDetailCopy.nowHeading)
+            // The web's 52 pt from Judged by down to Now; the Form section gives 49.
+            sectionHeader(TaskDetailCopy.nowHeading).padding(.top, 3)
         }
     }
 
