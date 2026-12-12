@@ -6,6 +6,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/policy-gate-orchestration.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -188,6 +189,7 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
       enabled: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   const coordinatorSessionId = randomUUID();
   await prisma.session.create({

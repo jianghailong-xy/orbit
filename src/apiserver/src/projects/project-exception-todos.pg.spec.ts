@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 import { asLegacyMainSyncItem } from '../test-support/legacy-main-sync';
 import { receiveOpenItem } from '../test-support/open-item-delivery';
@@ -245,6 +246,7 @@ async function world(stack: Stack, label: string, coordinator: CoordinatorShape)
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-workspace`, enabled: true },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   let coordinatorSessionId: string | null = null;
   let runningTurnId: string | null = null;
   if (coordinator !== 'NONE') {

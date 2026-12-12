@@ -15,6 +15,7 @@
  *
  * Not destructive: every row belongs to a user this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import net from 'node:net';
@@ -76,6 +77,7 @@ test('POST /sessions workSubdir: stored when valid, refused 400 with no row othe
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `work-subdir ${RUN}`, workDir: WORK_DIR, enableWorktree: true, enabled: true },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   // The runner daemon's claim and reclaim come over the runner link alone: the gateway forwards them to the internal
   // listener (runner-api/runner-link-required.ts).
   const { privateKey } = generateKeyPairSync('ed25519');

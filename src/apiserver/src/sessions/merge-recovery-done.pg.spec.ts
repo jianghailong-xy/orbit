@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 /**
  * DONE ENDS A MERGE RECOVERY THAT FOUND THE SESSION ALREADY ON ORIGIN, AND A LANDING FROM ELSEWHERE CLEARS
@@ -220,6 +221,7 @@ async function world(db: PrismaClient, label: string): Promise<World> {
       repoUrl: `https://git.invalid/orbit/${label}.git`, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { label, ownerId, runnerId, workspaceId };
 }
 

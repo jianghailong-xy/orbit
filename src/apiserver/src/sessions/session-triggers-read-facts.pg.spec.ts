@@ -22,6 +22,7 @@
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/sessions/session-triggers-read-facts.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -174,6 +175,7 @@ test('the session triggers and functions read the facts and answer as before (16
     },
   });
   await db.workspace.create({ data: { id: w.workspaceId, ownerId: w.ownerId, runnerId: w.runnerId, name: 't6', enabled: true } });
+  await reconcileMachineFromWorkspace(db, w.workspaceId);
   const project = await db.project.create({ data: { ownerId: w.ownerId, title: 't6 project' } });
   const codebase = await db.projectCodebase.create({
     data: {

@@ -8,6 +8,7 @@
  * another CLI. Named in scripts/test-provider-engine-foundation.mjs; a missing server is a failure,
  * not a skip.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -107,6 +108,7 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     await db.workspace.create({ data: {
       id: workspaceId, ownerId, runnerId: id, name: 'engine', enabled: true, workDir: '/tmp/engine',
     } });
+    await reconcileMachineFromWorkspace(db, workspaceId);
     return { id, ownerId, workspaceId, runner: { id, ownerId, version: null } };
   }
   async function key(

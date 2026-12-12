@@ -39,6 +39,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/project-done-request.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -280,6 +281,7 @@ test('a coordinator asks its owner to record the project done, and the project i
         workDir: `/srv/done-request/${label}`,
       },
     });
+    await reconcileMachineFromWorkspace(prisma, workspaceId);
     const sessionId = await conversation(workspaceId, `协调：${label}`);
     const id = randomUUID();
     await prisma.project.create({

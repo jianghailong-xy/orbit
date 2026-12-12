@@ -39,6 +39,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/project-looks-finished.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -259,6 +260,7 @@ async function world(stack: Stack, label: string, criteria: string[]): Promise<W
       workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId,
