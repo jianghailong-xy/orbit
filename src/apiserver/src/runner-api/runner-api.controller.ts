@@ -1,5 +1,7 @@
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
+import { SandboxControl } from '../managed-runners/sandbox-control';
+import { landingStepSandboxForClaim } from './landing-step-sandbox';
 import { appendRunQuestionContext, questionRecipient, RUN_QUESTION_PREFIX } from '../sessions/run-question';
 import { DRAIN_SKIPS_HELD, translationLanguages, turnTranslationOf } from '../sessions/turn-translation';
 import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
@@ -114,6 +116,8 @@ import {
   IntegrationJobOutputResponse,
   IntegrationJobProgressRequest,
   IntegrationJobReleaseRequest,
+  LandingStepSandboxRequest,
+  LandingStepSandboxResponse,
   IntegrationJobReleaseResponse,
   IntegrationJobResultRequest,
   IntegrationJobResultResponse,
@@ -1859,6 +1863,11 @@ export class RunnerApiController {
   @Inject(LandingCandidateService)
   private readonly landingCandidates?: LandingCandidateService;
 
+  /** Agent-First Landing §6.4.1: a sandboxed SHELL step's sandbox, per claim. Property-injected for the same reason. */
+  @Optional()
+  @Inject(SandboxControl)
+  private readonly sandboxControl?: SandboxControl;
+
   private readonly files: FilesService;
 
   /** `orbit register` — exchange a one-time enrollment token for a runner credential. */
@@ -3361,6 +3370,26 @@ export class RunnerApiController {
       await this.afterIntegrationResult(applied.after, null);
     }
     return applied.answer;
+  }
+
+  /**
+   * The sandbox a sandboxed `SHELL` step's claim runs in (agent-first-landing.md §6.4.1): created on the first call of
+   * a claim, the same one answered on later calls until it is RUNNING or FAILED, another with `fresh`. Fenced on
+   * (leaseOwner, claimGeneration) as a progress report is, with the same 409 STALE_CLAIM / ALREADY_FINAL and 404.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('integration-jobs/:jobId/sandbox')
+  @HttpCode(200)
+  async integrationJobSandbox(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('jobId', PublicIdPipe) jobId: string,
+    @Body() body: LandingStepSandboxRequest,
+  ): Promise<LandingStepSandboxResponse> {
+    try {
+      return await landingStepSandboxForClaim(this.prisma, this.sandboxControl, { jobId, runnerId: runner.id, ownerId: runner.ownerId, body });
+    } catch (error) {
+      throw integrationJobHttpError(error);
+    }
   }
 
   /**

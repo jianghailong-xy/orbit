@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 48 |
 | `user` | 629 |
 | `admin` | 45 |
-| `runner` | 286 |
+| `runner` | 287 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1012** |
+| **Total** | **1013** |
 
 ## Public routes
 
@@ -908,6 +908,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/integration-jobs/:jobId/progress` | body `Object`; path `jobId` | `RunnerApiController.integrationJobProgress` |
 | `POST` | `/api/runner/integration-jobs/:jobId/release` | body `Object`; path `jobId` | `RunnerApiController.integrationJobRelease` |
 | `POST` | `/api/runner/integration-jobs/:jobId/result` | body `Object`; path `jobId` | `RunnerApiController.integrationJobResult` |
+| `POST` | `/api/runner/integration-jobs/:jobId/sandbox` | body `Object`; path `jobId` | `RunnerApiController.integrationJobSandbox` |
 | `GET` | `/api/runner/landings/:id` | path `id` | `RunnerSessionsController.getOwnTaskLanding` |
 | `POST` | `/api/runner/link-token` | body `Object` | `RunnerLinkTokenController.issue` |
 | `POST` | `/api/runner/link/welcome` | body `Object` | `RunnerLinkWelcomeController.welcome` |

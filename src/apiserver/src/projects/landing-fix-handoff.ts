@@ -164,6 +164,8 @@ const COORDINATOR_ONLY_FAILURE_CODES: ReadonlySet<string> = new Set([
   'GATE_SESSION_FAILED',
   'TARGET_MOVED_EXHAUSTED',
   'STEP_OUTPUT_STALLED',
+  // A sandboxed SHELL step whose sandbox could not be provisioned or seeded (§6.4.1): infrastructure, never the author's.
+  'STEP_SANDBOX_FAILED',
   'PREPARE_ERROR',
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',

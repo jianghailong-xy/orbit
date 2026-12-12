@@ -19,7 +19,7 @@ import {
   managedRunnerNotEligibleReason,
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
-import { inSandboxAccount } from './managed-sandbox-capacity';
+import { accountSandboxesEnabled, inSandboxAccount, SANDBOXES_TURNED_OFF } from './managed-sandbox-capacity';
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
@@ -73,8 +73,29 @@ export {
   extractLandingStepIdFromPurpose,
   tagPurposeWithLandingStep,
 } from './sandbox-lifecycle';
-import { extractLandingStepIdFromPurpose } from './sandbox-lifecycle';
+import { extractLandingStepIdFromPurpose, tagPurposeWithLandingStep } from './sandbox-lifecycle';
 export const SANDBOXES_UNAVAILABLE = 'SANDBOXES_UNAVAILABLE';
+/** A session asked to exec into, stop, wake, extend or delete a landing SHELL step's sandbox (§6.4.1). */
+export const SANDBOX_LANDING_STEP_LOCKED = 'SANDBOX_LANDING_STEP_LOCKED';
+
+/**
+ * A landing SHELL step's sandbox (agent-first-landing.md §6.4.1): created by the platform for the claim that runs the
+ * step, so tagged with the step and made by no session. A `SANDBOX_SMOKE` verifier's sandbox carries the same tag but
+ * names the verifier session that created it.
+ */
+export function isLandingShellStepSandbox(row: Pick<ManagedSandbox, 'purpose' | 'createdBySessionId'>): boolean {
+  return row.createdBySessionId === null && extractLandingStepIdFromPurpose(row.purpose) !== null;
+}
+
+/** The purpose a landing SHELL step's sandbox is created with: its step tag, then the claim generation it is for. */
+export function landingShellStepSandboxPurpose(stepId: string, claimGeneration: string, stepName: string): string {
+  return tagPurposeWithLandingStep(`${landingShellAttemptMark(claimGeneration)} ${stepName}`, stepId);
+}
+
+/** The part of a landing SHELL step sandbox's purpose that names the claim generation (attempt) it was made for. */
+export function landingShellAttemptMark(claimGeneration: string): string {
+  return `landing shell attempt ${claimGeneration}:`;
+}
 export const SANDBOX_PURPOSE_REQUIRED = 'SANDBOX_PURPOSE_REQUIRED';
 export const SANDBOX_PURPOSE_TOO_LONG = 'SANDBOX_PURPOSE_TOO_LONG';
 /** The longest purpose a sandbox keeps, in characters (`managed_sandbox.purpose`, migration 2199). */
@@ -372,6 +393,107 @@ export class SandboxControl {
     return this.receipt(row);
   }
 
+  /**
+   * A session may not reach a landing SHELL step's sandbox (§6.4.1): a candidate's own tests, or another agent of the
+   * account, could otherwise change `/work` while the step's check runs (S9 makes a session attribution, not access,
+   * for every other sandbox). The runner's own claim and the owner reach it without a session.
+   */
+  async refuseLandingShellStepSandbox(session: { id: string } | null, accountId: string, sandboxId: string): Promise<void> {
+    if (!session) return;
+    const row = await this.prisma.managedSandbox.findFirst({
+      where: { id: sandboxId, accountId },
+      select: { purpose: true, createdBySessionId: true },
+    });
+    if (row && isLandingShellStepSandbox(row)) {
+      throw new ForbiddenException({
+        code: SANDBOX_LANDING_STEP_LOCKED,
+        message: 'This sandbox runs a landing verification step, and only that step reaches it. It is deleted when the step ends.',
+      });
+    }
+  }
+
+  /**
+   * Why a landing SHELL step cannot run in a sandbox for this account now, or null (§6.4.1): the server has no
+   * sandboxes, the account is not eligible for managed compute (S18), or its owner turned sandboxes off in Settings.
+   * Read at plan time, so a plan that cannot run is refused while the Policy Agent can still revise it.
+   */
+  async landingStepSandboxRefusal(accountId: string): Promise<{ code: string; message: string } | null> {
+    if (!this.runtime?.enabled) return { code: SANDBOXES_UNAVAILABLE, message: 'This Orbit server has no sandboxes.' };
+    if (!(await this.eligibility.eligible(accountId))) {
+      const reason = managedRunnerNotEligibleReason();
+      return { code: reason.code, message: reason.message };
+    }
+    const account = await this.prisma.user.findUnique({ where: { id: accountId }, select: { preferences: true } });
+    if (!accountSandboxesEnabled(account)) {
+      return { code: SANDBOXES_TURNED_OFF, message: 'The owner turned sandboxes off in Settings.' };
+    }
+    return null;
+  }
+
+  /**
+   * The sandbox for one claim of a landing SHELL step (§6.4.1): made by no session and running for none, so no
+   * session's list, permission mode or `--mine` reaches it, tagged with the step and the claim generation.
+   */
+  async createLandingShellStepSandbox(input: {
+    accountId: string;
+    runnerId: string;
+    stepId: string;
+    stepName: string;
+    claimGeneration: string;
+    image?: string;
+    cpu?: number;
+    ttlMinutes: number;
+  }): Promise<ManagedSandbox> {
+    const lifecycle = this.lifecycle();
+    await this.refuseIneligible(input.accountId);
+    return lifecycle.create({
+      accountId: input.accountId,
+      createdBySessionId: null,
+      runsForSessionId: null,
+      createdByRunnerId: input.runnerId,
+      purpose: landingShellStepSandboxPurpose(input.stepId, input.claimGeneration, input.stepName),
+      ...(input.image ? { imageRef: input.image } : {}),
+      cpuMillis: toMillis(input.cpu),
+      ttlMinutes: input.ttlMinutes,
+    });
+  }
+
+  /** Every sandbox a landing SHELL step's claims made that is not purged yet, oldest first (§6.4.1). */
+  async landingShellStepSandboxes(accountId: string, stepId: string): Promise<ManagedSandbox[]> {
+    if (!this.runtime?.enabled) return [];
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: {
+        accountId,
+        deploymentId: this.runtime.lifecycle.deploymentId,
+        createdBySessionId: null,
+        purpose: { contains: `[landingStep:${stepId}]` },
+        state: { not: 'PURGED' },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.filter(isLandingShellStepSandbox);
+  }
+
+  /**
+   * Delete a landing SHELL step's sandboxes (§6.4.1): on the step's result, and for an earlier claim's when a new one
+   * provisions. Deleted rather than stopped, so a step's sandbox is never kept toward the account's kept limit, where
+   * the oldest stopped sandbox — perhaps one the owner wanted — would be recycled. `except` keeps the current one.
+   */
+  async deleteLandingShellStepSandboxes(accountId: string, stepId: string, except: string | null = null): Promise<string[]> {
+    const deleted: string[] = [];
+    for (const row of await this.landingShellStepSandboxes(accountId, stepId)) {
+      if (row.id === except) continue;
+      try {
+        await this.lifecycle().delete(accountId, row.id, 'AGENT');
+        deleted.push(row.id);
+      } catch (error) {
+        if (error instanceof NotFoundException) continue;
+        throw error;
+      }
+    }
+    return deleted;
+  }
+
   /** Auto-stop every active/queued sandbox linked to a `SANDBOX_SMOKE` landing step (§6.4, §9.4). */
   async stopForLandingStep(
     accountId: string,
@@ -385,6 +507,7 @@ export class SandboxControl {
   async wake(caller: SandboxCaller, sandboxId: string, dto: SandboxWakeDto): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
+    await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     this.refuseInMode(session, 'wake');
     await this.refuseIneligible(caller.accountId);
     const row = await lifecycle.wake({
@@ -693,7 +816,8 @@ export class SandboxControl {
   /** More time for this run, never past 8 hours from its start (§6): refused, not clamped (sandbox-lifecycle.ts). */
   async extend(caller: SandboxCaller, sandboxId: string, dto: SandboxExtendDto): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
-    await this.callingSession(caller);
+    const session = await this.callingSession(caller);
+    await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     await this.refuseIneligible(caller.accountId);
     return this.view(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
   }
@@ -701,12 +825,14 @@ export class SandboxControl {
   async stop(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
+    await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     return this.view(await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
   }
 
   async delete(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
+    await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     return this.view(await lifecycle.delete(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
   }
 

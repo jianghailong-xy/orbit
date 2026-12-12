@@ -44,6 +44,7 @@ import {
   MAX_POLICY_GATE_RETRIES,
   POLICY_GATE_ATTEMPT_BUDGET,
   assertStepsAllowPassVerdict,
+  customSandboxImagesInPlan,
   describePolicyGateSpawnFailure,
   enforceHardGuardrailsInPlan,
   enforceWikiTrustOnPlanSkips,
@@ -51,6 +52,7 @@ import {
   renderPolicyGateJudgingPrompt,
   renderPolicyGatePlanningPrompt,
   resolvePolicyGateModelSeed,
+  sameShellStepPlacement,
   validateGateVerdictInput,
   validateSubmittedInspectionPlan,
   type PolicyGateCatchUpContext,
@@ -262,6 +264,7 @@ export class PolicyGateService {
     };
 
     const effectiveGuardrails = effectiveHardGuardrails(policy);
+    const sandboxRefusal = await this.verifiers.shellStepSandboxRefusal(ownerId);
     const partialBundle: Omit<PolicyGateContextBundle, 'prompt'> = {
       candidateId: candidate.id,
       projectId: project.id,
@@ -275,6 +278,9 @@ export class PolicyGateService {
       unverifiedAgentNotes,
       priorReceipts,
       catchUp,
+      shellSandbox: sandboxRefusal
+        ? { available: false, reason: `${sandboxRefusal.code}: ${sandboxRefusal.message}` }
+        : { available: true },
       attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
     };
     const prompt = renderPolicyGatePlanningPrompt(partialBundle);
@@ -401,6 +407,23 @@ export class PolicyGateService {
     const policy = await readProjectLandingPolicy(this.prisma, input.ownerId, input.projectId);
     const guardrailStepIds = enforceHardGuardrailsInPlan(plan, policy);
 
+    // §6.4.1: a sandboxed SHELL step is refused here, while the Policy Agent can still revise the plan, when this
+    // account cannot have a sandbox now. Whether one fits the cluster is the provision's to say, at run time.
+    const sandboxedSteps = plan.stages.flatMap((stage) => stage.steps.filter((step) => step.kind === 'SHELL' && step.sandbox));
+    if (sandboxedSteps.length > 0) {
+      const refusal = await this.verifiers.shellStepSandboxRefusal(input.ownerId);
+      if (refusal) {
+        throw new BadRequestException({
+          code: 'SHELL_STEP_SANDBOX_UNAVAILABLE',
+          message: `SHELL step(s) ${sandboxedSteps.map((s) => `"${s.name}"`).join(', ')} ask for a sandbox, which this account cannot have now `
+            + `(${refusal.code}: ${refusal.message}). Run them on the runner host (drop \`sandbox\`), use another check, or list them in explicitlySkipped.`,
+          sandboxRefusal: refusal.code,
+        });
+      }
+    }
+    // §9.1: a candidate's diff is untrusted text the planner reads, so an image it names is never pulled unreviewed.
+    const customImages = customSandboxImagesInPlan(plan);
+
     // Cross-check cited wiki sources against DB trust (never trust agent's self-reported `verified` flag).
     const citedWikiIds = [...new Set(plan.wikiSourcesUsed.map((w) => w.wikiId))];
     const wikiRows = citedWikiIds.length > 0
@@ -443,12 +466,16 @@ export class PolicyGateService {
         })
       : [];
 
-    const { requiresOwnerNote } = enforceWikiTrustOnPlanSkips({
+    const { requiresOwnerNote: wikiOwnerNote } = enforceWikiTrustOnPlanSkips({
       authority: policy.authority,
       plan,
       verifiedWikiSources: resolvedWikiSources,
       unverifiedWikiEntries: unverifiedRepoNotes,
     });
+    const imageNote = customImages.length > 0
+      ? `Sandboxed SHELL step(s) name their own image, which the owner reviews before it is pulled: ${customImages.map((c) => `"${c.stepName}" uses ${c.image}`).join('; ')}.`
+      : null;
+    const requiresOwnerNote = [wikiOwnerNote, imageNote].filter((n): n is string => Boolean(n)).join('\n') || null;
 
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
@@ -509,6 +536,7 @@ export class PolicyGateService {
         planTreeSha: string;
         candidateBaseSha: string | null;
         projectId: string;
+        spec: unknown;
       }>();
       if (reusedIds.length > 0) {
         const priorRows = await tx.$queryRaw<Array<{
@@ -519,8 +547,9 @@ export class PolicyGateService {
           planTreeSha: string;
           candidateBaseSha: string | null;
           projectId: string;
+          spec: unknown;
         }>>`
-          SELECT s."id", s."status", s."kind", s."candidate_id" AS "candidateId",
+          SELECT s."id", s."status", s."kind", s."candidate_id" AS "candidateId", s."spec",
                  p."candidate_tree_sha" AS "planTreeSha",
                  c."base_sha" AS "candidateBaseSha",
                  c."project_id" AS "projectId"
@@ -543,6 +572,17 @@ export class PolicyGateService {
           throw new BadRequestException({
             code: 'REUSED_STEP_INVALID',
             message: `REUSED step "${step.name}" references ${step.reusedStepId}, which is not a platform-executed PASSED ${step.kind} receipt in this project.`,
+          });
+        }
+        // §6.4.1: a receipt stands only for a step that ran where this one would — a host receipt is no proof that the
+        // command passes in a bare sandbox, nor the reverse.
+        if (step.kind === 'SHELL' && !sameShellStepPlacement(
+          (prior.spec as { sandbox?: { image?: string; cpu?: number } } | null)?.sandbox,
+          step.sandbox,
+        )) {
+          throw new BadRequestException({
+            code: 'REUSED_STEP_INVALID',
+            message: `REUSED step "${step.name}" cites receipt ${step.reusedStepId}, which did not run where this step runs (the runner host or a sandbox, and the sandbox's image and size). Run the step instead.`,
           });
         }
         const exactTreeMatch = prior.planTreeSha === candidate.candidateTreeSha;
@@ -601,6 +641,7 @@ export class PolicyGateService {
               command: step.command,
               ...(step.cwd !== undefined ? { cwd: step.cwd } : {}),
               ...(step.expectedExitCode !== undefined ? { expectedExitCode: step.expectedExitCode } : {}),
+              ...(step.sandbox ? { sandbox: step.sandbox } : {}),
               why: step.why,
               ...(fromHardGuardrail ? { fromHardGuardrail: true } : {}),
             }
@@ -760,7 +801,7 @@ export class PolicyGateService {
     ownerId: string,
     candidateId: string,
     finishedStageIndex: number,
-    options: { stalled?: boolean; stallSummary?: string } = {},
+    options: { stalled?: boolean; stallSummary?: string; sandboxFailed?: boolean } = {},
   ): Promise<{
     action: 'NOOP' | 'WAIT' | 'LAUNCHED_NEXT_STAGE' | 'JUDGING' | 'FAILED_STALLED';
     nextStageIndex?: number;
@@ -801,18 +842,23 @@ export class PolicyGateService {
 
       const now = new Date();
 
-      if (options.stalled) {
+      // A stalled step, or a sandboxed step whose sandbox never ran it (§6.4.1): the candidate fails on the
+      // infrastructure, and the item goes to the Coordinator rather than to a task author (landing-fix-handoff.ts).
+      if (options.stalled || options.sandboxFailed) {
+        const failureCode = options.stalled ? 'STEP_OUTPUT_STALLED' : 'STEP_SANDBOX_FAILED';
         await tx.projectLandingPlanStep.updateMany({
           where: { planId: plan.id, status: 'PENDING' },
           data: {
             status: 'SKIPPED_UPSTREAM_FAIL',
-            summary: 'Skipped because an earlier step stalled (STEP_OUTPUT_STALLED).',
+            summary: options.stalled
+              ? 'Skipped because an earlier step stalled (STEP_OUTPUT_STALLED).'
+              : 'Skipped because an earlier step\'s sandbox could not run it (STEP_SANDBOX_FAILED).',
             finishedAt: now,
           },
         });
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
-          data: { state: 'FAILED', failureCode: 'STEP_OUTPUT_STALLED', settledAt: now },
+          data: { state: 'FAILED', failureCode, settledAt: now },
           select: { id: true },
         });
         const openItemId = await this.openCandidateExceptionItemInTx(tx, {
@@ -820,9 +866,13 @@ export class PolicyGateService {
           projectId: candidate.projectId,
           candidateId: candidate.id,
           kind: 'INTEGRATION_ERROR',
-          failureCode: 'STEP_OUTPUT_STALLED',
-          title: 'Landing verification step stalled with no output',
-          detail: options.stallSummary ?? 'A landing verification step produced no output past the idle ceiling.',
+          failureCode,
+          title: options.stalled
+            ? 'Landing verification step stalled with no output'
+            : 'Landing verification step\'s sandbox could not run it',
+          detail: options.stallSummary ?? (options.stalled
+            ? 'A landing verification step produced no output past the idle ceiling.'
+            : 'The sandbox for a landing verification step could not be provisioned or seeded.'),
           now,
         });
         return {
