@@ -29,10 +29,18 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
         let root = view
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .environment(\.colorScheme, scheme)
-        let renderer = ImageRenderer(content: root)
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage)
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+        // `ImageRenderer` cannot draw AppKit-backed controls (every rail `Button` came out as SwiftUI's yellow
+        // placeholder), so draw a hosting view's own display into a 2x bitmap instead.
+        let host = NSHostingView(rootView: root)
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = size
+        host.cacheDisplay(in: host.bounds, to: rep)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         try png.write(to: evidenceDir.appendingPathComponent("\(name).png"))
         XCTAssertGreaterThan(png.count, 1_000, "\(name) looks empty")
