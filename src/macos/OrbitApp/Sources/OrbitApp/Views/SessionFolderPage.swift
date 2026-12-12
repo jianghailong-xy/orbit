@@ -26,6 +26,7 @@ struct SessionFolderRowView: View {
     private let status: WorkspaceNavigationStatus
     private let isPinned: Bool
     private let preview: SessionFolderPreview?
+    private let waiting: Bool
 
     init(row: SessionFolderRow) {
         name = row.folder.name
@@ -33,6 +34,7 @@ struct SessionFolderRowView: View {
         status = row.status
         isPinned = row.folder.isPinned
         preview = row.preview
+        waiting = row.waiting
     }
 
     var body: some View {
@@ -63,6 +65,18 @@ struct SessionFolderRowView: View {
                         .frame(width: 6, height: 6)
                         .background(Circle().fill(ring).frame(width: 9, height: 9))
                         .offset(x: 7, y: 6)
+                } else if waiting {
+                    // A full runner holds a session here and nothing runs: web's `.session-folder-waiting`
+                    // clock, in the running dot's corner (board queue-on-folder-and-workspace).
+                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
+                    Image(systemName: "clock")
+                        .font(.orbitMicroLabel.weight(.semibold))
+                        .scaleEffect(0.8)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(width: 11, height: 11)
+                        .background(Circle().fill(ring))
+                        .offset(x: 8, y: 7)
+                        .help(QueuedCapacity.CAPACITY_HELD_LINE)
                 }
             }
             .frame(width: 16, height: 16)
@@ -130,7 +144,14 @@ struct SessionFolderRowView: View {
                 SpinnerGlyph(color: .secondary)
                     .accessibilityLabel("Session running")
             case .idle:
-                EmptyView()
+                // A full runner holds a session here and nothing runs: the waiting clock in the
+                // running mark's slot (board queue-on-folder-and-workspace).
+                if waiting {
+                    Image(systemName: "clock")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(QueuedCapacity.CAPACITY_HELD_LINE)
+                }
             }
             // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the
             // total's place, and the total moves into what VoiceOver reads.
@@ -217,6 +238,7 @@ struct SessionFolderRowView: View {
         switch status {
         case .needsYou(let count): return "\(prefix)\(count) waiting for you, \(sessionCount) sessions"
         case .running:             return "\(prefix)Session running, \(sessionCount) sessions"
+        case .idle where waiting:  return "\(prefix)\(QueuedCapacity.CAPACITY_HELD_LINE), \(sessionCount) sessions"
         case .idle:                return "\(prefix)\(sessionCount) sessions"
         }
     }

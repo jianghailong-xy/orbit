@@ -275,7 +275,7 @@ public enum SessionProjectGrouping {
         let folderListing = SessionFolderListing(
             folders: grouped.folders.map {
                 SessionFolderRow(folder: $0.folder, sessionCount: rowsByFolder[$0.folder.id]?.count ?? 0,
-                                 status: $0.status, preview: $0.preview)
+                                 status: $0.status, preview: $0.preview, waiting: $0.waiting)
             },
             sessions: grouped.sessions)
         let knownFolders = Set(folders.map(\.id))

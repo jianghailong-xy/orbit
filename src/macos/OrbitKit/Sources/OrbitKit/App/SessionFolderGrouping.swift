@@ -28,15 +28,19 @@ public struct SessionFolderRow: Identifiable, Equatable, Sendable {
     public let status: WorkspaceNavigationStatus
     /// Most relevant session preview for the rich 2-line mobile folder row; nil when empty.
     public let preview: SessionFolderPreview?
+    /// A full runner holds a session in it and nothing in it runs: the waiting clock (web
+    /// `SessionFolderRow.waiting`, board docs/mocks/queue-on-folder-and-workspace). Plain Queued never sets it.
+    public let waiting: Bool
 
     public var id: String { folder.id }
 
     public init(folder: SessionFolder, sessionCount: Int, status: WorkspaceNavigationStatus,
-                preview: SessionFolderPreview? = nil) {
+                preview: SessionFolderPreview? = nil, waiting: Bool = false) {
         self.folder = folder
         self.sessionCount = sessionCount
         self.status = status
         self.preview = preview
+        self.waiting = waiting
     }
 }
 
@@ -96,7 +100,8 @@ public enum SessionFolderGrouping {
             if view == .completed && inside.isEmpty { return nil }
             return SessionFolderRow(folder: folder, sessionCount: inside.count,
                                     status: status(of: inside, runnerOffline: runnerOffline, watching: watching),
-                                    preview: preview(of: inside, runnerOffline: runnerOffline, watching: watching))
+                                    preview: preview(of: inside, runnerOffline: runnerOffline, watching: watching),
+                                    waiting: waiting(inside, runnerOffline: runnerOffline, watching: watching))
         }
         return SessionFolderListing(folders: rows, sessions: loose)
     }
@@ -121,6 +126,16 @@ public enum SessionFolderGrouping {
             waiting: sessions.filter(NeedsYouLogic.isCounted).count,
             running: sessions.contains { WorkspaceActivityLogic.isRunning($0, watching: watching[$0.id]) },
             runnerOffline: runnerOffline)
+    }
+
+    /// The waiting clock's rule (board queue-on-folder-and-workspace): a session in it is held by a full
+    /// runner (`runner_at_capacity` only — a full run or batch belongs to its project), none runs (the
+    /// running mark wins), and the runner is not known offline.
+    static func waiting(_ sessions: [Session], runnerOffline: Bool,
+                        watching: [String: WatchSessionSummary] = [:]) -> Bool {
+        !runnerOffline
+            && sessions.contains { QueuedCapacity.holds($0) && $0.queuedReason == "runner_at_capacity" }
+            && !sessions.contains { WorkspaceActivityLogic.isRunning($0, watching: watching[$0.id]) }
     }
 
     /// The single session a folder's second line previews: waiting on you first, then running,
