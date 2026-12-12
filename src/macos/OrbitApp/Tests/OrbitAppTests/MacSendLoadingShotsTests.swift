@@ -109,29 +109,10 @@ final class MacSendLoadingShotsTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         pump(0.5)
 
-        // cacheDisplay: SwiftUI's own drawing.
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-            .write(to: dir.appendingPathComponent("\(name)-cache.png"))
-
-        // layer.render: also draws CoreAnimation sublayers (the spinner's CAShapeLayer) at 2x.
-        if let layer = host.layer {
-            let scale: CGFloat = 2
-            let w = Int(host.bounds.width * scale), h = Int(host.bounds.height * scale)
-            let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            ctx.scaleBy(x: scale, y: scale)
-            if !layer.isGeometryFlipped && host.isFlipped {
-                ctx.translateBy(x: 0, y: host.bounds.height)
-                ctx.scaleBy(x: 1, y: -1)
-            }
-            layer.render(in: ctx)
-            let image = try XCTUnwrap(ctx.makeImage())
-            try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-                .write(to: dir.appendingPathComponent("\(name)-layer.png"))
-        }
+            .write(to: dir.appendingPathComponent("\(name).png"))
     }
 
     func testSendReadyAndPending() throws {
