@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { Module, ValidationPipe } from '@nestjs/common';
@@ -21,6 +23,11 @@ import { MANAGED_RUNNER_SIZE_ACTIVITY, ManagedRunnerSizeAdminController } from '
  * Admin → Users sets one account's Cloud Runner size: `GET|PUT|DELETE /admin/users/:id/cloud-runner-size`. Over real
  * HTTP, so the guards, the id pipe and the body pipe are the ones a client meets. The profile's runner requests 0.5
  * cores and 2 GiB and is limited to 2 cores and 4 GiB, so the least size is 0.5 cores / 2 GiB and the default 2 / 4 GiB.
+ *
+ * `src/web/src/test/cloudRunnerSizePayloads.json` holds the last case's requests and answers for the web's tests of
+ * Admin → Users. With CLOUD_RUNNER_SIZE_WIRE_OUT set to a file, this spec writes what the server answered there (the
+ * capture); without it, it holds the committed file to the server: the same answers, value for value, but for the
+ * ids and the time, which differ on every run.
  */
 
 const SECRET = `managed-runner-size-${randomUUID()}`;
@@ -273,4 +280,44 @@ test('a Docker profile has no requests: its least size is 1 GiB and a hundredth 
   // A Kubernetes profile asking less than 1 GiB still holds a Cloud Runner to 1 GiB.
   const small = { runner: { resources: { runner: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '1', memory: '2Gi' } } } } } as unknown as AnyManagedRunnerProfile;
   assert.deepEqual(profileMinimumSize(small), { cpuMillis: 100, memoryMiB: 1024 });
+});
+
+/** build/managed-runners → src/web/src/test. */
+const WEB_FIXTURE = path.resolve(__dirname, '../../../web/src/test/cloudRunnerSizePayloads.json');
+
+test('the answers Admin → Users reads: the default, set, changed, refused, cleared, and an account without a Cloud Runner', async (t) => {
+  const { call } = await boot(t);
+  const exchange = async (method: string, owner: UserRow, body?: unknown) => {
+    const answer = await call(method, owner, admin, body);
+    return { request: { method, body: body ?? null }, status: answer.status, body: answer.body };
+  };
+  // The bodies are what the web sends: cores as a decimal string, memory in whole or decimal GiB.
+  const captured = {
+    profileDefault: await exchange('GET', member),
+    set: await exchange('PUT', member, { cpu: '4', memory: '8Gi' }),
+    changed: await exchange('PUT', member, { cpu: '2.5', memory: '12Gi' }),
+    refused: await exchange('PUT', member, { cpu: '4', memory: '65Gi' }),
+    cleared: await exchange('DELETE', member),
+    noCloudRunner: await exchange('GET', unmapped),
+    noCloudRunnerSet: await exchange('PUT', unmapped, { cpu: '4', memory: '8Gi' }),
+  };
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(captured).map(([key, value]) => [key, value.status])),
+    { profileDefault: 200, set: 200, changed: 200, refused: 400, cleared: 200, noCloudRunner: 200, noCloudRunnerSet: 409 },
+  );
+  assert.deepEqual(captured.changed.body.size && [captured.changed.body.size.cpuMillis, captured.changed.body.size.memoryMiB], [2500, 12288]);
+  assert.equal(captured.cleared.body.size, null);
+
+  const out = process.env.CLOUD_RUNNER_SIZE_WIRE_OUT;
+  if (out) {
+    writeFileSync(out, `${JSON.stringify(captured, null, 2)}\n`);
+    return;
+  }
+  // The ids are this run's and the time is now: each is held to its kind, then left out of the comparison.
+  const stable = (value: unknown): unknown => JSON.parse(JSON.stringify(value), (key, v) => {
+    if (key === 'userId' || key === 'userPublicId' || key === 'sizeSetBy') return typeof v === 'string' && /^[0-9A-Za-z]{1,22}$/.test(v) ? '<id>' : v;
+    if (key === 'sizeSetAt') return typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? '<time>' : v;
+    return v;
+  });
+  assert.deepEqual(stable(JSON.parse(readFileSync(WEB_FIXTURE, 'utf8'))), stable(captured));
 });
