@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -88,6 +89,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }): Promise
     },
   });
   await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'olv-workspace', enabled: true } });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   for (const [id, status] of [[sessionId, RunStatus.RUNNING], [otherId, RunStatus.SUCCEEDED]] as const) {
     await db.session.create({
       data: {
@@ -602,6 +604,7 @@ test('two transactions taking the session and turn keys of two workspaces in opp
   const f = await fixture(t);
   const otherWorkspace = randomUUID();
   await f.db.workspace.create({ data: { id: otherWorkspace, ownerId: f.ownerId, runnerId: f.runnerId, name: 'olv-other', enabled: true } });
+  await reconcileMachineFromWorkspace(f.db, otherWorkspace);
   await f.db.session.update({ where: { id: f.otherId }, data: { workspaceId: otherWorkspace } });
   const turnOf = async (sessionId: string) => (await f.db.conversationTurn.create({
     data: { sessionId, seq: 1, clientTurnId: `olv-${randomUUID()}`, kind: 'message', content: 'x', status: 'PENDING' },

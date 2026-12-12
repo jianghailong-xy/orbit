@@ -36,6 +36,7 @@
  *
  * Needs COORDINATOR_PG_URL (the script provides a disposable one). Not destructive: every row is this run's.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
@@ -268,6 +269,7 @@ test('a link Welcome counts as presence, capped five minutes past the last heart
     await db.workspace.create({
       data: { id: workspaceId, ownerId, runnerId: id, name: `${label}-${made}`, enabled: true, workDir: `/work/${label}-${made}`, workDirIsGit: true, subagentsEnabled: true },
     });
+    await reconcileMachineFromWorkspace(db, workspaceId);
     const process = randomUUID();
     const m = { name: `${label}-${made}`, id, runnerToken, credential, process, token: '', workspaceId };
     m.token = mint(m, process);

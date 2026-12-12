@@ -33,6 +33,7 @@
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -168,6 +169,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
     const runnerToken = `drive-chat-laptop-${randomUUID()}`;
     await db.runner.create({ data: { id: runnerId, ownerId: owner.id, name: `laptop-${label}-${RUN}`, tokenHash: sha256(runnerToken) } });
     const workspace = await db.workspace.create({ data: { ownerId: owner.id, name: `laptop-${label}`, runnerId, workDir: `/srv/laptop-${label}` } });
+    await reconcileMachineFromWorkspace(db, workspace.id);
     return { runnerId, runnerToken, workspaceId: workspace.id };
   };
 
@@ -459,6 +461,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
   let oldOnCloud = '';
   await t.test('9. Rule 5: chats made before on other workspaces still open and take messages', async () => {
     const cloudWs = await db.workspace.create({ data: { ownerId: owner.id, name: 'Orbit Cloud', runnerId: owner.runnerId, workDir: '/home/orbit' } });
+    await reconcileMachineFromWorkspace(db, cloudWs.id);
     const old = async (workspaceId: string, runnerId: string, title: string) => {
       const id = randomUUID();
       await sql.query(
@@ -538,6 +541,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
     const [drive] = await driveWorkspacesOf(c.id);
     // A workspace of the owner's own on the same runner: the same reports written there show they are written at all.
     const control = await db.workspace.create({ data: { ownerId: c.id, name: `control-${RUN}`, runnerId: c.runnerId, workDir: '/srv/control' } });
+    await reconcileMachineFromWorkspace(db, control.id);
     // What a runner not yet updated reports of any directory: the drive's top-level .git as the workspace's
     // repository, and the Drive quota as its free disk.
     const probe = (agentId: string, workDir: string, freeBytes: number) => ({

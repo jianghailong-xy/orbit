@@ -23,6 +23,7 @@
  *
  * Not destructive: every row belongs to an owner this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
@@ -147,13 +148,17 @@ test('session folders: owned, unique per workspace, deleted without deleting a s
   const gone = randomUUID();
   const theirs = randomUUID();
   await db.workspace.create({ data: { id: alpha, ownerId, runnerId, name: `alpha ${RUN}`, enabled: true } });
+  await reconcileMachineFromWorkspace(db, alpha);
   await db.workspace.create({ data: { id: beta, ownerId, runnerId, name: `beta ${RUN}`, enabled: true } });
+  await reconcileMachineFromWorkspace(db, beta);
   await db.workspace.create({
     data: { id: gone, ownerId, runnerId, name: `gone ${RUN}`, enabled: true, deletedAt: new Date() },
   });
+  await reconcileMachineFromWorkspace(db, gone);
   await db.workspace.create({
     data: { id: theirs, ownerId: otherId, runnerId: otherRunnerId, name: `theirs ${RUN}`, enabled: true },
   });
+  await reconcileMachineFromWorkspace(db, theirs);
 
   /** A session written straight into the table, in whatever state the case needs. */
   async function conversation(

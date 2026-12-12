@@ -19,6 +19,7 @@
  *
  * Not destructive: every id is freshly generated and every assertion is scoped to the rows it made.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -149,6 +150,7 @@ async function world(
   await stack.db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-workspace`, enabled: true, repoUrl, workDir: `/srv/${label}` },
   });
+  await reconcileMachineFromWorkspace(stack.db, workspaceId);
   await stack.db.project.create({
     data: { id: projectId, ownerId, title: `${label} project`, coordinatorWorkspaceId: workspaceId },
   });

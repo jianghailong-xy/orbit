@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -99,6 +100,7 @@ async function fixture(t: T): Promise<Fixture> {
   const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
   for (const [id, name] of [[a, 'A'], [b, 'B'], [c, 'C']]) {
     await db.workspace.create({ data: { id, ownerId, runnerId, name: `olsk-${name}`, enabled: true } });
+    await reconcileMachineFromWorkspace(db, id);
   }
   const base = { ownerId, runnerId };
   const a1 = await session(db, base, a);

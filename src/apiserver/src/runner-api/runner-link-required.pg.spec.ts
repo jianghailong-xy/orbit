@@ -21,6 +21,7 @@
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -178,6 +179,7 @@ test('the daemon routes refuse HTTPS, and serve the link and the callers that na
       workDir: mkdtempSync(path.join(tmpdir(), 'runner-link-required-')),
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   // RUNNING, not PENDING: a claim must find nothing to take.
   const sessionId = randomUUID();
   await prisma.session.create({

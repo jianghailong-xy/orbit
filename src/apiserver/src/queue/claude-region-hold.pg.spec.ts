@@ -33,6 +33,7 @@
  *
  * Not destructive: every id is freshly generated and every assertion is scoped to the rows it made.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -143,6 +144,7 @@ test('the region check holds Anthropic-bound Claude sessions, refuses them at cr
       },
     });
     await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: `${label}-workspace`, enabled: true } });
+    await reconcileMachineFromWorkspace(db, workspaceId);
     return { ownerId, runnerId, workspaceId, name };
   }
   /** One check reaching the route (runners/runner-region.ts recordRegionCheck, runner.region's only writer). */
