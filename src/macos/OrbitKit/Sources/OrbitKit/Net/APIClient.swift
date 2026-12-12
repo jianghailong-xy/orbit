@@ -815,6 +815,15 @@ public final class APIClient: @unchecked Sendable {
         ])
     }
 
+    /// GET /guest-sessions/:id/events/search: Find in session through the guest door, the owner's
+    /// `searchSessionEvents` over only the events the guest's own pages return.
+    public func searchGuestSessionEvents(sessionID: String, q: String, limit: Int = 200) async throws -> EventSearchResponse {
+        try await get("guest-sessions/\(sessionID)/events/search", query: [
+            URLQueryItem(name: "q", value: q),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
     /// One event whole, for a card that came back `truncated`. Web parity: `getGuestEventFull`.
     public func guestEventFull(_ sessionID: String, seq: Int) async throws -> RunEvent {
         try await get("guest-sessions/\(sessionID)/events/\(seq)")
