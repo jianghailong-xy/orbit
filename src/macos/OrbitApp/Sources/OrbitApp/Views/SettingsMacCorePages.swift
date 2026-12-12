@@ -1010,7 +1010,6 @@ struct SettingsMacAccessTokensPage: View {
             // The web's tabs sit 27 under its two-line head line, where its other pages' first section sits 28 under
             // theirs (parity run 48770795377: +1 at 1600, where the line is one, and +2 at 1100).
             .padding(.top, -1)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
         }
         .task { await model.accessTokens?.load() }
     }
@@ -1037,21 +1036,25 @@ struct SettingsMacAccessTokensPage: View {
     /// per column for each token, or the tab's empty line, in a 1 pt frame on 12 pt corners.
     private func table(_ shown: [AccessToken]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(Array(Self.columns(for: tableWidth).enumerated()), id: \.offset) { _, column in
-                    Text(column.0)
-                        .font(.orbitListTitle.weight(.semibold))
-                        .foregroundStyle(OrbitTokens.Palette.text1)
-                        .lineLimit(1)
-                        .padding(.leading, 16)
-                        .frame(width: Self.width(column.1, of: tableWidth), height: 54, alignment: .leading)
-                        .overlay(alignment: .trailing) {
-                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 22)
-                        }
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    ForEach(Array(Self.columns(for: geometry.size.width).enumerated()), id: \.offset) { _, column in
+                        Text(column.0)
+                            .font(.orbitListTitle.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                            .padding(.leading, 16)
+                            .frame(width: Self.width(column.1, of: geometry.size.width), height: 54, alignment: .leading)
+                            .overlay(alignment: .trailing) {
+                                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 22)
+                            }
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .background(Color.clear.preference(key: AccessTokenTableWidthKey.self, value: geometry.size.width))
             }
             .frame(height: 54)
+            .onPreferenceChange(AccessTokenTableWidthKey.self) { tableWidth = $0 }
             Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
 
             if shown.isEmpty {
@@ -1072,8 +1075,8 @@ struct SettingsMacAccessTokensPage: View {
     }
 
     /// One column's width: the share of the table the web's auto layout gives it (`columns`), inside its 1 pt frame.
-    private static func width(_ share: CGFloat, of table: CGFloat) -> CGFloat {
-        max(0, table - 2) * share
+    private static func width(_ share: CGFloat, of content: CGFloat) -> CGFloat {
+        max(0, content) * share
     }
 
     /// One token as the web's row: a cell per column — Name (with its hint), Access, Workspaces, Expires, Last used,
@@ -1222,6 +1225,13 @@ struct SettingsMacAccessTokensPage: View {
         guard let accessTokens = model.accessTokens else { return }
         outcome = await accessTokens.revoke(token).map(AccessTokensList.notRevoked) ?? AccessTokensList.revoked
     }
+}
+
+/// The access tokens table's content width, measured on its head row (which fills the page's column), so the heads
+/// and the cells below share one set of column shares.
+private struct AccessTokenTableWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 // MARK: - Updates
