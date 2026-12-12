@@ -130,6 +130,7 @@ export class CreateRequestReceipts {
     requestId: string | undefined,
     payload: unknown,
     create: () => Promise<T>,
+    options?: { independentlyIdempotent: boolean },
   ): Promise<T | (T & { requestReceipt: CreateRequestReceipt })> {
     if (!requestId) return create();
     const fingerprint = createRequestFingerprint(payload);
@@ -153,6 +154,17 @@ export class CreateRequestReceipts {
         });
       }
       if (row.status === 'UNKNOWN' || row.leaseExpiresAt.getTime() <= Date.now()) {
+        // A verified spin-off has a second, database-enforced identity (its approval).
+        // Re-entering that door can finish an interrupted coordinator open.
+        if (options?.independentlyIdempotent) {
+          const result = await create();
+          await this.prisma.createRequestReceipt.updateMany({
+            where: { ownerId, actionKind: kind, requestToken: requestId, fingerprint, status: { not: 'COMPLETED' } },
+            data: { status: 'COMPLETED', result: storable(result) },
+          });
+          return withReceipt(result, { requestId, kind, resourceId: resourceIdOf(result),
+            receivedAt: row.createdAt.toISOString(), replayed: true });
+        }
         throw CreateRequestReceipts.outcomeUnknown(kind, requestId);
       }
       if (Date.now() >= deadline) throw CreateRequestReceipts.inProgress(kind, requestId);

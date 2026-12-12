@@ -3972,7 +3972,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2278 adds nullable sync metadata and a write lock that defaults to false.
       '2278_subagent_machine_sync',
       // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
-      '2279_subagent_received_sha'],
+      '2279_subagent_received_sha',
+      // 2280 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
+      '2280_project_spinoff_origin'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
